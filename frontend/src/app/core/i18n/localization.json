@@ -3007,7 +3007,19 @@
         "bulkConfirm": "Xác nhận gửi duyệt ({count})",
         "bulkSuccess": "Đã gửi duyệt {count} KPI thành công.",
         "bulkPartial": "Đã gửi {succeeded} KPI; {failed} KPI không gửi được: {reasons}",
-        "bulkAllFailed": "Không gửi duyệt được {failed} KPI đã chọn: {reasons}"
+        "bulkAllFailed": "Không gửi duyệt được {failed} KPI đã chọn: {reasons}",
+        "unitExample": "Ví dụ: VND, thẻ, %, điểm",
+        "pendingApproverHint": "Đang chờ Giám đốc chi nhánh duyệt. Thời điểm gửi được hiển thị ở đầu nếu có dữ liệu.",
+        "usageDistinction": "Mục tiêu kinh doanh liên kết và số chỉ tiêu phân bổ đang áp dụng là hai thông tin khác nhau.",
+        "usageLoadError": "Không tải được thông tin sử dụng KPI.",
+        "historyLoadError": "Không tải được lịch sử KPI.",
+        "positionHint": "Chọn ít nhất một vị trí; KPI áp dụng cho các vị trí được chọn.",
+        "sourceProductHint": "Nguồn quyết định dữ liệu dùng để đo; sản phẩm là tên dùng lọc dòng dữ liệu khi được cung cấp.",
+        "measureHint": "Hướng xác định kết quả cao hơn, thấp hơn hay gần mục tiêu là tốt. Tổng cộng các giá trị; trung bình lấy giá trị bình quân; tỷ lệ và không tổng hợp phụ thuộc dữ liệu nguồn.",
+        "periodRuleHint": "Để trống kỳ kết thúc nếu không giới hạn; kỳ kết thúc không được trước kỳ bắt đầu.",
+        "filterResultHint": "{count} KPI phù hợp với tất cả điều kiện lọc.",
+        "effectivePeriodHint": "Hiệu lực tại kỳ gồm KPI bắt đầu trước kỳ và chưa kết thúc trong kỳ.",
+        "noEligibleOnPage": "Không có KPI đủ điều kiện gửi duyệt trên trang này; chỉ KPI Nháp hoặc Bị từ chối được chọn."
       },
       "myTargets": {
         "title": "Mục tiêu của tôi",
@@ -4421,10 +4433,13 @@
         "kpiFilterAll": "KPI item",
         "colPosition": "Vị trí",
         "colCif": "Mã GD/CIF",
-        "colOpenWorks": "Việc mở",
+        "colOpenWorks": "Số việc đang mở",
         "cifRequired": "Bắt buộc",
         "cifNone": "Không",
-        "unavailable": "Chưa khả dụng"
+        "unavailable": "Chưa khả dụng",
+        "filterSummary": "{count} kết quả. Vị trí và các bộ lọc được kết hợp đồng thời.",
+        "usageUnknown": "Không tải được số việc đang mở; hãy tải lại trước khi sửa. Không thể xác nhận số việc bị ảnh hưởng.",
+        "multiplierHint": "Hệ số được áp dụng vào kết quả đã xác minh cho KPI trong khoảng hiệu lực của liên kết."
       },
       "workTypeForm": {
         "titleCreate": "Tạo loại việc",
@@ -4508,8 +4523,8 @@
       "evaluationProfiles": {
         "breadcrumbHome": "Trang chủ",
         "breadcrumbConfig": "Cấu hình đánh giá",
-        "breadcrumbCurrent": "Evaluation Profile",
-        "title": "Evaluation Profile",
+        "breadcrumbCurrent": "Hồ sơ đánh giá",
+        "title": "Hồ sơ đánh giá",
         "subtitleCounts": "Mỗi vị trí có 1 profile cho mỗi kỳ · {count} vị trí: {names}",
         "bannerTitle": "{profile} ({period}) đang chờ Giám đốc chi nhánh duyệt",
         "bannerBody": "Trong lúc chờ, profile chưa có hiệu lực.",
@@ -4529,11 +4544,11 @@
         "colPeriod": "Kỳ hiệu lực",
         "colGroups": "Nhóm TC",
         "colWeight": "Trọng số",
-        "colQualityRatio": "Quality ratio",
+        "colQualityRatio": "Tỷ lệ chất lượng",
         "colStatus": "Trạng thái",
         "colUpdated": "Cập nhật",
         "statusDraft": "Nháp",
-        "statusPending": "Chờ BM duyệt",
+        "statusPending": "Chờ Giám đốc chi nhánh duyệt",
         "statusRejected": "Bị từ chối",
         "statusActive": "Đã duyệt",
         "statusInactive": "Ngưng sử dụng",
@@ -4573,7 +4588,10 @@
         "bulkConfirm": "Xác nhận gửi duyệt ({count})",
         "bulkSuccess": "Đã gửi duyệt {count} hồ sơ thành công.",
         "bulkPartial": "Đã gửi {succeeded} hồ sơ; {failed} hồ sơ không gửi được: {reasons}",
-        "bulkAllFailed": "Không gửi duyệt được {failed} hồ sơ đã chọn: {reasons}"
+        "bulkAllFailed": "Không gửi duyệt được {failed} hồ sơ đã chọn: {reasons}",
+        "filterSummary": "{count} kết quả. Các điều kiện lọc được kết hợp đồng thời.",
+        "managePermissionRequired": "Cần quyền quản lý KPI để tạo hoặc sửa hồ sơ.",
+        "qualityUnavailable": "Chưa hỗ trợ"
       },
       "auditLog": {
         "breadcrumb": "Trang chủ / Quản trị hệ thống / Nhật ký audit",
@@ -4647,8 +4665,8 @@
         "apply": "Áp dụng"
       },
       "evaluationProfileForm": {
-        "titleCreate": "Tạo Evaluation Profile",
-        "titleEdit": "Sửa Evaluation Profile",
+        "titleCreate": "Tạo hồ sơ đánh giá",
+        "titleEdit": "Sửa hồ sơ đánh giá",
         "position": "Vị trí",
         "selectPosition": "Chọn vị trí",
         "period": "Kỳ hiệu lực",
@@ -4671,7 +4689,7 @@
         "noRows": "Chưa có tiêu chí.",
         "activeKpiHint": "Chỉ KPI đang hoạt động",
         "unavailableHeading": "Trần điểm, tier, product multiplier, quality ratio",
-        "unavailableBody": "Chưa có dữ liệu từ API.",
+        "unavailableBody": "Chức năng này chưa được hỗ trợ trong màn hình hồ sơ.",
         "changes": "Thay đổi: {name} tên · {rows} tiêu chí",
         "cancel": "Hủy (Esc)",
         "save": "Lưu (Ctrl+S)",
@@ -4680,7 +4698,18 @@
         "saving": "Đang lưu...",
         "loading": "Đang tải...",
         "loadError": "Không tải được dữ liệu của form.",
-        "saveError": "Không lưu được profile. Vui lòng thử lại."
+        "saveError": "Không lưu được profile. Vui lòng thử lại.",
+        "openEndedHint": "Để trống ngày kết thúc nếu không giới hạn.",
+        "rowRequirements": "Nhập tên nhóm, chọn KPI và trọng số lớn hơn 0 đến 100%.",
+        "weightRule": "Để gửi duyệt, tổng trọng số phải bằng 100%.",
+        "weightMissing": "Còn thiếu {value}%.",
+        "weightExcess": "Vượt {value}%.",
+        "overlapHint": "Khi duyệt, hồ sơ đang hoạt động có mã khác của cùng vị trí không được trùng thời gian; mã cũ phải thuộc cùng vị trí.",
+        "groupHint": "Đặt tên nhóm tiêu chí; các dòng cùng tên thuộc cùng một nhóm.",
+        "versionPreview": "Mã {code} hiện có phiên bản {version} ở vị trí {position}; lưu sẽ tạo phiên bản {next}.",
+        "conflictLookupFailed": "Không tải được danh sách hồ sơ để kiểm tra trùng; máy chủ sẽ kiểm tra khi lưu hoặc duyệt.",
+        "sameStartConflict": "Không thể lưu vì vị trí đã có hồ sơ bắt đầu cùng ngày:",
+        "activeOverlapConflict": "Có thể không duyệt được vì chồng kỳ với hồ sơ đang hoạt động:"
       },
       "evaluationProfileDetail": {
         "loading": "Đang tải profile...",
@@ -4702,9 +4731,9 @@
         "actionError": "Không thực hiện được thao tác. Vui lòng thử lại.",
         "tabs": {
           "criteria": "Tiêu chí & trọng số",
-          "tier": "Tier",
-          "multiplier": "Product multiplier",
-          "quality": "Quality ratio",
+          "tier": "Bậc điểm (Tier)",
+          "multiplier": "Hệ số sản phẩm",
+          "quality": "Tỷ lệ chất lượng",
           "history": "Lịch sử"
         },
         "colGroup": "Nhóm",
@@ -4712,7 +4741,7 @@
         "colWeight": "Trọng số",
         "colCriteria": "Tiêu chí",
         "noCriteria": "Profile chưa có tiêu chí.",
-        "unavailableTab": "Chưa có dữ liệu từ API.",
+        "unavailableTab": "Chức năng này chưa được hỗ trợ trong màn hình hồ sơ.",
         "criteriaCard": "Tiêu chí & trọng số",
         "comparedWith": "So với",
         "total": "Tổng",
@@ -4720,7 +4749,8 @@
         "rejectTitle": "Từ chối profile",
         "rejectReason": "Lý do từ chối",
         "cancel": "Hủy",
-        "confirmReject": "Từ chối"
+        "confirmReject": "Từ chối",
+        "readOnlyHint": "Hồ sơ này hiện chỉ đọc theo trạng thái, kỳ hiệu lực hoặc quyền của bạn. Để tạo phiên bản, tạo hồ sơ mới với cùng mã và vị trí."
       },
       "dataImport": {
         "title": "Nhập dữ liệu",
@@ -8330,7 +8360,19 @@
         "bulkConfirm": "Confirm submit ({count})",
         "bulkSuccess": "Submitted {count} KPI(s) for approval.",
         "bulkPartial": "Submitted {succeeded} KPI(s); {failed} failed: {reasons}",
-        "bulkAllFailed": "Could not submit {failed} selected KPI(s): {reasons}"
+        "bulkAllFailed": "Could not submit {failed} selected KPI(s): {reasons}",
+        "unitExample": "Examples: VND, cards, %, points",
+        "pendingApproverHint": "Awaiting Branch Manager approval. The submission time appears above when available.",
+        "usageDistinction": "Linked business objectives and active allocated targets are different measures.",
+        "usageLoadError": "Unable to load KPI usage.",
+        "historyLoadError": "Unable to load KPI history.",
+        "positionHint": "Select at least one position; the KPI applies to the selected positions.",
+        "sourceProductHint": "The source determines measurement data; product is the name used to filter data rows when supplied.",
+        "measureHint": "Direction defines whether higher, lower or closer to target is better. Sum adds values; average computes their mean; ratio and no aggregation depend on the source data.",
+        "periodRuleHint": "Leave the end period empty for no end; it cannot precede the start period.",
+        "filterResultHint": "{count} KPIs match all filters.",
+        "effectivePeriodHint": "Effective in a period includes KPIs that started earlier and have not ended before it.",
+        "noEligibleOnPage": "No KPI on this page is eligible to submit; only Draft or Rejected KPIs can be selected."
       },
       "myTargets": {
         "title": "My Targets",
@@ -10285,7 +10327,10 @@
         "colOpenWorks": "Open works",
         "cifRequired": "Required",
         "cifNone": "None",
-        "unavailable": "Not available yet"
+        "unavailable": "Not available yet",
+        "filterSummary": "{count} results. Position and filters are combined.",
+        "usageUnknown": "The open-work count could not be loaded; reload before editing. The affected count is unknown.",
+        "multiplierHint": "The multiplier applies to the verified result for the KPI during the mapping’s effective period."
       },
       "workTypeForm": {
         "titleCreate": "Create work type",
@@ -10394,7 +10439,7 @@
         "colStatus": "Status",
         "colUpdated": "Updated",
         "statusDraft": "Draft",
-        "statusPending": "Pending BM approval",
+        "statusPending": "Pending Branch Manager approval",
         "statusRejected": "Rejected",
         "statusActive": "Approved",
         "statusInactive": "Inactive",
@@ -10434,7 +10479,10 @@
         "bulkConfirm": "Confirm submit ({count})",
         "bulkSuccess": "Submitted {count} profile(s) for approval.",
         "bulkPartial": "Submitted {succeeded} profile(s); {failed} failed: {reasons}",
-        "bulkAllFailed": "Could not submit {failed} selected profile(s): {reasons}"
+        "bulkAllFailed": "Could not submit {failed} selected profile(s): {reasons}",
+        "filterSummary": "{count} results. All filters are combined.",
+        "managePermissionRequired": "KPI management permission is required to create or edit profiles.",
+        "qualityUnavailable": "Not supported"
       },
       "auditLog": {
         "breadcrumb": "Home / System administration / Audit log",
@@ -10532,7 +10580,7 @@
         "noRows": "No criteria yet.",
         "activeKpiHint": "Active KPIs only",
         "unavailableHeading": "Score cap, tier, product multiplier, quality ratio",
-        "unavailableBody": "No data from the API yet.",
+        "unavailableBody": "This feature is not supported on the profile screen yet.",
         "changes": "Changes: {name} name · {rows} criteria",
         "cancel": "Cancel (Esc)",
         "save": "Save (Ctrl+S)",
@@ -10541,7 +10589,18 @@
         "saving": "Saving...",
         "loading": "Loading...",
         "loadError": "Could not load the form data.",
-        "saveError": "Could not save the profile. Please try again."
+        "saveError": "Could not save the profile. Please try again.",
+        "openEndedHint": "Leave the end date empty for an open-ended period.",
+        "rowRequirements": "Enter a group, select a KPI and a weight greater than 0 and at most 100%.",
+        "weightRule": "The total weight must be 100% to submit for approval.",
+        "weightMissing": "{value}% remaining.",
+        "weightExcess": "{value}% over.",
+        "overlapHint": "On approval, active profiles with a different code for the same position cannot overlap; an existing code must belong to the same position.",
+        "groupHint": "Name the criteria group; rows with the same name belong to the same group.",
+        "versionPreview": "Code {code} has version {version} for position {position}; saving creates version {next}.",
+        "conflictLookupFailed": "Could not load profiles for conflict checks; the server will check on save or approval.",
+        "sameStartConflict": "Saving will fail because this position already has a profile starting on the same day:",
+        "activeOverlapConflict": "Approval may fail because the period overlaps an active profile:"
       },
       "evaluationProfileDetail": {
         "loading": "Loading profile...",
@@ -10573,7 +10632,7 @@
         "colWeight": "Weight",
         "colCriteria": "Criteria",
         "noCriteria": "This profile has no criteria.",
-        "unavailableTab": "No data from the API yet.",
+        "unavailableTab": "This feature is not supported on the profile screen yet.",
         "criteriaCard": "Criteria & weights",
         "comparedWith": "Compared with",
         "total": "Total",
@@ -10581,7 +10640,8 @@
         "rejectTitle": "Reject profile",
         "rejectReason": "Rejection reason",
         "cancel": "Cancel",
-        "confirmReject": "Reject"
+        "confirmReject": "Reject",
+        "readOnlyHint": "This profile is read-only because of its status, effective period or your permissions. To create a version, create a profile with the same code and position."
       },
       "dataImport": {
         "title": "Data import",

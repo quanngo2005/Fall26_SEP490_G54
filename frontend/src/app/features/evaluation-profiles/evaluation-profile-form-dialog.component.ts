@@ -10,11 +10,14 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { forkJoin, of } from 'rxjs';
-import { catchError, map, switchMap } from 'rxjs';
+import { EMPTY, forkJoin, of } from 'rxjs';
+import { catchError, expand, map, reduce, switchMap } from 'rxjs';
 import { EmployeeJobPositionOption } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
-import { EvaluationProfileDetail } from '../../core/evaluation-profile.models';
+import {
+  EvaluationProfileDetail,
+  EvaluationProfileListItem,
+} from '../../core/evaluation-profile.models';
 import { EvaluationProfileService } from '../../core/evaluation-profile.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
@@ -73,6 +76,7 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
   protected readonly positions = signal<EmployeeJobPositionOption[]>([]);
   protected readonly kpis = signal<KpiChoice[]>([]);
   protected readonly rows = signal<ProfileRow[]>([]);
+  protected readonly existingProfiles = signal<EvaluationProfileListItem[] | null>(null);
   /** False when the stored tree cannot be shown as KPI rows, so saving would change its shape. */
   protected readonly treeSupported = signal(true);
 
@@ -99,10 +103,12 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
       kpis: this.kpiApi.list({ page: 1, pageSize: 100 }),
       positions: id ? of(null) : this.employeeApi.jobPositions(),
       detail: id ? this.api.detail(id) : of(null),
+      profiles: id ? of(null) : this.loadProfiles(),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ kpis, positions, detail }) => {
+        next: ({ kpis, positions, detail, profiles }) => {
+          this.existingProfiles.set(profiles);
           const choices = kpis.items
             .filter((kpi) => kpi.status === 'ACTIVE')
             .map(({ id: kpiId, code, name }) => ({ id: kpiId, code, name }));
@@ -116,6 +122,39 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
           this.loading.set(false);
         },
       });
+  }
+
+  private loadProfiles() {
+    return this.api.list({ page: 1, pageSize: 100 }).pipe(
+      expand((page) =>
+        page.page * page.pageSize < page.totalCount
+          ? this.api.list({ page: page.page + 1, pageSize: 100 })
+          : EMPTY,
+      ),
+      reduce((all, page) => [...all, ...page.items], [] as EvaluationProfileListItem[]),
+      catchError(() => of(null)),
+    );
+  }
+
+  protected existingVersion(): EvaluationProfileListItem | undefined {
+    const code = this.code.trim().toUpperCase();
+    return (this.existingProfiles() ?? [])
+      .filter((item) => item.code === code)
+      .sort((a, b) => b.version - a.version)[0];
+  }
+
+  protected conflictingProfiles(): EvaluationProfileListItem[] {
+    if (!this.jobPositionId || !this.effectiveFrom || this.periodInvalid()) return [];
+    const code = this.code.trim().toUpperCase();
+    return (this.existingProfiles() ?? []).filter(
+      (item) =>
+        item.jobPositionId === this.jobPositionId &&
+        (item.effectiveFrom === this.effectiveFrom ||
+          (item.status === 'ACTIVE' &&
+            item.code !== code &&
+            (!this.effectiveTo || item.effectiveFrom <= this.effectiveTo) &&
+            (!item.effectiveTo || item.effectiveTo >= this.effectiveFrom))),
+    );
   }
 
   private applyDetail(detail: EvaluationProfileDetail, active: KpiChoice[]): void {

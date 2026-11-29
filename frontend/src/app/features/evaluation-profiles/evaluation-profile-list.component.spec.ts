@@ -115,8 +115,8 @@ describe('EvaluationProfileListComponent', () => {
     expect(component.isLocked(profile({ effectiveTo: null }))).toBeFalse();
   });
 
-  it('only lets an approved or locked profile be viewed, any other profile can be edited', () => {
-    const { component } = setup([]);
+  it('opens pending, approved and locked profiles as read-only', () => {
+    const { component } = setup([], ['kpi:manage']);
 
     expect(component.isViewOnly(profile({ status: 'ACTIVE', effectiveTo: null }))).toBeTrue();
     expect(component.isViewOnly(profile({ status: 'INACTIVE', effectiveTo: null }))).toBeTrue();
@@ -127,8 +127,33 @@ describe('EvaluationProfileListComponent', () => {
     expect(component.isViewOnly(profile({ status: 'DRAFT', effectiveTo: null }))).toBeFalse();
     expect(
       component.isViewOnly(profile({ status: 'PENDING_APPROVAL', effectiveTo: null })),
-    ).toBeFalse();
+    ).toBeTrue();
     expect(component.isViewOnly(profile({ status: 'REJECTED', effectiveTo: null }))).toBeFalse();
+  });
+
+  it('does not offer editing a draft to a user without manage permission', () => {
+    const { component, element } = setup(
+      [profile({ status: 'DRAFT', effectiveTo: null })],
+      ['kpi:read'],
+    );
+    expect(component.isViewOnly(profile({ status: 'DRAFT', effectiveTo: null }))).toBeTrue();
+    expect(element.textContent).toContain('Xem');
+    expect(element.textContent).not.toContain('Sửa');
+  });
+
+  it('shows actionable profiles before archived profiles', () => {
+    const { component } = setup([
+      profile({ id: 'archive', status: 'ARCHIVED' }),
+      profile({ id: 'active', status: 'ACTIVE' }),
+      profile({ id: 'pending', status: 'PENDING_APPROVAL' }),
+      profile({ id: 'draft', status: 'DRAFT' }),
+    ]);
+    expect(component.filteredProfiles().map((p) => p.id)).toEqual([
+      'draft',
+      'pending',
+      'active',
+      'archive',
+    ]);
   });
 
   it('shows the failed state and no rows when the API call fails', () => {

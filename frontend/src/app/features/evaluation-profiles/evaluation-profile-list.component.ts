@@ -148,18 +148,28 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
     const position = this.filterPosition();
     const period = this.filterPeriod();
     const status = this.filterStatus();
-    return this.allProfiles().filter((item) => {
-      if (position && item.jobPositionId !== position) return false;
-      if (period && this.periodLabel(item) !== period) return false;
-      if (status && item.status !== status) return false;
-      if (
-        keyword &&
-        !item.name.toLowerCase().includes(keyword) &&
-        !item.code.toLowerCase().includes(keyword)
-      )
-        return false;
-      return true;
-    });
+    const priority: Record<EvaluationProfileStatus, number> = {
+      DRAFT: 0,
+      REJECTED: 1,
+      PENDING_APPROVAL: 2,
+      ACTIVE: 3,
+      INACTIVE: 4,
+      ARCHIVED: 5,
+    };
+    return this.allProfiles()
+      .filter((item) => {
+        if (position && item.jobPositionId !== position) return false;
+        if (period && this.periodLabel(item) !== period) return false;
+        if (status && item.status !== status) return false;
+        if (
+          keyword &&
+          !item.name.toLowerCase().includes(keyword) &&
+          !item.code.toLowerCase().includes(keyword)
+        )
+          return false;
+        return true;
+      })
+      .sort((a, b) => priority[a.status] - priority[b.status]);
   });
 
   protected readonly totalCount = computed(() => this.filteredProfiles().length);
@@ -294,6 +304,7 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
 
   /** SCR-CFG-01-M1: `null` creates a profile, an id edits that profile. */
   protected openForm(profileId: string | null): void {
+    if (!this.canManage()) return;
     this.formProfileId.set(profileId);
     this.formOpen.set(true);
   }
@@ -324,7 +335,13 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
 
   /** An approved profile (ACTIVE, or INACTIVE once replaced) and any locked profile can only be viewed. */
   protected isViewOnly(item: EvaluationProfileListItem): boolean {
-    return item.status === 'ACTIVE' || item.status === 'INACTIVE' || this.isLocked(item);
+    return (
+      !this.canManage() ||
+      item.status === 'PENDING_APPROVAL' ||
+      item.status === 'ACTIVE' ||
+      item.status === 'INACTIVE' ||
+      this.isLocked(item)
+    );
   }
 
   protected canSubmitRow(item: EvaluationProfileListItem): boolean {

@@ -174,7 +174,7 @@ describe('KpiFormModalComponent', () => {
       ]);
       expect(text(element.querySelector('h2'))).toBe('Tạo KPI');
       expect(Array.from(element.querySelectorAll('#kpi-group option')).map((o) => text(o))).toEqual(
-        ['Chọn nhóm', 'Sales'],
+        ['Chọn nhóm', 'Sales · KD'],
       );
       expect(element.querySelectorAll('input[type="checkbox"][name^="position-"]').length).toBe(2);
       expect(Array.from(element.querySelectorAll('#kpi-from option')).map((o) => text(o))).toEqual([

@@ -104,7 +104,7 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   protected readonly failed = signal(false);
   protected readonly busy = signal(false);
 
-  protected readonly tab = signal<StatusTab>('ALL');
+  protected readonly tab = signal<StatusTab>('PENDING_APPROVAL');
   protected readonly selected = signal<KpiDefinition | null>(null);
   protected readonly form = signal<FormState | null>(null);
   protected readonly decision = signal<{ kpi: KpiDefinition; initial: KpiDecision } | null>(null);

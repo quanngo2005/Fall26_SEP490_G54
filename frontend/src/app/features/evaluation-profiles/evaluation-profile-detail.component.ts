@@ -94,6 +94,7 @@ export class EvaluationProfileDetailComponent extends LocalizedComponent {
       return false;
     }
     if (
+      profile.status === 'PENDING_APPROVAL' ||
       profile.status === 'ACTIVE' ||
       profile.status === 'INACTIVE' ||
       profile.status === 'ARCHIVED'

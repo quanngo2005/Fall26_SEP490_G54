@@ -110,6 +110,12 @@
         </button>
       </div>
 
+      @if (!loading() && !failed()) {
+        <p role="status">
+          {{i18n.translate('workTypes.filterSummary', { count: totalCount() })}}
+        </p>
+      }
+
       @if (loading() && allWorkTypes().length === 0) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
@@ -176,7 +182,12 @@
                       @if (item.kpis.length > 0) {
                         <span>{{item.kpis[0].kpiCode}} {{item.kpis[0].kpiName}}</span>
                         @if (item.kpis.length > 1) {
-                          <span class="ui-chip kpi-more" [title]="kpiTooltip(item)">
+                          <span
+                            class="ui-chip kpi-more"
+                            tabindex="0"
+                            [title]="kpiTooltip(item)"
+                            [attr.aria-label]="kpiTooltip(item)"
+                          >
                             +{{item.kpis.length - 1}}
                           </span>
                         }
@@ -194,7 +205,7 @@
                       }
                     </td>
                     <td class="col-num">
-                      {{openCount(item.id) ?? 0}}
+                      {{openCount(item.id) ?? t.notAvailable}}
                     </td>
                     <td>
                       <app-status-badge [tone]="statusTone(item.status)">
@@ -257,7 +268,7 @@
                     <span class="ui-chip unassigned-chip">⚠ {{t.unassignedBadge}}</span>
                   }
                   <span class="wt-card-open"
-                    >{{t.colOpenWorks}}: {{openCount(item.id) ?? 0}}</span
+                    >{{t.colOpenWorks}}: {{openCount(item.id) ?? t.notAvailable}}</span
                   >
                 </div>
               </button>

@@ -19,7 +19,7 @@
             type="button"
             class="button button-primary"
             [disabled]="!canManage()"
-            [title]="canManage() ? '' : t.unavailable"
+            [title]="canManage() ? '' : t.managePermissionRequired"
             (click)="openForm(null)"
           >
             + {{t.create}}
@@ -93,6 +93,12 @@
           {{t.clearFilter}}
         </button>
       </div>
+
+      @if (!loading() && !failed()) {
+        <p role="status">
+          {{i18n.translate('evaluationProfiles.filterSummary', { count: totalCount() })}}
+        </p>
+      }
 
       @if (loading() && profiles().length === 0) {
         <div class="state-card" role="status">
@@ -211,8 +217,17 @@
                       }
                     </td>
                     <td class="col-num">{{item.itemCount}}</td>
-                    <td class="col-num">{{weightText(item.totalWeightPercent)}}</td>
-                    <td class="col-num muted">{{t.notAvailable}}</td>
+                    <td class="col-num">
+                      {{weightText(item.totalWeightPercent)}}
+                      @if (
+                        canManage() &&
+                        !canSelectRow(item) &&
+                        (item.status === 'DRAFT' || item.status === 'REJECTED')
+                      ) {
+                        <small>{{rowCheckboxTitle(item)}}</small>
+                      }
+                    </td>
+                    <td class="col-num muted">{{t.qualityUnavailable}}</td>
                     <td>
                       <app-status-badge [tone]="statusTone(item.status)">
                         {{statusLabel(item.status)}}

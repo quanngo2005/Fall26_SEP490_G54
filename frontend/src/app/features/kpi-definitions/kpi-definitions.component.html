@@ -137,7 +137,7 @@
           >
             <option value="">{{t.filterGroupAll}}</option>
             @for (group of groups(); track group.id) {
-              <option [value]="group.id">{{group.name}}</option>
+              <option [value]="group.id">{{group.name}} · {{group.code}}</option>
             }
           </select>
           <button
@@ -172,7 +172,14 @@
           </button>
         </div>
       } @else {
+        <p role="status">
+          {{i18n.translate('kpiCatalog.filterResultHint', { count: totalCount() })}}
+          {{t.effectivePeriodHint}}
+        </p>
         @if (showSelection()) {
+          @if (eligibleOnPage().length === 0) {
+            <p role="note">{{t.noEligibleOnPage}}</p>
+          }
           <app-bulk-submit-bar
             [items]="selectedCandidates()"
             [busy]="busy()"

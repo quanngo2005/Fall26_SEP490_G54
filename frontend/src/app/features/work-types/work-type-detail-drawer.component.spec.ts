@@ -131,6 +131,19 @@ describe('WorkTypeDetailDrawerComponent', () => {
     expect(changed).toBe(1);
   });
 
+  it('does not claim zero open works when usage fails', () => {
+    setup();
+    const requests = http.match((r) => r.url === worksUrl);
+    requests[0].flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    root().querySelector<HTMLElement>('.danger-button')?.click();
+    fixture.detectChanges();
+    expect(root().querySelector('.confirm-card')?.textContent).toContain('Không tải được số việc');
+    expect(
+      root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary')?.disabled,
+    ).toBeTrue();
+  });
+
   it('activates an inactive work type and warns if unassigned', () => {
     setup({ ...workType, status: 'INACTIVE' }, { canManage: true, assignedPositions: [] });
     flushUsage(0, 0);
@@ -168,6 +181,21 @@ describe('WorkTypeDetailDrawerComponent', () => {
     let closed = 0;
     fixture.componentInstance.closeDrawer.subscribe(() => closed++);
     root().querySelector<HTMLElement>('.close-button')?.click();
+    expect(closed).toBe(1);
+  });
+
+  it('uses Escape to cancel confirmation before closing the drawer', () => {
+    setup();
+    flushUsage(0, 0);
+    let closed = 0;
+    fixture.componentInstance.closeDrawer.subscribe(() => closed++);
+    root().querySelector<HTMLElement>('.danger-button')?.click();
+    fixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root().querySelector('.confirm-card')).toBeNull();
+    expect(closed).toBe(0);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(closed).toBe(1);
   });
 

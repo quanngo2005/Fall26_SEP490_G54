@@ -272,7 +272,7 @@ describe('KpiDefinitionsComponent', () => {
         'Draft 1',
         'Inactive 3',
       ]);
-      expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Tất cả 24');
+      expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Chờ duyệt 2');
     });
 
     it('shows a Rejected tab only when something was rejected', async () => {

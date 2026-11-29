@@ -333,6 +333,11 @@ describe('EvaluationProfileDetailComponent', () => {
     const active = setup(['kpi:manage']);
     load(active.http, detail({ status: 'ACTIVE', effectiveTo: null }));
     expect(active.component.canEdit()).toBeFalse();
+
+    TestBed.resetTestingModule();
+    const pending = setup(['kpi:manage']);
+    load(pending.http, detail({ status: 'PENDING_APPROVAL', effectiveTo: null }));
+    expect(pending.component.canEdit()).toBeFalse();
     TestBed.resetTestingModule();
 
     const expired = setup(['kpi:manage']);

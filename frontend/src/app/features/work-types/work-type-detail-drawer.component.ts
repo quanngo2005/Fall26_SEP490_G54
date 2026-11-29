@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -72,6 +72,13 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
     return Number(value.toFixed(4)).toString();
   }
 
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.saving()) return;
+    if (this.confirmingStatus()) this.confirmingStatus.set(false);
+    else this.closeDrawer.emit();
+  }
+
   protected createdAtText(): string {
     return this.i18n.translate('workTypes.createdAtLabel', {
       date: this.i18n.formatDate(this.workType().createdAt, 'DD/MM/YYYY HH:mm'),
@@ -88,15 +95,16 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
   protected confirmDialogBody(): string {
     const wt = this.workType();
     if (wt.status === 'ACTIVE') {
+      if (!this.usage()) return this.localization.workTypes.usageUnknown;
       return this.i18n.translate('workTypes.deactivateBody', {
-        open: this.usage()?.open ?? 0,
+        open: this.usage()!.open,
       });
     }
     return this.localization.workTypes.activateBody;
   }
 
   protected requestEdit(): void {
-    if (!this.canManage()) return;
+    if (!this.canManage() || !this.usage()) return;
     this.editRequested.emit({
       workType: this.workType(),
       openWorksCount: this.usage()?.open ?? 0,

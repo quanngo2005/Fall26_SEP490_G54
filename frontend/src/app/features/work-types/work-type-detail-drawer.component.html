@@ -48,6 +48,7 @@
 
     <section>
       <h3>{{t.sectionKpis}} ({{wt.kpis.length}})</h3>
+      <p class="muted">{{t.multiplierHint}}</p>
       @for (kpi of wt.kpis; track kpi.kpiDefinitionId) {
         <div class="kpi-card">
           <div>
@@ -100,7 +101,13 @@
       >
         {{wt.status === 'ACTIVE' ? t.deactivate : t.activate}}
       </button>
-      <button type="button" class="button button-primary" (click)="requestEdit()">
+      <button
+        type="button"
+        class="button button-primary"
+        [disabled]="!usage()"
+        [title]="usage() ? '' : t.usageUnknown"
+        (click)="requestEdit()"
+      >
         {{t.edit}}
       </button>
     </footer>

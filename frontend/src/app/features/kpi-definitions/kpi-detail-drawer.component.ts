@@ -41,7 +41,7 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
   protected readonly aggregationKey = AGGREGATION_KEYS;
 
   protected readonly usage = signal<KpiUsage | null>(null);
-  protected readonly history = signal<KpiHistoryEntry[]>([]);
+  protected readonly history = signal<KpiHistoryEntry[] | null>([]);
   protected readonly loading = signal(true);
 
   protected readonly actions = computed(() => actionsFor(this.kpi().status));
@@ -51,7 +51,7 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
 
   /** Who sent the KPI for approval, read from the last "send" step of the history. */
   protected readonly sender = computed(() => {
-    const sent = this.history().filter((entry) => entry.action === 'SUBMIT');
+    const sent = (this.history() ?? []).filter((entry) => entry.action === 'SUBMIT');
     return sent[sent.length - 1]?.actorName ?? null;
   });
 
@@ -69,7 +69,7 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
         switchMap((id) =>
           forkJoin({
             usage: this.api.usage(id).pipe(catchError(() => of(null))),
-            history: this.api.history(id).pipe(catchError(() => of([] as KpiHistoryEntry[]))),
+            history: this.api.history(id).pipe(catchError(() => of(null))),
           }),
         ),
         takeUntilDestroyed(),
