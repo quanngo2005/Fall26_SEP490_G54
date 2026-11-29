@@ -387,7 +387,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     public void TheLatestMigrationsAreInOrder()
     {
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
-        var migrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToList();
+        var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
+
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^1]);
+        var migrations = allMigrations[..^1];
 
         Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", migrations[^1]);
         migrations.RemoveAt(migrations.Count - 1);

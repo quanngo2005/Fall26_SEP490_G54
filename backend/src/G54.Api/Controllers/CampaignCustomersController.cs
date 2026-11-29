@@ -26,12 +26,13 @@ namespace G54.Api.Controllers;
 public sealed class CampaignCustomersController(
     ICampaignCustomerImportService importService,
     ICampaignCustomerService customerService,
-    IOptions<SystemParametersOptions> parameters) : ControllerBase
+    IOptions<SystemParametersOptions> parameters,
+    CampaignAccess access) : ControllerBase
 {
     private const string XlsxExtension = ".xlsx";
 
     [HttpGet]
-    [HasPermission("campaign", "read", "Dept")]
+    [HasPermission("campaign", "read", PermissionScopes.Dept)]
     [ProducesResponseType<ApiResponse<CampaignCustomerListResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetCustomers(
@@ -45,12 +46,12 @@ public sealed class CampaignCustomersController(
         CancellationToken cancellationToken = default)
     {
         var result = await customerService.ListAsync(
-            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, cancellationToken);
+            campaignId, search, status, assigneeId, unassignedOnly, page, pageSize, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách khách hàng chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 
     [HttpPost("allocate")]
-    [HasPermission("campaign", "manage", "Dept")]
+    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
     [ProducesResponseType<ApiResponse<AllocateCampaignCustomersResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
@@ -64,7 +65,7 @@ public sealed class CampaignCustomersController(
     }
 
     [HttpPut("{customerId:guid}/assignee")]
-    [HasPermission("campaign", "manage", "Dept")]
+    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
     [ProducesResponseType<ApiResponse<CampaignCustomerDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
@@ -81,13 +82,17 @@ public sealed class CampaignCustomersController(
     }
 
     [HttpGet("import/template")]
-    [HasPermission("campaign", "read", "Dept")]
+    [HasPermission("campaign", "read", PermissionScopes.Dept)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetTemplate() =>
-        File(importService.GetTemplate(), EvidenceFileValidator.ContentTypeFor(XlsxExtension), "campaign-customers-template.xlsx");
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTemplate(Guid campaignId, CancellationToken cancellationToken)
+    {
+        await access.RequireCampaignAsync(campaignId, User.GetRequiredUserId(), "read", cancellationToken);
+        return File(importService.GetTemplate(), EvidenceFileValidator.ContentTypeFor(XlsxExtension), "campaign-customers-template.xlsx");
+    }
 
     [HttpPost("import/preview")]
-    [HasPermission("campaign", "manage", "Dept")]
+    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10 * 1024 * 1024)] // 10 MB hard cap; SystemParameters:ImportMaxFileMb is the configurable limit
     [ProducesResponseType<ApiResponse<ImportPreviewDto>>(StatusCodes.Status200OK)]
@@ -96,6 +101,7 @@ public sealed class CampaignCustomersController(
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Preview(Guid campaignId, IFormFile? file, CancellationToken cancellationToken)
     {
+        await access.RequireCampaignAsync(campaignId, User.GetRequiredUserId(), "manage", cancellationToken);
         if (!await XlsxUploadValidator.IsAcceptableAsync(file, parameters.Value.ImportMaxFileMb))
         {
             return InvalidFile();
@@ -107,7 +113,7 @@ public sealed class CampaignCustomersController(
     }
 
     [HttpPost("import/commit")]
-    [HasPermission("campaign", "manage", "Dept")]
+    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10 * 1024 * 1024)]
     [ProducesResponseType<ApiResponse<ImportCommitResultDto>>(StatusCodes.Status200OK)]
@@ -117,6 +123,7 @@ public sealed class CampaignCustomersController(
     [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Commit(Guid campaignId, IFormFile? file, CancellationToken cancellationToken)
     {
+        await access.RequireCampaignAsync(campaignId, User.GetRequiredUserId(), "manage", cancellationToken);
         if (!await XlsxUploadValidator.IsAcceptableAsync(file, parameters.Value.ImportMaxFileMb))
         {
             return InvalidFile();

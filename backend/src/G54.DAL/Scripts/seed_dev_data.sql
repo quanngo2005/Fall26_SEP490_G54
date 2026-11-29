@@ -640,9 +640,10 @@ JOIN kpi_definition k ON k.code = m.kpi_code
 JOIN job_position jp ON jp.code = m.position_code
 ON CONFLICT DO NOTHING;
 
-INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status) VALUES
- ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING')
-ON CONFLICT DO NOTHING;
+INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status, owner_department_id) VALUES
+ ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000002')
+ON CONFLICT (id) DO UPDATE SET owner_department_id = EXCLUDED.owner_department_id
+WHERE business_campaign.owner_department_id IS NULL;
 
 -- A campaign now targets exactly one product (CAMPAIGN_CONTRACT.md §5.5). Keep the row the CampaignLeadWorks
 -- migration keeps on existing databases (equal work counts, oldest row wins), so a reseed does not re-add the other.
