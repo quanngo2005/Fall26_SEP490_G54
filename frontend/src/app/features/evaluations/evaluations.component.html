@@ -5,7 +5,11 @@
     <main class="workspace-content evaluation-page" [attr.aria-busy]="loading()">
       <!-- Breadcrumb navigation -->
       <nav class="breadcrumb-trail" aria-label="Breadcrumb">
-        <span class="breadcrumb-item">{{localization.evaluations.dashboard.breadcrumbUnit}}</span>
+        <span class="breadcrumb-item">
+          {{isBranchMode()
+              ? localization.evaluations.branchPeriods.breadcrumbBranchPerformance
+              : localization.evaluations.dashboard.breadcrumbUnit}}
+        </span>
         <span class="breadcrumb-separator">/</span>
         <span class="breadcrumb-item font-semibold">{{departmentName()}}</span>
         <span class="breadcrumb-separator">/</span>
@@ -20,6 +24,14 @@
           </h1>
         </div>
         <div class="ui-page-actions">
+          @if (isBranchMode() && departmentOptions().length > 1) {
+            <app-ui-select
+              [options]="departmentOptions()"
+              [value]="selectedDepartmentId() ?? ''"
+              [ariaLabel]="localization.evaluations.dashboard.departmentLabel"
+              (valueChange)="onDepartmentSelected($event)"
+            />
+          }
           <app-ui-select
             [options]="periodTypeOptions()"
             [value]="selectedPeriodType()"
@@ -32,18 +44,17 @@
             [ariaLabel]="localization.evaluations.dashboard.periodAria"
             (valueChange)="onPeriodValueSelected($event)"
           />
-          <app-ui-select
-            [options]="compareSelectOptions()"
-            [value]="selectedComparePeriodId() ?? ''"
-            [ariaLabel]="localization.evaluations.dashboard.periodCompareAria"
-            (valueChange)="onCompareValueSelected($event)"
+          <app-compare-slider
+            [mode]="compareMode()"
+            [hasPrevious]="hasPreviousPeriod()"
+            [hasSameLastYear]="hasSameLastYearPeriod()"
+            [previousTooltip]="previousPeriod()?.name ?? ''"
+            [sameLastYearTooltip]="sameLastYearPeriod()?.name ?? ''"
+            (modeChange)="onCompareModeChanged($event)"
           />
-          <button type="button" class="button button-secondary" (click)="openDepartmentRanking()">
-            {{localization.evaluations.departmentRanking.pageTitle}}
-          </button>
           <button
             type="button"
-            class="button button-primary"
+            class="button button-secondary"
             [disabled]="exporting() || loading() || !dashboard()"
             (click)="exportExcel()"
           >
@@ -51,6 +62,17 @@
                 ? localization.evaluations.dashboard.exporting
                 : localization.evaluations.dashboard.exportExcel}}
           </button>
+          @if (isBranchMode()) {
+            <button type="button" class="button button-primary" (click)="openDepartmentRanking()">
+              {{localization.evaluations.departmentApproval.pageTitle}}
+            </button>
+          } @else {
+            <button type="button" class="button button-primary" (click)="openDepartmentRanking()">
+              {{isTeam()
+                  ? localization.evaluations.departmentRanking.proposalPageTitle
+                  : localization.evaluations.departmentRanking.pageTitle}}
+            </button>
+          }
         </div>
       </header>
 
@@ -71,13 +93,13 @@
 
       <!-- 4 Metric Cards -->
       <section class="metric-grid" aria-label="KPI Summary">
-        <!-- Card 1: Điểm hiệu suất bình quân phòng -->
+        <!-- Card 1: Bình quân PE nhân viên -->
         <article
           class="metric-card metric-card-link"
           role="button"
           tabindex="0"
-          (click)="scrollToSection('kpi')"
-          (keydown.enter)="scrollToSection('kpi')"
+          (click)="scrollToSection('table')"
+          (keydown.enter)="scrollToSection('table')"
         >
           <div class="metric-head">
             <span class="metric-title">{{localization.evaluations.dashboard.cardScoreTitle}}</span>
@@ -96,7 +118,31 @@
             >
               {{departmentScore() === null ? emptyValue : (departmentScore()! | appNumber: 1)}}
             </span>
-            <span class="metric-scale font-mono">/ 100</span>
+          </div>
+        </article>
+
+        <!-- Card 2: Điểm PE phòng -->
+        <article
+          class="metric-card metric-card-link"
+          role="button"
+          tabindex="0"
+          (click)="scrollToSection('kpi')"
+          (keydown.enter)="scrollToSection('kpi')"
+        >
+          <div class="metric-head">
+            <span class="metric-title">{{localization.evaluations.dashboard.cardDeptPeTitle}}</span>
+            <span
+              class="metric-pill font-mono"
+              [class.pill-success]="(totalScoreChange() ?? 0) >= 0"
+              [class.pill-warning]="(totalScoreChange() ?? 0) < 0"
+            >
+              {{cardDeptPePillText()}}
+            </span>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value font-mono" [ngClass]="valueToneClass(totalScore(), 80, 60)">
+              {{totalScore() === null ? emptyValue : (totalScore()! | appNumber: 1)}}
+            </span>
           </div>
         </article>
 

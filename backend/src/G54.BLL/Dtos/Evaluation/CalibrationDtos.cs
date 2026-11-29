@@ -1,3 +1,4 @@
+using G54.BLL.Dtos.EvaluationPeriod;
 using G54.DAL.Entities;
 
 namespace G54.BLL.Dtos.Evaluation;
@@ -67,7 +68,8 @@ public sealed record CalibrationEmployeeRowDto(
     string EvaluationStatus,
     Guid? EvaluationId,
     DateTimeOffset? CalculatedAt,
-    IReadOnlyList<string>? ProposedTierExplanation = null);
+    IReadOnlyList<string>? ProposedTierExplanation = null,
+    decimal? RiskPenalty = null);
 
 public sealed record CalibrationOverviewDto(
     CalibrationDepartmentDto Department,
@@ -77,7 +79,8 @@ public sealed record CalibrationOverviewDto(
     List<CalibrationEmployeeRowDto> RankedRoster,
     bool CanSubmit,
     string? OverallStatus,
-    int DisputedPendingCount = 0);
+    int DisputedPendingCount = 0,
+    IReadOnlyList<FocusKpiSummaryDto>? DepartmentFocusKpis = null);
 
 public sealed record CalibrationAdjustmentItemDto(
     Guid EmployeeId,
@@ -122,7 +125,10 @@ public sealed record DepartmentApprovalSummaryDto(
     int TierDCount,
     bool IsQuotaCompliant,
     string? ReviewerComment,
-    DateTimeOffset? SubmittedAt);
+    DateTimeOffset? SubmittedAt,
+    int TierA1Count = 0,
+    int TierA2Count = 0,
+    int TierA3Count = 0);
 
 public sealed record BranchApprovalOverviewDto(
     EvaluationPeriodDto Period,
@@ -134,7 +140,9 @@ public sealed record BranchApprovalOverviewDto(
     bool IsBranchCapCompliant,
     bool CanFinalize,
     List<DepartmentApprovalSummaryDto> Departments,
-    int DisputedPendingCount = 0);
+    int DisputedPendingCount = 0,
+    decimal TierBTargetPercent = 60m,
+    decimal TierCTargetPercent = 15m);
 
 public sealed record RejectCalibrationRequestDto(
     Guid PeriodId,

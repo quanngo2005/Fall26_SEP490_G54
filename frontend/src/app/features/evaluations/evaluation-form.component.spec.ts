@@ -698,6 +698,13 @@ describe('EvaluationFormComponent', () => {
         text().completeLockedNotice,
       );
     });
+
+    it('hides save draft and complete buttons when canEdit is false (self-evaluation or Team Lead)', async () => {
+      await create(buildForm({ canEdit: false, canComplete: false }));
+      const content = fixture.nativeElement.textContent ?? '';
+      expect(content).not.toContain(text().btnSaveDraft);
+      expect(content).not.toContain(text().btnComplete);
+    });
   });
 
   describe('localization', () => {

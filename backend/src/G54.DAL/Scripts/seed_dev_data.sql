@@ -37,7 +37,12 @@ INSERT INTO ranking_slot_quota (id, department_id, tier_code, headcount, created
  (md5('evaluation-demo-slot-KD-A2')::uuid, '5eed0000-0000-0000-0001-000000000002', 'A2', 1, now(), FALSE),
  (md5('evaluation-demo-slot-KD-A3')::uuid, '5eed0000-0000-0000-0001-000000000002', 'A3', 1, now(), FALSE),
  (md5('evaluation-demo-slot-KD-B')::uuid,  '5eed0000-0000-0000-0001-000000000002', 'B',  1, now(), FALSE),
- (md5('evaluation-demo-slot-KD-C')::uuid,  '5eed0000-0000-0000-0001-000000000002', 'C',  2, now(), FALSE)
+ (md5('evaluation-demo-slot-KD-C')::uuid,  '5eed0000-0000-0000-0001-000000000002', 'C',  2, now(), FALSE),
+ (md5('evaluation-demo-slot-KD-N1-A1')::uuid, '5eed0000-0000-0000-0001-000000000004', 'A1', 1, now(), FALSE),
+ (md5('evaluation-demo-slot-KD-N1-A2')::uuid, '5eed0000-0000-0000-0001-000000000004', 'A2', 1, now(), FALSE),
+ (md5('evaluation-demo-slot-KD-N1-A3')::uuid, '5eed0000-0000-0000-0001-000000000004', 'A3', 1, now(), FALSE),
+ (md5('evaluation-demo-slot-KD-N1-B')::uuid,  '5eed0000-0000-0000-0001-000000000004', 'B',  1, now(), FALSE),
+ (md5('evaluation-demo-slot-KD-N1-C')::uuid,  '5eed0000-0000-0000-0001-000000000004', 'C',  1, now(), FALSE)
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -216,15 +221,15 @@ UPDATE evaluation_profile_item SET weight_percent = 4.5455 WHERE evaluation_prof
 UPDATE evaluation_profile_item SET weight_percent = 9.0909 WHERE evaluation_profile_id = '5eed0000-0000-0000-0002-000000000004' AND id <> '5eed0000-0000-0000-0004-00000000040b';
 
 
--- NV001 giám đốc CN, NV002 trưởng phòng KD, NV003 trưởng phòng GD; managers first.
+-- NV001 giám đốc CN, NV002 trưởng nhóm KD 1, NV003 trưởng phòng GD, NV011 trưởng phòng KD; managers first.
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id) VALUES
  ('5eed0000-0000-0000-0007-000000000001', 'NV001', 'Nguyễn Văn An',  'an.nguyen@progest.local', '0901000001', '5eed0000-0000-0000-0001-000000000001', '5eed0000-0000-0000-0006-000000000001', NULL),
- ('5eed0000-0000-0000-0007-000000000002', 'NV002', 'Trần Thị Bình',  'binh.tran@progest.local', '0901000002', '5eed0000-0000-0000-0001-000000000002', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000001'),
+ ('5eed0000-0000-0000-0007-000000000002', 'NV002', 'Trần Thị Bình',  'binh.tran@progest.local', '0901000002', '5eed0000-0000-0000-0001-000000000004', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-000000000003', 'NV003', 'Đỗ Thị Lan',     'lan.do@progest.local',    '0901000003', '5eed0000-0000-0000-0001-000000000003', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-000000000004', 'NV004', 'Lê Minh Châu',   'chau.le@progest.local',   '0901000004', '5eed0000-0000-0000-0001-000000000004', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002'),
  ('5eed0000-0000-0000-0007-000000000005', 'NV005', 'Phạm Quốc Dũng', 'dung.pham@progest.local', '0901000005', '5eed0000-0000-0000-0001-000000000004', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002'),
- ('5eed0000-0000-0000-0007-000000000006', 'NV006', 'Vũ Đức Khang',   'khang.vu@progest.local',  '0901000006', '5eed0000-0000-0000-0001-000000000005', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002'),
- ('5eed0000-0000-0000-0007-000000000007', 'NV007', 'Ngô Thanh Mai',  'mai.ngo@progest.local',   '0901000007', '5eed0000-0000-0000-0001-000000000005', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002'),
+ ('5eed0000-0000-0000-0007-000000000006', 'NV006', 'Vũ Đức Khang',   'khang.vu@progest.local',  '0901000006', '5eed0000-0000-0000-0001-000000000005', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-00000000000b'),
+ ('5eed0000-0000-0000-0007-000000000007', 'NV007', 'Ngô Thanh Mai',  'mai.ngo@progest.local',   '0901000007', '5eed0000-0000-0000-0001-000000000005', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-00000000000b'),
  ('5eed0000-0000-0000-0007-000000000008', 'NV008', 'Hoàng Thu Hà',   'ha.hoang@progest.local',  '0901000008', '5eed0000-0000-0000-0001-000000000006', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000003'),
  ('5eed0000-0000-0000-0007-000000000009', 'NV009', 'Bùi Văn Nam',    'nam.bui@progest.local',   '0901000009', '5eed0000-0000-0000-0001-000000000006', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000003'),
  ('5eed0000-0000-0000-0007-00000000000a', 'NV010', 'Đặng Ngọc Oanh', 'oanh.dang@progest.local', '0901000010', '5eed0000-0000-0000-0001-000000000007', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000003'),
@@ -343,6 +348,7 @@ FROM (VALUES
     ('DEPT_MANAGER', 'EMPLOYEE_READ', 'Department'), ('DEPT_MANAGER', 'EVALUATION_SUBMIT', 'Department'), ('DEPT_MANAGER', 'EVALUATION_CALIBRATE', 'Department'), ('DEPT_MANAGER', 'EVALUATION_CALCULATE', 'Department'),
     ('DEPT_MANAGER', 'CAMPAIGN_READ', 'Department'), ('DEPT_MANAGER', 'CAMPAIGN_MANAGE', 'Department'), ('DEPT_MANAGER', 'HANDOVER_CREATE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_SET_SHARE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('DEPT_MANAGER', 'HANDOVER_MANAGE', 'Own'),
     ('VERIFIER', 'SUBMISSION_READ', 'Department'), ('VERIFIER', 'VERIFICATION_DECIDE', 'Department'), ('VERIFIER', 'KPI_READ', 'All'),
+    ('EMPLOYEE', 'QUEUE_COUNTER_OPERATE', 'Own'), ('DEPT_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Dept'), ('BRANCH_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Branch'),
     ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'), ('EMPLOYEE', 'SUBMISSION_READ', 'Own'),
     ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'), ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'),
     ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'), ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
@@ -2850,5 +2856,44 @@ FROM (VALUES
 ) AS n(id, recipient_code, sender_code, type, severity, title, body, related_type, related_id, age, is_read)
 JOIN employee rec ON rec.employee_code = n.recipient_code
 LEFT JOIN employee snd ON snd.employee_code = n.sender_code
+ON CONFLICT DO NOTHING;
+
+-- ============================================================================
+-- Historical monthly performance evaluations (2025-01..2025-12 & 2026-01..2026-08)
+-- for the 12-month YoY branch performance line chart (2026-09/10 are seeded above).
+-- ============================================================================
+INSERT INTO performance_evaluation (id, employee_id, evaluation_period_id,
+    evaluation_profile_id, total_score, status, calculated_at, approved_at, comment)
+SELECT md5('evaluation-chart-seed-' || e.id::text || '-' || ep.id::text)::uuid,
+       e.id,
+       ep.id,
+       prof.id,
+       ROUND((m.base_score + emp.delta)::numeric, 2),
+       'FINAL'::performance_evaluation_status,
+       (ep.end_date + 1)::timestamp AT TIME ZONE 'UTC',
+       (ep.end_date + 2)::timestamp AT TIME ZONE 'UTC',
+       'Dữ liệu mẫu phục vụ biểu đồ hiệu suất theo tháng / ' || ep.code
+FROM (VALUES
+    ('NV002',  2.1::numeric), ('NV003',  0.8::numeric), ('NV004',  3.4::numeric), ('NV005', -1.2::numeric),
+    ('NV006',  1.5::numeric), ('NV007', -4.5::numeric), ('NV008',  2.8::numeric), ('NV009',  0.4::numeric),
+    ('NV010', -2.3::numeric), ('NV011',  1.9::numeric), ('NV012', -0.9::numeric)
+) emp(employee_code, delta)
+JOIN employee e ON e.employee_code = emp.employee_code
+CROSS JOIN (VALUES
+    ('2025-01', 74.2::numeric), ('2025-02', 75.0::numeric), ('2025-03', 76.4::numeric), ('2025-04', 75.8::numeric),
+    ('2025-05', 77.5::numeric), ('2025-06', 78.9::numeric), ('2025-07', 78.1::numeric), ('2025-08', 79.4::numeric),
+    ('2025-09', 80.2::numeric), ('2025-10', 81.0::numeric), ('2025-11', 80.5::numeric), ('2025-12', 82.3::numeric),
+    ('2026-01', 77.6::numeric), ('2026-02', 78.4::numeric), ('2026-03', 79.8::numeric), ('2026-04', 80.5::numeric),
+    ('2026-05', 81.2::numeric), ('2026-06', 82.6::numeric), ('2026-07', 81.9::numeric), ('2026-08', 83.4::numeric)
+) m(period_code, base_score)
+JOIN evaluation_period ep ON ep.code = m.period_code
+JOIN LATERAL (
+    SELECT p.id
+    FROM evaluation_profile p
+    WHERE p.job_position_id = e.job_position_id
+      AND p.status = 'ACTIVE'
+    ORDER BY p.effective_from ASC, p.version DESC
+    LIMIT 1
+) prof ON TRUE
 ON CONFLICT DO NOTHING;
 

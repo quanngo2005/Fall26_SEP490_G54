@@ -86,6 +86,7 @@ describe('DepartmentRankingComponent', () => {
     ],
     staffRows: [row],
     generatedAt: '2026-10-01T00:00:00Z',
+    isTeam: false,
   };
 
   beforeEach(async () => {
@@ -142,10 +143,10 @@ describe('DepartmentRankingComponent', () => {
     expect(component.totalActual()).toBe(1);
   });
 
-  it('should disable sending to director while the board has blockers', () => {
+  it('should keep sending to director enabled even while the board has blockers', () => {
     expect(component.canSend()).toBeFalse();
     const sendButton = findButton(fixture, 'Gửi giám đốc chi nhánh');
-    expect(sendButton?.disabled).toBeTrue();
+    expect(sendButton?.disabled).toBeFalse();
   });
 
   it('should enable sending to director when the board allows it', () => {
@@ -154,14 +155,25 @@ describe('DepartmentRankingComponent', () => {
     expect(component.canSend()).toBeTrue();
   });
 
-  it('should not open the send confirmation when the board cannot be sent', () => {
+  it('should hide send to director button and show save proposal when isTeam is true', () => {
+    component.board.set({ ...board, isTeam: true });
+    fixture.detectChanges();
+    expect(component.isTeam()).toBeTrue();
+    const sendButton = findButton(fixture, 'Gửi giám đốc chi nhánh');
+    expect(sendButton).toBeUndefined();
+    const saveButton = findButton(fixture, 'Lưu đề xuất xếp loại');
+    expect(saveButton).toBeDefined();
+  });
+
+  it('should open the send confirmation even when canSendToDirector is false', () => {
     component.openConfirmSend();
-    expect(component.confirmSendOpen()).toBeFalse();
+    expect(component.confirmSendOpen()).toBeTrue();
   });
 
   it('should keep adjusting disabled until the ranking lock day is reached', () => {
     expect(component.lockReached()).toBeFalse();
     expect(component.canAdjustRow(row)).toBeTrue();
+    expect(component.canAdjustRow({ ...row, evaluationStatus: 'DRAFT' })).toBeTrue();
     expect(component.canAdjustRow({ ...row, evaluationStatus: 'FINAL' })).toBeFalse();
   });
 
@@ -184,11 +196,11 @@ describe('DepartmentRankingComponent', () => {
   });
 
   it('should require a reason when a tier is changed', () => {
-    component.setFinalTier(row, { target: { value: 'B' } } as unknown as Event);
+    component.setFinalTier(row, 'B');
     expect(component.isTierChanged(row)).toBeTrue();
     expect(component.isReasonMissing(row)).toBeTrue();
 
-    component.setReason(row, { target: { value: 'Hoàn thành vượt chỉ tiêu' } } as unknown as Event);
+    component.setReason(row, 'Hoàn thành vượt chỉ tiêu');
     expect(component.isReasonMissing(row)).toBeFalse();
   });
 

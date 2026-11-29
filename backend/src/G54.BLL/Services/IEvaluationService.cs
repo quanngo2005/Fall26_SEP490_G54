@@ -44,6 +44,20 @@ public interface IEvaluationService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
+    Task<DepartmentEvaluationDashboardDto> GetBranchEvaluationDashboardAsync(
+        Guid? periodId,
+        Guid? comparePeriodId,
+        Guid? departmentId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<DepartmentEvaluationDashboardExportDto> ExportBranchEvaluationDashboardAsync(
+        Guid? periodId,
+        Guid? comparePeriodId,
+        Guid? departmentId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
     Task<CalibrationOverviewDto> GetDepartmentCalibrationAsync(
         Guid periodId,
         Guid? departmentId,
@@ -53,6 +67,11 @@ public interface IEvaluationService
         CancellationToken cancellationToken = default);
 
     Task<CalibrationSubmitResultDto> SubmitDepartmentCalibrationAsync(
+        SubmitCalibrationRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<CalibrationSubmitResultDto> SaveBranchCalibrationAdjustmentsAsync(
         SubmitCalibrationRequestDto request,
         Guid currentUserId,
         CancellationToken cancellationToken = default);

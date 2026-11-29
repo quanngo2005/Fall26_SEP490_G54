@@ -815,6 +815,7 @@ public sealed partial class EvaluationService(
         var downgradeConfiguration = await LoadDowngradeConfigurationAsync(cancellationToken);
         var activePolicy = await TryLoadActiveRankingPolicyAsync(period, cancellationToken);
         var tierCriteria = await EvaluationSettingsService.LoadCriteriaAsync(db, cancellationToken);
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
         var unrankedRows = new List<CalibrationEmployeeRowDto>();
         var disputedEmployeeIds = evaluations.DisputedEmployeeIds();
         var rankingInputs = new List<RankingSubjectInput>();
@@ -873,6 +874,26 @@ public sealed partial class EvaluationService(
             var explanation = totalScore.HasValue
                 ? (dynamicEval?.Explanation ?? BuildLegacyExplanation(totalScore.Value, proposedTier, empRisks, downgradeConfiguration))
                 : null;
+            if (focusKpiIds.Count > 0 && totalScore.HasValue)
+            {
+                var empScore = scoredByEmployee.GetValueOrDefault(emp.Id);
+                if (empScore is null && profilesByPosition.TryGetValue(emp.JobPositionId, out var empProfile))
+                {
+                    var tempScores = await calculator.CalculateAsync(
+                        [new PerformanceScoreSubject(emp.Id, emp.DepartmentId, empProfile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+                        period,
+                        cancellationToken);
+                    empScore = tempScores.GetValueOrDefault(emp.Id);
+                }
+
+                var focusGate = EvaluateFocusKpis(focusKpiIds, empScore, Params.EvalKpiMetThresholdPercent);
+                if (IsTierAboveCap(proposedTier, focusGate.MaxAllowedTier))
+                {
+                    proposedTier = focusGate.MaxAllowedTier;
+                    var focusNote = $"Hạ trần tối đa {focusGate.MaxAllowedTier} do chưa đạt đủ KPI trọng tâm kỳ ({focusGate.MetCount}/{focusGate.TotalCount})";
+                    explanation = [.. (explanation ?? []), focusNote];
+                }
+            }
             var calibratedTier = calibData?.CalibratedTier ?? proposedTier;
             var isAdjusted = !string.Equals(calibratedTier, proposedTier, StringComparison.OrdinalIgnoreCase);
             var coachingFlag = calibData?.CoachingFlag
@@ -899,6 +920,8 @@ public sealed partial class EvaluationService(
 
             var evalStatus = pe != null ? pe.Status.ToEnumString() : "NOT_STARTED";
 
+            var empRiskPenalty = empRisks is { Count: > 0 } ? empRisks.Sum(r => RiskPenalty(r, parameters?.Value)) : 0m;
+
             unrankedRows.Add(new CalibrationEmployeeRowDto(
                 emp.Id,
                 emp.EmployeeCode,
@@ -922,7 +945,8 @@ public sealed partial class EvaluationService(
                 evalStatus,
                 pe?.Id,
                 pe?.CalculatedAt,
-                explanation));
+                explanation,
+                RiskPenalty: empRiskPenalty));
         }
 
         List<CalibrationEmployeeRowDto> rankedRoster;
@@ -989,6 +1013,13 @@ public sealed partial class EvaluationService(
         var canSubmit = period.Status is PeriodStatus.Open or PeriodStatus.InReview
             && overallStatus is not "FINAL";
 
+        var departmentFocusKpis = await ResolveDepartmentFocusKpisAsync(
+            period,
+            deptDto.Id,
+            rosterDepartments.ToList(),
+            employeeIds,
+            cancellationToken);
+
         return new CalibrationOverviewDto(
             deptDto,
             periodDto,
@@ -997,7 +1028,8 @@ public sealed partial class EvaluationService(
             rankedRoster,
             canSubmit,
             overallStatus,
-            disputedEmployeeIds.Count);
+            disputedEmployeeIds.Count,
+            departmentFocusKpis);
     }
 
     public async Task<CalibrationSubmitResultDto> SubmitDepartmentCalibrationAsync(
@@ -1005,6 +1037,19 @@ public sealed partial class EvaluationService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
         => await SubmitDepartmentCalibrationAsync(request, currentUserId, enforceTierAQuota: true, includeSubDepartments: false, cancellationToken: cancellationToken);
+
+    public async Task<CalibrationSubmitResultDto> SaveBranchCalibrationAdjustmentsAsync(
+        SubmitCalibrationRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+        => await SubmitDepartmentCalibrationAsync(
+            request with { IsDraft = false },
+            currentUserId,
+            enforceTierAQuota: false,
+            includeSubDepartments: true,
+            scopeAction: "finalize",
+            isBranchAdjustment: true,
+            cancellationToken: cancellationToken);
 
     /// <summary>
     /// The ranking board applies its own slot rules (`RankingSlotQuota`) instead of the Tier A percent quota (BR-37),
@@ -1016,10 +1061,12 @@ public sealed partial class EvaluationService(
         Guid currentUserId,
         bool enforceTierAQuota,
         bool includeSubDepartments,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string scopeAction = "calibrate",
+        bool isBranchAdjustment = false)
     {
         var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-        await EnsureDepartmentInScopeAsync(currentUserId, "calibrate", reviewer, request.DepartmentId, cancellationToken);
+        await EnsureDepartmentInScopeAsync(currentUserId, scopeAction, reviewer, request.DepartmentId, cancellationToken);
 
         EnsureNoMarkerSyntax(request.Notes, "Notes");
 
@@ -1038,6 +1085,19 @@ public sealed partial class EvaluationService(
             .AsNoTracking()
             .FirstOrDefaultAsync(d => d.Id == request.DepartmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", request.DepartmentId);
+
+        if (!request.IsDraft)
+        {
+            var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+            hierarchy.Nodes.TryGetValue(reviewer.DepartmentId, out var reviewerNode);
+            if (department.LevelType == DepartmentLevelType.Team || reviewerNode?.Level == DepartmentLevelType.Team)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.Conflict,
+                    "Cấp nhóm (Team Lead) chỉ được phép lưu bản ghi đề xuất hiệu chuẩn (nháp) cho Trưởng phòng xem xét, không được gửi trực tiếp lên Giám đốc chi nhánh.",
+                    409);
+            }
+        }
 
         var rosterDepartments = await RosterDepartmentIdsAsync(request.DepartmentId, includeSubDepartments, cancellationToken);
         var employees = await db.Employees
@@ -1078,6 +1138,45 @@ public sealed partial class EvaluationService(
         {
             throw new ValidationException(
                 $"Tier không hợp lệ: {string.Join(", ", unknownTiers.Select(t => t ?? "(trống)"))}. Tier hợp lệ: {string.Join(", ", knownTiers)}.");
+        }
+
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
+        if (focusKpiIds.Count > 0)
+        {
+            var highTierSubjects = adjustmentMap.Values
+                .Where(a => a.CalibratedTier is "A1" or "A2" && employeeMap.ContainsKey(a.EmployeeId))
+                .Select(a => employeeMap[a.EmployeeId])
+                .Where(e => profilesByPosition.ContainsKey(e.JobPositionId))
+                .Select(e => new PerformanceScoreSubject(
+                    e.Id,
+                    e.DepartmentId,
+                    profilesByPosition[e.JobPositionId],
+                    new Dictionary<Guid, QualitativeScoreInputDto>()))
+                .ToList();
+
+            if (highTierSubjects.Count > 0)
+            {
+                var focusScored = await calculator.CalculateAsync(highTierSubjects, period, cancellationToken);
+                var violations = new List<string>();
+                foreach (var subj in highTierSubjects)
+                {
+                    var gate = EvaluateFocusKpis(focusKpiIds, focusScored.GetValueOrDefault(subj.EmployeeId), Params.EvalKpiMetThresholdPercent);
+                    var requestedTier = adjustmentMap[subj.EmployeeId].CalibratedTier;
+                    if (IsTierAboveCap(requestedTier, gate.MaxAllowedTier))
+                    {
+                        var emp = employeeMap[subj.EmployeeId];
+                        violations.Add($"{emp.FullName} ({emp.EmployeeCode}): đạt {gate.MetCount}/{gate.TotalCount} KPI trọng tâm, tối đa {gate.MaxAllowedTier}");
+                    }
+                }
+
+                if (violations.Count > 0)
+                {
+                    throw new BusinessRuleException(
+                        ErrorCodes.Conflict,
+                        $"Không thể xếp hạng A1/A2 cho nhân viên chưa đạt đủ KPI trọng tâm kỳ: {string.Join("; ", violations)}.",
+                        409);
+                }
+            }
         }
 
         var tierACount = adjustmentMap.Values.Count(a => a.CalibratedTier is "A1" or "A2" or "A3");
@@ -1185,7 +1284,7 @@ public sealed partial class EvaluationService(
         }
 
         // If submitting to executive, also ensure any other calculated evaluations in department move to InReview
-        if (!request.IsDraft)
+        if (!request.IsDraft && !isBranchAdjustment)
         {
             foreach (var pe in existingEvaluations)
             {
@@ -1202,7 +1301,7 @@ public sealed partial class EvaluationService(
             cancellationToken);
 
         LogCalibrationSubmitted(logger, request.DepartmentId, request.PeriodId, adjustmentMap.Count, null);
-        if (!request.IsDraft && notifier is not null)
+        if (!request.IsDraft && !isBranchAdjustment && notifier is not null)
         {
             var branchManagerIds = await NotificationRecipients.ActiveBranchManagersAsync(db, cancellationToken);
             if (reviewer.ManagerId is { } reviewerManagerId && !branchManagerIds.Contains(reviewerManagerId))
@@ -1236,28 +1335,32 @@ public sealed partial class EvaluationService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
 
         var period = await db.EvaluationPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
             ?? throw new NotFoundException("Kỳ đánh giá", periodId);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var branchDeptIds = hierarchy.Subtree(reviewer.DepartmentId);
+
         var departments = await db.Departments
             .AsNoTracking()
-            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department)
+            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department && branchDeptIds.Contains(d.Id))
             .OrderBy(d => d.Name)
             .ToListAsync(cancellationToken);
 
-        var deptIds = departments.Select(d => d.Id).ToList();
+        var deptSubtreeMap = departments.ToDictionary(
+            d => d.Id,
+            d => hierarchy.Nodes.ContainsKey(d.Id) ? hierarchy.Subtree(d.Id) : (IReadOnlyCollection<Guid>)[d.Id]);
+
+        var allSubtreeDeptIds = deptSubtreeMap.Values.SelectMany(x => x).Distinct().ToList();
 
         var employees = await db.Employees
             .AsNoTracking()
-            .Where(e => deptIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Where(e => allSubtreeDeptIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .ToListAsync(cancellationToken);
-
-        var empDeptMap = employees.GroupBy(e => e.DepartmentId)
-            .ToDictionary(g => g.Key, g => g.ToList());
 
         var allEmpIds = employees.Select(e => e.Id).ToList();
 
@@ -1277,8 +1380,8 @@ public sealed partial class EvaluationService(
 
         foreach (var dept in departments)
         {
-            empDeptMap.TryGetValue(dept.Id, out var deptEmps);
-            deptEmps ??= new();
+            var subtreeDeptIds = deptSubtreeMap[dept.Id];
+            var deptEmps = employees.Where(e => subtreeDeptIds.Contains(e.DepartmentId)).ToList();
 
             // BR-31: scores under dispute (Disputed_Pending) are hidden from ranking, averages and tier counts.
             var activeDeptEmps = deptEmps.Where(e => !disputedEmployeeIds.Contains(e.Id)).ToList();
@@ -1303,6 +1406,9 @@ public sealed partial class EvaluationService(
             }
 
             int tierA = 0;
+            int tierA1 = 0;
+            int tierA2 = 0;
+            int tierA3 = 0;
             int tierB = 0;
             int tierC = 0;
             int tierD = 0;
@@ -1327,7 +1433,9 @@ public sealed partial class EvaluationService(
                     ?? (pe.TotalScore.HasValue
                         ? TierDeterminer.DetermineTier(pe.TotalScore.Value, empRisks, downgradeConfiguration)
                         : "B");
-                if (tier is "A1" or "A2" or "A3") tierA++;
+                if (tier == "A1") { tierA++; tierA1++; }
+                else if (tier == "A2") { tierA++; tierA2++; }
+                else if (tier == "A3") { tierA++; tierA3++; }
                 else if (tier == "B") tierB++;
                 else if (tier == "C") tierC++;
                 else tierD++;
@@ -1359,7 +1467,7 @@ public sealed partial class EvaluationService(
                 dept.Id,
                 dept.Code,
                 dept.Name,
-                null,
+                ResolveDepartmentManagerName(activeDeptEmps),
                 totalDeptEmps,
                 evaluatedCount,
                 status,
@@ -1371,7 +1479,10 @@ public sealed partial class EvaluationService(
                 tierD,
                 isCompliant,
                 reviewerComment,
-                latestSubmit));
+                latestSubmit,
+                tierA1,
+                tierA2,
+                tierA3));
         }
 
         var branchQuotaPct = Params.TierAQuotaPercent;
@@ -1416,7 +1527,9 @@ public sealed partial class EvaluationService(
             isBranchCompliant,
             canFinalize,
             deptSummaries,
-            disputedPendingCount);
+            disputedPendingCount,
+            Params.TierBTargetPercent,
+            Params.TierCTargetPercent);
     }
 
     public async Task<CalibrationDecisionResultDto> RejectDepartmentCalibrationAsync(
@@ -1447,9 +1560,12 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(d => d.Id == departmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", departmentId);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var rosterDepts = hierarchy.Nodes.ContainsKey(departmentId) ? hierarchy.Subtree(departmentId) : [departmentId];
+
         var deptEmployeeIds = await db.Employees
             .AsNoTracking()
-            .Where(e => e.DepartmentId == departmentId)
+            .Where(e => rosterDepts.Contains(e.DepartmentId))
             .Select(e => e.Id)
             .ToListAsync(cancellationToken);
 
@@ -1526,9 +1642,12 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(d => d.Id == departmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", departmentId);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var rosterDepts = hierarchy.Nodes.ContainsKey(departmentId) ? hierarchy.Subtree(departmentId) : [departmentId];
+
         var deptEmployeeIds = await db.Employees
             .AsNoTracking()
-            .Where(e => e.DepartmentId == departmentId && e.Status == EmployeeStatus.Active)
+            .Where(e => rosterDepts.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .Select(e => e.Id)
             .ToListAsync(cancellationToken);
 
@@ -1605,7 +1724,7 @@ public sealed partial class EvaluationService(
 
         var departments = await db.Departments
             .AsNoTracking()
-            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department)
+            .Where(d => d.Status == RecordStatus.Active && (d.LevelType == DepartmentLevelType.Department || d.LevelType == DepartmentLevelType.Team))
             .Where(d => inScope == null || inScope.Contains(d.Id))
             .ToListAsync(cancellationToken);
 
@@ -1935,7 +2054,7 @@ public sealed partial class EvaluationService(
 
         var branchDepartmentIds = hierarchy.Subtree(branch.Id).ToHashSet();
         var departments = hierarchy.Nodes.Values
-            .Where(n => n.Level == DepartmentLevelType.Department
+            .Where(n => (n.Level == DepartmentLevelType.Department || n.Level == DepartmentLevelType.Team)
                 && n.Status == RecordStatus.Active
                 && branchDepartmentIds.Contains(n.Id)
                 && (inScope is null || inScope.Contains(n.Id)))

@@ -73,12 +73,14 @@
             }
 
             @if (compareOptions().length > 0) {
-              <app-ui-select
-                [options]="compareSelectOptions()"
-                [value]="selectedComparePeriodId() ?? ''"
+              <app-compare-slider
+                [mode]="compareMode()"
                 [disabled]="loading() || saving() || exporting()"
-                [ariaLabel]="localization.evaluationForm.periodCompareAria"
-                (valueChange)="onCompareChange($event)"
+                [hasPrevious]="hasPreviousPeriod()"
+                [hasSameLastYear]="hasSameLastYearPeriod()"
+                [previousTooltip]="previousPeriod()?.name ?? ''"
+                [sameLastYearTooltip]="sameLastYearPeriod()?.name ?? ''"
+                (modeChange)="onCompareModeChanged($event)"
               />
             }
 
@@ -116,22 +118,24 @@
                 {{localization.evaluationForm.btnExport}}
               }
             </button>
-            <button
-              type="button"
-              class="button button-secondary"
-              [disabled]="!canSubmit()"
-              (click)="onSaveDraft()"
-            >
-              {{localization.evaluationForm.btnSaveDraft}}
-            </button>
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="!canSubmit() || !data.canComplete || completeBlocked()"
-              (click)="onCompleteEvaluation()"
-            >
-              {{localization.evaluationForm.btnComplete}}
-            </button>
+            @if (data.canEdit) {
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!canSubmit()"
+                (click)="onSaveDraft()"
+              >
+                {{localization.evaluationForm.btnSaveDraft}}
+              </button>
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="!canSubmit() || !data.canComplete || completeBlocked()"
+                (click)="onCompleteEvaluation()"
+              >
+                {{localization.evaluationForm.btnComplete}}
+              </button>
+            }
           </div>
         </header>
 
@@ -174,7 +178,6 @@
                 {{localization.evaluations.emptyValue}}
               }
             </span>
-            <span class="metric-scale font-mono">/ 100</span>
           </app-metric-card>
 
           <app-metric-card

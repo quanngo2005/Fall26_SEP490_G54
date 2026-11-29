@@ -16,6 +16,20 @@ import { permissionGuard } from './core/permission.guard';
 
 export const routes: Routes = [
   {
+    path: 'queue-lobby',
+    canActivate: [authGuard, permissionGuard('QUEUE_COUNTER_SUPERVISE')],
+    loadComponent: () =>
+      import('./features/queue-counter/queue-lobby.component').then((m) => m.QueueLobbyComponent),
+  },
+  {
+    path: 'queue-counter',
+    canActivate: [authGuard, permissionGuard('QUEUE_COUNTER_OPERATE')],
+    loadComponent: () =>
+      import('./features/queue-counter/queue-counter.component').then(
+        (m) => m.QueueCounterComponent,
+      ),
+  },
+  {
     path: 'sidebar-settings',
     canActivate: [authGuard, adminGuard],
     loadComponent: () =>
@@ -192,10 +206,10 @@ export const routes: Routes = [
   {
     path: 'branch-performance/evaluations',
     canActivate: [authGuard, branchEvaluationGuard],
-    title: 'Kỳ đánh giá chi nhánh',
+    title: 'Đánh giá Chi nhánh',
     loadComponent: () =>
-      import('./features/evaluations/branch-evaluation-list.component').then(
-        (m) => m.BranchEvaluationListComponent,
+      import('./features/evaluations/branch-evaluations.component').then(
+        (m) => m.BranchEvaluationsComponent,
       ),
   },
   {
@@ -206,6 +220,10 @@ export const routes: Routes = [
       import('./features/evaluations/department-ranking-approval/department-ranking-approval.component').then(
         (m) => m.DepartmentRankingApprovalComponent,
       ),
+  },
+  {
+    path: 'branch-performance/evaluations/:periodId/approval',
+    redirectTo: 'branch-performance/evaluations/approval',
   },
   {
     path: 'employees',
@@ -413,6 +431,15 @@ export const routes: Routes = [
     data: { view: 'monitor' },
     loadComponent: () =>
       import('./features/work-board/work-board.component').then((m) => m.WorkBoardComponent),
+  },
+  {
+    path: 'work-announcements',
+    canActivate: [authGuard, permissionGuard('NOTIFICATION_SEND')],
+    title: 'Soạn thông báo nhóm',
+    loadComponent: () =>
+      import('./features/work-board/work-announcement-composer.component').then(
+        (m) => m.WorkAnnouncementComposerComponent,
+      ),
   },
   {
     path: 'handovers',
