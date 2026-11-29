@@ -182,6 +182,87 @@ public sealed class EmployeeImportServiceTests
     }
 
     [Fact]
+    public async Task PreviewAndCommit_ParentAfterChild_AssignsTheParent()
+    {
+        var (db, service) = Create(false);
+        using var source = Workbook(
+            ("NV001", "Child", "child@example.test", "TELLER", "", "ACTIVE"),
+            ("NV002", "Parent", "parent@example.test", "TELLER", "", "ACTIVE"));
+        using var workbook = new XLWorkbook(source);
+        var sheet = workbook.Worksheet(1);
+        sheet.Cell(2, 4).Value = "CHILD";
+        sheet.Cell(2, 6).Value = "PARENT";
+        sheet.Cell(3, 4).Value = "PARENT";
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        file.Position = 0;
+        var preview = await service.PreviewAsync("tree.xlsx", file, CancellationToken.None);
+        Assert.Equal(2, preview.Summary.Valid);
+        Assert.DoesNotContain(db.Departments, d => d.Code == "CHILD");
+        file.Position = 0;
+        await service.CommitAsync(file, CancellationToken.None);
+        Assert.Equal(db.Departments.Single(d => d.Code == "PARENT").Id, db.Departments.Single(d => d.Code == "CHILD").ParentDepartmentId);
+    }
+
+    [Fact]
+    public async Task Preview_ParentCycleThroughDatabase_IsRejected()
+    {
+        var (db, service) = Create(false);
+        var first = new Department { Id = Guid.NewGuid(), Code = "FIRST", Name = "First", LevelType = DepartmentLevelType.Department };
+        var second = new Department { Id = Guid.NewGuid(), Code = "SECOND", Name = "Second", LevelType = DepartmentLevelType.Department, ParentDepartmentId = first.Id };
+        db.Departments.AddRange(first, second);
+        await db.SaveChangesAsync();
+        using var source = Workbook(("NV001", "Employee", "employee@example.test", "TELLER", "", "ACTIVE"));
+        using var workbook = new XLWorkbook(source);
+        workbook.Worksheet(1).Cell(2, 4).Value = "FIRST";
+        workbook.Worksheet(1).Cell(2, 6).Value = "SECOND";
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        file.Position = 0;
+        var preview = await service.PreviewAsync("cycle.xlsx", file, CancellationToken.None);
+        Assert.Contains(preview.Rows.Single().Errors, e => e.Column == "Đơn vị cha" && e.Code == ErrorCodes.DataImportInvalidValue);
+    }
+
+    [Fact]
+    public async Task Preview_InvalidParentRow_CascadesToChildAndKeepsIndependentRow()
+    {
+        var (_, service) = Create(false);
+        using var source = Workbook(
+            ("NV001", "Parent", "bad-email", "TELLER", "", "ACTIVE"),
+            ("NV002", "Child", "child@example.test", "TELLER", "", "ACTIVE"),
+            ("NV003", "Other", "other@example.test", "TELLER", "", "ACTIVE"));
+        using var workbook = new XLWorkbook(source);
+        var sheet = workbook.Worksheet(1);
+        sheet.Cell(2, 4).Value = "PARENT";
+        sheet.Cell(3, 4).Value = "CHILD";
+        sheet.Cell(3, 6).Value = "PARENT";
+        sheet.Cell(4, 4).Value = "OTHER";
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        file.Position = 0;
+        var preview = await service.PreviewAsync("cascade.xlsx", file, CancellationToken.None);
+        Assert.Equal(1, preview.Summary.Valid);
+        Assert.Contains(preview.Rows[1].Errors, e => e.Column == "Đơn vị cha" && e.Code == ErrorCodes.DataImportReferenceNotFound);
+        file.Position = 0;
+        var result = await service.CommitAsync(file, CancellationToken.None);
+        Assert.Equal(1, result.Created);
+        Assert.Equal(2, result.Skipped);
+    }
+
+    [Fact]
+    public async Task Commit_TerminatedExistingEmployee_ClearsTemporaryLockExpiry()
+    {
+        var (db, service) = Create();
+        var account = await db.Accounts.SingleAsync();
+        account.IsLocked = true;
+        account.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+        await db.SaveChangesAsync();
+        await service.CommitAsync(Workbook(("NV888", "Employee", "unrelated@bank.local", "TELLER", "", "TERMINATED")), CancellationToken.None);
+        Assert.True(account.IsLocked);
+        Assert.Null(account.LockedUntil);
+    }
+
+    [Fact]
     public async Task PreviewAsync_ExistingEmployeeCode_IsUpdateAndWritesNothing()
     {
         var (db, service) = Create();

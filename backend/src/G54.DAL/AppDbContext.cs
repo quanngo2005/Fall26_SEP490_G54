@@ -2320,6 +2320,7 @@ public partial class AppDbContext : DbContext
         ConfigureNotifications(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
+        ConfigureWorkTypeMultiplierRequests(modelBuilder);
         ConfigureQualityAssurance(modelBuilder);
         ConfigureRiskEventScreens(modelBuilder);
         ConfigureCallRecordings(modelBuilder);

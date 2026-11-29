@@ -59,6 +59,7 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
   protected readonly notice = signal<
     | 'deleted'
     | 'unlinked'
+    | 'kpiInUse'
     | 'conflict'
     | 'notFound'
     | 'actionError'
@@ -111,7 +112,7 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
     return this.hasPermission('OBJECTIVE_MANAGE');
   }
   protected get canManageKpi(): boolean {
-    return this.hasPermission('KPI_MANAGE');
+    return this.canManage;
   }
   private hasPermission(expected: string): boolean {
     return (this.auth.currentUser()?.permissions ?? []).some((permission) =>
@@ -262,6 +263,13 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
         ) {
           this.traceId.set(error.error.traceId ?? '');
           this.notice.set('conflict');
+          this.open(id);
+        } else if (
+          error instanceof HttpErrorResponse &&
+          error.status === 409 &&
+          error.error?.errorCode === 'OBJECTIVE_KPI_IN_USE_BY_RUNNING_CAMPAIGN'
+        ) {
+          this.notice.set('kpiInUse');
           this.open(id);
         } else if (error instanceof HttpErrorResponse && error.status === 404) {
           this.close();

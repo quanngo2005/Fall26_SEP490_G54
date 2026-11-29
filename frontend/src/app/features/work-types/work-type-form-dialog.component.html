@@ -160,6 +160,11 @@
                   "
                 />
                 <small class="field-hint">{{t.productCodeHint}}</small>
+                @if (productChanged) {
+                  <p class="note" role="note">
+                    {{productCode.trim() ? t.productChangeReset : t.productRemovalKeeps}}
+                  </p>
+                }
                 @if (showFieldError(productCodeError(), conflictError()?.field === 'productCode')) {
                   <p class="field-error" role="alert">
                     {{productCodeError()}}
@@ -240,6 +245,7 @@
                           class="select"
                           [attr.aria-label]="t.colKpi"
                           [ngModel]="row.kpiDefinitionId"
+                          [disabled]="existingRow(row) || expiredRow(row)"
                           (ngModelChange)="updateKpiRow($index, { kpiDefinitionId: $event })"
                         >
                           <option value="">{{t.selectKpi}}</option>
@@ -254,6 +260,7 @@
                           <input
                             type="checkbox"
                             [ngModel]="row.isRequired"
+                            [disabled]="expiredRow(row)"
                             (ngModelChange)="updateKpiRow($index, { isRequired: $event })"
                           />
                           <span class="mobile-label-inline">{{t.colRequired}}</span>
@@ -273,6 +280,7 @@
                           step="0.1"
                           [attr.aria-label]="t.colMultiplier"
                           [ngModel]="row.multiplier"
+                          [disabled]="expiredRow(row) || multiplierLocked"
                           (ngModelChange)="updateMultiplier($index, $event)"
                         />
                       </div>
@@ -287,6 +295,7 @@
                           class="input"
                           [attr.aria-label]="t.colEffectiveFrom"
                           [ngModel]="row.effectiveFrom"
+                          [disabled]="existingRow(row)"
                           (ngModelChange)="updateKpiRow($index, { effectiveFrom: $event })"
                         />
                       </div>
@@ -301,6 +310,7 @@
                           class="input"
                           [attr.aria-label]="t.colEffectiveTo"
                           [ngModel]="row.effectiveTo"
+                          [disabled]="expiredRow(row)"
                           (ngModelChange)="updateKpiRow($index, { effectiveTo: $event })"
                         />
                       </div>
@@ -310,6 +320,7 @@
                           type="button"
                           class="remove-row-btn"
                           [attr.aria-label]="t.removeKpi"
+                          [disabled]="expiredRow(row)"
                           (click)="removeKpiRow($index)"
                         >
                           ×

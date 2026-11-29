@@ -21,6 +21,7 @@ import {
   UiSelectComponent,
 } from '../../shared/ui';
 import { WorkTypeDetailDrawerComponent } from './work-type-detail-drawer.component';
+import { WorkTypeMultiplierPanelComponent } from './work-type-multiplier-panel.component';
 import {
   WorkTypeCreatedResult,
   WorkTypeFormDialogComponent,
@@ -41,6 +42,7 @@ export const UNASSIGNED_POSITION_TAB = '__UNASSIGNED__';
     TablePaginationComponent,
     UiSelectComponent,
     WorkTypeDetailDrawerComponent,
+    WorkTypeMultiplierPanelComponent,
     WorkTypeFormDialogComponent,
   ],
   templateUrl: './work-type-list.component.html',
@@ -67,6 +69,13 @@ export class WorkTypeListComponent extends LocalizedComponent {
       return code === 'WORK_TYPE_MANAGE' || code === FULL_ACCESS_PERMISSION;
     }),
   );
+  protected readonly canApprove = computed(() =>
+    (this.auth.currentUser()?.permissions ?? []).some((permission) => {
+      const code = normalizePermission(permission);
+      return code === 'WORK_TYPE_APPROVE' || code === FULL_ACCESS_PERMISSION;
+    }),
+  );
+  protected readonly multiplierQueueOpen = signal(false);
 
   protected readonly formOpen = signal(false);
   protected readonly editingTarget = signal<{

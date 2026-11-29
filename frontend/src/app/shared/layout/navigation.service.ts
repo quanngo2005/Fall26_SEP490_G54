@@ -128,6 +128,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'targetsAndCampaigns',
     'kpiDefinitions',
     'evaluationProfiles',
+    'workTypes',
     'appeals',
     'notifications',
     'myProfile',

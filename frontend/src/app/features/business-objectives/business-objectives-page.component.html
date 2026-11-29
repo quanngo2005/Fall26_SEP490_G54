@@ -14,7 +14,11 @@
           <p class="ui-page-subtitle">{{localization.businessObjectives.subtitle}}</p>
         </div>
         @if (canManage) {
-          <button type="button" (click)="editing = false; formOpen = true">
+          <button
+            type="button"
+            class="button button-primary"
+            (click)="editing = false; formOpen = true"
+          >
             + {{localization.businessObjectives.create}}
           </button>
         }

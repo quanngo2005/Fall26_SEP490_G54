@@ -33,6 +33,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IKpiMappingService, KpiMappingService>();
         services.AddScoped<IBusinessObjectiveService, BusinessObjectiveService>();
         services.AddScoped<IWorkTypeService, WorkTypeService>();
+        services.AddScoped<IWorkTypeMultiplierRequestService, WorkTypeMultiplierRequestService>();
         services.AddScoped<IPermissionService, PermissionService>();
         services.AddScoped<IStorageService, StorageService>();
         services.AddScoped<IEvidenceService, EvidenceService>();

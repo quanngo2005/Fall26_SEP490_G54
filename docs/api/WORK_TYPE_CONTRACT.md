@@ -1,5 +1,15 @@
 # Work type detail
 
+## Flow 1 contract
+
+Read DTOs expose `updatedAt` as an ISO timestamp; `PUT` accepts optional `expectedUpdatedAt`. A stale supplied timestamp returns 409 `WORK_TYPE_STALE` after locking the work type. A KPI can occur in multiple non-overlapping effective intervals, identified by `(kpiDefinitionId, effectiveFrom)`. Expired intervals are retained; changes to current intervals preserve history and future intervals may be cancelled. Dates use Vietnam business time (UTC+7).
+
+With no product code, administrators can edit multipliers. Assigning or changing a product code sets current and future product mappings to 1.0 from the change date (or their start date, whichever is later), preserving earlier history. Removing the code preserves the existing values. While the code is unchanged, direct multiplier changes are rejected. Existing deployed product values remain intact until a change is requested and approved.
+
+`POST /work-types/{workTypeId}/multiplier-requests` requires `work-type:manage` at `All` and accepts `{ "kpiDefinitionId": "<guid>", "effectiveFrom": "YYYY-MM-DD", "proposedMultiplier": 1.25 }`; it returns 201 and the request. Multipliers range from 0.0001 to 10 with at most four decimal places. `GET` on this resource returns the work type's request history to a manager or approver. `GET /work-types/multiplier-requests?status=PENDING_APPROVAL` returns the approval queue to an approver. `POST /work-types/{workTypeId}/multiplier-requests/{requestId}/approve` has no body; `/reject` requires `{ "reason": "..." }`. Decisions require `work-type:approve` at `All` and return 200 and the request. Requests expose their IDs, product code, original effective interval and multiplier, proposed multiplier, `PENDING_APPROVAL | APPROVED | REJECTED | CANCELLED` status, reason, submitter and decision actor/timestamps. Errors: 400 invalid body, 403 permission, 404 resource mismatch and 409 duplicate pending request, stale state or conflicting configuration.
+
+Mutations and decisions serialize on the work type row in PostgreSQL. Changing or removing a product code cancels pending requests in the same transaction. Approval compares the original code, interval and multiplier and applies the new value from the later of approval day and original start, splitting the interval where required. A work type with request history cannot be deleted; archive it instead. Recorded result snapshots do not change.
+
 Status: backend implemented. Typed client: `frontend/src/app/core/work-type.service.ts`. Routes use the
 backend origin, no API prefix; all responses use `ApiResponse<T>`.
 
@@ -103,7 +113,7 @@ Field rules:
 - `description`: optional, max 2000 chars; blank/whitespace is saved as `null`.
 - `productCode`: optional, max 50 chars; trimmed, blank/whitespace is saved as `null`. Non-null values must be unique across all work types.
 - `kpis`: list of KPI mappings (may be empty `[]`):
-  - `kpiDefinitionId`: required GUID of an existing `ACTIVE` KPI definition; duplicates in the same request are rejected.
+  - `kpiDefinitionId`: required GUID of an existing `ACTIVE` KPI definition; repeated KPI IDs are allowed for non-overlapping intervals.
   - `isRequired`: boolean.
   - `multiplier`: decimal in `(0, 10]` (range `0.0001`–`10`, default `1`).
   - `effectiveFrom`: required date (`YYYY-MM-DD`).
@@ -112,23 +122,23 @@ Field rules:
 Responses:
 
 - `201 Created` with `Location` pointing to `GET /work-types/{id}` and `data`: `WorkTypeDetail`.
-- `400 VALIDATION_ERROR`: invalid/missing fields, `multiplier` out of range, duplicate/empty/inactive `kpiDefinitionId`, or `effectiveTo < effectiveFrom`.
+- `400 VALIDATION_ERROR`: invalid/missing fields, `multiplier` out of range, empty/inactive `kpiDefinitionId`, overlapping intervals for the same KPI, or `effectiveTo < effectiveFrom`.
 - `403 FORBIDDEN`: caller lacks `work-type:manage` (`All`).
 - `409 CONFLICT`: duplicate `code` or duplicate non-null `productCode`.
 
 ### `PUT /work-types/{id}`
 
-Updates a work type and replaces all of its KPI mappings (`WorkTypeKpis` are cleared and re-inserted from `kpis`). Requires `work-type:manage` (`All`).
+Updates a work type and reconciles its KPI mappings, retaining expired history and unchanged IDs. Requires `work-type:manage` (`All`).
 
-Body (`UpdateWorkTypeDto`): same shape and field rules as `POST /work-types`.
+Body (`UpdateWorkTypeDto`): same shape and field rules as `POST /work-types`, plus optional `expectedUpdatedAt` from the latest detail response.
 
 Responses:
 
 - `200 OK` with `data`: updated `WorkTypeDetail`.
-- `400 VALIDATION_ERROR`: same validation rules as `POST /work-types`.
+- `400 VALIDATION_ERROR`: same validation rules as `POST /work-types`, including overlapping intervals.
 - `403 FORBIDDEN`: caller lacks `work-type:manage` (`All`).
 - `404 NOT_FOUND`: unknown `id`.
-- `409 CONFLICT`: duplicate `code` or duplicate non-null `productCode` (excluding the target `id`).
+- `409 CONFLICT`: duplicate `code`, duplicate non-null `productCode`, a stale `expectedUpdatedAt`, or a prohibited direct change to a product multiplier.
 
 ### `PATCH /work-types/{id}/status`
 

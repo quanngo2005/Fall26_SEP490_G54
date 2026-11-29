@@ -78,3 +78,9 @@ Roles are the six codes in `core/role-codes.ts` (EMPLOYEE, DEPT_MANAGER, BRANCH_
 ## Business objectives form and KPI picker (2026-11-29)
 
 - 🟡 Create/edit dialogs and sequential KPI attachment use the existing client, with VI/EN strings. Frontend review passed on 29/11/2026 (1595 tests; three existing SCSS budget warnings). Live admin checks covered create, invalid dates, edit, KPI attachment and VI/EN switch; the picker now refreshes after its API response. BM sees edit controls but cannot link KPI without `kpi:manage`; DM can view without edit controls. Complete responsive, campaign-dropdown and remaining error-path acceptance are still pending.
+- ✅ Create-objective UI (29/11/2026) uses the shared modal, form controls and buttons. Live admin checks covered the layout at 375, 768 and 1440 px, Tab and Escape, focus restoration, required fields, discarding edits, and creating an objective after correcting invalid dates in English. The detail drawer opened after saving. Both records created for this UI check were removed.
+
+## Flow 1 implementation in progress (2026-11-29)
+
+- Objective KPI actions now follow objective management permission and report when a running campaign uses the KPI. One focused component test passed; live role and conflict checks remain pending.
+- Employee/organization import UI and typed client are being connected to preview and commit; live acceptance and complete automated review remain pending. Work-type multiplier approval and quality-ratio removal remain pending.

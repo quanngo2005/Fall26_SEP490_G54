@@ -236,6 +236,13 @@ INSERT INTO employee (id, employee_code, full_name, email, phone, department_id,
  ('5eed0000-0000-0000-0007-000000000016', 'NV022', 'Demo QA',           'qa@bpms.com',           '0901000022', '5eed0000-0000-0000-0001-000000000001', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000001')
 ON CONFLICT DO NOTHING;
 
+-- Manual account-creation demo. Reseeding must not modify an account created by an admin.
+INSERT INTO employee (id, employee_code, full_name, email, department_id, job_position_id, manager_id)
+VALUES ('5eed0000-0000-0000-0007-0000000000f1', 'DEMO-F1-NO-ACCOUNT', 'Demo F1 Account',
+        'demo.f1.account@progest.local', '5eed0000-0000-0000-0001-000000000004',
+        '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002')
+ON CONFLICT DO NOTHING;
+
 -- NV015-NV021: staff of the extra departments (KHCN, KHDN: SALES; DVKH: TELLER), so each has headcount in the
 -- Allocation grid. The first of each department is its head.
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id) VALUES

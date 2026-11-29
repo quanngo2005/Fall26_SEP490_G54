@@ -69,11 +69,7 @@ interface InitialSnapshot {
 }
 
 function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function extractTraceId(error: unknown): string {
@@ -100,6 +96,7 @@ function formatMult(value: number | null): string {
   ],
 })
 export class WorkTypeFormDialogComponent extends LocalizedComponent implements OnInit {
+  private expectedUpdatedAt?: string;
   private readonly api = inject(WorkTypeService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -150,6 +147,14 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
     kpis: [],
     positionIds: [],
   };
+
+  protected get productChanged(): boolean {
+    return this.isEdit() && this.productCode.trim() !== this.initial.productCode;
+  }
+
+  protected get multiplierLocked(): boolean {
+    return !!this.productCode.trim() || !!this.initial.productCode;
+  }
 
   protected readonly savingText = computed(() =>
     this.i18n.translate('workTypeForm.savingProgress', {
@@ -214,16 +219,17 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
       changes.push(t.changeDescription);
     }
 
-    const oldKpis = new Map(this.initial.kpis.map((k) => [k.kpiDefinitionId, k]));
+    const rowKey = (k: WorkTypeFormKpiRow) => `${k.kpiDefinitionId}|${k.effectiveFrom}`;
+    const oldKpis = new Map(this.initial.kpis.map((k) => [rowKey(k), k]));
     const newKpis = new Map(
       this.kpiRows()
         .filter((k) => !!k.kpiDefinitionId)
-        .map((k) => [k.kpiDefinitionId, k]),
+        .map((k) => [rowKey(k), k]),
     );
 
-    for (const [kpiId, oldRow] of oldKpis) {
-      const kpiCode = this.kpiCode(kpiId);
-      const newRow = newKpis.get(kpiId);
+    for (const [key, oldRow] of oldKpis) {
+      const kpiCode = this.kpiCode(oldRow.kpiDefinitionId);
+      const newRow = newKpis.get(key);
       if (!newRow) {
         changes.push(this.i18n.translate('workTypeForm.changeKpiRemoved', { code: kpiCode }));
       } else {
@@ -245,10 +251,12 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
         }
       }
     }
-    for (const [kpiId] of newKpis) {
-      if (!oldKpis.has(kpiId)) {
+    for (const [key, row] of newKpis) {
+      if (!oldKpis.has(key)) {
         changes.push(
-          this.i18n.translate('workTypeForm.changeKpiAdded', { code: this.kpiCode(kpiId) }),
+          this.i18n.translate('workTypeForm.changeKpiAdded', {
+            code: this.kpiCode(row.kpiDefinitionId),
+          }),
         );
       }
     }
@@ -430,14 +438,31 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
     });
   }
 
-  protected availableKpisForRow(index: number): KpiOption[] {
-    const usedElsewhere = new Set(
-      this.kpiRows()
-        .filter((_, i) => i !== index)
-        .map((row) => row.kpiDefinitionId)
-        .filter((id) => !!id),
+  protected availableKpisForRow(index: number): readonly KpiOption[] {
+    const options = this.kpiOptions();
+    const id = this.kpiRows()[index]?.kpiDefinitionId;
+    if (!id || options.some((item) => item.id === id)) return options;
+    const existing = this.editingWorkType()?.kpis.find((item) => item.kpiDefinitionId === id);
+    return existing
+      ? [...options, { id, code: existing.kpiCode, name: existing.kpiName, unit: '' }]
+      : options;
+  }
+
+  protected existingRow(row: WorkTypeFormKpiRow): boolean {
+    return this.initial.kpis.some(
+      (old) =>
+        old.kpiDefinitionId === row.kpiDefinitionId && old.effectiveFrom === row.effectiveFrom,
     );
-    return this.kpiOptions().filter((kpi) => !usedElsewhere.has(kpi.id));
+  }
+
+  protected expiredRow(row: WorkTypeFormKpiRow): boolean {
+    return this.initial.kpis.some(
+      (old) =>
+        old.kpiDefinitionId === row.kpiDefinitionId &&
+        old.effectiveFrom === row.effectiveFrom &&
+        !!old.effectiveTo &&
+        old.effectiveTo < todayIsoDate(),
+    );
   }
 
   protected rowErrors(index: number): string[] {
@@ -449,7 +474,15 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
     if (!row.kpiDefinitionId) {
       errors.push(t.kpiRequired);
     } else if (
-      rows.some((other, i) => i !== index && other.kpiDefinitionId === row.kpiDefinitionId)
+      rows.some(
+        (other, i) =>
+          i !== index &&
+          other.kpiDefinitionId === row.kpiDefinitionId &&
+          !!other.effectiveFrom &&
+          !!row.effectiveFrom &&
+          row.effectiveFrom <= (other.effectiveTo || '9999-12-31') &&
+          other.effectiveFrom <= (row.effectiveTo || '9999-12-31'),
+      )
     ) {
       errors.push(t.kpiDuplicate);
     }
@@ -642,7 +675,7 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
     this.conflictError.set(null);
 
     this.api
-      .updateWorkType(id, payload)
+      .updateWorkType(id, { ...payload, expectedUpdatedAt: this.expectedUpdatedAt })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (savedWorkType) => {
@@ -664,6 +697,7 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
   }
 
   private applyDetail(detail: WorkTypeDetail, positionIds: string[]): void {
+    this.expectedUpdatedAt = detail.updatedAt;
     const kpiRows: WorkTypeFormKpiRow[] = detail.kpis.map((k) => ({
       kpiDefinitionId: k.kpiDefinitionId,
       isRequired: k.isRequired,
@@ -754,6 +788,10 @@ export class WorkTypeFormDialogComponent extends LocalizedComponent implements O
     }
 
     if (status === 409) {
+      if (error instanceof HttpErrorResponse && error.error?.errorCode === 'WORK_TYPE_STALE') {
+        this.saveError.set(this.localization.workTypeForm.staleError);
+        return;
+      }
       const msg = serverMessage(error) ?? this.localization.workTypeForm.saveError;
       const lower = msg.toLowerCase();
       const prodTrimmed = this.productCode.trim();

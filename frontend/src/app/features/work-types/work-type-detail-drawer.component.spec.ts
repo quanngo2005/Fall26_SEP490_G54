@@ -41,6 +41,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
       imports: [WorkTypeDetailDrawerComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
+    TestBed.inject(I18nService).setLanguage('vi');
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(WorkTypeDetailDrawerComponent);
     fixture.componentRef.setInput('workType', detail);

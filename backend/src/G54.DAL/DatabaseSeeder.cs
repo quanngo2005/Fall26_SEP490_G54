@@ -9,7 +9,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
 
     /// <summary>Permissions the SYSTEM_ADMIN role never receives automatically.</summary>
     public static readonly string[] SystemAdminExcludedPermissions =
-        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE"];
+        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE"];
 
     private const string DevSeedResource = "G54.DAL.Scripts.seed_dev_data.sql";
     private const string ConvertTyVndResource = "G54.DAL.Scripts.convert_ty_vnd_kpis_to_vnd.sql";

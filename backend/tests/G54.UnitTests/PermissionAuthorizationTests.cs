@@ -330,6 +330,38 @@ public sealed class PermissionAuthorizationTests
         Assert.Single(response.Data.Permissions);
     }
 
+    [Theory]
+    [InlineData("approve", true)]
+    [InlineData("manage", true)]
+    [InlineData("read", false)]
+    public async Task AuthorizationHandler_AnyOfActions_SucceedsWhenOneIsHeld(string heldAction, bool expected)
+    {
+        var handler = new PermissionAuthorizationHandler(new SingleActionPermissionService(heldAction));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "TestAuth"));
+        var requirement = new PermissionRequirement("work-type", "manage|approve", "All");
+        var context = new AuthorizationHandlerContext([requirement], principal, null);
+
+        await handler.HandleAsync(context);
+
+        Assert.Equal(expected, context.HasSucceeded);
+    }
+
+    private sealed class SingleActionPermissionService(string heldAction) : IPermissionService
+    {
+        public Task<UserPermissionsResponseDto?> GetUserPermissionsAsync(Guid accountId, CancellationToken cancellationToken) =>
+            Task.FromResult<UserPermissionsResponseDto?>(null);
+
+        public Task<IReadOnlyList<UserPermissionDto>> GetEffectivePermissionsAsync(Guid accountId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<UserPermissionDto>>([]);
+
+        public Task<bool> HasPermissionAsync(Guid accountId, string resource, string action, string requiredScope, CancellationToken cancellationToken) =>
+            Task.FromResult(action == heldAction);
+
+        public Task InvalidateUserPermissionsAsync(Guid accountId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task InvalidateRolePermissionsAsync(Guid roleId, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private sealed class FakePermissionService(
         bool hasPermissionResult,
         UserPermissionsResponseDto? userDto = null) : IPermissionService

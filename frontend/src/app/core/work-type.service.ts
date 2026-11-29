@@ -8,6 +8,7 @@ import { PagedResult } from './paged-result.model';
 import {
   CreateWorkTypeRequest,
   KpiOption,
+  MultiplierRequest,
   UpdateWorkTypeRequest,
   WorkTypeDetail,
   WorkTypeFilter,
@@ -57,6 +58,50 @@ export class WorkTypeService {
   updateWorkType(id: string, payload: UpdateWorkTypeRequest): Observable<WorkTypeDetail> {
     return this.http
       .put<ApiResponse<WorkTypeDetail>>(`${this.url}/${encodeURIComponent(id)}`, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  multiplierHistory(id: string): Observable<MultiplierRequest[]> {
+    return this.http
+      .get<ApiResponse<MultiplierRequest[]>>(
+        `${this.url}/${encodeURIComponent(id)}/multiplier-requests`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  multiplierQueue(): Observable<MultiplierRequest[]> {
+    return this.http
+      .get<ApiResponse<MultiplierRequest[]>>(`${this.url}/multiplier-requests`, {
+        params: { status: 'PENDING_APPROVAL' },
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  proposeMultiplier(
+    id: string,
+    kpiDefinitionId: string,
+    effectiveFrom: string,
+    proposedMultiplier: number,
+  ): Observable<MultiplierRequest> {
+    return this.http
+      .post<ApiResponse<MultiplierRequest>>(
+        `${this.url}/${encodeURIComponent(id)}/multiplier-requests`,
+        { kpiDefinitionId, effectiveFrom, proposedMultiplier },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  decideMultiplier(
+    workTypeId: string,
+    requestId: string,
+    reason?: string,
+  ): Observable<MultiplierRequest> {
+    const action = reason === undefined ? 'approve' : 'reject';
+    return this.http
+      .post<ApiResponse<MultiplierRequest>>(
+        `${this.url}/${encodeURIComponent(workTypeId)}/multiplier-requests/${encodeURIComponent(requestId)}/${action}`,
+        reason === undefined ? null : { reason },
+      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

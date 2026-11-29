@@ -173,7 +173,6 @@
                   <th scope="col">{{t.colPeriod}}</th>
                   <th scope="col" class="col-num">{{t.colGroups}}</th>
                   <th scope="col" class="col-num">{{t.colWeight}}</th>
-                  <th scope="col" class="col-num">{{t.colQualityRatio}}</th>
                   <th scope="col">{{t.colStatus}}</th>
                   <th scope="col">{{t.colUpdated}}</th>
                   <th scope="col">
@@ -227,7 +226,6 @@
                         <small>{{rowCheckboxTitle(item)}}</small>
                       }
                     </td>
-                    <td class="col-num muted">{{t.qualityUnavailable}}</td>
                     <td>
                       <app-status-badge [tone]="statusTone(item.status)">
                         {{statusLabel(item.status)}}
@@ -260,7 +258,7 @@
                   </tr>
                 } @empty {
                   <tr>
-                    <td [attr.colspan]="canManage() ? 10 : 9" class="ui-empty-cell">
+                    <td [attr.colspan]="canManage() ? 9 : 8" class="ui-empty-cell">
                       {{t.empty}}
                     </td>
                   </tr>

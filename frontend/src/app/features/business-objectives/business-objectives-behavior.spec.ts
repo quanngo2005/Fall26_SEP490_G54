@@ -17,7 +17,7 @@ describe('Business objectives list and drawer', () => {
         {
           provide: AuthService,
           useValue: {
-            currentUser: () => ({ permissions: ['OBJECTIVE_MANAGE', 'KPI_MANAGE'] }),
+            currentUser: () => ({ permissions: ['OBJECTIVE_MANAGE'] }),
             isAuthenticated: () => true,
           },
         },
@@ -51,6 +51,9 @@ describe('Business objectives list and drawer', () => {
     });
     fixture.detectChanges();
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    expect(
+      buttons.find((button) => button.textContent?.trim() === 'Gắn KPI')?.disabled,
+    ).toBeFalse();
     buttons.find((button) => button.textContent?.trim() === 'Xóa')?.click();
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Không thể xóa');

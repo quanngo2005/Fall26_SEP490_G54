@@ -225,7 +225,7 @@ public sealed class EmployeeImportService(
             }
         }
 
-        // Manager codes must exist in the DB or on a VALID row in the file; cascade until stable.
+        // References must remain valid after any invalid rows have been removed.
         bool changed;
         do
         {
@@ -252,6 +252,49 @@ public sealed class EmployeeImportService(
                     {
                         changed = true;
                     }
+                }
+            }
+
+            var validRows = rows.Where(r => r.Errors.Count == 0).ToList();
+            var available = ctx.DepartmentsByCode.Keys
+                .Concat(validRows.SelectMany(r => new[] { r.BranchCode!, r.DeptCode! }))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in validRows.Where(r => !available.Contains(r.DeptParentCode!)))
+            {
+                row.AddError(DeptParentHeader, ErrorCodes.DataImportReferenceNotFound, $"Đơn vị cha '{row.DeptParentCode}' không tồn tại.");
+                changed = true;
+            }
+
+            // Start with the persisted tree, then overlay the first valid proposal for each code.
+            var byId = ctx.DepartmentsByCode.Values.ToDictionary(d => d.Id);
+            var parents = ctx.DepartmentsByCode.Values.ToDictionary(
+                d => d.Code,
+                d => d.ParentDepartmentId is Guid id && byId.TryGetValue(id, out var parent) ? parent.Code : null,
+                StringComparer.OrdinalIgnoreCase);
+            validRows = rows.Where(r => r.Errors.Count == 0).ToList();
+            foreach (var row in validRows.DistinctBy(r => r.BranchCode, StringComparer.OrdinalIgnoreCase))
+            {
+                parents[row.BranchCode!] = null;
+            }
+
+            foreach (var row in validRows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+            {
+                parents[row.DeptCode!] = row.DeptParentCode;
+            }
+
+            foreach (var row in validRows)
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string? code = row.DeptCode;
+                while (code is not null && seen.Add(code) && parents.TryGetValue(code, out var parent))
+                {
+                    code = parent;
+                }
+
+                if (code is not null && seen.Contains(code))
+                {
+                    row.AddError(DeptParentHeader, ErrorCodes.DataImportInvalidValue, "Quan hệ đơn vị cha tạo thành vòng lặp.");
+                    changed = true;
                 }
             }
         }
@@ -338,11 +381,6 @@ public sealed class EmployeeImportService(
 
     private async Task<ImportContext> LoadContextAsync(List<EmployeeOrgRow> rows, CancellationToken ct)
     {
-        var orgCodes = rows
-            .SelectMany(r => new[] { r.BranchCode, r.DeptCode, r.DeptParentCode })
-            .OfType<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
         var employeeCodes = rows
             .SelectMany(r => new[] { r.EmployeeCode, r.ManagerCode })
             .OfType<string>()
@@ -355,7 +393,8 @@ public sealed class EmployeeImportService(
             .ToList();
 
         // Tracked on purpose: upserts mutate these entities (the repository ListAsync is AsNoTracking).
-        var departments = await db.Departments.Where(d => orgCodes.Contains(d.Code)).ToListAsync(ct);
+        // The full tree is needed to detect cycles through existing ancestors.
+        var departments = await db.Departments.ToListAsync(ct);
         var employees = await db.Employees.Where(e => employeeCodes.Contains(e.EmployeeCode)).ToListAsync(ct);
         var jobPositions = await uow.JobPositions.ListAsync(ct);
         var roles = await db.Roles.AsNoTracking().ToListAsync(ct);
@@ -427,8 +466,12 @@ public sealed class EmployeeImportService(
 
         foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
         {
-            var parentId = departments.TryGetValue(row.DeptParentCode!, out var parent) ? parent.Id : (Guid?)null;
-            UpsertDepartment(row.DeptCode!, row.DeptName!, DepartmentLevelType.Department, parentId, departments);
+            UpsertDepartment(row.DeptCode!, row.DeptName!, DepartmentLevelType.Department, null, departments);
+        }
+
+        foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+        {
+            departments[row.DeptCode!].ParentDepartmentId = departments[row.DeptParentCode!].Id;
         }
 
         var employees = new Dictionary<string, Employee>(ctx.EmployeesByCode, StringComparer.OrdinalIgnoreCase);
@@ -484,6 +527,7 @@ public sealed class EmployeeImportService(
             if (account is not null && row.Status == EmployeeStatus.Terminated)
             {
                 account.IsLocked = true;
+                account.LockedUntil = null;
             }
         }
 

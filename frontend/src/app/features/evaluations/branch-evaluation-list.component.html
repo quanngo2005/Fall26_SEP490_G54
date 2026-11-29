@@ -99,9 +99,6 @@
                   <th scope="col" class="th-time">
                     {{localization.evaluations.branchPeriods.colTime}}
                   </th>
-                  <th scope="col" class="th-ratio">
-                    {{localization.evaluations.branchPeriods.colQualityRatio}}
-                  </th>
                   <th scope="col" class="th-submitted">
                     {{localization.evaluations.branchPeriods.colSubmitted}}
                   </th>
@@ -130,13 +127,6 @@
                     <!-- THỜI GIAN -->
                     <td class="cell-time">
                       <span>{{period.startDate | appDate}} – {{period.endDate | appDate}}</span>
-                    </td>
-
-                    <!-- Q. RATIO -->
-                    <td class="cell-ratio">
-                      <span>{{period.qualityRatio === null
-                          ? localization.evaluations.branchPeriods.notAvailable
-                          : (period.qualityRatio | appNumber: 1)}}</span>
                     </td>
 
                     <!-- ĐÃ GỬI -->
@@ -282,7 +272,6 @@
             <span class="step-box">{{localization.evaluations.branchPeriods.lifecycleStep5}}</span>
           </div>
         </div>
-        <p class="lifecycle-note">{{localization.evaluations.branchPeriods.qualityRatioNote}}</p>
       </section>
     </main>
   </div>

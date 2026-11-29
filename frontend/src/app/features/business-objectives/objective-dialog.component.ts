@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { A11yModule } from '@angular/cdk/a11y';
 import {
   Component,
   ChangeDetectorRef,
@@ -22,9 +23,13 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 @Component({
   selector: 'app-objective-dialog',
   standalone: true,
-  imports: [FormsModule],
+  imports: [A11yModule, FormsModule],
   templateUrl: './objective-dialog.component.html',
-  styleUrl: './objective-dialog.component.scss',
+  styleUrls: [
+    '../../shared/ui/ui-controls.scss',
+    '../../shared/ui/modal.scss',
+    './objective-form.scss',
+  ],
 })
 export class ObjectiveDialogComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(BusinessObjectiveService);
@@ -111,7 +116,7 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
     else this.dismissed.emit();
   }
   protected save(): void {
-    if (this.saving || this.loading || (this.objective && !this.dirty)) return;
+    if (this.discard || this.saving || this.loading || (this.objective && !this.dirty)) return;
     this.attempted = true;
     this.codeError = false;
     this.parentError = false;

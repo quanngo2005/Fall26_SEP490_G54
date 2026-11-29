@@ -6,6 +6,7 @@ import { WorkTypeDetail, WorkTypeStatus } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
 import { COMPLETED_WORK_STATUSES, OPEN_WORK_STATUSES, WorkStatus } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { WorkTypeMultiplierPanelComponent } from './work-type-multiplier-panel.component';
 
 interface WorkUsage {
   open: number;
@@ -16,6 +17,7 @@ interface WorkUsage {
 @Component({
   selector: 'app-work-type-detail-drawer',
   standalone: true,
+  imports: [WorkTypeMultiplierPanelComponent],
   templateUrl: './work-type-detail-drawer.component.html',
   styleUrl: './work-type-detail-drawer.component.scss',
 })
@@ -26,17 +28,20 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
   readonly workType = input.required<WorkTypeDetail>();
   readonly assignedPositions = input<readonly string[]>([]);
   readonly canManage = input<boolean>(false);
+  readonly canApprove = input<boolean>(false);
   readonly closeDrawer = output<void>();
   /** Emitted when the user clicks Edit in the drawer. */
   readonly editRequested = output<{ workType: WorkTypeDetail; openWorksCount: number }>();
   /** Emitted after a successful status change so the list can reload. */
   readonly changed = output<WorkTypeStatus>();
+  readonly multiplierChanged = output<void>();
 
   /** null while loading or when the work list could not be read; never a made-up number. */
   protected readonly usage = signal<WorkUsage | null>(null);
   protected readonly confirmingStatus = signal(false);
   protected readonly saving = signal(false);
   protected readonly actionFailed = signal(false);
+  protected readonly multiplierOpen = signal(false);
 
   constructor() {
     super();

@@ -10,7 +10,7 @@ import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
-import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
+import { AppDatePipe } from '../../shared/pipes';
 import { SelectOption, StatusBadgeComponent, UiSelectComponent } from '../../shared/ui';
 
 const TOAST_DURATION_MS = 4000;
@@ -25,7 +25,6 @@ const TOAST_DURATION_MS = 4000;
     SidebarComponent,
     LayoutIconComponent,
     AppDatePipe,
-    AppNumberPipe,
     StatusBadgeComponent,
     UiSelectComponent,
   ],

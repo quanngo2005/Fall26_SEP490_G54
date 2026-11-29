@@ -57,5 +57,5 @@ parsed with `EnumApiFormat.ParseEnum()`; an unknown value or an ordinal is 400 `
 ## Not covered
 
 - Changes of an objective are written to `audit_logs` by the database change interceptor; there is no separate endpoint.
-- Linking KPIs to an objective stays in `KpiMappingController` (`/business-objectives/{objectiveId}/kpis`), unchanged.
+- Linking KPIs uses `POST /business-objectives/{objectiveId}/kpis` with `{ "kpiDefinitionId": "<guid>" }` and unlinking uses `DELETE /business-objectives/{objectiveId}/kpis/{kpiDefinitionId}`. Both require `objective:manage` scope `All`. Only ACTIVE KPIs can be linked. A duplicate, including a concurrent duplicate, returns 409. Unlinking a KPI used by an effective work-type mapping in a RUNNING campaign of this objective returns 409 `OBJECTIVE_KPI_IN_USE_BY_RUNNING_CAMPAIGN`; other KPI links can still be removed. Dates are evaluated in UTC+7.
 - Updates do not check for concurrent edits (last write wins).

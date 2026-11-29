@@ -11,8 +11,9 @@ using Microsoft.Extensions.Logging;
 
 namespace G54.BLL.Services;
 
-public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> logger) : IWorkTypeService
+public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> logger, TimeProvider? timeProvider = null) : IWorkTypeService
 {
+    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private static readonly Action<ILogger, string, Guid, Exception?> LogWorkTypeAudit =
         LoggerMessage.Define<string, Guid>(LogLevel.Information, new EventId(1, "WorkTypeAudit"), "WorkType audit: Action={Action}, EntityId={EntityId}");
 
@@ -64,7 +65,7 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
                 WorkTypeId = workType.Id,
                 KpiDefinitionId = kpiItem.KpiDefinitionId,
                 IsRequired = kpiItem.IsRequired,
-                Multiplier = kpiItem.Multiplier,
+                Multiplier = productCode is null ? kpiItem.Multiplier : 1m,
                 EffectiveFrom = kpiItem.EffectiveFrom,
                 EffectiveTo = kpiItem.EffectiveTo,
                 UpdatedAt = DateTimeOffset.UtcNow,
@@ -176,10 +177,15 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         ValidateInput(dto.Code, dto.Name);
         ValidateKpiDateRanges(dto.Kpis);
 
+        await using var transaction = await WorkTypeTransaction.LockAsync(db, id, cancellationToken);
         var workType = await db.WorkTypes
             .Include(w => w.WorkTypeKpis)
             .SingleOrDefaultAsync(w => w.Id == id, cancellationToken)
             ?? throw new NotFoundException("WorkType", id);
+        if (dto.ExpectedUpdatedAt.HasValue && dto.ExpectedUpdatedAt.Value != workType.UpdatedAt)
+        {
+            throw new ConflictException("Loại công việc đã thay đổi. Vui lòng tải lại trước khi lưu.", ErrorCodes.WorkTypeStale);
+        }
 
         var code = dto.Code.Trim();
         await EnsureCodeUniqueAsync(code, id, cancellationToken);
@@ -187,44 +193,47 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         var productCode = NormalizeOptional(dto.ProductCode);
         await EnsureProductCodeUniqueAsync(productCode, id, cancellationToken);
 
-        var kpiIds = dto.Kpis.Select(k => k.KpiDefinitionId).Distinct().ToList();
+        var kpiIds = dto.Kpis.Where(k => !workType.WorkTypeKpis.Any(existing => existing.KpiDefinitionId == k.KpiDefinitionId))
+            .Select(k => k.KpiDefinitionId).Distinct().ToList();
         if (kpiIds.Count > 0)
         {
             await EnsureKpisActiveAsync(kpiIds, cancellationToken);
+        }
+
+        var oldProductCode = workType.ProductCode;
+        var today = time.GetBusinessToday();
+        var newMappings = ReconcileMappings(workType, dto.Kpis, oldProductCode, productCode, today, time.GetUtcNow());
+        if (oldProductCode != productCode)
+        {
+            var pending = await db.WorkTypeMultiplierRequests.Where(r => r.WorkTypeId == id && r.Status == "PENDING_APPROVAL")
+                .ToListAsync(cancellationToken);
+            foreach (var request in pending)
+            {
+                request.Status = "CANCELLED";
+                request.Reason = productCode is null ? "Mã sản phẩm đã được gỡ" : "Mã sản phẩm đã đổi";
+                request.DecidedAt = time.GetUtcNow();
+            }
         }
 
         workType.Code = code;
         workType.Name = dto.Name.Trim();
         workType.Description = NormalizeOptional(dto.Description);
         workType.ProductCode = productCode;
-        workType.UpdatedAt = DateTimeOffset.UtcNow;
-
-        db.WorkTypeKpis.RemoveRange(workType.WorkTypeKpis);
-        foreach (var kpiItem in dto.Kpis)
-        {
-            var newKpi = new WorkTypeKpi
-            {
-                Id = Guid.NewGuid(),
-                WorkTypeId = workType.Id,
-                KpiDefinitionId = kpiItem.KpiDefinitionId,
-                IsRequired = kpiItem.IsRequired,
-                Multiplier = kpiItem.Multiplier,
-                EffectiveFrom = kpiItem.EffectiveFrom,
-                EffectiveTo = kpiItem.EffectiveTo,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            };
-            db.WorkTypeKpis.Add(newKpi);
-        }
+        workType.UpdatedAt = time.GetUtcNow();
 
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            db.WorkTypeKpis.AddRange(newMappings);
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (IsProductCodeUniqueViolation(ex))
         {
             throw new ConflictException($"Mã sản phẩm '{productCode}' đã được gán cho loại công việc khác.");
         }
 
+        if (transaction is not null) await transaction.DisposeAsync();
         await RecordAuditLogAsync("UPDATE_WORK_TYPE", id);
 
         return await GetRequiredWorkTypeAsync(id, cancellationToken);
@@ -237,6 +246,7 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
     {
         var status = EnumApiFormat.ParseRequiredEnum<RecordStatus>(dto.Status, "status");
 
+        await using var transaction = await WorkTypeTransaction.LockAsync(db, id, cancellationToken);
         var workType = await db.WorkTypes.SingleOrDefaultAsync(w => w.Id == id, cancellationToken)
             ?? throw new NotFoundException("WorkType", id);
 
@@ -244,6 +254,7 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         workType.UpdatedAt = DateTimeOffset.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         await RecordAuditLogAsync("CHANGE_WORK_TYPE_STATUS", id);
     }
 
@@ -251,13 +262,14 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         Guid id,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction = await WorkTypeTransaction.LockAsync(db, id, cancellationToken);
         var workType = await db.WorkTypes
             .Include(w => w.WorkTypeKpis)
             .SingleOrDefaultAsync(w => w.Id == id, cancellationToken)
             ?? throw new NotFoundException("WorkType", id);
 
         var hasWorks = await db.Works.AnyAsync(w => w.WorkTypeId == id, cancellationToken);
-        if (hasWorks)
+        if (hasWorks || await db.WorkTypeMultiplierRequests.AnyAsync(r => r.WorkTypeId == id, cancellationToken))
         {
             throw new ConflictException("Không thể xóa loại công việc đã phát sinh công việc thực tế. Vui lòng chuyển trạng thái sang Lưu trữ (Archived).");
         }
@@ -265,6 +277,7 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         db.WorkTypeKpis.RemoveRange(workType.WorkTypeKpis);
         db.WorkTypes.Remove(workType);
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         await RecordAuditLogAsync("DELETE_WORK_TYPE", id);
     }
@@ -315,6 +328,97 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         }
     }
 
+    private List<WorkTypeKpi> ReconcileMappings(
+        WorkType workType, List<WorkTypeKpiItemDto> items, string? oldProductCode, string? productCode,
+        DateOnly today, DateTimeOffset now)
+    {
+        var existing = workType.WorkTypeKpis.ToList();
+        if (oldProductCode is not null && productCode is null) return [];
+        var desired = items.ToDictionary(k => (k.KpiDefinitionId, k.EffectiveFrom));
+        var additions = new List<WorkTypeKpi>();
+        var original = existing.Select(k => (k.KpiDefinitionId, k.EffectiveFrom, k.EffectiveTo, k.Multiplier)).ToList();
+        var productChanged = oldProductCode != productCode;
+
+        foreach (var old in existing)
+        {
+            if (old.EffectiveTo < today) continue;
+            if (!desired.Remove((old.KpiDefinitionId, old.EffectiveFrom), out var item))
+            {
+                if (old.EffectiveFrom > today) db.WorkTypeKpis.Remove(old);
+                else old.EffectiveTo = old.EffectiveFrom == today ? today : today.AddDays(-1);
+                continue;
+            }
+
+            if (oldProductCode is not null && !productChanged && old.Multiplier != item.Multiplier)
+                throw new ConflictException("Hệ số sản phẩm phải được thay đổi qua đề xuất duyệt.");
+            var multiplier = productChanged && productCode is not null ? 1m :
+                oldProductCode is not null ? old.Multiplier : item.Multiplier;
+            var changed = old.IsRequired != item.IsRequired || old.Multiplier != multiplier || old.EffectiveTo != item.EffectiveTo;
+            if (!changed) continue;
+            if (old.EffectiveFrom < today)
+            {
+                if (item.EffectiveTo < today) throw new ValidationException("Ngày kết thúc mới không được trước ngày thay đổi.");
+                old.EffectiveTo = today.AddDays(-1);
+                old.UpdatedAt = now;
+                additions.Add(new WorkTypeKpi
+                {
+                    Id = Guid.NewGuid(),
+                    WorkTypeId = workType.Id,
+                    KpiDefinitionId = old.KpiDefinitionId,
+                    IsRequired = item.IsRequired,
+                    Multiplier = multiplier,
+                    ValueSource = old.ValueSource,
+                    EffectiveFrom = today,
+                    EffectiveTo = item.EffectiveTo,
+                    UpdatedAt = now,
+                });
+            }
+            else
+            {
+                old.IsRequired = item.IsRequired;
+                old.Multiplier = multiplier;
+                old.EffectiveTo = item.EffectiveTo;
+                old.UpdatedAt = now;
+            }
+        }
+
+        foreach (var item in desired.Values)
+        {
+            // Legacy payloads may include immutable expired mappings.
+            if (item.EffectiveTo < today && existing.Any(k => k.KpiDefinitionId == item.KpiDefinitionId && k.EffectiveFrom == item.EffectiveFrom)) continue;
+            if (item.EffectiveTo < today) throw new ValidationException("Không thể tạo liên kết đã hết hiệu lực.");
+            if (oldProductCode is not null && !productChanged &&
+                (item.Multiplier != 1m || original.Any(k => k.KpiDefinitionId == item.KpiDefinitionId &&
+                    k.EffectiveFrom <= (item.EffectiveTo ?? DateOnly.MaxValue) && item.EffectiveFrom <= (k.EffectiveTo ?? DateOnly.MaxValue) &&
+                    k.Multiplier != item.Multiplier)))
+                throw new ConflictException("Hệ số sản phẩm phải được thay đổi qua đề xuất duyệt.");
+            additions.Add(new WorkTypeKpi
+            {
+                Id = Guid.NewGuid(),
+                WorkTypeId = workType.Id,
+                KpiDefinitionId = item.KpiDefinitionId,
+                IsRequired = item.IsRequired,
+                Multiplier = productCode is null ? item.Multiplier : 1m,
+                EffectiveFrom = item.EffectiveFrom,
+                EffectiveTo = item.EffectiveTo,
+                UpdatedAt = now,
+            });
+        }
+
+        var result = existing.Where(k => db.Entry(k).State != EntityState.Deleted).Concat(additions);
+        foreach (var group in result.GroupBy(k => k.KpiDefinitionId))
+        {
+            var ordered = group.OrderBy(k => k.EffectiveFrom).ToList();
+            for (var i = 1; i < ordered.Count; i++)
+            {
+                if (!ordered[i - 1].EffectiveTo.HasValue || ordered[i - 1].EffectiveTo >= ordered[i].EffectiveFrom)
+                    throw new ValidationException("Các khoảng hiệu lực của cùng KPI không được chồng lấn.");
+            }
+        }
+
+        return additions;
+    }
+
     private static void ValidateKpiDateRanges(List<WorkTypeKpiItemDto> kpis)
     {
         if (kpis is null || kpis.Count == 0)
@@ -322,12 +426,10 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
             return;
         }
 
-        var duplicateKpi = kpis
-            .GroupBy(k => k.KpiDefinitionId)
-            .FirstOrDefault(g => g.Count() > 1);
+        var duplicateKpi = kpis.GroupBy(k => (k.KpiDefinitionId, k.EffectiveFrom)).FirstOrDefault(g => g.Count() > 1);
         if (duplicateKpi is not null)
         {
-            throw new ValidationException($"Danh sách KPI cấu hình chứa KPI trùng lặp (ID: {duplicateKpi.Key}).");
+            throw new ValidationException("Danh sách chứa hai liên kết KPI cùng ngày bắt đầu.");
         }
 
         foreach (var kpi in kpis)
@@ -337,10 +439,28 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
                 throw new ValidationException("KpiDefinitionId không được để trống.");
             }
 
+            if (kpi.EffectiveFrom == default)
+            {
+                throw new ValidationException("Ngày bắt đầu hiệu lực là bắt buộc.");
+            }
+
+            if (kpi.Multiplier < 0.0001m || kpi.Multiplier > 10m || decimal.Round(kpi.Multiplier, 4) != kpi.Multiplier)
+            {
+                throw new ValidationException("Hệ số phải từ 0.0001 đến 10 và tối đa bốn chữ số thập phân.");
+            }
+
             if (kpi.EffectiveTo.HasValue && kpi.EffectiveTo.Value < kpi.EffectiveFrom)
             {
                 throw new ValidationException($"Ngày kết thúc ({kpi.EffectiveTo:yyyy-MM-dd}) không được nhỏ hơn ngày bắt đầu ({kpi.EffectiveFrom:yyyy-MM-dd}).");
             }
+        }
+
+        foreach (var group in kpis.GroupBy(k => k.KpiDefinitionId))
+        {
+            var ordered = group.OrderBy(k => k.EffectiveFrom).ToList();
+            for (var i = 1; i < ordered.Count; i++)
+                if (!ordered[i - 1].EffectiveTo.HasValue || ordered[i - 1].EffectiveTo >= ordered[i].EffectiveFrom)
+                    throw new ValidationException("Các khoảng hiệu lực của cùng KPI không được chồng lấn.");
         }
     }
 

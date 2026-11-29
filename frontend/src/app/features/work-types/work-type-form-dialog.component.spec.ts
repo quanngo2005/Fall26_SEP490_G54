@@ -87,7 +87,7 @@ describe('WorkTypeFormDialogComponent', () => {
     expect(root.querySelector('#wt-code')).not.toBeNull();
   });
 
-  it('validates step 2 KPI rows, hides selected KPIs from other rows, and shows empty note', () => {
+  it('allows repeated KPIs for different intervals and validates overlapping rows', () => {
     const { fixture, root } = setup();
     setInputValue(root.querySelector<HTMLInputElement>('#wt-code')!, 'NEW_WT');
     setInputValue(root.querySelector<HTMLInputElement>('#wt-name')!, 'Loại việc mới');
@@ -108,8 +108,9 @@ describe('WorkTypeFormDialogComponent', () => {
     fixture.detectChanges();
 
     const row2Options = Array.from(selects[1].options).map((o) => o.value);
-    expect(row2Options).not.toContain('k1');
+    expect(row2Options).toContain('k1');
     expect(row2Options).toContain('k2');
+    setInputValue(selects[1], 'k1');
 
     const multInput = root.querySelector<HTMLInputElement>('#wt-mult-0')!;
     setInputValue(multInput, '15');

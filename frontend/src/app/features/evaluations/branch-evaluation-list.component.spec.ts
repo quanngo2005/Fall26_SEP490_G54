@@ -192,10 +192,11 @@ describe('BranchEvaluationListComponent', () => {
     expect(q1Row.querySelector('.btn-link')?.textContent).toContain('Xem ›');
   });
 
-  it('shows a dash for quality ratio and appeal window when the API has no value', () => {
+  it('hides quality ratio and shows a dash for an unavailable appeal window', () => {
     const empty = i18n.localization.evaluations.branchPeriods.notAvailable;
+    expect(html().querySelector('.th-ratio')).toBeNull();
     for (const row of Array.from(html().querySelectorAll('tbody tr'))) {
-      expect(row.querySelector('.cell-ratio')?.textContent?.trim()).toBe(empty);
+      expect(row.querySelector('.cell-ratio')).toBeNull();
       expect(row.querySelector('.cell-appeal .dash-text')?.textContent?.trim()).toBe(empty);
     }
   });

@@ -23,6 +23,7 @@ export interface WorkTypeDetail {
   productCode: string | null;
   status: WorkTypeStatus;
   createdAt: string;
+  updatedAt?: string;
   kpis: WorkTypeKpiDetail[];
 }
 
@@ -60,4 +61,25 @@ export interface SaveWorkTypeRequest {
 }
 
 export type CreateWorkTypeRequest = SaveWorkTypeRequest;
-export type UpdateWorkTypeRequest = SaveWorkTypeRequest;
+export type UpdateWorkTypeRequest = SaveWorkTypeRequest & { expectedUpdatedAt?: string };
+
+export interface MultiplierRequest {
+  id: string;
+  workTypeId: string;
+  workTypeCode: string;
+  workTypeName: string;
+  kpiDefinitionId: string;
+  kpiCode: string;
+  kpiName: string;
+  productCode: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  originalMultiplier: number;
+  proposedMultiplier: number;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reason: string | null;
+  submittedBy: string;
+  submittedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}

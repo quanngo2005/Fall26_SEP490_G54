@@ -15,6 +15,15 @@
           <p class="ui-page-subtitle">{{subtitleText()}}</p>
         </div>
         <div class="ui-page-actions">
+          @if (canApprove()) {
+            <button
+              type="button"
+              class="button button-secondary"
+              (click)="multiplierQueueOpen.set(true)"
+            >
+              {{localization.workTypeMultiplier.queueTitle}}
+            </button>
+          }
           @if (canManage()) {
             <button type="button" class="button button-primary" (click)="openCreate()">
               + {{t.create}}
@@ -22,6 +31,14 @@
           }
         </div>
       </header>
+
+      @if (multiplierQueueOpen()) {
+        <app-work-type-multiplier-panel
+          [queue]="true"
+          (changed)="load()"
+          (closed)="multiplierQueueOpen.set(false)"
+        />
+      }
 
       <div class="ui-banner tone-info" role="note">
         <strong>{{t.bannerTitle}}</strong>
@@ -302,9 +319,11 @@
         [workType]="current"
         [assignedPositions]="assignedPositionNames(current.id)"
         [canManage]="canManage()"
+        [canApprove]="canApprove()"
         (closeDrawer)="selectedId.set(null)"
         (editRequested)="openEdit($event)"
         (changed)="onStatusChanged(current)"
+        (multiplierChanged)="load()"
       />
     }
     @if (formOpen()) {
