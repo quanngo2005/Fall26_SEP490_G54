@@ -1,4 +1,6 @@
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Models;
 using G54.BLL.Dtos.KpiDefinition;
 using G54.BLL.Services;
 using G54.DAL;
@@ -345,5 +347,169 @@ public sealed class KpiDefinitionServiceTests
         var updated = await context.KpiDefinitions.FindAsync(kpi.Id);
         Assert.NotNull(updated);
         Assert.Equal(KpiStatus.Inactive, updated.Status);
+    }
+
+    [Fact]
+    public async Task SubmitBatchAsync_SubmitsDraftAndRejected_SkipsIneligible_AndSendsOneSummaryNotification()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department
+        {
+            Id = Guid.NewGuid(),
+            Code = "BRANCH",
+            Name = "Branch",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var pos = new JobPosition
+        {
+            Id = Guid.NewGuid(),
+            Code = "POS1",
+            Title = "Pos 1",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var adminEmp = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "ADM01",
+            FullName = "Admin User",
+            Email = "adm@local",
+            DepartmentId = dept.Id,
+            JobPositionId = pos.Id,
+            HireDate = new DateOnly(2026, 1, 1),
+            Status = EmployeeStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var bmEmp = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "BM01",
+            FullName = "Branch Manager",
+            Email = "bm@local",
+            DepartmentId = dept.Id,
+            JobPositionId = pos.Id,
+            HireDate = new DateOnly(2026, 1, 1),
+            Status = EmployeeStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var adminAcc = new Account
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = adminEmp.Id,
+            Username = "adm@local",
+            PasswordHash = "x",
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var bmAcc = new Account
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = bmEmp.Id,
+            Username = "bm@local",
+            PasswordHash = "x",
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var bmRole = new Role
+        {
+            Id = Guid.NewGuid(),
+            Code = RoleCodes.BranchManager,
+            Name = "Branch Manager",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var group = new KpiGroup
+        {
+            Id = Guid.NewGuid(),
+            Code = "GRP",
+            Name = "Group",
+            Status = KpiStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var draftKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-DRAFT",
+            Name = "Draft KPI",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Draft,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var rejectedKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-REJ",
+            Name = "Rejected KPI",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Rejected,
+            RejectReason = "Need fix",
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var activeKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-ACT",
+            Name = "Active KPI",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddRangeAsync(adminEmp, bmEmp);
+        await context.Accounts.AddRangeAsync(adminAcc, bmAcc);
+        await context.Roles.AddAsync(bmRole);
+        await context.UserRoles.AddAsync(new UserRole { AccountId = bmAcc.Id, RoleId = bmRole.Id, UpdatedAt = DateTimeOffset.UtcNow });
+        await context.KpiGroups.AddAsync(group);
+        await context.KpiDefinitions.AddRangeAsync(draftKpi, rejectedKpi, activeKpi);
+        await context.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new KpiDefinitionService(context, notifier: notifier);
+        var missingId = Guid.NewGuid();
+
+        var result = await service.SubmitBatchAsync(
+            adminAcc.Id,
+            new SubmitBatchRequestDto { Ids = [draftKpi.Id, draftKpi.Id, rejectedKpi.Id, activeKpi.Id, missingId] });
+
+        Assert.Equal(2, result.SucceededCount);
+        Assert.Equal(2, result.FailedCount);
+        Assert.Equal([draftKpi.Id, rejectedKpi.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Id == activeKpi.Id && f.Code == "KPI-ACT");
+        Assert.Contains(result.Failed, f => f.Id == missingId && f.Code is null);
+
+        var reloadedDraft = await context.KpiDefinitions.FindAsync(draftKpi.Id);
+        var reloadedRejected = await context.KpiDefinitions.FindAsync(rejectedKpi.Id);
+        Assert.Equal(KpiStatus.PendingApproval, reloadedDraft!.Status);
+        Assert.Equal(adminEmp.Id, reloadedDraft.SubmittedBy);
+        Assert.Equal(KpiStatus.PendingApproval, reloadedRejected!.Status);
+        Assert.Null(reloadedRejected.RejectReason);
+
+        var draftNote = Assert.Single(notifier.Drafts);
+        Assert.Equal(bmEmp.Id, draftNote.RecipientEmployeeId);
+        Assert.Contains("2 KPI", draftNote.Title);
+    }
+
+    [Fact]
+    public async Task SubmitBatchAsync_EmptyOrTooManyIds_ThrowsValidationException()
+    {
+        using var context = CreateInMemoryDbContext();
+        var service = new KpiDefinitionService(context);
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.SubmitBatchAsync(Guid.NewGuid(), new SubmitBatchRequestDto { Ids = [] }));
+
+        var tooMany = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToList();
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.SubmitBatchAsync(Guid.NewGuid(), new SubmitBatchRequestDto { Ids = tooMany }));
     }
 }

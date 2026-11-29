@@ -1,0 +1,531 @@
+@let t = localization.workTypeForm;
+<div animate.leave="g54-leave-fade" class="modal-backdrop">
+  <div
+    animate.leave="g54-leave-pop"
+    class="modal-dialog work-type-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="work-type-form-title"
+  >
+    <header class="modal-header">
+      <div>
+        <h2 id="work-type-form-title">{{modalTitle()}}</h2>
+      </div>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="localization.common.close"
+        [disabled]="saving()"
+        (click)="requestClose()"
+      >
+        ×
+      </button>
+    </header>
+
+    @if (!isEdit() && !partialSave()) {
+      <nav class="stepper" [attr.aria-label]="t.titleCreate">
+        <button
+          type="button"
+          class="step-tab"
+          [class.is-active]="step() === 1"
+          [class.has-error]="step1HasError()"
+          (click)="goToStep(1)"
+        >
+          <span class="step-num">1</span>
+          <span class="step-label">{{t.step1}}</span>
+          @if (step1HasError()) {
+            <span class="step-error-dot" [attr.aria-label]="t.stepErrorAria"></span>
+          }
+        </button>
+        <span class="step-sep" aria-hidden="true">›</span>
+        <button
+          type="button"
+          class="step-tab"
+          [class.is-active]="step() === 2"
+          [class.has-error]="step2HasError()"
+          (click)="goToStep(2)"
+        >
+          <span class="step-num">2</span>
+          <span class="step-label">{{t.step2}}</span>
+          @if (step2HasError()) {
+            <span class="step-error-dot" [attr.aria-label]="t.stepErrorAria"></span>
+          }
+        </button>
+        <span class="step-sep" aria-hidden="true">›</span>
+        <button
+          type="button"
+          class="step-tab"
+          [class.is-active]="step() === 3"
+          (click)="goToStep(3)"
+        >
+          <span class="step-num">3</span>
+          <span class="step-label">{{t.step3}}</span>
+        </button>
+      </nav>
+    }
+
+    <div class="modal-body">
+      @if (partialSave(); as partial) {
+        <div class="partial-box" role="alert">
+          <h3>{{t.partialTitle}}</h3>
+          <p>
+            {{i18n.translate('workTypeForm.partialMessage', {
+                code: partial.workType.code,
+                positions: partial.failedNames.join(', '),
+                traceId: partial.traceId,
+              })}}
+          </p>
+        </div>
+      } @else {
+        @if (isEdit() && openWorksCount() > 0) {
+          <div class="edit-open-banner" role="note">
+            {{openWorksBannerText()}}
+          </div>
+        }
+
+        @if (isEdit() || step() === 1) {
+          <section class="edit-block">
+            @if (isEdit()) {
+              <h3 class="section-title">{{t.step1}}</h3>
+            }
+            <div class="step-fields">
+              <div class="field-row-2">
+                <div class="field">
+                  <label for="wt-code">{{t.code}} <span class="required">*</span></label>
+                  @if (isEdit() && openWorksCount() > 0) {
+                    <input id="wt-code" class="input col-mono is-locked" [value]="code" disabled />
+                    <small class="field-hint">{{t.codeLockedHint}}</small>
+                  } @else {
+                    <input
+                      #codeInput
+                      id="wt-code"
+                      name="code"
+                      class="input col-mono"
+                      maxlength="50"
+                      [(ngModel)]="code"
+                      (ngModelChange)="markDirty()"
+                      [placeholder]="t.codePlaceholder"
+                      [class.is-invalid]="
+                        showFieldError(codeError(), conflictError()?.field === 'code')
+                      "
+                    />
+                  }
+                  @if (showFieldError(codeError(), conflictError()?.field === 'code')) {
+                    <p class="field-error" role="alert">
+                      {{codeError()}}
+                      @if (conflictError()?.field === 'code' && conflictError()?.existingId) {
+                        <button
+                          type="button"
+                          class="link-button inline-open-link"
+                          (click)="openDuplicateRecord()"
+                        >
+                          {{t.openExisting}}
+                        </button>
+                      }
+                    </p>
+                  }
+                </div>
+
+                <div class="field">
+                  <label for="wt-name">{{t.name}} <span class="required">*</span></label>
+                  <input
+                    id="wt-name"
+                    name="name"
+                    class="input"
+                    maxlength="200"
+                    [(ngModel)]="name"
+                    (ngModelChange)="markDirty()"
+                    [placeholder]="t.namePlaceholder"
+                    [class.is-invalid]="showFieldError(nameError(), false)"
+                  />
+                  @if (showFieldError(nameError(), false)) {
+                    <p class="field-error" role="alert">{{nameError()}}</p>
+                  }
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="wt-product-code">{{t.productCode}}</label>
+                <input
+                  #productCodeInput
+                  id="wt-product-code"
+                  name="productCode"
+                  class="input col-mono"
+                  maxlength="50"
+                  [(ngModel)]="productCode"
+                  (ngModelChange)="markDirty()"
+                  [placeholder]="t.productCodePlaceholder"
+                  [class.is-invalid]="
+                    showFieldError(productCodeError(), conflictError()?.field === 'productCode')
+                  "
+                />
+                <small class="field-hint">{{t.productCodeHint}}</small>
+                @if (showFieldError(productCodeError(), conflictError()?.field === 'productCode')) {
+                  <p class="field-error" role="alert">
+                    {{productCodeError()}}
+                    @if (conflictError()?.field === 'productCode' && conflictError()?.existingId) {
+                      <button
+                        type="button"
+                        class="link-button inline-open-link"
+                        (click)="openDuplicateRecord()"
+                      >
+                        {{t.openExisting}}
+                      </button>
+                    }
+                  </p>
+                }
+              </div>
+
+              <div class="field">
+                <label for="wt-description">{{t.description}}</label>
+                <textarea
+                  id="wt-description"
+                  name="description"
+                  class="textarea"
+                  maxlength="2000"
+                  [(ngModel)]="description"
+                  (ngModelChange)="markDirty()"
+                  [placeholder]="t.descriptionPlaceholder"
+                  [class.is-invalid]="showFieldError(descriptionError(), false)"
+                ></textarea>
+                @if (showFieldError(descriptionError(), false)) {
+                  <p class="field-error" role="alert">{{descriptionError()}}</p>
+                }
+              </div>
+            </div>
+          </section>
+        }
+
+        @if (isEdit() || step() === 2) {
+          <section class="edit-block">
+            @if (isEdit()) {
+              <h3 class="section-title">{{t.step2}}</h3>
+            }
+            <div class="kpi-step">
+              <div class="kpi-step-header">
+                <button
+                  type="button"
+                  class="button button-secondary add-kpi-btn"
+                  (click)="addKpiRow()"
+                >
+                  + {{t.addKpi}}
+                </button>
+              </div>
+
+              @if (kpiRows().length === 0) {
+                <div class="empty-kpi-box" role="note">
+                  <p>{{t.emptyKpis}}</p>
+                </div>
+              } @else {
+                <div class="kpi-list">
+                  <div class="kpi-list-head" aria-hidden="true">
+                    <span>{{t.colKpi}}</span>
+                    <span>{{t.colRequired}}</span>
+                    <span>{{t.colMultiplier}}</span>
+                    <span>{{t.colEffectiveFrom}} *</span>
+                    <span>{{t.colEffectiveTo}}</span>
+                    <span></span>
+                  </div>
+                  @for (row of kpiRows(); track $index) {
+                    <div
+                      class="kpi-item-card"
+                      [class.is-invalid-row]="step2Validated() && rowHasError($index)"
+                    >
+                      <div class="kpi-cell kpi-cell-select">
+                        <label class="mobile-label" [attr.for]="'wt-kpi-' + $index">
+                          {{t.colKpi}}
+                        </label>
+                        <select
+                          [id]="'wt-kpi-' + $index"
+                          class="select"
+                          [attr.aria-label]="t.colKpi"
+                          [ngModel]="row.kpiDefinitionId"
+                          (ngModelChange)="updateKpiRow($index, { kpiDefinitionId: $event })"
+                        >
+                          <option value="">{{t.selectKpi}}</option>
+                          @for (opt of availableKpisForRow($index); track opt.id) {
+                            <option [value]="opt.id">{{opt.code}} · {{opt.name}}</option>
+                          }
+                        </select>
+                      </div>
+
+                      <div class="kpi-cell kpi-cell-required">
+                        <label class="checkbox-inline">
+                          <input
+                            type="checkbox"
+                            [ngModel]="row.isRequired"
+                            (ngModelChange)="updateKpiRow($index, { isRequired: $event })"
+                          />
+                          <span class="mobile-label-inline">{{t.colRequired}}</span>
+                        </label>
+                      </div>
+
+                      <div class="kpi-cell kpi-cell-multiplier">
+                        <label class="mobile-label" [attr.for]="'wt-mult-' + $index">
+                          {{t.colMultiplier}}
+                        </label>
+                        <input
+                          [id]="'wt-mult-' + $index"
+                          type="number"
+                          class="input"
+                          min="0.0001"
+                          max="10"
+                          step="0.1"
+                          [attr.aria-label]="t.colMultiplier"
+                          [ngModel]="row.multiplier"
+                          (ngModelChange)="updateMultiplier($index, $event)"
+                        />
+                      </div>
+
+                      <div class="kpi-cell kpi-cell-date">
+                        <label class="mobile-label" [attr.for]="'wt-from-' + $index">
+                          {{t.colEffectiveFrom}} *
+                        </label>
+                        <input
+                          [id]="'wt-from-' + $index"
+                          type="date"
+                          class="input"
+                          [attr.aria-label]="t.colEffectiveFrom"
+                          [ngModel]="row.effectiveFrom"
+                          (ngModelChange)="updateKpiRow($index, { effectiveFrom: $event })"
+                        />
+                      </div>
+
+                      <div class="kpi-cell kpi-cell-date">
+                        <label class="mobile-label" [attr.for]="'wt-to-' + $index">
+                          {{t.colEffectiveTo}}
+                        </label>
+                        <input
+                          [id]="'wt-to-' + $index"
+                          type="date"
+                          class="input"
+                          [attr.aria-label]="t.colEffectiveTo"
+                          [ngModel]="row.effectiveTo"
+                          (ngModelChange)="updateKpiRow($index, { effectiveTo: $event })"
+                        />
+                      </div>
+
+                      <div class="kpi-cell kpi-cell-remove">
+                        <button
+                          type="button"
+                          class="remove-row-btn"
+                          [attr.aria-label]="t.removeKpi"
+                          (click)="removeKpiRow($index)"
+                        >
+                          ×
+                        </button>
+                      </div>
+
+                      @if (step2Validated() && rowHasError($index)) {
+                        <div class="kpi-row-errors" role="alert">
+                          @for (err of rowErrors($index); track err) {
+                            <p class="field-error">{{err}}</p>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        @if (isEdit() || step() === 3) {
+          <section class="edit-block">
+            <div class="step-3">
+              <div class="positions-section">
+                <h3 class="section-title">{{t.positionsHeading}}</h3>
+                <p class="field-hint">{{t.positionsHint}}</p>
+                @if (positions().length === 0) {
+                  <p class="muted">{{t.noPositions}}</p>
+                } @else {
+                  <div class="positions-grid">
+                    @for (pos of positions(); track pos.id) {
+                      <label class="position-checkbox">
+                        <input
+                          type="checkbox"
+                          [checked]="isPositionSelected(pos.id)"
+                          (change)="togglePosition(pos.id)"
+                        />
+                        <span>{{pos.title}}</span>
+                        <small class="col-mono">{{pos.code}}</small>
+                      </label>
+                    }
+                  </div>
+                }
+              </div>
+
+              @if (isEdit() && changeDescriptions().length > 0) {
+                <div class="changes-box" role="status">
+                  <h3 class="section-title">{{t.changesHeading}}</h3>
+                  <ul class="changes-list">
+                    @for (change of changeDescriptions(); track change) {
+                      <li>{{change}}</li>
+                    }
+                  </ul>
+                </div>
+              } @else if (!isEdit()) {
+                <section class="summary-card" aria-labelledby="wt-summary-heading">
+                  <h3 id="wt-summary-heading" class="section-title">{{t.summaryHeading}}</h3>
+                  <dl class="summary-list">
+                    <div class="summary-row">
+                      <dt>{{t.summaryCode}}</dt>
+                      <dd class="col-mono">{{code.trim() || '—'}}</dd>
+                    </div>
+                    <div class="summary-row">
+                      <dt>{{t.summaryName}}</dt>
+                      <dd>{{name.trim() || '—'}}</dd>
+                    </div>
+                    <div class="summary-row">
+                      <dt>{{t.summaryProductCode}}</dt>
+                      <dd class="col-mono">{{productCode.trim() || t.summaryProductNone}}</dd>
+                    </div>
+                    <div class="summary-row">
+                      <dt>{{t.summaryStatus}}</dt>
+                      <dd>{{t.summaryStatusActive}}</dd>
+                    </div>
+                    <div class="summary-row">
+                      <dt>{{t.summaryKpis}}</dt>
+                      <dd>
+                        @if (kpiRows().length === 0) {
+                          {{t.emptyKpis}}
+                        } @else {
+                          {{i18n.translate('workTypeForm.summaryKpisCount', {
+                              count: kpiRows().length,
+                            })}}
+                          <ul class="summary-sublist">
+                            @for (row of kpiRows(); track $index) {
+                              <li>
+                                {{kpiLabel(row.kpiDefinitionId)}} · ×{{row.multiplier}} ·
+                                {{row.effectiveFrom}}
+                                @if (row.effectiveTo) {
+                                  → {{row.effectiveTo}}
+                                }
+                              </li>
+                            }
+                          </ul>
+                        }
+                      </dd>
+                    </div>
+                    <div class="summary-row">
+                      <dt>{{t.summaryPositions}}</dt>
+                      <dd>
+                        @if (selectedPositionsList().length === 0) {
+                          {{t.summaryPositionsNone}}
+                        } @else {
+                          @for (pos of selectedPositionsList(); track pos.id; let last = $last) {
+                            {{pos.title}}{{last ? '' : ', '}}
+                          }
+                        }
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+              }
+            </div>
+          </section>
+        }
+      }
+
+      @if (saveError(); as msg) {
+        <p class="field-error save-error-banner" role="alert">{{msg}}</p>
+      }
+    </div>
+
+    <footer class="modal-footer work-type-footer">
+      @if (partialSave()) {
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="saving()"
+          (click)="deferPartialSave()"
+        >
+          {{t.deferAssign}}
+        </button>
+        <button
+          type="button"
+          class="button button-primary"
+          [disabled]="saving()"
+          (click)="retryFailedAssignments()"
+        >
+          @if (saving()) {
+            <span class="spinner spinner-sm" aria-hidden="true"></span>
+            {{savingText()}}
+          } @else {
+            {{t.retryAssign}}
+          }
+        </button>
+      } @else {
+        <div class="footer-left">
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="saving()"
+            (click)="requestClose()"
+          >
+            {{t.cancel}}
+          </button>
+          @if (!isEdit() && step() > 1) {
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="saving()"
+              (click)="prevStep()"
+            >
+              {{t.back}}
+            </button>
+          }
+        </div>
+        <div class="footer-right">
+          @if (!isEdit() && step() < 3) {
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="saving()"
+              (click)="nextStep()"
+            >
+              {{t.next}}
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="saving() || (isEdit() && !isDirty())"
+              (click)="save()"
+            >
+              @if (saving()) {
+                <span class="spinner spinner-sm" aria-hidden="true"></span>
+                {{savingText()}}
+              } @else {
+                {{t.save}}
+              }
+            </button>
+          }
+        </div>
+      }
+    </footer>
+
+    @if (confirmingDiscard()) {
+      <div
+        class="discard-overlay"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="wt-discard-title"
+      >
+        <div class="discard-card">
+          <h3 id="wt-discard-title">{{t.discardTitle}}</h3>
+          <p>{{t.discardBody}}</p>
+          <div class="discard-actions">
+            <button type="button" class="button button-secondary" (click)="keepEditing()">
+              {{t.keepEditing}}
+            </button>
+            <button type="button" class="button button-danger" (click)="confirmDiscard()">
+              {{t.discardChanges}}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+</div>

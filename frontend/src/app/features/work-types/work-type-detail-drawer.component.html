@@ -3,13 +3,9 @@
 <aside animate.leave="g54-leave-drawer" class="drawer" [attr.aria-label]="t.drawerTitle">
   <header class="drawer-header">
     <div>
-      <h2>{{wt.name}}</h2>
-      <p class="code-line">
-        <span class="screen-id">SCR-CFG-02-D1</span> · {{wt.code}}
-        @if (wt.productCode) {
-          · {{wt.productCode}}
-        }
-      </p>
+      <h2>
+        <span class="col-mono">{{wt.code}}</span> · {{wt.name}}
+      </h2>
     </div>
     <div class="header-actions">
       <span class="status-pill" [class.is-active]="wt.status === 'ACTIVE'">
@@ -31,20 +27,18 @@
       <h3>{{t.sectionGeneral}}</h3>
       <dl class="info-grid">
         <div>
-          <dt>{{t.position}}</dt>
-          <dd>{{positionName() ?? t.notAvailable}}</dd>
-        </div>
-        <div>
-          <dt>{{t.resultUnit}}</dt>
-          <dd>{{resultUnit() ?? t.notAvailable}}</dd>
-        </div>
-        <div>
-          <dt>{{t.transactionCif}}</dt>
-          <dd>{{transactionCif() ?? t.notAvailable}}</dd>
-        </div>
-        <div>
           <dt>{{t.productCode}}</dt>
-          <dd>{{wt.productCode ?? t.notAvailable}}</dd>
+          <dd [title]="wt.productCode ? '' : t.noProductCodeTooltip">
+            @if (wt.productCode) {
+              <span class="col-mono">{{wt.productCode}}</span>
+            } @else {
+              <span class="muted-val">{{t.noProductCode}}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{t.usageOpen}}</dt>
+          <dd>{{usage()?.open ?? t.notAvailable}}</dd>
         </div>
       </dl>
       @if (wt.description) {
@@ -63,7 +57,7 @@
             }
           </div>
           <p class="kpi-meta">
-            {{t.kpiMultiplier}} ×{{kpi.multiplier}} ·
+            {{t.kpiMultiplier}} ×{{formatMultiplier(kpi.multiplier)}} ·
             {{i18n.formatDate(kpi.effectiveFrom, 'DD/MM/YYYY')}} –
             {{kpi.effectiveTo ? i18n.formatDate(kpi.effectiveTo, 'DD/MM/YYYY') : t.noEndDate}}
           </p>
@@ -74,27 +68,21 @@
     </section>
 
     <section>
-      <h3>{{t.sectionUsage}}</h3>
-      <div class="usage-grid">
-        <div class="usage-card">
-          <span>{{t.usageOpen}}</span>
-          <strong>{{usage()?.open ?? t.notAvailable}}</strong>
+      <h3>{{t.position}}</h3>
+      @if (assignedPositions().length > 0) {
+        <div class="position-chips">
+          @for (pos of assignedPositions(); track pos) {
+            <span class="position-chip">{{pos}}</span>
+          }
         </div>
-        <div class="usage-card">
-          <span>{{t.usageCompleted}}</span>
-          <strong>{{usage()?.completed ?? t.notAvailable}}</strong>
-        </div>
-      </div>
+      } @else {
+        <span class="unassigned-tag">⚠ {{t.unassignedBadge}}</span>
+      }
     </section>
 
     <section>
       <h3>{{t.sectionHistory}}</h3>
-      <dl class="info-grid">
-        <div>
-          <dt>{{t.historyCreated}}</dt>
-          <dd>{{i18n.formatDate(wt.createdAt, 'DD/MM/YYYY HH:mm')}}</dd>
-        </div>
-      </dl>
+      <p class="history-line">{{createdAtText()}}</p>
     </section>
 
     @if (actionFailed()) {
@@ -102,28 +90,8 @@
     }
   </div>
 
-  <footer class="drawer-footer">
-    @if (confirmingStatus()) {
-      <span class="confirm-text">
-        {{wt.status === 'ACTIVE' ? t.confirmDeactivate : t.confirmActivate}}
-      </span>
-      <button
-        type="button"
-        class="button button-secondary"
-        [disabled]="saving()"
-        (click)="confirmingStatus.set(false)"
-      >
-        {{t.cancel}}
-      </button>
-      <button
-        type="button"
-        class="button button-primary"
-        [disabled]="saving()"
-        (click)="confirmStatusChange()"
-      >
-        {{t.confirm}}
-      </button>
-    } @else {
+  @if (canManage()) {
+    <footer class="drawer-footer">
       <button
         type="button"
         class="button danger-button"
@@ -132,9 +100,44 @@
       >
         {{wt.status === 'ACTIVE' ? t.deactivate : t.activate}}
       </button>
-      <button type="button" class="button button-primary" disabled [title]="t.unavailable">
+      <button type="button" class="button button-primary" (click)="requestEdit()">
         {{t.edit}}
       </button>
-    }
-  </footer>
+    </footer>
+  }
+
+  @if (confirmingStatus()) {
+    <div
+      class="confirm-overlay"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="wt-status-confirm-title"
+    >
+      <div class="confirm-card">
+        <h3 id="wt-status-confirm-title">{{confirmDialogTitle()}}</h3>
+        <p>{{confirmDialogBody()}}</p>
+        @if (wt.status !== 'ACTIVE' && assignedPositions().length === 0) {
+          <p class="confirm-note">{{t.activateUnassignedNote}}</p>
+        }
+        <div class="confirm-actions">
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="saving()"
+            (click)="confirmingStatus.set(false)"
+          >
+            {{t.cancel}}
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="saving()"
+            (click)="confirmStatusChange()"
+          >
+            {{t.confirm}}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 </aside>

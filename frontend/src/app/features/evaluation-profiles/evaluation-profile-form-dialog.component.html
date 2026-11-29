@@ -221,14 +221,33 @@
         >
           {{t.cancel}}
         </button>
-        <button
-          type="button"
-          class="button button-primary"
-          [disabled]="saving() || loading() || loadFailed() || !valid()"
-          (click)="save()"
-        >
-          {{saving() ? t.saving : t.save}}
-        </button>
+        @if (canSubmitOnSave()) {
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="saving() || loading() || loadFailed() || !valid()"
+            (click)="save(false)"
+          >
+            {{saving() ? t.saving : t.saveDraft}}
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="saving() || loading() || loadFailed() || !canSubmit()"
+            (click)="save(true)"
+          >
+            {{saving() ? t.saving : t.saveAndSubmit}}
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="saving() || loading() || loadFailed() || !valid()"
+            (click)="save(false)"
+          >
+            {{saving() ? t.saving : t.save}}
+          </button>
+        }
       </div>
     </footer>
   </div>

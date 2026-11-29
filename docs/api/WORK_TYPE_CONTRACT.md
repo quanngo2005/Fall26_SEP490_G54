@@ -6,16 +6,14 @@ backend origin, no API prefix; all responses use `ApiResponse<T>`.
 Frontend screens using this contract:
 
 - `/work-type-detail[/:id]`: read-only detail (uses `GET /work-types`, `GET /work-types/{id}`).
-- `/work-types` (SCR-CFG-02, admin route guard): list and detail drawer, opened from the admin sidebar
-  item `workTypes` (see `SIDEBAR_CONFIGURATION_CONTRACT.md`; `/work-types` is in the route allowlist).
-  Uses `GET /work-types`,
-  `GET /work-types/kpis` (KPI filter and result unit), `PATCH /work-types/{id}/status`
-  (activate / deactivate), `GET /job-positions` and `GET /job-positions/{id}/work-types`
-  (job position tabs and badges, see `JOB_POSITION_CONTRACT.md`), and `GET /works?workTypeId=&status=`
-  (open / completed work counts, see `WORK_CONTRACT.md`).
-
-`POST`, `PUT` and `DELETE` exist on the backend but no screen calls them yet: the "Create WorkType" and
-"Edit" buttons are disabled until those screens exist.
+- `/work-types` (SCR-CFG-02, admin route guard): list, detail drawer, and create/edit forms
+  (SCR-CFG-02-M1/M2), opened from the admin sidebar item `workTypes` (see `SIDEBAR_CONFIGURATION_CONTRACT.md`;
+  `/work-types` is in the route allowlist). Uses `GET /work-types`, `GET /work-types/kpis` (KPI filter and
+  result unit), `POST /work-types`, `PUT /work-types/{id}`, `PATCH /work-types/{id}/status`
+  (activate / deactivate), `GET /job-positions`, `GET /job-positions/{id}/work-types`,
+  `POST /job-positions/{id}/work-types`, `DELETE /job-positions/{id}/work-types/{workTypeId}`
+  (job position tabs, badges, and assignment, see `JOB_POSITION_CONTRACT.md`), and
+  `GET /works?workTypeId=&status=` (open / completed work counts, see `WORK_CONTRACT.md`).
 
 ## Authorization
 
@@ -23,6 +21,8 @@ Frontend screens using this contract:
 |---|---|
 | `GET /work-types`, `GET /work-types/{id}`, `GET /work-types/kpis` (also `GET /kpis`) | `[Authorize]` only (any authenticated account) |
 | `POST /work-types`, `PUT /work-types/{id}`, `PATCH /work-types/{id}/status`, `DELETE /work-types/{id}` | `work-type:manage`, scope `All` |
+| `GET /job-positions/{id}/work-types` | `organization:read`, scope `Dept` or higher |
+| `POST /job-positions/{id}/work-types`, `DELETE /job-positions/{id}/work-types/{workTypeId}` | `organization:read` + `job-position:manage`, scope `Dept` or higher |
 
 `work-type:manage` is granted to `SYSTEM_ADMIN` at `All` (migration `ConsolidateRoles`, GB-742); no other role holds it.
 
@@ -72,11 +72,84 @@ product code = not matched to any product). Date-only values are `YYYY-MM-DD`. T
 shown in the UI (current / upcoming / expired) is derived from `effectiveFrom`/`effectiveTo` against
 today's date in Vietnam (UTC+7); it is not a wire field.
 
+### `POST /work-types`
+
+Creates a new work type with status `ACTIVE` and its KPI mappings. Requires `work-type:manage` (`All`).
+
+Body (`CreateWorkTypeDto`):
+
+```json
+{
+  "code": "HUY_DONG",
+  "name": "Huy động tiền gửi",
+  "description": null,
+  "productCode": null,
+  "kpis": [
+    {
+      "kpiDefinitionId": "5eed0000-0000-0000-0005-000000000001",
+      "isRequired": true,
+      "multiplier": 1.0,
+      "effectiveFrom": "2026-01-01",
+      "effectiveTo": null
+    }
+  ]
+}
+```
+
+Field rules:
+
+- `code`: required, trimmed, max 50 chars. Must be unique across all work types.
+- `name`: required, trimmed, max 200 chars.
+- `description`: optional, max 2000 chars; blank/whitespace is saved as `null`.
+- `productCode`: optional, max 50 chars; trimmed, blank/whitespace is saved as `null`. Non-null values must be unique across all work types.
+- `kpis`: list of KPI mappings (may be empty `[]`):
+  - `kpiDefinitionId`: required GUID of an existing `ACTIVE` KPI definition; duplicates in the same request are rejected.
+  - `isRequired`: boolean.
+  - `multiplier`: decimal in `(0, 10]` (range `0.0001`–`10`, default `1`).
+  - `effectiveFrom`: required date (`YYYY-MM-DD`).
+  - `effectiveTo`: optional nullable date (`YYYY-MM-DD`, `null` = no end date); when present, must be `>= effectiveFrom`.
+
+Responses:
+
+- `201 Created` with `Location` pointing to `GET /work-types/{id}` and `data`: `WorkTypeDetail`.
+- `400 VALIDATION_ERROR`: invalid/missing fields, `multiplier` out of range, duplicate/empty/inactive `kpiDefinitionId`, or `effectiveTo < effectiveFrom`.
+- `403 FORBIDDEN`: caller lacks `work-type:manage` (`All`).
+- `409 CONFLICT`: duplicate `code` or duplicate non-null `productCode`.
+
+### `PUT /work-types/{id}`
+
+Updates a work type and replaces all of its KPI mappings (`WorkTypeKpis` are cleared and re-inserted from `kpis`). Requires `work-type:manage` (`All`).
+
+Body (`UpdateWorkTypeDto`): same shape and field rules as `POST /work-types`.
+
+Responses:
+
+- `200 OK` with `data`: updated `WorkTypeDetail`.
+- `400 VALIDATION_ERROR`: same validation rules as `POST /work-types`.
+- `403 FORBIDDEN`: caller lacks `work-type:manage` (`All`).
+- `404 NOT_FOUND`: unknown `id`.
+- `409 CONFLICT`: duplicate `code` or duplicate non-null `productCode` (excluding the target `id`).
+
 ### `PATCH /work-types/{id}/status`
 
 Body `{ "status": "ACTIVE" | "INACTIVE" | "ARCHIVED" }`. 200 `ApiResponse` (the client only checks
-`success`). 403 without `work-type:manage`, 400 `VALIDATION_ERROR` for a blank or unknown value (see
-"Enum API format").
+`success`). 403 without `work-type:manage`, 404 `NOT_FOUND` for unknown `id`, 400 `VALIDATION_ERROR` for a
+blank or unknown value (see "Enum API format").
+
+### Job Position Assignments (`JobPositionsController`)
+
+See `JOB_POSITION_CONTRACT.md` for full payload shapes and role grants (`job-position:manage` is granted to
+`BRANCH_MANAGER` and `DEPT_MANAGER`; `SYSTEM_ADMIN` does not hold it unless granted `FULL_ACCESS`).
+
+- `GET /job-positions/{id}/work-types`: returns `200 OK` with `data`: `JobPositionWorkType[]` (only `ACTIVE`
+  work types ordered by `code`); `404 NOT_FOUND` if the position `id` is unknown.
+- `POST /job-positions/{id}/work-types`: body `{ "workTypeId": "<guid>" }`. Assigns an `ACTIVE` work type to
+  the position. Returns `201 Created` with `data`: `JobPositionDetail`; `400 VALIDATION_ERROR` if `workTypeId`
+  is empty, unknown, or not `ACTIVE`; `403 FORBIDDEN` without `job-position:manage`; `404 NOT_FOUND` if
+  position `id` is unknown; `409 CONFLICT` if already assigned.
+- `DELETE /job-positions/{id}/work-types/{workTypeId}`: removes the assignment link. Returns `200 OK` with
+  `data`: `JobPositionDetail`; `403 FORBIDDEN` without `job-position:manage`; `404 NOT_FOUND` if position
+  `id` is unknown or `workTypeId` is not assigned to that position.
 
 ### Product code (BR-48 Task Multiplier)
 

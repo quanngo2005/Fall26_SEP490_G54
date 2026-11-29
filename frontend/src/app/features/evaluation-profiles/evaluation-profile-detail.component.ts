@@ -5,7 +5,10 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { catchError, map, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
-import { canApproveEvaluationProfiles } from '../../core/evaluation-profile-permissions';
+import {
+  canApproveEvaluationProfiles,
+  canManageEvaluationProfiles,
+} from '../../core/evaluation-profile-permissions';
 import {
   EvaluationProfileDetail,
   EvaluationProfileStatus,
@@ -15,7 +18,8 @@ import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { serverMessage } from '../campaigns/campaign.utils';
-import { evaluationPeriodLabel } from './evaluation-profile-period';
+import { EvaluationProfileFormDialogComponent } from './evaluation-profile-form-dialog.component';
+import { evaluationPeriodLabel, parseDate } from './evaluation-profile-period';
 import { evaluationStatusLabel } from './evaluation-profile-status';
 import { ProfileRow, flattenItems } from './evaluation-profile-tree';
 
@@ -35,7 +39,13 @@ const MAX_REASON = 500;
 @Component({
   selector: 'app-evaluation-profile-detail',
   standalone: true,
-  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent],
+  imports: [
+    FormsModule,
+    RouterLink,
+    HeaderComponent,
+    SidebarComponent,
+    EvaluationProfileFormDialogComponent,
+  ],
   templateUrl: './evaluation-profile-detail.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -68,6 +78,7 @@ export class EvaluationProfileDetailComponent extends LocalizedComponent {
   protected readonly acting = signal(false);
   protected readonly actionError = signal<string | null>(null);
   protected readonly rejecting = signal(false);
+  protected readonly formOpen = signal(false);
   protected readonly maxReason = MAX_REASON;
   protected reason = '';
 
@@ -76,6 +87,32 @@ export class EvaluationProfileDetailComponent extends LocalizedComponent {
       this.profile()?.status === 'PENDING_APPROVAL' &&
       canApproveEvaluationProfiles(this.auth.currentUser()?.permissions),
   );
+
+  protected readonly canEdit = computed(() => {
+    const profile = this.profile();
+    if (!profile || !canManageEvaluationProfiles(this.auth.currentUser()?.permissions)) {
+      return false;
+    }
+    if (
+      profile.status === 'ACTIVE' ||
+      profile.status === 'INACTIVE' ||
+      profile.status === 'ARCHIVED'
+    ) {
+      return false;
+    }
+    if (!profile.effectiveTo) return true;
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return parseDate(profile.effectiveTo).getTime() >= todayUtc;
+  });
+
+  protected readonly canSubmit = computed(() => {
+    const status = this.profile()?.status;
+    return (
+      (status === 'DRAFT' || status === 'REJECTED') &&
+      canManageEvaluationProfiles(this.auth.currentUser()?.permissions)
+    );
+  });
 
   protected readonly periodText = computed(() => {
     const profile = this.profile();
@@ -145,6 +182,26 @@ export class EvaluationProfileDetailComponent extends LocalizedComponent {
     const profile = this.profile();
     if (!profile || !this.canDecide() || this.acting()) return;
     this.runDecision(this.api.approve(profile.id));
+  }
+
+  protected submitForApproval(): void {
+    const profile = this.profile();
+    if (!profile || !this.canSubmit() || this.acting()) return;
+    this.runDecision(this.api.submitForApproval(profile.id));
+  }
+
+  protected openEdit(): void {
+    if (!this.canEdit() || this.acting()) return;
+    this.formOpen.set(true);
+  }
+
+  protected closeEdit(): void {
+    this.formOpen.set(false);
+  }
+
+  protected onSaved(): void {
+    this.formOpen.set(false);
+    this.reload();
   }
 
   protected openReject(): void {

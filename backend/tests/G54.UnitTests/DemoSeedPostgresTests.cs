@@ -282,6 +282,34 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
+    public async Task ReseedingPreservesAnOverlappingMappingFromAnOlderSeed()
+    {
+        const string seededId = "5eed0000-0000-0000-000d-000000000003";
+        const string legacyId = "5eed0000-0000-0000-000d-000000000099";
+        await ExecuteAsync($"""
+            DELETE FROM work_type_kpi WHERE id = '{seededId}';
+            INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+            VALUES ('{legacyId}', '5eed0000-0000-0000-000c-000000000002',
+                    '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+            """);
+        try
+        {
+            await using var scope = fixture.Provider!.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+            Assert.Equal([legacyId], await QueryAsync($"SELECT id::text FROM work_type_kpi WHERE id = '{legacyId}'"));
+        }
+        finally
+        {
+            await ExecuteAsync($"""
+                DELETE FROM work_type_kpi WHERE id = '{legacyId}';
+                INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+                VALUES ('{seededId}', '5eed0000-0000-0000-000c-000000000002',
+                        '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+                """);
+        }
+    }
+
+    [PostgresFact]
     public async Task AnAdministratorsExtraRoleOnANonDemoAccountIsNotTouched()
     {
         var account = Guid.NewGuid();

@@ -33,6 +33,16 @@
           <span>{{t.bannerBody}}</span>
         </div>
       }
+      @if (actionNotice(); as notice) {
+        <div
+          class="ui-banner"
+          [class.tone-success]="notice.tone === 'success'"
+          [class.tone-danger]="notice.tone === 'error'"
+          [attr.role]="notice.tone === 'error' ? 'alert' : 'status'"
+        >
+          <span>{{notice.text}}</span>
+        </div>
+      }
 
       <div class="ui-filter-bar">
         <div class="ui-search-field">
@@ -97,11 +107,61 @@
           </button>
         </div>
       } @else {
+        @if (canManage()) {
+          <app-bulk-submit-bar
+            [items]="selectedCandidates()"
+            [busy]="bulkSubmitting()"
+            [ariaLabel]="t.bulkAriaLabel"
+            [selectedCountText]="
+              i18n.translate('evaluationProfiles.bulkSelectedCount', {
+                count: selectedCandidates().length,
+              })
+            "
+            [helperText]="t.bulkHelperHint"
+            [clearLabel]="t.bulkClear"
+            [submitLabel]="
+              i18n.translate('evaluationProfiles.bulkSubmit', {
+                count: selectedCandidates().length,
+              })
+            "
+            [submittingLabel]="t.bulkSubmitting"
+            [modalTitle]="
+              i18n.translate('evaluationProfiles.bulkModalTitle', {
+                count: selectedCandidates().length,
+              })
+            "
+            [modalLead]="t.bulkModalLead"
+            [cancelLabel]="t.bulkCancel"
+            [confirmLabel]="
+              i18n.translate('evaluationProfiles.bulkConfirm', {
+                count: selectedCandidates().length,
+              })
+            "
+            [closeAriaLabel]="localization.common.close"
+            (clearSelection)="clearSelection()"
+            (confirmed)="submitSelectedBatch()"
+          />
+        }
+
         <div class="ui-table-card">
           <div class="ui-table-wrap is-sticky">
             <table class="ui-table profile-table">
               <thead>
                 <tr>
+                  @if (canManage()) {
+                    <th scope="col" class="col-select">
+                      <input
+                        type="checkbox"
+                        class="ui-select-checkbox"
+                        [checked]="allEligibleSelected()"
+                        [indeterminate]="someEligibleSelected()"
+                        [disabled]="eligibleOnPage().length === 0 || bulkSubmitting()"
+                        [title]="t.bulkSelectAll"
+                        [attr.aria-label]="t.bulkSelectAll"
+                        (change)="toggleSelectAllPage()"
+                      />
+                    </th>
+                  }
                   <th scope="col">{{t.colName}}</th>
                   <th scope="col">{{t.colPosition}}</th>
                   <th scope="col">{{t.colPeriod}}</th>
@@ -121,9 +181,25 @@
                     class="is-clickable"
                     tabindex="0"
                     [class.is-inactive]="item.status === 'ARCHIVED'"
+                    [class.is-bulk-selected]="isRowSelected(item)"
                     (click)="openDetail(item)"
                     (keydown.enter)="openDetail(item)"
                   >
+                    @if (canManage()) {
+                      <td class="col-select" (click)="$event.stopPropagation()">
+                        <input
+                          type="checkbox"
+                          class="ui-select-checkbox"
+                          [checked]="isRowSelected(item)"
+                          [disabled]="!canSelectRow(item) || bulkSubmitting()"
+                          [title]="rowCheckboxTitle(item)"
+                          [attr.aria-label]="
+                            i18n.translate('evaluationProfiles.bulkSelectRow', { name: item.name })
+                          "
+                          (change)="toggleRowSelection(item)"
+                        />
+                      </td>
+                    }
                     <td class="col-primary">{{item.name}}</td>
                     <td>
                       <span class="ui-chip">{{item.jobPositionTitle}}</span>
@@ -146,6 +222,17 @@
                       {{i18n.formatDate(item.updatedAt, 'DD/MM/YYYY HH:mm')}}
                     </td>
                     <td class="col-action">
+                      @if (canSubmitRow(item)) {
+                        <button
+                          type="button"
+                          class="ui-action-btn is-primary"
+                          [disabled]="submittingId() === item.id"
+                          (click)="$event.stopPropagation(); submitForApproval(item)"
+                          (keydown.enter)="$event.stopPropagation()"
+                        >
+                          {{submittingId() === item.id ? t.submitting : t.submitForApproval}}
+                        </button>
+                      }
                       <button
                         type="button"
                         class="ui-action-btn"
@@ -158,7 +245,9 @@
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="9" class="ui-empty-cell">{{t.empty}}</td>
+                    <td [attr.colspan]="canManage() ? 10 : 9" class="ui-empty-cell">
+                      {{t.empty}}
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -183,7 +272,7 @@
     @if (formOpen()) {
       <app-evaluation-profile-form-dialog
         [profileId]="formProfileId()"
-        (saved)="onSaved()"
+        (saved)="onSaved($event)"
         (dismissed)="closeForm()"
       />
     }

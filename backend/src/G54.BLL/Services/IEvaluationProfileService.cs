@@ -22,6 +22,12 @@ public interface IEvaluationProfileService
 
     Task ChangeStatusAsync(Guid id, EvaluationProfileStatusDto dto, CancellationToken cancellationToken = default);
 
+    /// <summary>Submits up to 100 complete DRAFT or REJECTED profiles for approval in one transaction, returning per-item failures.</summary>
+    Task<BatchSubmitResultDto> SubmitBatchAsync(
+        SubmitBatchRequestDto dto,
+        Guid? submitterAccountId = null,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Activates a PENDING_APPROVAL profile, retiring the ACTIVE version of the same code.</summary>
     Task ApproveProfileAsync(Guid id, CancellationToken cancellationToken = default);
 

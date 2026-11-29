@@ -3,13 +3,22 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
+import { JobPositionDetail, JobPositionWorkType } from './job-position.models';
 import { PagedResult } from './paged-result.model';
-import { KpiOption, WorkTypeDetail, WorkTypeFilter, WorkTypeStatus } from './work-type.models';
+import {
+  CreateWorkTypeRequest,
+  KpiOption,
+  UpdateWorkTypeRequest,
+  WorkTypeDetail,
+  WorkTypeFilter,
+  WorkTypeStatus,
+} from './work-type.models';
 
 @Injectable({ providedIn: 'root' })
 export class WorkTypeService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/work-types`;
+  private readonly jobPositionsUrl = `${environment.apiUrl}/job-positions`;
 
   list(filter: WorkTypeFilter = {}): Observable<PagedResult<WorkTypeDetail>> {
     return this.http
@@ -37,6 +46,43 @@ export class WorkTypeService {
           if (!response.success) throw new Error('Invalid work type response');
         }),
       );
+  }
+
+  createWorkType(payload: CreateWorkTypeRequest): Observable<WorkTypeDetail> {
+    return this.http
+      .post<ApiResponse<WorkTypeDetail>>(this.url, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  updateWorkType(id: string, payload: UpdateWorkTypeRequest): Observable<WorkTypeDetail> {
+    return this.http
+      .put<ApiResponse<WorkTypeDetail>>(`${this.url}/${encodeURIComponent(id)}`, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getPositionWorkTypes(positionId: string): Observable<JobPositionWorkType[]> {
+    return this.http
+      .get<ApiResponse<JobPositionWorkType[]>>(
+        `${this.jobPositionsUrl}/${encodeURIComponent(positionId)}/work-types`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  assignPosition(positionId: string, workTypeId: string): Observable<JobPositionDetail> {
+    return this.http
+      .post<ApiResponse<JobPositionDetail>>(
+        `${this.jobPositionsUrl}/${encodeURIComponent(positionId)}/work-types`,
+        { workTypeId },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  unassignPosition(positionId: string, workTypeId: string): Observable<JobPositionDetail> {
+    return this.http
+      .delete<ApiResponse<JobPositionDetail>>(
+        `${this.jobPositionsUrl}/${encodeURIComponent(positionId)}/work-types/${encodeURIComponent(workTypeId)}`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
   }
 
   private params(filter: WorkTypeFilter): HttpParams {

@@ -246,10 +246,19 @@ export const routes: Routes = [
   },
   {
     path: 'work-types',
-    canActivate: [authGuard, adminGuard],
+    canActivate: [authGuard, organizationGuard],
     title: 'Work Types',
     loadComponent: () =>
       import('./features/work-types/work-type-list.component').then((m) => m.WorkTypeListComponent),
+  },
+  {
+    path: 'business-objectives',
+    canActivate: [authGuard, permissionGuard('OBJECTIVE_READ')],
+    title: 'Business Objectives',
+    loadComponent: () =>
+      import('./features/business-objectives/business-objectives-page.component').then(
+        (m) => m.BusinessObjectivesPageComponent,
+      ),
   },
   {
     path: 'evaluation-profiles',

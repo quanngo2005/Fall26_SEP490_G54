@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { BulkSubmitCandidate } from '../../core/batch-submit.models';
 import { canManageEvaluationProfiles } from '../../core/evaluation-profile-permissions';
 import {
   EvaluationProfileListItem,
@@ -13,12 +14,14 @@ import { EvaluationProfileService } from '../../core/evaluation-profile.service'
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
 import {
+  BulkSubmitBarComponent,
   SelectOption,
   StatusBadgeComponent,
   StatusBadgeTone,
   TablePaginationComponent,
   UiSelectComponent,
 } from '../../shared/ui';
+import { serverMessage } from '../campaigns/campaign.utils';
 import { EvaluationProfileFormDialogComponent } from './evaluation-profile-form-dialog.component';
 import { evaluationPeriodLabel, parseDate } from './evaluation-profile-period';
 import { evaluationStatusLabel } from './evaluation-profile-status';
@@ -32,6 +35,7 @@ import { evaluationStatusLabel } from './evaluation-profile-status';
     HeaderComponent,
     SidebarComponent,
     LayoutIconComponent,
+    BulkSubmitBarComponent,
     StatusBadgeComponent,
     TablePaginationComponent,
     UiSelectComponent,
@@ -56,6 +60,12 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
   );
   protected readonly formOpen = signal(false);
   protected readonly formProfileId = signal<string | null>(null);
+  protected readonly submittingId = signal<string | null>(null);
+  protected readonly bulkSubmitting = signal(false);
+  protected readonly selectedIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly actionNotice = signal<{ tone: 'success' | 'error'; text: string } | null>(
+    null,
+  );
 
   protected readonly allProfiles = signal<EvaluationProfileListItem[]>([]);
   protected readonly loading = signal(true);
@@ -160,6 +170,30 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
   protected readonly totalPages = computed(() =>
     Math.max(1, Math.ceil(this.totalCount() / this.currentPageSize())),
   );
+  protected readonly eligibleOnPage = computed(() =>
+    this.profiles().filter((item) => this.canSelectRow(item)),
+  );
+  protected readonly allEligibleSelected = computed(() => {
+    const eligible = this.eligibleOnPage();
+    const picked = this.selectedIds();
+    return eligible.length > 0 && eligible.every((item) => picked.has(item.id));
+  });
+  protected readonly someEligibleSelected = computed(() => {
+    const eligible = this.eligibleOnPage();
+    const picked = this.selectedIds();
+    return !this.allEligibleSelected() && eligible.some((item) => picked.has(item.id));
+  });
+  protected readonly selectedCandidates = computed<BulkSubmitCandidate[]>(() => {
+    const picked = this.selectedIds();
+    return this.profiles()
+      .filter((item) => picked.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        code: `${item.code} v${item.version}`,
+        name: item.name,
+        meta: `${item.jobPositionTitle} · ${this.periodLabel(item)}`,
+      }));
+  });
 
   constructor() {
     super();
@@ -178,7 +212,10 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((result) => this.allProfiles.set(result.items));
+      .subscribe((result) => {
+        this.allProfiles.set(result.items);
+        this.pruneSelection();
+      });
     this.reload.next();
   }
 
@@ -193,6 +230,7 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
     this.filterPosition.set(this.position);
     this.filterPeriod.set(this.period);
     this.filterStatus.set(this.status);
+    this.clearSelection();
   }
 
   protected onPositionFilter(value: string): void {
@@ -231,6 +269,7 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
   protected goToPage(page: number): void {
     if (page < 1 || page > this.totalPages() || page === this.currentPage()) return;
     this.currentPage.set(page);
+    this.clearSelection();
   }
 
   protected periodLabel(item: EvaluationProfileListItem): string {
@@ -263,8 +302,16 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
     this.formOpen.set(false);
   }
 
-  protected onSaved(): void {
+  protected onSaved(result?: { submitted: boolean; submitError?: string }): void {
     this.formOpen.set(false);
+    if (result?.submitError) {
+      this.actionNotice.set({ tone: 'error', text: result.submitError });
+    } else if (result?.submitted) {
+      this.actionNotice.set({
+        tone: 'success',
+        text: this.localization.evaluationProfiles.submitSuccess,
+      });
+    }
     this.load();
   }
 
@@ -278,6 +325,143 @@ export class EvaluationProfileListComponent extends LocalizedComponent {
   /** An approved profile (ACTIVE, or INACTIVE once replaced) and any locked profile can only be viewed. */
   protected isViewOnly(item: EvaluationProfileListItem): boolean {
     return item.status === 'ACTIVE' || item.status === 'INACTIVE' || this.isLocked(item);
+  }
+
+  protected canSubmitRow(item: EvaluationProfileListItem): boolean {
+    return (
+      this.canManage() &&
+      !this.isLocked(item) &&
+      (item.status === 'DRAFT' || item.status === 'REJECTED')
+    );
+  }
+
+  protected canSelectRow(item: EvaluationProfileListItem): boolean {
+    return this.canSubmitRow(item) && Math.abs(item.totalWeightPercent - 100) < 0.0001;
+  }
+
+  protected rowCheckboxTitle(item: EvaluationProfileListItem): string {
+    const t = this.localization.evaluationProfiles;
+    if (this.isLocked(item)) return t.bulkIneligibleLocked;
+    if (item.status !== 'DRAFT' && item.status !== 'REJECTED') return t.bulkIneligibleStatus;
+    if (Math.abs(item.totalWeightPercent - 100) >= 0.0001) return t.bulkIneligibleWeight;
+    return this.i18n.translate('evaluationProfiles.bulkSelectRow', { name: item.name });
+  }
+
+  protected isRowSelected(item: EvaluationProfileListItem): boolean {
+    return this.selectedIds().has(item.id);
+  }
+
+  protected toggleRowSelection(item: EvaluationProfileListItem): void {
+    if (!this.canSelectRow(item) || this.bulkSubmitting()) return;
+    this.selectedIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  }
+
+  protected toggleSelectAllPage(): void {
+    if (this.bulkSubmitting()) return;
+    const eligible = this.eligibleOnPage();
+    if (eligible.length === 0) return;
+    if (this.allEligibleSelected()) {
+      this.clearSelection();
+      return;
+    }
+    this.selectedIds.set(new Set(eligible.map((item) => item.id)));
+  }
+
+  protected clearSelection(): void {
+    if (this.selectedIds().size > 0) this.selectedIds.set(new Set());
+  }
+
+  protected submitSelectedBatch(): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.bulkSubmitting()) return;
+    this.bulkSubmitting.set(true);
+    this.actionNotice.set(null);
+    this.api
+      .submitBatch(ids)
+      .pipe(
+        finalize(() => this.bulkSubmitting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          if (result.failedCount === 0) {
+            this.clearSelection();
+            this.actionNotice.set({
+              tone: 'success',
+              text: this.i18n.translate('evaluationProfiles.bulkSuccess', {
+                count: result.succeededCount,
+              }),
+            });
+            this.load();
+            return;
+          }
+          this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+          const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+          const msgKey =
+            result.succeededCount > 0
+              ? 'evaluationProfiles.bulkPartial'
+              : 'evaluationProfiles.bulkAllFailed';
+          this.actionNotice.set({
+            tone: 'error',
+            text: this.i18n.translate(msgKey, {
+              succeeded: result.succeededCount,
+              failed: result.failedCount,
+              reasons,
+            }),
+          });
+          if (result.succeededCount > 0) this.load();
+        },
+        error: (error: unknown) => {
+          this.actionNotice.set({
+            tone: 'error',
+            text: serverMessage(error) ?? this.localization.evaluationProfiles.submitError,
+          });
+        },
+      });
+  }
+
+  private pruneSelection(): void {
+    const current = this.selectedIds();
+    if (current.size === 0) return;
+    const eligibleIds = new Set(
+      this.profiles()
+        .filter((item) => this.canSelectRow(item))
+        .map((item) => item.id),
+    );
+    const pruned = new Set([...current].filter((id) => eligibleIds.has(id)));
+    if (pruned.size !== current.size) this.selectedIds.set(pruned);
+  }
+
+  protected submitForApproval(item: EvaluationProfileListItem): void {
+    if (!this.canSubmitRow(item) || this.submittingId()) return;
+    this.submittingId.set(item.id);
+    this.actionNotice.set(null);
+    this.api
+      .submitForApproval(item.id)
+      .pipe(
+        finalize(() => this.submittingId.set(null)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          this.actionNotice.set({
+            tone: 'success',
+            text: this.localization.evaluationProfiles.submitSuccess,
+          });
+          this.load();
+        },
+        error: (error: unknown) => {
+          this.actionNotice.set({
+            tone: 'error',
+            text: serverMessage(error) ?? this.localization.evaluationProfiles.submitError,
+          });
+        },
+      });
   }
 
   protected statusLabel(status: EvaluationProfileStatus): string {

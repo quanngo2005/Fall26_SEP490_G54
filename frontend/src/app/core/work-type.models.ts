@@ -39,3 +39,25 @@ export interface WorkTypeFilter {
   page?: number;
   pageSize?: number;
 }
+
+export interface WorkTypeKpiItem {
+  kpiDefinitionId: string;
+  isRequired: boolean;
+  /** Weight applied to the raw value (0.0001 to 10, default 1). */
+  multiplier: number;
+  /** Date-only, YYYY-MM-DD. */
+  effectiveFrom: string;
+  /** Date-only, YYYY-MM-DD; null means no end date. */
+  effectiveTo: string | null;
+}
+
+export interface SaveWorkTypeRequest {
+  code: string;
+  name: string;
+  description?: string | null;
+  productCode?: string | null;
+  kpis: WorkTypeKpiItem[];
+}
+
+export type CreateWorkTypeRequest = SaveWorkTypeRequest;
+export type UpdateWorkTypeRequest = SaveWorkTypeRequest;

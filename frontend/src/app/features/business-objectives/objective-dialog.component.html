@@ -1,0 +1,136 @@
+<div class="overlay">
+  <section
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="
+      objective ? localization.businessObjectives.editTitle : localization.businessObjectives.create
+    "
+  >
+    <header>
+      <h2>
+        {{objective
+            ? localization.businessObjectives.editTitle
+            : localization.businessObjectives.create}}
+      </h2>
+      <button
+        type="button"
+        (click)="close()"
+        [attr.aria-label]="localization.businessObjectives.close"
+      >
+        ×
+      </button>
+    </header>
+    <form (ngSubmit)="save()" novalidate>
+      <div class="body">
+        @if (banner) {
+          <div class="error" role="alert">{{banner}} {{trace}}</div>
+        }
+        @if (!objective) {
+          <p class="hint">{{localization.businessObjectives.createHint}}</p>
+        }
+        <label for="objective-code">{{localization.businessObjectives.code}} *</label>
+        <input
+          id="objective-code"
+          name="code"
+          [(ngModel)]="form.code"
+          maxlength="50"
+          (input)="codeError = false"
+        />
+        <small>{{form.code.length}} / 50</small>
+        @if (attempted && !form.code.trim()) {
+          <span class="error">{{localization.businessObjectives.required}}</span>
+        }
+        @if (codeError) {
+          <span class="error">{{localization.businessObjectives.duplicate}}</span>
+        }
+        <label for="objective-name">{{localization.businessObjectives.name}} *</label>
+        <input id="objective-name" name="name" [(ngModel)]="form.name" maxlength="255" />
+        <small>{{form.name.length}} / 255</small>
+        @if (attempted && !form.name.trim()) {
+          <span class="error">{{localization.businessObjectives.required}}</span>
+        }
+        <label for="objective-description">{{localization.businessObjectives.description}}</label>
+        <textarea
+          id="objective-description"
+          name="description"
+          [(ngModel)]="form.description"
+        ></textarea>
+        <div class="dates">
+          <div>
+            <label for="objective-start">{{localization.businessObjectives.startDate}} *</label
+            ><input
+              id="objective-start"
+              name="start"
+              type="date"
+              [attr.lang]="i18n.currentLanguage()"
+              [(ngModel)]="form.startDate"
+            />
+            @if (attempted && !form.startDate) {
+              <span class="error">{{localization.businessObjectives.required}}</span>
+            }
+          </div>
+          <div>
+            <label for="objective-end">{{localization.businessObjectives.endDate}} *</label
+            ><input
+              id="objective-end"
+              name="end"
+              type="date"
+              [attr.lang]="i18n.currentLanguage()"
+              [(ngModel)]="form.endDate"
+            />
+            @if (attempted && !form.endDate) {
+              <span class="error">{{localization.businessObjectives.required}}</span>
+            } @else if (attempted && invalidDates) {
+              <span class="error">{{localization.businessObjectives.dateError}}</span>
+            }
+          </div>
+        </div>
+        <label for="objective-parent">{{localization.businessObjectives.parent}}</label>
+        <select
+          id="objective-parent"
+          name="parent"
+          [(ngModel)]="form.parentObjectiveId"
+          (change)="parentError = false"
+        >
+          <option [ngValue]="null">{{localization.businessObjectives.root}}</option>
+          @for (item of parentOptions; track item.id) {
+            <option [ngValue]="item.id">{{item.code}} · {{item.name}}</option>
+          }
+        </select>
+        @if (parentError) {
+          <span class="error">{{localization.businessObjectives.parentError}}</span>
+        }
+      </div>
+      <footer>
+        <button type="button" (click)="close()">{{localization.businessObjectives.cancel}}</button
+        ><button
+          class="primary"
+          type="submit"
+          [disabled]="saving || loading || (!!objective && !dirty)"
+        >
+          {{localization.businessObjectives.save}}
+        </button>
+      </footer>
+    </form>
+  </section>
+  @if (discard) {
+    <div class="confirm-overlay">
+      <section
+        class="confirm"
+        role="alertdialog"
+        aria-modal="true"
+        [attr.aria-label]="localization.businessObjectives.confirmDiscard"
+      >
+        <h2>{{localization.businessObjectives.discard}}</h2>
+        <div class="actions">
+          <button type="button" (click)="discard = false">
+            {{localization.businessObjectives.keepEditing}}</button
+          ><button type="button" class="primary" (click)="dismissed.emit()">
+            {{localization.businessObjectives.discardYes}}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+</div>

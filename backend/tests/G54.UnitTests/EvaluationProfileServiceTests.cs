@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Models;
 using G54.BLL.Dtos.EvaluationProfile;
 using G54.BLL.Services;
 using G54.DAL;
@@ -1655,6 +1656,90 @@ public sealed class EvaluationProfileServiceTests
         using (db)
         {
             await Assert.ThrowsAsync<NotFoundException>(() => service.DeleteProfileAsync(Guid.NewGuid()));
+        }
+    }
+
+    // ----- Batch Submit --------------------------------------------------------------------
+
+    [Fact]
+    public async Task SubmitBatch_ValidDraftAndRejectedProfiles_SubmitsThemAndReportsIncompleteOrActive()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var db = new AppDbContext(options);
+        var notifier = new RecordingNotifier();
+        var service = new EvaluationProfileService(db, NullLogger<EvaluationProfileService>.Instance, notifier);
+
+        var dept = new Department { Id = Guid.NewGuid(), Code = "BR1", Name = "Branch", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos1 = AddPosition(db, "POS1");
+        var pos2 = AddPosition(db, "POS2");
+        var pos3 = AddPosition(db, "POS3");
+        var pos4 = AddPosition(db, "POS4");
+        var bmEmp = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "BM1",
+            FullName = "Branch Manager",
+            Email = "bm@local",
+            DepartmentId = dept.Id,
+            JobPositionId = pos1.Id,
+            HireDate = Jan1,
+            Status = EmployeeStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm@local", PasswordHash = "x", UpdatedAt = DateTimeOffset.UtcNow };
+        var bmRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.BranchManager, Name = "BM", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        db.Departments.Add(dept);
+        db.Employees.Add(bmEmp);
+        db.Accounts.Add(bmAcc);
+        db.Roles.Add(bmRole);
+        db.UserRoles.Add(new UserRole { AccountId = bmAcc.Id, RoleId = bmRole.Id, UpdatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+
+        var kpiA = AddGroup(db, "A");
+        var kpiB = AddGroup(db, "B");
+        var validDraft = await service.CreateProfileAsync(CreateDto(pos1, FullItems(kpiA, kpiB), code: "PROF-1"));
+        var rejected = await service.CreateProfileAsync(CreateDto(pos2, FullItems(kpiA, kpiB), code: "PROF-2"));
+        await service.ChangeStatusAsync(rejected.Id, Status("PENDING_APPROVAL"));
+        await service.RejectProfileAsync(rejected.Id, new RejectEvaluationProfileDto { Reason = "Need fix" });
+        var incomplete = await service.CreateProfileAsync(CreateDto(pos3, [Item(kpiA, 60, 1)], code: "PROF-INC"));
+        var active = await CreateActiveAsync(service, pos4, kpiA, kpiB, code: "PROF-ACT");
+        var missingId = Guid.NewGuid();
+
+        var result = await service.SubmitBatchAsync(
+            new SubmitBatchRequestDto { Ids = [validDraft.Id, rejected.Id, incomplete.Id, active.Id, missingId] });
+
+        Assert.Equal(2, result.SucceededCount);
+        Assert.Equal(3, result.FailedCount);
+        Assert.Equal([validDraft.Id, rejected.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Id == incomplete.Id && f.Code == "PROF-INC");
+        Assert.Contains(result.Failed, f => f.Id == active.Id && f.Code == "PROF-ACT");
+        Assert.Contains(result.Failed, f => f.Id == missingId && f.Code is null);
+
+        var p1 = (await service.GetProfileByIdAsync(validDraft.Id))!;
+        var p2 = (await service.GetProfileByIdAsync(rejected.Id))!;
+        Assert.Equal("PENDING_APPROVAL", p1.Status);
+        Assert.Equal("PENDING_APPROVAL", p2.Status);
+        Assert.Null(p2.RejectReason);
+
+        var notice = Assert.Single(notifier.Drafts);
+        Assert.Equal(bmEmp.Id, notice.RecipientEmployeeId);
+        Assert.Contains("2 hồ sơ", notice.Title);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_EmptyOrOverLimit_ThrowsValidationException()
+    {
+        var (db, service) = CreateEnvironment();
+        using (db)
+        {
+            await Assert.ThrowsAsync<ValidationException>(
+                () => service.SubmitBatchAsync(new SubmitBatchRequestDto { Ids = [] }));
+
+            var overLimit = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToList();
+            await Assert.ThrowsAsync<ValidationException>(
+                () => service.SubmitBatchAsync(new SubmitBatchRequestDto { Ids = overLimit }));
         }
     }
 }

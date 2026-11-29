@@ -153,6 +153,32 @@ public sealed class SidebarConfigurationServiceTests
     }
 
     [Fact]
+    public async Task ManagersAndAdminOfferBusinessObjectivesAndAcceptItsRoute()
+    {
+        Assert.Contains("businessObjectives", SidebarCatalog.ItemIds);
+        Assert.Contains("/business-objectives", SidebarCatalog.Routes);
+        Assert.DoesNotContain("/business-objectives", SidebarCatalog.AdminOnlyRoutes);
+        foreach (var role in new[] { "branchManager", "departmentManager", "admin" })
+        {
+            Assert.Contains("businessObjectives", SidebarCatalog.Defaults[role]);
+        }
+        foreach (var role in new[] { "employee", "hr", "qa" })
+        {
+            Assert.DoesNotContain("businessObjectives", SidebarCatalog.Defaults[role]);
+        }
+
+        await using var db = CreateContext();
+        var admin = await AddAccountAsync(db, "SYSTEM_ADMIN");
+        var service = new SidebarConfigurationService(db);
+        var saved = await service.SaveAsync(admin, "branchManager", new SaveSidebarConfigurationDto
+        {
+            ItemIds = ["overview", "businessObjectives"],
+            Routes = new() { ["businessObjectives"] = "/business-objectives" },
+        }, CancellationToken.None);
+        Assert.Equal("/business-objectives", saved.Routes!["businessObjectives"]);
+    }
+
+    [Fact]
     public async Task TheAdminMenuOffersSystemParametersAndRankingStudioAndAcceptsTheirRoutes()
     {
         await using var db = CreateContext();
@@ -206,5 +232,24 @@ public sealed class SidebarConfigurationServiceTests
         var deptManagerMenu = SidebarCatalog.Defaults["departmentManager"];
         Assert.Contains("myPerformance", deptManagerMenu);
         Assert.Contains("departmentPerformance", deptManagerMenu);
+    }
+
+    [Fact]
+    public async Task TheAdminAndBranchManagerMenusOfferEvaluationProfilesAndAcceptItsRoute()
+    {
+        await using var db = CreateContext();
+        var admin = await AddAccountAsync(db, "SYSTEM_ADMIN");
+        var service = new SidebarConfigurationService(db);
+
+        var defaults = Assert.Single(await service.GetAsync(admin, false, CancellationToken.None));
+        Assert.Contains("evaluationProfiles", defaults.ItemIds);
+        Assert.Contains("evaluationProfiles", SidebarCatalog.Defaults["branchManager"]);
+
+        var saved = await service.SaveAsync(admin, "admin", new SaveSidebarConfigurationDto
+        {
+            ItemIds = ["overview", "evaluationProfiles", "systemConfiguration"],
+            Routes = new() { ["evaluationProfiles"] = "/evaluation-profiles" },
+        }, CancellationToken.None);
+        Assert.Equal("/evaluation-profiles", saved.Routes!["evaluationProfiles"]);
     }
 }

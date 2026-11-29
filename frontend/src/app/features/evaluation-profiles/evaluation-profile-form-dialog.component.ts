@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, of } from 'rxjs';
+import { catchError, map, switchMap } from 'rxjs';
 import { EmployeeJobPositionOption } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { EvaluationProfileDetail } from '../../core/evaluation-profile.models';
@@ -36,6 +37,11 @@ interface KpiChoice {
 const MAX_CODE = 50;
 const MAX_NAME = 200;
 
+export interface EvaluationProfileFormResult {
+  submitted: boolean;
+  submitError?: string;
+}
+
 /** SCR-CFG-01-M1: create an evaluation profile, or edit one (name and KPI weights). */
 @Component({
   selector: 'app-evaluation-profile-form-dialog',
@@ -56,7 +62,7 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
 
   /** null creates a new profile; an id edits that profile. */
   readonly profileId = input<string | null>(null);
-  readonly saved = output<void>();
+  readonly saved = output<EvaluationProfileFormResult>();
   readonly dismissed = output<void>();
 
   protected readonly loading = signal(true);
@@ -240,12 +246,23 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
     this.save();
   }
 
+  protected canSubmitOnSave(): boolean {
+    if (!this.isEdit) return true;
+    const status = this.detail()?.status;
+    return status === 'DRAFT' || status === 'REJECTED';
+  }
+
+  protected canSubmit(): boolean {
+    return this.valid() && this.total() === 100 && !this.structureLocked;
+  }
+
   protected close(): void {
     if (!this.saving()) this.dismissed.emit();
   }
 
-  protected save(): void {
+  protected save(submitForApproval = false): void {
     if (this.saving() || this.loading() || this.loadFailed() || !this.valid()) return;
+    if (submitForApproval && !this.canSubmit()) return;
     this.saving.set(true);
     this.saveError.set(null);
     const body = {
@@ -260,18 +277,36 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
     const request = id
       ? this.api.update(id, body)
       : this.api.create({ ...body, code: this.code.trim() });
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.saved.emit();
-      },
-      error: (error: unknown) => {
-        this.saving.set(false);
-        this.saveError.set(
-          serverMessage(error) ?? this.localization.evaluationProfileForm.saveError,
-        );
-      },
-    });
+    request
+      .pipe(
+        switchMap((saved) =>
+          submitForApproval
+            ? this.api.submitForApproval(saved.id).pipe(
+                map((): EvaluationProfileFormResult => ({ submitted: true })),
+                catchError((error: unknown) =>
+                  of<EvaluationProfileFormResult>({
+                    submitted: false,
+                    submitError:
+                      serverMessage(error) ?? this.localization.evaluationProfiles.submitError,
+                  }),
+                ),
+              )
+            : of<EvaluationProfileFormResult>({ submitted: false }),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          this.saving.set(false);
+          this.saved.emit(result);
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.saveError.set(
+            serverMessage(error) ?? this.localization.evaluationProfileForm.saveError,
+          );
+        },
+      });
   }
 
   private patchRow(index: number, patch: Partial<ProfileRow>): void {

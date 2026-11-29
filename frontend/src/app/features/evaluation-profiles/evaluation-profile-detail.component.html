@@ -47,6 +47,26 @@
             >
               {{statusLabel(current.status)}}
             </span>
+            @if (canEdit()) {
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="acting()"
+                (click)="openEdit()"
+              >
+                {{localization.evaluationProfiles.edit}}
+              </button>
+            }
+            @if (canSubmit()) {
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="acting()"
+                (click)="submitForApproval()"
+              >
+                {{acting() ? t.processing : t.submitForApproval}}
+              </button>
+            }
             @if (canDecide()) {
               <button
                 type="button"
@@ -198,6 +218,14 @@
         </div>
       }
     </main>
+
+    @if (formOpen() && profile(); as current) {
+      <app-evaluation-profile-form-dialog
+        [profileId]="current.id"
+        (saved)="onSaved()"
+        (dismissed)="closeEdit()"
+      />
+    }
 
     @if (rejecting()) {
       <div animate.leave="g54-leave-fade" class="modal-backdrop">

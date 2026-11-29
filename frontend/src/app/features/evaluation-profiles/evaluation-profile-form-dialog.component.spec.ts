@@ -82,8 +82,10 @@ interface FormInternals {
   total(): number;
   periodInvalid(): boolean;
   valid(): boolean;
+  canSubmitOnSave(): boolean;
+  canSubmit(): boolean;
   changeText(): string;
-  save(): void;
+  save(submitForApproval?: boolean): void;
 }
 
 describe('EvaluationProfileFormDialogComponent', () => {
@@ -314,5 +316,53 @@ describe('EvaluationProfileFormDialogComponent', () => {
     component.setWeight(0, 50);
 
     expect(component.changeText()).toContain('1');
+  });
+
+  it('saves and submits when total weight is 100, and blocks submit when total weight is not 100', () => {
+    const { http, component, saved } = setup(null);
+    component.name = 'Teller';
+    component.code = 'EP-TELLER';
+    component.jobPositionId = 'j1';
+    component.effectiveFrom = '2026-10-01';
+    component.addRow();
+    component.setGroup(0, 'Sales');
+    component.setKpi(0, 'k1');
+    component.setWeight(0, 60);
+
+    expect(component.canSubmitOnSave()).toBeTrue();
+    expect(component.canSubmit()).toBeFalse();
+    component.save(true);
+    http.expectNone(`${api}/evaluation-profiles`);
+
+    component.setWeight(0, 100);
+    expect(component.canSubmit()).toBeTrue();
+    component.save(true);
+
+    const create = http.expectOne(`${api}/evaluation-profiles`);
+    create.flush({ success: true, data: stored({ id: 'p-new' }) });
+    const submit = http.expectOne(`${api}/evaluation-profiles/p-new/status`);
+    expect(submit.request.method).toBe('PATCH');
+    expect(submit.request.body).toEqual({ status: 'PENDING_APPROVAL' });
+    submit.flush({ success: true });
+
+    expect(saved).toHaveBeenCalledWith({ submitted: true });
+    http.verify();
+  });
+
+  it('reports submitError while closing when create succeeds but submit fails', () => {
+    const { http, component, saved } = setup('p1');
+    expect(component.canSubmitOnSave()).toBeTrue();
+
+    component.save(true);
+    http.expectOne(`${api}/evaluation-profiles/p1`).flush({ success: true, data: stored() });
+    http
+      .expectOne(`${api}/evaluation-profiles/p1/status`)
+      .flush(
+        { success: false, message: 'Tree invalid.' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    expect(saved).toHaveBeenCalledWith({ submitted: false, submitError: 'Tree invalid.' });
+    http.verify();
   });
 });

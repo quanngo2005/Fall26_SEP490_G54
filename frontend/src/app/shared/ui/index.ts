@@ -1,3 +1,4 @@
+export { BulkSubmitBarComponent } from './bulk-submit-bar.component';
 export { ConfirmSaveDialogComponent } from './confirm-save-dialog.component';
 export { initials } from './display';
 export { MetricCardComponent } from './metric-card.component';

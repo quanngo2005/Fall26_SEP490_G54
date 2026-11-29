@@ -2,10 +2,10 @@ import { Component, DestroyRef, inject, input, output, signal } from '@angular/c
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
-import { WorkTypeService } from '../../core/work-type.service';
 import { WorkTypeDetail, WorkTypeStatus } from '../../core/work-type.models';
-import { WorkService } from '../../core/work.service';
+import { WorkTypeService } from '../../core/work-type.service';
 import { COMPLETED_WORK_STATUSES, OPEN_WORK_STATUSES, WorkStatus } from '../../core/work.models';
+import { WorkService } from '../../core/work.service';
 
 interface WorkUsage {
   open: number;
@@ -24,12 +24,13 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
   private readonly works = inject(WorkService);
 
   readonly workType = input.required<WorkTypeDetail>();
-  readonly positionName = input<string | null>(null);
-  readonly resultUnit = input<string | null>(null);
-  readonly transactionCif = input<string | null>(null);
+  readonly assignedPositions = input<readonly string[]>([]);
+  readonly canManage = input<boolean>(false);
   readonly closeDrawer = output<void>();
+  /** Emitted when the user clicks Edit in the drawer. */
+  readonly editRequested = output<{ workType: WorkTypeDetail; openWorksCount: number }>();
   /** Emitted after a successful status change so the list can reload. */
-  readonly changed = output<void>();
+  readonly changed = output<WorkTypeStatus>();
 
   /** null while loading or when the work list could not be read; never a made-up number. */
   protected readonly usage = signal<WorkUsage | null>(null);
@@ -67,6 +68,41 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
         : t.statusArchived;
   }
 
+  protected formatMultiplier(value: number): string {
+    return Number(value.toFixed(4)).toString();
+  }
+
+  protected createdAtText(): string {
+    return this.i18n.translate('workTypes.createdAtLabel', {
+      date: this.i18n.formatDate(this.workType().createdAt, 'DD/MM/YYYY HH:mm'),
+    });
+  }
+
+  protected confirmDialogTitle(): string {
+    const wt = this.workType();
+    return wt.status === 'ACTIVE'
+      ? this.i18n.translate('workTypes.deactivateTitle', { code: wt.code })
+      : this.i18n.translate('workTypes.activateTitle', { code: wt.code });
+  }
+
+  protected confirmDialogBody(): string {
+    const wt = this.workType();
+    if (wt.status === 'ACTIVE') {
+      return this.i18n.translate('workTypes.deactivateBody', {
+        open: this.usage()?.open ?? 0,
+      });
+    }
+    return this.localization.workTypes.activateBody;
+  }
+
+  protected requestEdit(): void {
+    if (!this.canManage()) return;
+    this.editRequested.emit({
+      workType: this.workType(),
+      openWorksCount: this.usage()?.open ?? 0,
+    });
+  }
+
   protected confirmStatusChange(): void {
     const next: WorkTypeStatus = this.workType().status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     this.saving.set(true);
@@ -75,7 +111,7 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
       next: () => {
         this.saving.set(false);
         this.confirmingStatus.set(false);
-        this.changed.emit();
+        this.changed.emit(next);
       },
       error: () => {
         this.saving.set(false);
