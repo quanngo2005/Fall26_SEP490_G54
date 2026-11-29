@@ -1467,7 +1467,7 @@ public sealed partial class EvaluationService(
                 dept.Id,
                 dept.Code,
                 dept.Name,
-                null,
+                ResolveDepartmentManagerName(activeDeptEmps),
                 totalDeptEmps,
                 evaluatedCount,
                 status,

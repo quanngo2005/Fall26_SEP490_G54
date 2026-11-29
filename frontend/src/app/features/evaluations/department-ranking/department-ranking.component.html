@@ -45,6 +45,14 @@
         <div class="ui-page-actions">
           <button
             type="button"
+            class="button button-secondary"
+            [disabled]="exporting() || !board()"
+            (click)="exportExcel()"
+          >
+            {{localization.evaluations.departmentRanking.exportExcel}}
+          </button>
+          <button
+            type="button"
             [class]="isTeam() ? 'button button-primary' : 'button button-secondary'"
             [disabled]="saving() || !board()"
             (click)="saveDraft()"
@@ -52,14 +60,6 @@
             {{isTeam()
                 ? localization.evaluations.departmentRanking.saveProposal
                 : localization.evaluations.departmentRanking.saveDraft}}
-          </button>
-          <button
-            type="button"
-            class="button button-secondary"
-            [disabled]="exporting() || !board()"
-            (click)="exportExcel()"
-          >
-            {{localization.evaluations.departmentRanking.exportExcel}}
           </button>
           @if (!isTeam()) {
             <button

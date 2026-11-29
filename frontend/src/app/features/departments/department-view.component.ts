@@ -315,7 +315,7 @@ export class DepartmentViewComponent extends LocalizedComponent {
 
   protected openBranchRankingApproval(): void {
     void this.router.navigate(['/branch-performance/evaluations/approval'], {
-      queryParams: {
+      state: {
         viewMode: 'single',
         departmentId: this.departmentId || undefined,
         periodId: this.periodId || undefined,

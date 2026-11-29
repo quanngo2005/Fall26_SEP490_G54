@@ -27,6 +27,21 @@
   gap: 4px;
 }
 
+.single-dept-header-right,
+.single-dept-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.score-with-delta {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .panel-title {
   margin: 0;
   font-size: 16px;

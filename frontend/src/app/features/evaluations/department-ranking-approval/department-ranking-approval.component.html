@@ -24,18 +24,7 @@
         </div>
 
         <div class="ui-page-actions">
-          @if (!isBranchFinalized()) {
-            @if (viewMode() === 'single') {
-              <button
-                type="button"
-                class="button button-secondary"
-                [disabled]="!canRejectCurrentDept()"
-                (click)="openRejectModal()"
-              >
-                <span>← {{t()['btnReject'] || 'Trả về'}}</span>
-              </button>
-            }
-
+          @if (!isBranchFinalized() && viewMode() === 'all') {
             <button
               type="button"
               class="button button-secondary"
@@ -204,28 +193,52 @@
                   }
                 </div>
 
-                <!-- Position Filter Tabs -->
-                @if (positionTabs().length > 1) {
-                  <div class="position-tabs-nav" role="tablist">
-                    @for (tab of positionTabs(); track tab.id ?? 'all') {
+                <div class="single-dept-header-right">
+                  <!-- Position Filter Tabs -->
+                  @if (positionTabs().length > 1) {
+                    <div class="position-tabs-nav" role="tablist">
+                      @for (tab of positionTabs(); track tab.id ?? 'all') {
+                        <button
+                          type="button"
+                          role="tab"
+                          class="position-tab-btn"
+                          [class.active]="tab.id === selectedPositionId()"
+                          [attr.aria-selected]="tab.id === selectedPositionId()"
+                          (click)="selectPosition(tab.id)"
+                        >
+                          <span>{{tab.title}} · {{tab.count}}</span>
+                          @if (tab.hiddenCount > 0) {
+                            <span class="dispute-hidden-tag">
+                              + {{tab.hiddenCount}} {{t()['tabHiddenSuffix'] || 'ẩn'}}
+                            </span>
+                          }
+                        </button>
+                      }
+                    </div>
+                  }
+
+                  @if (!isBranchFinalized()) {
+                    <div class="single-dept-header-actions">
                       <button
                         type="button"
-                        role="tab"
-                        class="position-tab-btn"
-                        [class.active]="tab.id === selectedPositionId()"
-                        [attr.aria-selected]="tab.id === selectedPositionId()"
-                        (click)="selectPosition(tab.id)"
+                        class="button button-secondary button-sm"
+                        [disabled]="!canRejectCurrentDept() || approvingDept()"
+                        (click)="openRejectModal()"
                       >
-                        <span>{{tab.title}} · {{tab.count}}</span>
-                        @if (tab.hiddenCount > 0) {
-                          <span class="dispute-hidden-tag">
-                            + {{tab.hiddenCount}} {{t()['tabHiddenSuffix'] || 'ẩn'}}
-                          </span>
-                        }
+                        <span>← {{t()['btnReject'] || 'Trả về'}}</span>
                       </button>
-                    }
-                  </div>
-                }
+                      <button
+                        type="button"
+                        class="button button-primary button-sm"
+                        [disabled]="!canApproveCurrentDept() || approvingDept()"
+                        (click)="approveCurrentDept()"
+                      >
+                        <app-layout-icon name="check" />
+                        <span>{{approvingDept() ? 'Đang chốt...' : 'Chốt phòng'}}</span>
+                      </button>
+                    </div>
+                  }
+                </div>
               </div>
 
               <!-- Roster Table -->
@@ -302,7 +315,21 @@
                                 : formatNumber(emp.riskPenalty, 1)}}
                           </td>
                           <td class="score-col text-right font-mono font-bold">
-                            {{formatScore(emp.totalScore)}}
+                            <span class="score-with-delta">
+                              <span>{{formatScore(emp.totalScore)}}</span>
+                              @if (
+                                getEmpScoreDelta(selectedDepartmentId() ?? '', emp);
+                                as empDelta
+                              ) {
+                                <span
+                                  class="delta font-mono"
+                                  [class.delta-good]="empDelta > 0"
+                                  [class.delta-bad]="empDelta < 0"
+                                >
+                                  {{formatDelta(empDelta)}}
+                                </span>
+                              }
+                            </span>
                           </td>
                           @if (isDepartmentSubmitted()) {
                             <td class="tier-col text-center">
@@ -379,6 +406,7 @@
                       <th class="stt-col">#</th>
                       <th>PHÒNG BAN</th>
                       <th>TRƯỞNG PHÒNG</th>
+                      <th class="num-col">ĐIỂM PE PHÒNG</th>
                       <th class="num-col">SỐ NV</th>
                       <th>TRẠNG THÁI</th>
                       <th class="num-col tier-col-head">A1</th>
@@ -405,6 +433,24 @@
                           {{dept.departmentCode}} · {{dept.departmentName}}
                         </td>
                         <td>{{dept.managerName || '-'}}</td>
+                        <td class="num-col font-mono font-bold">
+                          @if (dept.evaluatedEmployees > 0) {
+                            <span class="score-with-delta">
+                              <span>{{formatNumber(dept.averageScore, 1)}}</span>
+                              @if (getDeptScoreDelta(dept); as deptDelta) {
+                                <span
+                                  class="delta font-mono"
+                                  [class.delta-good]="deptDelta > 0"
+                                  [class.delta-bad]="deptDelta < 0"
+                                >
+                                  {{formatDelta(deptDelta)}}
+                                </span>
+                              }
+                            </span>
+                          } @else {
+                            -
+                          }
+                        </td>
                         <td class="num-col font-mono">{{dept.totalEmployees}}</td>
                         <td>
                           @if (dept.status === 'APPROVED' || dept.status === 'FINAL') {
@@ -455,7 +501,7 @@
 
                       @if (isDepartmentExpanded(dept.departmentId)) {
                         <tr class="expanded-detail-row">
-                          <td colspan="11" class="nested-roster-container">
+                          <td colspan="12" class="nested-roster-container">
                             @if (isDeptRosterLoading(dept.departmentId)) {
                               <div class="loading-state inner">
                                 <div class="spinner"></div>
@@ -526,7 +572,21 @@
                                               : formatNumber(emp.riskPenalty, 1)}}
                                         </td>
                                         <td class="score-col text-right font-mono font-bold">
-                                          {{formatScore(emp.totalScore)}}
+                                          <span class="score-with-delta">
+                                            <span>{{formatScore(emp.totalScore)}}</span>
+                                            @if (
+                                              getEmpScoreDelta(dept.departmentId, emp);
+                                              as empDelta
+                                            ) {
+                                              <span
+                                                class="delta font-mono"
+                                                [class.delta-good]="empDelta > 0"
+                                                [class.delta-bad]="empDelta < 0"
+                                              >
+                                                {{formatDelta(empDelta)}}
+                                              </span>
+                                            }
+                                          </span>
                                         </td>
                                         @if (isDeptSubmitted(dept.status)) {
                                           <td class="tier-col text-center">
@@ -609,7 +669,7 @@
                       }
                     } @empty {
                       <tr>
-                        <td colspan="11" class="empty-table-cell">
+                        <td colspan="12" class="empty-table-cell">
                           Không có phòng ban nào trong chi nhánh.
                         </td>
                       </tr>
@@ -898,7 +958,7 @@
                 [sendBlockers]="tierBlockers()"
                 [canSend]="true"
                 [showBlockers]="false"
-                [editable]="!isPeriodLocked()"
+                [editable]="!isDeptQuotaLocked()"
                 [emptyValue]="'-'"
                 (headcountChange)="onQuotaHeadcountChange($event)"
               />
@@ -919,31 +979,23 @@
               }
 
               <div class="quota-actions">
-                <button
-                  type="button"
-                  class="button button-primary quota-save-btn"
-                  [disabled]="
-                    savingQuota() ||
-                    !selectedDepartmentId() ||
-                    isPeriodLocked() ||
-                    isDeptQuotaExceeded()
-                  "
-                  [title]="
-                    isPeriodLocked()
-                      ? 'Kỳ đánh giá đã khóa/chốt hoặc đã qua'
-                      : isDeptQuotaExceeded()
-                        ? 'Chỉ tiêu vượt quá giới hạn Quota tổng'
-                        : ''
-                  "
-                  (click)="submitDepartmentQuota()"
-                >
-                  <app-layout-icon name="check" />
-                  <span>{{savingQuota() ? 'Đang gửi...' : 'Gửi quota cho Trưởng phòng'}}</span>
-                </button>
-                @if (isPeriodLocked()) {
-                  <span class="quota-locked-hint"
-                    >Kỳ đánh giá đã qua hoặc đã chốt/khóa, không thể thay đổi quota.</span
+                @if (!isDeptQuotaLocked()) {
+                  <button
+                    type="button"
+                    class="button button-primary quota-save-btn"
+                    [disabled]="savingQuota() || !selectedDepartmentId() || isDeptQuotaExceeded()"
+                    [title]="isDeptQuotaExceeded() ? 'Chỉ tiêu vượt quá giới hạn Quota tổng' : ''"
+                    (click)="submitDepartmentQuota()"
                   >
+                    <app-layout-icon name="check" />
+                    <span>{{savingQuota() ? 'Đang gửi...' : 'Gửi quota cho Trưởng phòng'}}</span>
+                  </button>
+                } @else {
+                  <span class="quota-locked-hint">
+                    {{isPeriodLocked()
+                        ? 'Kỳ đánh giá đã qua hoặc đã chốt/khóa, không thể thay đổi quota.'
+                        : 'Phòng ban đã được chốt kết quả, không thể thay đổi quota.'}}
+                  </span>
                 }
               </div>
             }

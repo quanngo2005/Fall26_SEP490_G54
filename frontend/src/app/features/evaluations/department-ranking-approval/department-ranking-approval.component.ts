@@ -171,6 +171,9 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   branchDraftReason = signal<Map<string, string>>(new Map());
   savingBranchDraft = signal<boolean>(false);
   approvePopoverOpen = signal<boolean>(false);
+  approvingDept = signal<boolean>(false);
+  compareOverview = signal<BranchApprovalOverview | null>(null);
+  compareCalibrations = signal<Map<string, CalibrationOverview>>(new Map());
 
   get localization() {
     return this.i18n.localization;
@@ -370,8 +373,18 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   });
 
   canApproveCurrentDept = computed<boolean>(() => {
+    if (this.isBranchFinalized()) return false;
     const dept = this.selectedDepartment();
     return dept != null && dept.status === 'IN_REVIEW';
+  });
+
+  isCurrentDeptFinalized = computed<boolean>(() => {
+    const dept = this.selectedDepartment();
+    return dept != null && (dept.status === 'FINAL' || dept.status === 'APPROVED');
+  });
+
+  isDeptQuotaLocked = computed<boolean>(() => {
+    return this.isPeriodLocked() || this.isCurrentDeptFinalized();
   });
 
   isDepartmentSubmitted = computed<boolean>(() => {
@@ -597,7 +610,9 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     if (!newPeriodId || newPeriodId === this.periodId()) return;
     this.isEditingPeriodQuota.set(false);
     this.periodId.set(newPeriodId);
-    this.selectedComparePeriodId.set(null);
+    this.compareOverview.set(null);
+    this.compareCalibrations.set(new Map());
+    this.syncComparePeriodId();
     void this.router.navigate(['/branch-performance/evaluations/approval'], {
       state: { periodId: newPeriodId },
     });
@@ -606,29 +621,90 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   onComparePeriodSelected(comparePeriodId: string): void {
     this.selectedComparePeriodId.set(comparePeriodId || null);
+    this.loadCompareData();
   }
 
   onCompareModeChanged(mode: ComparePeriodMode): void {
     this.compareMode.set(mode);
+    this.syncComparePeriodId();
+    this.loadCompareData();
+  }
+
+  private syncComparePeriodId(): void {
+    const mode = this.compareMode();
     const target = mode === 'SAME_LAST_YEAR' ? this.sameLastYearPeriod() : this.previousPeriod();
     this.selectedComparePeriodId.set(target?.id ?? null);
   }
 
+  private loadCompareData(): void {
+    const comparePid = this.selectedComparePeriodId();
+    this.compareOverview.set(null);
+    this.compareCalibrations.set(new Map());
+    if (!comparePid) return;
+
+    this.loadCompareOverview(comparePid);
+    const selectedDept = this.selectedDepartmentId();
+    if (this.viewMode() === 'single' && selectedDept) {
+      this.loadCompareCalibration(comparePid, selectedDept);
+    }
+    for (const deptId of this.expandedDeptIds()) {
+      this.loadCompareCalibration(comparePid, deptId);
+    }
+  }
+
+  private loadCompareOverview(comparePid: string): void {
+    this.evaluationService.getBranchApprovals(comparePid).subscribe({
+      next: (overview) => {
+        if (this.selectedComparePeriodId() === comparePid) {
+          this.compareOverview.set(overview);
+        }
+      },
+      error: () => {
+        if (this.selectedComparePeriodId() === comparePid) {
+          this.compareOverview.set(null);
+        }
+      },
+    });
+  }
+
+  private loadCompareCalibration(comparePid: string, deptId: string): void {
+    if (!comparePid || !deptId) return;
+    this.evaluationService.getCalibration(comparePid, deptId, undefined, true).subscribe({
+      next: (calib) => {
+        if (this.selectedComparePeriodId() === comparePid) {
+          this.compareCalibrations.update((map) => new Map(map).set(deptId, calib));
+        }
+      },
+      error: () => {
+        // No comparison data available for this department/period.
+      },
+    });
+  }
+
   ngOnInit(): void {
     const qp = this.route.snapshot.queryParamMap;
-    const qViewMode = qp.get('viewMode');
-    const qDeptId = qp.get('departmentId');
-    const qPeriodId = qp.get('periodId');
-    if (qDeptId) {
-      this.selectedDepartmentId.set(qDeptId);
+    const sViewMode = this.routeState.value('viewMode') ?? qp.get('viewMode');
+    const sDeptId = this.routeState.value('departmentId') ?? qp.get('departmentId');
+    const sPeriodId = this.routeState.value('periodId') ?? qp.get('periodId');
+    if (sDeptId) {
+      this.selectedDepartmentId.set(sDeptId);
     }
-    if (qViewMode === 'single' || qViewMode === 'all') {
-      this.viewMode.set(qViewMode);
-    } else if (qDeptId) {
+    if (sViewMode === 'single' || sViewMode === 'all') {
+      this.viewMode.set(sViewMode);
+    } else if (sDeptId) {
       this.viewMode.set('single');
     }
-    if (qPeriodId) {
-      this.periodId.set(qPeriodId);
+    if (sPeriodId) {
+      this.periodId.set(sPeriodId);
+    }
+    if (qp.keys.length > 0) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: {},
+        replaceUrl: true,
+        state:
+          typeof history === 'undefined' ? undefined : (history.state as Record<string, unknown>),
+      });
     }
 
     this.evaluationService
@@ -643,11 +719,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
             if (match) {
               this.selectedPeriodType.set(match.periodType);
             }
+            this.syncComparePeriodId();
             this.loadBranchOverview();
           } else if (periods.length > 0) {
             const first = periods.find((p) => p.status === 'OPEN') ?? periods[0];
             this.periodId.set(first.id);
             this.selectedPeriodType.set(first.periodType);
+            this.syncComparePeriodId();
             this.loadBranchOverview();
           }
         },
@@ -657,12 +735,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
       .watch('periodId')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((pid) => {
-        if (pid) {
+        if (pid && pid !== this.periodId()) {
           this.periodId.set(pid);
           const match = this.periods().find((p) => p.id === pid);
           if (match) {
             this.selectedPeriodType.set(match.periodType);
           }
+          this.syncComparePeriodId();
           this.loadBranchOverview();
         }
       });
@@ -680,6 +759,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     this.errorMessage.set(null);
     this.loadBranchPeriodQuota(pid);
     this.loadPeriodFocusKpis(pid);
+
+    const comparePid = this.selectedComparePeriodId();
+    if (comparePid) {
+      this.loadCompareOverview(comparePid);
+    } else {
+      this.compareOverview.set(null);
+    }
 
     this.evaluationService.getBranchApprovals(pid).subscribe({
       next: (overview) => {
@@ -737,7 +823,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   }
 
   onQuotaHeadcountChange(event: { tier: string; headcount: number | null }): void {
-    if (this.isPeriodLocked()) return;
+    if (this.isDeptQuotaLocked()) return;
     this.departmentQuotas.update((slots) =>
       slots.map((s) => (s.tierCode === event.tier ? { ...s, headcount: event.headcount } : s)),
     );
@@ -745,7 +831,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   submitDepartmentQuota(): void {
     const deptId = this.selectedDepartmentId();
-    if (!deptId || this.savingQuota() || this.isPeriodLocked() || this.isDeptQuotaExceeded())
+    if (!deptId || this.savingQuota() || this.isDeptQuotaLocked() || this.isDeptQuotaExceeded())
       return;
     this.savingQuota.set(true);
 
@@ -788,10 +874,29 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         this.loadingCalibration.set(false);
       },
     });
+
+    const comparePid = this.selectedComparePeriodId();
+    if (comparePid && !this.compareCalibrations().has(deptId)) {
+      this.loadCompareCalibration(comparePid, deptId);
+    }
   }
 
   setViewMode(mode: 'single' | 'all'): void {
     this.viewMode.set(mode);
+    const comparePid = this.selectedComparePeriodId();
+    if (!comparePid) return;
+    if (mode === 'single') {
+      const deptId = this.selectedDepartmentId();
+      if (deptId && !this.compareCalibrations().has(deptId)) {
+        this.loadCompareCalibration(comparePid, deptId);
+      }
+    } else {
+      for (const deptId of this.expandedDeptIds()) {
+        if (!this.compareCalibrations().has(deptId)) {
+          this.loadCompareCalibration(comparePid, deptId);
+        }
+      }
+    }
   }
 
   toggleExpandDepartment(deptId: string): void {
@@ -1079,6 +1184,57 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         });
       },
     });
+
+    const comparePid = this.selectedComparePeriodId();
+    if (comparePid && !this.compareCalibrations().has(deptId)) {
+      this.loadCompareCalibration(comparePid, deptId);
+    }
+  }
+
+  approveCurrentDept(): void {
+    const pid = this.periodId();
+    const dept = this.selectedDepartment();
+    if (!pid || !dept || !this.canApproveCurrentDept() || this.approvingDept()) return;
+
+    this.approvingDept.set(true);
+    this.evaluationService.approveDepartment(dept.departmentId, { periodId: pid }).subscribe({
+      next: (res) => {
+        this.approvingDept.set(false);
+        this.deptCalibrations.update((map) => {
+          const next = new Map(map);
+          next.delete(dept.departmentId);
+          return next;
+        });
+        this.showToast(res.message || 'Đã chốt kết quả xếp hạng phòng ban thành công.', 'success');
+        this.loadBranchOverview();
+      },
+      error: (err: { error?: { message?: string } }) => {
+        this.approvingDept.set(false);
+        this.showToast(err?.error?.message || 'Chưa thể chốt phòng ban.', 'error');
+      },
+    });
+  }
+
+  getDeptScoreDelta(dept: DepartmentApprovalSummary): number | null {
+    if (dept.evaluatedEmployees <= 0) return null;
+    const prevDept = this.compareOverview()?.departments.find(
+      (d) => d.departmentId === dept.departmentId,
+    );
+    if (!prevDept || prevDept.evaluatedEmployees <= 0) return null;
+    return Math.round((dept.averageScore - prevDept.averageScore) * 10) / 10;
+  }
+
+  getEmpScoreDelta(deptId: string, emp: CalibrationEmployeeRow): number | null {
+    if (!deptId || emp.totalScore == null) return null;
+    const prevEmp = this.compareCalibrations()
+      .get(deptId)
+      ?.rankedRoster.find((r) => r.employeeId === emp.employeeId);
+    if (!prevEmp || prevEmp.totalScore == null) return null;
+    return Math.round((emp.totalScore - prevEmp.totalScore) * 10) / 10;
+  }
+
+  formatDelta(delta: number): string {
+    return `${delta > 0 ? '▲' : '▼'} ${this.formatNumber(Math.abs(delta), 1)}`;
   }
 
   loadBranchPeriodQuota(periodId: string): void {

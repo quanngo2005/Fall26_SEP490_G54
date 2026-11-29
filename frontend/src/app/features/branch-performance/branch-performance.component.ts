@@ -204,7 +204,7 @@ export class BranchPerformanceComponent extends LocalizedComponent {
 
   protected openBranchRankingApproval(): void {
     void this.router.navigate(['/branch-performance/evaluations/approval'], {
-      queryParams: {
+      state: {
         viewMode: 'all',
         periodId: this.periodId || undefined,
       },
