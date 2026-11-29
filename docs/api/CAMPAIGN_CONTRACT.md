@@ -15,7 +15,7 @@ This contract specifies the canonical backend API for **Business Campaigns (Chi�
 - `SCR-CMP-02`: Campaign Plan Review & Approval (UC23 / UC70)
 
 ### Enforced Business Rules (BRs):
-- **BR-02 (Maker-Checker Segregation):** Branch Manager reviews and approves campaign plans independently from Department Manager creators.
+- **BR-02 (Campaign Approval):** Department Managers submit plans for Branch Manager review. A Branch Manager may also create and decide their own plan within their scope. Campaign participants cannot decide.
 - **BR-08 (KPI Contribution Idempotency):** Every generated task receives an immutable unique UUID and `TSK-` code, ensuring distinct single-event traceability.
 - **BR-11 (Server Time Authority):** Task deadlines and campaign periods are anchored to the authoritative server time. Date-only checks (campaign approval against `endDate`, the date in generated `TSK-` codes) use the Vietnam calendar day (UTC+7).
 - **BR-12 / BR-12a (Lead Pools & Grace Period):** Campaigns serve as lead distribution pools. Work results submitted within deadlines or grace periods trace back to campaign leads.
@@ -69,6 +69,8 @@ Gets paginated list of campaigns with summary metrics.
 {
   "success": true,
   "data": {
+    "canCreate": true,
+    "canReview": true,
     "metrics": {
       "totalCampaigns": 4,
       "runningCampaigns": 3,
@@ -215,10 +217,17 @@ Creates a new campaign plan.
 - Header: `Location: /campaigns/c1f2a3b4-0000-0000-0000-000000000002`
 - Body: `ApiResponse<CampaignDetailDto>`
 
+### Campaign authorization
+
+- Manager reads require `campaign:read` at `Dept` or wider. Mutations require `campaign:manage` at `Dept` or wider, except the decision endpoint, which requires `Branch` or wider. These rules also apply to campaign customer routes, including import templates and previews.
+- The campaign’s owner department is set on creation and stays fixed if the creator transfers. `Dept` covers the caller’s department subtree. `Branch` covers the nearest branch subtree. `All` also covers campaigns with no known department. A caller lacking the minimum permission receives 403. An ID outside the caller’s scope is treated as missing (404).
+- `GET /campaigns` scopes metrics and pagination to readable campaigns. Its `data` includes boolean `canCreate` and `canReview` for the caller. In detail, `canApprove` means the caller can review a planned campaign in scope and is not a participant. Approval still validates the campaign dates and linked objective on the server.
+- `/my-campaigns` always limits customers to the caller’s own assignments. An unassigned campaign ID is treated as missing (404).
+
 ---
 
 ### 3.4 POST `/campaigns/{id}/decision` (Approve / Reject Plan - SCR-CMP-02)
-Allows Branch Manager to approve or reject proposed campaign plan.
+Allows approval or rejection with `campaign:manage` at `Branch` scope or wider, for campaigns within the caller’s scope. Creating the campaign does not bar an authorized reviewer from deciding it. Participants cannot decide.
 
 **Request Body (`CampaignDecisionRequestDto`):**
 ```json
@@ -313,7 +322,7 @@ Generates and idempotently distributes lead tasks to active campaign participant
 | `TARGET_ALLOCATION_NOT_100_PERCENT` | 400 | Total allocated target percentage does not sum to 100% (BR-24). |
 | `VALIDATION_ERROR` | 400 | Also: work deadline exceeds campaign end date, or campaign end date is earlier than the deadline of already generated works (BR-12). |
 | `KPI_ALREADY_CONTRIBUTED` | 409 | Work item already exists or duplicates an existing task ID (BR-08). |
-| `MAKER_CANNOT_BE_CHECKER` | 400 | Attempt to approve own campaign plan (BR-02 Maker != Checker). |
+| `MAKER_CANNOT_BE_CHECKER` | 400 | A campaign participant attempted to approve or reject the plan (BR-02). |
 
 ---
 

@@ -84,6 +84,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWorkingDayCalendar, WeekdayWorkingDayCalendar>();
         services.AddScoped<IEvaluationService, EvaluationService>();
         services.AddScoped<IEvaluationProfileService, EvaluationProfileService>();
+        services.AddScoped<CampaignAccess>();
         services.AddScoped<ICampaignService, CampaignService>();
         services.AddScoped<ICampaignCustomerService, CampaignCustomerService>();
         services.AddScoped<IMyCampaignService, MyCampaignService>();

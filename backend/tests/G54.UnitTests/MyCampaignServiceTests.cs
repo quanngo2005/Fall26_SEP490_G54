@@ -231,10 +231,8 @@ public sealed class MyCampaignServiceTests
         Assert.Equal(1, myPage.TotalCount);
         Assert.Equal("CUST-001", myPage.Items[0].CustomerCif);
 
-        // Emp2 is a valid employee but has no rows in this campaign: empty page, not an error.
-        var emptyPage = await f.Service.GetMyCustomersAsync(f.Campaign.Id, f.Emp2.Id, null, null, 1, 20);
-        Assert.Equal(0, emptyPage.TotalCount);
-        Assert.Empty(emptyPage.Items);
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            f.Service.GetMyCustomersAsync(f.Campaign.Id, f.Emp2.Id, null, null, 1, 20));
     }
 
     [Fact]

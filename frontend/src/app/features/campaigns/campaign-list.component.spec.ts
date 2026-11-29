@@ -54,6 +54,8 @@ const overview = (items: CampaignSummary[], totalCount = items.length): Campaign
     slowCampaignCount: 0,
     totalCompletedTasks: 20,
   },
+  canCreate: true,
+  canReview: true,
   campaigns: { items, totalCount, page: 1, pageSize: 10 },
 });
 
