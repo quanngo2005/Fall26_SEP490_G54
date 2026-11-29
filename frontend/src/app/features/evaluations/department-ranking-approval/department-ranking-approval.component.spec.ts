@@ -843,4 +843,18 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(evaluationServiceSpy.finalize).toHaveBeenCalledWith({ periodId: 'p-1' });
     expect(component.isBranchFinalized()).toBeTrue();
   });
+
+  it('hides send quota button and locks quota editing when selected department is finalized', () => {
+    fixture.detectChanges();
+    component.setViewMode('single');
+    component.selectDepartment('d-2'); // status is 'APPROVED' in mockOverview
+    fixture.detectChanges();
+
+    expect(component.isCurrentDeptFinalized()).toBeTrue();
+    expect(component.isDeptQuotaLocked()).toBeTrue();
+    const saveBtn = fixture.nativeElement.querySelector('.quota-save-btn');
+    expect(saveBtn).toBeNull();
+    const lockedHint = fixture.nativeElement.querySelector('.quota-locked-hint');
+    expect(lockedHint?.textContent).toContain('đã được chốt kết quả');
+  });
 });

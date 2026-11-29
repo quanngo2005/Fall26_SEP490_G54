@@ -140,7 +140,7 @@ describe('BranchPerformanceComponent', () => {
     departments.exportOverview.and.returnValue(of(new Blob(['x'])));
     spyOn(HTMLAnchorElement.prototype, 'click');
     const { root } = open();
-    root.querySelector<HTMLButtonElement>('.filters > button')!.click();
+    root.querySelector<HTMLButtonElement>('.filters > button.button-secondary')!.click();
     expect(departments.exportOverview).toHaveBeenCalledWith('br-1', 'p-cur', 'PREVIOUS');
   });
 

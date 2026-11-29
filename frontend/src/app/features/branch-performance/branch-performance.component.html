@@ -49,17 +49,17 @@
             <button
               type="button"
               class="button button-primary"
-              [disabled]="exporting()"
-              (click)="exportExcel(data)"
+              (click)="openBranchRankingApproval()"
             >
-              {{exporting() ? shared.exporting : shared.exportExcel}}
+              Xếp hạng chi nhánh
             </button>
             <button
               type="button"
               class="button button-secondary"
-              (click)="openBranchRankingApproval()"
+              [disabled]="exporting()"
+              (click)="exportExcel(data)"
             >
-              Xếp hạng chi nhánh
+              {{exporting() ? shared.exporting : shared.exportExcel}}
             </button>
           }
         </div>
