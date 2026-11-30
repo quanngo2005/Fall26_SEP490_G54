@@ -4,7 +4,10 @@
  * Not yet in `core/target-assignment.models.ts`, so they live next to the feature that uses them.
  */
 
-import type { TargetAssignmentStatus } from './target-assignment.models';
+import type {
+  DepartmentTargetHandoverStatus,
+  TargetAssignmentStatus,
+} from './target-assignment.models';
 
 export type EmployeePeriodKey = 'year' | 'q1' | 'q2' | 'q3' | 'q4';
 
@@ -25,6 +28,8 @@ export interface EmployeeAllocationEmployeeRow extends EmployeeAllocationPeriodV
   readonly previousYear: number | null;
   readonly previousYearActual: number | null;
   readonly matched: boolean;
+  readonly ackStatus?: 'PENDING' | 'CONFIRMED' | 'RECONFIRM' | null;
+  readonly confirmedAt?: string | null;
 }
 
 export interface EmployeeAllocationLockedEmployee {
@@ -42,6 +47,7 @@ export interface EmployeeAllocation {
   readonly departmentId: string;
   readonly departmentName: string;
   readonly departmentStatus: TargetAssignmentStatus;
+  readonly departmentHandoverStatus?: DepartmentTargetHandoverStatus | null;
   readonly status: 'DRAFT' | 'ACTIVE';
   /** `previousYear` is the department's own target last year (null without history). */
   readonly department: EmployeeAllocationPeriodValues & { readonly previousYear?: number | null };

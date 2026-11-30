@@ -286,6 +286,14 @@ then aggregated into the requested granularity (weeks are sums of days and may s
 | Query parameter | Type | Rules |
 | --- | --- | --- |
 | `granularity` | `MONTH` \| `WEEK` \| `DAY`, optional | default `MONTH`; any other value is 400 `VALIDATION_ERROR` |
+| `month` | `YYYY-MM`, optional | filters the assigned period's computed days before grouping. An invalid month or a month outside the period returns 400 |
+
+For an employee's cumulative quarterly assignment, distribute each month's share by largest remainder
+with chronological ties. Divide each month across its working days. Count units (KH/TK/GD) and whole
+VND use unit 1. Stored fractional quantities retain up to four decimal places. A month filter clips
+an ISO week to working days in the selected month. `totalValue` remains the assigned period target,
+and `workingDays` and `items` reflect the visible range. With no working days, the assignment is
+preserved and `items` is empty. Breakdown values represent the plan.
 
 ```json
 {

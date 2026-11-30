@@ -276,6 +276,12 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     const rows = this.publishedDepartmentRows();
     return rows.length > 0 && rows.every((row) => row.status === 'ACTIVE');
   });
+  protected readonly handoverPending = computed(() =>
+    this.rows().some(
+      ({ departmentHandoverStatus }) =>
+        departmentHandoverStatus === 'PENDING' || departmentHandoverStatus === 'RETURNED',
+    ),
+  );
   private readonly changedValues = computed(() => {
     const draft = this.draft();
     const changes: Draft = {};
@@ -313,6 +319,15 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   protected readonly selectedEmployee = computed(
     () => this.employeeColumns().find((e) => e.id === this.selectedEmployeeId()) ?? null,
   );
+
+  protected readonly selectedEmployeeAck = computed(() => {
+    const employeeId = this.selectedEmployeeId();
+    return employeeId
+      ? this.rows()
+          .flatMap((row) => row.employees)
+          .find((row) => row.employeeId === employeeId && row.ackStatus)
+      : undefined;
+  });
 
   protected readonly historyEntries = computed(() => this.history());
 
@@ -448,7 +463,7 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   }
 
   protected isEditable(row: EmployeeAllocation | undefined): boolean {
-    return row?.departmentStatus === 'ACTIVE' && row.status !== 'ACTIVE';
+    return !this.handoverPending() && row?.departmentStatus === 'ACTIVE' && row.status !== 'ACTIVE';
   }
 
   protected kpiOf(kpiId: string): KpiDefinition | undefined {

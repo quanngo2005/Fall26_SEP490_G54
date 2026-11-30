@@ -38,6 +38,8 @@ public sealed class Notifier(
             // ck_notification_related: a related type needs a related id, so a type-only draft stores neither.
             RelatedType = draft.RelatedId is null ? null : draft.RelatedType,
             RelatedId = draft.RelatedId,
+            TargetYear = draft.TargetYear,
+            TargetDepartmentId = draft.TargetDepartmentId,
             CreatedAt = now,
         }).ToList();
 

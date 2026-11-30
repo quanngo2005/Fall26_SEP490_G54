@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using G54.Api.Controllers;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
@@ -456,6 +456,16 @@ public sealed class TargetAssignmentControllerTests
 
     private sealed class StubTargetSetupService : ITargetSetupService
     {
+        public Task<DepartmentTargetHandoversDto> GetDepartmentHandoversAsync(
+            Guid departmentId, int year, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(new DepartmentTargetHandoversDto(null, []));
+
+        public Task<DepartmentTargetHandoverDto> DecideDepartmentHandoverAsync(
+            Guid departmentId, DepartmentTargetDecisionRequest request, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(new DepartmentTargetHandoverDto(
+                request.HandoverId, departmentId, request.Year, 1, request.Decision, DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow, "Demo Manager", request.Reason));
+
         public QuarterSplitDto QuartersResult { get; set; } = null!;
         public KpiAllocationDto AllocationResult { get; set; } = null!;
         public IReadOnlyList<KpiAllocationDto> AllAllocationsResult { get; set; } = [];

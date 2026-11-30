@@ -1,5 +1,15 @@
 # API Contract & Error Mapping — Notification (Thông báo)
 
+Target notifications may include `targetYear` (integer) and `targetDepartmentId` (UUID or null).
+When both are set, open the target overview for that department and year. For a department handover,
+`relatedType` is `TARGET` and `relatedId` is the handover version UUID. When only `targetYear` is set,
+open the recipient's `/my-targets?year=<year>` page. Older rows without this context keep their original links.
+
+Lead assignment notifications use `type: "WORK_ASSIGNED"`, `relatedType: "CAMPAIGN_LEAD"`
+and the campaign UUID as `relatedId`. A one-customer notification also includes its UUID as
+`campaignCustomerId`. Open `/my-campaigns/{relatedId}` with the `customerId` query parameter
+when present. The endpoint always restricts the view to the recipient's own leads.
+
 > Nguồn chuẩn cho BE và FE. Mọi thay đổi route / mã lỗi / sự kiện SignalR phải cập nhật file này.
 > Trạng thái (GB-914): BE đã implement (REST + SignalR + thông báo tự động + cảnh báo hệ thống), FE đã có chuông ở header, popup, trang `/notifications`.
 

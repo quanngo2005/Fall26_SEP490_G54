@@ -25,6 +25,8 @@ public partial class AppDbContext
             entity.Property(e => e.Body).HasMaxLength(2000).HasColumnName("body");
             entity.Property(e => e.RelatedType).HasConversion(PgNameConverter<NotificationRelatedType>()).HasMaxLength(30).HasColumnName("related_type");
             entity.Property(e => e.RelatedId).HasColumnName("related_id");
+            entity.Property(e => e.TargetYear).HasColumnName("target_year");
+            entity.Property(e => e.TargetDepartmentId).HasColumnName("target_department_id");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at");
             entity.Property(e => e.ReadAt).HasColumnName("read_at");
             entity.HasIndex(e => new { e.RecipientEmployeeId, e.CreatedAt });

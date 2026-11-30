@@ -1,4 +1,4 @@
-using G54.BLL.Common;
+﻿using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
@@ -209,7 +209,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier());
         var result = await service.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
 
         Assert.Equal((1, 4, 1, 4), (result.BranchYearCount, result.QuarterCount, result.DepartmentYearCount, result.DepartmentQuarterCount));
@@ -302,8 +302,9 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier());
         await service.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
+        await ConfirmHandoverAsync(db, _deptA);
 
         var deptYearAActive = await db.TargetAssignments.AsNoTracking().SingleAsync(
             t => t.DepartmentId == _deptA && t.KpiDefinitionId == _kpiId && t.ParentAssignmentId == branchYear.Id
@@ -349,6 +350,9 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Equal(TargetAssignmentStatus.Draft, memberAYearRow.Status);
         Assert.Equal(newDeptYearA.Id, memberAYearRow.ParentAssignmentId);
 
+        // The adjustment released a new department version; the DM signs it before rebalancing.
+        await ConfirmHandoverAsync(db, _deptA);
+
         // DM rebalances and republishes via AdjustEmployeeAllocationAsync: no separate publish call needed.
         var dmRequest = new AdjustEmployeeAllocationRequest(
             [new SaveEmployeeAllocationEmployeeRequest(memberA.Id, 500m, 125m, 125m, 125m, 125m)], "DM cân đối lại");
@@ -359,6 +363,18 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
             t => t.EmployeeId == memberA.Id && t.KpiDefinitionId == _kpiId && t.SplitDimension == TargetSplitDimension.Org
                 && t.Status == TargetAssignmentStatus.Active);
         Assert.Equal(500m, rebalanced.TargetValue);
+    }
+
+    private static async Task ConfirmHandoverAsync(AppDbContext db, Guid departmentId)
+    {
+        var manager = await db.Employees.FirstAsync(e => e.DepartmentId == departmentId);
+        var handover = await db.Set<DepartmentTargetHandover>().Where(h => h.DepartmentId == departmentId)
+            .OrderByDescending(h => h.Version).FirstAsync();
+        handover.Status = DepartmentTargetHandover.Confirmed;
+        handover.DecidedById = manager.Id;
+        handover.DecidedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
     }
 
     private static Department Department(string code, DepartmentLevelType level, Guid? parent, DateTimeOffset now) => new()

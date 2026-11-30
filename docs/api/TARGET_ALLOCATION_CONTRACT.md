@@ -289,6 +289,33 @@ Response: same as GET. Validation:
 The 422 responses use the `ApiResponse` envelope with one human-readable entry per mismatch in `errors` (for example
 `"Quý 1: tổng các phòng = 200, chỉ tiêu chi nhánh = 250."`); the error code identifies the kind of mismatch.
 
+### `PUT /{branchYearId}/allocations/batch` (Flow 2 draft)
+
+The bulk GET and single-KPI GET allocation results include an opaque `revision` string for each KPI.
+Submit one or more distinct KPI entries with the revisions last read by the branch manager:
+
+```json
+{
+  "rows": [
+    {
+      "kpiId": "00000000-0000-0000-0000-000000000001",
+      "revision": "<revision from GET>",
+      "departments": [
+        {"departmentId": "00000000-0000-0000-0000-000000000002", "year": 100, "q1": 10, "q2": 20, "q3": 30, "q4": 40}
+      ]
+    }
+  ]
+}
+```
+
+Uses the single-KPI endpoint's permission, branch scope and validation. The server commits the whole batch
+or rolls it back. Success is 200 with the updated `KpiAllocationDto[]` in `data`. Duplicate or missing rows
+return 400. Unauthorized and out-of-scope requests return 401 or 403. Unknown anchors or KPIs return 404.
+Locked periods and stale revisions return 409, and allocation sums that fail business validation return 422.
+An error tied to one KPI starts the envelope's `errors` array with its KPI UUID, followed by any validation detail.
+After a connection failure, re-read the allocations. Compare values and revisions before retrying.
+The single-KPI PUT continues to accept its existing payload.
+
 ### `POST /{branchYearId}/publish`
 
 No body. Response `data`:
@@ -312,6 +339,44 @@ Validation:
 Sets branch-year, branch-quarters, department-years and department-quarters to `ACTIVE`, `ApprovedAt = now`, in one transaction. Writes an AuditLog. **Does not generate month/day rows** (out of scope). Triggers `validate_target_children_sum` (DB trigger) on commit.
 
 ## Phase 3: Tier 3 employee allocation (department -> employee)
+
+### Department handover (Flow 2)
+
+`GET /target-assignments/department-handovers/{departmentId}?year=2027` requires `target:manage:Dept`
+and department access. It returns `{ current, history }` in `data`. `current` is null when no handover
+has been recorded. `history` lists earlier releases, newest first. Scope failures return 403, an unknown
+department returns 404 and an invalid year returns 400.
+
+`POST /target-assignments/department-handovers/{departmentId}/decision` requires an active, unlocked account
+with `target:manage:Dept` assigned to that department. A manager of an ancestor or a child unit cannot sign.
+The JSON body is `{ "year": 2027, "handoverId": "<uuid>", "decision": "CONFIRMED", "reason": null }`.
+Use `RETURNED` with a reason of 1–1000 characters to return the targets. The response contains the current
+handover in `data`, for example:
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000000001",
+  "departmentId": "00000000-0000-0000-0000-000000000002",
+  "year": 2027,
+  "version": 1,
+  "status": "CONFIRMED",
+  "releasedAt": "2026-11-30T05:15:00Z",
+  "decidedAt": "2026-11-30T05:20:00Z",
+  "decidedBy": "Nguyễn Văn An",
+  "reason": null
+}
+```
+
+Each release starts `PENDING`. Repeating the same decision and reason on the current version returns
+the recorded result. A stale version or a different decision on a completed version returns 409.
+Initial branch publication creates a handover for each covered department. Adjustments release a new
+version for the departments whose targets changed. Past versions retain the actual decision.
+When there is a recorded handover, employee saves, adjustments and publication require `CONFIRMED`.
+The legacy allocation flow remains available until the department receives a new release.
+The branch publish response includes `departmentsWithoutManagers`, a list of department names.
+Employee allocation rows include nullable `ackStatus` and `confirmedAt` from the current employee/year acknowledgement.
+For cumulative KPIs, employee allocation and personal KPI rows return `quarterAssignmentIds`. Each entry
+is an active employee assignment UUID or null, in Q1–Q4 order. Use it with the breakdown endpoint.
 
 Target Allocation v3 (`docs/plans/TARGET_ALLOCATION_V3_DECISIONS.md`) adds a third tier: once a department's own
 tier (tier 2, the Phase 2 allocation above) is **Published** (its department-year row is `ACTIVE`), the Branch
@@ -691,6 +756,8 @@ so the two features can be built independently; see "Open issues" below for the 
   fixed (locked, reason `not_new`).
 - `overwrite`: `EMPTY_ONLY` keeps any cell that already has a value (from `currentValues` or persisted draft) fixed
   and only fills empty cells; `UNLOCKED` recomputes every cell that isn't period-locked.
+- Tier 1 sends the current value of each quarter. A blank draft quarter is `null` and an explicit zero is
+  `0`. The preview applies only to unlocked quarters and, for `EMPTY_ONLY`, only to quarters sent as `null`.
 - `currentValues`: the grid's current (possibly unsaved) values, read from the frontend's draft instead of a second
   DB read; a unit omitted here is treated as empty (except locked quarters in tier 2/3, which fall back to stored DB
   values when omitted so saving does not trigger 409 `PERIOD_LOCKED`). `locked: true` always keeps that cell fixed
@@ -809,6 +876,13 @@ department-access rule), scoped to the replying DM's own department.
 | `GET` | `/my-targets/{year}/my-feedback?kpiId=` | none | 200 |
 | `GET` | `/my-targets/{year}/kpis/{kpiId}/contributions` | none | 200 |
 
+### `GET /my-targets/years`
+
+For an authenticated employee, returns the years in which they have active annual assignments,
+newest first. Example success data is `[2027, 2026]` or `[]` when no assignments are available.
+The employee is derived from the account. The endpoint takes no parameters and returns 401 for an
+unauthenticated request and 403 for an account without an employee.
+
 ### `GET /my-targets/{year}`
 
 Response `data`:
@@ -860,6 +934,10 @@ No body. Creates the `EmployeeTargetAck` row (status `CONFIRMED`) if none exists
 
 ### `POST /my-targets/{year}/feedback`
 
+The optional UUID `requestId` identifies a feedback submission across retries. Repeating the same
+payload returns the stored feedback. Reusing the ID for different contents returns 409. The comment
+and manager notifications commit together.
+
 Request: `kpiId` must be one of the caller's own year-target KPIs for that year (404 `NOT_FOUND` otherwise).
 `reason` is required, ≤ 500 characters (400 `MAX_LENGTH_EXCEEDED`, MSG08-style). `proposedYear`/`proposedQ1..4`
 are optional; when the KPI is `SUM`-aggregated and a proposed year is given, Σ proposed quarters must equal it
@@ -868,6 +946,9 @@ existing `COMMENT` type, extended with the `proposed*` columns) and one `TargetC
 (`action: FEEDBACK`). 201 on success with the created `TargetFeedbackDto`.
 
 ### `POST /my-targets/feedback/{feedbackId}/reply`
+
+The DM must belong to the employee's department. Repeating the same reply by the same manager returns
+the stored reply, and a second different reply returns 409. The employee inbox event commits with the reply.
 
 DM-only (`target:manage` at `Department` scope, checked against the feedback owner's department). `reply` is
 required, ≤ 500 characters. Sets `reply`, `repliedBy`, `repliedAt` on the feedback row and writes a

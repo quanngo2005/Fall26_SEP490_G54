@@ -80,6 +80,8 @@ public sealed class Notification
     public string? Body { get; set; }
     public NotificationRelatedType? RelatedType { get; set; }
     public Guid? RelatedId { get; set; }
+    public int? TargetYear { get; set; }
+    public Guid? TargetDepartmentId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Null while unread.</summary>

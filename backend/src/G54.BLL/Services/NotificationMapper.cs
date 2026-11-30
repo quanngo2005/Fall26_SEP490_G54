@@ -18,5 +18,7 @@ internal static class NotificationMapper
         senderName,
         row.CreatedAt,
         row.ReadAt is not null,
-        row.ReadAt);
+        row.ReadAt,
+        row.TargetYear,
+        row.TargetDepartmentId);
 }

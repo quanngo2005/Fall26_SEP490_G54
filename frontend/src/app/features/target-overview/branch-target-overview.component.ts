@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, ParamMap, Router } from '@angular/router';
 import { forkJoin, of, switchMap } from 'rxjs';
 import { ApiResponse } from '../../core/api-response.model';
 import { AuthService } from '../../core/auth.service';
@@ -15,7 +15,13 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinition } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { normalizePermission } from '../../core/organization.guard';
-import { TargetAssignment, TargetSetup } from '../../core/target-assignment.models';
+import {
+  DepartmentTargetDecisionRequest,
+  DepartmentTargetHandover,
+  DepartmentTargetHandovers,
+  TargetAssignment,
+  TargetSetup,
+} from '../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../core/target-assignment.service';
 import { RightDrawerComponent } from '../../shared/target/right-drawer/right-drawer.component';
 import { ImportBranchTargetModalComponent } from './import-branch-target-modal/import-branch-target-modal.component';
@@ -108,6 +114,7 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
   private readonly authApi = inject(AuthService);
   private readonly employeeApi = inject(EmployeeService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly quarters = QUARTERS;
@@ -140,6 +147,16 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
   protected readonly quarterKpiId = signal<string | null>(null);
   /** G19: what "Thiết lập mục tiêu năm" does for the selected year (null = not loaded or no access). */
   protected readonly setup = signal<TargetSetup | null>(null);
+  protected readonly handovers = signal<DepartmentTargetHandovers | null>(null);
+  protected readonly handoverError = signal(false);
+  protected readonly decidingHandover = signal(false);
+  protected readonly decisionError = signal(false);
+  protected readonly showingReturnForm = signal(false);
+  protected readonly returnReason = signal('');
+  protected readonly canAllocateEmployees = computed(() => {
+    const handovers = this.handovers();
+    return handovers !== null && (!handovers.current || handovers.current.status === 'CONFIRMED');
+  });
 
   /** W1/W2 "Theo KPI" / "Theo phòng (heatmap)" toggle; the heatmap only applies to the branch scope. */
   protected readonly overviewTab = signal<OverviewTab>('KPI');
@@ -251,6 +268,11 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
   });
 
   ngOnInit(): void {
+    this.route?.queryParamMap?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      if (this.periods().length > 0 && this.applyRequestedScope(params)) {
+        this.reload();
+      }
+    });
     this.load();
   }
 
@@ -279,6 +301,7 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
           this.year.set(
             this.year() ?? (this.years().includes(current) ? current : (this.years()[0] ?? null)),
           );
+          this.applyRequestedScope(this.route?.snapshot?.queryParamMap);
           this.reload();
         },
         error: () => {
@@ -375,12 +398,102 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
 
   /** Department mode: continue to the employee allocation screen for the selected year. */
   protected goToEmployeeAllocation(): void {
+    if (!this.canAllocateEmployees()) {
+      return;
+    }
     void this.router.navigate(['/target-allocation'], { queryParams: { year: this.year() } });
   }
 
   protected selectYear(year: number): void {
     this.year.set(year);
+    if (this.route) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { year },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
     this.reload();
+  }
+
+  private applyRequestedScope(params: ParamMap | undefined): boolean {
+    const year = Number(params?.get('year'));
+    const departmentId = params?.get('departmentId');
+    let changed = false;
+    if (this.years().includes(year) && year !== this.year()) {
+      this.year.set(year);
+      changed = true;
+    }
+    if (
+      !this.departmentScope() &&
+      departmentId &&
+      departmentId !== this.selectedDepartmentId() &&
+      this.departmentOptions().some((department) => department.id === departmentId)
+    ) {
+      this.selectedDepartmentId.set(departmentId);
+      this.viewMode.set('DEPARTMENT');
+      changed = true;
+    }
+    return changed;
+  }
+
+  protected decideHandover(decision: DepartmentTargetDecisionRequest['decision']): void {
+    const current = this.handovers()?.current;
+    const reason = decision === 'RETURNED' ? this.returnReason().trim() : null;
+    if (
+      !this.departmentScope() ||
+      !current ||
+      current.status !== 'PENDING' ||
+      this.decidingHandover() ||
+      (decision === 'RETURNED' && !reason)
+    ) {
+      return;
+    }
+    this.decidingHandover.set(true);
+    this.decisionError.set(false);
+    this.targetApi
+      .decideDepartmentHandover(current.departmentId, {
+        year: current.year,
+        handoverId: current.id,
+        decision,
+        reason,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.decidingHandover.set(false);
+          if (this.handovers()?.current?.id === current.id) {
+            this.handovers.set({ current: result, history: this.handovers()?.history ?? [] });
+            this.showingReturnForm.set(false);
+            this.returnReason.set('');
+          }
+        },
+        error: (error: HttpErrorResponse) => {
+          this.decidingHandover.set(false);
+          if (
+            this.year() === current.year &&
+            this.selectedDepartmentId() === current.departmentId
+          ) {
+            if (error.status === 409) {
+              this.loadHandovers(current.departmentId, current.year);
+            }
+            this.decisionError.set(true);
+          }
+        },
+      });
+  }
+
+  protected handoverStatus(row: DepartmentTargetHandover): string {
+    const text = this.localization.targetOverview.handover;
+    switch (row.status) {
+      case 'PENDING':
+        return text.pending;
+      case 'RETURNED':
+        return text.returned;
+      case 'CONFIRMED':
+        return text.confirmed;
+    }
   }
 
   protected selectViewMode(mode: ViewMode): void {
@@ -573,6 +686,10 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
       this.loading.set(false);
       return;
     }
+    this.showingReturnForm.set(false);
+    this.returnReason.set('');
+    this.decisionError.set(false);
+    this.loadHandovers(departmentId, year);
     const yearPeriod = findYearPeriod(this.periods(), year);
     const quarterPeriods = QUARTERS.map((q) => findQuarterPeriod(this.periods(), year, q));
     const previousYearPeriod = findYearPeriod(this.periods(), year - 1);
@@ -589,6 +706,12 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ yearRows, quarterRows, previousYearRows }) => {
+          if (
+            this.year() !== year ||
+            this.selectedDepartmentId() !== departmentId ||
+            this.viewMode() !== 'DEPARTMENT'
+          )
+            return;
           this.rows.set(
             buildDepartmentQuarterRows(
               this.kpis(),
@@ -601,9 +724,39 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
           this.loading.set(false);
         },
         error: () => {
+          if (
+            this.year() !== year ||
+            this.selectedDepartmentId() !== departmentId ||
+            this.viewMode() !== 'DEPARTMENT'
+          )
+            return;
           this.failed.set(true);
           this.rows.set([]);
           this.loading.set(false);
+        },
+      });
+  }
+
+  protected loadHandovers(departmentId: string, year: number): void {
+    this.handovers.set(null);
+    this.handoverError.set(false);
+    const department = this.departments().find((item) => item.id === departmentId);
+    if (department?.levelType !== 'DEPARTMENT') {
+      return;
+    }
+    this.targetApi
+      .getDepartmentHandovers(departmentId, year)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (handovers) => {
+          if (this.year() === year && this.selectedDepartmentId() === departmentId) {
+            this.handovers.set(handovers);
+          }
+        },
+        error: () => {
+          if (this.year() === year && this.selectedDepartmentId() === departmentId) {
+            this.handoverError.set(true);
+          }
         },
       });
   }

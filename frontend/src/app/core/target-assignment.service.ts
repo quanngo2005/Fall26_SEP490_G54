@@ -5,6 +5,9 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   KpiAllocation,
+  DepartmentTargetDecisionRequest,
+  DepartmentTargetHandover,
+  DepartmentTargetHandovers,
   PublishResult,
   QuarterSplit,
   SaveKpiAllocationRequest,
@@ -218,6 +221,31 @@ export class TargetAssignmentService {
       .post<ApiResponse<PublishResult>>(
         `${this.url}/${encodeURIComponent(branchYearId)}/publish`,
         null,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getDepartmentHandovers(
+    departmentId: string,
+    year: number,
+  ): Observable<DepartmentTargetHandovers> {
+    const params = new HttpParams().set('year', year);
+    return this.http
+      .get<ApiResponse<DepartmentTargetHandovers>>(
+        `${this.url}/department-handovers/${encodeURIComponent(departmentId)}`,
+        { params },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  decideDepartmentHandover(
+    departmentId: string,
+    request: DepartmentTargetDecisionRequest,
+  ): Observable<DepartmentTargetHandover> {
+    return this.http
+      .post<ApiResponse<DepartmentTargetHandover>>(
+        `${this.url}/department-handovers/${encodeURIComponent(departmentId)}/decision`,
+        request,
       )
       .pipe(map((response) => this.unwrap(response)));
   }

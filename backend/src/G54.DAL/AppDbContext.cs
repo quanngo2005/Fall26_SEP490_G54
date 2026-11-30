@@ -2341,6 +2341,7 @@ public partial class AppDbContext : DbContext
         });
 
         ConfigureNotifications(modelBuilder);
+        ConfigureTargetHandovers(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
         ConfigureWorkTypeMultiplierRequests(modelBuilder);

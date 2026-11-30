@@ -4,6 +4,8 @@ namespace G54.DAL.Repositories;
 
 public interface ITargetAssignmentRepository : IRepository<TargetAssignment>
 {
+    Task LockAllocationAsync(Guid unitId, int year, CancellationToken cancellationToken);
+
     /// <summary>
     /// Branch-year target lookup (import upsert). Tracked. Ignores Superseded/Closed.
     /// </summary>

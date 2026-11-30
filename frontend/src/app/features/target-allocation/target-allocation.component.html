@@ -285,7 +285,9 @@
 
         <div class="alloc-footer">
           <p class="publish-hint" role="status">
-            @if (dirtyKpiIds().length) {
+            @if (handoverPending()) {
+              {{localization.targetDm.handoverRequired}}
+            } @else if (dirtyKpiIds().length) {
               {{localization.targetDm.saveBeforePublish}}
             } @else {
               {{canPublish()
@@ -322,6 +324,25 @@
   (closed)="closeDrawer()"
 >
   @if (selectedEmployee(); as employee) {
+    <p role="status">
+      @switch (selectedEmployeeAck()?.ackStatus) {
+        @case ('CONFIRMED') {
+          {{localization.targetDm.employeeConfirmed}}
+          @if (selectedEmployeeAck()?.confirmedAt; as confirmedAt) {
+            · {{i18n.formatDate(confirmedAt, 'DD/MM/YYYY HH:mm')}}
+          }
+        }
+        @case ('PENDING') {
+          {{localization.targetDm.employeePending}}
+        }
+        @case ('RECONFIRM') {
+          {{localization.targetDm.employeeReconfirm}}
+        }
+        @default {
+          {{localization.targetDm.employeeAckUnknown}}
+        }
+      }
+    </p>
     <table class="drawer-table">
       <thead>
         <tr>

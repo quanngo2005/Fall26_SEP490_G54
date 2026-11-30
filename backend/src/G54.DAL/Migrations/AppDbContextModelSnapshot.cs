@@ -1002,6 +1002,69 @@ namespace G54.DAL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.DepartmentTargetHandover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<Guid>("ReleasedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DecidedById");
+
+                    b.HasIndex("ReleasedById");
+
+                    b.HasIndex("DepartmentId", "Year", "Version")
+                        .IsUnique();
+
+                    b.ToTable("department_target_handover", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_department_target_handover_decision", "(status = 'PENDING' AND decided_by_id IS NULL AND decided_at IS NULL AND reason IS NULL) OR (status = 'CONFIRMED' AND decided_by_id IS NOT NULL AND decided_at IS NOT NULL AND reason IS NULL) OR (status = 'RETURNED' AND decided_by_id IS NOT NULL AND decided_at IS NOT NULL AND length(trim(reason)) > 0 AND reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_department_target_handover_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.Downgrade", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1983,6 +2046,14 @@ namespace G54.DAL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("severity");
+
+                    b.Property<Guid?>("TargetDepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_department_id");
+
+                    b.Property<int?>("TargetYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_year");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -4703,6 +4774,28 @@ namespace G54.DAL.Migrations
                         .HasConstraintName("fk_department_parent");
 
                     b.Navigation("ParentDepartment");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.DepartmentTargetHandover", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Employee", "DecidedBy")
+                        .WithMany()
+                        .HasForeignKey("DecidedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("G54.DAL.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("G54.DAL.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("ReleasedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DecidedBy");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.Employee", b =>

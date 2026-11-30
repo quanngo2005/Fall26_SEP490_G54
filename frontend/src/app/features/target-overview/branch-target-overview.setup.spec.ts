@@ -47,8 +47,10 @@ describe('BranchTargetOverviewComponent setup button', () => {
       'list',
       'getSetup',
       'getQuarterSplit',
+      'getDepartmentHandovers',
     ]);
     targetApi.list.and.returnValue(of([]));
+    targetApi.getDepartmentHandovers.and.returnValue(of({ current: null, history: [] }));
     targetApi.getSetup.and.returnValue(of(setup(status)));
     targetApi.getQuarterSplit.and.returnValue(of(emptyQuarterSplit));
 

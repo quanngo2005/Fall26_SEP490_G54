@@ -171,6 +171,29 @@ public sealed class TargetAssignmentController(
     // no separate kpiId route segment here (unlike the branch-year anchor, which covers several KPI rows).
     // =========================================================================
 
+    [HttpGet("department-handovers/{departmentId:guid}")]
+    [ProducesResponseType<ApiResponse<DepartmentTargetHandoversDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<DepartmentTargetHandoversDto>>> GetDepartmentHandovers(
+        Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await setupService.GetDepartmentHandoversAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("department-handovers/{departmentId:guid}/decision")]
+    [ProducesResponseType<ApiResponse<DepartmentTargetHandoverDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<DepartmentTargetHandoverDto>>> DecideDepartmentHandover(
+        Guid departmentId, [FromBody] DepartmentTargetDecisionRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.DecideDepartmentHandoverAsync(departmentId, request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpGet("{deptYearId:guid}/employee-allocation")]
     [ProducesResponseType<ApiResponse<EmployeeAllocationDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]

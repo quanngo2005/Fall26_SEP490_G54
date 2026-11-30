@@ -181,7 +181,25 @@ public sealed record PublishResultDto(
     int BranchYearCount,
     int QuarterCount,
     int DepartmentYearCount,
-    int DepartmentQuarterCount);
+    int DepartmentQuarterCount,
+    IReadOnlyList<string>? DepartmentsWithoutManagers = null);
+
+public sealed record DepartmentTargetHandoverDto(
+    Guid Id,
+    Guid DepartmentId,
+    int Year,
+    int Version,
+    string Status,
+    DateTimeOffset ReleasedAt,
+    DateTimeOffset? DecidedAt,
+    string? DecidedBy,
+    string? Reason);
+
+public sealed record DepartmentTargetHandoversDto(
+    DepartmentTargetHandoverDto? Current,
+    IReadOnlyList<DepartmentTargetHandoverDto> History);
+
+public sealed record DepartmentTargetDecisionRequest(int Year, Guid HandoverId, string Decision, string? Reason);
 
 // =========================================================================
 // Phase 2: Setup DTO (G19 - extended from Phase 1)
@@ -231,7 +249,9 @@ public sealed record EmployeeAllocationRowDto(
     decimal Q4,
     decimal? PreviousYear,
     decimal? PreviousYearActual,
-    bool Matched);
+    bool Matched,
+    string? AckStatus = null,
+    DateTimeOffset? ConfirmedAt = null);
 
 public sealed record EmployeeAllocationMetadataDto(
     Guid EmployeeId,
@@ -259,7 +279,8 @@ public sealed record EmployeeAllocationDto(
     List<EmployeeAllocationRowDto> Employees,
     AllocationTotalsDto Totals,
     AllocationRemainingDto Remaining,
-    List<EmployeeAllocationMetadataDto> LockedEmployees);
+    List<EmployeeAllocationMetadataDto> LockedEmployees,
+    string? DepartmentHandoverStatus = null);
 
 public sealed record SaveEmployeeAllocationRequest(
     List<SaveEmployeeAllocationEmployeeRequest> Employees);

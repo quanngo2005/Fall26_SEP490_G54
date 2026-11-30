@@ -86,6 +86,7 @@ export class TargetSetupWizardComponent extends LocalizedComponent implements On
   protected readonly confirmingPublish = signal(false);
   protected readonly publishing = signal(false);
   protected readonly publishError = signal<string | null>(null);
+  protected readonly missingManagers = signal<readonly string[]>([]);
   /** KPI to open in step 3 after `Phân bổ ›` was pressed in step 2. */
   protected readonly allocationKpiId = signal<string | null>(null);
   /** Step 3 "Theo chỉ tiêu | Ma trận" toggle (kept here so it survives switching away from step 3). */
@@ -242,6 +243,10 @@ export class TargetSetupWizardComponent extends LocalizedComponent implements On
     this.selected.set(step);
   }
 
+  protected openOverview(): void {
+    void this.router.navigate(['/target-overview'], { queryParams: { year: this.year() } });
+  }
+
   protected askPublish(): void {
     if (this.setup()?.canPublish) {
       this.publishError.set(null);
@@ -265,10 +270,15 @@ export class TargetSetupWizardComponent extends LocalizedComponent implements On
       .publish(branchYearId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
+        next: (result) => {
           this.publishing.set(false);
           this.confirmingPublish.set(false);
-          void this.router.navigate(['/target-overview']);
+          if (result.departmentsWithoutManagers?.length) {
+            this.missingManagers.set(result.departmentsWithoutManagers);
+            this.refreshSetup();
+          } else {
+            this.openOverview();
+          }
         },
         error: (error: HttpErrorResponse) => {
           this.publishing.set(false);

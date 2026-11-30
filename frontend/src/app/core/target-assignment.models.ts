@@ -274,11 +274,38 @@ export interface SaveKpiAllocationRequest {
 // =========================================================================
 
 export interface PublishResult {
+  departmentsWithoutManagers?: readonly string[];
   publishedAt: string;
   branchYearCount: number;
   quarterCount: number;
   departmentYearCount: number;
   departmentQuarterCount: number;
+}
+
+export type DepartmentTargetHandoverStatus = 'PENDING' | 'CONFIRMED' | 'RETURNED';
+
+export interface DepartmentTargetHandover {
+  id: string;
+  departmentId: string;
+  year: number;
+  version: number;
+  status: DepartmentTargetHandoverStatus;
+  releasedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  reason: string | null;
+}
+
+export interface DepartmentTargetHandovers {
+  current: DepartmentTargetHandover | null;
+  history: DepartmentTargetHandover[];
+}
+
+export interface DepartmentTargetDecisionRequest {
+  year: number;
+  handoverId: string;
+  decision: Exclude<DepartmentTargetHandoverStatus, 'PENDING'>;
+  reason: string | null;
 }
 
 /** `POST /target-assignments/{id}/allocations`: exactly one of `departmentId` / `employeeId` per row. */

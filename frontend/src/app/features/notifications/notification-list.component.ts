@@ -225,7 +225,11 @@ export class NotificationListComponent extends LocalizedComponent {
         });
     }
     const link = notificationLink(item);
-    if (link) void this.router.navigate(link.commands, { state: link.state });
+    if (link)
+      void this.router.navigate(link.commands, {
+        state: link.state,
+        ...(link.queryParams ? { queryParams: link.queryParams } : {}),
+      });
   }
 
   hasLink(item: NotificationItem): boolean {

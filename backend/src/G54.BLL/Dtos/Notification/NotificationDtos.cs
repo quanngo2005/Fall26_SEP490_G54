@@ -60,7 +60,9 @@ public sealed record NotificationDto(
     string? SenderName,
     DateTimeOffset CreatedAt,
     bool IsRead,
-    DateTimeOffset? ReadAt);
+    DateTimeOffset? ReadAt,
+    int? TargetYear = null,
+    Guid? TargetDepartmentId = null);
 
 /// <summary>An unread total, or the number of notifications a bulk action changed.</summary>
 public sealed record NotificationCountDto(int Count);

@@ -57,6 +57,8 @@ export interface NotificationItem {
   body: string | null;
   relatedType: NotificationRelatedType | null;
   relatedId: string | null;
+  targetYear?: number | null;
+  targetDepartmentId?: string | null;
   senderEmployeeId: string | null;
   senderName: string | null;
   createdAt: string;
@@ -95,6 +97,7 @@ export interface NotificationRecipientOption {
 }
 
 export interface NotificationLink {
+  queryParams?: Record<string, string | number>;
   commands: string[];
   /** Record ids for the target page, carried in history state so they stay out of the URL. */
   state?: Record<string, string>;
@@ -105,10 +108,23 @@ export interface NotificationLink {
  * because the same record is shown differently to its audience (an appeal is reviewed by a manager and read by the filer).
  */
 export function notificationLink(
-  item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'>,
+  item: Pick<
+    NotificationItem,
+    'type' | 'relatedType' | 'relatedId' | 'targetYear' | 'targetDepartmentId'
+  >,
 ): NotificationLink | null {
   const id = item.relatedId;
   switch (item.type) {
+    case 'TARGET_REVISED':
+      if (item.targetYear) {
+        return item.targetDepartmentId
+          ? {
+              commands: ['/target-overview'],
+              queryParams: { year: item.targetYear, departmentId: item.targetDepartmentId },
+            }
+          : { commands: ['/my-targets'], queryParams: { year: item.targetYear } };
+      }
+      break;
     case 'SUBMISSION_SUBMITTED':
       return id
         ? { commands: ['/review-verify'], state: { submissionId: id } }
