@@ -33,7 +33,8 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
+        // The seed script runs as one command; the 30s default times out on a loaded CI runner.
+        ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false, CommandTimeout = 300 }.ConnectionString;
         var services = new ServiceCollection();
         services.AddDataAccess(ConnectionString);
         // This fixture owns its EF services so each class can use a separate data source
