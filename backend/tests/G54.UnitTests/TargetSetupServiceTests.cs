@@ -273,6 +273,52 @@ public sealed class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task SetupAndQuarters_CountTheSameCurrentKpisIncludingZeroValuedInheritedKpi()
+    {
+        var f = await CreateAsync();
+        await using var db = f.Db;
+        var branchRows = await db.TargetAssignments
+            .Where(row => row.EvaluationPeriodId == f.YearPeriodId && row.DepartmentId == f.BranchId)
+            .ToListAsync();
+        foreach (var row in branchRows)
+        {
+            row.Status = TargetAssignmentStatus.Active;
+        }
+
+        branchRows.Single(row => row.Id == f.BranchYearRatioId).TargetValue = 0m;
+        var obsoleteKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = await db.KpiGroups.Select(group => group.Id).SingleAsync(),
+            Code = "KPI_OBSOLETE",
+            Name = "Old threshold",
+            Unit = "%",
+            AggregationType = KpiAggregationType.Avg,
+        };
+        db.AddRange(obsoleteKpi, new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = f.BranchId,
+            EvaluationPeriodId = f.YearPeriodId,
+            KpiDefinitionId = obsoleteKpi.Id,
+            Status = TargetAssignmentStatus.Superseded,
+            TargetValue = 80m,
+        });
+        await db.SaveChangesAsync();
+
+        var setup = await f.Service.GetSetupAsync(f.BranchId, f.Year, f.UserId, CancellationToken.None);
+        var overview = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        Assert.Equal(2, setup.RowCount);
+        Assert.Equal(setup.RowCount, overview.Rows.Count);
+        Assert.DoesNotContain(overview.Rows, row => row.KpiId == obsoleteKpi.Id);
+        Assert.Equal(setup.Allocation.Total, overview.Rows.Count(row => !row.IsRatio));
+        Assert.Equal(setup.RowCount - setup.Allocation.Total, overview.Rows.Count(row => row.IsRatio));
+        Assert.Equal(0m, Assert.Single(overview.Rows, row => row.IsRatio).YearValue);
+        Assert.Equal(setup.Status, overview.Status);
+    }
+
+    [Fact]
     public async Task SaveQuartersAsync_KpiAlreadyPublishedInAPartPublishedYear_Throws409()
     {
         var f = await CreateAsync();
@@ -2960,12 +3006,56 @@ public sealed class TargetSetupServiceTests
 
         // GetEmployeeAllocationAsync itself does not require ACTIVE (viewing is fine); only Save/Publish do.
         var result = await f.Service.GetEmployeeAllocationAsync(deptYear.Id, f.UserId, CancellationToken.None);
+        Assert.Equal("DRAFT", result.DepartmentStatus);
         Assert.Equal("DRAFT", result.Status);
 
         var request = new SaveEmployeeAllocationRequest(new List<SaveEmployeeAllocationEmployeeRequest>());
         var ex = await Assert.ThrowsAsync<ConflictException>(
             () => f.Service.SaveEmployeeAllocationAsync(deptYear.Id, request, f.UserId, CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetTierNotPublished, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("DRAFT")]
+    [InlineData("ACTIVE", TargetAssignmentStatus.Active, TargetAssignmentStatus.Active)]
+    [InlineData("DRAFT", TargetAssignmentStatus.Active, TargetAssignmentStatus.Draft)]
+    [InlineData("ACTIVE", TargetAssignmentStatus.Active, TargetAssignmentStatus.Superseded)]
+    [InlineData("DRAFT", TargetAssignmentStatus.Superseded)]
+    public async Task GetAllEmployeeAllocationsAsync_ReportsEmployeeStatusSeparately(
+        string expectedStatus, params TargetAssignmentStatus[] employeeStatuses)
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-STATUS");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        for (var i = 0; i < Math.Max(1, employeeStatuses.Length); i++)
+        {
+            await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+        }
+
+        var employees = await f.Db.Employees.Where(e => e.DepartmentId == dept.Id).ToListAsync();
+        for (var i = 0; i < employeeStatuses.Length; i++)
+        {
+            f.Db.TargetAssignments.Add(new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                ParentAssignmentId = deptYear.Id,
+                EmployeeId = employees[i].Id,
+                KpiDefinitionId = f.NonRatioKpiId,
+                EvaluationPeriodId = f.YearPeriodId,
+                TargetValue = 200m,
+                SplitDimension = TargetSplitDimension.Org,
+                Status = employeeStatuses[i],
+                Version = 1,
+                CreatedAt = DateTimeOffset.UtcNow,
+                EffectiveFrom = deptYear.EffectiveFrom
+            });
+        }
+        await f.Db.SaveChangesAsync();
+
+        var result = Assert.Single(await f.Service.GetAllEmployeeAllocationsAsync(deptYear.Id, f.UserId, CancellationToken.None));
+
+        Assert.Equal("ACTIVE", result.DepartmentStatus);
+        Assert.Equal(expectedStatus, result.Status);
     }
 
     [Fact]
@@ -3089,6 +3179,42 @@ public sealed class TargetSetupServiceTests
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
             () => f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetEmployeePublishBlocked, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task PublishEmployeesAsync_Blocked_WhenPersistedYearTotalDiffers_Throws422()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-E9");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+        var employee = await f.Db.Employees.SingleAsync(e => e.DepartmentId == dept.Id);
+        await f.Service.SaveEmployeeAllocationAsync(
+            deptYear.Id,
+            new SaveEmployeeAllocationRequest([new(employee.Id, 400m, 100m, 100m, 100m, 100m)]),
+            f.UserId,
+            CancellationToken.None);
+
+        // Simulate a persisted allocation that is short despite covering every eligible employee.
+        var savedRows = await f.Db.TargetAssignments
+            .Where(t => t.EmployeeId == employee.Id && t.KpiDefinitionId == f.NonRatioKpiId)
+            .ToListAsync();
+        foreach (var row in savedRows)
+        {
+            row.TargetValue = row.SplitDimension == TargetSplitDimension.Org ? 300m : 75m;
+        }
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None));
+
+        Assert.Equal(422, ex.StatusCode);
+        Assert.Equal(ErrorCodes.TargetEmployeePublishBlocked, ex.ErrorCode);
+        Assert.Contains("300/400", Assert.Single(ex.Errors!));
+        Assert.All(
+            await f.Db.TargetAssignments.Where(t => t.EmployeeId == employee.Id).ToListAsync(),
+            row => Assert.Equal(TargetAssignmentStatus.Draft, row.Status));
     }
 
     [Fact]

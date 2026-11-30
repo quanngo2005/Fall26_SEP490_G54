@@ -6,7 +6,7 @@ Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed 
 
 Compared against [`BPMS_AI_Agent_Context.md`](BPMS_AI_Agent_Context.md) (25/10, BR decisions). Legend: ✅ done · 🟡 partial · ❌ missing · ⚠ built but conflicts with the 25/10 decisions.
 
-Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (build, 3432 tests, format, 0 Critical, 0 High).
+Quality gate (2026-11-30): `scripts/codereview-backend.ps1` → **PASSED** (3494 tests, 0 skipped, 0 Critical, 0 High, one Low coverage warning for Queue services).
 
 ## 1. Core chain
 
@@ -66,7 +66,9 @@ Appeals regression (25/11/2026): `AppealServiceTests`, `AppealHttpTests`, and `A
 
 Target suggestion engine (as of 2026-11-27): without history the engine falls back instead of returning `no_history` — tier 1 progressive Q1:Q2:Q3:Q4 = 1:2:3:4, tier 2 by eligible headcount (and when some departments have history, missing departments use `JobPositionId` per-head averages from previous-year employee rows, falling back to branch per-head average), tier 3 equal across employees (quarters follow the department shape, else 1:2:3:4; non-`SUM` KPIs return `disabledReason: unsupported_aggregation`). `disabledReason: no_history` remains only when a tier 2/3 KPI has no eligible unit. Tier 2 & 3 now preserve closed/expired quarters (falling back to stored DB quarter values when `currentValues` omits them) and suggest only open quarters (`Year = Q1 + Q2 + Q3 + Q4`). `DistributeByShare` distributes whole steps via Largest Remainder before assigning sub-step residuals on off-grid totals and clamps `BUFFER`/`LARGEST_REMAINDER` `UP` overshoot at `>= 0`; `SplitIntoQuarters` rotates step-sized repairs across donors. D9 warns on relative share deviation `|(a_i/w_i)/(T/Sum(w)) - 1| * 100 > ceiling%` and skips fallback units. `SuggestionCurrentValueDto` adds optional `kpiId` for multi-KPI tier 2 calls. Verified: 40 pure unit tests + 17 `TargetSuggestionPostgresTests` passed on PostgreSQL 16 (57/57); remaining gaps: frontend wiring for multi-KPI `currentValues`, tier 1 `EMPTY_ONLY`, and tier 3 `YEAR_ONLY`/`changeBasis`. `TargetAllocationService` is merged into `TargetSetupService`.
 
-Seed KPIs HDV and DU_NO in full VND (as of 2026-11-25): they were stored in `tỷ VND` (1 = one billion) while every other monetary KPI and the year-target import use VND. Migration `ConvertTyVndKpisToVnd` (data-only, idempotent, keyed on the unit) multiplies their targets, change log, progress and the results built from it by 10^9 and sets the unit to `VND`; `Down` divides back. `work.target_value` is not converted (not known to be an amount). The dev seed still authors them in `tỷ VND`; `DatabaseSeeder` runs `convert_ty_vnd_kpis_to_vnd.sql` after the seed commits, so a fresh database ends up in VND and re-seeding is a no-op. Verified on the dev database (before/after totals, re-run, `Down` rolled back) and by `DemoSeedPostgresTests` (HDV and DU_NO are `VND`, targets ≥ 1 billion).
+Seed KPIs HDV and DU_NO in full VND (2026-11-25): `ConvertTyVndKpisToVnd` scales every assignment and related actual progress, change log and linked result values for these KPIs when their unit is `tỷ VND`. It sets their unit to `VND`. The migration leaves `work.target_value` untouched.
+
+✅ Plan 06 (2026-11-30): the development seed scales HDV and DU_NO literals before insertion when the catalog unit is VND. This fixes a reset–reseed failure where DU_NO Q1 children totaled 190 against a 190,000,000,000 VND parent. On isolated PostgreSQL, DbMigrator rebuilt the split at 190,000,000,000 VND on both sides and reran successfully. `RepairLegacyMoneySeedAmounts` corrected the two identified demo rows for the HDV change log and Q4 feedback with the same results on a second run. The historical employee-year values reported as 266.67 were absent from the development database queried in this session.
 
 ## 4. Suggested order
 
@@ -79,6 +81,14 @@ Seed KPIs HDV and DU_NO in full VND (as of 2026-11-25): they were stored in `t�
 
 ## Roles (GB-742, 2026-11-19)
 Six roles only: `EMPLOYEE`, `DEPT_MANAGER`, `BRANCH_MANAGER`, `HR_OFFICER`, `VERIFIER`, `SYSTEM_ADMIN` (`RoleCodes.cs`). Migration `ConsolidateRoles` merged ADMIN → SYSTEM_ADMIN, MANAGER → DEPT_MANAGER, QA → VERIFIER and added the grants the Screen Authorization Matrix test found missing (HR officer read access, Branch Manager `evaluation:finalize`, verifier `evaluation:read` Own, `ROLE_UPDATE` and `WORK_TYPE_MANAGE`). No role skips permission checks any more (the role-based wildcard was removed): `SYSTEM_ADMIN` holds explicit `role_permission` rows for every permission except `FULL_ACCESS`, `DEPARTMENT_MANAGE`, `EMPLOYEE_MANAGE` and `JOB_POSITION_MANAGE`, because the business rules make departments, job positions and employees view-only / import-only. The bootstrap admin (`DatabaseSeeder`) follows the same exclusions. Endpoints that need an excluded permission (`POST/PUT/DELETE /departments`, `POST /employees`) are therefore unreachable for every role.
+
+## Employee allocation status (2026-11-29)
+
+- ✅ Plan 01: employee-allocation reads return `departmentStatus` for the department assignment and `status` for the employee-year assignments. Five unit cases passed in an isolated build, covering empty, all-active, mixed, and superseded assignments.
+- With NV002 for 2026, single and bulk GET returned 200. The bulk response had 3 DRAFT/DRAFT and 18 ACTIVE/ACTIVE KPIs. Anonymous bulk GET returned 401. Malformed and unknown IDs returned 404. Publish was not exercised over HTTP.
+- ✅ Plan 02: `PublishEmployeesAsync` already checks persisted employee-year totals before activation and returns 422 `TARGET_EMPLOYEE_PUBLISH_BLOCKED` when they differ. The focused unit regression passed with a persisted mismatch and every eligible employee covered. The existing PUT and bulk GET returned 200 for the save and restore in an isolated 2026 dev-data copy. Publish was not called over HTTP.
+- ✅ Plan 05 (2026-11-30): `EMPTY_ONLY` employee suggestions decline drafts that would exceed the department year total while preserving filled cells and locked quarters. On an isolated 2026 dev-data copy, the API declined the 1,055 projection against 989 and returned an exact 145 suggestion when the locked totals fit. The UI kept the restored draft at 145 remaining and displayed the conflict warning.
+- ✅ Plan 07 A (2026-11-30): setup and quarter-split use the same DRAFT/ACTIVE branch-year rows. The regression excludes a superseded KPI and retains a current zero-valued inherited KPI. The focused backend suite passed 137 tests. Both endpoints returned 23 current KPIs on an isolated 2026 dev-data copy. No 2027 period was available for a live comparison.
 
 ## Flow 1 implementation in progress (2026-11-29)
 

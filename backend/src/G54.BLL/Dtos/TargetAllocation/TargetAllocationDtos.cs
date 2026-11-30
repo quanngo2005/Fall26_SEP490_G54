@@ -253,6 +253,7 @@ public sealed record EmployeeAllocationDto(
     string Unit,
     Guid DepartmentId,
     string DepartmentName,
+    string DepartmentStatus,
     string Status,
     DepartmentTargetValuesDto Department,
     List<EmployeeAllocationRowDto> Employees,

@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { AppNumberPipe } from '../../pipes';
 import { TargetMoneyPipe } from '../pipes/target-money.pipe';
@@ -14,16 +14,19 @@ import { AllocationCellState } from '../target-shared.models';
   selector: 'app-allocation-cell',
   standalone: true,
   imports: [AppNumberPipe, TargetMoneyPipe],
+  providers: [TargetMoneyPipe],
   templateUrl: './allocation-cell.component.html',
   styleUrl: './allocation-cell.component.scss',
 })
 export class AllocationCellComponent extends LocalizedComponent {
+  private readonly targetMoney = inject(TargetMoneyPipe);
   readonly value = input<number | null>(null);
   readonly unit = input('');
   readonly state = input<AllocationCellState>('DEFAULT');
   readonly editable = input(false);
   /** While typing, show the amount as triệu / tỷ. Set by the host for VND KPIs only. */
   readonly scaleHint = input(false);
+  readonly compactMoney = input(false);
   /** Shown as a native tooltip when `state` is `LOCKED`. Falls back to a generic reason. */
   readonly lockedReason = input<string | null>(null);
 
@@ -44,7 +47,14 @@ export class AllocationCellComponent extends LocalizedComponent {
   });
 
   /** Text currently typed in the input; `null` while the input is not focused. */
-  private readonly draft = signal<string | null>(null);
+  protected readonly draft = signal<string | null>(null);
+
+  protected readonly idleDisplay = computed(() => {
+    const value = this.value();
+    return this.compactMoney() && value !== null
+      ? this.targetMoney.transform(value, this.unitLabels())
+      : this.display();
+  });
 
   /** Typed VND amount as triệu / tỷ (`1.500.000.000` → `1,5 tỷ`); `null` when there is nothing to show. */
   protected readonly typedAmount = computed(() => {
@@ -66,6 +76,9 @@ export class AllocationCellComponent extends LocalizedComponent {
   }
 
   protected onFocus(input: HTMLInputElement): void {
+    if (this.compactMoney()) {
+      input.value = this.display();
+    }
     this.draft.set(input.value);
   }
 
@@ -75,10 +88,10 @@ export class AllocationCellComponent extends LocalizedComponent {
       return;
     }
     const parsed = this.parse(input.value);
-    if (Number.isFinite(parsed)) {
+    if (Number.isFinite(parsed) && (!this.compactMoney() || parsed !== this.value())) {
       this.valueChange.emit(parsed);
     }
-    input.value = this.display();
+    input.value = this.idleDisplay();
   }
 
   /** vi format: `.` groups thousands, `,` is the decimal separator. */

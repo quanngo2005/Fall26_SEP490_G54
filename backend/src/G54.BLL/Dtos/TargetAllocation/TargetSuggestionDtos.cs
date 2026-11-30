@@ -115,6 +115,9 @@ public sealed record SuggestionLockedUnitDto(
     string UnitName,
     string Reason);
 
+/// <summary>A locked quarter whose preserved allocations differ from the parent target.</summary>
+public sealed record SuggestionLockedQuarterMismatchDto(int Quarter, decimal Difference);
+
 /// <summary>Suggestion for one KPI. <c>DisabledReason</c> is set (and <c>Cells</c> empty) when the KPI has no usable history at all (D5).</summary>
 public sealed record SuggestedKpiDto(
     Guid KpiId,
@@ -127,7 +130,8 @@ public sealed record SuggestedKpiDto(
     decimal Total,
     bool SumMatches,
     string? DisabledReason,
-    List<string> Warnings);
+    List<string> Warnings,
+    List<SuggestionLockedQuarterMismatchDto>? LockedQuarterMismatches = null);
 
 /// <summary>Response of <c>POST /target-suggestions/{year}</c>.</summary>
 public sealed record SuggestTargetsResponseDto(

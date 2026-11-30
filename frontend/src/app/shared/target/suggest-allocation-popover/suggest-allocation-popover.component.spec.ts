@@ -4,19 +4,7 @@ import { SuggestAllocationPopoverComponent } from './suggest-allocation-popover.
 
 describe('SuggestAllocationPopoverComponent', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [
-        {
-          provide: I18nService,
-          useValue: jasmine.createSpyObj('I18nService', ['formatNumber'], {
-            localization: new I18nService().localization,
-          }),
-        },
-      ],
-    });
-    (TestBed.inject(I18nService).formatNumber as jasmine.Spy).and.callFake((v: number) =>
-      String(v),
-    );
+    TestBed.inject(I18nService).currentLanguage.set('vi');
   });
 
   const render = (inputs: Record<string, unknown> = {}) => {
@@ -46,6 +34,7 @@ describe('SuggestAllocationPopoverComponent', () => {
     const fixture = render();
     let element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('.step-input')).toBeNull();
+    expect(element.querySelector('.rounding-title')).toBeNull();
 
     const actualRadio = element.querySelectorAll<HTMLInputElement>('input[name="basis"]')[1];
     actualRadio.checked = true;
@@ -53,6 +42,21 @@ describe('SuggestAllocationPopoverComponent', () => {
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
     expect(element.querySelectorAll('.step-input').length).toBe(2);
+    expect(element.querySelector('.rounding-title')?.textContent).toContain('Làm tròn');
+    TestBed.inject(I18nService).currentLanguage.set('en');
+    fixture.detectChanges();
+    expect(element.querySelector('.rounding-title')?.textContent).toContain('Rounding');
+  });
+
+  it('keeps the actions outside the scrollable form and omits the unconfigured ceiling', () => {
+    const element = render({ isTier3: true }).nativeElement as HTMLElement;
+    const body = element.querySelector<HTMLElement>('.popover-body')!;
+    const footer = element.querySelector<HTMLElement>('.popover-footer')!;
+    expect(body.nextElementSibling).toBe(footer);
+    expect(getComputedStyle(body).overflowY).toBe('auto');
+    expect(getComputedStyle(footer).flexShrink).toBe('0');
+    expect(footer.querySelectorAll('button').length).toBe(2);
+    expect(element.textContent).not.toContain('±X%');
   });
 
   it('only shows the employee/period blocks for tier 3', () => {

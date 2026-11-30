@@ -13,9 +13,7 @@
             @if (year()) {
               <span class="year-chip">{{year()}}</span>
             }
-            @if (status() === 'DRAFT') {
-              <span class="draft-badge">{{localization.targetDm.draftBadge}}</span>
-            }
+            <span class="draft-badge">{{published() ? localization.targetDm.publishedBadge : localization.targetDm.draftBadge}}</span>
           </h1>
         </div>
         <div class="page-actions">
@@ -23,10 +21,11 @@
             class="select"
             [ngModel]="year()"
             (ngModelChange)="selectYear($event)"
+            [disabled]="saving()"
             [attr.aria-label]="localization.targetDm.yearLabel"
           >
             @for (y of years(); track y) {
-              <option [value]="y">{{localization.targetDm.yearLabel}} {{y}}</option>
+              <option [ngValue]="y">{{localization.targetDm.yearLabel}} {{y}}</option>
             }
           </select>
           <button
@@ -40,7 +39,7 @@
           <span class="suggest-anchor">
             <app-suggest-button
               [label]="localization.targetDm.suggestAllocation"
-              [disabled]="!tabRows().length || published()"
+              [disabled]="loading() || failed() || saving() || !suggestibleRows().length"
               (pressed)="openSuggest()"
             />
             @if (suggestOpen()) {
@@ -83,6 +82,40 @@
           <p>{{localization.targetDm.noPublishedTier2}}</p>
         </div>
       } @else {
+        @if (restoredDraftText(); as text) {
+          <div class="notice draft-notice">
+            <p role="status">{{text}}</p>
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="!canSaveDraft()"
+              (click)="saveDraft()"
+            >
+              {{localization.targetDm.saveDraft}}
+            </button>
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="saving() || suggested() !== null"
+              (click)="discardDraft()"
+            >
+              {{localization.targetDm.discardDraft}}
+            </button>
+          </div>
+        }
+        @if (appliedSuggestionText(); as text) {
+          <div class="notice draft-notice applied-notice">
+            <p role="status">{{text}}</p>
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="!canSaveDraft()"
+              (click)="saveDraft()"
+            >
+              {{localization.targetDm.saveDraft}}
+            </button>
+          </div>
+        }
         <div class="alloc-tabs">
           @for (t of tabs(); track t.label) {
             <button
@@ -97,7 +130,7 @@
           }
         </div>
 
-        @if (suggested(); as filled) {
+        @if (suggested()) {
           <app-suggestion-preview-banner
             [cellCount]="suggestedCellCount()"
             [kpiCount]="suggestedKpis()"
@@ -109,9 +142,30 @@
             (undo)="undoSuggestion()"
             (apply)="applySuggestion()"
           />
-          @for (warning of suggestWarnings(); track $index) {
-            <p class="suggest-warning">⚠ {{warning}}</p>
+          @if (!suggestedCellCount()) {
+            <p class="suggest-warning">{{localization.targetDm.suggestNothingToFill}}</p>
           }
+        }
+        @for (warning of lockedQuarterWarnings(); track warning.kpiId) {
+          <p class="suggest-warning locked-quarter-warning">
+            <span aria-hidden="true">⚠</span> <strong>{{warning.kpiName}}</strong
+            >:
+            @for (item of warning.differences; track item.shortfall; let first = $first) {
+              @if (!first) {
+                ·
+              }
+              {{item.quarters}}
+              {{item.shortfall
+                  ? localization.targetDm.lockedQuarterShortfall
+                  : localization.targetDm.lockedQuarterExcess}}
+              {{warning.unit === 'VND'
+                  ? (item.amount | targetMoney: moneyLabels())
+                  : (item.amount | appNumber)}}
+            }
+          </p>
+        }
+        @for (warning of suggestWarnings(); track warning) {
+          <p class="suggest-warning"><span aria-hidden="true">⚠</span> {{warning}}</p>
         }
 
         <div class="alloc-toolbar">
@@ -135,7 +189,13 @@
           }
         </div>
 
-        <app-cell-legend />
+        <div class="allocation-legend">
+          <app-cell-legend />
+          <span class="unsaved-legend">
+            <span class="unsaved-swatch is-unsaved" aria-hidden="true"></span>
+            {{localization.targetDm.unsavedCell}}
+          </span>
+        </div>
 
         <div class="alloc-table-wrap">
           <app-kpi-group-table
@@ -162,21 +222,34 @@
           </app-kpi-group-table>
 
           <ng-template #cols let-row let-group="group">
+            @let isMoney = rowOf(row.id)?.unit === 'VND';
             @if (isRatio(row.id)) {
-              <td class="col-dept-target">{{localization.targetDm.ratioNotSplit}}</td>
+              <td class="col-dept-target">
+                {{localization.targetDm.ratioNotSplit}}
+                @if (rowOf(row.id)?.departmentStatus !== 'ACTIVE') {
+                  <div>{{localization.targetDm.departmentUnpublished}}</div>
+                }
+              </td>
               <td class="col-remaining">—</td>
               @for (col of employeeColumns(); track col.id) {
                 <td class="ratio-cell">{{localization.targetDm.ratioNotSplit}}</td>
               }
             } @else {
               <td class="col-dept-target">
-                {{departmentTarget(row.id) | appNumber}}
+                {{isMoney
+                    ? (departmentTarget(row.id) | targetMoney: moneyLabels())
+                    : (departmentTarget(row.id) | appNumber)}}
                 @if (departmentDelta(row.id); as delta) {
                   <span class="compare-delta" [class]="departmentDeltaClass(row.id)">{{delta}}</span>
                 }
+                @if (rowOf(row.id)?.departmentStatus !== 'ACTIVE') {
+                  <div>{{localization.targetDm.departmentUnpublished}}</div>
+                }
               </td>
               <td class="col-remaining" [class.is-off]="remaining(row.id) !== 0">
-                {{remaining(row.id) | appNumber}}
+                {{isMoney
+                    ? (remaining(row.id) | targetMoney: moneyLabels())
+                    : (remaining(row.id) | appNumber)}}
               </td>
               @for (col of employeeColumns(); track col.id) {
                 <td class="employee-cell">
@@ -187,11 +260,13 @@
                     />
                   } @else {
                     <app-allocation-cell
+                      [class.is-unsaved]="cellChanged(row.id, col.id)"
                       [value]="cellYear(row.id, col.id)"
-                      [unit]="rowOf(row.id)?.unit ?? ''"
-                      [scaleHint]="rowOf(row.id)?.unit === 'VND'"
+                      [unit]="isMoney ? '' : (rowOf(row.id)?.unit ?? '')"
+                      [scaleHint]="isMoney"
+                      [compactMoney]="isMoney"
                       [state]="cellState(row.id, col.id)"
-                      [editable]="!published()"
+                      [editable]="!saving() && isEditable(rowOf(row.id))"
                       (valueChange)="editYear(row.id, col.id, $event)"
                     />
                   }
@@ -209,11 +284,23 @@
         </div>
 
         <div class="alloc-footer">
-          <p class="publish-hint">
-            {{canPublish()
-                ? localization.targetDm.readyToPublish
-                : localization.targetDm.notReadyToPublish}}
+          <p class="publish-hint" role="status">
+            @if (dirtyKpiIds().length) {
+              {{localization.targetDm.saveBeforePublish}}
+            } @else {
+              {{canPublish()
+                  ? localization.targetDm.readyToPublish
+                  : localization.targetDm.notReadyToPublish}}
+            }
           </p>
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="!canSaveDraft()"
+            (click)="saveDraft()"
+          >
+            {{localization.targetDm.saveDraft}}
+          </button>
           <button
             type="button"
             class="button button-primary"
@@ -248,16 +335,29 @@
       <tbody>
         @for (row of drawerKpis(); track row.kpiId) {
           <tr>
-            <td>{{row.kpiName}}</td>
-            <td>{{drawerValue(row.kpiId, 'year') | appNumber}}</td>
+            <td>
+              {{row.kpiName}}
+              @if (row.departmentStatus !== 'ACTIVE') {
+                <div>{{localization.targetDm.departmentUnpublished}}</div>
+              }
+            </td>
+            <td>
+              <span [class.is-unsaved]="cellChanged(row.kpiId, employee.id, 'year')">
+                {{row.unit === 'VND'
+                    ? (drawerValue(row.kpiId, 'year') | targetMoney: moneyLabels())
+                    : (drawerValue(row.kpiId, 'year') | appNumber)}}
+              </span>
+            </td>
             @for (q of quarterKeys; track q; let i = $index) {
               <td>
                 <app-allocation-cell
+                  [class.is-unsaved]="cellChanged(row.kpiId, employee.id, q)"
                   [value]="drawerValue(row.kpiId, q)"
-                  [unit]="row.unit"
+                  [unit]="row.unit === 'VND' ? '' : row.unit"
                   [scaleHint]="row.unit === 'VND'"
-                  state="DEFAULT"
-                  [editable]="!published() && !isLockedEmployee(row.kpiId, employee.id)"
+                  [compactMoney]="row.unit === 'VND'"
+                  [state]="isEditable(row) ? 'DEFAULT' : 'LOCKED'"
+                  [editable]="!saving() && isEditable(row)"
                   (valueChange)="editQuarter(row.kpiId, i, $event)"
                 />
               </td>
@@ -294,7 +394,7 @@
     <button
       type="button"
       class="button button-primary"
-      [disabled]="saving() || published()"
+      [disabled]="saving() || suggested() !== null || !editableDrawerRows().length"
       (click)="saveEmployee()"
     >
       {{localization.targetDm.saveForEmployee}}

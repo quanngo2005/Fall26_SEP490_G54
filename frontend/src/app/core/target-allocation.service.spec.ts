@@ -24,8 +24,9 @@ describe('TargetAllocationService', () => {
     service.getEmployeeAllocation('d1').subscribe((value) => (result = value));
     const call = http.expectOne((r) => r.method === 'GET' && r.url.startsWith(assignments));
     expect(call.request.url).toContain('d1');
-    call.flush({ success: true, data: { kpiId: 'k1' } });
-    expect(result).toEqual({ kpiId: 'k1' });
+    const data = { kpiId: 'k1', departmentStatus: 'ACTIVE', status: 'DRAFT' };
+    call.flush({ success: true, data });
+    expect(result).toEqual(data);
   });
 
   it('publishes the employees of a department year', () => {

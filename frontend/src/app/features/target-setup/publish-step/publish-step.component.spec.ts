@@ -54,7 +54,7 @@ const setup: TargetSetup = {
   rowCount: 3,
   step: 'PUBLISH',
   status: 'DRAFT',
-  quarters: { done: 3, total: 3 },
+  quarters: { done: 2, total: 2 },
   allocation: { done: 2, total: 2 },
   canPublish: true,
   blockers: [],

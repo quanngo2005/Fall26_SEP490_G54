@@ -70,6 +70,8 @@ const SAMPLE_WORKS: WorkListItem[] = [
 ];
 
 const SAMPLE_CAMPAIGNS: CampaignListOverview = {
+  canCreate: false,
+  canReview: false,
   metrics: {
     totalCampaigns: 1,
     runningCampaigns: 1,

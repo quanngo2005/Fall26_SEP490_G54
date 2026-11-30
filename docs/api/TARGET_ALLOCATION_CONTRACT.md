@@ -345,7 +345,8 @@ Response `data`:
   "unit": "triệu VND",
   "departmentId": "guid",
   "departmentName": "Phòng Giao dịch",
-  "status": "ACTIVE",
+  "departmentStatus": "ACTIVE",
+  "status": "DRAFT",
   "department": { "year": 400000000, "q1": 100000000, "q2": 100000000, "q3": 100000000, "q4": 100000000, "previousYear": 360000000 },
   "employees": [
     {
@@ -374,8 +375,12 @@ Response `data`:
   Phase 2 department row fields one tier down (last year's `ACTIVE` employee-year row and the sum of its VALID
   descendant actuals).
 - `lockedEmployees`: ineligible employees of the department, always `reason: "not_responsible_position"`.
-- `status` is the department-year row's own status (`DRAFT` before tier 2 is published, `ACTIVE` after). Viewing is
-  always allowed; only `PUT`/`publish-employees` require `ACTIVE` (409 `TARGET_TIER_NOT_PUBLISHED`).
+- `departmentStatus` (required): the department-year assignment status (`DRAFT`, `ACTIVE`, `SUPERSEDED`, or `CLOSED`).
+  Viewing is allowed before tier 2 is published. `PUT` and `publish-employees` require `departmentStatus: "ACTIVE"`
+  (409 `TARGET_TIER_NOT_PUBLISHED`).
+- `status` (required, `DRAFT` or `ACTIVE`): the employee allocation status for this KPI. It is `ACTIVE` when at least
+  one employee-year assignment exists and all non-`SUPERSEDED` employee-year assignments are `ACTIVE`. It is
+  `DRAFT` when no current employee-year assignment exists or any current assignment has another status.
 
 ### `GET /{deptYearId}/employee-allocations`
 
@@ -751,6 +756,15 @@ so the two features can be built independently; see "Open issues" below for the 
   when tier 3 is called for a non-`SUM` KPI. A missing history never disables the suggestion (see the fallbacks above).
 - `warnings`: non-blocking notes, e.g. a department/employee quarter breakdown that doesn't add back up to the
   branch/department quarter after independent rounding (see "Open issues" below), or every cell already fixed.
+  For tier 3 `EMPTY_ONLY`, if preserving the filled draft cells and locked quarters would make applying the
+  suggestion exceed the department's year target, `cells` is empty and `sumMatches` is `false`. The conflict is
+  explained in `warnings`.
+- Tier 3 KPI results also return `lockedQuarterMismatches` when locked quarters are evaluated. Each item has
+  `quarter` (1–4) and a nonzero decimal `difference` (department target minus the preserved employee total,
+  in the KPI's native unit). For example, `[{ "quarter": 4, "difference": 20000000000 }]` is a Q4 shortfall
+  of 20 billion VND. The client uses the enclosing KPI's `kpiId`, `kpiName` and `unit` to group and display these
+  warnings. The field is empty when all evaluated locked quarters match and null when they are not evaluated.
+  Tier 2 keeps its existing locked-quarter `warnings` strings.
 
 ### Open issues (reported, not fixed by this increment)
 

@@ -4,6 +4,8 @@
  * Not yet in `core/target-assignment.models.ts`, so they live next to the feature that uses them.
  */
 
+import type { TargetAssignmentStatus } from './target-assignment.models';
+
 export type EmployeePeriodKey = 'year' | 'q1' | 'q2' | 'q3' | 'q4';
 
 export const EMPLOYEE_QUARTER_KEYS: readonly EmployeePeriodKey[] = ['q1', 'q2', 'q3', 'q4'];
@@ -39,7 +41,8 @@ export interface EmployeeAllocation {
   readonly unit: string;
   readonly departmentId: string;
   readonly departmentName: string;
-  readonly status: string;
+  readonly departmentStatus: TargetAssignmentStatus;
+  readonly status: 'DRAFT' | 'ACTIVE';
   /** `previousYear` is the department's own target last year (null without history). */
   readonly department: EmployeeAllocationPeriodValues & { readonly previousYear?: number | null };
   readonly employees: readonly EmployeeAllocationEmployeeRow[];
@@ -125,6 +128,7 @@ export interface SuggestionEngineLockedUnit {
 }
 
 export interface SuggestionEngineKpiResult {
+  lockedQuarterMismatches?: readonly { quarter: number; difference: number }[] | null;
   readonly kpiId: string;
   readonly kpiCode: string;
   readonly kpiName: string;

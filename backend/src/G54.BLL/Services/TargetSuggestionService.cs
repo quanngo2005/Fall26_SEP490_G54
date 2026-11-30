@@ -622,6 +622,10 @@ public sealed class TargetSuggestionService(
             distributed = SuggestionMath
                 .DistributeByShare(remainderTotal, freeWeights, step, mode, remainderMethod, mappedBufferIndex)
                 .ToList();
+            if (distributed.Sum() != remainderTotal)
+            {
+                throw new InvalidOperationException("Suggestion distribution must allocate the exact remainder.");
+            }
         }
 
         for (var k = 0; k < freeIndexes.Count; k++)
@@ -1124,7 +1128,8 @@ public sealed class TargetSuggestionService(
         SuggestionRemainderMethod remainderMethod,
         int? bufferIndex,
         List<string> warnings,
-        string unitKindLabel)
+        string unitKindLabel,
+        List<SuggestionLockedQuarterMismatchDto>? lockedQuarterMismatches = null)
     {
         var n = orderedUnitIds.Count;
         decimal[] yearAmounts;
@@ -1187,9 +1192,17 @@ public sealed class TargetSuggestionService(
                         lockedColTotal += lockedVal;
                     }
 
-                    if (lockedColTotal != targetQuarters[q])
+                    var difference = targetQuarters[q] - lockedColTotal;
+                    if (difference != 0)
                     {
-                        warnings.Add($"Quý {q + 1} (đã khóa): tổng hiện tại của các {unitKindLabel} = {Amount(lockedColTotal)}, chỉ tiêu quý cấp trên = {Amount(targetQuarters[q])}.");
+                        if (lockedQuarterMismatches is not null)
+                        {
+                            lockedQuarterMismatches.Add(new(q + 1, difference));
+                        }
+                        else
+                        {
+                            warnings.Add($"Quý {q + 1} (đã khóa): tổng hiện tại của các {unitKindLabel} = {Amount(lockedColTotal)}, chỉ tiêu quý cấp trên = {Amount(targetQuarters[q])}.");
+                        }
                     }
                 }
                 else
@@ -1590,16 +1603,31 @@ public sealed class TargetSuggestionService(
         var storedQuarters = quarterLockedMask.Any(l => l)
             ? await LoadStoredLockedQuartersAsync(deptYear.Id, kpi.Id, quarterPeriods, isEmployeeTier: true, cancellationToken)
             : new Dictionary<Guid, decimal[]>();
+        List<SuggestionLockedQuarterMismatchDto>? lockedQuarterMismatches =
+            quarterLockedMask.Any(isLocked => isLocked) ? [] : null;
 
         var (cells, total) = AllocateUnitsToCells(
             orderedEmployeeIds, weights, locked, lockReasons, usedFallbackMask, employeeUnitNames,
             deptYear.TargetValue, deptQuarterValues, quarterLockedMask,
             currentByUnit, storedQuarters, request.Overwrite, step, mode, remainderMethod, bufferIndex,
-            warnings, "nhân viên");
+            warnings, "nhân viên", lockedQuarterMismatches);
+
+        if (request.Overwrite == SuggestionOverwrite.EmptyOnly && quarterLockedMask.Any(isLocked => isLocked))
+        {
+            // The grid applies only overwritten cells and keeps the displayed year for every other cell.
+            total = cells.Sum(cell => cell.Overwritten || !currentByUnit.TryGetValue(cell.UnitId, out var current)
+                ? cell.Year
+                : current.Year ?? 0m);
+            if (total > deptYear.TargetValue && cells.Any(cell => cell.Overwritten))
+            {
+                warnings.Add($"Không thể gợi ý chỉ ô còn trống: giữ nguyên các ô đã điền và các quý đã khóa sẽ làm tổng năm vượt chỉ tiêu phòng ({Amount(total)} > {Amount(deptYear.TargetValue)}). Vui lòng kiểm tra lại bản nháp.");
+                cells = [];
+            }
+        }
 
         var result = new SuggestedKpiDto(
             kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), cells, lockedUnits,
-            deptYear.TargetValue, total == deptYear.TargetValue, null, warnings);
+            deptYear.TargetValue, total == deptYear.TargetValue, null, warnings, lockedQuarterMismatches);
 
         return new SuggestTargetsResponseDto(3, request.Basis, request.Overwrite, [result], []);
     }

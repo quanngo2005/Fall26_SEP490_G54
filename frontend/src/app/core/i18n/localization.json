@@ -5750,7 +5750,6 @@
           "applyTitle": "Áp dụng vào ô",
           "applyEmptyOnly": "Chỉ ô còn trống",
           "applyOverwriteUnlocked": "Ghi đè ô chưa khoá",
-          "applyConstraintNote": "Các quý theo đúng tỷ lệ của đơn vị cha; vượt trần ±X% chỉ là cảnh báo.",
           "roundingTitle": "Làm tròn",
           "roundingMoneyStepLabel": "Bước làm tròn tiền",
           "roundingCountStepLabel": "Bước làm tròn số lượng",
@@ -5784,7 +5783,7 @@
           "apply": "Áp dụng",
           "fallbackTier1": "{count} chỉ tiêu chưa có lịch sử năm trước: chia tăng tiến Q1→Q4 (10/20/30/40%).",
           "fallbackTier2": "{count} chỉ tiêu chưa có lịch sử năm trước: chia theo số người của phòng, quý tăng tiến Q1→Q4.",
-          "fallbackTier3": "{count} chỉ tiêu chưa có lịch sử năm trước: chia đều cho nhân viên, quý tăng tiến Q1→Q4."
+          "fallbackTier3": "{count} chỉ tiêu chưa có lịch sử của nhân viên năm trước: chia đều cho nhân viên, quý tăng tiến Q1→Q4."
         },
         "cellLegend": {
           "title": "Chú giải",
@@ -5855,6 +5854,8 @@
         "drawerEmpty": "Phòng này chưa có KPI nào được phân bổ."
       },
       "targetDm": {
+        "lockedQuarterShortfall": "đã khóa, thiếu",
+        "lockedQuarterExcess": "đã khóa, vượt",
         "suggestNothingToFill": "Không có ô trống để gợi ý. Chọn \"Ghi đè ô chưa khoá\" để tính lại các ô đã có giá trị.",
         "breadcrumb": "Chỉ tiêu & chiến dịch",
         "w9Title": "Tổng quan mục tiêu",
@@ -5862,6 +5863,8 @@
         "w9Heading": "Tổng quan mục tiêu · {department}",
         "w10Heading": "Phân bổ mục tiêu · {department}",
         "draftBadge": "Nháp",
+        "publishedBadge": "Đã công bố",
+        "departmentUnpublished": "Phòng chưa phát hành",
         "yearLabel": "Năm",
         "wholeYear": "Cả năm",
         "loading": "Đang tải dữ liệu…",
@@ -5920,6 +5923,13 @@
         "close": "Đóng",
         "saveForEmployee": "Lưu cho nhân viên này",
         "savedForEmployee": "Đã lưu mục tiêu cho {name}.",
+        "saveDraft": "Lưu nháp",
+        "saveBeforePublish": "Còn thay đổi chưa lưu. Hãy lưu nháp trước khi công bố.",
+        "savedKpis": "Đã lưu {count} KPI",
+        "restoredDraft": "Đang hiển thị bản nháp chưa lưu trên máy này (lúc {time})",
+        "discardDraft": "Bỏ bản nháp",
+        "suggestionApplied": "Đã áp dụng {cells} ô trong {kpis} KPI · chưa lưu",
+        "unsavedCell": "Giá trị chưa lưu",
         "saveFailed": "Lưu không thành công. Vui lòng thử lại.",
         "traceId": "Mã lỗi {traceId}"
       },
@@ -11843,7 +11853,6 @@
           "applyTitle": "Apply to cells",
           "applyEmptyOnly": "Empty cells only",
           "applyOverwriteUnlocked": "Overwrite unlocked cells",
-          "applyConstraintNote": "Quarters follow the parent unit's ratio; exceeding the ±X% ceiling is a warning only.",
           "roundingTitle": "Rounding",
           "roundingMoneyStepLabel": "Money rounding step",
           "roundingCountStepLabel": "Count rounding step",
@@ -11877,7 +11886,7 @@
           "apply": "Apply",
           "fallbackTier1": "{count} KPIs have no previous-year history: split progressively Q1→Q4 (10/20/30/40%).",
           "fallbackTier2": "{count} KPIs have no previous-year history: split by department headcount, quarters progressive Q1→Q4.",
-          "fallbackTier3": "{count} KPIs have no previous-year history: split evenly across employees, quarters progressive Q1→Q4."
+          "fallbackTier3": "{count} KPIs have no employee history from last year: split evenly across employees, quarters progressive Q1→Q4."
         },
         "cellLegend": {
           "title": "Legend",
@@ -11948,6 +11957,8 @@
         "drawerEmpty": "No KPI has been allocated to this department yet."
       },
       "targetDm": {
+        "lockedQuarterShortfall": "locked, short by",
+        "lockedQuarterExcess": "locked, over by",
         "suggestNothingToFill": "No empty cells to suggest for. Choose \"Overwrite unlocked cells\" to recalculate cells that already have a value.",
         "breadcrumb": "Targets & campaigns",
         "w9Title": "Target overview",
@@ -11955,6 +11966,8 @@
         "w9Heading": "Target overview · {department}",
         "w10Heading": "Target allocation · {department}",
         "draftBadge": "Draft",
+        "publishedBadge": "Published",
+        "departmentUnpublished": "Department has not published this target",
         "yearLabel": "Year",
         "wholeYear": "Whole year",
         "loading": "Loading data…",
@@ -12013,6 +12026,13 @@
         "close": "Close",
         "saveForEmployee": "Save for this employee",
         "savedForEmployee": "Saved targets for {name}.",
+        "saveDraft": "Save draft",
+        "saveBeforePublish": "You have unsaved changes. Save the draft before publishing.",
+        "savedKpis": "Saved {count} KPIs",
+        "restoredDraft": "Showing the unsaved draft on this device (at {time})",
+        "discardDraft": "Discard draft",
+        "suggestionApplied": "Applied {cells} cells across {kpis} KPIs · unsaved",
+        "unsavedCell": "Unsaved value",
         "saveFailed": "Save failed. Please try again.",
         "traceId": "Trace ID {traceId}"
       },

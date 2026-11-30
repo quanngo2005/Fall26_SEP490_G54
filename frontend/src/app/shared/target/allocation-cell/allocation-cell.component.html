@@ -9,7 +9,7 @@
       type="text"
       class="cell-input"
       inputmode="decimal"
-      [value]="display()"
+      [value]="compactMoney() ? (draft() ?? idleDisplay()) : display()"
       (focus)="onFocus(input)"
       (input)="onInput(input)"
       (blur)="onBlur(input)"
@@ -20,6 +20,8 @@
     }
   } @else if (value() === null) {
     <span class="cell-empty">—</span>
+  } @else if (compactMoney()) {
+    <span class="cell-value">{{idleDisplay()}}</span>
   } @else {
     <span class="cell-value">{{value() | appNumber}}</span>
   }

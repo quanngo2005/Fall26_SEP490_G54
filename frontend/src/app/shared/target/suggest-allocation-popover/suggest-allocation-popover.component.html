@@ -1,17 +1,22 @@
-@let text = this.text();
-<div class="suggest-popover" role="dialog" aria-modal="true" [attr.aria-label]="text.title">
+<div
+  class="suggest-popover"
+  role="dialog"
+  aria-modal="true"
+  [attr.aria-label]="localization.targetShared.suggestPopover.title"
+>
   <header class="popover-header">
-    <h3>{{text.title}}</h3>
+    <h3>{{localization.targetShared.suggestPopover.title}}</h3>
   </header>
 
   @if (!hasHistory()) {
     <p class="disabled-reason" role="alert">
-      {{text.disabledReasonPrefix}} {{noHistoryReason() || text.noHistoryFallback}}
+      {{localization.targetShared.suggestPopover.disabledReasonPrefix}}
+      {{noHistoryReason() || localization.targetShared.suggestPopover.noHistoryFallback}}
     </p>
   } @else {
     <div class="popover-body">
       <section class="block">
-        <h4>{{text.basisTitle}}</h4>
+        <h4>{{localization.targetShared.suggestPopover.basisTitle}}</h4>
         <label class="radio-row">
           <input
             type="radio"
@@ -19,7 +24,7 @@
             [checked]="basis() === 'TARGET_LAST_YEAR'"
             (change)="setBasis('TARGET_LAST_YEAR')"
           />
-          {{text.basisTargetLastYear}}
+          {{localization.targetShared.suggestPopover.basisTargetLastYear}}
         </label>
         <label class="radio-row">
           <input
@@ -28,13 +33,13 @@
             [checked]="basis() === 'ACTUAL_LAST_YEAR'"
             (change)="setBasis('ACTUAL_LAST_YEAR')"
           />
-          {{text.basisActualLastYear}}
-          <span class="badge-must-round">{{text.mustRoundBadge}}</span>
+          {{localization.targetShared.suggestPopover.basisActualLastYear}}
+          <span class="badge-must-round">{{localization.targetShared.suggestPopover.mustRoundBadge}}</span>
         </label>
       </section>
 
       <section class="block">
-        <h4>{{text.scopeTitle}}</h4>
+        <h4>{{localization.targetShared.suggestPopover.scopeTitle}}</h4>
         @if (scopes().includes('CURRENT_KPI')) {
           <label class="radio-row">
             <input
@@ -43,7 +48,7 @@
               [checked]="scope() === 'CURRENT_KPI'"
               (change)="setScope('CURRENT_KPI')"
             />
-            {{text.scopeCurrentKpi}}
+            {{localization.targetShared.suggestPopover.scopeCurrentKpi}}
           </label>
         }
         @if (scopes().includes('GROUP')) {
@@ -54,7 +59,7 @@
               [checked]="scope() === 'GROUP'"
               (change)="setScope('GROUP')"
             />
-            {{text.scopeGroup}}
+            {{localization.targetShared.suggestPopover.scopeGroup}}
           </label>
         }
         @if (scopes().includes('UNMATCHED')) {
@@ -65,7 +70,7 @@
               [checked]="scope() === 'UNMATCHED'"
               (change)="setScope('UNMATCHED')"
             />
-            {{text.scopeUnmatched}}
+            {{localization.targetShared.suggestPopover.scopeUnmatched}}
           </label>
         }
         @if (scopes().includes('SELECTED')) {
@@ -76,14 +81,14 @@
               [checked]="scope() === 'SELECTED'"
               (change)="setScope('SELECTED')"
             />
-            {{text.scopeSelected}}
+            {{localization.targetShared.suggestPopover.scopeSelected}}
           </label>
         }
       </section>
 
       @if (isTier3()) {
         <section class="block">
-          <h4>{{text.employeeTitle}}</h4>
+          <h4>{{localization.targetShared.suggestPopover.employeeTitle}}</h4>
           <label class="radio-row">
             <input
               type="radio"
@@ -91,7 +96,7 @@
               [checked]="employeeScope() === 'ALL'"
               (change)="setEmployeeScope('ALL')"
             />
-            {{text.employeeAll}}
+            {{localization.targetShared.suggestPopover.employeeAll}}
           </label>
           <label class="radio-row">
             <input
@@ -100,12 +105,12 @@
               [checked]="employeeScope() === 'NEW_ONLY'"
               (change)="setEmployeeScope('NEW_ONLY')"
             />
-            {{text.employeeNewOnly}}
+            {{localization.targetShared.suggestPopover.employeeNewOnly}}
           </label>
         </section>
 
         <section class="block">
-          <h4>{{text.periodTitle}}</h4>
+          <h4>{{localization.targetShared.suggestPopover.periodTitle}}</h4>
           @if (periodScopes().includes('YEAR_AND_QUARTERS')) {
             <label class="radio-row">
               <input
@@ -114,7 +119,7 @@
                 [checked]="periodScope() === 'YEAR_AND_QUARTERS'"
                 (change)="setPeriodScope('YEAR_AND_QUARTERS')"
               />
-              {{text.periodYearAndQuarters}}
+              {{localization.targetShared.suggestPopover.periodYearAndQuarters}}
             </label>
           }
           @if (periodScopes().includes('YEAR_ONLY')) {
@@ -125,7 +130,7 @@
                 [checked]="periodScope() === 'YEAR_ONLY'"
                 (change)="setPeriodScope('YEAR_ONLY')"
               />
-              {{text.periodYearOnly}}
+              {{localization.targetShared.suggestPopover.periodYearOnly}}
             </label>
           }
           @if (periodScopes().includes('CURRENT_QUARTER')) {
@@ -136,14 +141,14 @@
                 [checked]="periodScope() === 'CURRENT_QUARTER'"
                 (change)="setPeriodScope('CURRENT_QUARTER')"
               />
-              {{text.periodCurrentQuarter}}
+              {{localization.targetShared.suggestPopover.periodCurrentQuarter}}
             </label>
           }
         </section>
       }
 
       <section class="block">
-        <h4>{{text.applyTitle}}</h4>
+        <h4>{{localization.targetShared.suggestPopover.applyTitle}}</h4>
         <label class="radio-row">
           <input
             type="radio"
@@ -151,7 +156,7 @@
             [checked]="applyMode() === 'EMPTY_ONLY'"
             (change)="setApplyMode('EMPTY_ONLY')"
           />
-          {{text.applyEmptyOnly}}
+          {{localization.targetShared.suggestPopover.applyEmptyOnly}}
         </label>
         <label class="radio-row">
           <input
@@ -160,16 +165,17 @@
             [checked]="applyMode() === 'OVERWRITE_UNLOCKED'"
             (change)="setApplyMode('OVERWRITE_UNLOCKED')"
           />
-          {{text.applyOverwriteUnlocked}}
+          {{localization.targetShared.suggestPopover.applyOverwriteUnlocked}}
         </label>
-        <p class="note">{{text.applyConstraintNote}}</p>
       </section>
 
       <section class="block">
-        <h4>{{text.roundingTitle}}</h4>
         @if (isActualBasis()) {
+          <h4 class="rounding-title">
+            {{localization.targetShared.suggestPopover.roundingTitle}}
+          </h4>
           <label class="field-row">
-            <span>{{text.roundingMoneyStepLabel}}</span>
+            <span>{{localization.targetShared.suggestPopover.roundingMoneyStepLabel}}</span>
             <input
               #moneyStepInput
               type="number"
@@ -180,7 +186,7 @@
             />
           </label>
           <label class="field-row">
-            <span>{{text.roundingCountStepLabel}}</span>
+            <span>{{localization.targetShared.suggestPopover.roundingCountStepLabel}}</span>
             <input
               #countStepInput
               type="number"
@@ -191,21 +197,27 @@
             />
           </label>
           <label class="field-row">
-            <span>{{text.roundingModeLabel}}</span>
+            <span>{{localization.targetShared.suggestPopover.roundingModeLabel}}</span>
             <select
               #roundingModeSelect
               class="mode-select"
               [value]="roundingMode()"
               (change)="setRoundingMode($any(roundingModeSelect.value))"
             >
-              <option value="NEAREST">{{text.roundingModeNearest}}</option>
-              <option value="UP">{{text.roundingModeUp}}</option>
-              <option value="DOWN">{{text.roundingModeDown}}</option>
+              <option value="NEAREST">
+                {{localization.targetShared.suggestPopover.roundingModeNearest}}
+              </option>
+              <option value="UP">
+                {{localization.targetShared.suggestPopover.roundingModeUp}}
+              </option>
+              <option value="DOWN">
+                {{localization.targetShared.suggestPopover.roundingModeDown}}
+              </option>
             </select>
           </label>
         }
 
-        <h4 class="sub">{{text.remainderTitle}}</h4>
+        <h4 class="sub">{{localization.targetShared.suggestPopover.remainderTitle}}</h4>
         <label class="radio-row">
           <input
             type="radio"
@@ -214,7 +226,7 @@
             [checked]="remainderMethod() === 'LARGEST_REMAINDER'"
             (change)="setRemainderMethod('LARGEST_REMAINDER')"
           />
-          {{text.remainderLargest}}
+          {{localization.targetShared.suggestPopover.remainderLargest}}
         </label>
         @if (isActualBasis()) {
           <label class="radio-row">
@@ -224,11 +236,11 @@
               [checked]="remainderMethod() === 'BUFFER_UNIT'"
               (change)="setRemainderMethod('BUFFER_UNIT')"
             />
-            {{text.remainderBuffer}}
+            {{localization.targetShared.suggestPopover.remainderBuffer}}
           </label>
           @if (remainderMethod() === 'BUFFER_UNIT') {
             <label class="field-row">
-              <span>{{text.bufferUnitLabel}}</span>
+              <span>{{localization.targetShared.suggestPopover.bufferUnitLabel}}</span>
               <select
                 #bufferSelect
                 class="mode-select"
@@ -246,17 +258,21 @@
 
       @if (preview(); as p) {
         <section class="block preview">
-          <h4>{{text.previewTitle}}</h4>
+          <h4>{{localization.targetShared.suggestPopover.previewTitle}}</h4>
           <p class="preview-line">
-            {{p.cellsToFill | appNumber}} {{text.previewCellsToFill}} {{text.previewInKpis}}
-            {{p.kpiCount | appNumber}} {{text.previewKpis}}
+            {{p.cellsToFill | appNumber}}
+            {{localization.targetShared.suggestPopover.previewCellsToFill}}
+            {{localization.targetShared.suggestPopover.previewInKpis}}
+            {{p.kpiCount | appNumber}} {{localization.targetShared.suggestPopover.previewKpis}}
           </p>
           <p
             class="preview-sum"
             [class.is-ok]="p.sumCheckPassed"
             [class.is-warn]="!p.sumCheckPassed"
           >
-            {{p.sumCheckPassed ? text.previewSumOk : text.previewSumMismatch}}
+            {{p.sumCheckPassed
+                ? localization.targetShared.suggestPopover.previewSumOk
+                : localization.targetShared.suggestPopover.previewSumMismatch}}
           </p>
           @if (p.warnings.length) {
             <ul class="preview-warnings">
@@ -272,7 +288,7 @@
 
   <footer class="popover-footer">
     <button type="button" class="button button-secondary" (click)="cancel()">
-      {{text.cancel}}
+      {{localization.targetShared.suggestPopover.cancel}}
     </button>
     <button
       type="button"
@@ -280,7 +296,7 @@
       [disabled]="!hasHistory()"
       (click)="create()"
     >
-      {{text.createSuggestion}}
+      {{localization.targetShared.suggestPopover.createSuggestion}}
     </button>
   </footer>
 </div>

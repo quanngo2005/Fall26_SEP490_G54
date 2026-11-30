@@ -291,7 +291,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),
@@ -313,7 +313,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),
@@ -335,7 +335,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),

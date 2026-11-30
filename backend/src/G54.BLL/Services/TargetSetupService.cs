@@ -130,19 +130,23 @@ public sealed class TargetSetupService(
         return (branchYear, branchId, year, yearPeriodId, yearPeriod);
     }
 
+    private IQueryable<TargetAssignment> CurrentBranchYearRows(Guid branchId, Guid yearPeriodId) =>
+        uow.TargetAssignments.Query(false)
+            .AsNoTracking()
+            .Where(t => t.DepartmentId == branchId
+                && t.EvaluationPeriodId == yearPeriodId
+                && t.ParentAssignmentId == null
+                && t.SplitDimension == null
+                && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active));
+
     public async Task<QuarterSplitDto> GetQuartersAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken)
     {
         // 1. Load and validate the branch-year TargetAssignment
         var (branchYear, branchId, year, yearPeriodId, yearPeriod) = await LoadAndValidateBranchYearAsync(branchYearId, userId, cancellationToken);
 
         // 2. Load all branch-year rows for this branch+year with their KPI definitions (one query)
-        var branchYearRows = await uow.TargetAssignments.Query(false)
-            .AsNoTracking()
+        var branchYearRows = await CurrentBranchYearRows(branchId, yearPeriodId)
             .Include(t => t.KpiDefinition).ThenInclude(k => k.KpiGroup)
-            .Where(t => t.DepartmentId == branchId
-                && t.EvaluationPeriodId == yearPeriodId
-                && t.ParentAssignmentId == null
-                && t.SplitDimension == null)
             .OrderBy(t => t.KpiDefinition.KpiGroup.Code)
             .ThenBy(t => t.KpiDefinition.Code)
             .ToListAsync(cancellationToken);
@@ -367,7 +371,7 @@ public sealed class TargetSetupService(
         return new QuarterSplitDto(
             BranchYearId: branchYearId,
             Year: year,
-            Status: branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT",
+            Status: branchYearRows.Count > 0 && branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT",
             ImportedAt: branchYear.CreatedAt,
             FileRatios: fileRatios,
             Quarters: quarters,
@@ -1466,14 +1470,8 @@ public sealed class TargetSetupService(
         }
 
         // 3. Load all top-level branch-year rows (ParentAssignmentId null, SplitDimension null, Draft or Active)
-        var branchYearRows = await uow.TargetAssignments.Query(false)
-            .AsNoTracking()
+        var branchYearRows = await CurrentBranchYearRows(branchId, yearPeriod.Id)
             .Include(t => t.KpiDefinition)
-            .Where(t => t.DepartmentId == branchId
-                && t.EvaluationPeriodId == yearPeriod.Id
-                && t.ParentAssignmentId == null
-                && t.SplitDimension == null
-                && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active))
             .ToListAsync(cancellationToken);
 
         int rowCount = branchYearRows.Count;
@@ -2241,8 +2239,6 @@ public sealed class TargetSetupService(
 
         // Eligible employees (hold a responsible position for this KPI) and locked (ineligible) employees.
         var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
-        var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
-
         var lockedEmployees = ineligibleEmployees
             .Select(e => new EmployeeAllocationMetadataDto(e.Id, e.FullName, "not_responsible_position"))
             .ToList();
@@ -2254,13 +2250,20 @@ public sealed class TargetSetupService(
                 && t.SplitDimension == TargetSplitDimension.Org
                 && t.EmployeeId != null
                 && t.KpiDefinitionId == kpiId
-                && t.Status != TargetAssignmentStatus.Superseded
-                && eligibleEmployeeIds.Contains(t.EmployeeId!.Value))
+                && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(cancellationToken);
 
-        var employeeYearByEmployeeId = employeeYearRows.ToDictionary(r => r.EmployeeId!.Value, r => r);
+        var employeeStatus = employeeYearRows.Count > 0 &&
+            employeeYearRows.All(r => r.Status == TargetAssignmentStatus.Active)
+                ? "ACTIVE"
+                : "DRAFT";
 
-        var employeeYearIds = employeeYearRows.Select(r => r.Id).ToHashSet();
+        var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
+        var employeeYearByEmployeeId = employeeYearRows
+            .Where(r => eligibleEmployeeIds.Contains(r.EmployeeId!.Value))
+            .ToDictionary(r => r.EmployeeId!.Value);
+
+        var employeeYearIds = employeeYearByEmployeeId.Values.Select(r => r.Id).ToHashSet();
         var employeeQuarterRows = await uow.TargetAssignments.Query(false)
             .AsNoTracking()
             .Where(t => t.SplitDimension == TargetSplitDimension.Period
@@ -2415,7 +2418,8 @@ public sealed class TargetSetupService(
             Unit: kpi.Unit,
             DepartmentId: departmentId,
             DepartmentName: department.Name,
-            Status: deptYearRow.Status.ToString().ToUpperInvariant(),
+            DepartmentStatus: deptYearRow.Status.ToString().ToUpperInvariant(),
+            Status: employeeStatus,
             Department: new DepartmentTargetValuesDto(deptYearRow.TargetValue, deptQ1, deptQ2, deptQ3, deptQ4, departmentPreviousYear),
             Employees: employeeRows,
             Totals: new AllocationTotalsDto(totalsYear, totalsQ1, totalsQ2, totalsQ3, totalsQ4),
