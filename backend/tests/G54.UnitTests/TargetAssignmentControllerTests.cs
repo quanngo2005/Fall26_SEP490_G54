@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using G54.Api.Controllers;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
