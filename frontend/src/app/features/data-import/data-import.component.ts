@@ -5,8 +5,15 @@ import { RouterLink } from '@angular/router';
 import { catchError, Observable, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
+import {
+  EmployeeImportError,
+  EmployeeImportPreview,
+  EmployeeImportResult,
+  EmployeeImportService,
+} from '../../core/employee-import.service';
 import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { normalizePermission } from '../../core/organization.guard';
 import {
   ImportBatchResult,
   ImportBatchSummary,
@@ -24,7 +31,8 @@ import { fill } from '../home/qa-dashboard/qa-dashboard-display';
 import { ImportBatchDrawerComponent } from '../import-history/import-batch-drawer.component';
 import { saveFile } from '../performance-dashboard/performance-page';
 
-export type DataImportStep = 'CHOOSE' | 'UPLOAD' | 'RESULT';
+export type DataImportStep = 'CHOOSE' | 'UPLOAD' | 'PREVIEW' | 'RESULT';
+type DataImportType = ImportFileType | 'EMPLOYEE';
 
 /** Reason of a code that still waits for its Core Banking row: the import is what clears it. */
 export const WAITING_FOR_FILE_REASON = 'NO_IMPORTED_TRANSACTION';
@@ -32,9 +40,10 @@ export const WAITING_FOR_FILE_REASON = 'NO_IMPORTED_TRANSACTION';
 /** Only the first rejected rows are listed on the result step; the full list stays in the import history. */
 export const SHOWN_ERROR_ROWS = 20;
 
-const TEMPLATE_FILE_NAMES: Record<ImportFileType, string> = {
+const TEMPLATE_FILE_NAMES: Record<DataImportType, string> = {
   TRANSACTION: 'transaction-import-template.xlsx',
   SERVICE_RATING: 'service-rating-import-template.xlsx',
+  EMPLOYEE: 'employee-organization-template.xlsx',
 };
 
 /**
@@ -65,6 +74,7 @@ const TEMPLATE_FILE_NAMES: Record<ImportFileType, string> = {
 export class DataImportComponent extends LocalizedComponent {
   private readonly imports = inject(ImportHistoryService);
   private readonly ratings = inject(ServiceRatingImportService);
+  private readonly employees = inject(EmployeeImportService);
   private readonly reconciliations = inject(ReconciliationService);
   private readonly evaluations = inject(EvaluationService);
   private readonly destroyRef = inject(DestroyRef);
@@ -76,7 +86,10 @@ export class DataImportComponent extends LocalizedComponent {
   protected readonly canImportRatings = canManageServiceRatingImport(
     inject(AuthService).currentUser()?.permissions,
   );
-  protected readonly fileType = signal<ImportFileType>('TRANSACTION');
+  protected readonly canImportEmployees = (
+    inject(AuthService).currentUser()?.permissions ?? []
+  ).some((permission) => ['DATA_IMPORT', 'FULL_ACCESS'].includes(normalizePermission(permission)));
+  protected readonly fileType = signal<DataImportType>('TRANSACTION');
   protected readonly step = signal<DataImportStep>('CHOOSE');
   protected readonly file = signal<File | null>(null);
   protected readonly fileError = signal<string | null>(null);
@@ -85,6 +98,11 @@ export class DataImportComponent extends LocalizedComponent {
   protected readonly uploadError = signal<string | null>(null);
   protected readonly uploadErrorDetail = signal<string | null>(null);
   protected readonly result = signal<ImportBatchResult | null>(null);
+  protected readonly employeePreview = signal<EmployeeImportPreview | null>(null);
+  protected readonly employeeResult = signal<EmployeeImportResult | null>(null);
+  protected readonly employeeBusy = signal(false);
+  private previewFile: File | null = null;
+  private employeeRequest = 0;
   protected readonly templateBusy = signal(false);
   protected readonly templateFailed = signal(false);
   /** Batch whose error drawer (SCR-ADM-07-D1) is open over the result step. */
@@ -142,7 +160,8 @@ export class DataImportComponent extends LocalizedComponent {
     this.choose(event.dataTransfer?.files?.[0] ?? null);
   }
 
-  protected selectType(type: ImportFileType): void {
+  protected selectType(type: DataImportType): void {
+    this.clearEmployee();
     this.fileType.set(type);
     this.templateFailed.set(false);
     this.uploadError.set(null);
@@ -150,6 +169,7 @@ export class DataImportComponent extends LocalizedComponent {
   }
 
   protected removeFile(): void {
+    this.clearEmployee();
     this.file.set(null);
     this.fileError.set(null);
   }
@@ -159,7 +179,11 @@ export class DataImportComponent extends LocalizedComponent {
     this.templateFailed.set(false);
     const type = this.fileType();
     const template =
-      type === 'TRANSACTION' ? this.imports.downloadTemplate() : this.ratings.downloadTemplate();
+      type === 'EMPLOYEE'
+        ? this.employees.template()
+        : type === 'TRANSACTION'
+          ? this.imports.downloadTemplate()
+          : this.ratings.downloadTemplate();
     template.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (blob) => {
         saveFile(blob, TEMPLATE_FILE_NAMES[type]);
@@ -175,6 +199,10 @@ export class DataImportComponent extends LocalizedComponent {
   protected upload(): void {
     const file = this.file();
     if (!file || this.step() === 'UPLOAD') return;
+    if (this.fileType() === 'EMPLOYEE') {
+      this.previewEmployee(file);
+      return;
+    }
     this.step.set('UPLOAD');
     this.progress.set(0);
     this.uploadError.set(null);
@@ -202,6 +230,7 @@ export class DataImportComponent extends LocalizedComponent {
 
   /** Back to step 1 for another file. */
   protected restart(): void {
+    this.clearEmployee();
     this.file.set(null);
     this.fileError.set(null);
     this.result.set(null);
@@ -212,6 +241,7 @@ export class DataImportComponent extends LocalizedComponent {
   }
 
   private choose(file: File | null): void {
+    this.clearEmployee();
     this.uploadError.set(null);
     this.uploadErrorDetail.set(null);
     if (!file) return;
@@ -230,6 +260,79 @@ export class DataImportComponent extends LocalizedComponent {
     this.file.set(file);
   }
 
+  protected previewEmployee(file: File): void {
+    const request = ++this.employeeRequest;
+    this.employeeBusy.set(true);
+    this.uploadError.set(null);
+    this.employees
+      .preview(file)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (preview) => {
+          if (request !== this.employeeRequest) return;
+          this.employeeBusy.set(false);
+          this.previewFile = file;
+          this.employeePreview.set(preview);
+          this.step.set('PREVIEW');
+        },
+        error: (error: unknown) => {
+          if (request !== this.employeeRequest) return;
+          this.employeeBusy.set(false);
+          this.showUploadError(error);
+        },
+      });
+  }
+
+  protected commitEmployee(): void {
+    const file = this.file();
+    if (
+      !file ||
+      file !== this.previewFile ||
+      !this.employeePreview()?.summary.valid ||
+      this.employeeBusy()
+    )
+      return;
+    const request = ++this.employeeRequest;
+    this.employeeBusy.set(true);
+    this.uploadError.set(null);
+    this.employees
+      .commit(file)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (request !== this.employeeRequest) return;
+          this.employeeBusy.set(false);
+          this.employeeResult.set(result);
+          this.step.set('RESULT');
+        },
+        error: (error: unknown) => {
+          if (request !== this.employeeRequest) return;
+          this.employeeBusy.set(false);
+          this.showUploadError(error);
+        },
+      });
+  }
+
+  private clearEmployee(): void {
+    ++this.employeeRequest;
+    this.employeeBusy.set(false);
+    this.previewFile = null;
+    this.employeePreview.set(null);
+    this.employeeResult.set(null);
+  }
+
+  protected employeeError(error: EmployeeImportError): string {
+    if (this.i18n.currentLanguage() === 'vi') return error.message;
+    const text = this.localization.dataImport;
+    const messages: Record<string, string> = {
+      REQUIRED_FIELD: text.employeeErrorRequired,
+      DATA_IMPORT_INVALID_VALUE: text.employeeErrorInvalid,
+      DATA_IMPORT_DUPLICATE: text.employeeErrorDuplicate,
+      DATA_IMPORT_REFERENCE_NOT_FOUND: text.employeeErrorMissingReference,
+    };
+    return messages[error.code] ?? text.employeeErrorUnknown;
+  }
+
   private showUploadError(error: unknown): void {
     const text = this.localization.dataImport;
     if (!(error instanceof HttpErrorResponse)) {
@@ -238,13 +341,22 @@ export class DataImportComponent extends LocalizedComponent {
     }
     const messages: Record<number, string> = {
       400: text.uploadRejected,
-      403: this.fileType() === 'TRANSACTION' ? text.uploadForbidden : text.uploadRatingsForbidden,
+      403:
+        this.fileType() === 'EMPLOYEE'
+          ? text.employeeForbidden
+          : this.fileType() === 'TRANSACTION'
+            ? text.uploadForbidden
+            : text.uploadRatingsForbidden,
       413: text.uploadTooLarge,
+      422: this.fileType() === 'EMPLOYEE' ? text.employeeNoValidRows : text.uploadFailed,
     };
     this.uploadError.set(messages[error.status] ?? text.uploadFailed);
     // The server explains a rejected file (which header is missing, empty sheet...) in its own message.
     const detail =
-      error.status === 400 ? (error.error as { message?: unknown } | null)?.message : null;
+      error.status === 400 &&
+      (this.fileType() !== 'EMPLOYEE' || this.i18n.currentLanguage() === 'vi')
+        ? (error.error as { message?: unknown } | null)?.message
+        : null;
     this.uploadErrorDetail.set(typeof detail === 'string' && detail.trim() ? detail : null);
   }
 

@@ -145,6 +145,18 @@ public sealed class KpiDefinitionController(IKpiDefinitionService service) : Con
         return Ok(ApiResponse.Ok("Cập nhật trạng thái KPI thành công.", HttpContext.TraceIdentifier));
     }
 
+    [HttpPost("submit-batch")]
+    [HasPermission("kpi", "manage", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> SubmitBatch(
+        [FromBody] SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.SubmitBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý gửi duyệt hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
     [HttpPost("{id:guid}/approve")]
     [HasPermission("kpi", "approve", "All")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]

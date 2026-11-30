@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, forkJoin, of, switchMap, tap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { BulkSubmitCandidate } from '../../core/batch-submit.models';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
 import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -20,7 +21,8 @@ import {
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
-import { TablePaginationComponent } from '../../shared/ui';
+import { BulkSubmitBarComponent, TablePaginationComponent } from '../../shared/ui';
+import { serverMessage } from '../campaigns/campaign.utils';
 import { businessClock } from '../work-board/work-board.utils';
 import { KpiDecision, KpiDecisionModalComponent } from './kpi-decision-modal.component';
 import { KpiDetailDrawerComponent, KpiViewerMode } from './kpi-detail-drawer.component';
@@ -62,6 +64,7 @@ interface FormState {
     HeaderComponent,
     SidebarComponent,
     LayoutIconComponent,
+    BulkSubmitBarComponent,
     TablePaginationComponent,
     KpiFormModalComponent,
     KpiDecisionModalComponent,
@@ -101,7 +104,7 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   protected readonly failed = signal(false);
   protected readonly busy = signal(false);
 
-  protected readonly tab = signal<StatusTab>('ALL');
+  protected readonly tab = signal<StatusTab>('PENDING_APPROVAL');
   protected readonly selected = signal<KpiDefinition | null>(null);
   protected readonly form = signal<FormState | null>(null);
   protected readonly decision = signal<{ kpi: KpiDefinition; initial: KpiDecision } | null>(null);
@@ -128,6 +131,32 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     this.canManage() ? 'admin' : this.canApprove() ? 'approver' : 'viewer',
   );
   protected readonly isApprover = computed(() => this.viewerMode() === 'approver');
+  protected readonly showSelection = computed(() => this.canManage() && !this.isApprover());
+  protected readonly selectedIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly eligibleOnPage = computed(() =>
+    this.kpis().filter((kpi) => this.canSelectRow(kpi)),
+  );
+  protected readonly allEligibleSelected = computed(() => {
+    const eligible = this.eligibleOnPage();
+    const picked = this.selectedIds();
+    return eligible.length > 0 && eligible.every((kpi) => picked.has(kpi.id));
+  });
+  protected readonly someEligibleSelected = computed(() => {
+    const eligible = this.eligibleOnPage();
+    const picked = this.selectedIds();
+    return !this.allEligibleSelected() && eligible.some((kpi) => picked.has(kpi.id));
+  });
+  protected readonly selectedCandidates = computed<BulkSubmitCandidate[]>(() => {
+    const picked = this.selectedIds();
+    return this.kpis()
+      .filter((kpi) => picked.has(kpi.id))
+      .map((kpi) => ({
+        id: kpi.id,
+        code: kpi.code,
+        name: kpi.name,
+        meta: this.effectiveText(kpi),
+      }));
+  });
 
   protected readonly groupsByProduct = computed(() => groupByProduct(this.kpis()));
   protected readonly quarters = computed(() =>
@@ -205,6 +234,7 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
         if (!result) return;
         this.kpis.set(result.list.items);
         this.totalCount.set(result.list.totalCount);
+        this.pruneSelection(result.list.items);
         if (result.summary) this.summary.set(result.summary);
         const open = this.selected();
         if (open) this.selected.set(result.list.items.find((kpi) => kpi.id === open.id) ?? open);
@@ -235,28 +265,35 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   // ---- Loading and filters ---------------------------------------------------------------------
 
   protected refresh(resetPage = false): void {
-    if (resetPage) this.page = 1;
+    if (resetPage) {
+      this.page = 1;
+      this.clearSelection();
+    }
     this.reload.next();
   }
 
   protected chooseTab(tab: StatusTab): void {
     this.tab.set(tab);
+    this.clearSelection();
     this.refresh(true);
   }
 
   protected setPageSize(size: number): void {
     this.pageSize = Number(size);
+    this.clearSelection();
     this.refresh(true);
   }
 
   protected goToPage(page: number): void {
     this.page = Math.min(Math.max(1, page), this.pageCount());
+    this.clearSelection();
     this.refresh();
   }
 
   protected clearFilters(): void {
     this.filters = { ...EMPTY_FILTERS };
     saveFilters(this.storage(), this.filters);
+    this.clearSelection();
     this.refresh(true);
   }
 
@@ -433,6 +470,85 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
 
   protected submitForApproval(kpi: KpiDefinition): void {
     this.changeStatus(kpi, 'PENDING_APPROVAL', 'kpiCatalog.toastSubmitted');
+  }
+
+  protected canSelectRow(kpi: KpiDefinition): boolean {
+    return this.showSelection() && (kpi.status === 'DRAFT' || kpi.status === 'REJECTED');
+  }
+
+  protected isRowSelected(kpi: KpiDefinition): boolean {
+    return this.selectedIds().has(kpi.id);
+  }
+
+  protected toggleRowSelection(kpi: KpiDefinition): void {
+    if (!this.canSelectRow(kpi)) return;
+    this.selectedIds.update((current) => {
+      const next = new Set(current);
+      if (next.has(kpi.id)) next.delete(kpi.id);
+      else next.add(kpi.id);
+      return next;
+    });
+  }
+
+  protected toggleSelectAllPage(): void {
+    const eligible = this.eligibleOnPage();
+    if (eligible.length === 0) return;
+    if (this.allEligibleSelected()) {
+      this.clearSelection();
+      return;
+    }
+    this.selectedIds.set(new Set(eligible.map((kpi) => kpi.id)));
+  }
+
+  protected clearSelection(): void {
+    if (this.selectedIds().size > 0) this.selectedIds.set(new Set());
+  }
+
+  protected submitSelectedBatch(): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    this.api.submitBatch(ids).subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.clearSelection();
+          this.show(
+            'success',
+            this.i18n.translate('kpiCatalog.bulkSuccess', { count: result.succeededCount }),
+          );
+          this.refresh();
+          return;
+        }
+        this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+        const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+        const msgKey =
+          result.succeededCount > 0 ? 'kpiCatalog.bulkPartial' : 'kpiCatalog.bulkAllFailed';
+        this.show(
+          'error',
+          this.i18n.translate(msgKey, {
+            succeeded: result.succeededCount,
+            failed: result.failedCount,
+            reasons,
+          }),
+        );
+        if (result.succeededCount > 0) this.refresh();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', serverMessage(error) ?? this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
+  }
+
+  private pruneSelection(items: readonly KpiDefinition[]): void {
+    const current = this.selectedIds();
+    if (current.size === 0) return;
+    const eligibleIds = new Set(items.filter((k) => this.canSelectRow(k)).map((k) => k.id));
+    const pruned = new Set([...current].filter((id) => eligibleIds.has(id)));
+    if (pruned.size !== current.size) this.selectedIds.set(pruned);
   }
 
   protected setActive(kpi: KpiDefinition, status: 'ACTIVE' | 'INACTIVE'): void {

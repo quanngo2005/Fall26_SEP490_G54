@@ -13,7 +13,7 @@ authorization.
 | --- | --- |
 | `GET /`, `/groups`, `/{id}` | `[Authorize]` only (unchanged) |
 | `GET /code-suggestion`, `/summary`, `/{id}/usage`, `/{id}/history` | permission `kpi:read`, scope `All` (granted to every role) |
-| `POST`, `PUT`, `PATCH /{id}/status` | permission `kpi:manage`, scope `All` (unchanged) |
+| `POST`, `PUT`, `PATCH /{id}/status`, `POST /submit-batch` | permission `kpi:manage`, scope `All` (unchanged) |
 | `POST /requests` | permission `kpi:request`, scope `All` |
 | `POST /{id}/approve`, `POST /{id}/reject` | permission `kpi:approve`, scope `All` |
 
@@ -35,6 +35,7 @@ No role skips the permission check; SYSTEM_ADMIN holds `kpi:manage` explicitly.
 | PUT | `/kpi-definitions/{id}` | `KpiDefinitionSave` (full replacement) | 200 `KpiDefinition` (404, 409) |
 | POST | `/kpi-definitions/requests` | `KpiRequest` | 201 `KpiDefinition`, `Location` header (400, 409) |
 | PATCH | `/kpi-definitions/{id}/status` | `{ "status": ... }` | 200 (404, 409; not used by the page) |
+| POST | `/kpi-definitions/submit-batch` | `{ "ids": ["..."] }` (1..100 unique GUIDs) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }` (400 if empty / > 100) |
 | POST | `/kpi-definitions/{id}/approve` | — | 200 (404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
 | POST | `/kpi-definitions/{id}/reject` | `{ "reason": ... }` | 200 (400, 404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
 
@@ -143,6 +144,8 @@ Allowed transitions of `PATCH /{id}/status`:
 Any other transition (including `DRAFT -> ACTIVE`, which used to be allowed) is 409 `CONFLICT`; setting the current
 status again is a no-op (200). Sending for approval records the caller as the maker (`submittedBy`, not returned) and clears
 `rejectReason`. A `PENDING_APPROVAL` KPI cannot be edited (`PUT`: 409 `CONFLICT`); a `REJECTED` one can be edited and resubmitted.
+
+`PATCH /{id}/status` (`PENDING_APPROVAL`) moves a `DRAFT` or `REJECTED` KPI to `PENDING_APPROVAL`; `POST /submit-batch` (`{ "ids": [...] }`, 1..100 unique IDs) submits multiple `DRAFT`/`REJECTED` KPIs in a single transaction, skips invalid/missing IDs into `failed` rather than rolling back valid ones, records `submittedBy` and `AuditLog` entries, and sends one summary notification to active Branch Managers when at least one KPI succeeds.
 
 `POST /{id}/approve` moves a `PENDING_APPROVAL` KPI to `ACTIVE`; `POST /{id}/reject` moves it to `REJECTED` and
 stores `reason` (required, limited to the length of its column). Any other status is 409 `CONFLICT`. The approver must not

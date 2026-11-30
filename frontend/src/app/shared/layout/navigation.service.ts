@@ -59,7 +59,9 @@ export type MenuKey =
   | 'review'
   | 'positions'
   | 'kpiDefinitions'
+  | 'evaluationProfiles'
   | 'workTypes'
+  | 'businessObjectives'
   | 'targets'
   | 'reports'
   | 'audit'
@@ -108,6 +110,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'myPerformance',
     'teamPerformance',
     'departmentPerformance',
+    'businessObjectives',
     'targetOverview',
     'targetsAndCampaigns',
     'appeals',
@@ -125,9 +128,12 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'reconciliation',
     'branchPerformance',
     'departmentPerformance',
+    'businessObjectives',
     'targetOverview',
     'targetsAndCampaigns',
     'kpiDefinitions',
+    'evaluationProfiles',
+    'workTypes',
     'appeals',
     'notifications',
     'myProfile',
@@ -157,8 +163,10 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'accounts',
     'rolesPermissions',
     'accessPolicies',
+    'businessObjectives',
     'workTypes',
     'kpiDefinitions',
+    'evaluationProfiles',
     'systemConfiguration',
     'systemParameters',
     'rankingStudio',
@@ -292,7 +300,19 @@ const ITEMS: readonly NavigationItem[] = [
     // The System Admin maintains the catalog; the Branch Manager approves it.
     permission: ['KPI_MANAGE', 'KPI_APPROVE'],
   },
+  {
+    id: 'evaluationProfiles',
+    icon: 'auditReview',
+    route: '/evaluation-profiles',
+    permission: 'KPI_READ',
+  },
   { id: 'workTypes', icon: 'myWork', route: '/work-types' },
+  {
+    id: 'businessObjectives',
+    icon: 'target',
+    route: '/business-objectives',
+    permission: 'OBJECTIVE_READ',
+  },
   { id: 'targets', icon: 'targetsAndCampaigns', permission: 'TARGET_MANAGE' },
   { id: 'reports', icon: 'reportsAnalytics', permission: 'EVALUATION_READ' },
   { id: 'audit', icon: 'auditReview' },
@@ -334,6 +354,7 @@ export class NavigationService {
     '/employee-detail',
     '/employee-profile',
     '/work-types',
+    '/business-objectives',
     '/evaluation-profiles',
     '/work-type-detail',
     '/review-verify',

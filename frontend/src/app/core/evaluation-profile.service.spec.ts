@@ -83,6 +83,15 @@ describe('EvaluationProfileService', () => {
     reject.flush({ success: true });
   });
 
+  it('submits a profile for approval with PENDING_APPROVAL status', () => {
+    service.submitForApproval('p1').subscribe();
+
+    const submit = http.expectOne(`${environment.apiUrl}/evaluation-profiles/p1/status`);
+    expect(submit.request.method).toBe('PATCH');
+    expect(submit.request.body).toEqual({ status: 'PENDING_APPROVAL' });
+    submit.flush({ success: true });
+  });
+
   it('fails an approval whose envelope is not successful', () => {
     let error: Error | undefined;
     service.approve('p1').subscribe({ error: (e: Error) => (error = e) });
@@ -92,6 +101,21 @@ describe('EvaluationProfileService', () => {
       .flush({ success: false });
 
     expect(error?.message).toBe('Invalid evaluation profile response');
+  });
+
+  it('submits a batch of profile ids and unwraps the batch result', () => {
+    const response = {
+      succeededCount: 2,
+      failedCount: 0,
+      succeededIds: ['p1', 'p2'],
+      failed: [],
+    };
+    service.submitBatch(['p1', 'p2']).subscribe((res) => expect(res).toEqual(response));
+
+    const req = http.expectOne(`${environment.apiUrl}/evaluation-profiles/submit-batch`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ ids: ['p1', 'p2'] });
+    req.flush({ success: true, data: response });
   });
 
   it('rejects an envelope without data instead of returning an empty list', () => {

@@ -33,14 +33,20 @@ describe('WorkTypeDetailDrawerComponent', () => {
   const worksUrl = `${environment.apiUrl}/works`;
   const root = () => fixture.nativeElement as HTMLElement;
 
-  function setup(detail: WorkTypeDetail = workType) {
+  function setup(
+    detail: WorkTypeDetail = workType,
+    opts: { canManage?: boolean; assignedPositions?: string[] } = {},
+  ) {
     TestBed.configureTestingModule({
       imports: [WorkTypeDetailDrawerComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
+    TestBed.inject(I18nService).setLanguage('vi');
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(WorkTypeDetailDrawerComponent);
     fixture.componentRef.setInput('workType', detail);
+    fixture.componentRef.setInput('canManage', opts.canManage ?? true);
+    fixture.componentRef.setInput('assignedPositions', opts.assignedPositions ?? []);
     fixture.detectChanges();
   }
 
@@ -61,61 +67,64 @@ describe('WorkTypeDetailDrawerComponent', () => {
     fixture.detectChanges();
   };
 
-  it('shows the work type fields, KPI mapping and the open / completed work counts', () => {
-    setup();
+  it('shows the work type fields, KPI mapping (stripping trailing zeros) and open work count', () => {
+    setup({
+      ...workType,
+      kpis: [{ ...workType.kpis[0], multiplier: 1.25 }],
+    });
     flushUsage(7, 3);
     const text = root().textContent ?? '';
     expect(text).toContain('WT-T-001');
     expect(text).toContain('Mở tài khoản');
     expect(text).toContain('KPI-T01');
-    expect(text).toContain('×1.5');
-    const usage = root().querySelector('.usage-grid')?.textContent ?? '';
-    expect(usage).toContain('7');
-    expect(usage).toContain('3');
+    expect(text).toContain('×1.25');
+    expect(text).toContain('7');
+    expect(text).toContain('Không đối soát theo sản phẩm');
   });
 
-  it('shows the position, result unit and CIF requirement given by the list', () => {
-    setup();
-    fixture.componentRef.setInput('positionName', 'Teller');
-    fixture.componentRef.setInput('resultUnit', 'tài khoản');
-    fixture.componentRef.setInput('transactionCif', 'Bắt buộc');
-    fixture.detectChanges();
+  it('shows assigned position chips or unassigned warning tag', () => {
+    setup(workType, { assignedPositions: ['Teller', 'Sales'] });
     flushUsage(1, 1);
-    const text = root().querySelector('.info-grid')?.textContent ?? '';
-    expect(text).toContain('Teller');
-    expect(text).toContain('tài khoản');
-    expect(text).toContain('Bắt buộc');
-  });
+    expect(root().querySelectorAll('.position-chip').length).toBe(2);
+    expect(root().querySelector('.unassigned-tag')).toBeNull();
 
-  it('shows N/A, not a made-up number, when the work counts cannot be read', () => {
-    setup();
-    const [first] = http.match((r) => r.url === worksUrl);
-    first.flush('err', { status: 500, statusText: 'Server Error' });
-    fixture.detectChanges();
-    const cards = root().querySelectorAll('.usage-card strong');
-    expect(cards.length).toBe(2);
-    cards.forEach((card) => expect(card.textContent?.trim()).toBe('N/A'));
-  });
-
-  it('keeps the edit action disabled because editing is not available yet', () => {
-    setup();
+    TestBed.resetTestingModule();
+    setup(workType, { assignedPositions: [] });
     flushUsage(0, 0);
-    const buttons = root().querySelectorAll<HTMLButtonElement>('.drawer-footer .button-primary');
-    expect(buttons.length).toBe(1);
-    expect(buttons[0].disabled).toBeTrue();
+    expect(root().querySelector('.unassigned-tag')?.textContent).toContain('Chưa gán vị trí');
   });
 
-  it('deactivates after confirmation and tells the list to reload', () => {
-    setup();
+  it('hides edit and status buttons when canManage is false (BM/DM read-only)', () => {
+    setup(workType, { canManage: false });
     flushUsage(0, 0);
+    expect(root().querySelector('.drawer-footer')).toBeNull();
+  });
+
+  it('emits editRequested with openWorksCount when clicking Edit', () => {
+    setup(workType, { canManage: true });
+    flushUsage(4, 1);
+    const emitted: { workType: WorkTypeDetail; openWorksCount: number }[] = [];
+    fixture.componentInstance.editRequested.subscribe((val) => emitted.push(val));
+
+    root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary')?.click();
+    expect(emitted.length).toBe(1);
+    expect(emitted[0].workType.id).toBe('w1');
+    expect(emitted[0].openWorksCount).toBe(4);
+  });
+
+  it('deactivates after confirmation dialog mentioning open works and emits changed', () => {
+    setup(workType, { canManage: true });
+    flushUsage(3, 0);
     let changed = 0;
     fixture.componentInstance.changed.subscribe(() => changed++);
 
     root().querySelector<HTMLElement>('.danger-button')?.click();
     fixture.detectChanges();
-    expect(root().querySelector('.confirm-text')).not.toBeNull();
-    root().querySelector<HTMLElement>('.drawer-footer .button-primary')?.click();
+    const confirmText = root().querySelector('.confirm-card')?.textContent ?? '';
+    expect(confirmText).toContain('WT-T-001');
+    expect(confirmText).toContain('3');
 
+    root().querySelector<HTMLElement>('.confirm-actions .button-primary')?.click();
     const patch = http.expectOne(`${environment.apiUrl}/work-types/w1/status`);
     expect(patch.request.method).toBe('PATCH');
     expect(patch.request.body).toEqual({ status: 'INACTIVE' });
@@ -123,27 +132,41 @@ describe('WorkTypeDetailDrawerComponent', () => {
     expect(changed).toBe(1);
   });
 
-  it('activates an inactive work type', () => {
-    setup({ ...workType, status: 'INACTIVE' });
+  it('does not claim zero open works when usage fails', () => {
+    setup();
+    const requests = http.match((r) => r.url === worksUrl);
+    requests[0].flush({}, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    root().querySelector<HTMLElement>('.danger-button')?.click();
+    fixture.detectChanges();
+    expect(root().querySelector('.confirm-card')?.textContent).toContain('Không tải được số việc');
+    expect(
+      root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary')?.disabled,
+    ).toBeTrue();
+  });
+
+  it('activates an inactive work type and warns if unassigned', () => {
+    setup({ ...workType, status: 'INACTIVE' }, { canManage: true, assignedPositions: [] });
     flushUsage(0, 0);
     root().querySelector<HTMLElement>('.danger-button')?.click();
     fixture.detectChanges();
-    root().querySelector<HTMLElement>('.drawer-footer .button-primary')?.click();
+    expect(root().querySelector('.confirm-note')?.textContent).toContain('chưa gán vị trí');
 
+    root().querySelector<HTMLElement>('.confirm-actions .button-primary')?.click();
     const patch = http.expectOne(`${environment.apiUrl}/work-types/w1/status`);
     expect(patch.request.body).toEqual({ status: 'ACTIVE' });
     patch.flush({ success: true, status: 200, data: null });
   });
 
   it('shows the real error and does not reload when changing the status fails', () => {
-    setup();
+    setup(workType, { canManage: true });
     flushUsage(0, 0);
     let changed = 0;
     fixture.componentInstance.changed.subscribe(() => changed++);
 
     root().querySelector<HTMLElement>('.danger-button')?.click();
     fixture.detectChanges();
-    root().querySelector<HTMLElement>('.drawer-footer .button-primary')?.click();
+    root().querySelector<HTMLElement>('.confirm-actions .button-primary')?.click();
     http
       .expectOne(`${environment.apiUrl}/work-types/w1/status`)
       .flush({ success: false }, { status: 403, statusText: 'Forbidden' });
@@ -162,6 +185,21 @@ describe('WorkTypeDetailDrawerComponent', () => {
     expect(closed).toBe(1);
   });
 
+  it('uses Escape to cancel confirmation before closing the drawer', () => {
+    setup();
+    flushUsage(0, 0);
+    let closed = 0;
+    fixture.componentInstance.closeDrawer.subscribe(() => closed++);
+    root().querySelector<HTMLElement>('.danger-button')?.click();
+    fixture.detectChanges();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(root().querySelector('.confirm-card')).toBeNull();
+    expect(closed).toBe(0);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(closed).toBe(1);
+  });
+
   it('renders the Vietnamese labels, then the English ones after the language is switched', () => {
     setup();
     flushUsage(0, 0);
@@ -169,14 +207,14 @@ describe('WorkTypeDetailDrawerComponent', () => {
     i18n.setLanguage('vi');
     fixture.detectChanges();
     const vi = i18n.localization.workTypes;
-    expect(root().querySelector('.usage-grid')?.textContent).toContain(vi.usageOpen);
+    expect(root().querySelector('.info-grid')?.textContent).toContain(vi.usageOpen);
     expect(root().querySelector('.drawer')?.getAttribute('aria-label')).toBe(vi.drawerTitle);
 
     i18n.setLanguage('en');
     fixture.detectChanges();
     const en = i18n.localization.workTypes;
     expect(en.usageOpen).not.toBe(vi.usageOpen);
-    expect(root().querySelector('.usage-grid')?.textContent).toContain(en.usageOpen);
+    expect(root().querySelector('.info-grid')?.textContent).toContain(en.usageOpen);
     expect(root().querySelector('.drawer')?.getAttribute('aria-label')).toBe(en.drawerTitle);
   });
 });

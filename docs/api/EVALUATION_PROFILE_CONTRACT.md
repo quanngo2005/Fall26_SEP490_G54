@@ -10,7 +10,7 @@ calculating performance scores; this contract only manages them.
 | Operation | Policy |
 | --- | --- |
 | `GET` endpoints | `[Authorize]` + permission `kpi:read`, scope `All` |
-| `POST`, `PUT`, `PATCH /{id}/status`, `DELETE` | permission `kpi:manage`, scope `All` |
+| `POST`, `PUT`, `PATCH /{id}/status`, `POST /submit-batch`, `DELETE` | permission `kpi:manage`, scope `All` |
 | `POST /{id}/approve`, `POST /{id}/reject` | permission `evaluation-profile:approve`, scope `All` |
 
 No role skips the permission check. The seed grants `kpi:manage` to SYSTEM_ADMIN only, so in practice only SYSTEM_ADMIN
@@ -248,6 +248,15 @@ that are no longer sent are removed with everything beneath them, and new nodes 
 ### `PATCH /evaluation-profiles/{id}/status`
 
 Body `{ "status": "ACTIVE" }`. See the Status section. `data` is empty; 200 `ApiResponse` with a message.
+
+### `POST /evaluation-profiles/submit-batch`
+
+Body `{ "ids": ["..."] }` (1..100 unique non-empty GUIDs; 400 `VALIDATION_ERROR` otherwise). Validates each requested profile:
+only `DRAFT` or `REJECTED` profiles whose item tree is complete (at least one item and every sibling level totalling
+`100`) move to `PENDING_APPROVAL` and clear `rejectReason`, committed in a transaction. Invalid or missing profiles are
+reported in `failed` instead of aborting valid ones; when at least one profile succeeds, one summary notification is
+sent to active Branch Managers. `200 ApiResponse` with `data`:
+`{ "succeededCount": 2, "failedCount": 1, "succeededIds": ["..."], "failed": [{ "id": "...", "code": "TELLER", "message": "..." }] }`.
 
 ### `POST /evaluation-profiles/{id}/approve`
 

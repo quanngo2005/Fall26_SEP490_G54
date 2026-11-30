@@ -103,3 +103,5 @@ backend/tests/G54.UnitTests/TestData/*.xlsx
 /design
 /db-design
 *.docx
+/tmp_sd
+/docs/notes
