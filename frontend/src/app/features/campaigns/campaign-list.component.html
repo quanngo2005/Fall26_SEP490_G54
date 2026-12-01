@@ -9,14 +9,16 @@
           <h1 class="ui-page-title">{{localization.campaign.title}}</h1>
         </div>
         <div class="ui-page-actions">
-          @if ((overview()?.metrics?.plannedCampaigns ?? 0) > 0) {
+          @if (overview()?.canReview && (overview()?.metrics?.plannedCampaigns ?? 0) > 0) {
             <a class="button button-secondary" routerLink="/campaigns/approval">
               {{localization.campaign.reviewPlans}}
             </a>
           }
-          <button type="button" class="button button-primary" (click)="createOpen.set(true)">
-            ＋ {{localization.campaign.createPlan}}
-          </button>
+          @if (overview()?.canCreate) {
+            <button type="button" class="button button-primary" (click)="createOpen.set(true)">
+              ＋ {{localization.campaign.createPlan}}
+            </button>
+          }
         </div>
       </header>
 

@@ -142,7 +142,7 @@ public sealed class CampaignCustomerServiceTests
 
         await db.SaveChangesAsync();
 
-        return new Fixture(db, new CampaignCustomerService(db, TimeProvider.System), campaign, emp1, emp2, workType, managerAccount.Id);
+        return new Fixture(db, new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db)), campaign, emp1, emp2, workType, managerAccount.Id);
     }
 
     private static CampaignCustomer NewCustomer(Guid campaignId, string cif, string name = "Khách hàng", Guid? assigneeId = null) => new()
@@ -162,7 +162,7 @@ public sealed class CampaignCustomerServiceTests
     public async Task ListAsync_UnknownCampaign_ThrowsNotFound()
     {
         var f = await CreateAsync();
-        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ListAsync(Guid.NewGuid(), null, null, null, false, 1, 20));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.ListAsync(Guid.NewGuid(), null, null, null, false, 1, 20, f.ManagerAccountId));
     }
 
     [Fact]
@@ -182,21 +182,21 @@ public sealed class CampaignCustomerServiceTests
         await f.Db.SaveChangesAsync();
 
         // status
-        var byStatus = await f.Service.ListAsync(f.Campaign.Id, null, "CLOSED", null, false, 1, 20);
+        var byStatus = await f.Service.ListAsync(f.Campaign.Id, null, "CLOSED", null, false, 1, 20, f.ManagerAccountId);
         Assert.Equal(1, byStatus.Page.TotalCount);
         Assert.Equal("CUST-002", byStatus.Page.Items[0].CustomerCif);
 
         // assignee
-        var byAssignee = await f.Service.ListAsync(f.Campaign.Id, null, null, f.Emp1.Id, false, 1, 20);
+        var byAssignee = await f.Service.ListAsync(f.Campaign.Id, null, null, f.Emp1.Id, false, 1, 20, f.ManagerAccountId);
         Assert.Equal(1, byAssignee.Page.TotalCount);
 
         // unassigned only
-        var unassigned = await f.Service.ListAsync(f.Campaign.Id, null, null, null, true, 1, 20);
+        var unassigned = await f.Service.ListAsync(f.Campaign.Id, null, null, null, true, 1, 20, f.ManagerAccountId);
         Assert.Equal(1, unassigned.Page.TotalCount);
         Assert.Equal("CUST-003", unassigned.Page.Items[0].CustomerCif);
 
         // paging
-        var page1 = await f.Service.ListAsync(f.Campaign.Id, null, null, null, false, 1, 2);
+        var page1 = await f.Service.ListAsync(f.Campaign.Id, null, null, null, false, 1, 2, f.ManagerAccountId);
         Assert.Equal(3, page1.Page.TotalCount);
         Assert.Equal(2, page1.Page.Items.Count);
 
@@ -426,7 +426,7 @@ public sealed class CampaignCustomerServiceTests
     {
         var notifier = new RecordingNotifier();
         var f = await CreateAsync();
-        var service = new CampaignCustomerService(f.Db, TimeProvider.System, notifier);
+        var service = new CampaignCustomerService(f.Db, TimeProvider.System, CampaignTestAccess.All(f.Db), notifier);
         f.Db.CampaignCustomers.AddRange(
             NewCustomer(f.Campaign.Id, "CUST-001"),
             NewCustomer(f.Campaign.Id, "CUST-002"));

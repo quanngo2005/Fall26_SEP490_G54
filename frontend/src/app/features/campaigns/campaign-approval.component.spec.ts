@@ -87,6 +87,8 @@ const overview = (items: CampaignSummary[]) => ({
     totalTasksGenerated: 0,
     totalCompletedTasks: 0,
   },
+  canCreate: true,
+  canReview: true,
   campaigns: { items, totalCount: items.length, page: 1, pageSize: 50 },
 });
 

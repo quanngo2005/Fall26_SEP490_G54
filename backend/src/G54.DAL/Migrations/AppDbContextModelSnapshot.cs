@@ -537,6 +537,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("OwnerDepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_department_id");
+
                     b.Property<Guid?>("ParentCampaignId")
                         .HasColumnType("uuid")
                         .HasColumnName("parent_campaign_id");
@@ -561,6 +565,8 @@ namespace G54.DAL.Migrations
                     b.HasIndex("BusinessObjectiveId");
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex(new[] { "OwnerDepartmentId" }, "ix_business_campaign_owner_department");
 
                     b.HasIndex(new[] { "ParentCampaignId" }, "ix_business_campaign_parent");
 
@@ -4557,6 +4563,12 @@ namespace G54.DAL.Migrations
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_business_campaign_created_by");
 
+                    b.HasOne("G54.DAL.Entities.Department", "OwnerDepartment")
+                        .WithMany()
+                        .HasForeignKey("OwnerDepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_business_campaign_owner_department");
+
                     b.HasOne("G54.DAL.Entities.BusinessCampaign", "ParentCampaign")
                         .WithMany("InverseParentCampaign")
                         .HasForeignKey("ParentCampaignId")
@@ -4566,6 +4578,8 @@ namespace G54.DAL.Migrations
                     b.Navigation("BusinessObjective");
 
                     b.Navigation("CreatedByEmployee");
+
+                    b.Navigation("OwnerDepartment");
 
                     b.Navigation("ParentCampaign");
                 });

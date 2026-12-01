@@ -348,6 +348,7 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.Code, "uq_business_campaign_code").IsUnique();
 
             entity.HasIndex(e => e.ParentCampaignId, "ix_business_campaign_parent");
+            entity.HasIndex(e => e.OwnerDepartmentId, "ix_business_campaign_owner_department");
 
             entity.Property(e => e.Id)
                 .HasDefaultValueSql("gen_random_uuid()")
@@ -377,6 +378,13 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ParentCampaignId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_business_campaign_parent");
+
+            entity.Property(e => e.OwnerDepartmentId).HasColumnName("owner_department_id");
+
+            entity.HasOne(d => d.OwnerDepartment).WithMany()
+                .HasForeignKey(d => d.OwnerDepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_business_campaign_owner_department");
 
             entity.HasOne(d => d.CreatedByEmployee).WithMany(p => p.BusinessCampaignCreatedByNavigations)
                 .HasForeignKey(d => d.CreatedBy)
