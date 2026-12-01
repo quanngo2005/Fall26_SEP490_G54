@@ -5,15 +5,6 @@ namespace G54.DAL.Repositories;
 
 public sealed class TargetAssignmentRepository(AppDbContext dbContext) : Repository<TargetAssignment>(dbContext), ITargetAssignmentRepository
 {
-    public async Task LockAllocationAsync(Guid unitId, int year, CancellationToken cancellationToken)
-    {
-        if (DbContext.Database.IsNpgsql())
-        {
-            await DbContext.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtext({unitId.ToString()}), {year})", cancellationToken);
-        }
-    }
-
     public async Task<TargetAssignment?> GetCurrentBranchYearAsync(Guid branchId, Guid kpiId, Guid yearPeriodId, CancellationToken ct = default)
     {
         return await DbSet

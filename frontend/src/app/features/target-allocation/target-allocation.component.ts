@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Subscription, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { Subscription, catchError, forkJoin, of, switchMap } from 'rxjs';
 import { EmployeeService } from '../../core/employee.service';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
 import { EvaluationService } from '../../core/evaluation.service';
@@ -16,7 +16,6 @@ import { AppNumberPipe } from '../../shared/pipes';
 import { AllocationCellComponent } from '../../shared/target/allocation-cell/allocation-cell.component';
 import { CellLegendComponent } from '../../shared/target/cell-legend/cell-legend.component';
 import { KpiGroupTableComponent } from '../../shared/target/kpi-group-table/kpi-group-table.component';
-import { TargetMoneyPipe } from '../../shared/target/pipes/target-money.pipe';
 import { RightDrawerComponent } from '../../shared/target/right-drawer/right-drawer.component';
 import { SuggestAllocationPopoverComponent } from '../../shared/target/suggest-allocation-popover/suggest-allocation-popover.component';
 import { SuggestionPreviewBannerComponent } from '../../shared/target/suggestion-preview-banner/suggestion-preview-banner.component';
@@ -44,7 +43,6 @@ import {
   EmployeePeriodKey,
   SaveEmployeeAllocationEmployeeRequest,
   SuggestionEngineRequest,
-  SuggestionEngineKpiResult,
 } from '../../core/target-allocation.models';
 import { rebalanceQuarters, splitByQuarterShape } from './target-allocation.utils';
 import { SuggestButtonComponent } from '../../shared/target/suggest-button/suggest-button.component';
@@ -54,18 +52,12 @@ type DraftRow = EmployeeAllocationPeriodValues;
 /** `draft[kpiId][employeeId]`. */
 type Draft = Record<string, Record<string, DraftRow>>;
 
-interface StoredDraft {
-  savedAt: string;
-  values: Draft;
-}
-
 interface HistoryEntry {
   readonly at: string;
   readonly text: string;
 }
 
 const ZERO: DraftRow = { year: 0, q1: 0, q2: 0, q3: 0, q4: 0 };
-const DRAFT_PERIODS = ['year', ...EMPLOYEE_QUARTER_KEYS] as const;
 
 /**
  * W9/W10/W11 (Target Allocation v3, docs/plans/TARGET_ALLOCATION_V3_DECISIONS.md): a department manager
@@ -84,7 +76,6 @@ const DRAFT_PERIODS = ['year', ...EMPLOYEE_QUARTER_KEYS] as const;
     AllocationCellComponent,
     CellLegendComponent,
     KpiGroupTableComponent,
-    TargetMoneyPipe,
     RightDrawerComponent,
     SuggestAllocationPopoverComponent,
     SuggestionPreviewBannerComponent,
@@ -119,10 +110,11 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   protected readonly periods = signal<EvaluationPeriodOption[]>([]);
   protected readonly year = signal<number | null>(null);
   private readonly kpis = signal<KpiDefinition[]>([]);
-  /** One entry per KPI with a current department-year row. */
+  /** One entry per allocatable (SUM/AVG) KPI with a published tier-2 department-year row. */
   protected readonly rows = signal<EmployeeAllocation[]>([]);
   /** Any one department-year row id: the Phase-3 bulk endpoints accept any KPI's anchor. */
   private readonly anchorDeptYearId = signal<string | null>(null);
+  protected readonly status = signal<string>('DRAFT');
 
   protected readonly tab = signal<string>('');
   protected readonly search = signal('');
@@ -134,61 +126,16 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   protected readonly draft = signal<Draft>({});
   /** `kpiId|employeeId` cells the suggestion engine just filled, not yet applied. */
   protected readonly suggested = signal<ReadonlySet<string> | null>(null);
-  protected readonly suggestBasis = signal<SuggestAllocationRequest['basis']>('TARGET_LAST_YEAR');
+  private readonly suggestedKpiCount = signal(0);
+  private lastSuggestBasis: SuggestAllocationRequest['basis'] = 'TARGET_LAST_YEAR';
   protected readonly suggestRemainder =
     signal<SuggestAllocationRequest['rounding']['remainderMethod']>('LARGEST_REMAINDER');
   protected readonly suggestFallbackCount = signal(0);
   protected readonly suggestWarnings = signal<readonly string[]>([]);
-  private readonly lockedQuarterResults = signal<readonly SuggestionEngineKpiResult[]>([]);
-  protected readonly moneyLabels = computed(() => ({
-    million: this.localization.targetShared.allocationCell.unitMillion,
-    billion: this.localization.targetShared.allocationCell.unitBillion,
-  }));
-  protected readonly lockedQuarterWarnings = computed(() =>
-    this.lockedQuarterResults().map(({ kpiId, kpiName, unit, lockedQuarterMismatches }) => ({
-      kpiId,
-      kpiName,
-      unit,
-      differences: [true, false].flatMap((shortfall) => {
-        const items =
-          lockedQuarterMismatches?.filter(({ difference }) => difference > 0 === shortfall) ?? [];
-        if (!items.length) return [];
-        const quarters = items.map(({ quarter }) => quarter).sort((a, b) => a - b);
-        const first = quarters[0];
-        const last = quarters[quarters.length - 1];
-        return [
-          {
-            shortfall,
-            quarters:
-              quarters.length > 1 && last - first + 1 === quarters.length
-                ? `Q${first}–Q${last}`
-                : quarters.map((quarter) => `Q${quarter}`).join(', '),
-            amount: items.reduce((sum, { difference }) => sum + Math.abs(difference), 0),
-          },
-        ];
-      }),
-    })),
-  );
-  protected readonly restoredAt = signal<string | null>(null);
-  private readonly appliedSuggestion = signal<{ cells: number; kpis: number } | null>(null);
-  protected readonly appliedSuggestionText = computed(() => {
-    const applied = this.appliedSuggestion();
-    return applied && this.dirtyKpiIds().length
-      ? this.i18n.translate('targetDm.suggestionApplied', applied)
-      : null;
-  });
-  protected readonly restoredDraftText = computed(() => {
-    const savedAt = this.restoredAt();
-    return savedAt
-      ? this.i18n.translate('targetDm.restoredDraft', {
-          time: this.i18n.formatDate(savedAt, 'HH:mm'),
-        })
-      : null;
-  });
   private beforeSuggest: Draft | null = null;
   private readonly history = signal<HistoryEntry[]>([]);
+  private autosaveHandle: ReturnType<typeof setTimeout> | null = null;
   private yearLoad: Subscription | null = null;
-  private suggestionLoad: Subscription | null = null;
 
   protected readonly years = computed(() => availableYears(this.periods()));
 
@@ -241,8 +188,8 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     const groups = new Map<string, { name: string; rows: KpiGroupTableRow[] }>();
     for (const row of this.tabRows()) {
       const kpi = this.kpiOf(row.kpiId);
-      const filter = this.filter();
-      if (filter !== 'ALL' && this.kpiStatus(row) !== filter) continue;
+      const matched = this.kpiMatched(row);
+      if (this.filter() === 'MISMATCHED' && matched) continue;
       if (query && !includesText(row.kpiName, query)) continue;
       const groupId = kpi?.kpiGroupId ?? 'other';
       const groupName = kpi?.kpiGroupName ?? this.localization.targetDm.groupOther;
@@ -253,81 +200,38 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     return [...groups].map(([id, { name, rows }]) => ({
       id,
       name,
-      complete: rows.every((r) => this.kpiStatus(this.rowOf(r.id)!) === 'MATCHED'),
+      complete: rows.every((r) => this.kpiMatched(this.rowOf(r.id)!)),
       rows,
     }));
   });
 
   /** Mismatch/not-split counts across the active tab's allocatable KPIs (TierStatusLine). */
   protected readonly counts = computed((): TierStatusCounts => {
-    const statuses = this.tabRows().map((row) => this.kpiStatus(row));
+    const rows = this.tabRows();
+    const matched = rows.filter((r) => this.kpiMatched(r)).length;
+    const notSplit = rows.filter(
+      (r) => r.employees.length === 0 && r.lockedEmployees.length === 0,
+    ).length;
     return {
-      matched: statuses.filter((status) => status === 'MATCHED').length,
-      total: statuses.length,
-      mismatched: statuses.filter((status) => status === 'MISMATCHED').length,
-      notSplit: statuses.filter((status) => status === 'NOT_SPLIT').length,
+      matched,
+      total: rows.length,
+      mismatched: rows.length - matched - notSplit,
+      notSplit,
     };
   });
 
-  private readonly publishedDepartmentRows = computed(() =>
-    this.rows().filter((row) => row.departmentStatus === 'ACTIVE'),
-  );
-  protected readonly published = computed(() => {
-    const rows = this.publishedDepartmentRows();
-    return rows.length > 0 && rows.every((row) => row.status === 'ACTIVE');
-  });
-  protected readonly handoverPending = computed(() =>
-    this.rows().some(
-      ({ departmentHandoverStatus }) =>
-        departmentHandoverStatus === 'PENDING' || departmentHandoverStatus === 'RETURNED',
-    ),
-  );
-  private readonly changedValues = computed(() => {
-    const draft = this.draft();
-    const changes: Draft = {};
-    for (const row of this.rows().filter((row) => this.isEditable(row))) {
-      for (const employee of row.employees) {
-        const value = draft[row.kpiId]?.[employee.employeeId];
-        if (value && DRAFT_PERIODS.some((period) => value[period] !== employee[period])) {
-          (changes[row.kpiId] ??= {})[employee.employeeId] = value;
-        }
-      }
-    }
-    return changes;
-  });
-  protected readonly dirtyKpiIds = computed(() => Object.keys(this.changedValues()));
-  protected readonly canSaveDraft = computed(
+  /** D12/D13: once a KPI's employee-year rows are ACTIVE, the grid for it is read-only here. */
+  protected readonly published = computed(() => this.status() === 'ACTIVE');
+
+  /** Every KPI of the department (both tabs) must match in all 5 periods to publish (BE publishes per department). */
+  protected readonly canPublish = computed(
     () =>
-      !this.loading() &&
-      !this.failed() &&
-      !this.saving() &&
-      !this.suggested() &&
-      this.dirtyKpiIds().length > 0,
-  );
-  protected readonly canPublish = computed(() => {
-    if (this.suggested() || this.dirtyKpiIds().length > 0) return false;
-    const pending = this.publishedDepartmentRows().filter((row) => this.isEditable(row));
-    return pending.length > 0 && pending.every((row) => this.kpiMatched(row));
-  });
-  protected readonly suggestibleRows = computed(() =>
-    this.tabRows().filter((row) => this.isEditable(row) && !this.isRatio(row.kpiId)),
-  );
-  protected readonly editableDrawerRows = computed(() =>
-    this.drawerKpis().filter((row) => this.isEditable(row)),
+      !this.published() && this.rows().length > 0 && this.rows().every((r) => this.kpiMatched(r)),
   );
 
   protected readonly selectedEmployee = computed(
     () => this.employeeColumns().find((e) => e.id === this.selectedEmployeeId()) ?? null,
   );
-
-  protected readonly selectedEmployeeAck = computed(() => {
-    const employeeId = this.selectedEmployeeId();
-    return employeeId
-      ? this.rows()
-          .flatMap((row) => row.employees)
-          .find((row) => row.employeeId === employeeId && row.ackStatus)
-      : undefined;
-  });
 
   protected readonly historyEntries = computed(() => this.history());
 
@@ -369,7 +273,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   }
 
   protected selectYear(year: number): void {
-    if (this.saving()) return;
     this.year.set(year);
     void this.router.navigate([], {
       queryParams: { year },
@@ -381,24 +284,19 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
 
   private loadYear(): void {
     this.yearLoad?.unsubscribe();
-    this.suggestionLoad?.unsubscribe();
-    this.anchorDeptYearId.set(null);
+    if (this.autosaveHandle) clearTimeout(this.autosaveHandle);
     this.loading.set(true);
     this.failed.set(false);
     this.noAccess.set(false);
     this.notice.set(null);
     this.closeDrawer();
     this.suggested.set(null);
-    this.beforeSuggest = null;
-    this.suggestWarnings.set([]);
-    this.lockedQuarterResults.set([]);
-    this.restoredAt.set(null);
-    this.appliedSuggestion.set(null);
     this.history.set([]);
     const year = this.year();
     const yearPeriod = year === null ? undefined : findYearPeriod(this.periods(), year);
     if (!yearPeriod) {
       this.rows.set([]);
+      this.anchorDeptYearId.set(null);
       this.loading.set(false);
       return;
     }
@@ -406,25 +304,20 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
       .list({
         departmentId: this.departmentId,
         evaluationPeriodId: yearPeriod.id,
+        status: 'ACTIVE',
       })
       .pipe(
         switchMap((assignments) => {
-          const departmentRows = assignments.filter(
-            (a) => !a.employeeId && a.evaluationPeriodId === yearPeriod.id,
-          );
-          const active = departmentRows.find((a) => a.status === 'ACTIVE');
-          const anchor = active?.id ?? departmentRows.find((a) => a.status === 'DRAFT')?.id;
-          return (anchor ? this.allocationApi.getEmployeeAllocations(anchor) : of([])).pipe(
-            map((rows) => ({ rows, activeId: active?.id ?? null })),
-          );
+          const anchor = assignments.find((a) => !a.employeeId)?.id ?? null;
+          this.anchorDeptYearId.set(anchor);
+          return anchor ? this.allocationApi.getEmployeeAllocations(anchor) : of([]);
         }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: ({ rows, activeId }) => {
-          if (this.year() !== year) return;
-          this.anchorDeptYearId.set(activeId);
+        next: (rows) => {
           this.rows.set(rows);
+          this.status.set(rows[0]?.status ?? 'DRAFT');
           this.draft.set(this.draftFrom(rows));
           this.restoreAutosave();
           const firstTab = this.tabsFrom(rows)[0];
@@ -432,7 +325,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
           this.loading.set(false);
         },
         error: (error: HttpErrorResponse) => {
-          if (this.year() !== year) return;
           this.noAccess.set(error.status === 403 || error.status === 404);
           this.failed.set(true);
           this.loading.set(false);
@@ -462,10 +354,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     return this.rows().find((r) => r.kpiId === kpiId);
   }
 
-  protected isEditable(row: EmployeeAllocation | undefined): boolean {
-    return !this.handoverPending() && row?.departmentStatus === 'ACTIVE' && row.status !== 'ACTIVE';
-  }
-
   protected kpiOf(kpiId: string): KpiDefinition | undefined {
     return this.kpis().find((k) => k.id === kpiId);
   }
@@ -492,14 +380,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     return this.draft()[kpiId]?.[employeeId]?.year ?? null;
   }
 
-  protected cellChanged(kpiId: string, employeeId: string, period?: EmployeePeriodKey): boolean {
-    if (this.suggested()?.has(`${kpiId}|${employeeId}`)) return false;
-    const value = this.changedValues()[kpiId]?.[employeeId];
-    if (!period || !value) return !!value;
-    const employee = this.rowOf(kpiId)?.employees.find((item) => item.employeeId === employeeId);
-    return employee !== undefined && value[period] !== employee[period];
-  }
-
   protected isLockedEmployee(kpiId: string, employeeId: string): boolean {
     return this.rowOf(kpiId)?.lockedEmployees.some((l) => l.employeeId === employeeId) ?? false;
   }
@@ -511,18 +391,17 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   }
 
   protected cellState(kpiId: string, employeeId: string): AllocationCellState {
-    const row = this.rowOf(kpiId);
-    if (!row || !this.isEditable(row) || this.isLockedEmployee(kpiId, employeeId)) return 'LOCKED';
+    if (this.published()) return 'LOCKED';
+    if (this.isLockedEmployee(kpiId, employeeId)) return 'LOCKED';
     if (this.suggested()?.has(`${kpiId}|${employeeId}`)) return 'SUGGESTED';
-    if (!this.kpiMatched(row)) return 'MISMATCH';
+    if (!this.kpiMatched(this.rowOf(kpiId)!)) return 'MISMATCH';
     return this.cellYear(kpiId, employeeId) !== null ? 'MANUAL' : 'DEFAULT';
   }
 
   /** Editing an employee's year cell spreads it over Q1..Q4 by the department's own quarter shape. */
   protected editYear(kpiId: string, employeeId: string, raw: number): void {
     const row = this.rowOf(kpiId);
-    if (this.saving() || !row || !this.isEditable(row) || this.isLockedEmployee(kpiId, employeeId))
-      return;
+    if (!row || this.published() || this.isLockedEmployee(kpiId, employeeId)) return;
     const year = Math.max(0, Math.floor(raw));
     const [q1, q2, q3, q4] = splitByQuarterShape(year, [
       row.department.q1,
@@ -539,7 +418,7 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
       }),
     );
     this.suggested.update((set) => (set ? without(set, `${kpiId}|${employeeId}`) : set));
-    this.persistDraft();
+    this.scheduleAutosave();
   }
 
   /** Whole-year change of the department target against last year, e.g. `+9,1%` (empty without history). */
@@ -579,17 +458,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     return row.employees[0]?.jobPositionName ?? this.localization.targetDm.positionOther;
   }
 
-  private kpiStatus(row: EmployeeAllocation): 'MATCHED' | 'MISMATCHED' | 'NOT_SPLIT' {
-    const values = Object.values(this.draft()[row.kpiId] ?? {});
-    if (
-      !this.isRatio(row.kpiId) &&
-      values.every((value) => DRAFT_PERIODS.every((period) => value[period] === 0))
-    ) {
-      return 'NOT_SPLIT';
-    }
-    return this.kpiMatched(row) ? 'MATCHED' : 'MISMATCHED';
-  }
-
   /** A KPI row is "matched" when Σ employees = department for every one of the 5 periods (year, Q1-Q4). */
   private kpiMatched(row: EmployeeAllocation): boolean {
     if (this.isRatio(row.kpiId)) return true;
@@ -625,7 +493,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   // ---------------------------------------------------------------------------
 
   protected openSuggest(): void {
-    if (this.saving()) return;
     this.suggestOpen.set(true);
   }
 
@@ -636,11 +503,14 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   /** Calls the suggestion engine once per allocatable KPI of the active tab and merges the results. */
   protected createSuggestion(request: SuggestAllocationRequest): void {
     this.suggestOpen.set(false);
-    if (this.saving()) return;
-    const loadedRows = this.rows();
-    this.suggestionLoad?.unsubscribe();
-    const targets = this.suggestibleRows().filter(
-      (row) => request.scope !== 'UNMATCHED' || !this.kpiMatched(row),
+    this.beforeSuggest = this.draft();
+    this.lastSuggestBasis = request.basis;
+    this.suggestRemainder.set(request.rounding.remainderMethod);
+    const targets = this.tabRows().filter(
+      (row) =>
+        !this.isRatio(row.kpiId) &&
+        !this.published() &&
+        (request.scope !== 'UNMATCHED' || !this.kpiMatched(row)),
     );
     const calls = targets.map((row) => {
       const current = row.employees.map((e) => ({
@@ -670,39 +540,28 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
       return this.allocationApi.suggest(this.year() ?? new Date().getFullYear(), engineRequest);
     });
     if (calls.length === 0) return;
-    this.suggestionLoad = forkJoin(calls)
+    forkJoin(calls)
       .pipe(
         catchError((error: HttpErrorResponse) => {
-          if (!this.saving() && !this.loading() && this.rows() === loadedRows) {
-            this.notice.set({ kind: 'error', text: this.errorText(error) });
-          }
+          this.notice.set({ kind: 'error', text: this.errorText(error) });
           return of([]);
         }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((responses) => {
-        if (responses.length === 0 || this.saving() || this.loading() || this.rows() !== loadedRows)
-          return;
-        this.beforeSuggest ??= this.draft();
-        this.suggestBasis.set(request.basis);
-        this.suggestRemainder.set(request.rounding.remainderMethod);
-        const filled = new Set(this.suggested());
+        const filled = new Set<string>();
+        const filledKpis = new Set<string>();
         const warnings = new Set<string>();
-        const lockedQuarterResults = new Map<string, SuggestionEngineKpiResult>();
         let fallbackCount = 0;
         for (const response of responses) {
           response.warnings.forEach((w) => warnings.add(w));
           for (const kpiResult of response.kpis) {
             kpiResult.warnings.forEach((w) => warnings.add(w));
-            if (kpiResult.lockedQuarterMismatches?.length) {
-              lockedQuarterResults.set(kpiResult.kpiId, kpiResult);
-            }
             fallbackCount += kpiResult.cells.some((cell) => cell.usedFallbackAverage) ? 1 : 0;
             const row = this.rowOf(kpiResult.kpiId);
             for (const cell of kpiResult.cells) {
               // Only cells the engine really filled change; fixed cells keep what the grid already has.
-              if (cell.year === null || !cell.overwritten || !row || !this.isEditable(row))
-                continue;
+              if (cell.year === null || !cell.overwritten || !row) continue;
               const [q1, q2, q3, q4] =
                 request.periodScope === 'YEAR_ONLY'
                   ? splitByQuarterShape(cell.year, [
@@ -714,14 +573,17 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
                   : [cell.q1 ?? 0, cell.q2 ?? 0, cell.q3 ?? 0, cell.q4 ?? 0];
               this.setDraftRow(kpiResult.kpiId, cell.unitId, { year: cell.year, q1, q2, q3, q4 });
               filled.add(`${kpiResult.kpiId}|${cell.unitId}`);
+              filledKpis.add(kpiResult.kpiId);
             }
           }
         }
+        this.suggestedKpiCount.set(filledKpis.size);
         this.suggestFallbackCount.set(fallbackCount);
+        if (filled.size === 0 && responses.length > 0) {
+          warnings.add(this.localization.targetDm.suggestNothingToFill);
+        }
         this.suggestWarnings.set([...warnings]);
-        this.lockedQuarterResults.set([...lockedQuarterResults.values()]);
         this.suggested.set(filled);
-        this.appliedSuggestion.set(null);
         this.pushHistory(
           this.i18n.translate('targetDm.historySuggested', {
             count: filled.size,
@@ -731,13 +593,13 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
                 : this.localization.targetShared.suggestPopover.basisTargetLastYear,
           }),
         );
+        this.scheduleAutosave();
       });
   }
 
   protected readonly suggestedCellCount = computed(() => this.suggested()?.size ?? 0);
-  protected readonly suggestedKpis = computed(
-    () => new Set(Array.from(this.suggested() ?? [], (key) => key.split('|')[0])).size,
-  );
+  protected readonly suggestedKpis = computed(() => this.suggestedKpiCount());
+  protected readonly suggestBasis = computed(() => this.lastSuggestBasis);
 
   /** Buffer-unit choices for the popover's "remainder = buffer" mode: the active tab's employees. */
   protected readonly bufferUnitOptions = computed<SuggestionBufferUnitOption[]>(() =>
@@ -745,24 +607,13 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   );
 
   protected applySuggestion(): void {
-    const suggested = this.suggested();
-    if (!suggested || this.saving()) return;
-    this.suggestionLoad?.unsubscribe();
-    const counts = { cells: suggested.size, kpis: this.suggestedKpis() };
     this.suggested.set(null);
     this.beforeSuggest = null;
-    this.appliedSuggestion.set(counts.cells > 0 && this.dirtyKpiIds().length ? counts : null);
-    this.persistDraft();
   }
 
   protected undoSuggestion(): void {
-    if (this.saving()) return;
-    this.suggestionLoad?.unsubscribe();
     if (this.beforeSuggest) this.draft.set(this.beforeSuggest);
-    this.beforeSuggest = null;
-    this.suggested.set(null);
-    this.suggestWarnings.set([]);
-    this.lockedQuarterResults.set([]);
+    this.applySuggestion();
   }
 
   private draftCurrentValues(kpiId: string, employeeId: string) {
@@ -803,8 +654,7 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   protected editQuarter(kpiId: string, quarterIndex: number, raw: number): void {
     const id = this.selectedEmployeeId();
     const row = this.rowOf(kpiId);
-    if (this.saving() || !id || !row || !this.isEditable(row) || this.isLockedEmployee(kpiId, id))
-      return;
+    if (!id || !row || this.published() || this.isLockedEmployee(kpiId, id)) return;
     const index = Math.min(3, Math.max(0, Math.trunc(quarterIndex))) as 0 | 1 | 2 | 3;
     const current = this.draft()[kpiId]?.[id] ?? ZERO;
     const [q1, q2, q3, q4] = rebalanceQuarters(
@@ -821,7 +671,7 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
         quarter: quarterIndex + 1,
       }),
     );
-    this.persistDraft();
+    this.scheduleAutosave();
   }
 
   protected nameOf(employeeId: string): string {
@@ -831,11 +681,17 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   /** PUT is per-KPI and replaces the full employee set, so every affected KPI is saved in one request each. */
   protected saveEmployee(): void {
     const id = this.selectedEmployeeId();
-    const rows = this.editableDrawerRows();
-    if (!id || this.saving() || this.suggested() || rows.length === 0) return;
+    if (!id || this.saving()) return;
     this.saving.set(true);
     this.notice.set(null);
-    const requests = rows.map((row) => this.saveKpi(row));
+    const requests = this.drawerKpis().map((row) => {
+      const kpiDraft = this.draft()[row.kpiId] ?? {};
+      const employees: SaveEmployeeAllocationEmployeeRequest[] = row.employees.map((e) => {
+        const v = kpiDraft[e.employeeId] ?? ZERO;
+        return { employeeId: e.employeeId, ...v };
+      });
+      return this.allocationApi.saveEmployeeAllocation(row.deptYearId, { employees });
+    });
     forkJoin(requests)
       .pipe(
         catchError((error: HttpErrorResponse) => {
@@ -847,69 +703,12 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
       .subscribe((results) => {
         this.saving.set(false);
         if (!results) return;
-        const savedByKpi = new Map(results.map((row) => [row.kpiId, row]));
-        this.rows.update((current) => current.map((row) => savedByKpi.get(row.kpiId) ?? row));
-        this.draft.update((draft) => ({ ...draft, ...this.draftFrom(results) }));
-        this.clearAutosave();
-        if (this.dirtyKpiIds().length) this.persistDraft();
-        this.loadYear();
         this.notice.set({
           kind: 'success',
           text: this.i18n.translate('targetDm.savedForEmployee', { name: this.nameOf(id) }),
         });
-      });
-  }
-
-  protected saveDraft(): void {
-    if (!this.canSaveDraft()) return;
-    const dirtyIds = new Set(this.dirtyKpiIds());
-
-    this.saving.set(true);
-    this.notice.set(null);
-    const requests = this.rows()
-      .filter((row) => dirtyIds.has(row.kpiId))
-      .map((row) =>
-        this.saveKpi(row).pipe(
-          map((savedRow) => ({ ok: true as const, savedRow })),
-          catchError((error: HttpErrorResponse) => of({ ok: false as const, error })),
-        ),
-      );
-
-    forkJoin(requests)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((results) => {
-        this.saving.set(false);
-        const failure = results.find((result) => !result.ok);
-        if (failure) {
-          // Each PUT commits independently. Keep the draft and update the baseline for successful PUTs.
-          const savedByKpi = new Map(
-            results.filter((result) => result.ok).map(({ savedRow }) => [savedRow.kpiId, savedRow]),
-          );
-          if (savedByKpi.size > 0) {
-            this.rows.update((rows) => rows.map((row) => savedByKpi.get(row.kpiId) ?? row));
-            this.persistDraft();
-          }
-          this.notice.set({ kind: 'error', text: this.errorText(failure.error) });
-          return;
-        }
-        this.clearAutosave();
         this.loadYear();
-        this.notice.set({
-          kind: 'success',
-          text: this.i18n.translate('targetDm.savedKpis', { count: results.length }),
-        });
       });
-  }
-
-  private saveKpi(row: EmployeeAllocation) {
-    const kpiDraft = this.draft()[row.kpiId] ?? {};
-    const employees: SaveEmployeeAllocationEmployeeRequest[] = row.employees.map(
-      ({ employeeId }) => ({
-        employeeId,
-        ...(kpiDraft[employeeId] ?? ZERO),
-      }),
-    );
-    return this.allocationApi.saveEmployeeAllocation(row.deptYearId, { employees });
   }
 
   // ---------------------------------------------------------------------------
@@ -933,9 +732,9 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
       .subscribe((result) => {
         this.saving.set(false);
         if (!result) return;
+        this.notice.set({ kind: 'success', text: this.localization.targetDm.published });
         this.clearAutosave();
         this.loadYear();
-        this.notice.set({ kind: 'success', text: this.localization.targetDm.published });
       });
   }
 
@@ -970,63 +769,28 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
     return `ta-v3-dm-draft:${this.departmentId}:${this.year() ?? ''}`;
   }
 
-  private persistDraft(): void {
-    if (this.suggested()) return;
-    const values = this.changedValues();
-    if (!Object.keys(values).length) {
-      this.clearAutosave();
-      return;
-    }
-    const draft: StoredDraft = { savedAt: new Date().toISOString(), values };
-    try {
-      localStorage.setItem(this.autosaveKey(), JSON.stringify(draft));
-    } catch {
-      // Storage unavailable: keep the edits in memory for this tab.
-    }
+  private scheduleAutosave(): void {
+    if (this.autosaveHandle) clearTimeout(this.autosaveHandle);
+    const key = this.autosaveKey();
+    this.autosaveHandle = setTimeout(() => {
+      try {
+        localStorage.setItem(key, JSON.stringify(this.draft()));
+      } catch {
+        // Storage unavailable (private mode, quota): the draft just stays in memory for this tab.
+      }
+    }, 600);
   }
 
   private restoreAutosave(): void {
     try {
       const raw = localStorage.getItem(this.autosaveKey());
-      if (!raw) return;
-      const stored: unknown = JSON.parse(raw);
-      if (
-        !isRecord(stored) ||
-        typeof stored['savedAt'] !== 'string' ||
-        !Number.isFinite(Date.parse(stored['savedAt'])) ||
-        !isRecord(stored['values'])
-      ) {
-        this.clearAutosave();
-        return;
-      }
-      const restored = this.draftFrom(this.rows());
-      for (const row of this.rows().filter((row) => this.isEditable(row))) {
-        const values = stored['values'][row.kpiId];
-        if (!isRecord(values)) continue;
-        for (const employee of row.employees) {
-          const value = values[employee.employeeId];
-          if (isDraftRow(value)) {
-            const { year, q1, q2, q3, q4 } = value;
-            restored[row.kpiId][employee.employeeId] = { year, q1, q2, q3, q4 };
-          }
-        }
-      }
-      this.draft.set(restored);
-      if (this.dirtyKpiIds().length) this.restoredAt.set(stored['savedAt']);
-      else this.clearAutosave();
+      if (raw) this.draft.set({ ...this.draft(), ...(JSON.parse(raw) as Draft) });
     } catch {
-      this.clearAutosave();
+      // Ignore a corrupt/unavailable draft and keep the values loaded from the server.
     }
   }
 
-  protected discardDraft(): void {
-    if (!this.restoredAt() || this.saving() || this.suggested()) return;
-    this.clearAutosave();
-    this.loadYear();
-  }
-
   private clearAutosave(): void {
-    this.restoredAt.set(null);
     try {
       localStorage.removeItem(this.autosaveKey());
     } catch {
@@ -1045,20 +809,6 @@ export class TargetAllocationComponent extends LocalizedComponent implements OnI
   }
 
   protected readonly quarterKeys = EMPLOYEE_QUARTER_KEYS;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isDraftRow(value: unknown): value is DraftRow {
-  return (
-    isRecord(value) &&
-    DRAFT_PERIODS.every((period) => {
-      const amount = value[period];
-      return typeof amount === 'number' && Number.isFinite(amount) && amount >= 0;
-    })
-  );
 }
 
 function without<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {

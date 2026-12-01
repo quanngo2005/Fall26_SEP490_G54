@@ -28,10 +28,6 @@ public partial class BusinessCampaign
     /// <summary>The employee who created the campaign; null for legacy rows. Receives the end-date reminder.</summary>
     public Guid? CreatedBy { get; set; }
 
-    public Guid? OwnerDepartmentId { get; set; }
-
-    public virtual Department? OwnerDepartment { get; set; }
-
     public virtual Employee? CreatedByEmployee { get; set; }
 
     public virtual BusinessObjective BusinessObjective { get; set; } = null!;

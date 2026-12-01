@@ -52,8 +52,6 @@ export interface CampaignOverviewMetrics {
 }
 
 export interface CampaignListOverview {
-  canCreate: boolean;
-  canReview: boolean;
   metrics: CampaignOverviewMetrics;
   campaigns: PagedResult<CampaignSummary>;
 }

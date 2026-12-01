@@ -11,9 +11,7 @@ public sealed record NotificationDraft(
     NotificationSeverity Severity = NotificationSeverity.Normal,
     NotificationRelatedType? RelatedType = null,
     Guid? RelatedId = null,
-    Guid? SenderEmployeeId = null,
-    int? TargetYear = null,
-    Guid? TargetDepartmentId = null);
+    Guid? SenderEmployeeId = null);
 
 /// <summary>Stores notifications and pushes them to the recipients who are online.</summary>
 public interface INotifier

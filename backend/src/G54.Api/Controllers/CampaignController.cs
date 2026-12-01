@@ -1,5 +1,4 @@
 using G54.Api.Authorization;
-using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Campaign;
 using G54.BLL.Services;
@@ -10,14 +9,13 @@ namespace G54.Api.Controllers;
 
 /// <summary>
 /// Controller for Business Campaigns & Batch Work Generator (SCR-CMP-01 & SCR-CMP-02).
-/// Enforces scoped campaign approval (BR-02), idempotent task code generation (BR-08),
+/// Enforces Maker-Checker approval (BR-02), idempotent task code generation (BR-08),
 /// server UTC time bounds (BR-11, BR-12), 7-day exclusivity (BR-25), and active employee filtering (BR-41).
 /// </summary>
 [ApiController]
 [Route("campaigns")]
 [Authorize]
 [ProducesResponseType<ApiResponse>(StatusCodes.Status401Unauthorized)]
-[ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
 public sealed class CampaignController(ICampaignService campaignService) : ControllerBase
 {
     /// <summary>
@@ -25,7 +23,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     /// </summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<CampaignListOverviewDto>>(StatusCodes.Status200OK)]
-    [HasPermission("campaign", "read", PermissionScopes.Dept)]
+    [HasPermission("campaign", "read", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignListOverviewDto>>> GetCampaigns(
         [FromQuery] string? search,
         [FromQuery] string? status,
@@ -34,7 +32,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
         [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        var result = await campaignService.GetCampaignsAsync(search, status, objectiveId, page, pageSize, User.GetRequiredUserId(), cancellationToken);
+        var result = await campaignService.GetCampaignsAsync(search, status, objectiveId, page, pageSize, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy danh sách chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 
@@ -44,12 +42,12 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [HttpGet("{id:guid}")]
     [ProducesResponseType<ApiResponse<CampaignDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [HasPermission("campaign", "read", PermissionScopes.Dept)]
+    [HasPermission("campaign", "read", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignDetailDto>>> GetById(
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        var result = await campaignService.GetCampaignByIdAsync(id, User.GetRequiredUserId(), cancellationToken);
+        var result = await campaignService.GetCampaignByIdAsync(id, cancellationToken);
         return Ok(ApiResponse.Ok(result, "Lấy thông tin chi tiết chiến dịch thành công.", HttpContext.TraceIdentifier));
     }
 
@@ -60,7 +58,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType<ApiResponse<CampaignDetailDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignDetailDto>>> Create(
         [FromBody] CreateCampaignRequestDto request,
         CancellationToken cancellationToken = default)
@@ -81,7 +79,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignDetailDto>>> Update(
         Guid id,
         [FromBody] UpdateCampaignRequestDto request,
@@ -98,7 +96,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<IActionResult> Delete(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -108,14 +106,14 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     }
 
     /// <summary>
-    /// Reviews and approves or rejects a campaign plan (SCR-CMP-02 / UC23 - BR-02).
+    /// Reviews and approves or rejects a campaign plan (SCR-CMP-02 / UC23 - Maker-Checker BR-02).
     /// </summary>
     [HttpPost("{id:guid}/decision")]
     [ProducesResponseType<ApiResponse<CampaignDecisionResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Branch)]
+    [HasPermission("campaign", "manage", "All")]
     public async Task<ActionResult<ApiResponse<CampaignDecisionResultDto>>> Decide(
         Guid id,
         [FromBody] CampaignDecisionRequestDto request,
@@ -133,7 +131,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<ActionResult<ApiResponse<BatchWorkGenerateResultDto>>> BatchGenerateWork(
         Guid id,
         [FromBody] BatchWorkGeneratorRequestDto request,
@@ -148,7 +146,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType<ApiResponse<CampaignDecisionResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignDecisionResultDto>>> Complete(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -163,7 +161,7 @@ public sealed class CampaignController(ICampaignService campaignService) : Contr
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("campaign", "manage", PermissionScopes.Dept)]
+    [HasPermission("campaign", "manage", "Dept")]
     public async Task<ActionResult<ApiResponse<CampaignDecisionResultDto>>> Cancel(
         Guid id,
         [FromBody] CancelCampaignRequestDto request,

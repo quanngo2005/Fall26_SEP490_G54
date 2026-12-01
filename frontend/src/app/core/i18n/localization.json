@@ -3224,23 +3224,7 @@
         "noPeriod": "Chưa có kỳ đánh giá nào.",
         "continueSetup": "Tiếp tục thiết lập",
         "importExcel": "Nhập chỉ tiêu từ Excel",
-        "importLocked": "Năm này đã phát hành chỉ tiêu, không nhập lại từ Excel được.",
-        "handover": {
-          "heading": "Bàn giao chỉ tiêu phòng",
-          "version": "Phiên bản",
-          "pending": "Chờ trưởng phòng xác nhận",
-          "confirmed": "Đã xác nhận",
-          "returned": "Đã gửi phản hồi",
-          "unrecorded": "Chưa có xác nhận được ghi nhận",
-          "confirm": "Xác nhận bộ chỉ tiêu",
-          "returnButton": "Gửi phản hồi",
-          "reason": "Lý do phản hồi",
-          "submitReturn": "Gửi lý do",
-          "history": "Các phiên bản trước",
-          "retry": "Thử tải lại",
-          "loadError": "Không tải được bản bàn giao của phòng.",
-          "decisionError": "Không lưu được quyết định. Kiểm tra phiên bản hiện tại và thử lại."
-        }
+        "importLocked": "Năm này đã phát hành chỉ tiêu, không nhập lại từ Excel được."
       },
       "targetSetup": {
         "breadcrumb": "Trang chủ / Chỉ tiêu & chiến dịch / Phân bổ mục tiêu",
@@ -3267,9 +3251,7 @@
         "confirmSwitchTitle": "Chuyển cách xem?",
         "confirmSwitchBody": "Bạn có thay đổi chưa lưu. Chuyển cách xem sẽ bỏ các thay đổi này.",
         "confirmSwitchCancel": "Hủy",
-        "confirmSwitchAccept": "Chuyển cách xem",
-        "missingManagers": "Đã phát hành. Chưa có trưởng phòng đủ quyền nhận bàn giao tại",
-        "openOverview": "Về Tổng quan mục tiêu"
+        "confirmSwitchAccept": "Chuyển cách xem"
       },
       "branchQuarterSplit": {
         "title": "Chia chỉ tiêu năm theo quý",
@@ -5768,6 +5750,7 @@
           "applyTitle": "Áp dụng vào ô",
           "applyEmptyOnly": "Chỉ ô còn trống",
           "applyOverwriteUnlocked": "Ghi đè ô chưa khoá",
+          "applyConstraintNote": "Các quý theo đúng tỷ lệ của đơn vị cha; vượt trần ±X% chỉ là cảnh báo.",
           "roundingTitle": "Làm tròn",
           "roundingMoneyStepLabel": "Bước làm tròn tiền",
           "roundingCountStepLabel": "Bước làm tròn số lượng",
@@ -5801,7 +5784,7 @@
           "apply": "Áp dụng",
           "fallbackTier1": "{count} chỉ tiêu chưa có lịch sử năm trước: chia tăng tiến Q1→Q4 (10/20/30/40%).",
           "fallbackTier2": "{count} chỉ tiêu chưa có lịch sử năm trước: chia theo số người của phòng, quý tăng tiến Q1→Q4.",
-          "fallbackTier3": "{count} chỉ tiêu chưa có lịch sử của nhân viên năm trước: chia đều cho nhân viên, quý tăng tiến Q1→Q4."
+          "fallbackTier3": "{count} chỉ tiêu chưa có lịch sử năm trước: chia đều cho nhân viên, quý tăng tiến Q1→Q4."
         },
         "cellLegend": {
           "title": "Chú giải",
@@ -5872,8 +5855,6 @@
         "drawerEmpty": "Phòng này chưa có KPI nào được phân bổ."
       },
       "targetDm": {
-        "lockedQuarterShortfall": "đã khóa, thiếu",
-        "lockedQuarterExcess": "đã khóa, vượt",
         "suggestNothingToFill": "Không có ô trống để gợi ý. Chọn \"Ghi đè ô chưa khoá\" để tính lại các ô đã có giá trị.",
         "breadcrumb": "Chỉ tiêu & chiến dịch",
         "w9Title": "Tổng quan mục tiêu",
@@ -5881,8 +5862,6 @@
         "w9Heading": "Tổng quan mục tiêu · {department}",
         "w10Heading": "Phân bổ mục tiêu · {department}",
         "draftBadge": "Nháp",
-        "publishedBadge": "Đã công bố",
-        "departmentUnpublished": "Phòng chưa phát hành",
         "yearLabel": "Năm",
         "wholeYear": "Cả năm",
         "loading": "Đang tải dữ liệu…",
@@ -5941,20 +5920,8 @@
         "close": "Đóng",
         "saveForEmployee": "Lưu cho nhân viên này",
         "savedForEmployee": "Đã lưu mục tiêu cho {name}.",
-        "saveDraft": "Lưu nháp",
-        "saveBeforePublish": "Còn thay đổi chưa lưu. Hãy lưu nháp trước khi công bố.",
-        "savedKpis": "Đã lưu {count} KPI",
-        "restoredDraft": "Đang hiển thị bản nháp chưa lưu trên máy này (lúc {time})",
-        "discardDraft": "Bỏ bản nháp",
-        "suggestionApplied": "Đã áp dụng {cells} ô trong {kpis} KPI · chưa lưu",
-        "unsavedCell": "Giá trị chưa lưu",
         "saveFailed": "Lưu không thành công. Vui lòng thử lại.",
-        "traceId": "Mã lỗi {traceId}",
-        "handoverRequired": "Cần xác nhận bộ chỉ tiêu tại Tổng quan mục tiêu trước khi phân bổ hoặc công bố.",
-        "employeeConfirmed": "Nhân viên đã xác nhận",
-        "employeePending": "Đang chờ nhân viên xác nhận",
-        "employeeReconfirm": "Cần xác nhận lại",
-        "employeeAckUnknown": "Chưa có xác nhận được ghi nhận"
+        "traceId": "Mã lỗi {traceId}"
       },
       "targetEmp": {
         "breadcrumbRoot": "Mục tiêu của tôi",
@@ -8812,23 +8779,7 @@
         "noPeriod": "No evaluation period yet.",
         "continueSetup": "Continue setup",
         "importExcel": "Import targets from Excel",
-        "importLocked": "Targets for this year are already published and cannot be re-imported from Excel.",
-        "handover": {
-          "heading": "Department target handover",
-          "version": "Version",
-          "pending": "Awaiting department confirmation",
-          "confirmed": "Confirmed",
-          "returned": "Returned for review",
-          "unrecorded": "No confirmation recorded",
-          "confirm": "Confirm department targets",
-          "returnButton": "Return for review",
-          "reason": "Reason for return",
-          "submitReturn": "Send reason",
-          "history": "Previous versions",
-          "retry": "Retry",
-          "loadError": "Could not load the department handover.",
-          "decisionError": "Could not save the decision. Check the current version and try again."
-        }
+        "importLocked": "Targets for this year are already published and cannot be re-imported from Excel."
       },
       "targetSetup": {
         "breadcrumb": "Home / Targets & campaigns / Target allocation",
@@ -8855,9 +8806,7 @@
         "confirmSwitchTitle": "Switch view?",
         "confirmSwitchBody": "You have unsaved changes. Switching views will discard them.",
         "confirmSwitchCancel": "Cancel",
-        "confirmSwitchAccept": "Switch view",
-        "missingManagers": "Published. No eligible handover recipients in",
-        "openOverview": "Open target overview"
+        "confirmSwitchAccept": "Switch view"
       },
       "branchQuarterSplit": {
         "title": "Split the yearly target by quarter",
@@ -11894,6 +11843,7 @@
           "applyTitle": "Apply to cells",
           "applyEmptyOnly": "Empty cells only",
           "applyOverwriteUnlocked": "Overwrite unlocked cells",
+          "applyConstraintNote": "Quarters follow the parent unit's ratio; exceeding the ±X% ceiling is a warning only.",
           "roundingTitle": "Rounding",
           "roundingMoneyStepLabel": "Money rounding step",
           "roundingCountStepLabel": "Count rounding step",
@@ -11927,7 +11877,7 @@
           "apply": "Apply",
           "fallbackTier1": "{count} KPIs have no previous-year history: split progressively Q1→Q4 (10/20/30/40%).",
           "fallbackTier2": "{count} KPIs have no previous-year history: split by department headcount, quarters progressive Q1→Q4.",
-          "fallbackTier3": "{count} KPIs have no employee history from last year: split evenly across employees, quarters progressive Q1→Q4."
+          "fallbackTier3": "{count} KPIs have no previous-year history: split evenly across employees, quarters progressive Q1→Q4."
         },
         "cellLegend": {
           "title": "Legend",
@@ -11998,8 +11948,6 @@
         "drawerEmpty": "No KPI has been allocated to this department yet."
       },
       "targetDm": {
-        "lockedQuarterShortfall": "locked, short by",
-        "lockedQuarterExcess": "locked, over by",
         "suggestNothingToFill": "No empty cells to suggest for. Choose \"Overwrite unlocked cells\" to recalculate cells that already have a value.",
         "breadcrumb": "Targets & campaigns",
         "w9Title": "Target overview",
@@ -12007,8 +11955,6 @@
         "w9Heading": "Target overview · {department}",
         "w10Heading": "Target allocation · {department}",
         "draftBadge": "Draft",
-        "publishedBadge": "Published",
-        "departmentUnpublished": "Department has not published this target",
         "yearLabel": "Year",
         "wholeYear": "Whole year",
         "loading": "Loading data…",
@@ -12067,20 +12013,8 @@
         "close": "Close",
         "saveForEmployee": "Save for this employee",
         "savedForEmployee": "Saved targets for {name}.",
-        "saveDraft": "Save draft",
-        "saveBeforePublish": "You have unsaved changes. Save the draft before publishing.",
-        "savedKpis": "Saved {count} KPIs",
-        "restoredDraft": "Showing the unsaved draft on this device (at {time})",
-        "discardDraft": "Discard draft",
-        "suggestionApplied": "Applied {cells} cells across {kpis} KPIs · unsaved",
-        "unsavedCell": "Unsaved value",
         "saveFailed": "Save failed. Please try again.",
-        "traceId": "Trace ID {traceId}",
-        "handoverRequired": "Confirm the department targets in the target overview before allocating or publishing.",
-        "employeeConfirmed": "Employee confirmed",
-        "employeePending": "Awaiting employee confirmation",
-        "employeeReconfirm": "Confirmation required again",
-        "employeeAckUnknown": "No confirmation recorded"
+        "traceId": "Trace ID {traceId}"
       },
       "targetEmp": {
         "breadcrumbRoot": "My targets",

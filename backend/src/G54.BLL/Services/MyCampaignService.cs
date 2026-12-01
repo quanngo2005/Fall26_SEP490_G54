@@ -83,6 +83,13 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         int pageSize,
         CancellationToken cancellationToken = default)
     {
+        var campaignExists = await db.BusinessCampaigns.AsNoTracking()
+            .AnyAsync(c => c.Id == campaignId, cancellationToken);
+        if (!campaignExists)
+        {
+            throw new NotFoundException("Chiến dịch", campaignId);
+        }
+
         var employee = await ResolveEmployeeAsync(currentUserId, cancellationToken)
             ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
 
@@ -91,10 +98,6 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var query = db.CampaignCustomers.AsNoTracking()
             .Where(c => c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == employee.Id);
-        if (!await query.AnyAsync(cancellationToken))
-        {
-            throw new NotFoundException("Chiến dịch", campaignId);
-        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {

@@ -38,7 +38,6 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   protected readonly selected = signal<CampaignDetail | null>(null);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
-  protected readonly forbidden = signal(false);
   protected readonly detailLoading = signal(false);
   protected readonly detailFailed = signal(false);
   protected readonly deciding = signal(false);
@@ -67,12 +66,6 @@ export class CampaignApprovalComponent extends LocalizedComponent {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((overview) => {
-        this.forbidden.set(!overview.canReview);
-        if (!overview.canReview) {
-          this.pending.set([]);
-          this.selected.set(null);
-          return;
-        }
         const items = overview.campaigns.items;
         this.pending.set(items);
         const keep = preferredId ?? this.selected()?.id ?? null;
@@ -107,7 +100,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
 
   protected canSubmit(decision: CampaignDecision): boolean {
     const campaign = this.selected();
-    if (this.forbidden() || !campaign || !campaign.canApprove || this.deciding()) return false;
+    if (!campaign || !campaign.canApprove || this.deciding()) return false;
     return decision === 'APPROVE' || this.note.trim().length > 0;
   }
 

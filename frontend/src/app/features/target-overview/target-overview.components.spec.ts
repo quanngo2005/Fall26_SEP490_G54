@@ -124,7 +124,6 @@ describe('target overview screens', () => {
     feedback: jasmine.createSpy('feedback'),
     getSetup: jasmine.createSpy('getSetup'),
     getQuarterSplit: jasmine.createSpy('getQuarterSplit'),
-    getDepartmentHandovers: jasmine.createSpy('getDepartmentHandovers'),
   };
   // What the KPI and employee mocks return; a test may replace them before rendering.
   let kpiList: unknown[];
@@ -148,7 +147,6 @@ describe('target overview screens', () => {
     targetApi.getSetup.and.returnValue(of(setup()));
     targetApi.getSetup.calls.reset();
     targetApi.getQuarterSplit.and.returnValue(of(quarterSplit([quarterSplitRow()])));
-    targetApi.getDepartmentHandovers.and.returnValue(of({ current: null, history: [] }));
     targetApi.getQuarterSplit.calls.reset();
     TestBed.configureTestingModule({
       providers: [

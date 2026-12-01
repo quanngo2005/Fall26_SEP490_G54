@@ -127,7 +127,7 @@ export class PublishStepComponent extends LocalizedComponent implements OnChange
   /** "28 · 26 phân bổ · 2 kế thừa": every KPI, the allocatable ones and the branch-wide (inherited) ones. */
   protected kpiSummary(): string {
     const setup = this.setupState();
-    const total = setup?.rowCount ?? 0;
+    const total = setup?.quarters.total ?? 0;
     const allocated = setup?.allocation.total ?? 0;
     return this.localization.publishStep.kpiSummary
       .replace('{total}', `${total}`)

@@ -15,7 +15,7 @@ namespace G54.BLL.Services;
 /// Contract: docs/api/CAMPAIGN_CONTRACT.md §5. The allocation rule logic is shared with
 /// <see cref="CampaignService.BatchGenerateWorkAsync"/> via <see cref="CampaignAllocation"/>.
 /// </summary>
-public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, CampaignAccess access, INotifier? notifier = null) : ICampaignCustomerService
+public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, INotifier? notifier = null) : ICampaignCustomerService
 {
     private const int MaxAllocatePerRequest = 2000;
 
@@ -27,10 +27,14 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         bool unassignedOnly,
         int page,
         int pageSize,
-        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        await access.RequireCampaignAsync(campaignId, currentUserId, "read", cancellationToken);
+        var campaignExists = await db.BusinessCampaigns.AsNoTracking()
+            .AnyAsync(c => c.Id == campaignId, cancellationToken);
+        if (!campaignExists)
+        {
+            throw new NotFoundException("Chiến dịch", campaignId);
+        }
 
         var safePage = Math.Max(page, 1);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
@@ -89,8 +93,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.AsNoTracking()
+        var campaign = await db.BusinessCampaigns.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
         if (campaign is null)
         {
@@ -221,8 +224,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.AsNoTracking()
+        var campaign = await db.BusinessCampaigns.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
         if (campaign is null)
         {

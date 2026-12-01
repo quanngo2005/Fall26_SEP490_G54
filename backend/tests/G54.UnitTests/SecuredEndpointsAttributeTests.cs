@@ -67,7 +67,7 @@ public sealed class SecuredEndpointsAttributeTests
             ["Create"] = ("campaign", "manage", "Dept"),
             ["Update"] = ("campaign", "manage", "Dept"),
             ["Delete"] = ("campaign", "manage", "Dept"),
-            ["Decide"] = ("campaign", "manage", "Branch"),
+            ["Decide"] = ("campaign", "manage", "All"),
             ["BatchGenerateWork"] = ("campaign", "manage", "Dept"),
             ["Complete"] = ("campaign", "manage", "Dept"),
             ["Cancel"] = ("campaign", "manage", "Dept"),

@@ -16,7 +16,6 @@ public interface ICampaignCustomerService
         bool unassignedOnly,
         int page,
         int pageSize,
-        Guid currentUserId,
         CancellationToken cancellationToken = default);
 
     Task<AllocateCampaignCustomersResultDto> AllocateAsync(

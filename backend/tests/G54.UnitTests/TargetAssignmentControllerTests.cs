@@ -291,7 +291,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),
@@ -313,7 +313,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),
@@ -335,7 +335,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var deptYearId = Guid.NewGuid();
         var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE", "DRAFT",
+            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
             new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
             [],
             new AllocationTotalsDto(100, 25, 25, 25, 25),
@@ -456,16 +456,6 @@ public sealed class TargetAssignmentControllerTests
 
     private sealed class StubTargetSetupService : ITargetSetupService
     {
-        public Task<DepartmentTargetHandoversDto> GetDepartmentHandoversAsync(
-            Guid departmentId, int year, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(new DepartmentTargetHandoversDto(null, []));
-
-        public Task<DepartmentTargetHandoverDto> DecideDepartmentHandoverAsync(
-            Guid departmentId, DepartmentTargetDecisionRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(new DepartmentTargetHandoverDto(
-                request.HandoverId, departmentId, request.Year, 1, request.Decision, DateTimeOffset.UtcNow,
-                DateTimeOffset.UtcNow, "Demo Manager", request.Reason));
-
         public QuarterSplitDto QuartersResult { get; set; } = null!;
         public KpiAllocationDto AllocationResult { get; set; } = null!;
         public IReadOnlyList<KpiAllocationDto> AllAllocationsResult { get; set; } = [];

@@ -55,9 +55,9 @@ INSERT INTO kpi_group (id, code, name, description) VALUES
 ON CONFLICT DO NOTHING;
 
 INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, formula, unit, aggregation_type, direction, max_achievement_percent) VALUES
- ('5eed0000-0000-0000-0005-000000000001', '5eed0000-0000-0000-0003-000000000001', 'HDV',       'Huy động vốn',               'Số dư tiền gửi huy động mới',    'SUM(số dư mới)',                 'VND',     'SUM',   'HIGHER_BETTER', 150),
+ ('5eed0000-0000-0000-0005-000000000001', '5eed0000-0000-0000-0003-000000000001', 'HDV',       'Huy động vốn',               'Số dư tiền gửi huy động mới',    'SUM(số dư mới)',                 'tỷ VND',     'SUM',   'HIGHER_BETTER', 150),
  ('5eed0000-0000-0000-0005-000000000002', '5eed0000-0000-0000-0003-000000000001', 'KH_MOI',    'Khách hàng mới',             'Số khách hàng mở mới',           'COUNT(khách hàng mới)',          'khách hàng', 'SUM',   'HIGHER_BETTER', 150),
- ('5eed0000-0000-0000-0005-000000000003', '5eed0000-0000-0000-0003-000000000001', 'DU_NO',     'Giải ngân tín dụng',         'Dư nợ giải ngân mới',            'SUM(giải ngân)',                 'VND',     'SUM',   'HIGHER_BETTER', 150),
+ ('5eed0000-0000-0000-0005-000000000003', '5eed0000-0000-0000-0003-000000000001', 'DU_NO',     'Giải ngân tín dụng',         'Dư nợ giải ngân mới',            'SUM(giải ngân)',                 'tỷ VND',     'SUM',   'HIGHER_BETTER', 150),
  ('5eed0000-0000-0000-0005-000000000004', '5eed0000-0000-0000-0003-000000000002', 'CSAT',      'Điểm hài lòng khách hàng',   'Điểm khảo sát CSAT (1-5)',       'AVG(điểm khảo sát)',             'điểm',       'AVG',   'HIGHER_BETTER', 100),
  ('5eed0000-0000-0000-0005-000000000005', '5eed0000-0000-0000-0003-000000000002', 'TY_LE_LOI', 'Tỷ lệ lỗi giao dịch',        'Giao dịch lỗi / tổng giao dịch', 'giao dịch lỗi / tổng giao dịch', '%',          'RATIO', 'LOWER_BETTER',  100),
  ('5eed0000-0000-0000-0005-000000000006', '5eed0000-0000-0000-0003-000000000003', 'TUAN_THU',  'Tỷ lệ hồ sơ đúng quy trình', 'Hồ sơ đạt / tổng hồ sơ',         'hồ sơ đạt / tổng hồ sơ',         '%',          'RATIO', 'HIGHER_BETTER', 100),
@@ -65,13 +65,6 @@ INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, formula, 
  -- work_type_kpi.multiplier below, not from a separate KPI per tier.
  ('5eed0000-0000-0000-0005-000000000007', '5eed0000-0000-0000-0003-000000000001', 'THE_TD',    'Thẻ tín dụng',               'Số thẻ tín dụng mở mới (quy đổi theo hạng thẻ)', 'SUM(thẻ mở mới x hệ số hạng thẻ)', 'thẻ', 'SUM', 'HIGHER_BETTER', 150)
 ON CONFLICT DO NOTHING;
-
--- Only these legacy fixtures are authored in billions. Scale their literals before inserting
--- so resets and partial reseeds work when the KPI catalog already stores VND.
-CREATE TEMP TABLE seed_legacy_money_scale ON COMMIT DROP AS
-SELECT id AS kpi_id, code, CASE WHEN unit = 'VND' THEN 1000000000::numeric ELSE 1::numeric END AS factor
-FROM kpi_definition
-WHERE code IN ('HDV', 'DU_NO');
 
 -- Year Target Import (docs/design/BRANCH_YEAR_KPI_IMPORT_DESIGN.md, D2/D3): the 28 KPI_* codes used by
 -- docs/excels/KPI_Chi_nhanh_2025_chuan_hoa.xlsx, grouped as in its "Bảng đối chiếu mã" sheet.
@@ -647,10 +640,9 @@ JOIN kpi_definition k ON k.code = m.kpi_code
 JOIN job_position jp ON jp.code = m.position_code
 ON CONFLICT DO NOTHING;
 
-INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status, owner_department_id) VALUES
- ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000002')
-ON CONFLICT (id) DO UPDATE SET owner_department_id = EXCLUDED.owner_department_id
-WHERE business_campaign.owner_department_id IS NULL;
+INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status) VALUES
+ ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING')
+ON CONFLICT DO NOTHING;
 
 -- A campaign now targets exactly one product (CAMPAIGN_CONTRACT.md §5.5). Keep the row the CampaignLeadWorks
 -- migration keeps on existing databases (equal work counts, oldest row wins), so a reseed does not re-add the other.
@@ -688,7 +680,7 @@ SELECT ('5eed0000-0000-0000-0015-' || t.row_no)::uuid,
        '5eed0000-0000-0000-000f-000000000003'::uuid,
        ('5eed0000-0000-0000-0015-' || t.parent_no)::uuid,
        t.split::target_split_dimension,
-       t.target_value * COALESCE(money.factor, 1),
+       t.target_value,
        t.status::target_assignment_status,
        now(),
        CASE WHEN t.status = 'ACTIVE' THEN now() END,
@@ -710,7 +702,6 @@ FROM (VALUES
     ('00000000000d', '000000000002', NULL,           '000000000006', NULL,           NULL,    40, 'ACTIVE', '000000000002', NULL),
     ('00000000000e', '000000000004', NULL,           '000000000008', NULL,           NULL,   4.5, 'DRAFT',  '000000000003', 'Chờ duyệt')
 ) AS t(row_no, kpi_no, dept_no, emp_no, parent_no, split, target_value, status, assigned_by_no, reason)
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = ('5eed0000-0000-0000-0005-' || t.kpi_no)::uuid
 ORDER BY t.row_no
 ON CONFLICT DO NOTHING;
 
@@ -724,7 +715,7 @@ SELECT ('5eed0000-0000-0000-0015-' || t.row_no)::uuid,
        '5eed0000-0000-0000-000f-000000000001'::uuid,
        NULL::uuid,
        NULL::target_split_dimension,
-       t.target_value * COALESCE(money.factor, 1),
+       t.target_value,
        'ACTIVE'::target_assignment_status,
        now(),
        now(),
@@ -734,7 +725,6 @@ FROM (VALUES
     ('000000000010', '000000000003', '000000000001', 1200, 'Chỉ tiêu dư nợ năm 2026'),
     ('000000000020', '000000000002', '000000000001',  480, NULL)
 ) AS t(row_no, kpi_no, dept_no, target_value, reason)
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = ('5eed0000-0000-0000-0005-' || t.kpi_no)::uuid
 ON CONFLICT DO NOTHING;
 
 -- Quarter-level allocations of DU_NO (period split of year)
@@ -747,7 +737,7 @@ SELECT ('5eed0000-0000-0000-0015-' || t.row_no)::uuid,
        ('5eed0000-0000-0000-000f-' || t.period_no)::uuid,
        '5eed0000-0000-0000-0015-000000000010'::uuid,
        'PERIOD'::target_split_dimension,
-       t.target_value * COALESCE((SELECT factor FROM seed_legacy_money_scale WHERE code = 'DU_NO'), 1),
+       t.target_value,
        'ACTIVE'::target_assignment_status,
        now(),
        now(),
@@ -772,7 +762,7 @@ SELECT ('5eed0000-0000-0000-0015-' || t.row_no)::uuid,
        '5eed0000-0000-0000-000f-000000000008'::uuid,
        '5eed0000-0000-0000-0015-000000000011'::uuid,
        'ORG'::target_split_dimension,
-       t.target_value * COALESCE((SELECT factor FROM seed_legacy_money_scale WHERE code = 'DU_NO'), 1),
+       t.target_value,
        'ACTIVE'::target_assignment_status,
        now(),
        now(),
@@ -795,7 +785,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, effective_from)
 SELECT t.id,
        '5eed0000-0000-0000-0010-000000000001'::uuid,
-       t.kpi_id, t.dept_id, t.emp_id, t.period_id, t.parent_id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       t.kpi_id, t.dept_id, t.emp_id, t.period_id, t.parent_id, t.split, t.target_value, t.status,
        now(),
        CASE WHEN t.status = 'ACTIVE' THEN now() END,
        (SELECT start_date FROM evaluation_period WHERE id = t.period_id)
@@ -867,20 +857,18 @@ FROM (VALUES
     ('5eed0000-0000-0000-0035-000000000098'::uuid, '5eed0000-0000-0000-0005-000000000002'::uuid, NULL::uuid, '5eed0000-0000-0000-0007-000000000006'::uuid, '5eed0000-0000-0000-000f-000000000009'::uuid, '5eed0000-0000-0000-0035-00000000005e'::uuid, 'ORG'::target_split_dimension, 26, 'ACTIVE'::target_assignment_status),
     ('5eed0000-0000-0000-0035-000000000099'::uuid, '5eed0000-0000-0000-0005-000000000002'::uuid, NULL::uuid, '5eed0000-0000-0000-0007-000000000007'::uuid, '5eed0000-0000-0000-000f-000000000009'::uuid, '5eed0000-0000-0000-0035-00000000005e'::uuid, 'ORG'::target_split_dimension, 24, 'ACTIVE'::target_assignment_status)
 ) AS t(id, kpi_id, dept_id, emp_id, period_id, parent_id, split, target_value, status)
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = t.kpi_id
-ORDER BY t.id
 ON CONFLICT DO NOTHING;
 
 -- The rows seeded earlier join the same tree: the HDV Q4 chain hangs under the HDV year, the DU_NO and KH_MOI
 -- years are drafts, and the DU_NO quarters and departments get uneven values.
--- Use the same scale for these DU_NO adjustments as for the inserts above.
+-- DU_NO is authored in tỷ VND; the scale keeps these values right when the seed re-runs after convert_ty_vnd_kpis_to_vnd.sql.
 UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000001', split_dimension = 'PERIOD' WHERE id = '5eed0000-0000-0000-0015-000000000001';
 UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000031', split_dimension = 'PERIOD' WHERE id = '5eed0000-0000-0000-0015-000000000002';
 UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000032', split_dimension = 'PERIOD' WHERE id = '5eed0000-0000-0000-0015-000000000003';
 UPDATE target_assignment SET status = 'DRAFT', approved_at = NULL WHERE id IN ('5eed0000-0000-0000-0015-000000000010', '5eed0000-0000-0000-0015-000000000020');
-UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000033', split_dimension = 'PERIOD', target_value = 190 * COALESCE((SELECT factor FROM seed_legacy_money_scale WHERE code = 'DU_NO'), 1) WHERE id = '5eed0000-0000-0000-0015-000000000015';
-UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000034', split_dimension = 'PERIOD', target_value = 60 * COALESCE((SELECT factor FROM seed_legacy_money_scale WHERE code = 'DU_NO'), 1) WHERE id = '5eed0000-0000-0000-0015-000000000016';
-UPDATE target_assignment SET target_value = v.value * COALESCE((SELECT factor FROM seed_legacy_money_scale WHERE code = 'DU_NO'), 1)
+UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000033', split_dimension = 'PERIOD', target_value = 190 * (SELECT CASE unit WHEN 'tỷ VND' THEN 1::numeric ELSE 1000000000::numeric END FROM kpi_definition WHERE code = 'DU_NO') WHERE id = '5eed0000-0000-0000-0015-000000000015';
+UPDATE target_assignment SET parent_assignment_id = '5eed0000-0000-0000-0035-000000000034', split_dimension = 'PERIOD', target_value = 60 * (SELECT CASE unit WHEN 'tỷ VND' THEN 1::numeric ELSE 1000000000::numeric END FROM kpi_definition WHERE code = 'DU_NO') WHERE id = '5eed0000-0000-0000-0015-000000000016';
+UPDATE target_assignment SET target_value = v.value * (SELECT CASE unit WHEN 'tỷ VND' THEN 1::numeric ELSE 1000000000::numeric END FROM kpi_definition WHERE code = 'DU_NO')
 FROM (VALUES ('5eed0000-0000-0000-0015-000000000011'::uuid, 250), ('5eed0000-0000-0000-0015-000000000012'::uuid, 300), ('5eed0000-0000-0000-0015-000000000013'::uuid, 350), ('5eed0000-0000-0000-0015-000000000014'::uuid, 300)) AS v(id, value)
 WHERE target_assignment.id = v.id;
 
@@ -981,7 +969,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        '5eed0000-0000-0000-0010-000000000001'::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        now(), CASE WHEN t.status = 'ACTIVE' THEN now() END, now(), per.start_date
 FROM (VALUES
     ('2026-HDV-5eed0000-0000-0000-0001-000000000006--2026-Q3', 'HDV', '5eed0000-0000-0000-0001-000000000006'::uuid, NULL::uuid, '2026-Q3', 'ORG'::target_split_dimension, 180, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2026-Q3'),
@@ -1002,7 +990,6 @@ FROM (VALUES
     ('2026-DU_NO-5eed0000-0000-0000-0001-000000000007--2026-Q3', 'DU_NO', '5eed0000-0000-0000-0001-000000000007'::uuid, NULL::uuid, '2026-Q3', 'ORG'::target_split_dimension, 51, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2026-Q3')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1014,7 +1001,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        '5eed0000-0000-0000-0010-000000000001'::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        now(), CASE WHEN t.status = 'ACTIVE' THEN now() END, now(), per.start_date
 FROM (VALUES
     ('2026-HDV--5eed0000-0000-0000-0007-000000000008-2026-Q3', 'HDV', NULL::uuid, '5eed0000-0000-0000-0007-000000000008'::uuid, '2026-Q3', 'ORG'::target_split_dimension, 95, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000006'::uuid, NULL::uuid, '2026-Q3'),
@@ -1044,7 +1031,6 @@ FROM (VALUES
     ('2026-DU_NO--5eed0000-0000-0000-0007-000000000009-2026-Q3', 'DU_NO', NULL::uuid, '5eed0000-0000-0000-0007-000000000009'::uuid, '2026-Q3', 'ORG'::target_split_dimension, 32, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000006'::uuid, NULL::uuid, '2026-Q3')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1056,7 +1042,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        '5eed0000-0000-0000-0010-000000000001'::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        now(), CASE WHEN t.status = 'ACTIVE' THEN now() END, now(), per.start_date
 FROM (VALUES
     ('2026-HDV--5eed0000-0000-0000-0007-000000000004-2026-01', 'HDV', NULL::uuid, '5eed0000-0000-0000-0007-000000000004'::uuid, '2026-01', 'PERIOD'::target_split_dimension, 43, 'ACTIVE'::target_assignment_status, NULL::uuid, '5eed0000-0000-0000-0007-000000000004'::uuid, '2026-Q1'),
@@ -1214,7 +1200,6 @@ FROM (VALUES
     ('2026-DU_NO--5eed0000-0000-0000-0007-000000000009-2026-09', 'DU_NO', NULL::uuid, '5eed0000-0000-0000-0007-000000000009'::uuid, '2026-09', 'PERIOD'::target_split_dimension, 13, 'ACTIVE'::target_assignment_status, NULL::uuid, '5eed0000-0000-0000-0007-000000000009'::uuid, '2026-Q3')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1791,7 +1776,7 @@ ON CONFLICT DO NOTHING;
 -- ---------------------------------------------------------------------------
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, version, status, assigned_at, approved_at, created_at, effective_from)
 SELECT v.id, v.business_objective_id, v.kpi_definition_id, v.department_id, v.evaluation_period_id, v.parent_assignment_id,
-       v.split_dimension, v.target_value * COALESCE(money.factor, 1), v.version, v.status, v.assigned_at, v.approved_at, v.created_at, p.start_date
+       v.split_dimension, v.target_value, v.version, v.status, v.assigned_at, v.approved_at, v.created_at, p.start_date
 FROM (VALUES
  -- L1: Branch-Year 2025
  ('5eed0000-0000-0000-0025-000000000001'::uuid, NULL::uuid, '5eed0000-0000-0000-0005-000000000001'::uuid, '5eed0000-0000-0000-0001-000000000001'::uuid, '5eed0000-0000-0000-002f-000000000001'::uuid, NULL::uuid, NULL::target_split_dimension, 1000, 1, 'ACTIVE'::target_assignment_status, make_timestamp(2025, 1, 1, 8, 0, 0), make_timestamp(2025, 1, 15, 17, 0, 0), make_timestamp(2025, 1, 1, 8, 0, 0)),
@@ -1813,7 +1798,6 @@ FROM (VALUES
  ('5eed0000-0000-0000-0025-00000000000e', NULL, '5eed0000-0000-0000-0005-000000000001', '5eed0000-0000-0000-0001-000000000002', '5eed0000-0000-0000-002f-00000000000a', '5eed0000-0000-0000-0025-000000000004', 'PERIOD'::target_split_dimension, 41, 1, 'ACTIVE'::target_assignment_status, make_timestamp(2025, 1, 1, 8, 0, 0), make_timestamp(2025, 1, 15, 17, 0, 0), make_timestamp(2025, 1, 1, 8, 0, 0))
 ) AS v(id, business_objective_id, kpi_definition_id, department_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, version, status, assigned_at, approved_at, created_at)
 JOIN evaluation_period p ON p.id = v.evaluation_period_id
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = v.kpi_definition_id
 ORDER BY v.id
 ON CONFLICT DO NOTHING;
 
@@ -1824,14 +1808,13 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-KH-5eed0000-0000-0000-0001-000000000001--2025', 'KH_MOI', '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025', NULL::target_split_dimension, 420, 'ACTIVE'::target_assignment_status, NULL::uuid, NULL::uuid, NULL::text),
     ('2025-DU_NO-5eed0000-0000-0000-0001-000000000001--2025', 'DU_NO', '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025', NULL::target_split_dimension, 1000, 'ACTIVE'::target_assignment_status, NULL::uuid, NULL::uuid, NULL::text)
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1843,7 +1826,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-HDV-5eed0000-0000-0000-0001-000000000001--2025-Q1', 'HDV', '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025-Q1', 'PERIOD'::target_split_dimension, 250, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025'),
@@ -1860,7 +1843,6 @@ FROM (VALUES
     ('2025-DU_NO-5eed0000-0000-0000-0001-000000000001--2025-Q4', 'DU_NO', '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025-Q4', 'PERIOD'::target_split_dimension, 280, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1872,7 +1854,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-KH-5eed0000-0000-0000-0001-000000000002--2025', 'KH_MOI', '5eed0000-0000-0000-0001-000000000002'::uuid, NULL::uuid, '2025', 'ORG'::target_split_dimension, 420, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025'),
@@ -1880,7 +1862,6 @@ FROM (VALUES
     ('2025-DU_NO-5eed0000-0000-0000-0001-000000000003--2025', 'DU_NO', '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2025', 'ORG'::target_split_dimension, 400, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000001'::uuid, NULL::uuid, '2025')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1892,7 +1873,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-KH-5eed0000-0000-0000-0001-000000000002--2025-Q1', 'KH_MOI', '5eed0000-0000-0000-0001-000000000002'::uuid, NULL::uuid, '2025-Q1', 'PERIOD'::target_split_dimension, 90, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000002'::uuid, NULL::uuid, '2025'),
@@ -1909,7 +1890,6 @@ FROM (VALUES
     ('2025-DU_NO-5eed0000-0000-0000-0001-000000000003--2025-Q4', 'DU_NO', '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2025-Q4', 'PERIOD'::target_split_dimension, 110, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2025')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1921,7 +1901,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-HDV-5eed0000-0000-0000-0001-000000000004--2025-Q1', 'HDV', '5eed0000-0000-0000-0001-000000000004'::uuid, NULL::uuid, '2025-Q1', 'ORG'::target_split_dimension, 65, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000002'::uuid, NULL::uuid, '2025-Q1'),
@@ -1966,7 +1946,6 @@ FROM (VALUES
     ('2025-DU_NO-5eed0000-0000-0000-0001-000000000007--2025-Q4', 'DU_NO', '5eed0000-0000-0000-0001-000000000007'::uuid, NULL::uuid, '2025-Q4', 'ORG'::target_split_dimension, 49, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000003'::uuid, NULL::uuid, '2025-Q4')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -1978,7 +1957,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-HDV--5eed0000-0000-0000-0007-000000000004-2025-Q1', 'HDV', NULL::uuid, '5eed0000-0000-0000-0007-000000000004'::uuid, '2025-Q1', 'ORG'::target_split_dimension, 33, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000004'::uuid, NULL::uuid, '2025-Q1'),
@@ -2055,7 +2034,6 @@ FROM (VALUES
     ('2025-DU_NO--5eed0000-0000-0000-0007-00000000000a-2025-Q4', 'DU_NO', NULL::uuid, '5eed0000-0000-0000-0007-00000000000a'::uuid, '2025-Q4', 'ORG'::target_split_dimension, 49, 'ACTIVE'::target_assignment_status, '5eed0000-0000-0000-0001-000000000007'::uuid, NULL::uuid, '2025-Q4')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -2067,7 +2045,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO target_assignment (id, business_objective_id, kpi_definition_id, department_id, employee_id, evaluation_period_id, parent_assignment_id, split_dimension, target_value, status, assigned_at, approved_at, created_at, effective_from)
 SELECT md5('seed-target-' || t.key)::uuid,
        NULL::uuid,
-       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value * COALESCE(money.factor, 1), t.status,
+       kpi.id, t.dept_id, t.emp_id, per.id, par.id, t.split, t.target_value, t.status,
        '2025-01-01 08:00+00'::timestamptz, CASE WHEN t.status = 'ACTIVE' THEN '2025-01-15 17:00+00'::timestamptz END, '2025-01-01 08:00+00'::timestamptz, per.start_date
 FROM (VALUES
     ('2025-HDV--5eed0000-0000-0000-0007-000000000004-2025-01', 'HDV', NULL::uuid, '5eed0000-0000-0000-0007-000000000004'::uuid, '2025-01', 'PERIOD'::target_split_dimension, 10, 'ACTIVE'::target_assignment_status, NULL::uuid, '5eed0000-0000-0000-0007-000000000004'::uuid, '2025-Q1'),
@@ -2288,7 +2266,6 @@ FROM (VALUES
     ('2025-DU_NO--5eed0000-0000-0000-0007-00000000000a-2025-12', 'DU_NO', NULL::uuid, '5eed0000-0000-0000-0007-00000000000a'::uuid, '2025-12', 'PERIOD'::target_split_dimension, 16, 'ACTIVE'::target_assignment_status, NULL::uuid, '5eed0000-0000-0000-0007-00000000000a'::uuid, '2025-Q4')
 ) AS t(key, kpi_code, dept_id, emp_id, period_code, split, target_value, status, p_dept, p_emp, p_period)
 JOIN kpi_definition kpi ON kpi.code = t.kpi_code
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = kpi.id
 JOIN evaluation_period per ON per.code = t.period_code
 LEFT JOIN evaluation_period pper ON pper.code = t.p_period
 LEFT JOIN target_assignment par ON par.kpi_definition_id = kpi.id AND par.evaluation_period_id = pper.id
@@ -2393,13 +2370,13 @@ JOIN evaluation_period ep ON ep.code = month_sample.code;
 -- and progress. NV010 deliberately has no DU_NO target to exercise the N/A state.
 CREATE TEMP TABLE seed_evaluation_metric ON COMMIT DROP AS
 SELECT c.*, k.id AS kpi_id, k.code AS kpi_code, k.aggregation_type,
-       sample.target_value AS target_value,
-        round(CASE WHEN k.code = 'CSAT' THEN LEAST(sample.target_value * fluctuation.factor, 5)
-            WHEN k.code = 'TUAN_THU' THEN LEAST(sample.target_value * fluctuation.factor, 100)
-            WHEN k.code = 'KH_MOI' THEN round(sample.target_value * fluctuation.factor)
+       COALESCE(existing.target_value, metric.target_value) AS target_value,
+        round(CASE WHEN k.code = 'CSAT' THEN LEAST(COALESCE(existing.target_value, metric.target_value) * fluctuation.factor, 5)
+            WHEN k.code = 'TUAN_THU' THEN LEAST(COALESCE(existing.target_value, metric.target_value) * fluctuation.factor, 100)
+            WHEN k.code = 'KH_MOI' THEN round(COALESCE(existing.target_value, metric.target_value) * fluctuation.factor)
             WHEN k.direction = 'LOWER_BETTER'
-            THEN sample.target_value / fluctuation.factor
-            ELSE sample.target_value * fluctuation.factor END, 4) AS actual_value,
+            THEN COALESCE(existing.target_value, metric.target_value) / fluctuation.factor
+            ELSE COALESCE(existing.target_value, metric.target_value) * fluctuation.factor END, 4) AS actual_value,
        CASE WHEN k.aggregation_type = 'RATIO' THEN 100::numeric END AS denominator,
        wt.id AS work_type_id,
        COALESCE(existing.id, md5('evaluation-demo-target-' || c.employee_id::text || '-' || c.period_id::text || '-' || k.id::text)::uuid) AS target_id,
@@ -2449,10 +2426,6 @@ LEFT JOIN LATERAL (
       AND t.status = 'ACTIVE'
     LIMIT 1
 ) existing ON TRUE
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = k.id
-CROSS JOIN LATERAL (
-    SELECT COALESCE(existing.target_value, metric.target_value * COALESCE(money.factor, 1)) AS target_value
-) sample
 JOIN work_type wt ON wt.code = metric.work_type_code
 WHERE NOT (c.employee_code = 'NV010' AND k.code = 'DU_NO');
 
@@ -2795,26 +2768,24 @@ SET status = EXCLUDED.status, confirmed_at = EXCLUDED.confirmed_at;
 -- RECONFIRM reason: a mid-term adjustment raised NV010's HDV year target (D12/D13).
 INSERT INTO target_change_log (id, actor_id, action, tier, kpi_definition_id, unit, period, old_value, new_value,
     basis, employee_id, department_id, year, occurred_at)
-SELECT md5('seed-2026-changelog-nv010-hdv')::uuid, mgr.id, 'ADJUST', 3, k.id, k.unit, 'YEAR', 400 * money.factor, 440 * money.factor,
+SELECT md5('seed-2026-changelog-nv010-hdv')::uuid, mgr.id, 'ADJUST', 3, k.id, k.unit, 'YEAR', 400, 440,
        'MANUAL', emp.id, emp.department_id, 2026, make_timestamptz(2026, 6, 15, 10, 30, 0)
 FROM employee emp
 JOIN employee mgr ON mgr.employee_code = 'NV011'
 JOIN kpi_definition k ON k.code = 'HDV'
-JOIN seed_legacy_money_scale money ON money.kpi_id = k.id
 WHERE emp.employee_code = 'NV010'
 ON CONFLICT (id) DO UPDATE
-SET unit = EXCLUDED.unit, old_value = EXCLUDED.old_value, new_value = EXCLUDED.new_value, year = EXCLUDED.year;
+SET old_value = EXCLUDED.old_value, new_value = EXCLUDED.new_value, year = EXCLUDED.year;
 
 -- Employee feedback with a proposed quarter value + DM reply, attached to NV008's existing ACTIVE 2026
 -- employee target row.
 INSERT INTO target_assignment_feedback (id, target_assignment_id, employee_id, type, comment, proposed_q4, reply,
     replied_by, replied_at, created_at)
 SELECT md5('seed-2026-feedback-nv008')::uuid, ta.id, ta.employee_id, 'COMMENT'::target_assignment_feedback_type,
-       'Đề xuất tăng chỉ tiêu quý 4 do nhu cầu khách hàng tăng.', 90 * COALESCE(money.factor, 1), 'Đã ghi nhận, sẽ xem xét ở kỳ điều chỉnh giữa năm.',
+       'Đề xuất tăng chỉ tiêu quý 4 do nhu cầu khách hàng tăng.', 90, 'Đã ghi nhận, sẽ xem xét ở kỳ điều chỉnh giữa năm.',
        mgr.id, make_timestamptz(2026, 1, 12, 14, 0, 0), make_timestamptz(2026, 1, 11, 10, 0, 0)
 FROM target_assignment ta
 JOIN employee mgr ON mgr.employee_code = 'NV011'
-LEFT JOIN seed_legacy_money_scale money ON money.kpi_id = ta.kpi_definition_id
 WHERE ta.id = '5eed0000-0000-0000-0035-000000000084'
 ON CONFLICT (id) DO UPDATE
 SET comment = EXCLUDED.comment, reply = EXCLUDED.reply;

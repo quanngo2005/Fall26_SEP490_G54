@@ -38,12 +38,7 @@
         </button>
       }
     } @else if (departmentScope()) {
-      <button
-        type="button"
-        class="button button-primary"
-        [disabled]="!canAllocateEmployees() || decidingHandover()"
-        (click)="goToEmployeeAllocation()"
-      >
+      <button type="button" class="button button-primary" (click)="goToEmployeeAllocation()">
         {{text.allocateToEmployees}}
       </button>
     } @else {
@@ -53,107 +48,6 @@
     }
   </div>
 </div>
-
-@if (viewMode() === 'DEPARTMENT' && !loading()) {
-  @let handoverText = localization.targetOverview.handover;
-  @if (handoverError()) {
-    <p class="period-message" data-kind="error" role="alert">{{handoverText.loadError}}</p>
-    <button
-      type="button"
-      class="button button-secondary"
-      (click)="loadHandovers(selectedDepartmentId(), year()!)"
-    >
-      {{handoverText.retry}}
-    </button>
-  } @else if (handovers(); as versions) {
-    @if (versions.current; as handover) {
-      <section class="period-message" [attr.aria-label]="handoverText.heading">
-        <strong
-          >{{handoverText.heading}} · {{handoverText.version}} {{handover.version}}</strong
-        >
-        <p role="status">
-          {{handoverStatus(handover)}}
-          @if (handover.decidedBy) {
-            · {{handover.decidedBy}}
-          }
-          @if (handover.decidedAt) {
-            · {{i18n.formatDate(handover.decidedAt, 'DD/MM/YYYY HH:mm')}}
-          }
-        </p>
-        @if (handover.reason) {
-          <p>{{handover.reason}}</p>
-        }
-        @if (departmentScope() && handover.status === 'PENDING') {
-          <div class="page-actions">
-            <button
-              type="button"
-              class="button button-primary"
-              (click)="decideHandover('CONFIRMED')"
-              [disabled]="decidingHandover()"
-            >
-              {{handoverText.confirm}}
-            </button>
-            <button
-              type="button"
-              class="button button-secondary"
-              (click)="showingReturnForm.set(!showingReturnForm())"
-              [attr.aria-expanded]="showingReturnForm()"
-              [disabled]="decidingHandover()"
-            >
-              {{handoverText.returnButton}}
-            </button>
-          </div>
-          @if (showingReturnForm()) {
-            <label class="inline-field">
-              {{handoverText.reason}}
-              <textarea
-                class="input"
-                rows="3"
-                maxlength="1000"
-                [ngModel]="returnReason()"
-                (ngModelChange)="returnReason.set($event)"
-              ></textarea>
-            </label>
-            <button
-              type="button"
-              class="button button-secondary"
-              (click)="decideHandover('RETURNED')"
-              [disabled]="decidingHandover() || !returnReason().trim()"
-            >
-              {{handoverText.submitReturn}}
-            </button>
-          }
-        }
-        @if (decisionError()) {
-          <p role="alert">{{handoverText.decisionError}}</p>
-        }
-        @if (versions.history.length) {
-          <details>
-            <summary>{{handoverText.history}}</summary>
-            <ul>
-              @for (previous of versions.history; track previous.id) {
-                <li>
-                  {{handoverText.version}} {{previous.version}} · {{handoverStatus(previous)}}
-                  @if (previous.decidedBy) {
-                    · {{previous.decidedBy}}
-                  }
-                  @if (previous.decidedAt) {
-                    · {{i18n.formatDate(previous.decidedAt, 'DD/MM/YYYY HH:mm')}}
-                  }
-                  @if (previous.reason) {
-                    · {{previous.reason}}
-                  }
-                </li>
-              }
-            </ul>
-          </details>
-        }
-      </section>
-    } @else if (departmentScope() && summary().total > 0) {
-      <p class="period-message" role="status">{{handoverText.unrecorded}}</p>
-    }
-  }
-}
 
 @if (showImportModal() && branchId() && year()) {
   <app-import-branch-target-modal

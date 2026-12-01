@@ -5,6 +5,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Validation;
+using G54.BLL.Dtos.Department;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -16,9 +17,9 @@ namespace G54.BLL.Services;
 /// <summary>
 /// Implementation of target quarter split, allocation, and publish (Phase 2, docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A).
 /// </summary>
-public sealed partial class TargetSetupService(
+public sealed class TargetSetupService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog,
-    INotifier notifier) : ITargetSetupService
+    INotifier notifier, IDepartmentService departmentService) : ITargetSetupService
 {
     private const string AuditEntityName = "BranchYearTargetImport";
 
@@ -129,23 +130,19 @@ public sealed partial class TargetSetupService(
         return (branchYear, branchId, year, yearPeriodId, yearPeriod);
     }
 
-    private IQueryable<TargetAssignment> CurrentBranchYearRows(Guid branchId, Guid yearPeriodId) =>
-        uow.TargetAssignments.Query(false)
-            .AsNoTracking()
-            .Where(t => t.DepartmentId == branchId
-                && t.EvaluationPeriodId == yearPeriodId
-                && t.ParentAssignmentId == null
-                && t.SplitDimension == null
-                && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active));
-
     public async Task<QuarterSplitDto> GetQuartersAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken)
     {
         // 1. Load and validate the branch-year TargetAssignment
         var (branchYear, branchId, year, yearPeriodId, yearPeriod) = await LoadAndValidateBranchYearAsync(branchYearId, userId, cancellationToken);
 
         // 2. Load all branch-year rows for this branch+year with their KPI definitions (one query)
-        var branchYearRows = await CurrentBranchYearRows(branchId, yearPeriodId)
+        var branchYearRows = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
             .Include(t => t.KpiDefinition).ThenInclude(k => k.KpiGroup)
+            .Where(t => t.DepartmentId == branchId
+                && t.EvaluationPeriodId == yearPeriodId
+                && t.ParentAssignmentId == null
+                && t.SplitDimension == null)
             .OrderBy(t => t.KpiDefinition.KpiGroup.Code)
             .ThenBy(t => t.KpiDefinition.Code)
             .ToListAsync(cancellationToken);
@@ -370,7 +367,7 @@ public sealed partial class TargetSetupService(
         return new QuarterSplitDto(
             BranchYearId: branchYearId,
             Year: year,
-            Status: branchYearRows.Count > 0 && branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT",
+            Status: branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT",
             ImportedAt: branchYear.CreatedAt,
             FileRatios: fileRatios,
             Quarters: quarters,
@@ -1469,8 +1466,14 @@ public sealed partial class TargetSetupService(
         }
 
         // 3. Load all top-level branch-year rows (ParentAssignmentId null, SplitDimension null, Draft or Active)
-        var branchYearRows = await CurrentBranchYearRows(branchId, yearPeriod.Id)
+        var branchYearRows = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
             .Include(t => t.KpiDefinition)
+            .Where(t => t.DepartmentId == branchId
+                && t.EvaluationPeriodId == yearPeriod.Id
+                && t.ParentAssignmentId == null
+                && t.SplitDimension == null
+                && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active))
             .ToListAsync(cancellationToken);
 
         int rowCount = branchYearRows.Count;
@@ -1795,17 +1798,9 @@ public sealed partial class TargetSetupService(
                 statusCode: 422);
         }
 
-        var notifications = new List<NotificationDraft>();
-        var withoutManagers = new List<string>();
-
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            await uow.TargetAssignments.LockAllocationAsync(branchId, year, ct);
-            if (!await CurrentBranchYearRows(branchId, yearPeriodId).AnyAsync(r => r.Status == TargetAssignmentStatus.Draft, ct))
-            {
-                throw new ConflictException("Chỉ tiêu năm của chi nhánh đã được phát hành.", ErrorCodes.TargetInvalidState);
-            }
             var now = DateTimeOffset.UtcNow;
 
             // Load all tracked branch-year rows and their children
@@ -1922,14 +1917,36 @@ public sealed partial class TargetSetupService(
                     departmentId: row.DepartmentId, year: year, cancellationToken: ct);
             }
 
-            var coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value);
-            (notifications, withoutManagers) = await ReleaseDepartmentHandoversAsync(coveredDeptIds, year, userId, now, ct);
-        }, cancellationToken);
+            var coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
+            var deptNotifyDrafts = new List<NotificationDraft>();
+            foreach (var deptId in coveredDeptIds)
+            {
+                try
+                {
+                    var detail = await departmentService.GetDepartmentAsync(userId, deptId, ct);
+                    if (detail.Manager is not null)
+                    {
+                        deptNotifyDrafts.Add(new NotificationDraft(
+                            detail.Manager.Id,
+                            NotificationType.TargetRevised,
+                            "Chỉ tiêu phòng ban đã được phát hành",
+                            $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
+                            NotificationSeverity.Important,
+                            NotificationRelatedType.Target,
+                            null));
+                    }
+                }
+                catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+                {
+                    // Department resolution is best-effort for this notification; never block the publish on it.
+                }
+            }
 
-        if (notifications.Count > 0)
-        {
-            await notifier.TryPublishAsync(notifications, cancellationToken);
-        }
+            if (deptNotifyDrafts.Count > 0)
+            {
+                await notifier.TryPublishAsync(deptNotifyDrafts, ct);
+            }
+        }, cancellationToken);
 
         // 6. Load updated counts and return result
         var now2 = DateTimeOffset.UtcNow;
@@ -1968,8 +1985,7 @@ public sealed partial class TargetSetupService(
             BranchYearCount: finalBranchYearRows.Count,
             QuarterCount: finalPeriodChildren.Count,
             DepartmentYearCount: finalOrgChildren.Count,
-            DepartmentQuarterCount: finalPeriodGrandchildren.Count,
-            DepartmentsWithoutManagers: withoutManagers
+            DepartmentQuarterCount: finalPeriodGrandchildren.Count
         );
     }
 
@@ -2225,6 +2241,8 @@ public sealed partial class TargetSetupService(
 
         // Eligible employees (hold a responsible position for this KPI) and locked (ineligible) employees.
         var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
+        var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
+
         var lockedEmployees = ineligibleEmployees
             .Select(e => new EmployeeAllocationMetadataDto(e.Id, e.FullName, "not_responsible_position"))
             .ToList();
@@ -2236,20 +2254,13 @@ public sealed partial class TargetSetupService(
                 && t.SplitDimension == TargetSplitDimension.Org
                 && t.EmployeeId != null
                 && t.KpiDefinitionId == kpiId
-                && t.Status != TargetAssignmentStatus.Superseded)
+                && t.Status != TargetAssignmentStatus.Superseded
+                && eligibleEmployeeIds.Contains(t.EmployeeId!.Value))
             .ToListAsync(cancellationToken);
 
-        var employeeStatus = employeeYearRows.Count > 0 &&
-            employeeYearRows.All(r => r.Status == TargetAssignmentStatus.Active)
-                ? "ACTIVE"
-                : "DRAFT";
+        var employeeYearByEmployeeId = employeeYearRows.ToDictionary(r => r.EmployeeId!.Value, r => r);
 
-        var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
-        var employeeYearByEmployeeId = employeeYearRows
-            .Where(r => eligibleEmployeeIds.Contains(r.EmployeeId!.Value))
-            .ToDictionary(r => r.EmployeeId!.Value);
-
-        var employeeYearIds = employeeYearByEmployeeId.Values.Select(r => r.Id).ToHashSet();
+        var employeeYearIds = employeeYearRows.Select(r => r.Id).ToHashSet();
         var employeeQuarterRows = await uow.TargetAssignments.Query(false)
             .AsNoTracking()
             .Where(t => t.SplitDimension == TargetSplitDimension.Period
@@ -2351,9 +2362,6 @@ public sealed partial class TargetSetupService(
         }
 
         // Build employee rows and totals.
-        var acknowledgements = await uow.EmployeeTargetAcks.Query(false).AsNoTracking()
-            .Where(ack => ack.Year == year && eligibleEmployeeIds.Contains(ack.EmployeeId))
-            .ToDictionaryAsync(ack => ack.EmployeeId, cancellationToken);
         var employeeRows = new List<EmployeeAllocationRowDto>();
         decimal totalsYear = 0m, totalsQ1 = 0m, totalsQ2 = 0m, totalsQ3 = 0m, totalsQ4 = 0m;
 
@@ -2379,7 +2387,6 @@ public sealed partial class TargetSetupService(
             decimal? prevYearActual = previousYearActualByEmployee.TryGetValue(emp.Id, out var pva) ? pva : null;
 
             var matched = empYear > 0 && QuartersMatch(aggregation, empYear, [empQ1, empQ2, empQ3, empQ4]);
-            var ack = acknowledgements.GetValueOrDefault(emp.Id);
 
             employeeRows.Add(new EmployeeAllocationRowDto(
                 EmployeeId: emp.Id,
@@ -2392,9 +2399,7 @@ public sealed partial class TargetSetupService(
                 Q4: empQ4,
                 PreviousYear: prevYear,
                 PreviousYearActual: prevYearActual,
-                Matched: matched,
-                AckStatus: ack?.Status,
-                ConfirmedAt: ack?.ConfirmedAt));
+                Matched: matched));
 
             totalsYear += empYear;
             totalsQ1 += empQ1;
@@ -2410,22 +2415,18 @@ public sealed partial class TargetSetupService(
             Unit: kpi.Unit,
             DepartmentId: departmentId,
             DepartmentName: department.Name,
-            DepartmentStatus: deptYearRow.Status.ToString().ToUpperInvariant(),
-            Status: employeeStatus,
+            Status: deptYearRow.Status.ToString().ToUpperInvariant(),
             Department: new DepartmentTargetValuesDto(deptYearRow.TargetValue, deptQ1, deptQ2, deptQ3, deptQ4, departmentPreviousYear),
             Employees: employeeRows,
             Totals: new AllocationTotalsDto(totalsYear, totalsQ1, totalsQ2, totalsQ3, totalsQ4),
             Remaining: new AllocationRemainingDto(
                 deptYearRow.TargetValue - totalsYear, deptQ1 - totalsQ1, deptQ2 - totalsQ2, deptQ3 - totalsQ3, deptQ4 - totalsQ4),
-            LockedEmployees: lockedEmployees,
-            DepartmentHandoverStatus: await HandoverVersions(departmentId, year).AsNoTracking()
-                .Select(row => row.Status).FirstOrDefaultAsync(cancellationToken));
+            LockedEmployees: lockedEmployees);
     }
 
     public async Task<EmployeeAllocationDto> SaveEmployeeAllocationAsync(Guid deptYearId, SaveEmployeeAllocationRequest request, Guid userId, CancellationToken cancellationToken)
     {
         var (deptYear, departmentId, year, yearPeriodId, yearPeriod) = await LoadAndValidateDeptYearAsync(deptYearId, userId, cancellationToken);
-        await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, cancellationToken);
 
         // Tier 3 opens only once the department's own tier (tier 2) is Published/ACTIVE (business rule).
         if (deptYear.Status != TargetAssignmentStatus.Active)
@@ -2564,8 +2565,6 @@ public sealed partial class TargetSetupService(
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            await uow.TargetAssignments.LockAllocationAsync(departmentId, year, ct);
-            await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, ct);
             var now = DateTimeOffset.UtcNow;
 
             if (staleEmployeeQuarterRows.Count > 0)
@@ -2648,7 +2647,6 @@ public sealed partial class TargetSetupService(
     public async Task<PublishEmployeesResultDto> PublishEmployeesAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {
         var (deptYear, departmentId, year, yearPeriodId, yearPeriod) = await LoadAndValidateDeptYearAsync(deptYearId, userId, cancellationToken);
-        await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, cancellationToken);
 
         if (deptYear.Status != TargetAssignmentStatus.Active)
         {
@@ -2734,8 +2732,6 @@ public sealed partial class TargetSetupService(
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            await uow.TargetAssignments.LockAllocationAsync(departmentId, year, ct);
-            await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, ct);
             var now = DateTimeOffset.UtcNow;
 
             foreach (var row in allEmployeeYearRows)
@@ -2811,7 +2807,7 @@ public sealed partial class TargetSetupService(
                     $"Chỉ tiêu KPI năm {year} của bạn đã được phát hành. Vui lòng xác nhận.",
                     NotificationSeverity.Important,
                     NotificationRelatedType.Target,
-                    TargetYear: year))
+                    null))
                 .ToList();
             if (publishDrafts.Count > 0)
             {
@@ -3119,15 +3115,9 @@ public sealed partial class TargetSetupService(
 
         var changedByEmployee = await ResolveChangedByEmployeeAsync(userId, cancellationToken);
         var changedDeptIds = new List<Guid>();
-        var notifications = new List<NotificationDraft>();
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            await uow.TargetAssignments.LockAllocationAsync(branchId, year, ct);
-            foreach (var departmentId in requestDeptIds.Order())
-            {
-                await uow.TargetAssignments.LockAllocationAsync(departmentId, year, ct);
-            }
             var now = DateTimeOffset.UtcNow;
             foreach (var deptReq in request.Departments)
             {
@@ -3268,13 +3258,41 @@ public sealed partial class TargetSetupService(
                 }
             }
 
-            (notifications, _) = await ReleaseDepartmentHandoversAsync(changedDeptIds, year, userId, now, ct);
             await uow.SaveChangesAsync(ct);
         }, cancellationToken);
 
-        if (notifications.Count > 0)
+        // D13: notify each adjusted department's manager that tier 3 needs rebalancing (the employee totals under
+        // it no longer equal the new department year — GetEmployeeAllocationAsync reflects this live via Matched).
+        if (changedDeptIds.Count > 0)
         {
-            await notifier.TryPublishAsync(notifications, cancellationToken);
+            var drafts = new List<NotificationDraft>();
+            foreach (var deptId in changedDeptIds.Distinct())
+            {
+                try
+                {
+                    var detail = await departmentService.GetDepartmentAsync(userId, deptId, cancellationToken);
+                    if (detail.Manager is not null)
+                    {
+                        drafts.Add(new NotificationDraft(
+                            detail.Manager.Id,
+                            NotificationType.TargetRevised,
+                            "Chỉ tiêu phòng ban đã được điều chỉnh giữa kỳ",
+                            $"Chỉ tiêu KPI {branchYearKpiRow.KpiDefinition.Name} năm {year} của phòng {detail.Name} đã được điều chỉnh. Vui lòng cân đối và phát hành lại chỉ tiêu nhân viên.",
+                            NotificationSeverity.Important,
+                            NotificationRelatedType.Target,
+                            null));
+                    }
+                }
+                catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+                {
+                    // Best-effort notification only.
+                }
+            }
+
+            if (drafts.Count > 0)
+            {
+                await notifier.TryPublishAsync(drafts, cancellationToken);
+            }
         }
 
         return await GetAllocationAsync(branchYearId, kpiId, userId, cancellationToken);
@@ -3288,7 +3306,6 @@ public sealed partial class TargetSetupService(
         }
 
         var (deptYear, departmentId, year, yearPeriodId, yearPeriod) = await LoadAndValidateDeptYearAsync(deptYearId, userId, cancellationToken);
-        await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, cancellationToken);
 
         if (deptYear.Status != TargetAssignmentStatus.Active)
         {
@@ -3412,8 +3429,6 @@ public sealed partial class TargetSetupService(
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            await uow.TargetAssignments.LockAllocationAsync(departmentId, year, ct);
-            await EnsureDepartmentHandoverConfirmedAsync(departmentId, year, ct);
             var now = DateTimeOffset.UtcNow;
             foreach (var empReq in request.Employees)
             {
@@ -3568,7 +3583,7 @@ public sealed partial class TargetSetupService(
                     $"Chỉ tiêu KPI {deptYear.KpiDefinition.Name} năm {year} của bạn đã được điều chỉnh. Vui lòng xác nhận lại.",
                     NotificationSeverity.Important,
                     NotificationRelatedType.Target,
-                    TargetYear: year))
+                    null))
                 .ToList();
             await notifier.TryPublishAsync(drafts, cancellationToken);
         }
@@ -3590,25 +3605,36 @@ public sealed partial class TargetSetupService(
             throw new ValidationException(ErrorCodes.TargetDepartmentNotInBranch);
         }
 
-        var recipients = await ResolveTargetManagersAsync(departmentId, cancellationToken);
-        if (recipients.Count == 0)
+        DepartmentManagerDto? manager = null;
+        try
+        {
+            var detail = await departmentService.GetDepartmentAsync(userId, departmentId, cancellationToken);
+            manager = detail.Manager;
+        }
+        catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+        {
+            // No resolvable department -> no-op below.
+        }
+
+        if (manager is null)
         {
             return new RemindDepartmentManagerResultDto(DateTimeOffset.UtcNow, null, false);
         }
-        var handoverId = await HandoverVersions(departmentId, year).AsNoTracking()
-            .Select(row => (Guid?)row.Id).FirstOrDefaultAsync(cancellationToken);
-        await notifier.TryPublishAsync(recipients.Select(employeeId => new NotificationDraft(
-            employeeId,
-            NotificationType.TargetRevised,
-            "Nhắc nhở: cân đối chỉ tiêu nhân viên",
-            $"Vui lòng kiểm tra chỉ tiêu năm {year} của phòng {department.Name}.",
-            NotificationSeverity.Important,
-            NotificationRelatedType.Target,
-            handoverId,
-            TargetYear: year,
-            TargetDepartmentId: departmentId)).ToList(), cancellationToken);
 
-        return new RemindDepartmentManagerResultDto(DateTimeOffset.UtcNow, recipients[0], true);
+        await notifier.TryPublishAsync(
+            [
+                new NotificationDraft(
+                    manager.Id,
+                    NotificationType.TargetRevised,
+                    "Nhắc nhở: cân đối chỉ tiêu nhân viên",
+                    $"Vui lòng cân đối và phát hành chỉ tiêu nhân viên cho năm {year} của phòng {department.Name}.",
+                    NotificationSeverity.Important,
+                    NotificationRelatedType.Target,
+                    null)
+            ],
+            cancellationToken);
+
+        return new RemindDepartmentManagerResultDto(DateTimeOffset.UtcNow, manager.Id, true);
     }
 
     public async Task<ProgressRollupDto> GetProgressRollupAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken)

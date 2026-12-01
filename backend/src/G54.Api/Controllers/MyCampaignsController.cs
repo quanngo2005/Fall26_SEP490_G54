@@ -1,6 +1,5 @@
 using G54.Api.Authorization;
 using G54.BLL.Common;
-using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Services;
@@ -22,7 +21,7 @@ namespace G54.Api.Controllers;
 public sealed class MyCampaignsController(IMyCampaignService myCampaignService) : ControllerBase
 {
     [HttpGet]
-    [HasPermission("campaign_customer", "update", PermissionScopes.Own)]
+    [HasPermission("campaign_customer", "update", "Own")]
     [ProducesResponseType<ApiResponse<IReadOnlyList<MyCampaignSummaryDto>>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyCampaigns(CancellationToken cancellationToken)
     {
@@ -31,7 +30,7 @@ public sealed class MyCampaignsController(IMyCampaignService myCampaignService) 
     }
 
     [HttpGet("{campaignId:guid}/customers")]
-    [HasPermission("campaign_customer", "update", PermissionScopes.Own)]
+    [HasPermission("campaign_customer", "update", "Own")]
     [ProducesResponseType<ApiResponse<PagedResult<CampaignCustomerDto>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetMyCustomers(
@@ -48,7 +47,7 @@ public sealed class MyCampaignsController(IMyCampaignService myCampaignService) 
     }
 
     [HttpPatch("{campaignId:guid}/customers/{customerId:guid}/contact")]
-    [HasPermission("campaign_customer", "update", PermissionScopes.Own)]
+    [HasPermission("campaign_customer", "update", "Own")]
     [ProducesResponseType<ApiResponse<CampaignCustomerDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]

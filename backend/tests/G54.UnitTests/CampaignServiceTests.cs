@@ -24,7 +24,7 @@ public sealed class CampaignServiceTests
     private static (AppDbContext Context, CampaignService Service) CreateTestEnvironment()
     {
         var context = CreateInMemoryDbContext();
-        var service = new CampaignService(context, NullLogger<CampaignService>.Instance, TimeProvider.System, CampaignTestAccess.All(context));
+        var service = new CampaignService(context, NullLogger<CampaignService>.Instance, TimeProvider.System);
         return (context, service);
     }
 
@@ -136,7 +136,7 @@ public sealed class CampaignServiceTests
             await context.BusinessCampaigns.AddRangeAsync(c1, c2);
             await context.SaveChangesAsync();
 
-            var result = await service.GetCampaignsAsync(null, null, null, 1, 10, Guid.NewGuid());
+            var result = await service.GetCampaignsAsync(null, null, null, 1, 10);
 
             Assert.NotNull(result);
             Assert.Equal(2, result.Metrics.TotalCampaigns);
@@ -182,11 +182,11 @@ public sealed class CampaignServiceTests
             await context.BusinessCampaigns.AddRangeAsync(c1, c2);
             await context.SaveChangesAsync();
 
-            var searchResult = await service.GetCampaignsAsync("tiền gửi", null, null, 1, 10, Guid.NewGuid());
+            var searchResult = await service.GetCampaignsAsync("tiền gửi", null, null, 1, 10);
             Assert.Single(searchResult.Campaigns.Items);
             Assert.Equal("CMP-DEPOSIT", searchResult.Campaigns.Items[0].Code);
 
-            var statusResult = await service.GetCampaignsAsync(null, "PLANNED", null, 1, 10, Guid.NewGuid());
+            var statusResult = await service.GetCampaignsAsync(null, "PLANNED", null, 1, 10);
             Assert.Single(statusResult.Campaigns.Items);
             Assert.Equal("CMP-LOAN", statusResult.Campaigns.Items[0].Code);
         }
@@ -282,7 +282,7 @@ public sealed class CampaignServiceTests
             await context.CampaignCustomers.AddRangeAsync(cust1, cust2);
             await context.SaveChangesAsync();
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
+            var detail = await service.GetCampaignByIdAsync(campaign.Id);
 
             Assert.NotNull(detail);
             Assert.Equal("CMP-DETAIL-01", detail.Code);
@@ -547,12 +547,12 @@ public sealed class CampaignServiceTests
     }
 
     [Fact]
-    public async Task DecideCampaignAsync_ApproveAsCreator_TransitionsToRunning()
+    public async Task DecideCampaignAsync_Approve_TransitionsToRunning()
     {
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, creator, _) = await SeedBasicTestDataAsync(context);
+            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -562,18 +562,14 @@ public sealed class CampaignServiceTests
                 Name = "Chiến dịch Chờ duyệt",
                 StartDate = new DateOnly(2026, 9, 1),
                 EndDate = new DateOnly(2026, 11, 30),
-                CreatedBy = creator.Id,
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id, creator.Id);
-            Assert.True(detail.CanApprove);
-
             var req = new CampaignDecisionRequestDto("APPROVE", "Đồng ý phê duyệt", 50000000m);
-            var result = await service.DecideCampaignAsync(campaign.Id, req, creator.Id);
+            var result = await service.DecideCampaignAsync(campaign.Id, req, Guid.NewGuid());
 
             Assert.Equal("RUNNING", result.Status);
             var updated = await context.BusinessCampaigns.FindAsync(campaign.Id);
@@ -896,7 +892,7 @@ public sealed class CampaignServiceTests
             });
             await context.SaveChangesAsync();
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
+            var detail = await service.GetCampaignByIdAsync(campaign.Id);
 
             Assert.Equal(1, detail.Metrics.InExecutionWorksCount);
             Assert.Equal(0, detail.Metrics.PendingWorksCount);
@@ -1251,7 +1247,7 @@ public sealed class CampaignServiceTests
                 service.DecideCampaignAsync(campaign.Id, request, emp1.Id));
 
             Assert.Equal(ErrorCodes.MakerCannotBeChecker, ex.ErrorCode);
-            Assert.Contains("không được tự duyệt hoặc từ chối", ex.Message);
+            Assert.Contains("không được tự phê duyệt", ex.Message);
         }
     }
 
@@ -1304,7 +1300,7 @@ public sealed class CampaignServiceTests
                 service.DecideCampaignAsync(campaign.Id, request, accountId));
 
             Assert.Equal(ErrorCodes.MakerCannotBeChecker, ex.ErrorCode);
-            Assert.Contains("không được tự duyệt hoặc từ chối", ex.Message);
+            Assert.Contains("không được tự phê duyệt", ex.Message);
         }
     }
 
@@ -1387,7 +1383,7 @@ public sealed class CampaignServiceTests
             var service = new CampaignService(
                 context,
                 NullLogger<CampaignService>.Instance,
-                new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)), CampaignTestAccess.All(context));
+                new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)));
             var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
@@ -1429,7 +1425,7 @@ public sealed class CampaignServiceTests
             var service = new CampaignService(
                 context,
                 NullLogger<CampaignService>.Instance,
-                new FixedTime(DateTimeOffset.Parse("2026-10-21T19:00:00+00:00", CultureInfo.InvariantCulture)), CampaignTestAccess.All(context));
+                new FixedTime(DateTimeOffset.Parse("2026-10-21T19:00:00+00:00", CultureInfo.InvariantCulture)));
             var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
@@ -1650,7 +1646,7 @@ public sealed class CampaignServiceTests
         {
             var (campaign, workType, _) = await SeedTargetCampaignAsync(context);
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
+            var detail = await service.GetCampaignByIdAsync(campaign.Id);
 
             var item = Assert.Single(detail.WorkTypes);
             Assert.Equal(workType.Id, item.WorkTypeId);

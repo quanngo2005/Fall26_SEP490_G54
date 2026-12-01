@@ -52,6 +52,8 @@ export class SuggestAllocationPopoverComponent extends LocalizedComponent implem
   readonly cancelled = output<void>();
   readonly created = output<SuggestAllocationRequest>();
 
+  protected readonly text = computed(() => this.localization.targetShared.suggestPopover);
+
   protected readonly basis = signal<SuggestionBasis>('TARGET_LAST_YEAR');
   protected readonly scope = signal<SuggestionScope>('CURRENT_KPI');
   protected readonly employeeScope = signal<SuggestionEmployeeScope>('ALL');

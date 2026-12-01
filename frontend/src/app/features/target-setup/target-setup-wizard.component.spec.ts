@@ -482,7 +482,7 @@ describe('TargetSetupWizardComponent', () => {
     fixture.detectChanges();
 
     expect(api.publish).toHaveBeenCalledOnceWith('by-1');
-    expect(navigate).toHaveBeenCalledWith(['/target-overview'], { queryParams: { year: 2026 } });
+    expect(navigate).toHaveBeenCalledWith(['/target-overview']);
   });
 
   it('shows why publishing was refused', () => {

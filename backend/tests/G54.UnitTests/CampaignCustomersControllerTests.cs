@@ -8,17 +8,14 @@ using G54.BLL.Common.Models;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Dtos.DataImport;
 using G54.BLL.Services;
-using G54.DAL;
-using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace G54.UnitTests;
 
-public sealed class CampaignCustomersControllerTests : IDisposable
+public sealed class CampaignCustomersControllerTests
 {
     private static readonly byte[] XlsxBytes = [0x50, 0x4B, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00];
 
@@ -27,19 +24,8 @@ public sealed class CampaignCustomersControllerTests : IDisposable
     private readonly FakeCustomerService customers = new();
     private readonly FakeImportService import = new();
 
-    private readonly AppDbContext db = new(new DbContextOptionsBuilder<AppDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-
-    public CampaignCustomersControllerTests()
-    {
-        db.BusinessCampaigns.Add(new BusinessCampaign { Id = campaignId, Code = "CMP-TEST", Name = "Test campaign" });
-        db.SaveChanges();
-    }
-
-    public void Dispose() => db.Dispose();
-
     private CampaignCustomersController CreateController(bool authenticated = true) =>
-        new(import, customers, Options.Create(new SystemParametersOptions()), CampaignTestAccess.All(db))
+        new(import, customers, Options.Create(new SystemParametersOptions()))
         {
             ControllerContext = new ControllerContext
             {
@@ -99,9 +85,9 @@ public sealed class CampaignCustomersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task GetTemplate_ReturnsTheXlsxFile()
+    public void GetTemplate_ReturnsTheXlsxFile()
     {
-        var result = Assert.IsType<FileContentResult>(await CreateController().GetTemplate(campaignId, CancellationToken.None));
+        var result = Assert.IsType<FileContentResult>(CreateController().GetTemplate());
 
         Assert.Equal("campaign-customers-template.xlsx", result.FileDownloadName);
         Assert.Equal(import.Template, result.FileContents);
@@ -181,7 +167,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
         public (Guid, Guid, Guid, Guid) LastReassign { get; private set; }
 
         public Task<CampaignCustomerListResultDto> ListAsync(
-            Guid campaignId, string? search, string? status, Guid? assigneeId, bool unassignedOnly, int page, int pageSize, Guid currentUserId,
+            Guid campaignId, string? search, string? status, Guid? assigneeId, bool unassignedOnly, int page, int pageSize,
             CancellationToken cancellationToken = default)
         {
             LastList = (campaignId, search, status, assigneeId, unassignedOnly, page, pageSize);

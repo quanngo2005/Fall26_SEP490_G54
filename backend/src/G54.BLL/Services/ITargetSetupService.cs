@@ -8,12 +8,6 @@ namespace G54.BLL.Services;
 /// </summary>
 public interface ITargetSetupService
 {
-    Task<DepartmentTargetHandoversDto> GetDepartmentHandoversAsync(
-        Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);
-
-    Task<DepartmentTargetHandoverDto> DecideDepartmentHandoverAsync(
-        Guid departmentId, DepartmentTargetDecisionRequest request, Guid userId, CancellationToken cancellationToken);
-
     /// <summary>
     /// Get the branch-year quarters, their current values, and metadata for editing.
     /// KPI ratios (NO_AGGREGATION) are read-only.

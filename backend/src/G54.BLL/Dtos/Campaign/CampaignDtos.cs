@@ -93,9 +93,7 @@ public sealed record CampaignOverviewMetricsDto(
 
 public sealed record CampaignListOverviewDto(
     CampaignOverviewMetricsDto Metrics,
-    PagedResult<CampaignSummaryDto> Campaigns,
-    bool CanCreate,
-    bool CanReview);
+    PagedResult<CampaignSummaryDto> Campaigns);
 
 // =========================================================================
 // Campaign Command DTOs

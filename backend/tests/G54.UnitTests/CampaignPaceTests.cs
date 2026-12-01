@@ -41,13 +41,13 @@ public sealed class CampaignPaceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
         var seed = await SeedAsync(db);
-        var service = new CampaignService(db, NullLogger<CampaignService>.Instance, new FixedTime(Now), CampaignTestAccess.All(db));
+        var service = new CampaignService(db, NullLogger<CampaignService>.Instance, new FixedTime(Now));
 
-        var result = await service.GetCampaignsAsync(null, "RUNNING", null, 1, 1, Guid.NewGuid());
+        var result = await service.GetCampaignsAsync(null, "RUNNING", null, 1, 1);
 
         Assert.Equal(2, result.Campaigns.TotalCount);
         Assert.Equal(1, result.Metrics.SlowCampaignCount); // counted over both pages
-        var slow = (await service.GetCampaignsAsync(null, "RUNNING", null, 1, 10, Guid.NewGuid())).Campaigns.Items
+        var slow = (await service.GetCampaignsAsync(null, "RUNNING", null, 1, 10)).Campaigns.Items
             .Single(c => c.Code == "SLOW");
         Assert.Equal(25m, slow.ProgressPercent); // 1 of 4 works done
         Assert.Equal(60m, slow.TimeElapsedPercent); // day 6 of 10
@@ -59,7 +59,7 @@ public sealed class CampaignPaceTests
         Assert.Equal(7m, slow.ActualValue); // the valid result only
         Assert.Equal(seed.SlowId, slow.Id);
 
-        var fast = (await service.GetCampaignsAsync(null, "RUNNING", null, 1, 10, Guid.NewGuid())).Campaigns.Items
+        var fast = (await service.GetCampaignsAsync(null, "RUNNING", null, 1, 10)).Campaigns.Items
             .Single(c => c.Code == "FAST");
         Assert.True(fast.PaceGap >= 0);
         Assert.Null(fast.KpiName); // its work types map to no KPI

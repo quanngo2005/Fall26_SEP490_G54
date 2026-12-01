@@ -33,8 +33,7 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        // The seed script runs as one command; the 30s default times out on a loaded CI runner.
-        ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false, CommandTimeout = 300 }.ConnectionString;
+        ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
         services.AddDataAccess(ConnectionString);
         // This fixture owns its EF services so each class can use a separate data source
@@ -159,116 +158,6 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             """);
 
         Assert.Equal(["DU_NO=VND=true", "HDV=VND=true"], rows);
-    }
-
-    [PostgresFact]
-    public async Task ResetAndReseedKeepsLegacyMoneyTargetsAndProgressInVnd()
-    {
-        var database = new DemoSeedDatabaseFixture();
-        try
-        {
-            await database.InitializeAsync();
-            await using var scope = database.Provider!.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await using var reset = typeof(DatabaseSeeder).Assembly.GetManifestResourceStream("G54.DAL.Scripts.reset_dev_business_data.sql")!;
-            using var reader = new StreamReader(reset);
-            var resetSql = await reader.ReadToEndAsync();
-            await db.Database.ExecuteSqlRawAsync(resetSql);
-
-            var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
-            await seeder.SeedAsync("demo-password-hash");
-            await seeder.SeedAsync("demo-password-hash");
-
-            var employeeTargets = await db.Database.SqlQueryRaw<string>("""
-                SELECT k.code || '|' || k.unit || '|' || p.period_type || '|' || (min(t.target_value) >= 1000000000)
-                FROM target_assignment t
-                JOIN kpi_definition k ON k.id = t.kpi_definition_id
-                JOIN evaluation_period p ON p.id = t.evaluation_period_id
-                WHERE k.code IN ('HDV', 'DU_NO') AND t.employee_id IS NOT NULL
-                GROUP BY k.code, k.unit, p.period_type
-                ORDER BY k.code, p.period_type::text
-                """).ToListAsync();
-            Assert.Equal([
-                "DU_NO|VND|MONTH|true", "DU_NO|VND|QUARTER|true", "DU_NO|VND|YEAR|true",
-                "HDV|VND|MONTH|true", "HDV|VND|QUARTER|true", "HDV|VND|YEAR|true",
-            ], employeeTargets);
-
-            var quarters = await db.Database.SqlQueryRaw<string>("""
-                SELECT trim_scale(parent.target_value)::text || '|' || trim_scale(sum(child.target_value))::text
-                FROM target_assignment parent
-                JOIN target_assignment child ON child.parent_assignment_id = parent.id
-                WHERE parent.id = '5eed0000-0000-0000-0015-000000000015'
-                  AND child.split_dimension = 'ORG' AND child.status = 'ACTIVE'
-                GROUP BY parent.target_value
-                """).ToListAsync();
-            Assert.Equal(["190000000000|190000000000"], quarters);
-
-            var progress = await db.Database.SqlQueryRaw<string>("""
-                SELECT k.code || '|' || (min(ap.value) >= 1000000000)
-                FROM actual_progress ap
-                JOIN target_assignment t ON t.id = ap.target_assignment_id
-                JOIN kpi_definition k ON k.id = t.kpi_definition_id
-                WHERE k.code IN ('HDV', 'DU_NO')
-                GROUP BY k.code ORDER BY k.code
-                """).ToListAsync();
-            Assert.Equal(["DU_NO|true", "HDV|true"], progress);
-
-            await AssertMoneySeedFeedbackAsync(db);
-        }
-        finally
-        {
-            await database.DisposeAsync();
-        }
-    }
-
-    [PostgresFact]
-    public async Task LegacyMoneyRepairConvertsKnownSeedRowsOnlyOnce()
-    {
-        var database = new DemoSeedDatabaseFixture();
-        try
-        {
-            await database.InitializeAsync();
-            await using var scope = database.Provider!.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var migrator = db.GetService<IMigrator>();
-            const string previous = "20261129103507_AddWorkTypeMultiplierRequests";
-            await migrator.MigrateAsync(previous);
-            await db.Database.ExecuteSqlRawAsync("""
-                UPDATE target_change_log SET unit = 'tỷ VND', old_value = 400, new_value = 440
-                WHERE id = md5('seed-2026-changelog-nv010-hdv')::uuid;
-
-                UPDATE target_assignment_feedback SET proposed_q4 = 90
-                WHERE id IN (md5('seed-2026-feedback-nv008')::uuid, '5eed0000-0000-0000-0036-000000000002');
-                """);
-
-            await migrator.MigrateAsync();
-            await AssertMoneySeedFeedbackAsync(db);
-            await migrator.MigrateAsync(previous);
-            await migrator.MigrateAsync();
-            await AssertMoneySeedFeedbackAsync(db);
-            var unrelatedProposal = await db.Database.SqlQueryRaw<decimal>("""
-                SELECT proposed_q4 FROM target_assignment_feedback
-                WHERE id = '5eed0000-0000-0000-0036-000000000002'
-                """).ToListAsync();
-            Assert.Equal([90m], unrelatedProposal);
-        }
-        finally
-        {
-            await database.DisposeAsync();
-        }
-    }
-
-    private static async Task AssertMoneySeedFeedbackAsync(AppDbContext db)
-    {
-        var rows = await db.Database.SqlQueryRaw<string>("""
-            SELECT unit || '|' || trim_scale(old_value)::text || '|' || trim_scale(new_value)::text
-            FROM target_change_log WHERE id = md5('seed-2026-changelog-nv010-hdv')::uuid
-            UNION ALL
-            SELECT trim_scale(proposed_q4)::text
-            FROM target_assignment_feedback WHERE id = md5('seed-2026-feedback-nv008')::uuid
-            ORDER BY 1
-            """).ToListAsync();
-        Assert.Equal(["90000000000", "VND|400000000000|440000000000"], rows);
     }
 
     [PostgresFact]
@@ -498,13 +387,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     public void TheLatestMigrationsAreInOrder()
     {
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
-        var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
+        var migrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToList();
 
-        Assert.Equal("20261130052142_AddDepartmentTargetHandovers", allMigrations[^1]);
-        Assert.Equal("20261129171550_RepairLegacyMoneySeedAmounts", allMigrations[^2]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^3]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^4]);
-        var migrations = allMigrations[..^4];
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", migrations[^1]);
+        migrations.RemoveAt(migrations.Count - 1);
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

@@ -19,7 +19,6 @@ public sealed partial class CampaignService(
     AppDbContext db,
     ILogger<CampaignService> logger,
     TimeProvider time,
-    CampaignAccess access,
     IOptions<SystemParametersOptions>? parameters = null,
     INotifier? notifier = null) : ICampaignService
 {
@@ -56,25 +55,21 @@ public sealed partial class CampaignService(
         Guid? objectiveId,
         int page,
         int pageSize,
-        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
         var safePage = Math.Max(page, 1);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
 
-        var readable = await access.QueryAsync(currentUserId, "read", PermissionScopes.Dept, cancellationToken);
-        var allCampaigns = readable.AsNoTracking();
-        var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
+        var allCampaigns = db.BusinessCampaigns.AsNoTracking();
 
         var totalCampaigns = await allCampaigns.CountAsync(cancellationToken);
         var runningCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Running, cancellationToken);
         var plannedCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Planned, cancellationToken);
         var completedCampaigns = await allCampaigns.CountAsync(c => c.Status == BusinessCampaignStatus.Completed, cancellationToken);
 
-        var scopedWorks = allCampaigns.SelectMany(c => c.Works);
-        var totalTasksGenerated = await scopedWorks.CountAsync(cancellationToken);
-        var totalCompletedTasks = await scopedWorks.CountAsync(
-            w => WorkStatusGroups.Completed.Contains(w.Status),
+        var totalTasksGenerated = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId != null, cancellationToken);
+        var totalCompletedTasks = await db.Works.AsNoTracking().CountAsync(
+            w => w.BusinessCampaignId != null && WorkStatusGroups.Completed.Contains(w.Status),
             cancellationToken);
 
         var query = allCampaigns;
@@ -140,24 +135,14 @@ public sealed partial class CampaignService(
 
         return new CampaignListOverviewDto(
             metrics,
-            new PagedResult<CampaignSummaryDto>(items, totalCount, safePage, safePageSize),
-            manageScope.CanCreate,
-            manageScope.CanReview);
+            new PagedResult<CampaignSummaryDto>(items, totalCount, safePage, safePageSize));
     }
 
     public async Task<CampaignDetailDto> GetCampaignByIdAsync(
         Guid id,
-        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var readable = await access.QueryAsync(currentUserId, "read", PermissionScopes.Dept, cancellationToken);
-        return await BuildDetailAsync(readable, id, currentUserId, cancellationToken);
-    }
-
-    private async Task<CampaignDetailDto> BuildDetailAsync(
-        IQueryable<BusinessCampaign> campaigns, Guid id, Guid currentUserId, CancellationToken cancellationToken)
-    {
-        var campaign = await campaigns
+        var campaign = await db.BusinessCampaigns
             .AsNoTracking()
             .Include(c => c.BusinessObjective)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
@@ -221,14 +206,7 @@ public sealed partial class CampaignService(
             customerClosed);
 
         var canGenerateBatchWork = campaign.Status is BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned;
-        var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
-        var canApprove = campaign.Status == BusinessCampaignStatus.Planned
-            && manageScope.CanReview && manageScope.Contains(campaign.OwnerDepartmentId);
-        if (canApprove)
-        {
-            var actor = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-            canApprove = !IsParticipant(participants.Select(p => p.EmployeeId), currentUserId, actor?.Id);
-        }
+        var canApprove = campaign.Status == BusinessCampaignStatus.Planned;
 
         return new CampaignDetailDto(
             campaign.Id,
@@ -256,14 +234,6 @@ public sealed partial class CampaignService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
-        manageScope.Require(PermissionScopes.Dept);
-        var creator = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-        if (manageScope.Level < AccessScope.AllLevel && !manageScope.Contains(creator?.DepartmentId))
-        {
-            throw new ForbiddenException("Không xác định được phòng ban sở hữu chiến dịch.");
-        }
-
         if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Trim().Length < 3 || request.Code.Trim().Length > 50)
         {
             throw new ValidationException("Mã chiến dịch là bắt buộc và phải từ 3 đến 50 ký tự.");
@@ -328,6 +298,7 @@ public sealed partial class CampaignService(
             }
         }
 
+        var creator = await ResolveEmployeeAsync(currentUserId, cancellationToken);
         var campaignId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         var campaign = new BusinessCampaign
@@ -341,7 +312,6 @@ public sealed partial class CampaignService(
             EndDate = request.EndDate,
             Status = BusinessCampaignStatus.Planned,
             CreatedBy = creator?.Id,
-            OwnerDepartmentId = creator?.DepartmentId,
             UpdatedAt = now
         };
 
@@ -384,7 +354,7 @@ public sealed partial class CampaignService(
 
         LogCampaignCreated(logger, campaign.Code, campaign.Id, null);
 
-        return await BuildDetailAsync(db.BusinessCampaigns, campaignId, currentUserId, cancellationToken);
+        return await GetCampaignByIdAsync(campaignId, cancellationToken);
     }
 
     public async Task<CampaignDetailDto> UpdateCampaignAsync(
@@ -393,8 +363,7 @@ public sealed partial class CampaignService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable
+        var campaign = await db.BusinessCampaigns
             .Include(c => c.CampaignWorkTypes)
             .Include(c => c.Participants)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
@@ -534,7 +503,7 @@ public sealed partial class CampaignService(
         await db.SaveChangesAsync(cancellationToken);
         LogCampaignUpdated(logger, campaign.Id, campaign.Name, null);
 
-        return await BuildDetailAsync(db.BusinessCampaigns, id, currentUserId, cancellationToken);
+        return await GetCampaignByIdAsync(id, cancellationToken);
     }
 
     public async Task DeleteCampaignAsync(
@@ -542,8 +511,7 @@ public sealed partial class CampaignService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+        var campaign = await db.BusinessCampaigns.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (campaign is null)
         {
             throw new NotFoundException("Chiến dịch", id);
@@ -590,8 +558,7 @@ public sealed partial class CampaignService(
             throw new ValidationException("Ngân sách phê duyệt không được là số âm.");
         }
 
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Branch, cancellationToken);
-        var campaign = await manageable
+        var campaign = await db.BusinessCampaigns
             .Include(c => c.Participants)
             .Include(c => c.BusinessObjective)
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
@@ -602,19 +569,18 @@ public sealed partial class CampaignService(
         }
 
         var currentEmployee = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-        if (IsParticipant(campaign.Participants.Select(p => p.EmployeeId), currentUserId, currentEmployee?.Id))
+        if (campaign.Participants.Any(p => p.EmployeeId == currentUserId || (currentEmployee != null && p.EmployeeId == currentEmployee.Id)))
         {
             throw new BusinessRuleException(
                 ErrorCodes.MakerCannotBeChecker,
-                "Người tham gia chiến dịch không được tự duyệt hoặc từ chối kế hoạch.");
+                "Nhân sự tham gia thực hiện chiến dịch không được tự phê duyệt kế hoạch chiến dịch.");
         }
 
         if (campaign.Status != BusinessCampaignStatus.Planned)
         {
             throw new BusinessRuleException(
                 ErrorCodes.Conflict,
-                "Chỉ có thể phê duyệt hoặc từ chối chiến dịch ở trạng thái Kế hoạch (PLANNED).",
-                409);
+                "Chỉ có thể phê duyệt hoặc từ chối chiến dịch ở trạng thái Kế hoạch (PLANNED).");
         }
 
         if (campaign.BusinessObjective != null && campaign.BusinessObjective.Status == BusinessObjectiveStatus.Cancelled)
@@ -682,8 +648,7 @@ public sealed partial class CampaignService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+        var campaign = await db.BusinessCampaigns.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (campaign is null)
         {
             throw new NotFoundException("Chiến dịch", id);
@@ -910,8 +875,7 @@ public sealed partial class CampaignService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+        var campaign = await db.BusinessCampaigns.FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
             ?? throw new NotFoundException("Chiến dịch", id);
 
         if (campaign.Status != BusinessCampaignStatus.Running)
@@ -942,8 +906,7 @@ public sealed partial class CampaignService(
             throw new ValidationException("Lý do hủy chiến dịch không được vượt quá 1000 ký tự.");
         }
 
-        var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Dept, cancellationToken);
-        var campaign = await manageable.FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+        var campaign = await db.BusinessCampaigns.FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
             ?? throw new NotFoundException("Chiến dịch", id);
 
         if (campaign.Status is not (BusinessCampaignStatus.Planned or BusinessCampaignStatus.Running))
@@ -1119,9 +1082,6 @@ public sealed partial class CampaignService(
         var share = Math.Round(value / count, 4, MidpointRounding.ToZero);
         return index == count - 1 ? value - (share * (count - 1)) : share;
     }
-
-    private static bool IsParticipant(IEnumerable<Guid> participantIds, Guid accountId, Guid? employeeId) =>
-        participantIds.Any(id => id == accountId || id == employeeId);
 
     private async Task<Employee?> ResolveEmployeeAsync(Guid userId, CancellationToken cancellationToken)
     {
