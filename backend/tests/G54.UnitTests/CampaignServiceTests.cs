@@ -560,8 +560,8 @@ public sealed class CampaignServiceTests
                 BusinessObjectiveId = objective.Id,
                 Code = "CMP-APPROVE-01",
                 Name = "Chiến dịch Chờ duyệt",
-                StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                StartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 CreatedBy = creator.Id,
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
@@ -595,8 +595,8 @@ public sealed class CampaignServiceTests
                 BusinessObjectiveId = objective.Id,
                 Code = "CMP-MAKER-CHECKER",
                 Name = "Chiến dịch BR-02",
-                StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                StartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };

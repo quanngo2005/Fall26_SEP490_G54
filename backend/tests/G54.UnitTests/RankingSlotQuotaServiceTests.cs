@@ -250,7 +250,8 @@ public sealed class RankingSlotQuotaServiceTests : IDisposable
     {
         var branch = new Department { Id = Guid.NewGuid(), Code = "BR-RATIO", Name = "Chi nhánh Ratio", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
         var pos = new JobPosition { Id = Guid.NewGuid(), Code = "POS-R", Title = "NV", Status = RecordStatus.Active };
-        var period = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-11", Name = "Tháng 11/2026", StartDate = new DateOnly(2026, 11, 1), EndDate = new DateOnly(2026, 11, 30), Status = PeriodStatus.Open };
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var period = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-11", Name = "Tháng 11/2026", StartDate = today.AddDays(-15), EndDate = today.AddDays(14), Status = PeriodStatus.Open };
         _db.Departments.Add(branch);
         _db.JobPositions.Add(pos);
         _db.EvaluationPeriods.Add(period);
