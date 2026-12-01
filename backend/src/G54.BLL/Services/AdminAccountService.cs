@@ -284,6 +284,8 @@ public sealed partial class AdminAccountService(
             throw new NotFoundException("Vai trò", request.RoleId);
         }
 
+        await EnsureRoleMatchesPositionAsync(employee.Id, request.RoleId, cancellationToken);
+
         var exactPattern = LikePattern.Exact(username);
         var usernameTaken = await dbContext.Accounts
             .AsNoTracking()
@@ -354,6 +356,8 @@ public sealed partial class AdminAccountService(
             throw new NotFoundException("Vai trò", request.RoleId);
         }
 
+        await EnsureRoleMatchesPositionAsync(account.EmployeeId, request.RoleId, cancellationToken);
+
         var currentRoles = account.UserRoles.ToList();
         if (currentRoles.Count != 1 || currentRoles[0].RoleId != request.RoleId)
         {
@@ -369,6 +373,34 @@ public sealed partial class AdminAccountService(
         }
 
         return await GetAccountDetailAsync(account.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// The role of an account follows the employee's job position (<see cref="PositionMapping"/>). A position with no mapping
+    /// (e.g. one created outside the import template) accepts any active role.
+    /// </summary>
+    private async Task EnsureRoleMatchesPositionAsync(Guid employeeId, Guid roleId, CancellationToken cancellationToken)
+    {
+        var positionCode = await dbContext.Employees
+            .AsNoTracking()
+            .Where(employee => employee.Id == employeeId)
+            .Select(employee => employee.JobPosition.Code)
+            .SingleAsync(cancellationToken);
+        var expectedRoleCode = PositionMapping.RoleCodeFor(positionCode);
+        if (expectedRoleCode is null)
+        {
+            return;
+        }
+
+        var roleCode = await dbContext.Roles
+            .AsNoTracking()
+            .Where(role => role.Id == roleId)
+            .Select(role => role.Code)
+            .SingleAsync(cancellationToken);
+        if (!string.Equals(roleCode, expectedRoleCode, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BusinessRuleException(ErrorCodes.RolePositionMismatch);
+        }
     }
 
     public async Task<ResetUserPasswordResultDto> ResetPasswordAsync(

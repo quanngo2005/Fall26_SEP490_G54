@@ -2,18 +2,22 @@ using G54.BLL.Common.Constants;
 
 namespace G54.BLL.Services.Import.EmployeeOrganization;
 
-/// <summary>Maps a template "Vị trí" code to the <c>job_position.code</c> and role code commit must assign.</summary>
+/// <summary>
+/// Maps a template "Vị trí" code to the <c>job_position.code</c> and the role code its account must hold.
+/// The role of an account always follows its job position through this mapping.
+/// </summary>
 public static class PositionMapping
 {
     private static readonly Dictionary<string, (string JobPositionCode, string RoleCode)> Map = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["TELLER"] = (JobPositionCodes.Teller, "EMPLOYEE"),
-        ["SALES_OFFICER"] = (JobPositionCodes.Sales, "EMPLOYEE"),
-        ["DEPT_MANAGER"] = (JobPositionCodes.DeptManager, "DEPT_MANAGER"),
-        ["BRANCH_MANAGER"] = (JobPositionCodes.BranchManager, "BRANCH_MANAGER"),
-        ["QA"] = (JobPositionCodes.Qa, "VERIFIER"),
-        ["HR_OFFICER"] = (JobPositionCodes.HrOfficer, "HR_OFFICER"),
-        ["SYS_ADMIN"] = (JobPositionCodes.SysAdmin, "SYSTEM_ADMIN"),
+        ["TELLER"] = (JobPositionCodes.Teller, RoleCodes.Employee),
+        ["SALES_OFFICER"] = (JobPositionCodes.Sales, RoleCodes.Employee),
+        ["TELLER_MANAGER"] = (JobPositionCodes.TellerManager, RoleCodes.DeptManager),
+        ["SALES_MANAGER"] = (JobPositionCodes.SalesManager, RoleCodes.DeptManager),
+        ["BRANCH_MANAGER"] = (JobPositionCodes.BranchManager, RoleCodes.BranchManager),
+        ["QA"] = (JobPositionCodes.Qa, RoleCodes.Verifier),
+        ["HR_OFFICER"] = (JobPositionCodes.HrOfficer, RoleCodes.HrOfficer),
+        ["SYS_ADMIN"] = (JobPositionCodes.SysAdmin, RoleCodes.SystemAdmin),
     };
 
     /// <summary>Template codes in dropdown order.</summary>
@@ -26,6 +30,12 @@ public static class PositionMapping
     /// <summary>The role an account gets for a <c>job_position.code</c>, or null when the position has no mapping.</summary>
     public static string? RoleCodeFor(string jobPositionCode)
     {
+        // Employees still on the retired generic manager position keep the manager role until they are moved.
+        if (string.Equals(jobPositionCode, JobPositionCodes.DeptManager, StringComparison.OrdinalIgnoreCase))
+        {
+            return RoleCodes.DeptManager;
+        }
+
         foreach (var (position, role) in Map.Values)
         {
             if (string.Equals(position, jobPositionCode, StringComparison.OrdinalIgnoreCase))

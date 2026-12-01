@@ -29,7 +29,7 @@ public sealed class EmployeeImportServiceTests
             .Options;
         var db = new AppDbContext(options);
 
-        foreach (var code in new[] { "TELLER", "SALES", "DEPT_MANAGER", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
+        foreach (var code in new[] { "TELLER", "SALES", "TELLER_MANAGER", "SALES_MANAGER", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
         {
             db.JobPositions.Add(new JobPosition { Id = Guid.NewGuid(), Code = code, Title = code, Status = RecordStatus.Active });
         }
@@ -321,7 +321,7 @@ public sealed class EmployeeImportServiceTests
         var (_, service) = Create(seedUnrelatedEmployee: false);
 
         using var file = Workbook(
-            ("NV010", "Quản lý lỗi email", "bad-email", "DEPT_MANAGER", "", "ACTIVE"),
+            ("NV010", "Quản lý lỗi email", "bad-email", "SALES_MANAGER", "", "ACTIVE"),
             ("NV001", "Nhân viên cấp 1", "nv001@example.test", "TELLER", "NV010", "ACTIVE"),
             ("NV002", "Nhân viên cấp 2", "nv002@example.test", "TELLER", "NV001", "ACTIVE"),
             ("NV003", "Nhân viên độc lập", "nv003@example.test", "TELLER", "", "ACTIVE"));
@@ -410,6 +410,19 @@ public sealed class EmployeeImportServiceTests
         Assert.Equal("Tên mới", saved.FullName);
         Assert.Equal("moi@bank.local", saved.Email);
         Assert.Equal(EmployeeStatus.OnLeave, saved.Status);
+    }
+
+    [Fact]
+    public async Task CommitAsync_PositionChangedToHead_MovesTheExistingAccountOntoTheManagerRole()
+    {
+        var (db, service) = Create(seedUnrelatedEmployee: false);
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER", "", "ACTIVE")), CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER_MANAGER", "", "ACTIVE")), CancellationToken.None);
+
+        var roles = await db.UserRoles.AsNoTracking().Select(u => u.Role.Code).ToListAsync();
+        Assert.Equal(["DEPT_MANAGER"], roles);
     }
 
     [Fact]

@@ -113,7 +113,7 @@ INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, unit, agg
  ('5eed0000-0000-0000-0005-000000000121', '5eed0000-0000-0000-0003-00000000000c', 'KPI_CASH_TXN',      'Giao dịch tiền mặt',                     'Giao dịch nộp/rút tiền mặt thành công',                  'GD',     'SUM',            'HIGHER_BETTER')
 ON CONFLICT DO NOTHING;
 
--- Only two job positions; managers hold one of them and get the DEPT_MANAGER role.
+-- Staff positions: every KPI chain in the demo is built on these two.
 INSERT INTO job_position (id, code, title, description) VALUES
  ('5eed0000-0000-0000-0006-000000000001', 'SALES',  'Chuyên viên Kinh doanh', 'Bán hàng, phát triển khách hàng'),
  ('5eed0000-0000-0000-0006-000000000002', 'TELLER', 'Giao dịch viên',         'Giao dịch tại quầy')
@@ -127,6 +127,16 @@ INSERT INTO job_position (id, code, title, description) VALUES
  ('5eed0000-0000-0000-0006-000000000006', 'HR_OFFICER',      'Chuyên viên nhân sự',  'Quản lý nhân sự'),
  ('5eed0000-0000-0000-0006-000000000007', 'SYS_ADMIN',       'Quản trị hệ thống',    'Quản trị hệ thống')
 ON CONFLICT DO NOTHING;
+
+-- Department heads hold the position of the department they lead (Teller or Sales); each runs a personal KPI as well
+-- as managing the department. The generic DEPT_MANAGER position is retired. The role follows the position
+-- (PositionMapping): TELLER/SALES -> EMPLOYEE, TELLER_MANAGER/SALES_MANAGER -> DEPT_MANAGER, BRANCH_MANAGER ->
+-- BRANCH_MANAGER, QA -> VERIFIER, HR_OFFICER -> HR_OFFICER, SYS_ADMIN -> SYSTEM_ADMIN.
+INSERT INTO job_position (id, code, title, description) VALUES
+ ('5eed0000-0000-0000-0006-000000000008', 'TELLER_MANAGER', 'Trưởng phòng Giao dịch',  'Quản lý phòng giao dịch và chạy KPI cá nhân'),
+ ('5eed0000-0000-0000-0006-000000000009', 'SALES_MANAGER',  'Trưởng phòng Kinh doanh', 'Quản lý phòng kinh doanh và chạy KPI cá nhân')
+ON CONFLICT DO NOTHING;
+UPDATE job_position SET status = 'INACTIVE' WHERE code = 'DEPT_MANAGER' AND status = 'ACTIVE';
 
 -- ---------------------------------------------------------------------------
 -- Evaluation profiles, one per position (ACTIVE profiles must total 100% - checked at commit)
@@ -163,6 +173,37 @@ ON CONFLICT DO NOTHING;
 -- RestructureEvaluationProfileItemTree resets ACTIVE profiles to DRAFT; reactivate the seeded ones once reseeded.
 UPDATE evaluation_profile SET status = 'ACTIVE'
 WHERE id IN ('5eed0000-0000-0000-0002-000000000001', '5eed0000-0000-0000-0002-000000000002')
+  AND status = 'DRAFT';
+
+-- Department head profiles. PLACEHOLDER WEIGHTS: the same KPI tree as the staff profiles with the weights split evenly
+-- (largest remainder) so the demo can score the heads; the team still has to set the real weights.
+INSERT INTO evaluation_profile (id, job_position_id, code, name, description, version, effective_from, status) VALUES
+ ('5eed0000-0000-0000-0002-000000000005', '5eed0000-0000-0000-0006-000000000009', 'EP-SALES-MANAGER',  'Hồ sơ đánh giá Trưởng phòng Kinh doanh', 'Tỷ trọng tạm, chờ nhóm chốt', 1, '2026-01-01', 'ACTIVE'),
+ ('5eed0000-0000-0000-0002-000000000006', '5eed0000-0000-0000-0006-000000000008', 'EP-TELLER-MANAGER', 'Hồ sơ đánh giá Trưởng phòng Giao dịch',  'Tỷ trọng tạm, chờ nhóm chốt', 1, '2026-01-01', 'ACTIVE')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO evaluation_profile_item (id, evaluation_profile_id, parent_item_id, kpi_definition_id, name, weight_percent, display_order)
+SELECT ('5eed0000-0000-0000-0004-000000000' || p.prefix || i.suffix)::uuid,
+       p.profile_id::uuid,
+       CASE WHEN i.parent_suffix IS NULL THEN NULL
+            ELSE ('5eed0000-0000-0000-0004-000000000' || p.prefix || i.parent_suffix)::uuid END,
+       i.kpi_id::uuid, i.name, i.weight, i.display_order
+FROM (VALUES ('5', '5eed0000-0000-0000-0002-000000000005'), ('6', '5eed0000-0000-0000-0002-000000000006')) AS p(prefix, profile_id)
+CROSS JOIN (VALUES
+    ('01', NULL, NULL, 'Kinh doanh',         34::numeric, 1),
+    ('02', NULL, NULL, 'Chất lượng dịch vụ', 33::numeric, 2),
+    ('03', NULL, NULL, 'Tuân thủ',           33::numeric, 3),
+    ('04', '01', '5eed0000-0000-0000-0005-000000000001', NULL, 34::numeric, 1),
+    ('05', '01', '5eed0000-0000-0000-0005-000000000002', NULL, 33::numeric, 2),
+    ('06', '01', '5eed0000-0000-0000-0005-000000000003', NULL, 33::numeric, 3),
+    ('07', '02', '5eed0000-0000-0000-0005-000000000004', NULL, 50::numeric, 1),
+    ('08', '02', '5eed0000-0000-0000-0005-000000000005', NULL, 50::numeric, 2),
+    ('09', '03', '5eed0000-0000-0000-0005-000000000006', NULL, 100::numeric, 1)
+) AS i(suffix, parent_suffix, kpi_id, name, weight, display_order)
+ORDER BY i.parent_suffix NULLS FIRST, i.suffix
+ON CONFLICT DO NOTHING;
+UPDATE evaluation_profile SET status = 'ACTIVE'
+WHERE id IN ('5eed0000-0000-0000-0002-000000000005', '5eed0000-0000-0000-0002-000000000006')
   AND status = 'DRAFT';
 
 -- Year Target Import (BRANCH_YEAR_KPI_IMPORT_DESIGN.md, D11): a position's applicable KPIs come from its
@@ -249,7 +290,7 @@ VALUES ('5eed0000-0000-0000-0007-0000000000f1', 'DEMO-F1-NO-ACCOUNT', 'Demo F1 A
 ON CONFLICT DO NOTHING;
 
 -- NV015-NV021: staff of the extra departments (KHCN, KHDN: SALES; DVKH: TELLER), so each has headcount in the
--- Allocation grid. The first of each department is its head.
+-- Allocation grid. The first of each department is its head (moved to the head position below).
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id) VALUES
  ('5eed0000-0000-0000-0007-00000000000f', 'NV015', 'Trịnh Hoài Nam',   'nam.trinh@progest.local',   '0901000015', '5eed0000-0000-0000-0001-000000000008', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-000000000010', 'NV016', 'Lương Thị Hạnh',   'hanh.luong@progest.local',  '0901000016', '5eed0000-0000-0000-0001-000000000008', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-00000000000f'),
@@ -259,6 +300,19 @@ INSERT INTO employee (id, employee_code, full_name, email, phone, department_id,
  ('5eed0000-0000-0000-0007-000000000014', 'NV020', 'Tạ Minh Tuấn',     'tuan.ta@progest.local',     '0901000020', '5eed0000-0000-0000-0001-00000000000a', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-000000000015', 'NV021', 'Phan Thùy Linh',   'linh.phan@progest.local',   '0901000021', '5eed0000-0000-0000-0001-00000000000a', '5eed0000-0000-0000-0006-000000000002', '5eed0000-0000-0000-0007-000000000014')
 ON CONFLICT DO NOTHING;
+
+-- Every demo employee holds the position of the work they do; the role of the account follows it (DatabaseSeeder).
+-- The inserts above keep the staff position the rows were first seeded with; this also fixes databases seeded earlier.
+UPDATE employee e SET job_position_id = jp.id
+FROM (VALUES
+    ('NV001', 'BRANCH_MANAGER'),
+    ('NV002', 'SALES_MANAGER'), ('NV011', 'SALES_MANAGER'), ('NV015', 'SALES_MANAGER'), ('NV018', 'SALES_MANAGER'),
+    ('NV003', 'TELLER_MANAGER'), ('NV020', 'TELLER_MANAGER'),
+    ('NV013', 'SYS_ADMIN'),
+    ('NV014', 'QA'), ('NV022', 'QA')
+) AS m(employee_code, position_code)
+JOIN job_position jp ON jp.code = m.position_code
+WHERE e.employee_code = m.employee_code AND e.job_position_id <> jp.id;
 
 -- ---------------------------------------------------------------------------
 -- Access control: six roles only (EMPLOYEE, DEPT_MANAGER, BRANCH_MANAGER, HR_OFFICER, VERIFIER, SYSTEM_ADMIN)
@@ -327,88 +381,99 @@ INSERT INTO permission (id, code, name, resource, action) VALUES
  ('5eed0000-0000-0000-0009-000000000034', 'AI_REVIEW_FLAG_REVIEW', 'Xác nhận hoặc bỏ qua đoạn ghi âm cần nghe lại', 'ai_review_flag', 'review'),
  ('5eed0000-0000-0000-0009-000000000035', 'CALL_RECORDING_PLAY', 'Nghe ghi âm cuộc gọi', 'call_recording', 'play'),
  ('5eed0000-0000-0000-0009-000000000036', 'SERVICE_RATING_IMPORT_MANAGE', 'Import đánh giá dịch vụ', 'service_rating_import', 'manage'),
- ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update')
+ ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update'),
+ ('5eed0000-0000-0000-0009-000000000038', 'QUEUE_COUNTER_OPERATE',   'Điều hành quầy cá nhân', 'queue_counter', 'operate'),
+ ('5eed0000-0000-0000-0009-000000000039', 'QUEUE_COUNTER_SUPERVISE', 'Điều phối sảnh',         'queue_counter', 'supervise')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO role_permission (role_id, permission_id, scope)
-SELECT r.id, p.id, m.scope
+-- ---------------------------------------------------------------------------
+-- Standard permission matrix (docs/api/ROLE_PERMISSION_MATRIX_CONTRACT.md "Standard matrix").
+-- One row per role and permission, scopes Own / Dept / Branch / All only. SYSTEM_ADMIN holds every permission at All
+-- except the ones the business keeps out of its hands (DatabaseSeeder.SystemAdminExcludedPermissions).
+-- Grants of the six roles that are not in this matrix, or have another scope, are removed, so every database ends up
+-- with the same matrix. The migration StandardizeRolePermissionMatrix applies the same matrix to existing databases.
+-- ---------------------------------------------------------------------------
+CREATE TEMP TABLE standard_role_permission ON COMMIT DROP AS
+SELECT m.role_code, m.permission_code, m.scope
 FROM (VALUES
-    -- Campaign customer contact tracking (docs/api/CAMPAIGN_CONTRACT.md §5); own-scope for every role that can be a campaign participant or owner.
-    ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'), ('DEPT_MANAGER', 'CAMPAIGN_CONTACT', 'Own'), ('BRANCH_MANAGER', 'CAMPAIGN_CONTACT', 'Own'),
-    ('SYSTEM_ADMIN', 'WORK_READ', 'All'), ('SYSTEM_ADMIN', 'WORK_CREATE', 'All'), ('SYSTEM_ADMIN', 'WORK_UPDATE', 'All'),
-    ('SYSTEM_ADMIN', 'SUBMISSION_READ', 'All'), ('SYSTEM_ADMIN', 'SUBMISSION_CREATE', 'All'), ('SYSTEM_ADMIN', 'VERIFICATION_DECIDE', 'All'),
-    ('SYSTEM_ADMIN', 'KPI_READ', 'All'), ('SYSTEM_ADMIN', 'KPI_MANAGE', 'All'), ('SYSTEM_ADMIN', 'TARGET_MANAGE', 'All'), ('SYSTEM_ADMIN', 'EVALUATION_READ', 'All'),
-    ('SYSTEM_ADMIN', 'EMPLOYEE_READ', 'All'), ('SYSTEM_ADMIN', 'EVALUATION_SUBMIT', 'All'), ('SYSTEM_ADMIN', 'EVALUATION_CALIBRATE', 'All'),
-    ('SYSTEM_ADMIN', 'EVALUATION_CALCULATE', 'All'), ('SYSTEM_ADMIN', 'EVALUATION_FINALIZE', 'All'), ('SYSTEM_ADMIN', 'CAMPAIGN_READ', 'All'), ('SYSTEM_ADMIN', 'CAMPAIGN_MANAGE', 'All'), 
-    ('SYSTEM_ADMIN', 'HANDOVER_CREATE', 'All'), ('SYSTEM_ADMIN', 'HANDOVER_SET_SHARE', 'All'),
-    ('SYSTEM_ADMIN', 'HANDOVER_RESPOND', 'All'), ('SYSTEM_ADMIN', 'HANDOVER_MANAGE', 'All'),
-    ('DEPT_MANAGER', 'WORK_READ', 'Department'), ('DEPT_MANAGER', 'WORK_CREATE', 'Department'), ('DEPT_MANAGER', 'WORK_UPDATE', 'Department'),
-    ('DEPT_MANAGER', 'SUBMISSION_READ', 'Department'), ('DEPT_MANAGER', 'VERIFICATION_DECIDE', 'Department'),
-    ('DEPT_MANAGER', 'KPI_READ', 'All'), ('DEPT_MANAGER', 'TARGET_MANAGE', 'Department'), ('DEPT_MANAGER', 'EVALUATION_READ', 'Department'),
-    ('DEPT_MANAGER', 'EMPLOYEE_READ', 'Department'), ('DEPT_MANAGER', 'EVALUATION_SUBMIT', 'Department'), ('DEPT_MANAGER', 'EVALUATION_CALIBRATE', 'Department'), ('DEPT_MANAGER', 'EVALUATION_CALCULATE', 'Department'),
-    ('DEPT_MANAGER', 'CAMPAIGN_READ', 'Department'), ('DEPT_MANAGER', 'CAMPAIGN_MANAGE', 'Department'), ('DEPT_MANAGER', 'HANDOVER_CREATE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_SET_SHARE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('DEPT_MANAGER', 'HANDOVER_MANAGE', 'Own'),
-    ('VERIFIER', 'SUBMISSION_READ', 'Department'), ('VERIFIER', 'VERIFICATION_DECIDE', 'Department'), ('VERIFIER', 'KPI_READ', 'All'),
-    ('EMPLOYEE', 'QUEUE_COUNTER_OPERATE', 'Own'), ('DEPT_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Dept'), ('BRANCH_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Branch'),
-    ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'), ('EMPLOYEE', 'SUBMISSION_READ', 'Own'),
-    ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'), ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'),
-    ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'), ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
-    ('SYSTEM_ADMIN', 'ORGANIZATION_READ', 'All'), ('SYSTEM_ADMIN', 'ORGANIZATION_READ', 'All'), ('BRANCH_MANAGER', 'ORGANIZATION_READ', 'Branch'),
-    ('DEPT_MANAGER', 'ORGANIZATION_READ', 'Dept'), ('DEPT_MANAGER', 'ORGANIZATION_READ', 'Dept'),
-    -- Managers only: the system administrator administers the system, not the organization's job positions.
-    ('BRANCH_MANAGER', 'JOB_POSITION_MANAGE', 'Branch'), ('DEPT_MANAGER', 'JOB_POSITION_MANAGE', 'Dept'), ('DEPT_MANAGER', 'JOB_POSITION_MANAGE', 'Dept'),
-    -- Admin writes evaluation profiles; the Branch Manager approves them (docs/BPMS_AI_Agent_Context.md).
-    ('BRANCH_MANAGER', 'EVALUATION_PROFILE_APPROVE', 'All'),
-    -- The Branch Manager owns business objectives and approves KPIs; the Department Manager reads objectives of the department.
-    ('DEPT_MANAGER', 'OBJECTIVE_READ', 'Dept'), ('DEPT_MANAGER', 'OBJECTIVE_READ', 'Dept'), ('BRANCH_MANAGER', 'OBJECTIVE_READ', 'Branch'),
-    ('BRANCH_MANAGER', 'OBJECTIVE_MANAGE', 'All'), ('BRANCH_MANAGER', 'KPI_REQUEST', 'All'), ('BRANCH_MANAGER', 'KPI_APPROVE', 'All'),
-    ('SYSTEM_ADMIN', 'AUDIT_LOG_VIEW', 'All'),
-    ('SYSTEM_ADMIN', 'NOTIFICATION_READ', 'All'), ('DEPT_MANAGER', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'),
-    ('VERIFIER', 'NOTIFICATION_READ', 'Own'), ('VERIFIER', 'NOTIFICATION_READ', 'Own'), ('HR_OFFICER', 'NOTIFICATION_READ', 'Own'),
-    ('HR_OFFICER', 'EMPLOYEE_READ', 'All'), ('HR_OFFICER', 'ORGANIZATION_READ', 'All'), ('HR_OFFICER', 'EVALUATION_READ', 'All'),
-    ('BRANCH_MANAGER', 'EVALUATION_FINALIZE', 'Branch'), ('VERIFIER', 'EVALUATION_READ', 'Own'), ('VERIFIER', 'EVALUATION_READ', 'Own'), ('SYSTEM_ADMIN', 'ROLE_UPDATE', 'All'), ('SYSTEM_ADMIN', 'WORK_TYPE_MANAGE', 'All'),
-    ('SYSTEM_ADMIN', 'NOTIFICATION_SEND', 'All'), ('SYSTEM_ADMIN', 'TRANSACTION_IMPORT_MANAGE', 'All'),
-    ('SYSTEM_ADMIN', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('DEPT_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'),
-    ('BRANCH_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('VERIFIER', 'TRANSACTION_IMPORT_MANAGE', 'All'),
-    -- Service rating import (docs/api/SERVICE_RATING_IMPORT_CONTRACT.md); the migration AddServiceRatingImport grants the same on an existing database.
-    ('SYSTEM_ADMIN', 'SERVICE_RATING_IMPORT_MANAGE', 'All'), ('DEPT_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
-    ('BRANCH_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'), ('VERIFIER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
-    ('DEPT_MANAGER', 'NOTIFICATION_SEND', 'Dept'),
-    ('DEPT_MANAGER', 'QUALITY_FLAG_CREATE', 'Dept'), ('DEPT_MANAGER', 'QUALITY_FLAG_REWORK', 'Dept'),
-    ('BRANCH_MANAGER', 'QUALITY_FLAG_CREATE', 'Branch'), ('BRANCH_MANAGER', 'QUALITY_FLAG_REWORK', 'Branch'),
-    -- QA quality control (docs/api/QUALITY_ASSURANCE_CONTRACT.md); the migration AddQualityAssurance grants the same on an existing database.
-    ('SYSTEM_ADMIN', 'QUALITY_FLAG_CREATE', 'All'), ('SYSTEM_ADMIN', 'QUALITY_FLAG_READ', 'All'), ('SYSTEM_ADMIN', 'QUALITY_FLAG_REWORK', 'All'), ('SYSTEM_ADMIN', 'QUALITY_FLAG_DISMISS', 'All'), ('SYSTEM_ADMIN', 'QA_SAMPLE_READ', 'All'), ('SYSTEM_ADMIN', 'QA_SAMPLE_DECIDE', 'All'), ('VERIFIER', 'QUALITY_FLAG_CREATE', 'All'), ('VERIFIER', 'QUALITY_FLAG_READ', 'All'), ('VERIFIER', 'QUALITY_FLAG_REWORK', 'All'), ('VERIFIER', 'QUALITY_FLAG_DISMISS', 'All'), ('VERIFIER', 'QA_SAMPLE_READ', 'All'), ('VERIFIER', 'QA_SAMPLE_DECIDE', 'All'),
-    -- Risk events (docs/api/RISK_EVENT_CONTRACT.md §9): QA and administrators record and reverse; managers read within their scope.
-    ('SYSTEM_ADMIN', 'RISK_EVENT_CREATE', 'All'), ('SYSTEM_ADMIN', 'RISK_EVENT_READ', 'All'), ('SYSTEM_ADMIN', 'RISK_EVENT_CONFIRM', 'All'), ('SYSTEM_ADMIN', 'RISK_EVENT_DISMISS', 'All'), ('SYSTEM_ADMIN', 'RISK_EVENT_RESOLVE', 'All'), ('SYSTEM_ADMIN', 'RISK_EVENT_REVERSE', 'All'), ('VERIFIER', 'RISK_EVENT_CREATE', 'All'), ('VERIFIER', 'RISK_EVENT_READ', 'All'), ('VERIFIER', 'RISK_EVENT_CONFIRM', 'All'), ('VERIFIER', 'RISK_EVENT_DISMISS', 'All'), ('VERIFIER', 'RISK_EVENT_RESOLVE', 'All'), ('VERIFIER', 'RISK_EVENT_REVERSE', 'All'),
-    ('DEPT_MANAGER', 'RISK_EVENT_READ', 'Dept'),
-    -- AI call triage (docs/api/CALL_RECORDING_AI_TRIAGE_CONTRACT.md §2); the migration AddCallRecordingAiTriage grants the same on an existing database.
-    ('SYSTEM_ADMIN', 'AI_REVIEW_FLAG_READ', 'All'), ('SYSTEM_ADMIN', 'AI_REVIEW_FLAG_REVIEW', 'All'), ('SYSTEM_ADMIN', 'CALL_RECORDING_PLAY', 'All'), ('VERIFIER', 'AI_REVIEW_FLAG_READ', 'All'), ('VERIFIER', 'AI_REVIEW_FLAG_REVIEW', 'All'), ('VERIFIER', 'CALL_RECORDING_PLAY', 'All'),
-    -- Data Import (docs/api/DATA_IMPORT_CONTRACT.md): Admin-only, per BPMS_AI_Agent_Context.md.
-    ('SYSTEM_ADMIN', 'DATA_IMPORT', 'All'), ('SYSTEM_ADMIN', 'DATA_IMPORT', 'All'),
-    -- System parameters (SCR-ADM-04, docs/api/SYSTEM_PARAMETER_CONTRACT.md).
-    ('SYSTEM_ADMIN', 'SYSTEM_PARAMETER_VIEW', 'All'), ('SYSTEM_ADMIN', 'SYSTEM_PARAMETER_UPDATE', 'All'),
-    ('SYSTEM_ADMIN', 'SYSTEM_PARAMETER_VIEW', 'All'), ('SYSTEM_ADMIN', 'SYSTEM_PARAMETER_UPDATE', 'All'),
-    -- Reconciliation (docs/api/RECONCILIATION_CONTRACT.md); the migration GrantReconciliationRead grants the same on an existing database.
-    ('VERIFIER', 'RECONCILIATION_READ', 'All'), ('SYSTEM_ADMIN', 'RECONCILIATION_READ', 'All'), ('SYSTEM_ADMIN', 'RECONCILIATION_READ', 'All'),
-    ('BRANCH_MANAGER', 'RECONCILIATION_READ', 'Branch'), ('DEPT_MANAGER', 'RECONCILIATION_READ', 'Dept'),
-    ('DEPT_MANAGER', 'RECONCILIATION_READ', 'Dept'),
-    -- The verifier is the QA / inspector of the system (the former QA role was merged into VERIFIER).
-    ('VERIFIER', 'RECONCILIATION_READ', 'All'), ('VERIFIER', 'TRANSACTION_IMPORT_MANAGE', 'All'),
-    ('VERIFIER', 'QUALITY_FLAG_CREATE', 'All'), ('VERIFIER', 'QUALITY_FLAG_READ', 'All'), ('VERIFIER', 'QUALITY_FLAG_REWORK', 'All'), ('VERIFIER', 'QUALITY_FLAG_DISMISS', 'All'),
-    ('VERIFIER', 'QA_SAMPLE_READ', 'All'), ('VERIFIER', 'QA_SAMPLE_DECIDE', 'All'),
-    ('VERIFIER', 'RISK_EVENT_CREATE', 'All'), ('VERIFIER', 'RISK_EVENT_READ', 'All'), ('VERIFIER', 'RISK_EVENT_CONFIRM', 'All'), ('VERIFIER', 'RISK_EVENT_DISMISS', 'All'), ('VERIFIER', 'RISK_EVENT_RESOLVE', 'All'), ('VERIFIER', 'RISK_EVENT_REVERSE', 'All')
-) AS m(role_code, permission_code, scope)
-JOIN role r ON r.code = m.role_code
-JOIN permission p ON p.code = m.permission_code
-ON CONFLICT DO NOTHING;
+    -- Teller, Sales Officer: their own work, results, KPIs and evaluation.
+    ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'),
+    ('EMPLOYEE', 'SUBMISSION_READ', 'Own'), ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'),
+    ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'), ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'),
+    ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
+    ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'), ('EMPLOYEE', 'QUEUE_COUNTER_OPERATE', 'Own'),
 
--- BRANCH_MANAGER inherits the DEPT_MANAGER grants with department scopes widened to Branch (the same copy the migration
--- GrantWorkAccessToOrganizationRoles performs), because a fresh database has no DEPT_MANAGER grants when migrations run.
+    -- Department head (Trưởng phòng Giao dịch / Kinh doanh): manages the department and runs a personal KPI (own work
+    -- and results; a result they submit is verified by someone else, VerificationService rejects self-verification).
+    ('DEPT_MANAGER', 'WORK_READ', 'Dept'), ('DEPT_MANAGER', 'WORK_CREATE', 'Dept'), ('DEPT_MANAGER', 'WORK_UPDATE', 'Dept'),
+    ('DEPT_MANAGER', 'SUBMISSION_READ', 'Dept'), ('DEPT_MANAGER', 'SUBMISSION_CREATE', 'Own'), ('DEPT_MANAGER', 'VERIFICATION_DECIDE', 'Dept'),
+    ('DEPT_MANAGER', 'KPI_READ', 'All'), ('DEPT_MANAGER', 'TARGET_MANAGE', 'Dept'), ('DEPT_MANAGER', 'OBJECTIVE_READ', 'Dept'),
+    ('DEPT_MANAGER', 'EVALUATION_READ', 'Dept'), ('DEPT_MANAGER', 'EVALUATION_SUBMIT', 'Dept'),
+    ('DEPT_MANAGER', 'EVALUATION_CALIBRATE', 'Dept'), ('DEPT_MANAGER', 'EVALUATION_CALCULATE', 'Dept'),
+    ('DEPT_MANAGER', 'EMPLOYEE_READ', 'Dept'), ('DEPT_MANAGER', 'ORGANIZATION_READ', 'Dept'), ('DEPT_MANAGER', 'JOB_POSITION_MANAGE', 'Dept'),
+    ('DEPT_MANAGER', 'CAMPAIGN_READ', 'Dept'), ('DEPT_MANAGER', 'CAMPAIGN_MANAGE', 'Dept'), ('DEPT_MANAGER', 'CAMPAIGN_CONTACT', 'Own'),
+    ('DEPT_MANAGER', 'HANDOVER_CREATE', 'Own'), ('DEPT_MANAGER', 'HANDOVER_SET_SHARE', 'Own'),
+    ('DEPT_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('DEPT_MANAGER', 'HANDOVER_MANAGE', 'Own'),
+    ('DEPT_MANAGER', 'NOTIFICATION_READ', 'Own'), ('DEPT_MANAGER', 'NOTIFICATION_SEND', 'Dept'),
+    ('DEPT_MANAGER', 'QUALITY_FLAG_CREATE', 'Dept'), ('DEPT_MANAGER', 'QUALITY_FLAG_REWORK', 'Dept'),
+    ('DEPT_MANAGER', 'RISK_EVENT_READ', 'Dept'), ('DEPT_MANAGER', 'RECONCILIATION_READ', 'Dept'),
+    ('DEPT_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Dept'),
+    ('DEPT_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('DEPT_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
+
+    -- Branch Manager: the department head's management grants widened to Branch (no personal KPI), plus its own
+    -- objectives, KPI requests / approvals, profile and multiplier approvals and period finalization.
+    ('BRANCH_MANAGER', 'WORK_READ', 'Branch'), ('BRANCH_MANAGER', 'WORK_CREATE', 'Branch'), ('BRANCH_MANAGER', 'WORK_UPDATE', 'Branch'),
+    ('BRANCH_MANAGER', 'SUBMISSION_READ', 'Branch'), ('BRANCH_MANAGER', 'VERIFICATION_DECIDE', 'Branch'),
+    ('BRANCH_MANAGER', 'KPI_READ', 'All'), ('BRANCH_MANAGER', 'TARGET_MANAGE', 'Branch'), ('BRANCH_MANAGER', 'OBJECTIVE_READ', 'Branch'),
+    ('BRANCH_MANAGER', 'EVALUATION_READ', 'Branch'), ('BRANCH_MANAGER', 'EVALUATION_SUBMIT', 'Branch'),
+    ('BRANCH_MANAGER', 'EVALUATION_CALIBRATE', 'Branch'), ('BRANCH_MANAGER', 'EVALUATION_CALCULATE', 'Branch'),
+    ('BRANCH_MANAGER', 'EMPLOYEE_READ', 'Branch'), ('BRANCH_MANAGER', 'ORGANIZATION_READ', 'Branch'), ('BRANCH_MANAGER', 'JOB_POSITION_MANAGE', 'Branch'),
+    ('BRANCH_MANAGER', 'CAMPAIGN_READ', 'Branch'), ('BRANCH_MANAGER', 'CAMPAIGN_MANAGE', 'Branch'), ('BRANCH_MANAGER', 'CAMPAIGN_CONTACT', 'Own'),
+    ('BRANCH_MANAGER', 'HANDOVER_CREATE', 'Own'), ('BRANCH_MANAGER', 'HANDOVER_SET_SHARE', 'Own'),
+    ('BRANCH_MANAGER', 'HANDOVER_RESPOND', 'Own'), ('BRANCH_MANAGER', 'HANDOVER_MANAGE', 'Own'),
+    ('BRANCH_MANAGER', 'NOTIFICATION_READ', 'Own'), ('BRANCH_MANAGER', 'NOTIFICATION_SEND', 'Branch'),
+    ('BRANCH_MANAGER', 'QUALITY_FLAG_CREATE', 'Branch'), ('BRANCH_MANAGER', 'QUALITY_FLAG_REWORK', 'Branch'),
+    ('BRANCH_MANAGER', 'RISK_EVENT_READ', 'Branch'), ('BRANCH_MANAGER', 'RECONCILIATION_READ', 'Branch'),
+    ('BRANCH_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Branch'),
+    ('BRANCH_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('BRANCH_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
+    ('BRANCH_MANAGER', 'OBJECTIVE_MANAGE', 'All'), ('BRANCH_MANAGER', 'KPI_REQUEST', 'All'), ('BRANCH_MANAGER', 'KPI_APPROVE', 'All'),
+    ('BRANCH_MANAGER', 'EVALUATION_PROFILE_APPROVE', 'All'), ('BRANCH_MANAGER', 'WORK_TYPE_APPROVE', 'All'),
+    ('BRANCH_MANAGER', 'EVALUATION_FINALIZE', 'Branch'),
+
+    -- HR Officer: read-only employees, organization and evaluation results.
+    ('HR_OFFICER', 'EMPLOYEE_READ', 'All'), ('HR_OFFICER', 'ORGANIZATION_READ', 'All'), ('HR_OFFICER', 'EVALUATION_READ', 'All'),
+    ('HR_OFFICER', 'NOTIFICATION_READ', 'Own'),
+
+    -- QA / Inspector: quality control, risk events, reconciliation, AI call triage, imports.
+    ('VERIFIER', 'SUBMISSION_READ', 'Dept'), ('VERIFIER', 'VERIFICATION_DECIDE', 'Dept'),
+    ('VERIFIER', 'KPI_READ', 'All'), ('VERIFIER', 'EVALUATION_READ', 'Own'), ('VERIFIER', 'NOTIFICATION_READ', 'Own'),
+    ('VERIFIER', 'QUALITY_FLAG_CREATE', 'All'), ('VERIFIER', 'QUALITY_FLAG_READ', 'All'),
+    ('VERIFIER', 'QUALITY_FLAG_REWORK', 'All'), ('VERIFIER', 'QUALITY_FLAG_DISMISS', 'All'),
+    ('VERIFIER', 'QA_SAMPLE_READ', 'All'), ('VERIFIER', 'QA_SAMPLE_DECIDE', 'All'),
+    ('VERIFIER', 'RISK_EVENT_CREATE', 'All'), ('VERIFIER', 'RISK_EVENT_READ', 'All'), ('VERIFIER', 'RISK_EVENT_CONFIRM', 'All'),
+    ('VERIFIER', 'RISK_EVENT_DISMISS', 'All'), ('VERIFIER', 'RISK_EVENT_RESOLVE', 'All'), ('VERIFIER', 'RISK_EVENT_REVERSE', 'All'),
+    ('VERIFIER', 'RECONCILIATION_READ', 'All'),
+    ('VERIFIER', 'AI_REVIEW_FLAG_READ', 'All'), ('VERIFIER', 'AI_REVIEW_FLAG_REVIEW', 'All'), ('VERIFIER', 'CALL_RECORDING_PLAY', 'All'),
+    ('VERIFIER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('VERIFIER', 'SERVICE_RATING_IMPORT_MANAGE', 'All')
+) AS m(role_code, permission_code, scope)
+UNION ALL
+SELECT 'SYSTEM_ADMIN', p.code, 'All'
+FROM permission p
+WHERE p.code NOT IN ('FULL_ACCESS', 'DEPARTMENT_MANAGE', 'EMPLOYEE_MANAGE', 'JOB_POSITION_MANAGE', 'WORK_TYPE_APPROVE');
+
+DELETE FROM role_permission rp
+USING role r, permission p
+WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  AND r.code IN ('EMPLOYEE', 'DEPT_MANAGER', 'BRANCH_MANAGER', 'HR_OFFICER', 'VERIFIER', 'SYSTEM_ADMIN')
+  AND NOT EXISTS (
+      SELECT 1 FROM standard_role_permission s
+      WHERE s.role_code = r.code AND s.permission_code = p.code AND s.scope = rp.scope);
+
 INSERT INTO role_permission (role_id, permission_id, scope)
-SELECT target.id, rp.permission_id,
-       CASE WHEN lower(rp.scope) IN ('dept', 'department') THEN 'Branch' ELSE rp.scope END
-FROM role_permission rp
-JOIN role source ON source.id = rp.role_id AND source.code = 'DEPT_MANAGER'
-JOIN role target ON target.code = 'BRANCH_MANAGER'
+SELECT r.id, p.id, s.scope
+FROM standard_role_permission s
+JOIN role r ON r.code = s.role_code
+JOIN permission p ON p.code = s.permission_code
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -638,6 +703,23 @@ FROM (VALUES
 ) AS m(kpi_code, position_code)
 JOIN kpi_definition k ON k.code = m.kpi_code
 JOIN job_position jp ON jp.code = m.position_code
+ON CONFLICT DO NOTHING;
+
+-- A department head runs the KPIs and work types of the staff they lead.
+INSERT INTO kpi_definition_job_position (kpi_definition_id, job_position_id)
+SELECT kjp.kpi_definition_id, head.id
+FROM kpi_definition_job_position kjp
+JOIN job_position staff ON staff.id = kjp.job_position_id
+JOIN (VALUES ('SALES', 'SALES_MANAGER'), ('TELLER', 'TELLER_MANAGER')) AS m(staff_code, head_code) ON m.staff_code = staff.code
+JOIN job_position head ON head.code = m.head_code
+ON CONFLICT DO NOTHING;
+
+INSERT INTO job_position_work_type (job_position_id, work_type_id)
+SELECT head.id, jpwt.work_type_id
+FROM job_position_work_type jpwt
+JOIN job_position staff ON staff.id = jpwt.job_position_id
+JOIN (VALUES ('SALES', 'SALES_MANAGER'), ('TELLER', 'TELLER_MANAGER')) AS m(staff_code, head_code) ON m.staff_code = staff.code
+JOIN job_position head ON head.code = m.head_code
 ON CONFLICT DO NOTHING;
 
 INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status, owner_department_id) VALUES

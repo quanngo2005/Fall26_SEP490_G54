@@ -54,6 +54,21 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
     }
 
+    /// <summary>
+    /// AddDataImportSupport's Down drops the job positions it added, which only works while nobody holds them. A test that
+    /// rolls back past it first puts every employee on the staff position; the seed moves the demo employees back.
+    /// </summary>
+    public async Task MoveEmployeesToStaffPositionAsync()
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            UPDATE employee SET job_position_id = (SELECT id FROM job_position WHERE code = 'SALES')
+            WHERE job_position_id IN (SELECT id FROM job_position WHERE code NOT IN ('SALES', 'TELLER'));
+            """, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
     public async Task DisposeAsync()
     {
         if (Provider is null)
@@ -77,6 +92,8 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
 /// </summary>
 public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
+    private static readonly string[] StandardScopes = ["Own", "Dept", "Branch", "All"];
+
     private static readonly string[] ExpectedAccountRoles =
     [
         "NV001=BRANCH_MANAGER",
@@ -182,7 +199,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var roles = await QueryAsync("SELECT code FROM role ORDER BY code");
         Assert.Equal(["BRANCH_MANAGER", "DEPT_MANAGER", "EMPLOYEE", "HR_OFFICER", "SYSTEM_ADMIN", "VERIFIER"], roles);
         Assert.Contains("TRANSACTION_IMPORT_MANAGE=All", await GrantsAsync("DEPT_MANAGER"));
-        Assert.Contains("WORK_READ=Department", await GrantsAsync("DEPT_MANAGER"));
+        Assert.Contains("WORK_READ=Dept", await GrantsAsync("DEPT_MANAGER"));
     }
 
     [PostgresFact]
@@ -191,8 +208,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var manager = await GrantsAsync("DEPT_MANAGER");
         var branch = await GrantsAsync("BRANCH_MANAGER");
 
+        // The department head also runs a personal KPI (SUBMISSION_CREATE=Own); the Branch Manager does not.
         var widened = manager
             .Where(grant => !grant.StartsWith("TRANSACTION_IMPORT_MANAGE=", StringComparison.Ordinal))
+            .Where(grant => grant != "SUBMISSION_CREATE=Own")
             .Select(grant => grant.Replace("=Department", "=Branch", StringComparison.Ordinal).Replace("=Dept", "=Branch", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -211,6 +230,87 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Contains("KPI_READ=All", branch); // wider scopes are kept
         Assert.Contains("HANDOVER_CREATE=Own", branch); // narrower scopes are kept
         Assert.DoesNotContain(branch, grant => grant.EndsWith("=Department", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task EveryGrantUsesAStandardScopeAndAppearsOncePerRoleAndPermission()
+    {
+        var scopes = await QueryAsync("SELECT DISTINCT scope FROM role_permission ORDER BY scope");
+        Assert.All(scopes, scope => Assert.Contains(scope, StandardScopes));
+        Assert.Contains("SUBMISSION_CREATE=Own", await GrantsAsync("DEPT_MANAGER"));
+        Assert.Contains("QUEUE_COUNTER_OPERATE=Own", await GrantsAsync("EMPLOYEE"));
+        Assert.Contains("QUEUE_COUNTER_SUPERVISE=Dept", await GrantsAsync("DEPT_MANAGER"));
+        Assert.DoesNotContain("SUBMISSION_CREATE=Own", await GrantsAsync("BRANCH_MANAGER"));
+    }
+
+    [PostgresFact]
+    public async Task ReseedingRemovesAGrantOutsideTheStandardMatrix()
+    {
+        await ExecuteAsync("""
+            INSERT INTO role_permission (role_id, permission_id, scope)
+            SELECT r.id, p.id, 'All' FROM role r, permission p
+            WHERE r.code = 'EMPLOYEE' AND p.code = 'ROLE_UPDATE'
+            ON CONFLICT DO NOTHING;
+            UPDATE role_permission SET scope = 'Department'
+            WHERE role_id = (SELECT id FROM role WHERE code = 'DEPT_MANAGER')
+              AND permission_id = (SELECT id FROM permission WHERE code = 'WORK_READ');
+            """);
+
+        await using (var scope = fixture.Provider!.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        }
+
+        Assert.DoesNotContain("ROLE_UPDATE=All", await GrantsAsync("EMPLOYEE"));
+        Assert.Contains("WORK_READ=Dept", await GrantsAsync("DEPT_MANAGER"));
+    }
+
+    [PostgresFact]
+    public async Task EveryDemoAccountHoldsTheRoleOfItsJobPosition()
+    {
+        var positions = await QueryAsync("""
+            SELECT e.employee_code || '=' || jp.code
+            FROM employee e JOIN job_position jp ON jp.id = e.job_position_id
+            WHERE e.employee_code IN ('NV001', 'NV002', 'NV003', 'NV004', 'NV008', 'NV011', 'NV013', 'NV014', 'NV015', 'NV018', 'NV020', 'NV022')
+            ORDER BY e.employee_code
+            """);
+        Assert.Equal([
+            "NV001=BRANCH_MANAGER", "NV002=SALES_MANAGER", "NV003=TELLER_MANAGER", "NV004=SALES", "NV008=TELLER",
+            "NV011=SALES_MANAGER", "NV013=SYS_ADMIN", "NV014=QA", "NV015=SALES_MANAGER", "NV018=SALES_MANAGER",
+            "NV020=TELLER_MANAGER", "NV022=QA",
+        ], positions);
+
+        var mismatches = await QueryAsync("""
+            SELECT e.employee_code || '=' || jp.code || '/' || r.code
+            FROM user_role ur
+            JOIN account a ON a.id = ur.account_id
+            JOIN employee e ON e.id = a.employee_id
+            JOIN job_position jp ON jp.id = e.job_position_id
+            JOIN role r ON r.id = ur.role_id
+            WHERE e.employee_code LIKE 'NV%'
+              AND r.code <> CASE jp.code
+                  WHEN 'TELLER' THEN 'EMPLOYEE' WHEN 'SALES' THEN 'EMPLOYEE'
+                  WHEN 'TELLER_MANAGER' THEN 'DEPT_MANAGER' WHEN 'SALES_MANAGER' THEN 'DEPT_MANAGER'
+                  WHEN 'BRANCH_MANAGER' THEN 'BRANCH_MANAGER' WHEN 'QA' THEN 'VERIFIER'
+                  WHEN 'HR_OFFICER' THEN 'HR_OFFICER' WHEN 'SYS_ADMIN' THEN 'SYSTEM_ADMIN' END
+            """);
+        Assert.Empty(mismatches);
+    }
+
+    [PostgresFact]
+    public async Task EachDepartmentHeadPositionHasAnActiveProfileWhoseWeightsTotalOneHundred()
+    {
+        var totals = await QueryAsync("""
+            SELECT ep.code || '=' || ep.status || '=' || trim_scale(sum(i.weight_percent))::text
+            FROM evaluation_profile ep
+            JOIN job_position jp ON jp.id = ep.job_position_id
+            JOIN evaluation_profile_item i ON i.evaluation_profile_id = ep.id AND i.parent_item_id IS NULL
+            WHERE jp.code IN ('SALES_MANAGER', 'TELLER_MANAGER')
+            GROUP BY ep.code, ep.status
+            ORDER BY ep.code
+            """);
+        Assert.Equal(["EP-SALES-MANAGER=ACTIVE=100", "EP-TELLER-MANAGER=ACTIVE=100"], totals);
+        Assert.Equal(["INACTIVE"], await QueryAsync("SELECT status::text FROM job_position WHERE code = 'DEPT_MANAGER'"));
     }
 
     [PostgresFact]
@@ -374,9 +474,11 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
         var before = await GrantsAsync("DEPT_MANAGER");
 
+        await fixture.MoveEmployeesToStaffPositionAsync();
         await migrator.MigrateAsync("20261027120000_SeedOrganizationReadAccess");
         var afterRollback = await GrantsAsync("DEPT_MANAGER");
         await migrator.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
         var reapplied = await GrantsAsync("DEPT_MANAGER");
 
         Assert.Equal(["ORGANIZATION_READ=Dept"], afterRollback);
@@ -389,11 +491,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^1]);
-        var migrations = allMigrations[..^1].ToList();
-
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", migrations[^1]);
-        migrations.RemoveAt(migrations.Count - 1);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^1]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^2]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^3]);
+        var migrations = allMigrations[..^3];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

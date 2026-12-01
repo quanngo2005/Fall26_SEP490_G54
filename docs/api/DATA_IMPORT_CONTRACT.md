@@ -54,7 +54,7 @@ Single sheet, header row 1, data from row 2. Columns are matched by normalized h
 | `Mã NV*` | yes | upper-cased |
 | `Họ tên*` | yes | |
 | `Email*` | yes | lower-cased; becomes the account username |
-| `Vị trí*` | yes | dropdown: `TELLER, SALES_OFFICER, DEPT_MANAGER, BRANCH_MANAGER, QA, HR_OFFICER, SYS_ADMIN` |
+| `Vị trí*` | yes | dropdown: `TELLER, SALES_OFFICER, TELLER_MANAGER, SALES_MANAGER, BRANCH_MANAGER, QA, HR_OFFICER, SYS_ADMIN` |
 | `Mã quản lý trực tiếp` | no | employee code of the direct manager |
 | `Trạng thái*` | yes | dropdown: `ACTIVE, ON_LEAVE, PENDING_RESIGNATION, TERMINATED` |
 
@@ -85,7 +85,9 @@ When `commit` re-validates the file:
 
 A concurrent unique-index collision rolls the whole transaction back and returns 409 `DATA_IMPORT_CONFLICT`.
 
-`PositionMapping` (template position → `job_position.code` / role code): `TELLER` → `TELLER`/`EMPLOYEE` · `SALES_OFFICER` → `SALES`/`EMPLOYEE` · `DEPT_MANAGER` → `DEPT_MANAGER`/`DEPT_MANAGER` · `BRANCH_MANAGER` → `BRANCH_MANAGER`/`BRANCH_MANAGER` · `QA` → `QA`/`VERIFIER` · `HR_OFFICER` → `HR_OFFICER`/`HR_OFFICER` · `SYS_ADMIN` → `SYS_ADMIN`/`SYSTEM_ADMIN`.
+`PositionMapping` (template position → `job_position.code` / role code): `TELLER` → `TELLER`/`EMPLOYEE` · `SALES_OFFICER` → `SALES`/`EMPLOYEE` · `TELLER_MANAGER` (Trưởng phòng Giao dịch) → `TELLER_MANAGER`/`DEPT_MANAGER` · `SALES_MANAGER` (Trưởng phòng Kinh doanh) → `SALES_MANAGER`/`DEPT_MANAGER` · `BRANCH_MANAGER` → `BRANCH_MANAGER`/`BRANCH_MANAGER` · `QA` → `QA`/`VERIFIER` · `HR_OFFICER` → `HR_OFFICER`/`HR_OFFICER` · `SYS_ADMIN` → `SYS_ADMIN`/`SYSTEM_ADMIN`.
+The generic `DEPT_MANAGER` template code is retired (the `DEPT_MANAGER` job position is `INACTIVE`; an employee still on it keeps the `DEPT_MANAGER` role).
+The role always follows the position: a new employee's account gets the mapped role, and an updated row moves an existing account onto the mapped role of its new position.
 
 ## Error codes
 

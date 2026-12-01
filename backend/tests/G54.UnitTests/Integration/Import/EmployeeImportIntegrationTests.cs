@@ -92,7 +92,7 @@ public sealed class EmployeeImportIntegrationTests(ImportApiFixture api) : IClas
     {
         var s = NewSuffix();
         var file = Employees(
-            Emp($"M{s}", "Quản lý Tích hợp", $"m{s}@it.test".ToLowerInvariant(), "DEPT_MANAGER", dept: $"D{s}"),
+            Emp($"M{s}", "Quản lý Tích hợp", $"m{s}@it.test".ToLowerInvariant(), "TELLER_MANAGER", dept: $"D{s}"),
             Emp($"T{s}", "Giao dịch viên Tích hợp", $"t{s}@it.test".ToLowerInvariant(), "TELLER", manager: $"M{s}", dept: $"D{s}"));
 
         var result = await api.PostFileAsync(Commit, file, Admin);

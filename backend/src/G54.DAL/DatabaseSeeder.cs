@@ -14,20 +14,20 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
     private const string DevSeedResource = "G54.DAL.Scripts.seed_dev_data.sql";
     private const string ConvertTyVndResource = "G54.DAL.Scripts.convert_ty_vnd_kpis_to_vnd.sql";
 
-    // Seeded demo employee -> its single role (one role per account). Accounts use the employee email as username.
-    // NV001 branch manager, NV002/NV003/NV011 department managers, NV013 system admin, NV014 verifier, NV022 QA, NV015/NV018/NV020 heads of the extra departments (department managers), the rest employees.
+    // Seeded demo employees (NV001-NV022) -> the single role of their job position (one role per account), the same
+    // mapping as G54.BLL PositionMapping. Accounts use the employee email as username.
     private const string DemoUserRolesSql = """
-        WITH demo(employee_code, role_code) AS (VALUES
-            ('NV001', 'BRANCH_MANAGER'),
-            ('NV002', 'DEPT_MANAGER'), ('NV003', 'DEPT_MANAGER'), ('NV011', 'DEPT_MANAGER'),
-            ('NV015', 'DEPT_MANAGER'), ('NV018', 'DEPT_MANAGER'), ('NV020', 'DEPT_MANAGER'),
-            ('NV004', 'EMPLOYEE'), ('NV005', 'EMPLOYEE'), ('NV006', 'EMPLOYEE'),
-            ('NV007', 'EMPLOYEE'), ('NV008', 'EMPLOYEE'), ('NV009', 'EMPLOYEE'),
-            ('NV010', 'EMPLOYEE'), ('NV012', 'EMPLOYEE'),
-            ('NV016', 'EMPLOYEE'), ('NV017', 'EMPLOYEE'), ('NV019', 'EMPLOYEE'), ('NV021', 'EMPLOYEE'),
-            ('NV013', 'SYSTEM_ADMIN'),
-            ('NV014', 'VERIFIER'),
-            ('NV022', 'VERIFIER')
+        WITH position_role(position_code, role_code) AS (VALUES
+            ('TELLER', 'EMPLOYEE'), ('SALES', 'EMPLOYEE'),
+            ('TELLER_MANAGER', 'DEPT_MANAGER'), ('SALES_MANAGER', 'DEPT_MANAGER'), ('DEPT_MANAGER', 'DEPT_MANAGER'),
+            ('BRANCH_MANAGER', 'BRANCH_MANAGER'), ('QA', 'VERIFIER'), ('HR_OFFICER', 'HR_OFFICER'), ('SYS_ADMIN', 'SYSTEM_ADMIN')
+        ),
+        demo AS (
+            SELECT e.employee_code, pr.role_code
+            FROM employee e
+            JOIN job_position jp ON jp.id = e.job_position_id
+            JOIN position_role pr ON pr.position_code = jp.code
+            WHERE e.employee_code IN (SELECT 'NV' || lpad(n::text, 3, '0') FROM generate_series(1, 22) AS n)
         ),
         removed AS (
             DELETE FROM user_role ur
