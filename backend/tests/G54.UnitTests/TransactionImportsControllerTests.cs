@@ -312,6 +312,8 @@ public sealed class TransactionImportsControllerTests
 
         public Task<ReconcileSummaryDto> ReconcileBatchAsync(Guid batchId, CancellationToken ct = default) =>
             ThrowOnReconcile ? throw new InvalidOperationException("db down") : Task.FromResult(ReconcileSummary);
+
+        public Task<int> ExpireStaleInReviewAsync(DateTimeOffset now, CancellationToken ct = default) => Task.FromResult(0);
     }
 
     private sealed class StubTemplateProvider : ITransactionImportTemplateProvider

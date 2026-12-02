@@ -227,6 +227,80 @@ public sealed class WorkTransactionServiceTests
     }
 
     [Fact]
+    public async Task ExpireStaleInReview_CodeWithoutImportPastTheWindow_BecomesNotMatchedWithTimeoutReason()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        await rig.AddAsync("T1");
+
+        var expired = await rig.Service.ExpireStaleInReviewAsync(Now.AddDays(7));
+
+        Assert.Equal(1, expired);
+        var item = await rig.Db.WorkTransactions.SingleAsync();
+        Assert.Equal("NOT_MATCHED", item.Status);
+        Assert.Equal(WorkTransactionService.ReasonNoImportTimeout, item.Reason);
+        Assert.Equal(WorkStatus.Submitted, (await rig.Db.Works.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ExpireStaleInReview_CodeStillInsideTheWindow_StaysInReview()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        await rig.AddAsync("T1");
+
+        var expired = await rig.Service.ExpireStaleInReviewAsync(Now.AddDays(6));
+
+        Assert.Equal(0, expired);
+        Assert.Equal("IN_REVIEW", (await rig.Db.WorkTransactions.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ExpireStaleInReview_CodeWaitingWithAnImportedRow_IsLeftInReview()
+    {
+        // No aggregation: the row is imported, but the code waits IN_REVIEW for another reason, so it does not time out.
+        var rig = new Rig((KpiAggregationType.NoAggregation, KpiValueSource.Count));
+        rig.Import("T1");
+        await rig.AddAsync("T1");
+
+        var expired = await rig.Service.ExpireStaleInReviewAsync(Now.AddDays(30));
+
+        Assert.Equal(0, expired);
+        var item = await rig.Db.WorkTransactions.SingleAsync();
+        Assert.Equal("IN_REVIEW", item.Status);
+        Assert.NotNull(item.Reason);
+    }
+
+    [Fact]
+    public async Task ExpireStaleInReview_UsesTheConfiguredNumberOfDays()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        await rig.AddAsync("T1");
+        var service = new WorkTransactionService(
+            rig.Db,
+            new Fixed(Now),
+            Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions { ReconcilePendingDays = 2 }));
+
+        Assert.Equal(0, await service.ExpireStaleInReviewAsync(Now.AddDays(1)));
+        Assert.Equal(1, await service.ExpireStaleInReviewAsync(Now.AddDays(2)));
+    }
+
+    [Fact]
+    public async Task ReconcileBatch_LateImportOfATimedOutCode_StillMatchesAndCompletesTheWork()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        await rig.AddAsync("T1");
+        await rig.Service.ExpireStaleInReviewAsync(Now.AddDays(7));
+        rig.Import("T1");
+
+        var summary = await rig.Service.ReconcileBatchAsync(rig.Db.ImportBatches.Single().Id);
+
+        Assert.Equal(1, summary.Matched);
+        var item = await rig.Db.WorkTransactions.SingleAsync();
+        Assert.Equal("MATCHED", item.Status);
+        Assert.Null(item.Reason);
+        Assert.Equal(WorkStatus.Done, (await rig.Db.Works.SingleAsync()).Status);
+    }
+
+    [Fact]
     public async Task Add_WorkTypeMappingOnlyNonTransactionKpisBlocksAutomaticMappingAsMetricTypeMismatch()
     {
         var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));

@@ -343,5 +343,7 @@ public sealed class TransactionImportTemplateTests
 
         public Task<ReconcileSummaryDto> ReconcileBatchAsync(Guid batchId, CancellationToken ct = default) =>
             Task.FromResult(new ReconcileSummaryDto(0, 0, 0));
+
+        public Task<int> ExpireStaleInReviewAsync(DateTimeOffset now, CancellationToken ct = default) => Task.FromResult(0);
     }
 }

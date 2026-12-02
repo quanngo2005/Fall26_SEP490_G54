@@ -2,7 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { provideRouter, RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { VerificationDossier } from '../../core/verification.models';
@@ -96,10 +97,57 @@ describe('ReviewVerifyComponent', () => {
 
   afterEach(() => http.verify());
 
-  it('does not request or invent a dossier when no submission id is given', () => {
+  const queueUrl = (page: number) => `${environment.apiUrl}/verifications?page=${page}`;
+
+  it('pages through the queue and links the selected submission to its dossier', () => {
     const fixture = open(false);
-    http.expectNone(() => true);
-    expect(fixture.nativeElement.textContent).toContain('Chưa chọn hồ sơ');
+    const request = http.expectOne(queueUrl(1));
+    expect(request.request.method).toBe('GET');
+    const item = {
+      submissionId: id,
+      submissionCode: dossier.submissionCode,
+      workTitle: dossier.workTitle,
+      submitterName: dossier.submitter.fullName,
+      submittedAt: dossier.submittedAt,
+      status: dossier.status,
+    };
+    const data = { items: [item], page: 1, pageSize: 20, totalCount: 21 };
+    request.flush({ success: true, data });
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('Hồ sơ chờ thẩm định');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Submissions awaiting verification');
+    const next = root.querySelector<HTMLButtonElement>('.queue-pagination button:last-child');
+    expect(next?.textContent).toContain('Next page');
+    next?.click();
+    http.expectOne(queueUrl(2)).flush({ success: true, data: { ...data, page: 2 } });
+    fixture.detectChanges();
+
+    const link = fixture.debugElement.query(By.directive(RouterLink));
+    expect(link.nativeElement.textContent).toContain(dossier.workTitle);
+    expect(link.injector.get(RouterLink).state).toEqual({ submissionId: id });
+    routeState.set({ submissionId: id });
+    load(fixture);
+    expect(root.querySelector('h1')?.textContent).toContain(dossier.workTitle);
+    expect(root.textContent).not.toContain('Submissions awaiting verification');
+  });
+
+  it('shows a queue error with retry and a real empty response', () => {
+    const fixture = open(false);
+    http.expectOne(queueUrl(1)).flush(null, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Không tải được danh sách');
+    root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click();
+    http.expectOne(queueUrl(1)).flush({
+      success: true,
+      data: { items: [], page: 1, pageSize: 20, totalCount: 0 },
+    });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Không có hồ sơ chờ thẩm định.');
   });
 
   it('loads the dossier and history from the real endpoints', () => {

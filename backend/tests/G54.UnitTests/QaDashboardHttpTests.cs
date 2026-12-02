@@ -362,7 +362,8 @@ public sealed class QaDashboardHttpTests : IAsyncLifetime, IAsyncDisposable
             Transaction(workA, "QAD-TX-1", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", inPeriod),
             Transaction(workA, "QAD-TX-2", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", inPeriod),
             Transaction(workB, "QAD-TX-3", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH", inPeriod),
-            Transaction(workA, "QAD-TX-4", WorkTransactionStatus.InReview, null, inPeriod),
+            // Recent so WorkOverdueBackgroundService does not expire it past reconcilePendingDays when running late in the month.
+            Transaction(workA, "QAD-TX-4", WorkTransactionStatus.InReview, null, now),
             Transaction(workA, "QAD-TX-5", WorkTransactionStatus.Matched, null, inPeriod));
 
         db.RiskEvents.AddRange(
