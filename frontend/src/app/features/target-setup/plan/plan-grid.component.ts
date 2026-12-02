@@ -490,7 +490,16 @@ export class PlanGridComponent extends LocalizedComponent {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    if (this.editing() || !this.dataRows().length) {
+    const current = this.editing();
+    if (current) {
+      // keys typed before the editor got focus still belong to the cell (fast typing, paste-like input)
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
+        event.preventDefault();
+        this.editing.set({ ...current, text: current.text + event.key });
+      }
+      return;
+    }
+    if (!this.dataRows().length) {
       return;
     }
     const ctrl = event.ctrlKey || event.metaKey;

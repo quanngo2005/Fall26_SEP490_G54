@@ -268,6 +268,20 @@ describe('PlanGridComponent', () => {
     expect(notices.at(-1)?.kind).toBe('ok');
   });
 
+  it('keeps every digit typed quickly before the editor has focus', () => {
+    key('ArrowRight');
+    key('1');
+    key('2');
+    key('3');
+    const editor = fixture.nativeElement.querySelector('input.grid-editor') as HTMLInputElement;
+    expect(editor.value).toBe('123');
+    editor.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(commits[0]).toEqual([{ rowId: 'a', colKey: 'plan', value: 123 }]);
+  });
+
   it('fills down the selection with Ctrl+D', () => {
     key('ArrowRight');
     key('ArrowDown', { shiftKey: true });
