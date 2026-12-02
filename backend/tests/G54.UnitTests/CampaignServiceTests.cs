@@ -344,7 +344,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-DUP-01",
                 Name = "Chiến dịch đã có",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -400,7 +400,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-EDIT-01",
                 Name = "Chiến dịch Ban đầu",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -440,7 +440,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-BOUND-01",
                 Name = "Chiến dịch Giới hạn Ngày",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -490,7 +490,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-DEL-01",
                 Name = "Chiến dịch Chưa chạy",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -519,7 +519,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-HAS-WORKS",
                 Name = "Chiến dịch đã có task",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -561,7 +561,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-APPROVE-01",
                 Name = "Chiến dịch Chờ duyệt",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -592,7 +592,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-MAKER-CHECKER",
                 Name = "Chiến dịch BR-02",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1707,7 +1707,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-WT-RULE-UPD",
                 Name = "Chiến dịch",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1746,7 +1746,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-WT-CHANGE",
                 Name = "Chiến dịch có khách đã phân bổ",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1798,7 +1798,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-REMOVE-PARTICIPANT",
                 Name = "Chiến dịch xóa thành viên",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1875,7 +1875,7 @@ public sealed class CampaignServiceTests
                 Code = $"CMP-COMPLETE-{status}",
                 Name = "Chiến dịch hoàn tất",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = status,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1913,7 +1913,7 @@ public sealed class CampaignServiceTests
                 Code = $"CMP-CANCEL-{status}",
                 Name = "Chiến dịch hủy",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = status,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1948,7 +1948,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-CANCEL-NOREASON",
                 Name = "Chiến dịch hủy không lý do",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1975,7 +1975,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-COMPLETE-WORKS",
                 Name = "Chiến dịch hoàn tất với công việc",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
