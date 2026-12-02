@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace G54.UnitTests;
 
-public sealed class TargetSetupServiceTests
+public sealed partial class TargetSetupServiceTests
 {
     private sealed record Fixture(
         AppDbContext Db,
@@ -963,8 +963,10 @@ public sealed class TargetSetupServiceTests
         Assert.Equal(2, setup.Quarters.Total);
         Assert.Equal(2, setup.Quarters.Done);
         Assert.Equal("ALLOCATE", setup.Step);
-        // AVG KPIs keep one branch value: not counted in step 3 and never a publish blocker.
-        Assert.Equal(1, setup.Allocation.Total);
+        // D4: AVG KPIs are set per department too, so they count in the allocation; with no department staffed
+        // for it the KPI keeps one branch number and is done, never a publish blocker.
+        Assert.Equal(2, setup.Allocation.Total);
+        Assert.Equal(1, setup.Allocation.Done);
         Assert.DoesNotContain(setup.Blockers, b => b.KpiId == avgKpiId);
     }
 

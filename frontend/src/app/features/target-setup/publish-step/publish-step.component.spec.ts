@@ -112,7 +112,7 @@ describe('PublishStepComponent (W7)', () => {
     expect(changeCells[1]).not.toMatch(/change-(up|down)/);
   });
 
-  it('emits publish from "Phát hành cho 2 phòng" and back from "Về bước 3"', () => {
+  it('emits publish from "Phát hành cho 2 phòng" and back from "Về chia quý"', () => {
     const fixture = render();
     const publish = spyOn(fixture.componentInstance.publish, 'emit');
     const back = spyOn(fixture.componentInstance.back, 'emit');
@@ -121,7 +121,7 @@ describe('PublishStepComponent (W7)', () => {
     );
 
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Về bước 3',
+      'Về chia quý',
       'Phát hành cho 2 phòng',
     ]);
     buttons[1].click();

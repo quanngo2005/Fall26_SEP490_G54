@@ -1,0 +1,90 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { environment } from '../../environments/environment';
+import { YearPlan } from './target-plan.models';
+import { TargetPlanService } from './target-plan.service';
+
+describe('TargetPlanService', () => {
+  let service: TargetPlanService;
+  let http: HttpTestingController;
+  const base = `${environment.apiUrl}/target-assignments`;
+  const plan: YearPlan = {
+    branchId: 'b',
+    branchCode: 'CN-HN',
+    year: 2027,
+    hasYearPeriod: true,
+    status: 'DRAFT',
+    historyYears: [2025, 2026],
+    departments: [],
+    kpis: [],
+    catalog: [],
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(TargetPlanService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('reads the plan of a branch and year', () => {
+    let result: YearPlan | undefined;
+    service.get('b', 2027).subscribe((value) => (result = value));
+    const request = http.expectOne(`${base}/year-plan?branchId=b&year=2027`);
+    expect(request.request.method).toBe('GET');
+    request.flush({ success: true, data: plan });
+    expect(result).toEqual(plan);
+  });
+
+  it('creates the plan with the picked KPIs', () => {
+    service.create('b', 2027, ['k1']).subscribe();
+    const request = http.expectOne(`${base}/year-plan`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ branchId: 'b', year: 2027, kpiIds: ['k1'] });
+    request.flush({ success: true, status: 201, data: plan });
+  });
+
+  it('saves year cells and quarters with PUT', () => {
+    service
+      .saveCells('b', 2027, [{ kpiId: 'k', departmentId: null, value: 10, source: 'USER' }])
+      .subscribe();
+    const cells = http.expectOne(`${base}/year-plan/cells`);
+    expect(cells.request.method).toBe('PUT');
+    expect(cells.request.body.cells.length).toBe(1);
+    cells.flush({ success: true, data: plan });
+
+    service
+      .saveQuarters('b', 2027, [
+        { kpiId: 'k', departmentId: 'd', quarters: [1, 2, 3, 4], sources: null },
+      ])
+      .subscribe();
+    const quarters = http.expectOne(`${base}/year-plan/quarters`);
+    expect(quarters.request.method).toBe('PUT');
+    quarters.flush({ success: true, data: plan });
+  });
+
+  it('adds and removes KPIs', () => {
+    service.updateKpis('b', 2027, ['a'], ['r']).subscribe();
+    const request = http.expectOne(`${base}/year-plan/kpis`);
+    expect(request.request.body).toEqual({ branchId: 'b', year: 2027, add: ['a'], remove: ['r'] });
+    request.flush({ success: true, data: plan });
+  });
+
+  it('downloads the pre-filled template', () => {
+    service.downloadTemplate('b', 2027).subscribe();
+    const request = http.expectOne(`${base}/import/template?year=2027&branchId=b`);
+    expect(request.request.responseType).toBe('blob');
+    request.flush(new Blob());
+  });
+
+  it('fails on an unsuccessful envelope', () => {
+    let failed = false;
+    service.get('b', 2027).subscribe({ error: () => (failed = true) });
+    http.expectOne(`${base}/year-plan?branchId=b&year=2027`).flush({ success: false, data: null });
+    expect(failed).toBeTrue();
+  });
+});

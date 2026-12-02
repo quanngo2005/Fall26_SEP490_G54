@@ -41,17 +41,42 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
-    public void GetImportTemplate_ReturnsFileContentResultWithTemplateBytes()
+    public async Task GetImportTemplate_ReturnsFileContentResultWithTemplateBytes()
     {
         var importService = new StubTargetImportService { TemplateBytes = [1, 2, 3] };
         var controller = CreateController(importService: importService);
 
-        var result = controller.GetImportTemplate(2026);
+        var result = await controller.GetImportTemplate(2026, null, CancellationToken.None);
 
         var fileResult = Assert.IsType<FileContentResult>(result);
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileResult.ContentType);
         Assert.Equal("KPI-Nam-Quy-2026-mau.xlsx", fileResult.FileDownloadName);
         Assert.Equal([1, 2, 3], fileResult.FileContents);
+    }
+
+    [Fact]
+    public async Task GetImportTemplate_WithBranch_PrefillsTheTemplateFromTheYearPlan()
+    {
+        var plan = new YearPlanDto(Guid.NewGuid(), "CN-HN", 2027, true, "DRAFT", [2025, 2026], [], [], []);
+        var importService = new StubTargetImportService { TemplateBytes = [9] };
+        var controller = CreateController(importService: importService, setupService: new StubTargetSetupService { YearPlanResult = plan });
+
+        var result = await controller.GetImportTemplate(2027, plan.BranchId, CancellationToken.None);
+
+        var fileResult = Assert.IsType<FileContentResult>(result);
+        Assert.Equal("KPI-Nam-Quy-2027-mau.xlsx", fileResult.FileDownloadName);
+        Assert.Same(plan, importService.LastTemplatePlan);
+    }
+
+    [Fact]
+    public async Task GetImportTemplate_WithoutBranch_KeepsTheEmptyTemplate()
+    {
+        var importService = new StubTargetImportService();
+        var controller = CreateController(importService: importService);
+
+        await controller.GetImportTemplate(2027, null, CancellationToken.None);
+
+        Assert.Null(importService.LastTemplatePlan);
     }
 
     [Fact]
@@ -445,6 +470,14 @@ public sealed class TargetAssignmentControllerTests
 
         public byte[] BuildTemplate(int year) => TemplateBytes;
 
+        public YearPlanDto? LastTemplatePlan { get; private set; }
+
+        public byte[] BuildTemplate(int year, YearPlanDto plan)
+        {
+            LastTemplatePlan = plan;
+            return TemplateBytes;
+        }
+
         public Task<TargetImportPreviewDto> PreviewAsync(
             Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(PreviewResult);
@@ -543,5 +576,35 @@ public sealed class TargetAssignmentControllerTests
         public Task<List<TargetNodeDto>> GetTreeAsync(
             Guid branchId, int year, int? compareYear, Guid userId, CancellationToken ct = default) =>
             Task.FromResult(TreeNodes);
+
+        public YearPlanDto YearPlanResult { get; set; } = null!;
+        public object? LastYearPlanRequest { get; private set; }
+
+        public Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(YearPlanResult);
+
+        public Task<YearPlanDto> CreateYearPlanAsync(CreateYearPlanRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
+
+        public Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
+
+        public Task<YearPlanDto> SaveYearPlanCellsAsync(SaveYearPlanCellsRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
+
+        public Task<YearPlanDto> SaveYearPlanQuartersAsync(SaveYearPlanQuartersRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
     }
 }

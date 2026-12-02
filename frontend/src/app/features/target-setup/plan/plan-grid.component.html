@@ -1,0 +1,115 @@
+<div class="grid" (mouseup)="onMouseUp()" (mouseleave)="onMouseUp()">
+  <div class="grid-fbar">
+    <span class="grid-name" [attr.aria-label]="localization.targetPlan.grid.activeCellAria">
+      {{activeCell() ? address()(activeCell()!.row, activeCell()!.col) : ''}}
+    </span>
+    <span class="grid-fx" [attr.title]="fxHelp()" tabindex="0">fx</span>
+    <input
+      class="grid-formula"
+      autocomplete="off"
+      [attr.aria-label]="localization.targetPlan.grid.formulaAria"
+      [value]="formulaText()"
+      [readOnly]="!activeCell()?.cell?.edit"
+      [placeholder]="activeCell()?.cell?.edit ? fxHint() : ''"
+      (input)="onFormulaInput($any($event.target).value)"
+      (keydown.enter)="commitFormula()"
+    />
+  </div>
+
+  <div
+    #scroller
+    class="grid-scroll"
+    tabindex="0"
+    role="grid"
+    [attr.aria-label]="localization.targetPlan.grid.gridAria"
+    (keydown)="onKey($event)"
+    (copy)="onCopy($event)"
+    (paste)="onPaste($event)"
+  >
+    <table class="grid-table">
+      <thead>
+        <tr>
+          @for (col of columns(); track col.key; let c = $index) {
+            <th
+              scope="col"
+              [class.num]="col.numeric"
+              [class.fz]="col.frozen"
+              [class.ed-h]="col.editable"
+              [style.left.px]="col.frozen ? frozenLeft()[c] : null"
+              [style.min-width.px]="col.width"
+              [style.max-width.px]="col.width"
+            >
+              {{col.label}}
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of view(); track item.row.id) {
+          @if (item.row.band) {
+            <tr class="band">
+              <td [attr.colspan]="columns().length">
+                <span class="band-text">{{item.row.band}}</span>
+              </td>
+            </tr>
+          } @else {
+            <tr>
+              @for (col of columns(); track col.key; let c = $index) {
+                @let x = cellOf(item.row, col);
+                <td
+                  [attr.data-r]="item.r"
+                  [attr.data-c]="c"
+                  [class.num]="col.numeric"
+                  [class.fz]="col.frozen"
+                  [class.ed]="x.edit"
+                  [class.in-rng]="inRange(item.r, c)"
+                  [class.act]="isActive(item.r, c)"
+                  [class]="'tone-' + (x.tone ?? (x.edit ? 'user' : 'ro'))"
+                  [style.left.px]="col.frozen ? frozenLeft()[c] : null"
+                  (mousedown)="onMouseDown($event, item.r, c)"
+                  (mouseenter)="onMouseEnter(item.r, c)"
+                  (dblclick)="startEdit()"
+                >
+                  @if (editing()?.pos?.r === item.r && editing()?.pos?.c === c) {
+                    <input
+                      #editor
+                      class="grid-editor"
+                      [value]="editing()!.text"
+                      [attr.aria-label]="address()(item.row, col)"
+                      (input)="onEditorInput($any($event.target).value)"
+                      (keydown)="onEditorKey($event)"
+                      (blur)="onEditorBlur()"
+                    />
+                  } @else if (x.badge) {
+                    <span class="badge" [class]="'badge-' + x.badge.tone">{{x.badge.text}}</span>
+                  } @else {
+                    <span class="cell-line">
+                      @if (x.missing) {
+                        <span class="dot" [attr.title]="localization.targetPlan.notEntered"></span>
+                      }
+                      <span class="cell-text">{{x.text}}</span>
+                      @if (x.delta) {
+                        <span
+                          class="delta"
+                          [class.up]="x.delta.good"
+                          [class.down]="!x.delta.good"
+                          >{{x.delta.text}}</span
+                        >
+                      }
+                      @if (x.sub) {
+                        <small class="sub">{{x.sub}}</small>
+                      }
+                    </span>
+                  }
+                </td>
+              }
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (total()) {
+    <div class="grid-status">{{total()}}</div>
+  }
+</div>

@@ -1,0 +1,470 @@
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <div class="page-heading">
+          <p class="breadcrumb">{{localization.targetPlan.breadcrumb}}</p>
+          <h1>{{title()}}</h1>
+        </div>
+        @if (hasPlan()) {
+          <button
+            type="button"
+            class="view-switch"
+            [attr.aria-label]="localization.targetPlan.viewSwitchAria"
+            [attr.aria-pressed]="view() === 'dept'"
+            (click)="toggleView()"
+          >
+            <span [class.on]="view() === 'kpi'">
+              {{localization.targetPlan.byKpi}}
+              @if (dots().kpi) {
+                <span class="rdot">{{dots().kpi}}</span>
+              }
+            </span>
+            <span class="sw" aria-hidden="true">⇄</span>
+            <span [class.on]="view() === 'dept'">
+              {{localization.targetPlan.byDepartment}}
+              @if (dots().dept) {
+                <span class="rdot">{{dots().dept}}</span>
+              }
+            </span>
+          </button>
+        }
+      </div>
+
+      @if (loading()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{localization.targetPlan.loading}}</p>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          @if (noAccess()) {
+            <p>{{localization.targetPlan.noAccess}}</p>
+          } @else {
+            <p>{{localization.targetPlan.loadFailed}}</p>
+            <button type="button" class="button button-secondary" (click)="load()">
+              {{localization.targetPlan.retry}}
+            </button>
+          }
+        </div>
+      } @else if (!hasPlan()) {
+        <section class="sets" [attr.aria-label]="localization.targetPlan.pickSetAria">
+          @for (set of kpiSets(); track set.id) {
+            <button
+              type="button"
+              class="set-card"
+              [class.rec]="set.recommended"
+              [disabled]="creating()"
+              (click)="pickSet(set.id)"
+            >
+              <b>
+                {{localization.targetPlan.sets[set.id].replace(
+                    '{year}',
+                    '' + ((yearParam() ?? 0) - 1)
+                  )}}
+                @if (set.recommended) {
+                  <span class="badge-rec">{{localization.targetPlan.recommended}}</span>
+                }
+              </b>
+              <span>{{localization.targetPlan.kpiTotal.replace('{n}', '' + set.count)}}</span>
+            </button>
+          }
+        </section>
+        @if (store.message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+      } @else {
+        <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
+          @for (s of stepIds; track s; let i = $index) {
+            @let done = (s === 'year' && yearDone()) || (s === 'quarter' && quarterDone());
+            <button
+              type="button"
+              class="step"
+              [class.is-current]="step() === s"
+              [class.is-done]="done"
+              [attr.aria-current]="step() === s ? 'step' : null"
+              (click)="goTo(s)"
+            >
+              <i>{{done ? '✓' : i + 1}}</i
+              >{{localization.targetPlan.steps[s].replace('{year}', '' + store.year())}}
+            </button>
+          }
+        </nav>
+
+        <section class="tiles">
+          @if (step() === 'quarter') {
+            <div class="tile" data-tone="warn">
+              <span>{{localization.targetPlan.tiles.quarterRows}}</span>
+              <b>{{counts().quarterRows - counts().quarterOpen}}/{{counts().quarterRows}}</b>
+            </div>
+            <div class="tile" data-tone="err">
+              <span>{{localization.targetPlan.tiles.quarterOpen}}</span
+              ><b>{{counts().quarterOpen}}</b>
+            </div>
+          } @else {
+            <div class="tile" data-tone="ok">
+              <span>{{localization.targetPlan.tiles.branch.replace('{year}', '' + store.year())}}</span>
+              <b>{{counts().branchSet}}/{{counts().kpis}}</b>
+            </div>
+            <div class="tile" data-tone="warn">
+              <span>{{localization.targetPlan.tiles.done}}</span
+              ><b>{{counts().yearDone}}/{{counts().kpis}}</b>
+            </div>
+            <div class="tile" data-tone="err">
+              <span>{{localization.targetPlan.tiles.missing}}</span
+              ><b>{{counts().missingCells}}</b>
+            </div>
+          }
+          <div class="tile" data-tone="info">
+            <span>{{localization.targetPlan.tiles.suggested}}</span
+            ><b>{{suggestedCount()}}</b>
+          </div>
+        </section>
+
+        @if (store.message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+
+        @if (step() !== 'publish') {
+          <div class="toolbar">
+            <input
+              class="input search"
+              type="search"
+              [placeholder]="localization.targetPlan.searchPlaceholder"
+              [attr.aria-label]="localization.targetPlan.searchPlaceholder"
+              [value]="query()"
+              (input)="query.set($any($event.target).value)"
+            />
+            <div
+              class="segments"
+              role="radiogroup"
+              [attr.aria-label]="localization.targetPlan.filterAria"
+            >
+              @for (seg of segments(); track seg.id) {
+                <button
+                  type="button"
+                  role="radio"
+                  [attr.aria-checked]="filter() === seg.id"
+                  [class.on]="filter() === seg.id"
+                  (click)="filter.set(seg.id)"
+                >
+                  {{seg.label}}
+                  <span [class.rdot]="seg.id === 'open' && seg.n > 0" class="n">{{seg.n}}</span>
+                </button>
+              }
+            </div>
+            <label class="switch">
+              <input
+                type="checkbox"
+                [checked]="store.prefs().compareTwoYears"
+                (change)="store.setPrefs({ compareTwoYears: $any($event.target).checked })"
+              />
+              {{localization.targetPlan.compareTwoYears.replace('{year}', '' + (store.year() - 2))}}
+            </label>
+            <span class="pair">
+              <button
+                type="button"
+                [attr.aria-label]="localization.targetPlan.expandAll"
+                [attr.title]="localization.targetPlan.expandAll"
+                (click)="expandAll()"
+              >
+                ⊞
+              </button>
+              <button
+                type="button"
+                [attr.aria-label]="localization.targetPlan.collapseAll"
+                [attr.title]="localization.targetPlan.collapseAll"
+                (click)="collapseAll()"
+              >
+                ⊟
+              </button>
+            </span>
+            <span class="grow"></span>
+            @if (step() === 'year') {
+              <span class="menu-anchor">
+                <button
+                  type="button"
+                  class="tb"
+                  [attr.aria-expanded]="menu() === 'excel'"
+                  (click)="toggleMenu('excel')"
+                >
+                  {{localization.targetPlan.excelMenu}} ▾
+                </button>
+                @if (menu() === 'excel') {
+                  <div class="menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      [disabled]="!store.isDraft()"
+                      (click)="openImport()"
+                    >
+                      ⬆ {{localization.targetPlan.importExcel}}
+                    </button>
+                    <button type="button" role="menuitem" (click)="downloadTemplate()">
+                      ⬇ {{localization.targetPlan.downloadTemplate}}
+                    </button>
+                  </div>
+                }
+              </span>
+            }
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb accent"
+                [disabled]="!store.isDraft()"
+                [attr.aria-expanded]="menu() === 'suggest'"
+                (click)="toggleMenu('suggest')"
+              >
+                ✦ {{localization.targetPlan.suggest}} ▾
+              </button>
+              @if (menu() === 'suggest') {
+                <div
+                  class="menu wide"
+                  role="dialog"
+                  [attr.aria-label]="localization.targetPlan.suggest"
+                >
+                  @if (step() === 'year') {
+                    <label>
+                      {{localization.targetPlan.branchMethod.replace('{year}', '' + store.year())}}
+                      <select class="select" (change)="setBranchMethod($any($event.target).value)">
+                        @for (m of branchMethods; track m) {
+                          <option [value]="m" [selected]="store.prefs().branchMethod === m">
+                            {{localization.targetPlan.methods.branch[m]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                    @if (
+                      store.prefs().branchMethod === 'PCT_ACTUAL' ||
+                      store.prefs().branchMethod === 'PCT_TARGET'
+                    ) {
+                      <label>
+                        x (%)
+                        <input
+                          class="input"
+                          inputmode="decimal"
+                          [value]="store.prefs().pct"
+                          (change)="setPct($any($event.target).value)"
+                        />
+                      </label>
+                    }
+                    <label>
+                      {{localization.targetPlan.deptMethod}}
+                      <select class="select" (change)="setDeptMethod($any($event.target).value)">
+                        @for (m of deptMethods; track m) {
+                          <option [value]="m" [selected]="store.prefs().deptMethod === m">
+                            {{localization.targetPlan.methods.dept[m]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  } @else {
+                    <label>
+                      {{localization.targetPlan.quarterMethod}}
+                      <select class="select" (change)="setQuarterMethod($any($event.target).value)">
+                        @for (m of quarterMethods; track m) {
+                          <option [value]="m" [selected]="store.prefs().quarterMethod === m">
+                            {{localization.targetPlan.methods.quarter[m]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  }
+                  <label>
+                    {{localization.targetPlan.rounding}}
+                    <select class="select" (change)="setStep($any($event.target).value)">
+                      @for (s of roundSteps; track s) {
+                        <option [value]="s" [selected]="store.prefs().moneyStep === s">
+                          {{roundLabel(s)}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  <button type="button" class="button button-primary" (click)="fillEmpty()">
+                    {{localization.targetPlan.fillEmpty}}
+                  </button>
+                </div>
+              }
+            </span>
+            <button
+              type="button"
+              class="tb danger"
+              [disabled]="!suggestedCount() || !store.isDraft()"
+              (click)="clearSuggested()"
+            >
+              ✕ {{localization.targetPlan.clearSuggested}}{{suggestedCount() ? ' (' + suggestedCount() + ')' : ''}}
+            </button>
+            <button
+              type="button"
+              class="tb"
+              [disabled]="!store.canUndo()"
+              [attr.aria-label]="localization.targetPlan.undo"
+              [attr.title]="localization.targetPlan.undo"
+              (click)="store.undo()"
+            >
+              ↶
+            </button>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [attr.aria-expanded]="menu() === 'display'"
+                (click)="toggleMenu('display')"
+              >
+                ⚙ {{localization.targetPlan.money[store.prefs().money]}} ▾
+              </button>
+              @if (menu() === 'display') {
+                <div class="menu" role="dialog" [attr.aria-label]="localization.targetPlan.display">
+                  <label>
+                    {{localization.targetPlan.moneyUnit}}
+                    <select class="select" (change)="setMoney($any($event.target).value)">
+                      @for (u of moneyUnits; track u) {
+                        <option [value]="u" [selected]="store.prefs().money === u">
+                          {{localization.targetPlan.money[u]}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                </div>
+              }
+            </span>
+          </div>
+        }
+
+        @switch (step()) {
+          @case ('year') {
+            <app-plan-year
+              [view]="view()"
+              [query]="query()"
+              [filter]="filter()"
+              [compareTwoYears]="store.prefs().compareTwoYears"
+              (notify)="onNotify($event)"
+            />
+            @if (store.isDraft() && view() === 'kpi') {
+              <div class="add-row">
+                <span aria-hidden="true">＋</span>
+                <input
+                  class="input"
+                  list="target-plan-catalog"
+                  [placeholder]="localization.targetPlan.addPlaceholder"
+                  [attr.aria-label]="localization.targetPlan.addPlaceholder"
+                  [value]="addText()"
+                  (input)="addText.set($any($event.target).value)"
+                  (keydown.enter)="addKpi()"
+                />
+                <datalist id="target-plan-catalog">
+                  @for (k of addable(); track k.kpiId) {
+                    <option [value]="k.code">{{k.name}}</option>
+                  }
+                </datalist>
+                <button type="button" class="button button-secondary" (click)="addKpi()">
+                  {{localization.targetPlan.addKpi}}
+                </button>
+              </div>
+            }
+          }
+          @case ('quarter') {
+            <app-plan-quarter
+              [view]="view()"
+              [query]="query()"
+              [filter]="filter()"
+              [compareTwoYears]="store.prefs().compareTwoYears"
+              (notify)="onNotify($event)"
+            />
+          }
+          @case ('publish') {
+            @if (setup(); as state) {
+              <app-publish-step
+                [branchYearId]="state.branchYearId!"
+                [year]="store.year()"
+                [setup]="state"
+                [departments]="departments()"
+                [publishing]="publishing()"
+                [error]="publishError()"
+                (back)="goTo('quarter')"
+                (publish)="askPublish()"
+              />
+            }
+          }
+        }
+
+        <footer class="plan-foot">
+          <span class="draft">{{store.plan()?.status === 'ACTIVE'
+              ? localization.targetPlan.published
+              : localization.targetPlan.draft}}</span>
+          @if (store.saving()) {
+            <span class="muted" role="status">{{localization.targetPlan.saving}}</span>
+          }
+          <span class="grow"></span>
+          @if (step() === 'year') {
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="!yearDone()"
+              [attr.title]="yearDone() ? null : localization.targetPlan.yearNotDone"
+              (click)="goTo('quarter')"
+            >
+              {{localization.targetPlan.nextQuarter}}
+            </button>
+          } @else if (step() === 'quarter') {
+            <button type="button" class="button button-secondary" (click)="goTo('year')">
+              {{localization.targetPlan.backYear}}
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="!quarterDone()"
+              (click)="goTo('publish')"
+            >
+              {{localization.targetPlan.nextPublish}}
+            </button>
+          }
+        </footer>
+      }
+
+      @if (showImport() && store.branchId()) {
+        <app-import-branch-target-modal
+          [branchId]="store.branchId()!"
+          [year]="store.year()"
+          (closed)="showImport.set(false)"
+          (committed)="onImported()"
+        />
+      }
+
+      @if (confirmingPublish()) {
+        <div class="confirm-backdrop">
+          <div
+            class="confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="plan-publish-title"
+            aria-describedby="plan-publish-body"
+          >
+            <h2 id="plan-publish-title">{{localization.targetSetup.confirmTitle}}</h2>
+            <p id="plan-publish-body">{{localization.targetSetup.confirmBody}}</p>
+            <div class="confirm-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="publishing()"
+                (click)="cancelPublish()"
+              >
+                {{localization.targetSetup.confirmCancel}}
+              </button>
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="publishing()"
+                (click)="confirmPublish()"
+              >
+                {{localization.targetSetup.confirmAccept}}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+    </main>
+  </div>
+</div>

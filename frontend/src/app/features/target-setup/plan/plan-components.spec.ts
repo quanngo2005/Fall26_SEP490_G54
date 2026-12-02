@@ -1,0 +1,485 @@
+import { Component } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { DepartmentSummary } from '../../../core/department.models';
+import { DepartmentService } from '../../../core/department.service';
+import { EvaluationService } from '../../../core/evaluation.service';
+import { I18nService } from '../../../core/i18n/i18n.service';
+import { TargetAssignmentService } from '../../../core/target-assignment.service';
+import {
+  PlanCellInput,
+  PlanHistory,
+  PlanKpi,
+  PlanQuarterInput,
+  YearPlan,
+} from '../../../core/target-plan.models';
+import { TargetPlanService } from '../../../core/target-plan.service';
+import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { PlanBarsComponent, PlanQuarterChartComponent } from './plan-charts.component';
+import {
+  GridCell,
+  GridChange,
+  GridColumn,
+  GridNotice,
+  GridRow,
+  PlanGridComponent,
+} from './plan-grid.component';
+import { PlanQuarterComponent } from './plan-quarter.component';
+import { PlanYearComponent } from './plan-year.component';
+import { TargetPlanPageComponent } from './target-plan-page.component';
+import { TargetPlanStore } from './target-plan.store';
+
+@Component({ selector: 'app-header', template: '' })
+class HeaderStub {}
+@Component({ selector: 'app-sidebar', template: '' })
+class SidebarStub {}
+
+const empty = { value: null, source: null };
+const noQuarters = () => [empty, empty, empty, empty];
+const hist = (year: number, target: number | null, actual: number | null): PlanHistory => ({
+  year,
+  target,
+  actual,
+  actualQuarters: [null, null, null, null],
+});
+
+/** SUM KPI split over two departments (600 / 400 last year), AVG KPI per department. */
+function samplePlan(
+  overrides: { branch?: number | null; d1?: number | null; d2?: number | null } = {},
+): YearPlan {
+  const branch = overrides.branch === undefined ? 1000 : overrides.branch;
+  const sum: PlanKpi = {
+    kpiId: 'k1',
+    code: 'KH_MOI',
+    name: 'Khách hàng mới',
+    unit: 'KH',
+    aggregationType: 'SUM',
+    direction: 'HIGHER_BETTER',
+    groupCode: 'G1',
+    groupName: 'Kinh doanh',
+    branchYearId: 'by-1',
+    status: 'DRAFT',
+    year: { value: branch, source: branch === null ? null : 'USER' },
+    quarters: noQuarters(),
+    history: [hist(2025, 800, 850), hist(2026, 900, 1000)],
+    departments: [
+      {
+        departmentId: 'd1',
+        eligible: true,
+        headcount: 3,
+        deptYearId: null,
+        year: { value: overrides.d1 ?? null, source: overrides.d1 == null ? null : 'USER' },
+        quarters: noQuarters(),
+        history: [hist(2026, 500, 600)],
+      },
+      {
+        departmentId: 'd2',
+        eligible: true,
+        headcount: 2,
+        deptYearId: null,
+        year: { value: overrides.d2 ?? null, source: overrides.d2 == null ? null : 'USER' },
+        quarters: noQuarters(),
+        history: [hist(2026, 400, 400)],
+      },
+    ],
+  };
+  const avg: PlanKpi = {
+    ...sum,
+    kpiId: 'k2',
+    code: 'NPS',
+    name: 'Điểm hài lòng',
+    unit: 'điểm',
+    aggregationType: 'AVG',
+    year: { value: 80, source: 'USER' },
+    history: [hist(2026, 75, 78)],
+    departments: sum.departments.map((d) => ({
+      ...d,
+      year: { value: 80, source: 'USER' },
+      history: [hist(2026, 75, 78)],
+    })),
+  };
+  return {
+    branchId: 'br1',
+    branchCode: 'CN01',
+    year: 2027,
+    hasYearPeriod: true,
+    status: 'DRAFT',
+    historyYears: [2025, 2026],
+    departments: [
+      { id: 'd1', code: 'P1', name: 'Phòng Một' },
+      { id: 'd2', code: 'P2', name: 'Phòng Hai' },
+    ],
+    kpis: [sum, avg],
+    catalog: [],
+  };
+}
+
+function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
+  const api = jasmine.createSpyObj<TargetPlanService>('TargetPlanService', [
+    'get',
+    'create',
+    'updateKpis',
+    'saveCells',
+    'saveQuarters',
+    'downloadTemplate',
+  ]);
+  api.get.and.returnValue(of(plan));
+  api.saveCells.and.returnValue(of(plan));
+  api.saveQuarters.and.returnValue(of(plan));
+  return api;
+}
+
+function storeWith(plan: YearPlan, api = planApi(plan)): TargetPlanStore {
+  TestBed.configureTestingModule({
+    providers: [TargetPlanStore, { provide: TargetPlanService, useValue: api }],
+  });
+  TestBed.inject(I18nService).setLanguage('vi');
+  const store = TestBed.inject(TargetPlanStore);
+  store.branchId.set('br1');
+  store.setPlan(plan);
+  return store;
+}
+
+describe('TargetPlanStore', () => {
+  beforeEach(() => localStorage.removeItem('bpms_target_plan_prefs'));
+
+  it('counts empty department cells and blocks the year step until totals match (D2)', () => {
+    const store = storeWith(samplePlan({ d1: 700 }));
+    const k1 = store.kpis()[0];
+    expect(store.missingDepts(k1)).toEqual(['d2']);
+    expect(store.yearDone(k1)).toBeFalse();
+    expect(store.counts().missingCells).toBe(1);
+  });
+
+  it('treats a department total above the branch as not done', () => {
+    const over = storeWith(samplePlan({ d1: 700, d2: 400 }));
+    expect(over.deptGap(over.kpis()[0])).toBe(100);
+    expect(over.yearDone(over.kpis()[0])).toBeFalse();
+  });
+
+  it('evaluates formulas against the row and refuses unknown names', () => {
+    const store = storeWith(samplePlan());
+    const k1 = store.kpis()[0];
+    expect(store.read('=CN*40%', k1, 'd1')).toEqual({ value: 400 });
+    expect(store.read('+10%', k1, 'd1')).toEqual({ value: 660 });
+    expect('error' in store.read('=ABC*2', k1, 'd1')).toBeTrue();
+    expect('error' in store.read('-5', k1, 'd1')).toBeTrue();
+  });
+
+  it('fills the empty department cells of a SUM KPI so they add up to the branch', () => {
+    const api = planApi(samplePlan());
+    const store = storeWith(samplePlan(), api);
+    expect(store.fillEmptyYear()).toBe(2);
+    const cells = api.saveCells.calls.mostRecent().args[2] as PlanCellInput[];
+    expect(cells.every((c) => c.source === 'SUGGESTED')).toBeTrue();
+    expect(cells.reduce((s, c) => s + (c.value ?? 0), 0)).toBe(1000);
+    expect(store.canUndo()).toBeTrue();
+  });
+
+  it('undoes a bulk write by saving the previous values back', () => {
+    const api = planApi(samplePlan());
+    const store = storeWith(samplePlan(), api);
+    store.fillEmptyYear();
+    store.undo();
+    const restored = api.saveCells.calls.mostRecent().args[2] as PlanCellInput[];
+    expect(restored.map((c) => c.value)).toEqual([null, null]);
+    expect(store.message()?.kind).toBe('ok');
+    expect(store.canUndo()).toBeFalse();
+  });
+
+  it('splits the quarters of SUM rows only and keeps typed quarters', () => {
+    const plan = samplePlan({ d1: 600, d2: 400 });
+    plan.kpis[0].departments[0].quarters = [{ value: 100, source: 'USER' }, empty, empty, empty];
+    const api = planApi(plan);
+    const store = storeWith(plan, api);
+    expect(store.fillEmptyQuarters()).toBe(2);
+    const rows = api.saveQuarters.calls.mostRecent().args[2] as PlanQuarterInput[];
+    expect(rows.every((r) => r.kpiId === 'k1')).toBeTrue();
+    const d1 = rows.find((r) => r.departmentId === 'd1')!;
+    expect(d1.quarters[0]).toBe(100);
+    expect(d1.sources![0]).toBe('USER');
+    expect(d1.quarters.reduce<number>((s, v) => s + (v ?? 0), 0)).toBe(600);
+  });
+
+  it('remembers the toolbar settings', () => {
+    const store = storeWith(samplePlan());
+    store.setPrefs({ pct: 15 });
+    expect(JSON.parse(localStorage.getItem('bpms_target_plan_prefs')!).pct).toBe(15);
+  });
+});
+
+describe('PlanGridComponent', () => {
+  const columns: GridColumn[] = [
+    { key: 'name', label: 'Tên', width: 120, frozen: true },
+    { key: 'plan', label: 'KH', width: 100, numeric: true, editable: true },
+  ];
+  const rows: GridRow[] = [{ id: 'a' }, { id: 'b' }];
+  let values: Record<string, number | null>;
+  let fixture: ComponentFixture<PlanGridComponent>;
+  let commits: GridChange[][];
+  let notices: GridNotice[];
+
+  beforeEach(() => {
+    values = { a: 10, b: 20 };
+    commits = [];
+    notices = [];
+    TestBed.inject(I18nService).setLanguage('vi');
+    fixture = TestBed.createComponent(PlanGridComponent);
+    fixture.componentRef.setInput('columns', columns);
+    fixture.componentRef.setInput('rows', rows);
+    fixture.componentRef.setInput('cell', (row: GridRow, col: GridColumn): GridCell =>
+      col.key === 'name'
+        ? { text: row.id }
+        : { text: `${values[row.id] ?? ''}`, edit: true, value: values[row.id], unit: 'KH' },
+    );
+    fixture.componentRef.setInput('parse', (_r: GridRow, _c: GridColumn, text: string) =>
+      text === ''
+        ? { value: null }
+        : Number.isFinite(Number(text))
+          ? { value: Number(text) }
+          : { error: 'bad' },
+    );
+    fixture.componentInstance.commit.subscribe((c) => commits.push(c));
+    fixture.componentInstance.notify.subscribe((n) => notices.push(n));
+    fixture.detectChanges();
+  });
+
+  const key = (k: string, extra: KeyboardEventInit = {}) => {
+    const grid = fixture.nativeElement.querySelector('[role="grid"]') as HTMLElement;
+    grid.dispatchEvent(
+      new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }),
+    );
+    fixture.detectChanges();
+  };
+
+  it('refuses to edit a read-only cell', () => {
+    key('F2');
+    expect(notices).toEqual([jasmine.objectContaining({ kind: 'error' })]);
+  });
+
+  it('clears a cell with Delete and undoes it with Ctrl+Z as an info message', () => {
+    key('ArrowRight');
+    key('Delete');
+    expect(commits[0]).toEqual([{ rowId: 'a', colKey: 'plan', value: null }]);
+    key('z', { ctrlKey: true });
+    expect(commits[1]).toEqual([{ rowId: 'a', colKey: 'plan', value: 10 }]);
+    expect(notices.at(-1)?.kind).toBe('ok');
+  });
+
+  it('fills down the selection with Ctrl+D', () => {
+    key('ArrowRight');
+    key('ArrowDown', { shiftKey: true });
+    key('d', { ctrlKey: true });
+    expect(commits[0]).toEqual([{ rowId: 'b', colKey: 'plan', value: 10 }]);
+  });
+});
+
+describe('plan charts', () => {
+  beforeEach(() => TestBed.inject(I18nService).setLanguage('vi'));
+
+  it('draws one bar per value in each department group', () => {
+    const fixture = TestBed.createComponent(PlanBarsComponent);
+    fixture.componentRef.setInput('groups', [
+      { label: 'Một', values: [1, 2, 3] },
+      { label: 'Hai', values: [4, null, 6] },
+    ]);
+    fixture.componentRef.setInput('legend', ['MT', 'TT', 'KH']);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('rect').length).toBe(6);
+    expect(fixture.nativeElement.querySelector('title').textContent).toContain('MT');
+  });
+
+  it('draws the actual quarters and the dashed plan line', () => {
+    const fixture = TestBed.createComponent(PlanQuarterChartComponent);
+    fixture.componentRef.setInput('actual', [1, 2, 3, 4, 5, 6, 7, 8]);
+    fixture.componentRef.setInput('plan', [2, 3, null, null]);
+    fixture.componentRef.setInput('years', [2025, 2026]);
+    fixture.detectChanges();
+    const lines = fixture.nativeElement.querySelectorAll('polyline');
+    expect(lines[0].getAttribute('points').split(' ').length).toBe(8);
+    expect(lines[1].getAttribute('points').split(' ').length).toBe(3);
+    expect(fixture.nativeElement.querySelectorAll('circle').length).toBe(10);
+  });
+});
+
+describe('PlanYearComponent / PlanQuarterComponent', () => {
+  it('shows a card per KPI with its status and opens the department grid', () => {
+    storeWith(samplePlan({ d1: 700 }));
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.detectChanges();
+    const cards = fixture.nativeElement.querySelectorAll('article.card');
+    expect(cards.length).toBe(2);
+    expect(cards[0].textContent).toContain('KH_MOI');
+    expect(cards[0].querySelector('.rdot')?.textContent.trim()).toBe('1');
+
+    fixture.componentInstance.openFirstPending();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-plan-grid')).not.toBeNull();
+  });
+
+  it('lists department cards in the department view', () => {
+    storeWith(samplePlan());
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.componentRef.setInput('view', 'dept');
+    fixture.detectChanges();
+    const names = [...fixture.nativeElement.querySelectorAll('article.card .name')].map(
+      (n: Element) => n.textContent?.trim(),
+    );
+    expect(names.length).toBe(3);
+    expect(names.slice(1)).toEqual(['Phòng Một', 'Phòng Hai']);
+  });
+
+  it('only splits SUM KPIs by quarter and counts the fixed ones', () => {
+    storeWith(samplePlan({ d1: 600, d2: 400 }));
+    const fixture = TestBed.createComponent(PlanQuarterComponent);
+    fixture.detectChanges();
+    const cards = fixture.nativeElement.querySelectorAll('article.card');
+    expect(cards.length).toBe(1);
+    expect(cards[0].textContent).toContain('KH_MOI');
+    expect(fixture.nativeElement.querySelector('.note')).not.toBeNull();
+  });
+});
+
+describe('TargetPlanPageComponent', () => {
+  const branch: DepartmentSummary = {
+    id: 'br1',
+    code: 'CN01',
+    name: 'Chi nhánh 1',
+    levelType: 'BRANCH',
+    status: 'ACTIVE',
+    parentDepartmentId: null,
+    parentDepartmentName: null,
+    employeeCount: 10,
+    childDepartmentCount: 2,
+    managerName: null,
+    tellerCount: 5,
+    salesCount: 3,
+    lastSyncAt: '2026-11-03T08:00:00Z',
+  };
+
+  function render(plan: YearPlan) {
+    const api = planApi(plan);
+    const departments = jasmine.createSpyObj<DepartmentService>('DepartmentService', ['list']);
+    departments.list.and.returnValue(
+      of({ items: [branch], totalCount: 1, page: 1, pageSize: 100 }),
+    );
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TargetPlanService, useValue: api },
+        { provide: DepartmentService, useValue: departments },
+        {
+          provide: EvaluationService,
+          useValue: jasmine.createSpyObj<EvaluationService>('EvaluationService', [
+            'createYearPeriods',
+          ]),
+        },
+        {
+          provide: TargetAssignmentService,
+          useValue: jasmine.createSpyObj<TargetAssignmentService>('TargetAssignmentService', [
+            'getSetup',
+            'publish',
+          ]),
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: of(convertToParamMap({ year: '2027' })) },
+        },
+      ],
+    }).overrideComponent(TargetPlanPageComponent, {
+      remove: { imports: [HeaderComponent, SidebarComponent] },
+      add: { imports: [HeaderStub, SidebarStub] },
+    });
+    TestBed.inject(I18nService).setLanguage('vi');
+    const fixture = TestBed.createComponent(TargetPlanPageComponent);
+    fixture.detectChanges();
+    return { fixture, api };
+  }
+
+  it('loads the plan of the branch and starts on the year step with red dots', () => {
+    const { fixture, api } = render(samplePlan());
+    expect(api.get).toHaveBeenCalledWith('br1', 2027);
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('h1')?.textContent).toContain('2027');
+    expect(page.querySelector('app-plan-year')).not.toBeNull();
+    expect(page.querySelector('.view-switch .rdot')?.textContent?.trim()).toBe('1');
+  });
+
+  it('offers the KPI sets when the year has no plan yet', () => {
+    const { fixture } = render({ ...samplePlan(), status: 'NONE', kpis: [] });
+    expect(fixture.nativeElement.querySelectorAll('.set-card').length).toBe(3);
+  });
+
+  it('fills empty cells from the suggestion menu', () => {
+    const { fixture, api } = render(samplePlan());
+    const button = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (b: HTMLButtonElement) => b.textContent?.includes('Gợi ý ▾'),
+    ) as HTMLButtonElement;
+    button.click();
+    fixture.detectChanges();
+    const fill = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (b: HTMLButtonElement) => b.textContent?.trim() === 'Điền ô trống',
+    ) as HTMLButtonElement;
+    fill.click();
+    expect(api.saveCells).toHaveBeenCalled();
+  });
+
+  const menuItem = (
+    fixture: ComponentFixture<TargetPlanPageComponent>,
+    menu: string,
+    item: string,
+  ) => {
+    const buttons = () =>
+      [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
+    buttons()
+      .find((b) => b.textContent?.trim() === `${menu} ▾`)!
+      .click();
+    fixture.detectChanges();
+    return buttons().find((b) => b.textContent?.includes(item))!;
+  };
+
+  it('downloads the template pre-filled with the plan from the Excel menu', () => {
+    const { fixture, api } = render(samplePlan());
+    api.downloadTemplate.and.returnValue(of(new Blob(['x'])));
+    spyOn(URL, 'createObjectURL').and.returnValue('blob:plan');
+    spyOn(URL, 'revokeObjectURL');
+    const click = spyOn(HTMLAnchorElement.prototype, 'click');
+
+    menuItem(fixture, 'Excel', 'Tải file mẫu').click();
+
+    expect(api.downloadTemplate).toHaveBeenCalledWith('br1', 2027);
+    expect(click).toHaveBeenCalled();
+    const link = click.calls.mostRecent().object as HTMLAnchorElement;
+    expect(link.download).toBe('KPI-Nam-Quy-2027-mau.xlsx');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:plan');
+  });
+
+  it('says so when the template cannot be downloaded', () => {
+    const { fixture, api } = render(samplePlan());
+    api.downloadTemplate.and.returnValue(throwError(() => new Error('boom')));
+
+    menuItem(fixture, 'Excel', 'Tải file mẫu').click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('.message[data-kind="error"]')?.textContent,
+    ).toContain('Không tải được file mẫu');
+  });
+
+  it('opens the Excel import of the branch year and reloads the plan after a commit', () => {
+    const { fixture, api } = render(samplePlan());
+
+    menuItem(fixture, 'Excel', 'Import file Excel').click();
+    fixture.detectChanges();
+    const modal = fixture.debugElement.query(By.css('app-import-branch-target-modal'));
+    expect(modal).not.toBeNull();
+    expect(modal.componentInstance.branchId).toBe('br1');
+    expect(modal.componentInstance.year).toBe(2027);
+
+    modal.triggerEventHandler('committed');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-import-branch-target-modal')).toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+});

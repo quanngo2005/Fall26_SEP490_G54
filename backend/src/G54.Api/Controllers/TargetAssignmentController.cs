@@ -24,9 +24,12 @@ public sealed class TargetAssignmentController(
 
     [HttpGet("import/template")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetImportTemplate([FromQuery] int year)
+    public async Task<IActionResult> GetImportTemplate([FromQuery] int year, [FromQuery] Guid? branchId, CancellationToken cancellationToken)
     {
-        var bytes = importService.BuildTemplate(year);
+        // with a branch: pre-filled with the KPIs of its year plan (DRAFT KPIs included)
+        var bytes = branchId is { } id
+            ? importService.BuildTemplate(year, await setupService.GetYearPlanAsync(id, year, User.GetRequiredUserId(), cancellationToken))
+            : importService.BuildTemplate(year);
         return File(bytes, EvidenceFileValidator.ContentTypeFor(XlsxExtension), $"KPI-Nam-Quy-{year}-mau.xlsx");
     }
 
@@ -80,6 +83,72 @@ public sealed class TargetAssignmentController(
     {
         // Phase 2: Use TargetSetupService for full state (Phase 1 returns "IMPORT" step if no branch-year)
         var result = await setupService.GetSetupAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    // =========================================================================
+    // Year plan: KPIs of the year, year numbers (branch + departments), quarters (contract "Year plan")
+    // =========================================================================
+
+    [HttpGet("year-plan")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> GetYearPlan(
+        [FromQuery] Guid branchId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await setupService.GetYearPlanAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("year-plan")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> CreateYearPlan(
+        [FromBody] CreateYearPlanRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.CreateYearPlanAsync(request, User.GetRequiredUserId(), cancellationToken);
+        var response = new ApiResponse<YearPlanDto>
+        {
+            Success = true,
+            Status = StatusCodes.Status201Created,
+            Data = result,
+            Message = SuccessMessages.GetMessage(SuccessMessages.Created),
+            TraceId = HttpContext.TraceIdentifier,
+        };
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpPut("year-plan/kpis")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> UpdateYearPlanKpis(
+        [FromBody] UpdateYearPlanKpisRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.UpdateYearPlanKpisAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("year-plan/cells")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> SaveYearPlanCells(
+        [FromBody] SaveYearPlanCellsRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.SaveYearPlanCellsAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("year-plan/quarters")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> SaveYearPlanQuarters(
+        [FromBody] SaveYearPlanQuartersRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.SaveYearPlanQuartersAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

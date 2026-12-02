@@ -15,7 +15,6 @@ import { DepartmentSummary } from '../../../core/department.models';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { KpiAllocation, TargetSetup } from '../../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
-import { numberLocale } from '../target-math';
 
 interface PublishDepartmentRow {
   departmentId: string;
@@ -147,11 +146,14 @@ export class PublishStepComponent extends LocalizedComponent implements OnChange
     if (percent === null) {
       return '—';
     }
-    const formatted = new Intl.NumberFormat(numberLocale(this.i18n.currentLanguage()), {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-      signDisplay: 'always',
-    }).format(percent);
+    const formatted = new Intl.NumberFormat(
+      this.i18n.currentLanguage() === 'vi' ? 'vi-VN' : 'en-US',
+      {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+        signDisplay: 'always',
+      },
+    ).format(percent);
     return `${formatted}%`;
   }
 

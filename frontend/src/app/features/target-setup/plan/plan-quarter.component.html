@@ -1,0 +1,184 @@
+@if (fixedCount()) {
+  <p class="note">{{localization.targetPlan.fixedQuarters.replace('{n}', '' + fixedCount())}}</p>
+}
+@if (view() === 'kpi') {
+  <div class="colhead quarter-cols" aria-hidden="true">
+    <span></span>
+    <span>{{localization.targetPlan.col.kpi}}</span>
+    <span>{{localization.targetPlan.col.unit}}</span>
+    <span>{{localization.targetPlan.col.rule}}</span>
+    <span class="nr">{{localization.targetPlan.col.branchPlan.replace('{year}', '' + year())}}</span>
+    @for (q of [1, 2, 3, 4]; track q) {
+      <span class="nr">{{localization.targetPlan.col.branchQuarter.replace('{q}', '' + q)}}</span>
+    }
+    <span>{{localization.targetPlan.col.departments}}</span>
+    <span>{{localization.targetPlan.col.status}}</span>
+  </div>
+  @for (group of kpiGroups(); track group.name) {
+    <h3 class="group">{{group.name}}</h3>
+    @for (kpi of group.kpis; track kpi.kpiId) {
+      @let open = openKpis().has(kpi.kpiId);
+      @let scopes = store.quarterScopes(kpi);
+      @let missing = store.openQuarterScopes(kpi).length;
+      @let status = branchStatus(kpi);
+      <article class="card" [class.is-open]="open">
+        <div
+          class="card-line quarter-cols expandable"
+          role="button"
+          tabindex="0"
+          [attr.aria-expanded]="open"
+          (click)="toggleKpi(kpi.kpiId)"
+          (keydown.enter)="toggleKpi(kpi.kpiId)"
+        >
+          <span class="caret" aria-hidden="true">{{open ? '▼' : '▶'}}</span>
+          <span class="name"
+            ><b>{{kpi.code}}</b
+            ><small [attr.title]="kpi.name">{{kpi.name}}</small></span
+          >
+          <span class="muted">{{store.unitLabel(kpi.unit)}}</span>
+          <span class="muted">{{localization.targetPlan.ruleSum}}</span>
+          <span class="nr"
+            ><b>{{kpi.year.value === null ? '—' : store.format(kpi.year.value, kpi.unit)}}</b></span
+          >
+          @for (q of kpi.quarters; track $index) {
+            <span class="nr" [class.muted]="q.value === null">{{q.value === null ? '·' : store.format(q.value, kpi.unit)}}</span>
+          }
+          <span class="progress">
+            @if (scopes[0] !== null) {
+              <span class="bar"
+                ><i
+                  [style.width.%]="(100 * doneScopes(kpi)) / scopes.length"
+                  [class.done]="!missing"
+                ></i
+              ></span>
+              <small>{{localization.targetPlan.deptCount
+                  .replace('{done}', '' + doneScopes(kpi))
+                  .replace('{total}', '' + scopes.length)}}</small>
+              @if (missing) {
+                <span class="rdot" [attr.title]="localization.targetPlan.missingQuartersTitle">{{missing}}</span>
+              }
+            } @else {
+              <small class="muted">{{localization.targetPlan.noDepartment}}</small>
+            }
+          </span>
+          <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
+        </div>
+        @if (open) {
+          @let grid = kpiGrid(kpi.kpiId);
+          @let scope = chartScope(kpi.kpiId, scopes[0] ?? null);
+          <div class="card-body">
+            <app-plan-grid
+              [columns]="grid.columns"
+              [rows]="grid.rows()"
+              [cell]="grid.cell"
+              [parse]="grid.parse"
+              [address]="grid.address"
+              [version]="store.version()"
+              [fxHint]="localization.targetPlan.quarterFormulaHint"
+              [fxHelp]="localization.targetPlan.quarterFormulaHelp"
+              (commit)="grid.commit($event)"
+              (notify)="notify.emit($event)"
+              (selectRow)="pick(kpi.kpiId, $event)"
+            />
+            <div class="body-grid quarter-body">
+              <app-plan-quarter-chart
+                [actual]="actualSeries(kpi, scope)"
+                [plan]="planSeries(kpi, scope)"
+                [years]="[prevYear() - 1, prevYear()]"
+                [label]="localization.targetPlan.chart.quarters.replace('{kpi}', kpi.code)"
+                [format]="formatter(kpi)"
+              />
+              @if (store.isDraft()) {
+                <div class="card-actions">
+                  <button type="button" class="button button-secondary" (click)="fillKpi(kpi)">
+                    {{localization.targetPlan.fillKpiQuarters}}
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </article>
+    }
+  } @empty {
+    <p class="empty">{{localization.targetPlan.noMatch}}</p>
+  }
+} @else {
+  <div class="colhead scope-cols" aria-hidden="true">
+    <span></span>
+    <span>{{localization.targetPlan.col.scope}}</span>
+    <span>{{localization.targetPlan.col.kpisSplit}}</span>
+    <span></span>
+    <span>{{localization.targetPlan.col.status}}</span>
+  </div>
+  @for (s of scopes(); track s.id) {
+    @let open = openScopes().has(s.id);
+    @let missing = openInScope(s.id);
+    <article class="card" [class.is-open]="open">
+      <div
+        class="card-line scope-cols expandable"
+        role="button"
+        tabindex="0"
+        [attr.aria-expanded]="open"
+        (click)="toggleScope(s.id)"
+        (keydown.enter)="toggleScope(s.id)"
+      >
+        <span class="caret" aria-hidden="true">{{open ? '▼' : '▶'}}</span>
+        <span class="name"
+          ><b class="plain">{{s.name}}</b></span
+        >
+        <span class="progress">
+          <span class="bar"
+            ><i
+              [style.width.%]="(100 * (s.kpis.length - missing)) / s.kpis.length"
+              [class.done]="!missing"
+            ></i
+          ></span>
+          <small>{{localization.targetPlan.kpiCount
+              .replace('{done}', '' + (s.kpis.length - missing))
+              .replace('{total}', '' + s.kpis.length)}}</small>
+          @if (missing) {
+            <span class="rdot" [attr.title]="localization.targetPlan.missingQuartersTitle">{{missing}}</span>
+          }
+        </span>
+        <span></span>
+        <span class="status">
+          <i [class]="'st ' + (missing ? 'st-warn' : 'st-ok')"></i>
+          {{missing
+              ? localization.targetPlan.status.kpisLeft.replace('{n}', '' + missing)
+              : localization.targetPlan.status.complete}}
+        </span>
+      </div>
+      @if (open) {
+        @let grid = scopeGrid(s.id);
+        @let ck = chartKpi(s.id, s.kpis[0]);
+        <div class="card-body">
+          <app-plan-grid
+            [columns]="grid.columns"
+            [rows]="grid.rows()"
+            [cell]="grid.cell"
+            [parse]="grid.parse"
+            [address]="grid.address"
+            [version]="store.version()"
+            [fxHint]="localization.targetPlan.quarterFormulaHint"
+            [fxHelp]="localization.targetPlan.quarterFormulaHelp"
+            (commit)="grid.commit($event)"
+            (notify)="notify.emit($event)"
+            (selectRow)="pick(s.id, $event)"
+          />
+          <div class="quarter-body">
+            <app-plan-quarter-chart
+              [actual]="actualSeries(ck, s.id === branchKey ? null : s.id)"
+              [plan]="planSeries(ck, s.id === branchKey ? null : s.id)"
+              [years]="[prevYear() - 1, prevYear()]"
+              [label]="localization.targetPlan.chart.quarters.replace('{kpi}', ck.code)"
+              [format]="formatter(ck)"
+            />
+          </div>
+        </div>
+      }
+    </article>
+  } @empty {
+    <p class="empty">{{localization.targetPlan.noMatch}}</p>
+  }
+}

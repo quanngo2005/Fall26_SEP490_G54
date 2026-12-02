@@ -279,7 +279,7 @@ describe('target overview screens', () => {
     expect(element.querySelector('app-kpi-quarter-modal')).not.toBeNull();
   });
 
-  it('branch view shows "✦ Gợi ý chia quý" only while DRAFT, navigating to the setup wizard', async () => {
+  it('branch view shows "✦ Gợi ý chia quý" only while DRAFT, navigating to the year plan', async () => {
     const fixture = await render(BranchTargetOverviewComponent);
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     const element = fixture.nativeElement as HTMLElement;
@@ -290,9 +290,7 @@ describe('target overview screens', () => {
       );
     expect(suggestButton()).toBeDefined();
     suggestButton()!.click();
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026], {
-      queryParams: { step: 2, suggest: 1 },
-    });
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026]);
 
     targetApi.getSetup.and.returnValue(of(setup({ status: 'ACTIVE' })));
     const activeFixture = await render(BranchTargetOverviewComponent);
