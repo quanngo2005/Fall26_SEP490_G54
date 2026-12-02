@@ -72,6 +72,7 @@ Seed mặc định: `ADMIN`, `SYSTEM_ADMIN`. Lỗi chung: `401` không token; `4
 | `targetImportMaxFileMb` | `IMPORT_HANDOVER` | `INTEGER` | `10` | `1`–`50` | `TargetAssignmentController` |
 | `importMaxRows` | `IMPORT_HANDOVER` | `INTEGER` | `5000` | `100`–`100000` | `EmployeeImportService`, `TargetImportService` |
 | `maxTransactionsPerWork` | `IMPORT_HANDOVER` | `INTEGER` | `10` | `1`–`50` | `WorkTransactionService` |
+| `reconcilePendingDays` | `IMPORT_HANDOVER` | `INTEGER` | `7` | `1`–`90` | `WorkTransactionService.ExpireStaleInReviewAsync` (run by `WorkOverdueBackgroundService`) |
 | `handoverThresholdVnd` | `IMPORT_HANDOVER` | `INTEGER` | `500000000` | `>= 1` (`max = null`) | `HandoverService` (BR-01) |
 | `importFormats` | `IMPORT_HANDOVER` | `STRING` | `".xlsx"` | `locked = true` | Cố định định dạng chuẩn Excel |
 | `perfAttentionDropPoints` | `DASHBOARD_SECURITY` | `DECIMAL` | `1.5` | `0.1`–`50` | `DepartmentService` (SCR-PRF-02/03) |

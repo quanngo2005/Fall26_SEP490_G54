@@ -251,6 +251,8 @@ public static class SystemParameterCatalog
             o => o.ImportMaxRows, (o, v) => o.ImportMaxRows = v),
         Int("maxTransactionsPerWork", SystemParameterGroups.ImportHandover, 1, 50,
             o => o.MaxTransactionsPerWork, (o, v) => o.MaxTransactionsPerWork = v),
+        Int("reconcilePendingDays", SystemParameterGroups.ImportHandover, 1, 90,
+            o => o.ReconcilePendingDays, (o, v) => o.ReconcilePendingDays = v),
         DecInt("handoverThresholdVnd", SystemParameterGroups.ImportHandover, 1, null,
             o => o.HandoverAmountThreshold, (o, v) => o.HandoverAmountThreshold = v),
         new("importFormats", SystemParameterGroups.ImportHandover, SystemParameterValueTypes.String, null, null,

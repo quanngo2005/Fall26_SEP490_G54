@@ -3,6 +3,26 @@ export type DecisionType = 'APPROVED' | 'REVISION_REQUIRED' | 'REJECTED';
 export type SubmissionStatus =
   'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 
+export interface VerificationQueueItem {
+  submissionId: string;
+  submissionCode: string;
+  submissionNo: number;
+  workId: string;
+  workCode: string;
+  workTitle: string;
+  workTypeName: string | null;
+  submitterEmployeeId: string;
+  submitterEmployeeCode: string;
+  submitterName: string;
+  departmentId: string;
+  departmentName: string;
+  submittedAt: string;
+  status: 'SUBMITTED' | 'UNDER_REVIEW';
+  matchStatus: 'NONE' | 'MATCHED' | 'NOT_MATCHED' | 'IN_REVIEW';
+  transactionCount: number;
+  matchedTransactionCount: number;
+}
+
 export interface SubmitterInfo {
   employeeId: string;
   employeeCode: string;

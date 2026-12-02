@@ -773,6 +773,7 @@ internal static class AutomaticNotifications
         "TRANSACTION_BEFORE_HANDOVER" => "giao dịch trước thời điểm bàn giao",
         "REFERRER_MISMATCH" => "sai người giới thiệu",
         "METRIC_TYPE_MISMATCH" => "lệch loại chỉ số",
+        "NO_IMPORT_TIMEOUT" => "quá hạn chờ dữ liệu Core Banking",
         _ => reason ?? "không khớp",
     };
 

@@ -454,7 +454,8 @@
             "REFERRER_MISMATCH": "Thiếu hoặc sai người giới thiệu",
             "REFERRER_NOT_CREDITED": "Thiếu hoặc sai người giới thiệu",
             "CUSTOMER_MISMATCH": "Sai mã khách hàng (CIF)",
-            "TRANSACTION_BEFORE_HANDOVER": "Giao dịch trước ngày bàn giao"
+            "TRANSACTION_BEFORE_HANDOVER": "Giao dịch trước ngày bàn giao",
+            "NO_IMPORT_TIMEOUT": "Quá hạn chờ dữ liệu Core Banking"
           }
         },
         "employees": {
@@ -1297,7 +1298,8 @@
           "CUSTOMER_MISMATCH": "Giao dịch thuộc khách hàng khác với khách hàng của công việc.",
           "TRANSACTION_BEFORE_HANDOVER": "Giao dịch diễn ra trước ngày bàn giao khách hàng.",
           "REFERRER_MISMATCH": "Người giới thiệu trong Core Banking khác với người bàn giao. Liên hệ quản lý để kiểm tra.",
-          "REFERRER_NOT_CREDITED": "Người giới thiệu chưa có chỉ tiêu cho KPI này nên chưa được cộng phần điểm giới thiệu."
+          "REFERRER_NOT_CREDITED": "Người giới thiệu chưa có chỉ tiêu cho KPI này nên chưa được cộng phần điểm giới thiệu.",
+          "NO_IMPORT_TIMEOUT": "Đã quá hạn mà file Core Banking vẫn chưa có giao dịch này. Kiểm tra lại mã hoặc xóa và nhập mã đúng; nếu file về muộn, mã vẫn được đối soát lại."
         },
         "appealSent": "Đã gửi khiếu nại."
       },
@@ -1433,7 +1435,14 @@
         "notAvailable": "N/A",
         "breadcrumb": "Quản lý công việc / Thẩm định kết quả",
         "eyebrow": "THẨM ĐỊNH KẾT QUẢ CÔNG VIỆC",
-        "noSubmission": "Chưa chọn hồ sơ cần thẩm định. Hãy mở hồ sơ từ danh sách công việc chờ thẩm định.",
+        "queueTitle": "Hồ sơ chờ thẩm định",
+        "queueWork": "Công việc",
+        "queueStatus": "Trạng thái",
+        "queueEmpty": "Không có hồ sơ chờ thẩm định.",
+        "queueError": "Không tải được danh sách hồ sơ chờ thẩm định.",
+        "queueBack": "Về danh sách chờ thẩm định",
+        "queuePrevious": "Trang trước",
+        "queueNext": "Trang sau",
         "loading": "Đang tải hồ sơ thẩm định...",
         "notFound": "Không tìm thấy hồ sơ thẩm định yêu cầu.",
         "loadError": "Không thể tải hồ sơ thẩm định. Vui lòng kiểm tra quyền truy cập và thử lại.",
@@ -2687,6 +2696,10 @@
           "maxTransactionsPerWork": {
             "label": "Số mã giao dịch tối đa trên một công việc",
             "help": "Số mã giao dịch Core Banking tối đa gắn vào 1 đầu việc (1–50 mã)"
+          },
+          "reconcilePendingDays": {
+            "label": "Thời hạn chờ đối soát mã giao dịch",
+            "help": "Mã giao dịch chờ quá số ngày này mà chưa có trong file Core Banking sẽ chuyển Không khớp (1–90 ngày)"
           },
           "handoverThresholdVnd": {
             "label": "Ngưỡng giá trị giao dịch chuyển khách (Handover)",
@@ -5526,7 +5539,8 @@
           "KPI_TARGET_NOT_ASSIGNED": "Chưa được giao chỉ tiêu KPI",
           "KPI_AGGREGATION_NOT_SUPPORTED": "KPI chưa hỗ trợ tính từ giao dịch",
           "PERIOD_LOCKED": "Kỳ đánh giá đã khóa",
-          "REFERRER_NOT_CREDITED": "Người giới thiệu chưa có chỉ tiêu"
+          "REFERRER_NOT_CREDITED": "Người giới thiệu chưa có chỉ tiêu",
+          "NO_IMPORT_TIMEOUT": "Quá hạn chờ dữ liệu Core Banking"
         },
         "noValue": "—",
         "loading": "Đang tải…",
@@ -6547,7 +6561,8 @@
             "REFERRER_MISMATCH": "Missing or wrong referrer",
             "REFERRER_NOT_CREDITED": "Missing or wrong referrer",
             "CUSTOMER_MISMATCH": "Wrong customer code (CIF)",
-            "TRANSACTION_BEFORE_HANDOVER": "Transaction before the handover date"
+            "TRANSACTION_BEFORE_HANDOVER": "Transaction before the handover date",
+            "NO_IMPORT_TIMEOUT": "Timed out waiting for Core Banking data"
           }
         },
         "employees": {
@@ -6988,7 +7003,14 @@
         "notAvailable": "N/A",
         "breadcrumb": "Work management / Result verification",
         "eyebrow": "WORK RESULT VERIFICATION",
-        "noSubmission": "No submission selected. Open one from the list of work awaiting verification.",
+        "queueTitle": "Submissions awaiting verification",
+        "queueWork": "Work",
+        "queueStatus": "Status",
+        "queueEmpty": "There are no submissions awaiting verification.",
+        "queueError": "Unable to load submissions awaiting verification.",
+        "queueBack": "Back to verification queue",
+        "queuePrevious": "Previous page",
+        "queueNext": "Next page",
         "loading": "Loading verification dossier...",
         "notFound": "The requested verification dossier was not found.",
         "loadError": "Unable to load the verification dossier. Check your access and try again.",
@@ -8242,6 +8264,10 @@
           "maxTransactionsPerWork": {
             "label": "Maximum transaction codes per work item",
             "help": "Max Core Banking transaction codes linked to one task (1–50 codes)"
+          },
+          "reconcilePendingDays": {
+            "label": "Transaction reconciliation waiting period",
+            "help": "A code still missing from the Core Banking files after this many days becomes Not matched (1–90 days)"
           },
           "handoverThresholdVnd": {
             "label": "Customer handover amount threshold",
@@ -10281,7 +10307,8 @@
           "CUSTOMER_MISMATCH": "The transaction belongs to a different customer than the work.",
           "TRANSACTION_BEFORE_HANDOVER": "The transaction happened before the customer was handed over.",
           "REFERRER_MISMATCH": "The referrer in Core Banking differs from the handover. Ask your manager to check it.",
-          "REFERRER_NOT_CREDITED": "The referrer has no target for this KPI, so the referral share was not credited."
+          "REFERRER_NOT_CREDITED": "The referrer has no target for this KPI, so the referral share was not credited.",
+          "NO_IMPORT_TIMEOUT": "The waiting time ran out and no Core Banking file has this transaction yet. Check the code, or remove it and enter the right one; a late file still reconciles it."
         },
         "appealSent": "Appeal submitted."
       },
@@ -11619,7 +11646,8 @@
           "KPI_TARGET_NOT_ASSIGNED": "No KPI target assigned",
           "KPI_AGGREGATION_NOT_SUPPORTED": "KPI not supported from transactions",
           "PERIOD_LOCKED": "Evaluation period locked",
-          "REFERRER_NOT_CREDITED": "Referrer has no KPI target"
+          "REFERRER_NOT_CREDITED": "Referrer has no KPI target",
+          "NO_IMPORT_TIMEOUT": "Timed out waiting for Core Banking data"
         },
         "noValue": "—",
         "loading": "Loading…",
