@@ -543,7 +543,7 @@ public sealed class CampaignServiceTests
                 service.DeleteCampaignAsync(campaign.Id, Guid.NewGuid()));
 
             Assert.Equal(ErrorCodes.Conflict, ex.ErrorCode);
-        }https://github.com/quanngo2005/Fall26_SEP490_G54/pull/219/conflict?name=backend%252Ftests%252FG54.UnitTests%252FRankingSlotQuotaServiceTests.cs&ancestor_oid=4ec743f145319c516cb1d08b003c4f14786c02e6&base_oid=97b6a104351055aa7a5388d5cc93e05731f4b499&head_oid=0cf578a9ab8ad7daa44c54214375b9e0dbcbb14b
+        }
     }
 
     [Fact]
