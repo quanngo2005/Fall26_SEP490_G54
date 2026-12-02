@@ -590,13 +590,13 @@ public sealed class ReconciliationServiceTests : IDisposable
         Assert.EndsWith(".xlsx", file.FileName, StringComparison.Ordinal);
         using var workbook = new XLWorkbook(new MemoryStream(file.Content));
         var sheet = workbook.Worksheet("Đối soát");
-        Assert.Equal("Mã việc", sheet.Cell(4, 1).GetString());
-        Assert.Equal("TX-EMP", sheet.Cell(5, 7).GetString());
-        Assert.Equal("Không khớp", sheet.Cell(5, 14).GetString());
-        Assert.Equal("Sai mã nhân viên", sheet.Cell(5, 15).GetString());
-        Assert.Equal("TX-PRODUCT", sheet.Cell(6, 7).GetString());
-        Assert.Equal(95_000_000d, sheet.Cell(6, 11).GetDouble());
-        Assert.True(sheet.Cell(7, 1).IsEmpty());
+        Assert.Equal("Mã việc", sheet.Cell(3, 1).GetString());
+        Assert.Equal("TX-EMP", sheet.Cell(4, 7).GetString());
+        Assert.Equal("Không khớp", sheet.Cell(4, 14).GetString());
+        Assert.Equal("Sai mã nhân viên", sheet.Cell(4, 15).GetString());
+        Assert.Equal("TX-PRODUCT", sheet.Cell(5, 7).GetString());
+        Assert.Equal(95_000_000d, sheet.Cell(5, 11).GetDouble());
+        Assert.True(sheet.Cell(6, 1).IsEmpty());
     }
 
     [Fact]

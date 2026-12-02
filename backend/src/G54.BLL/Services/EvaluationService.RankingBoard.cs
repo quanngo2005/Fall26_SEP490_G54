@@ -200,51 +200,53 @@ public sealed partial class EvaluationService
         CancellationToken cancellationToken = default)
     {
         var board = await GetRankingBoardAsync(periodId, departmentId, null, currentUserId, cancellationToken);
+        var generatedDate = timeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(7));
+        var subtitle = $"Kỳ: {board.PeriodCode} · Xuất ngày {generatedDate:dd/MM/yyyy}";
 
-        using var workbook = new XLWorkbook();
-        workbook.Style.Font.FontName = "Segoe UI";
-        workbook.Style.Font.FontSize = 10;
-
-        var tierSheet = workbook.AddWorksheet("Hạng");
-        WriteRankingRow(tierSheet, 1, "Hạng", "Slot", "Thực tế");
-        for (var i = 0; i < board.Tiers.Count; i++)
-        {
-            var tier = board.Tiers[i];
-            WriteRankingRow(
-                tierSheet,
-                i + 2,
-                tier.TierCode,
-                tier.Headcount?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                tier.ActualCount.ToString(CultureInfo.InvariantCulture));
-        }
+        using var workbook = G54.BLL.Common.Export.ExcelExportHelper.CreateWorkbook();
 
         var staffSheet = workbook.AddWorksheet("Nhân viên");
-        WriteRankingRow(staffSheet, 1, "STT", "Nhân viên", "Trễ hạn (%)", "Đạt chỉ tiêu", "Sự kiện rủi ro",
-            "Phạt", "Điểm đánh giá", "Hạng hệ thống", "Hạng chốt", "Lý do điều chỉnh");
-        for (var i = 0; i < board.StaffRows.Count; i++)
-        {
-            var row = board.StaffRows[i];
-            WriteRankingRow(
-                staffSheet,
-                i + 2,
-                row.Rank.ToString(CultureInfo.InvariantCulture),
+        var staffRows = board.StaffRows
+            .Select(row => new object?[]
+            {
+                row.Rank,
                 row.FullName,
-                FormatRankingNumber(row.OnTimeSla.Value),
+                row.OnTimeSla.Value,
                 row.AchievedCriteria.HasValue
                     ? string.Create(CultureInfo.InvariantCulture, $"{row.AchievedCriteria}/{row.TotalCriteria}")
                     : "—",
-                FormatRankingNumber(row.RiskEventCount.Value),
-                FormatRankingNumber(row.RiskPenalty.Value),
-                FormatRankingNumber(row.QuantitativeScore.Value),
+                row.RiskEventCount.Value,
+                row.RiskPenalty.Value,
+                row.QuantitativeScore.Value,
                 row.SystemTier ?? "—",
                 row.FinalTier ?? "—",
-                row.AdjustmentReason ?? string.Empty);
-        }
-
-        foreach (var sheet in workbook.Worksheets)
+                row.AdjustmentReason ?? string.Empty,
+            })
+            .ToArray();
+        G54.BLL.Common.Export.ExcelExportHelper.WriteTable(
+            staffSheet,
+            "BẢNG XẾP HẠNG CHI TIẾT NHÂN VIÊN",
+            subtitle,
+            ["STT", "Nhân viên", "Trễ hạn (%)", "Đạt chỉ tiêu", "Sự kiện rủi ro", "Phạt", "Điểm đánh giá", "Hạng hệ thống", "Hạng chốt", "Lý do điều chỉnh"],
+            staffRows,
+            ["#,##0", null, "#,##0.##", null, "#,##0.##", "#,##0.##", "#,##0.##", null, null, null]);
+        for (var i = 0; i < board.StaffRows.Count; i++)
         {
-            sheet.Row(1).Style.Font.Bold = true;
-            sheet.Columns().AdjustToContents();
+            var r = G54.BLL.Common.Export.ExcelExportHelper.HeaderRow + 1 + i;
+            var staffRow = board.StaffRows[i];
+            if (!string.IsNullOrEmpty(staffRow.SystemTier))
+            {
+                G54.BLL.Common.Export.ExcelExportHelper.StyleBadge(
+                    staffSheet.Cell(r, 8),
+                    G54.BLL.Common.Export.ExcelExportHelper.TierTone(staffRow.SystemTier));
+            }
+
+            if (!string.IsNullOrEmpty(staffRow.FinalTier))
+            {
+                G54.BLL.Common.Export.ExcelExportHelper.StyleBadge(
+                    staffSheet.Cell(r, 9),
+                    G54.BLL.Common.Export.ExcelExportHelper.TierTone(staffRow.FinalTier));
+            }
         }
 
         using var stream = new MemoryStream();
@@ -260,16 +262,16 @@ public sealed partial class EvaluationService
         Guid employeeId2,
         Guid currentUserId,
         CancellationToken cancellationToken = default)
-    {
-        var period = await db.EvaluationPeriods
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
+{
+    var period = await db.EvaluationPeriods
+        .AsNoTracking()
+        .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+        ?? throw new NotFoundException("Kỳ đánh giá", periodId);
 
-        var first = await LoadRankingCompareEmployeeAsync(employeeId1, period, currentUserId, cancellationToken);
-        var second = await LoadRankingCompareEmployeeAsync(employeeId2, period, currentUserId, cancellationToken);
+    var first = await LoadRankingCompareEmployeeAsync(employeeId1, period, currentUserId, cancellationToken);
+    var second = await LoadRankingCompareEmployeeAsync(employeeId2, period, currentUserId, cancellationToken);
 
-        var metrics = new List<RankingCompareMetricDto>
+    var metrics = new List<RankingCompareMetricDto>
         {
             CompareRankingMetric("quantitative", "Điểm đánh giá", first.Quantitative, second.Quantitative, higherIsBetter: true),
             CompareRankingMetric("criteria", "Chỉ tiêu đạt", first.CriteriaRate, second.CriteriaRate, higherIsBetter: true),
@@ -277,438 +279,438 @@ public sealed partial class EvaluationService
             CompareRankingMetric("risk", "Sự kiện rủi ro", first.RiskCount, second.RiskCount, higherIsBetter: false),
         };
 
-        foreach (var (key, label) in CompareGroupKeys)
-        {
-            metrics.Add(CompareRankingMetric(
-                key,
-                label,
-                first.Groups.GetValueOrDefault(key),
-                second.Groups.GetValueOrDefault(key),
-                higherIsBetter: true));
-        }
-
-        return new RankingCompareDto(
-            new RankingCompareEmployeeDto(first.Id, first.Code, first.Name),
-            new RankingCompareEmployeeDto(second.Id, second.Code, second.Name),
-            metrics);
+    foreach (var (key, label) in CompareGroupKeys)
+    {
+        metrics.Add(CompareRankingMetric(
+            key,
+            label,
+            first.Groups.GetValueOrDefault(key),
+            second.Groups.GetValueOrDefault(key),
+            higherIsBetter: true));
     }
 
-    private async Task<EvaluationPeriod?> ResolveRankingComparePeriodAsync(EvaluationPeriod period, CancellationToken cancellationToken)
+    return new RankingCompareDto(
+        new RankingCompareEmployeeDto(first.Id, first.Code, first.Name),
+        new RankingCompareEmployeeDto(second.Id, second.Code, second.Name),
+        metrics);
+}
+
+private async Task<EvaluationPeriod?> ResolveRankingComparePeriodAsync(EvaluationPeriod period, CancellationToken cancellationToken)
+{
+    return await db.EvaluationPeriods
+        .AsNoTracking()
+        .Where(p => p.PeriodType == period.PeriodType && p.StartDate < period.StartDate)
+        .OrderByDescending(p => p.StartDate)
+        .FirstOrDefaultAsync(cancellationToken);
+}
+
+private async Task<List<RankingBoardStaffRowDto>> BuildRankingStaffRowsAsync(
+    List<CalibrationEmployeeRowDto> rows,
+    EvaluationPeriod period,
+    EvaluationPeriod? comparePeriod,
+    Guid currentUserId,
+    CancellationToken cancellationToken)
+{
+    var employeeIds = rows.Select(r => r.EmployeeId).ToList();
+    var compareRows = comparePeriod is null
+        ? []
+        : (await GetDepartmentCalibrationAsync(comparePeriod.Id, rows.Count > 0 ? rows[0].DepartmentId : null, null, currentUserId, includeSubDepartments: true, cancellationToken: cancellationToken))
+            .RankedRoster;
+
+    var risks = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
+    var compareRisks = comparePeriod is null
+        ? new Dictionary<Guid, List<RiskEvent>>()
+        : await LoadRiskEventsByEmployeeAsync(employeeIds, comparePeriod, cancellationToken);
+
+    var staffRows = new List<RankingBoardStaffRowDto>(rows.Count);
+    for (var i = 0; i < rows.Count; i++)
     {
-        return await db.EvaluationPeriods
-            .AsNoTracking()
-            .Where(p => p.PeriodType == period.PeriodType && p.StartDate < period.StartDate)
-            .OrderByDescending(p => p.StartDate)
-            .FirstOrDefaultAsync(cancellationToken);
+        var row = rows[i];
+        var previous = compareRows.FirstOrDefault(r => r.EmployeeId == row.EmployeeId);
+        var sla = await LoadEmployeeSlaSummaryAsync(row.EmployeeId, period, cancellationToken);
+        var prevSla = comparePeriod is null
+            ? null
+            : (await LoadEmployeeSlaSummaryAsync(row.EmployeeId, comparePeriod, cancellationToken)).OnTimeRatePercent;
+        var employeeRisks = risks.GetValueOrDefault(row.EmployeeId) ?? [];
+        var riskCount = employeeRisks.Count;
+        var prevRiskCount = compareRisks.GetValueOrDefault(row.EmployeeId)?.Count;
+        var penalty = employeeRisks.Sum(r => RiskPenalty(r, Params));
+        var prevPenalty = comparePeriod is null
+            ? (decimal?)null
+            : (compareRisks.GetValueOrDefault(row.EmployeeId) ?? []).Sum(r => RiskPenalty(r, Params));
+        var (achieved, total, criteria, focusGate) = await LoadRankingCriteriaAsync(row.EmployeeId, period, cancellationToken);
+        var confirmedRisks = employeeRisks
+            .Where(r => r.Status is RiskEventStatus.Confirmed or RiskEventStatus.Resolved)
+            .Select(r => new RankingBoardRiskEventDto(r.Code, r.Description, r.Severity.ToString()))
+            .ToList();
+
+        staffRows.Add(new RankingBoardStaffRowDto(
+            i + 1,
+            row.EmployeeId,
+            row.EmployeeCode,
+            row.FullName,
+            DeltaOf(sla.OnTimeRatePercent, prevSla),
+            sla.OnTimeCompletedCount,
+            sla.CompletedWithDeadlineCount,
+            achieved,
+            total,
+            criteria,
+            DeltaOf(riskCount, prevRiskCount),
+            confirmedRisks,
+            DeltaOf(penalty, prevPenalty),
+            DeltaOf(row.TotalScore, previous?.TotalScore),
+            row.ProposedTier,
+            row.CalibratedTier,
+            row.AdjustmentReason,
+            row.EvaluationStatus,
+            focusGate.MetCount,
+            focusGate.TotalCount,
+            focusGate.MaxAllowedTier,
+            focusGate.Details));
     }
 
-    private async Task<List<RankingBoardStaffRowDto>> BuildRankingStaffRowsAsync(
-        List<CalibrationEmployeeRowDto> rows,
-        EvaluationPeriod period,
-        EvaluationPeriod? comparePeriod,
-        Guid currentUserId,
-        CancellationToken cancellationToken)
+    return staffRows;
+}
+
+private async Task<(int? Achieved, int? Total, IReadOnlyList<RankingBoardCriterionDto> Criteria, FocusKpiGateResult FocusGate)> LoadRankingCriteriaAsync(
+    Guid employeeId,
+    EvaluationPeriod period,
+    CancellationToken cancellationToken)
+{
+    var profile = await FindProfileAsync(
+        await db.Employees.AsNoTracking().Where(e => e.Id == employeeId).Select(e => e.JobPositionId).FirstAsync(cancellationToken),
+        period,
+        cancellationToken);
+    if (profile is null)
     {
-        var employeeIds = rows.Select(r => r.EmployeeId).ToList();
-        var compareRows = comparePeriod is null
-            ? []
-            : (await GetDepartmentCalibrationAsync(comparePeriod.Id, rows.Count > 0 ? rows[0].DepartmentId : null, null, currentUserId, includeSubDepartments: true, cancellationToken: cancellationToken))
-                .RankedRoster;
-
-        var risks = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
-        var compareRisks = comparePeriod is null
-            ? new Dictionary<Guid, List<RiskEvent>>()
-            : await LoadRiskEventsByEmployeeAsync(employeeIds, comparePeriod, cancellationToken);
-
-        var staffRows = new List<RankingBoardStaffRowDto>(rows.Count);
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var row = rows[i];
-            var previous = compareRows.FirstOrDefault(r => r.EmployeeId == row.EmployeeId);
-            var sla = await LoadEmployeeSlaSummaryAsync(row.EmployeeId, period, cancellationToken);
-            var prevSla = comparePeriod is null
-                ? null
-                : (await LoadEmployeeSlaSummaryAsync(row.EmployeeId, comparePeriod, cancellationToken)).OnTimeRatePercent;
-            var employeeRisks = risks.GetValueOrDefault(row.EmployeeId) ?? [];
-            var riskCount = employeeRisks.Count;
-            var prevRiskCount = compareRisks.GetValueOrDefault(row.EmployeeId)?.Count;
-            var penalty = employeeRisks.Sum(r => RiskPenalty(r, Params));
-            var prevPenalty = comparePeriod is null
-                ? (decimal?)null
-                : (compareRisks.GetValueOrDefault(row.EmployeeId) ?? []).Sum(r => RiskPenalty(r, Params));
-            var (achieved, total, criteria, focusGate) = await LoadRankingCriteriaAsync(row.EmployeeId, period, cancellationToken);
-            var confirmedRisks = employeeRisks
-                .Where(r => r.Status is RiskEventStatus.Confirmed or RiskEventStatus.Resolved)
-                .Select(r => new RankingBoardRiskEventDto(r.Code, r.Description, r.Severity.ToString()))
-                .ToList();
-
-            staffRows.Add(new RankingBoardStaffRowDto(
-                i + 1,
-                row.EmployeeId,
-                row.EmployeeCode,
-                row.FullName,
-                DeltaOf(sla.OnTimeRatePercent, prevSla),
-                sla.OnTimeCompletedCount,
-                sla.CompletedWithDeadlineCount,
-                achieved,
-                total,
-                criteria,
-                DeltaOf(riskCount, prevRiskCount),
-                confirmedRisks,
-                DeltaOf(penalty, prevPenalty),
-                DeltaOf(row.TotalScore, previous?.TotalScore),
-                row.ProposedTier,
-                row.CalibratedTier,
-                row.AdjustmentReason,
-                row.EvaluationStatus,
-                focusGate.MetCount,
-                focusGate.TotalCount,
-                focusGate.MaxAllowedTier,
-                focusGate.Details));
-        }
-
-        return staffRows;
+        return (null, null, [], FocusKpiGateResult.Empty);
     }
 
-    private async Task<(int? Achieved, int? Total, IReadOnlyList<RankingBoardCriterionDto> Criteria, FocusKpiGateResult FocusGate)> LoadRankingCriteriaAsync(
-        Guid employeeId,
-        EvaluationPeriod period,
-        CancellationToken cancellationToken)
-    {
-        var profile = await FindProfileAsync(
-            await db.Employees.AsNoTracking().Where(e => e.Id == employeeId).Select(e => e.JobPositionId).FirstAsync(cancellationToken),
-            period,
-            cancellationToken);
-        if (profile is null)
-        {
-            return (null, null, [], FocusKpiGateResult.Empty);
-        }
+    var employee = await db.Employees.AsNoTracking().FirstAsync(e => e.Id == employeeId, cancellationToken);
+    var scored = (await calculator.CalculateAsync(
+        [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+        period,
+        cancellationToken))[employeeId];
 
-        var employee = await db.Employees.AsNoTracking().FirstAsync(e => e.Id == employeeId, cancellationToken);
-        var scored = (await calculator.CalculateAsync(
+    var kpis = scored.Groups.Where(g => !g.IsQualitative).SelectMany(g => g.Kpis).ToList();
+    var criteria = kpis
+        .Where(k => k.TargetValue.HasValue)
+        .Select(k => new RankingBoardCriterionDto(
+            k.Name,
+            k.ActualValue,
+            k.TargetValue!.Value,
+            k.Unit,
+            k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= Params.EvalKpiMetThresholdPercent))
+        .ToList();
+    var achieved = criteria.Count(c => c.IsAchieved);
+    var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
+    var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
+    return (achieved, kpis.Count, criteria, focusGate);
+}
+
+private async Task<IReadOnlyList<FocusKpiSummaryDto>> ResolveDepartmentFocusKpisAsync(
+    EvaluationPeriod period,
+    Guid departmentId,
+    List<Guid> rosterDepartmentIds,
+    List<Guid> employeeIds,
+    CancellationToken cancellationToken)
+{
+    var allFocus = await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
+    if (allFocus.Count == 0)
+    {
+        return [];
+    }
+
+    var focusIds = allFocus.Select(k => k.Id).ToList();
+    var deptSet = rosterDepartmentIds.Count > 0 ? rosterDepartmentIds : [departmentId];
+
+    var assignedKpiIds = await db.TargetAssignments
+        .AsNoTracking()
+        .Where(t => t.EvaluationPeriodId == period.Id
+            && t.Status == TargetAssignmentStatus.Active
+            && focusIds.Contains(t.KpiDefinitionId)
+            && ((t.DepartmentId.HasValue && deptSet.Contains(t.DepartmentId.Value))
+                || (t.EmployeeId.HasValue && employeeIds.Contains(t.EmployeeId.Value))))
+        .Select(t => t.KpiDefinitionId)
+        .Distinct()
+        .ToListAsync(cancellationToken);
+
+    var assignedSet = assignedKpiIds.ToHashSet();
+    return allFocus.Where(k => assignedSet.Contains(k.Id)).ToList();
+}
+
+private sealed record FocusKpiGateResult(
+    int MetCount,
+    int TotalCount,
+    string? MaxAllowedTier,
+    IReadOnlyList<RankingBoardCriterionDto> Details)
+{
+    public static readonly FocusKpiGateResult Empty = new(0, 0, null, []);
+}
+
+private static FocusKpiGateResult EvaluateFocusKpis(
+    IReadOnlyList<Guid> focusKpiIds,
+    PerformanceScoreResult? scoreResult,
+    decimal metThresholdPercent)
+{
+    if (focusKpiIds.Count == 0 || scoreResult is null)
+    {
+        return FocusKpiGateResult.Empty;
+    }
+
+    var focusSet = focusKpiIds.ToHashSet();
+    var details = scoreResult.Groups
+        .Where(g => !g.IsQualitative)
+        .SelectMany(g => g.Kpis)
+        .Where(k => focusSet.Contains(k.KpiDefinitionId) && k.TargetValue.HasValue)
+        .Select(k => new RankingBoardCriterionDto(
+            k.Name,
+            k.ActualValue,
+            k.TargetValue!.Value,
+            k.Unit,
+            k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= metThresholdPercent))
+        .ToList();
+
+    if (details.Count == 0)
+    {
+        return FocusKpiGateResult.Empty;
+    }
+
+    var metCount = details.Count(d => d.IsAchieved);
+    // Benchmark A2: Must meet ALL applicable focus KPIs to unlock A2 and A1; otherwise capped at A3.
+    var maxAllowedTier = metCount == details.Count ? "A1" : "A3";
+    return new FocusKpiGateResult(metCount, details.Count, maxAllowedTier, details);
+}
+
+private static int TierRank(string? tier) => tier?.ToUpperInvariant() switch
+{
+    "A1" => 1,
+    "A2" => 2,
+    "A3" => 3,
+    "B" => 4,
+    "C" => 5,
+    "D" => 6,
+    _ => 99,
+};
+
+private static bool IsTierAboveCap(string? tier, string? maxAllowedTier) =>
+    maxAllowedTier is not null && tier is not null && TierRank(tier) < TierRank(maxAllowedTier);
+
+private static string? CapTier(string? tier, string? maxAllowedTier) =>
+    IsTierAboveCap(tier, maxAllowedTier) ? maxAllowedTier : tier;
+
+private static RankingBoardDeltaDto DeltaOf(decimal? value, decimal? previous) =>
+    new(value, previous, value.HasValue && previous.HasValue ? value.Value - previous.Value : null);
+
+private static RankingBoardDeltaDto DeltaOf(int value, int? previous) =>
+    new(value, previous, previous.HasValue ? value - previous.Value : null);
+
+private bool IsRankingLocked(EvaluationPeriod period) =>
+    timeProvider.GetBusinessToday() >= RankingLockDate(period, Params.RankingLockDay);
+
+/// <summary>
+/// Month periods lock in their own month, quarter periods in the last month of the quarter and year periods in
+/// December. The lock day is capped at the last day of that month.
+/// </summary>
+private static DateOnly RankingLockDate(EvaluationPeriod period, int lockDay)
+{
+    var lockMonthDate = period.PeriodType switch
+    {
+        PeriodType.Quarter => period.EndDate,
+        PeriodType.Year => new DateOnly(period.EndDate.Year, 12, 1),
+        _ => period.EndDate,
+    };
+    var day = Math.Min(lockDay, DateTime.DaysInMonth(lockMonthDate.Year, lockMonthDate.Month));
+    return new DateOnly(lockMonthDate.Year, lockMonthDate.Month, day);
+}
+
+private static List<string> BuildRankingSendBlockers(
+    IReadOnlyList<RankingBoardTierDto> tiers,
+    IReadOnlyList<RankingBoardStaffRowDto> staffRows,
+    int disputedCount)
+{
+    var blockers = new List<string>();
+    foreach (var tier in tiers)
+    {
+        if (tier.Headcount is null && tier.TierCode.StartsWith('A'))
+        {
+            blockers.Add($"Hạng {tier.TierCode} chưa cấu hình slot.");
+        }
+    }
+
+    if (disputedCount > 0)
+    {
+        blockers.Add($"Còn {disputedCount} nhân viên đang khiếu nại (Disputed).");
+    }
+
+    var notCalculated = staffRows.Count(r => r.EvaluationStatus is not "CALCULATED");
+    if (notCalculated > 0)
+    {
+        blockers.Add($"Còn {notCalculated} nhân viên chưa hoàn tất đánh giá (chưa ở trạng thái Calculated).");
+    }
+
+    var missingReason = staffRows.Count(r => r.FinalTier is not null && r.FinalTier != r.SystemTier && string.IsNullOrWhiteSpace(r.AdjustmentReason));
+    if (missingReason > 0)
+    {
+        blockers.Add($"Còn {missingReason} nhân viên đổi hạng nhưng thiếu lý do điều chỉnh.");
+    }
+
+    var focusViolations = staffRows.Count(r => IsTierAboveCap(r.FinalTier, r.MaxAllowedTier));
+    if (focusViolations > 0)
+    {
+        blockers.Add($"Còn {focusViolations} nhân viên được xếp hạng A1/A2 nhưng chưa đạt đủ KPI trọng tâm của kỳ.");
+    }
+
+    return blockers;
+}
+
+private async Task SaveRankingAdjustmentsAsync(
+    SaveRankingBoardRequestDto request,
+    bool isDraft,
+    Guid currentUserId,
+    CancellationToken cancellationToken)
+{
+    var adjustments = request.Adjustments
+        .Select(a => new CalibrationAdjustmentItemDto(a.EmployeeId, a.FinalTier, a.Reason))
+        .ToList();
+    await SubmitDepartmentCalibrationAsync(
+        new SubmitCalibrationRequestDto(request.DepartmentId, request.PeriodId, adjustments, null, isDraft),
+        currentUserId,
+        enforceTierAQuota: false,
+        includeSubDepartments: true,
+        cancellationToken: cancellationToken);
+}
+
+private static void WriteRankingRow(IXLWorksheet sheet, int row, params string[] values)
+{
+    for (var c = 0; c < values.Length; c++)
+    {
+        sheet.Cell(row, c + 1).Value = values[c];
+    }
+}
+
+private static string FormatRankingNumber(decimal? value) =>
+    value?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—";
+
+private async Task<RankingCompareSubject> LoadRankingCompareEmployeeAsync(
+    Guid employeeId,
+    EvaluationPeriod period,
+    Guid currentUserId,
+    CancellationToken cancellationToken)
+{
+    var employee = await db.Employees
+        .AsNoTracking()
+        .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken)
+        ?? throw new NotFoundException("Nhân viên", employeeId);
+    var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
+    await EnsureDepartmentInScopeAsync(currentUserId, "read", reviewer, employee.DepartmentId, cancellationToken);
+
+    var profile = await FindProfileAsync(employee.JobPositionId, period, cancellationToken);
+    var evaluation = await db.PerformanceEvaluations
+        .AsNoTracking()
+        .FirstOrDefaultAsync(pe => pe.EmployeeId == employeeId && pe.EvaluationPeriodId == period.Id, cancellationToken);
+    var scored = profile is null
+        ? null
+        : (await calculator.CalculateAsync(
             [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
             period,
             cancellationToken))[employeeId];
 
-        var kpis = scored.Groups.Where(g => !g.IsQualitative).SelectMany(g => g.Kpis).ToList();
-        var criteria = kpis
-            .Where(k => k.TargetValue.HasValue)
-            .Select(k => new RankingBoardCriterionDto(
-                k.Name,
-                k.ActualValue,
-                k.TargetValue!.Value,
-                k.Unit,
-                k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= Params.EvalKpiMetThresholdPercent))
-            .ToList();
-        var achieved = criteria.Count(c => c.IsAchieved);
-        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
-        var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
-        return (achieved, kpis.Count, criteria, focusGate);
-    }
-
-    private async Task<IReadOnlyList<FocusKpiSummaryDto>> ResolveDepartmentFocusKpisAsync(
-        EvaluationPeriod period,
-        Guid departmentId,
-        List<Guid> rosterDepartmentIds,
-        List<Guid> employeeIds,
-        CancellationToken cancellationToken)
+    var (business, serviceQuality, operations) = scored?.ComponentScores() ?? (null, null, null);
+    var groups = new Dictionary<string, decimal?>
     {
-        var allFocus = await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
-        if (allFocus.Count == 0)
-        {
-            return [];
-        }
-
-        var focusIds = allFocus.Select(k => k.Id).ToList();
-        var deptSet = rosterDepartmentIds.Count > 0 ? rosterDepartmentIds : [departmentId];
-
-        var assignedKpiIds = await db.TargetAssignments
-            .AsNoTracking()
-            .Where(t => t.EvaluationPeriodId == period.Id
-                && t.Status == TargetAssignmentStatus.Active
-                && focusIds.Contains(t.KpiDefinitionId)
-                && ((t.DepartmentId.HasValue && deptSet.Contains(t.DepartmentId.Value))
-                    || (t.EmployeeId.HasValue && employeeIds.Contains(t.EmployeeId.Value))))
-            .Select(t => t.KpiDefinitionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        var assignedSet = assignedKpiIds.ToHashSet();
-        return allFocus.Where(k => assignedSet.Contains(k.Id)).ToList();
-    }
-
-    private sealed record FocusKpiGateResult(
-        int MetCount,
-        int TotalCount,
-        string? MaxAllowedTier,
-        IReadOnlyList<RankingBoardCriterionDto> Details)
-    {
-        public static readonly FocusKpiGateResult Empty = new(0, 0, null, []);
-    }
-
-    private static FocusKpiGateResult EvaluateFocusKpis(
-        IReadOnlyList<Guid> focusKpiIds,
-        PerformanceScoreResult? scoreResult,
-        decimal metThresholdPercent)
-    {
-        if (focusKpiIds.Count == 0 || scoreResult is null)
-        {
-            return FocusKpiGateResult.Empty;
-        }
-
-        var focusSet = focusKpiIds.ToHashSet();
-        var details = scoreResult.Groups
-            .Where(g => !g.IsQualitative)
-            .SelectMany(g => g.Kpis)
-            .Where(k => focusSet.Contains(k.KpiDefinitionId) && k.TargetValue.HasValue)
-            .Select(k => new RankingBoardCriterionDto(
-                k.Name,
-                k.ActualValue,
-                k.TargetValue!.Value,
-                k.Unit,
-                k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= metThresholdPercent))
-            .ToList();
-
-        if (details.Count == 0)
-        {
-            return FocusKpiGateResult.Empty;
-        }
-
-        var metCount = details.Count(d => d.IsAchieved);
-        // Benchmark A2: Must meet ALL applicable focus KPIs to unlock A2 and A1; otherwise capped at A3.
-        var maxAllowedTier = metCount == details.Count ? "A1" : "A3";
-        return new FocusKpiGateResult(metCount, details.Count, maxAllowedTier, details);
-    }
-
-    private static int TierRank(string? tier) => tier?.ToUpperInvariant() switch
-    {
-        "A1" => 1,
-        "A2" => 2,
-        "A3" => 3,
-        "B" => 4,
-        "C" => 5,
-        "D" => 6,
-        _ => 99,
+        ["business"] = business,
+        ["serviceQuality"] = serviceQuality,
+        ["compliance"] = operations,
     };
 
-    private static bool IsTierAboveCap(string? tier, string? maxAllowedTier) =>
-        maxAllowedTier is not null && tier is not null && TierRank(tier) < TierRank(maxAllowedTier);
+    var sla = (await LoadEmployeeSlaSummaryAsync(employeeId, period, cancellationToken)).OnTimeRatePercent;
+    var counts = await LoadRankingCriteriaAsync(employeeId, period, cancellationToken);
+    var risks = (await LoadRiskEventsByEmployeeAsync([employeeId], period, cancellationToken)).GetValueOrDefault(employeeId) ?? [];
 
-    private static string? CapTier(string? tier, string? maxAllowedTier) =>
-        IsTierAboveCap(tier, maxAllowedTier) ? maxAllowedTier : tier;
+    decimal? criteriaRate = counts.Total is > 0
+        ? Math.Round((decimal)counts.Achieved!.Value * 100m / counts.Total.Value, 1, MidpointRounding.AwayFromZero)
+        : null;
 
-    private static RankingBoardDeltaDto DeltaOf(decimal? value, decimal? previous) =>
-        new(value, previous, value.HasValue && previous.HasValue ? value.Value - previous.Value : null);
+    return new RankingCompareSubject(
+        employee.Id,
+        employee.EmployeeCode,
+        employee.FullName,
+        KeepsStoredScore(evaluation) ? evaluation!.TotalScore : scored?.TotalScore,
+        criteriaRate,
+        sla,
+        risks.Count,
+        groups);
+}
 
-    private static RankingBoardDeltaDto DeltaOf(int value, int? previous) =>
-        new(value, previous, previous.HasValue ? value - previous.Value : null);
+private sealed record RankingCompareSubject(
+    Guid Id,
+    string Code,
+    string Name,
+    decimal? Quantitative,
+    decimal? CriteriaRate,
+    decimal? Sla,
+    int RiskCount,
+    Dictionary<string, decimal?> Groups);
 
-    private bool IsRankingLocked(EvaluationPeriod period) =>
-        timeProvider.GetBusinessToday() >= RankingLockDate(period, Params.RankingLockDay);
-
-    /// <summary>
-    /// Month periods lock in their own month, quarter periods in the last month of the quarter and year periods in
-    /// December. The lock day is capped at the last day of that month.
-    /// </summary>
-    private static DateOnly RankingLockDate(EvaluationPeriod period, int lockDay)
+private static RankingCompareMetricDto CompareRankingMetric(
+    string key,
+    string label,
+    decimal? value1,
+    decimal? value2,
+    bool higherIsBetter)
+{
+    string? winner = null;
+    decimal? difference = null;
+    if (value1.HasValue && value2.HasValue && value1.Value != value2.Value)
     {
-        var lockMonthDate = period.PeriodType switch
-        {
-            PeriodType.Quarter => period.EndDate,
-            PeriodType.Year => new DateOnly(period.EndDate.Year, 12, 1),
-            _ => period.EndDate,
-        };
-        var day = Math.Min(lockDay, DateTime.DaysInMonth(lockMonthDate.Year, lockMonthDate.Month));
-        return new DateOnly(lockMonthDate.Year, lockMonthDate.Month, day);
+        var employee1Wins = (value1.Value > value2.Value) == higherIsBetter;
+        winner = employee1Wins ? "EMPLOYEE_1" : "EMPLOYEE_2";
+        difference = Math.Abs(value1.Value - value2.Value);
     }
 
-    private static List<string> BuildRankingSendBlockers(
-        IReadOnlyList<RankingBoardTierDto> tiers,
-        IReadOnlyList<RankingBoardStaffRowDto> staffRows,
-        int disputedCount)
+    return new RankingCompareMetricDto(key, label, value1, value2, winner, difference, []);
+}
+
+private async Task<Dictionary<string, int>> ResolveDepartmentRankingSlotQuotasAsync(
+    Guid deptId,
+    EvaluationPeriod period,
+    CancellationToken cancellationToken)
+{
+    // 1. Direct match for period
+    var direct = await db.RankingSlotQuotas
+        .AsNoTracking()
+        .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == period.Id && !q.IsDeleted)
+        .ToDictionaryAsync(q => q.TierCode, q => q.Headcount, cancellationToken);
+    if (direct.Count > 0)
     {
-        var blockers = new List<string>();
-        foreach (var tier in tiers)
-        {
-            if (tier.Headcount is null && tier.TierCode.StartsWith('A'))
-            {
-                blockers.Add($"Hạng {tier.TierCode} chưa cấu hình slot.");
-            }
-        }
-
-        if (disputedCount > 0)
-        {
-            blockers.Add($"Còn {disputedCount} nhân viên đang khiếu nại (Disputed).");
-        }
-
-        var notCalculated = staffRows.Count(r => r.EvaluationStatus is not "CALCULATED");
-        if (notCalculated > 0)
-        {
-            blockers.Add($"Còn {notCalculated} nhân viên chưa hoàn tất đánh giá (chưa ở trạng thái Calculated).");
-        }
-
-        var missingReason = staffRows.Count(r => r.FinalTier is not null && r.FinalTier != r.SystemTier && string.IsNullOrWhiteSpace(r.AdjustmentReason));
-        if (missingReason > 0)
-        {
-            blockers.Add($"Còn {missingReason} nhân viên đổi hạng nhưng thiếu lý do điều chỉnh.");
-        }
-
-        var focusViolations = staffRows.Count(r => IsTierAboveCap(r.FinalTier, r.MaxAllowedTier));
-        if (focusViolations > 0)
-        {
-            blockers.Add($"Còn {focusViolations} nhân viên được xếp hạng A1/A2 nhưng chưa đạt đủ KPI trọng tâm của kỳ.");
-        }
-
-        return blockers;
+        return direct;
     }
 
-    private async Task SaveRankingAdjustmentsAsync(
-        SaveRankingBoardRequestDto request,
-        bool isDraft,
-        Guid currentUserId,
-        CancellationToken cancellationToken)
-    {
-        var adjustments = request.Adjustments
-            .Select(a => new CalibrationAdjustmentItemDto(a.EmployeeId, a.FinalTier, a.Reason))
-            .ToList();
-        await SubmitDepartmentCalibrationAsync(
-            new SubmitCalibrationRequestDto(request.DepartmentId, request.PeriodId, adjustments, null, isDraft),
-            currentUserId,
-            enforceTierAQuota: false,
-            includeSubDepartments: true,
-            cancellationToken: cancellationToken);
-    }
+    // 2. Preceding period
+    var prevPeriodId = await db.RankingSlotQuotas
+        .AsNoTracking()
+        .Where(q => q.DepartmentId == deptId && !q.IsDeleted && q.EvaluationPeriodId != null && q.EvaluationPeriod!.StartDate < period.StartDate)
+        .OrderByDescending(q => q.EvaluationPeriod!.StartDate)
+        .Select(q => q.EvaluationPeriodId)
+        .FirstOrDefaultAsync(cancellationToken);
 
-    private static void WriteRankingRow(IXLWorksheet sheet, int row, params string[] values)
+    if (prevPeriodId.HasValue)
     {
-        for (var c = 0; c < values.Length; c++)
-        {
-            sheet.Cell(row, c + 1).Value = values[c];
-        }
-    }
-
-    private static string FormatRankingNumber(decimal? value) =>
-        value?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—";
-
-    private async Task<RankingCompareSubject> LoadRankingCompareEmployeeAsync(
-        Guid employeeId,
-        EvaluationPeriod period,
-        Guid currentUserId,
-        CancellationToken cancellationToken)
-    {
-        var employee = await db.Employees
+        var prev = await db.RankingSlotQuotas
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken)
-            ?? throw new NotFoundException("Nhân viên", employeeId);
-        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-        await EnsureDepartmentInScopeAsync(currentUserId, "read", reviewer, employee.DepartmentId, cancellationToken);
-
-        var profile = await FindProfileAsync(employee.JobPositionId, period, cancellationToken);
-        var evaluation = await db.PerformanceEvaluations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(pe => pe.EmployeeId == employeeId && pe.EvaluationPeriodId == period.Id, cancellationToken);
-        var scored = profile is null
-            ? null
-            : (await calculator.CalculateAsync(
-                [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
-                period,
-                cancellationToken))[employeeId];
-
-        var (business, serviceQuality, operations) = scored?.ComponentScores() ?? (null, null, null);
-        var groups = new Dictionary<string, decimal?>
-        {
-            ["business"] = business,
-            ["serviceQuality"] = serviceQuality,
-            ["compliance"] = operations,
-        };
-
-        var sla = (await LoadEmployeeSlaSummaryAsync(employeeId, period, cancellationToken)).OnTimeRatePercent;
-        var counts = await LoadRankingCriteriaAsync(employeeId, period, cancellationToken);
-        var risks = (await LoadRiskEventsByEmployeeAsync([employeeId], period, cancellationToken)).GetValueOrDefault(employeeId) ?? [];
-
-        decimal? criteriaRate = counts.Total is > 0
-            ? Math.Round((decimal)counts.Achieved!.Value * 100m / counts.Total.Value, 1, MidpointRounding.AwayFromZero)
-            : null;
-
-        return new RankingCompareSubject(
-            employee.Id,
-            employee.EmployeeCode,
-            employee.FullName,
-            KeepsStoredScore(evaluation) ? evaluation!.TotalScore : scored?.TotalScore,
-            criteriaRate,
-            sla,
-            risks.Count,
-            groups);
-    }
-
-    private sealed record RankingCompareSubject(
-        Guid Id,
-        string Code,
-        string Name,
-        decimal? Quantitative,
-        decimal? CriteriaRate,
-        decimal? Sla,
-        int RiskCount,
-        Dictionary<string, decimal?> Groups);
-
-    private static RankingCompareMetricDto CompareRankingMetric(
-        string key,
-        string label,
-        decimal? value1,
-        decimal? value2,
-        bool higherIsBetter)
-    {
-        string? winner = null;
-        decimal? difference = null;
-        if (value1.HasValue && value2.HasValue && value1.Value != value2.Value)
-        {
-            var employee1Wins = (value1.Value > value2.Value) == higherIsBetter;
-            winner = employee1Wins ? "EMPLOYEE_1" : "EMPLOYEE_2";
-            difference = Math.Abs(value1.Value - value2.Value);
-        }
-
-        return new RankingCompareMetricDto(key, label, value1, value2, winner, difference, []);
-    }
-
-    private async Task<Dictionary<string, int>> ResolveDepartmentRankingSlotQuotasAsync(
-        Guid deptId,
-        EvaluationPeriod period,
-        CancellationToken cancellationToken)
-    {
-        // 1. Direct match for period
-        var direct = await db.RankingSlotQuotas
-            .AsNoTracking()
-            .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == period.Id && !q.IsDeleted)
+            .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == prevPeriodId.Value && !q.IsDeleted)
             .ToDictionaryAsync(q => q.TierCode, q => q.Headcount, cancellationToken);
-        if (direct.Count > 0)
+        if (prev.Count > 0)
         {
-            return direct;
+            return prev;
         }
-
-        // 2. Preceding period
-        var prevPeriodId = await db.RankingSlotQuotas
-            .AsNoTracking()
-            .Where(q => q.DepartmentId == deptId && !q.IsDeleted && q.EvaluationPeriodId != null && q.EvaluationPeriod!.StartDate < period.StartDate)
-            .OrderByDescending(q => q.EvaluationPeriod!.StartDate)
-            .Select(q => q.EvaluationPeriodId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (prevPeriodId.HasValue)
-        {
-            var prev = await db.RankingSlotQuotas
-                .AsNoTracking()
-                .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == prevPeriodId.Value && !q.IsDeleted)
-                .ToDictionaryAsync(q => q.TierCode, q => q.Headcount, cancellationToken);
-            if (prev.Count > 0)
-            {
-                return prev;
-            }
-        }
-
-        // 3. Baseline
-        return await db.RankingSlotQuotas
-            .AsNoTracking()
-            .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == null && !q.IsDeleted)
-            .ToDictionaryAsync(q => q.TierCode, q => q.Headcount, cancellationToken);
     }
+
+    // 3. Baseline
+    return await db.RankingSlotQuotas
+        .AsNoTracking()
+        .Where(q => q.DepartmentId == deptId && q.EvaluationPeriodId == null && !q.IsDeleted)
+        .ToDictionaryAsync(q => q.TierCode, q => q.Headcount, cancellationToken);
+}
 }

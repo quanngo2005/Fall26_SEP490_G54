@@ -1,5 +1,6 @@
 using System.Globalization;
 using ClosedXML.Excel;
+using G54.BLL.Common.Export;
 using G54.BLL.Dtos.Reconciliation;
 using G54.DAL.Entities;
 
@@ -14,6 +15,12 @@ public sealed partial class ReconciliationService
         "Mã người giới thiệu", "Sản phẩm", "Số tiền (VND)", "Ngày giao dịch", "Nộp lúc", "Trạng thái", "Lý do",
     ];
 
+    private static readonly string?[] ExportFormats =
+    [
+        null, null, null, null, null, null, null, null,
+        null, null, "#,##0", null, null, null, null,
+    ];
+
     public async Task<ReconciliationExportDto> ExportAsync(
         Guid userId,
         ReconciliationFilterDto filter,
@@ -26,58 +33,56 @@ public sealed partial class ReconciliationService
         var query = status is null ? filtered : filtered.Where(t => t.Status == status);
         var items = await LoadItemsAsync(query, 0, MaxExportRows, cancellationToken);
 
-        using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Đối soát");
-        sheet.Cell(1, 1).Value = "Kết quả đối soát giao dịch";
-        sheet.Cell(1, 1).Style.Font.Bold = true;
-        sheet.Cell(1, 1).Style.Font.FontSize = 14;
-        sheet.Cell(2, 1).Value =
-            $"Xuất lúc {time.GetUtcNow().ToOffset(BusinessOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)} · {items.Count} dòng · Nguồn: file giao dịch Core Banking đã nhập vào hệ thống";
-        sheet.Cell(2, 1).Style.Font.FontColor = XLColor.FromHtml("#6B7280");
+        var nowText = time.GetUtcNow().ToOffset(BusinessOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+        var subtitle = $"Xuất lúc {nowText} · {items.Count} dòng · Nguồn: file giao dịch Core Banking đã nhập vào hệ thống";
 
-        const int headerRow = 4;
-        for (var c = 0; c < ExportHeaders.Length; c++)
+        var rows = items.Select(item => new object?[]
         {
-            var cell = sheet.Cell(headerRow, c + 1);
-            cell.Value = ExportHeaders[c];
-            cell.Style.Font.Bold = true;
-            cell.Style.Font.FontColor = XLColor.White;
-            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E78");
-        }
+            item.WorkCode,
+            item.WorkTitle,
+            item.EmployeeCode,
+            item.EmployeeName,
+            item.JobTitle ?? string.Empty,
+            item.DepartmentName ?? string.Empty,
+            item.TransactionCode,
+            item.CustomerCif ?? string.Empty,
+            item.ReferEmployeeCode ?? string.Empty,
+            item.ProductCode ?? string.Empty,
+            item.Amount,
+            item.TransactionDate?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? string.Empty,
+            item.SubmittedAt.ToOffset(BusinessOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture),
+            StatusLabel(item.Status),
+            ReasonLabel(item.Reason),
+        }).ToArray();
+
+        using var workbook = ExcelExportHelper.CreateWorkbook();
+        var sheet = workbook.Worksheets.Add("Đối soát");
+        ExcelExportHelper.WriteTable(
+            sheet,
+            "KẾT QUẢ ĐỐI SOÁT GIAO DỊCH",
+            subtitle,
+            ExportHeaders,
+            rows,
+            ExportFormats,
+            maxColumnWidth: 48,
+            autoFilter: true);
 
         for (var r = 0; r < items.Count; r++)
         {
-            var item = items[r];
-            var row = headerRow + 1 + r;
-            sheet.Cell(row, 1).Value = item.WorkCode;
-            sheet.Cell(row, 2).Value = item.WorkTitle;
-            sheet.Cell(row, 3).Value = item.EmployeeCode;
-            sheet.Cell(row, 4).Value = item.EmployeeName;
-            sheet.Cell(row, 5).Value = item.JobTitle ?? string.Empty;
-            sheet.Cell(row, 6).Value = item.DepartmentName ?? string.Empty;
-            sheet.Cell(row, 7).Value = item.TransactionCode;
-            sheet.Cell(row, 8).Value = item.CustomerCif ?? string.Empty;
-            sheet.Cell(row, 9).Value = item.ReferEmployeeCode ?? string.Empty;
-            sheet.Cell(row, 10).Value = item.ProductCode ?? string.Empty;
-            if (item.Amount is { } amount)
+            var row = ExcelExportHelper.HeaderRow + 1 + r;
+            var statusTone = items[r].Status switch
             {
-                sheet.Cell(row, 11).Value = amount;
-                sheet.Cell(row, 11).Style.NumberFormat.Format = "#,##0";
-            }
+                WorkTransactionStatus.Matched => ExcelExportHelper.GoodTone,
+                WorkTransactionStatus.NotMatched => ExcelExportHelper.BadTone,
+                _ => ExcelExportHelper.WarnTone,
+            };
+            ExcelExportHelper.StyleBadge(sheet.Cell(row, 14), statusTone);
 
-            sheet.Cell(row, 12).Value = item.TransactionDate?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? string.Empty;
-            sheet.Cell(row, 13).Value = item.SubmittedAt.ToOffset(BusinessOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
-            sheet.Cell(row, 14).Value = StatusLabel(item.Status);
-            sheet.Cell(row, 15).Value = ReasonLabel(item.Reason);
-            if (item.Status == WorkTransactionStatus.NotMatched)
+            if (items[r].Status == WorkTransactionStatus.NotMatched)
             {
-                sheet.Range(row, 14, row, 15).Style.Font.FontColor = XLColor.FromHtml("#C00000");
+                sheet.Cell(row, 15).Style.Font.FontColor = XLColor.FromHtml("#C00000");
             }
         }
-
-        sheet.Range(headerRow, 1, headerRow + Math.Max(items.Count, 1), ExportHeaders.Length).SetAutoFilter();
-        sheet.SheetView.FreezeRows(headerRow);
-        sheet.Columns().AdjustToContents(headerRow, headerRow + Math.Min(items.Count, 200) + 1);
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
