@@ -49,6 +49,9 @@ public sealed class SystemParametersOptions
     public int TargetImportMaxFileMb { get; set; } = 10;
     public int ImportMaxRows { get; set; } = 5000;
     public int MaxTransactionsPerWork { get; set; } = 10;
+
+    /// <summary>Days a transaction code may wait IN_REVIEW for its Core Banking row before it turns NOT_MATCHED (NO_IMPORT_TIMEOUT).</summary>
+    public int ReconcilePendingDays { get; set; } = 7;
     public decimal HandoverAmountThreshold { get; set; } = 500_000_000m;
 
     // Group 6: Dashboard Alerts & Auth Security (DASHBOARD_SECURITY)

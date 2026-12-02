@@ -86,10 +86,16 @@ interface DetailInternals {
   actionError(): string | null;
   rejecting(): boolean;
   canDecide(): boolean;
+  canSubmit(): boolean;
+  canEdit(): boolean;
+  formOpen(): boolean;
   criteria(): { kpi: string; weight: number; previous: number | null }[];
   criteriaTotal(): number;
   reason: string;
   approve(): void;
+  submitForApproval(): void;
+  openEdit(): void;
+  closeEdit(): void;
   openReject(): void;
   reject(): void;
   reasonValid(): boolean;
@@ -286,5 +292,56 @@ describe('EvaluationProfileDetailComponent', () => {
     expect(component.actionError()).toBe('Profile is no longer pending.');
     expect(component.acting()).toBeFalse();
     expect(component.rejecting()).toBeTrue();
+  });
+
+  it('lets a holder of kpi:manage submit a draft or rejected profile for approval', () => {
+    const draft = setup(['kpi:manage']);
+    load(draft.http, detail({ status: 'DRAFT' }));
+    expect(draft.component.canSubmit()).toBeTrue();
+
+    draft.component.submitForApproval();
+    const submit = draft.http.expectOne(`${url}/p2/status`);
+    expect(submit.request.method).toBe('PATCH');
+    expect(submit.request.body).toEqual({ status: 'PENDING_APPROVAL' });
+    submit.flush({ success: true });
+    load(draft.http, detail({ status: 'PENDING_APPROVAL' }));
+    expect(draft.component.profile()?.status).toBe('PENDING_APPROVAL');
+    TestBed.resetTestingModule();
+
+    const rejected = setup(['kpi:manage']);
+    load(rejected.http, detail({ status: 'REJECTED' }));
+    expect(rejected.component.canSubmit()).toBeTrue();
+    TestBed.resetTestingModule();
+
+    const noPerm = setup(['evaluation-profile:approve']);
+    load(noPerm.http, detail({ status: 'DRAFT' }));
+    expect(noPerm.component.canSubmit()).toBeFalse();
+    noPerm.component.submitForApproval();
+    noPerm.http.expectNone(`${url}/p2/status`);
+  });
+
+  it('lets a holder of kpi:manage edit a non-active, non-expired profile from detail', () => {
+    const draft = setup(['kpi:manage']);
+    load(draft.http, detail({ status: 'DRAFT', effectiveTo: null }));
+    expect(draft.component.canEdit()).toBeTrue();
+    draft.component.openEdit();
+    expect(draft.component.formOpen()).toBeTrue();
+    draft.component.closeEdit();
+    expect(draft.component.formOpen()).toBeFalse();
+    TestBed.resetTestingModule();
+
+    const active = setup(['kpi:manage']);
+    load(active.http, detail({ status: 'ACTIVE', effectiveTo: null }));
+    expect(active.component.canEdit()).toBeFalse();
+
+    TestBed.resetTestingModule();
+    const pending = setup(['kpi:manage']);
+    load(pending.http, detail({ status: 'PENDING_APPROVAL', effectiveTo: null }));
+    expect(pending.component.canEdit()).toBeFalse();
+    TestBed.resetTestingModule();
+
+    const expired = setup(['kpi:manage']);
+    load(expired.http, detail({ status: 'DRAFT', effectiveTo: '2020-01-01' }));
+    expect(expired.component.canEdit()).toBeFalse();
   });
 });

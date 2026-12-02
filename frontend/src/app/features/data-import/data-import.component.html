@@ -1,5 +1,6 @@
 @let t = localization.dataImport;
 @let isTransaction = fileType() === 'TRANSACTION';
+@let isEmployee = fileType() === 'EMPLOYEE';
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
@@ -17,28 +18,64 @@
         </div>
       </header>
 
-      <ol class="import-steps" [attr.aria-label]="t.stepsLabel">
-        <li
-          [class.is-active]="step() === 'CHOOSE'"
-          [class.is-done]="step() !== 'CHOOSE'"
-          [attr.aria-current]="step() === 'CHOOSE' ? 'step' : null"
-        >
-          <span class="step-index">1</span>{{t.stepChoose}}
-        </li>
-        <li
-          [class.is-active]="step() === 'UPLOAD'"
-          [class.is-done]="step() === 'RESULT'"
-          [attr.aria-current]="step() === 'UPLOAD' ? 'step' : null"
-        >
-          <span class="step-index">2</span>{{isTransaction ? t.stepUpload : t.stepUploadRatings}}
-        </li>
-        <li
-          [class.is-active]="step() === 'RESULT'"
-          [attr.aria-current]="step() === 'RESULT' ? 'step' : null"
-        >
-          <span class="step-index">3</span>{{t.stepResult}}
-        </li>
-      </ol>
+      @if (isEmployee) {
+        <ol class="import-steps" [attr.aria-label]="localization.dataImport.stepsLabel">
+          <li class="is-done">
+            <span class="step-index">1</span>{{localization.dataImport.employeeStepType}}
+          </li>
+          <li
+            [class.is-active]="step() === 'CHOOSE'"
+            [class.is-done]="step() !== 'CHOOSE'"
+            [attr.aria-current]="step() === 'CHOOSE' ? 'step' : null"
+          >
+            <span class="step-index">2</span>{{localization.dataImport.employeeStepFile}}
+          </li>
+          <li
+            [class.is-active]="step() === 'PREVIEW' && !employeeBusy()"
+            [class.is-done]="step() === 'RESULT' || (step() === 'PREVIEW' && employeeBusy())"
+            [attr.aria-current]="step() === 'PREVIEW' && !employeeBusy() ? 'step' : null"
+          >
+            <span class="step-index">3</span>{{localization.dataImport.previewEmployee}}
+          </li>
+          <li
+            [class.is-active]="step() === 'PREVIEW' && employeeBusy()"
+            [class.is-done]="step() === 'RESULT'"
+            [attr.aria-current]="step() === 'PREVIEW' && employeeBusy() ? 'step' : null"
+          >
+            <span class="step-index">4</span>{{localization.dataImport.commitEmployee}}
+          </li>
+          <li
+            [class.is-active]="step() === 'RESULT'"
+            [attr.aria-current]="step() === 'RESULT' ? 'step' : null"
+          >
+            <span class="step-index">5</span>{{localization.dataImport.stepResult}}
+          </li>
+        </ol>
+      } @else {
+        <ol class="import-steps" [attr.aria-label]="t.stepsLabel">
+          <li
+            [class.is-active]="step() === 'CHOOSE'"
+            [class.is-done]="step() !== 'CHOOSE'"
+            [attr.aria-current]="step() === 'CHOOSE' ? 'step' : null"
+          >
+            <span class="step-index">1</span>{{t.stepChoose}}
+          </li>
+          <li
+            [class.is-active]="step() === 'UPLOAD'"
+            [class.is-done]="step() === 'RESULT'"
+            [attr.aria-current]="step() === 'UPLOAD' ? 'step' : null"
+          >
+            <span class="step-index">2</span
+            >{{isTransaction ? t.stepUpload : t.stepUploadRatings}}
+          </li>
+          <li
+            [class.is-active]="step() === 'RESULT'"
+            [attr.aria-current]="step() === 'RESULT' ? 'step' : null"
+          >
+            <span class="step-index">3</span>{{t.stepResult}}
+          </li>
+        </ol>
+      }
 
       @switch (step()) {
         @case ('CHOOSE') {
@@ -59,11 +96,23 @@
                   type="button"
                   class="type-chip"
                   role="radio"
-                  [class.is-selected]="!isTransaction"
-                  [attr.aria-checked]="!isTransaction"
+                  [class.is-selected]="fileType() === 'SERVICE_RATING'"
+                  [attr.aria-checked]="fileType() === 'SERVICE_RATING'"
                   (click)="selectType('SERVICE_RATING')"
                 >
                   {{t.typeRatings}}
+                </button>
+              }
+              @if (canImportEmployees) {
+                <button
+                  type="button"
+                  class="type-chip"
+                  role="radio"
+                  [class.is-selected]="isEmployee"
+                  [attr.aria-checked]="isEmployee"
+                  (click)="selectType('EMPLOYEE')"
+                >
+                  {{t.typeEmployees}}
                 </button>
               }
               <button
@@ -83,7 +132,7 @@
 
             <p class="columns-hint">
               <strong>{{t.columnsLabel}}</strong>
-              {{isTransaction ? t.columns : t.ratingColumns}}
+              {{isEmployee ? t.employeeColumns : isTransaction ? t.columns : t.ratingColumns}}
             </p>
 
             @if (isTransaction && waitingCount() !== null) {
@@ -150,7 +199,7 @@
             }
 
             <div class="ui-banner tone-warning rules-note">
-              <span>{{isTransaction ? t.rules : t.ratingRules}}</span>
+              <span>{{isEmployee ? t.employeeRules : isTransaction ? t.rules : t.ratingRules}}</span>
             </div>
 
             <div class="card-actions">
@@ -164,10 +213,10 @@
               <button
                 type="button"
                 class="button button-primary"
-                [disabled]="file() === null"
+                [disabled]="file() === null || employeeBusy()"
                 (click)="upload()"
               >
-                {{isTransaction ? t.upload : t.uploadRatings}}
+                {{isEmployee ? t.previewEmployee : isTransaction ? t.upload : t.uploadRatings}}
               </button>
             </div>
           </section>
@@ -199,7 +248,118 @@
           </section>
         }
 
+        @case ('PREVIEW') {
+          @if (employeePreview(); as preview) {
+            <section class="import-card">
+              <h2 class="card-title">{{t.employeePreview}}</h2>
+              <p>
+                {{t.total}}: {{preview.summary.totalRows}} · {{t.employeeValid}}:
+                {{preview.summary.valid}} · {{t.employeeCreated}}:
+                {{preview.summary.create}} · {{t.employeeUpdated}}:
+                {{preview.summary.update}} · {{t.errors}}: {{preview.summary.invalid}}
+              </p>
+              <div class="ui-table-wrap">
+                <table class="ui-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{{t.colRow}}</th>
+                      <th scope="col">{{t.employeeCode}}</th>
+                      <th scope="col">{{t.employeeAction}}</th>
+                      <th scope="col">{{t.colMessage}}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of preview.rows; track row.rowNumber) {
+                      <tr>
+                        <td>{{row.rowNumber}}</td>
+                        <td>{{row.data['Mã NV*']}}</td>
+                        <td>
+                          {{row.action === 'CREATE'
+                              ? t.employeeCreated
+                              : row.action === 'UPDATE'
+                                ? t.employeeUpdated
+                                : t.errors}}
+                        </td>
+                        <td>
+                          @for (error of row.errors; track $index) {
+                            <div>{{error.column}}: {{employeeError(error)}}</div>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              @if (uploadError()) {
+                <div class="ui-banner tone-danger" role="alert">{{uploadError()}}</div>
+              }
+              <div class="card-actions">
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  [disabled]="employeeBusy()"
+                  (click)="restart()"
+                >
+                  {{t.employeeChangeFile}}
+                </button>
+                <button
+                  type="button"
+                  class="button button-primary"
+                  [disabled]="!preview.summary.valid || employeeBusy()"
+                  (click)="commitEmployee()"
+                >
+                  {{t.commitEmployee}}
+                </button>
+              </div>
+            </section>
+          }
+        }
+
         @case ('RESULT') {
+          @if (employeeResult(); as employee) {
+            <section class="import-card">
+              <h2 class="card-title">{{t.stepResult}}</h2>
+              <p>
+                {{t.employeeCreated}}: {{employee.created}} · {{t.employeeUpdated}}:
+                {{employee.updated}} · {{t.employeeSkipped}}: {{employee.skipped}}
+              </p>
+              @for (row of employee.errors; track row.rowNumber) {
+                <div>
+                  {{t.colRow}} {{row.rowNumber}}:
+                  @for (error of row.errors; track $index) {
+                    {{error.column}}: {{employeeError(error)}}
+                  }
+                </div>
+              }
+              @if (employee.newAccounts.length) {
+                <h3>{{t.employeeAccounts}}</h3>
+                <p>{{t.employeePasswordHint}}</p>
+                <div class="ui-table-wrap">
+                  <table class="ui-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{{t.employeeCode}}</th>
+                        <th scope="col">{{t.employeeUsername}}</th>
+                        <th scope="col">{{t.employeePassword}}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (account of employee.newAccounts; track account.employeeCode) {
+                        <tr>
+                          <td>{{account.employeeCode}}</td>
+                          <td>{{account.username}}</td>
+                          <td>{{account.temporaryPassword}}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              <button type="button" class="button button-secondary" (click)="restart()">
+                {{t.importAnother}}
+              </button>
+            </section>
+          }
           @if (result(); as data) {
             <section class="import-card card-actions">
               <div>
@@ -346,11 +506,13 @@
       }
 
       @if (errorBatchId(); as id) {
-        <app-import-batch-drawer
-          [batchId]="id"
-          [fileType]="fileType()"
-          (closed)="errorBatchId.set(null)"
-        />
+        @if (fileType() === 'TRANSACTION' || fileType() === 'SERVICE_RATING') {
+          <app-import-batch-drawer
+            [batchId]="id"
+            [fileType]="fileType() === 'SERVICE_RATING' ? 'SERVICE_RATING' : 'TRANSACTION'"
+            (closed)="errorBatchId.set(null)"
+          />
+        }
       }
     </main>
   </div>

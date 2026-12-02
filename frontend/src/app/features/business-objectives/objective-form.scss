@@ -1,0 +1,120 @@
+.objective-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.modal-footer {
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.objective-fields,
+.objective-identity {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.objective-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.objective-identity {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.field label {
+  color: #334155;
+  font-size: 13px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.field-count {
+  color: #64748b;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.required {
+  color: #be123c;
+}
+
+[aria-invalid='true'] {
+  border-color: #be123c;
+}
+
+.objective-note {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.objective-note.state-error {
+  border-color: #fecdd3;
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.modal-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.discard-dialog {
+  width: min(420px, 100%);
+}
+
+.discard-dialog .modal-footer {
+  border-top: 0;
+}
+
+.button-discard {
+  background: #be123c;
+  color: #fff;
+}
+
+.button-discard:hover {
+  background: #9f1239;
+}
+
+@media (max-width: 767px) {
+  .objective-backdrop {
+    padding: 0;
+  }
+
+  .objective-dialog {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .objective-dialog form,
+  .objective-dialog .modal-body {
+    flex: 1;
+  }
+
+  .objective-dialog .modal-header,
+  .objective-dialog .modal-body,
+  .objective-dialog .modal-footer {
+    padding-inline: 16px;
+  }
+
+  .objective-dialog .modal-footer {
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  .objective-identity,
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

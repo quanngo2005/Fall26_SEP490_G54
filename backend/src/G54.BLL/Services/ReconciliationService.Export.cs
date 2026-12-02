@@ -112,6 +112,7 @@ public sealed partial class ReconciliationService
         "KPI_AGGREGATION_NOT_SUPPORTED" => "KPI này chưa hỗ trợ tính từ giao dịch",
         "PERIOD_LOCKED" => "Kỳ đánh giá đã khóa",
         "REFERRER_NOT_CREDITED" => "Đã khớp, người giới thiệu chưa có chỉ tiêu KPI",
+        WorkTransactionService.ReasonNoImportTimeout => "Quá hạn chờ dữ liệu Core Banking",
         _ => reason,
     };
 }

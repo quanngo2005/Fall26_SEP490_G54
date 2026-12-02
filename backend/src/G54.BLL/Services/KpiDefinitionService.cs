@@ -246,6 +246,71 @@ public sealed partial class KpiDefinitionService(
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<BatchSubmitResultDto> SubmitBatchAsync(
+        Guid accountId,
+        SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto);
+        var makerEmployeeId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var kpis = await db.KpiDefinitions
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status is not (KpiStatus.Draft or KpiStatus.Rejected))
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Không thể gửi duyệt KPI từ trạng thái {kpi.Status.ToEnumString()}."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.SubmittedBy = makerEmployeeId;
+                kpi.SubmittedAt = now;
+                kpi.RejectReason = null;
+                kpi.Status = KpiStatus.PendingApproval;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            await BatchSubmitHelper.NotifyBranchManagersAsync(
+                db,
+                notifier,
+                makerEmployeeId,
+                recipients => AutomaticNotifications.KpisBatchSubmitted(valid, makerEmployeeId, recipients),
+                cancellationToken);
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
+    }
+
     public async Task ApproveKpiAsync(Guid accountId, Guid id, CancellationToken cancellationToken = default)
     {
         var approverId = await ResolveEmployeeIdAsync(accountId, cancellationToken);

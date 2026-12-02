@@ -132,6 +132,64 @@ describe('DataImportComponent', () => {
 
   afterEach(() => http.verify());
 
+  it('shows employee import for DATA_IMPORT and previews before committing valid rows', () => {
+    as(['TRANSACTION_IMPORT_MANAGE', 'DATA_IMPORT']);
+    const fixture = open();
+    button(fixture, 'Nhân viên/Tổ chức')!.click();
+    fixture.detectChanges();
+    const file = xlsx('employees.xlsx');
+    choose(fixture, file);
+    button(fixture, 'Xem trước')!.click();
+    const url = `${api}/data-imports/employees`;
+    const preview = http.expectOne(`${url}/preview`);
+    expect((preview.request.body as FormData).get('file')).toBe(file);
+    preview.flush(
+      envelope({
+        fileName: file.name,
+        summary: { totalRows: 2, valid: 1, invalid: 1, create: 1, update: 0 },
+        rows: [
+          { rowNumber: 2, action: 'CREATE', data: { 'Mã NV*': 'NV001' }, errors: [] },
+          {
+            rowNumber: 3,
+            action: 'INVALID',
+            data: { 'Mã NV*': 'NV002' },
+            errors: [{ column: 'Email*', code: 'DATA_IMPORT_INVALID_VALUE', message: 'Email sai' }],
+          },
+        ],
+      }),
+    );
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('NV002');
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(text(fixture)).toContain(
+      'The value is invalid or the organization relationship creates a cycle.',
+    );
+    TestBed.inject(I18nService).setLanguage('vi');
+    fixture.detectChanges();
+    button(fixture, 'Nhập dòng hợp lệ')!.click();
+    http.expectOne(`${url}/commit`).flush(
+      envelope({
+        created: 1,
+        updated: 0,
+        skipped: 1,
+        newAccounts: [
+          {
+            employeeCode: 'NV001',
+            username: 'nv@example.test',
+            temporaryPassword: 'temporary-test',
+          },
+        ],
+        errors: [],
+      }),
+    );
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('temporary-test');
+    button(fixture, 'Nhập tệp khác')!.click();
+    fixture.detectChanges();
+    expect(text(fixture)).not.toContain('temporary-test');
+  });
+
   it('shows the waiting codes of the current period with a link to them, and the upload stays disabled', () => {
     const fixture = open();
     const body = text(fixture);

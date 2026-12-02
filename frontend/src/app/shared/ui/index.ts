@@ -1,3 +1,4 @@
+export { BulkSubmitBarComponent } from './bulk-submit-bar.component';
 export { CompareSliderComponent } from './compare-slider.component';
 export type { ComparePeriodMode } from './compare-slider.component';
 export { ConfirmSaveDialogComponent } from './confirm-save-dialog.component';

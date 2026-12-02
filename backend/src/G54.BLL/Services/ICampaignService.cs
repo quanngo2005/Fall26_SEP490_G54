@@ -10,10 +10,12 @@ public interface ICampaignService
         Guid? objectiveId,
         int page,
         int pageSize,
+        Guid currentUserId,
         CancellationToken cancellationToken = default);
 
     Task<CampaignDetailDto> GetCampaignByIdAsync(
         Guid id,
+        Guid currentUserId,
         CancellationToken cancellationToken = default);
 
     Task<CampaignDetailDto> CreateCampaignAsync(

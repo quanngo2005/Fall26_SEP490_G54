@@ -30,7 +30,7 @@ const item = (over: Partial<WorkTypeDetail>): WorkTypeDetail => ({
 });
 
 describe('WorkTypeListComponent', () => {
-  function setup() {
+  function setup(permissions: string[] = []) {
     TestBed.configureTestingModule({
       imports: [WorkTypeListComponent],
       providers: [
@@ -40,7 +40,16 @@ describe('WorkTypeListComponent', () => {
         {
           provide: AuthService,
           useValue: {
-            currentUser: () => null,
+            currentUser: () =>
+              permissions.length > 0
+                ? {
+                    id: 'u1',
+                    email: 'admin@bpms.com',
+                    fullName: 'Admin',
+                    roles: ['SYSTEM_ADMIN'],
+                    permissions,
+                  }
+                : null,
             logout: () => undefined,
             isAuthenticated: () => true,
           },
@@ -128,7 +137,7 @@ describe('WorkTypeListComponent', () => {
     expect(text).toContain('42');
   });
 
-  it('shows N/A for the position when no job position maps the work type, never a guess from the code', () => {
+  it('shows Chưa gán vị trí when no job position maps the work type, and filters by unassigned tab', () => {
     const { http, fixture } = setup();
     http
       .match((r) => r.url === `${environment.apiUrl}/job-positions`)
@@ -142,21 +151,43 @@ describe('WorkTypeListComponent', () => {
         data: { items: [item({ code: 'WT-S-001' })], totalCount: 1, page: 1, pageSize: 100 },
       });
     fixture.detectChanges();
-    const badge = (fixture.nativeElement as HTMLElement).querySelector('.position-badge');
-    expect(badge?.textContent?.trim()).toBe('N/A');
+    const root = fixture.nativeElement as HTMLElement;
+    const badge = root.querySelector('.unassigned-chip');
+    expect(badge?.textContent).toContain('Chưa gán vị trí');
+    expect(root.querySelector('.ui-page-subtitle')?.textContent).toContain('1 chưa gán vị trí');
   });
 
-  it('keeps the create action disabled because creating is not available yet', () => {
+  it('hides the create button without work-type:manage and opens the modal when authorized', () => {
     const { http, fixture } = setup();
     flushLookups(http);
     http
       .expectOne((r) => r.url === `${environment.apiUrl}/work-types`)
       .flush({ success: true, data: { items: [], totalCount: 0, page: 1, pageSize: 100 } });
     fixture.detectChanges();
-    const create = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+    const createHidden = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
       '.list-toolbar .button-primary',
     );
-    expect(create?.disabled).toBeTrue();
+    expect(createHidden).toBeNull();
+
+    TestBed.resetTestingModule();
+    const adminSetup = setup(['work-type:manage']);
+    flushLookups(adminSetup.http);
+    adminSetup.http
+      .expectOne((r) => r.url === `${environment.apiUrl}/work-types`)
+      .flush({ success: true, data: { items: [], totalCount: 0, page: 1, pageSize: 100 } });
+    adminSetup.fixture.detectChanges();
+
+    const createBtn = (
+      adminSetup.fixture.nativeElement as HTMLElement
+    ).querySelector<HTMLButtonElement>('.list-toolbar .button-primary');
+    expect(createBtn).not.toBeNull();
+    expect(createBtn?.disabled).toBeFalse();
+
+    createBtn?.click();
+    adminSetup.fixture.detectChanges();
+    expect(
+      (adminSetup.fixture.nativeElement as HTMLElement).querySelector('app-work-type-form-dialog'),
+    ).not.toBeNull();
   });
 
   it('opens the detail drawer with the KPI mappings when a row is clicked', () => {
@@ -208,7 +239,7 @@ describe('WorkTypeListComponent', () => {
   });
 
   it('deactivates the selected work type after confirmation and reloads the list', () => {
-    const { http, fixture } = setup();
+    const { http, fixture } = setup(['work-type:manage']);
     flushLookups(http);
     const listUrl = `${environment.apiUrl}/work-types`;
     http
@@ -232,12 +263,10 @@ describe('WorkTypeListComponent', () => {
       r.flush({ success: true, data: { items: [], totalCount: 7, page: 1, pageSize: 1 } }),
     );
     fixture.detectChanges();
-    expect(root.querySelector('.usage-grid')?.textContent).toContain('7');
 
     root.querySelector<HTMLElement>('.danger-button')?.click();
     fixture.detectChanges();
-    const buttons = root.querySelectorAll<HTMLElement>('.drawer-footer .button-primary');
-    buttons[buttons.length - 1].click();
+    root.querySelector<HTMLElement>('.confirm-actions .button-primary')?.click();
     const patch = http.expectOne(`${listUrl}/w1/status`);
     expect(patch.request.method).toBe('PATCH');
     expect(patch.request.body).toEqual({ status: 'INACTIVE' });
@@ -245,13 +274,18 @@ describe('WorkTypeListComponent', () => {
     http.expectOne((r) => r.url === listUrl);
   });
 
-  it('shows an error state when the request fails', () => {
+  it('shows traceId when loading work types fails', () => {
     const { http, fixture } = setup();
     flushLookups(http);
     http
       .expectOne((r) => r.url === `${environment.apiUrl}/work-types`)
-      .flush('err', { status: 500, statusText: 'Server Error' });
+      .flush(
+        { success: false, traceId: 'TRACE-ERR-1' },
+        { status: 500, statusText: 'Server Error' },
+      );
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('.state-error')).not.toBeNull();
+    const errCard = (fixture.nativeElement as HTMLElement).querySelector('.state-error');
+    expect(errCard).not.toBeNull();
+    expect(errCard?.textContent).toContain('TRACE-ERR-1');
   });
 });

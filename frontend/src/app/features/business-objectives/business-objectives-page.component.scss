@@ -1,0 +1,157 @@
+.ui-filter-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.ui-table tbody tr {
+  cursor: pointer;
+}
+.mobile {
+  display: none;
+}
+.drawer-content {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+}
+.drawer-content section {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 12px 0;
+}
+h3 {
+  font-size: 14px;
+}
+.usage {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.usage div {
+  background: #f1f5f9;
+  padding: 10px;
+}
+.usage strong {
+  display: block;
+  font-size: 20px;
+}
+.kpi-row,
+.drawer-footer,
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.kpi-row {
+  padding: 8px 0;
+}
+.drawer-footer {
+  border-top: 1px solid #e2e8f0;
+  padding: 16px;
+}
+.banner,
+.notice {
+  background: #fffbeb;
+  padding: 12px;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgb(15 23 42 / 45%);
+}
+.confirm {
+  width: min(90vw, 480px);
+  padding: 24px;
+  border-radius: 8px;
+  background: white;
+}
+.confirm h2 {
+  font-size: 18px;
+}
+.actions {
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.danger {
+  color: #b91c1c;
+}
+@media (max-width: 767px) {
+  .desktop {
+    display: none;
+  }
+  .mobile {
+    display: grid;
+    gap: 8px;
+  }
+  .objective-card {
+    display: grid;
+    text-align: left;
+    gap: 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: white;
+    padding: 16px;
+  }
+  .ui-filter-bar {
+    flex-wrap: wrap;
+  }
+  .usage {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ui-drawer {
+    top: 0;
+    width: 100%;
+    height: 100dvh;
+  }
+}
+
+@media (min-width: 1181px) {
+  .workspace-content.has-objective-drawer {
+    padding-right: calc(clamp(400px, 34vw, 500px) + 24px);
+  }
+}
+.drawer-footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.drawer-footer button,
+.kpi-row button,
+.actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #334155;
+}
+.drawer-footer button.danger,
+.actions button.danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.drawer-footer button:disabled,
+.kpi-row button:disabled {
+  color: #94a3b8;
+  background: #f1f5f9;
+}
+@media (max-width: 767px) {
+  .drawer-footer {
+    flex-wrap: wrap;
+  }
+  .drawer-footer > div {
+    width: 100%;
+  }
+}

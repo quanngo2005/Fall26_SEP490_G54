@@ -34,7 +34,7 @@ public sealed class KpiMappingController(IKpiMappingService service) : Controlle
     }
 
     [HttpPost]
-    [HasPermission("kpi", "manage", "All")]
+    [HasPermission("objective", "manage", "All")]
     [ProducesResponseType<ApiResponse<ObjectiveKpiDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
@@ -49,7 +49,7 @@ public sealed class KpiMappingController(IKpiMappingService service) : Controlle
     }
 
     [HttpDelete("{kpiId:guid}")]
-    [HasPermission("kpi", "manage", "All")]
+    [HasPermission("objective", "manage", "All")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse>> RemoveObjectiveKpi(

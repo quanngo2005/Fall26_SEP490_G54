@@ -111,3 +111,10 @@ legend {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.queue-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}

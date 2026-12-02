@@ -23,16 +23,19 @@ public sealed class PermissionAuthorizationHandler(IPermissionService permission
             return;
         }
 
-        var hasPermission = await permissionService.HasPermissionAsync(
-            accountId,
-            requirement.Resource,
-            requirement.Action,
-            requirement.Scope,
-            CancellationToken.None);
-
-        if (hasPermission)
+        // "manage|approve" grants access when the account holds any one of the listed actions.
+        foreach (var action in requirement.Action.Split('|'))
         {
-            context.Succeed(requirement);
+            if (await permissionService.HasPermissionAsync(
+                accountId,
+                requirement.Resource,
+                action,
+                requirement.Scope,
+                CancellationToken.None))
+            {
+                context.Succeed(requirement);
+                return;
+            }
         }
     }
 }

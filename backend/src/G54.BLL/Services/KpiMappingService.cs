@@ -1,13 +1,15 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.KpiDefinition;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace G54.BLL.Services;
 
-public sealed class KpiMappingService(AppDbContext db) : IKpiMappingService
+public sealed class KpiMappingService(AppDbContext db, TimeProvider? timeProvider = null) : IKpiMappingService
 {
     public async Task<List<ObjectiveKpiDto>> GetObjectiveKpisAsync(
         Guid objectiveId,
@@ -65,7 +67,15 @@ public sealed class KpiMappingService(AppDbContext db) : IKpiMappingService
         };
 
         db.ObjectiveKpis.Add(mapping);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "uq_objective_kpi" })
+        {
+            throw new ConflictException("KPI đã được liên kết với mục tiêu này.");
+        }
 
         return new ObjectiveKpiDto(mapping.Id, objectiveId, kpi.Id, kpi.Code, kpi.Name, kpi.Unit);
     }
@@ -82,6 +92,18 @@ public sealed class KpiMappingService(AppDbContext db) : IKpiMappingService
         if (mapping is null)
         {
             throw new NotFoundException("Objective KPI mapping", kpiId);
+        }
+
+        var today = (timeProvider ?? TimeProvider.System).GetBusinessToday();
+        var inUse = await db.CampaignWorkTypes.AnyAsync(link =>
+            link.BusinessCampaign.BusinessObjectiveId == objectiveId &&
+            link.BusinessCampaign.Status == BusinessCampaignStatus.Running &&
+            db.WorkTypeKpis.Any(kpi => kpi.WorkTypeId == link.WorkTypeId &&
+                kpi.KpiDefinitionId == kpiId && kpi.EffectiveFrom <= today &&
+                (kpi.EffectiveTo == null || kpi.EffectiveTo >= today)), cancellationToken);
+        if (inUse)
+        {
+            throw new ConflictException("KPI đang được chiến dịch đang chạy sử dụng nên không thể gỡ.", ErrorCodes.ObjectiveKpiInUseByRunningCampaign);
         }
 
         db.ObjectiveKpis.Remove(mapping);

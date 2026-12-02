@@ -1,0 +1,116 @@
+<div class="overlay">
+  <section
+    class="dialog picker"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="localization.businessObjectives.attach"
+  >
+    <header>
+      <h2>{{localization.businessObjectives.attach}}</h2>
+      <button
+        type="button"
+        (click)="close()"
+        [attr.aria-label]="localization.businessObjectives.close"
+      >
+        ×
+      </button>
+    </header>
+    <div class="body">
+      <label for="kpi-search">{{localization.businessObjectives.searchKpis}}</label
+      ><input
+        id="kpi-search"
+        [(ngModel)]="keyword"
+        [placeholder]="localization.businessObjectives.searchKpis"
+      />
+      @if (loading) {
+        <p role="status">{{localization.businessObjectives.loading}}</p>
+      } @else if (error) {
+        <p class="error" role="alert">
+          {{localization.businessObjectives.kpiLoadError}} {{trace}}
+        </p>
+        <button type="button" (click)="load()">{{localization.businessObjectives.retry}}</button>
+      } @else if (!options.length) {
+        <p>{{localization.businessObjectives.noActiveKpis}}</p>
+      } @else {
+        @if (options.length && selected.size === 0 && !failures.length && !visible.length) {
+          <p>{{localization.businessObjectives.noMatches}}</p>
+        }
+        @if (options.length && !visible.length && !keyword) {
+          <p>{{localization.businessObjectives.allLinked}}</p>
+        }
+        @if (allLinked) {
+          <p>{{localization.businessObjectives.allLinked}}</p>
+        }
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th></th>
+                <th>{{localization.businessObjectives.code}}</th>
+                <th>{{localization.businessObjectives.name}}</th>
+                <th>{{localization.businessObjectives.unit}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of visible; track item.id) {
+                <tr>
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="selected.has(item.id) || isLinked(item.id)"
+                      [disabled]="isLinked(item.id) || saving || !!failures.length"
+                      [attr.aria-label]="item.code + ' ' + item.name"
+                      (change)="toggle(item.id, $any($event.target).checked)"
+                    />
+                  </td>
+                  <td>{{item.code}}</td>
+                  <td>
+                    {{item.name}}
+                    @if (isLinked(item.id)) {
+                      <small>{{localization.businessObjectives.alreadyLinked}}</small>
+                    }
+                  </td>
+                  <td>{{item.unit}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (failures.length) {
+        <div class="error" role="alert">
+          <p>
+            {{localization.businessObjectives.partial
+                .replace('{done}', '' + done)
+                .replace('{total}', '' + total)}}
+          </p>
+          @for (failure of failures; track failure.item.id) {
+            <p>
+              {{failure.item.code}} {{localization.businessObjectives.failedLabel}}:
+              {{failure.message}}
+            </p>
+          }
+        </div>
+      }
+    </div>
+    <footer>
+      <span>{{localization.businessObjectives.selected}} {{selected.size}}</span>
+      @if (failures.length) {
+        <button type="button" (click)="close()">{{localization.businessObjectives.skip}}</button
+        ><button type="button" class="primary" [disabled]="saving" (click)="submit(true)">
+          {{localization.businessObjectives.retryFailed}}
+        </button>
+      } @else {
+        <button type="button" (click)="close()">{{localization.businessObjectives.cancel}}</button
+        ><button
+          type="button"
+          class="primary"
+          [disabled]="saving || !selected.size"
+          (click)="submit()"
+        >
+          {{localization.businessObjectives.attachCount}} {{selected.size}}
+        </button>
+      }
+    </footer>
+  </section>
+</div>

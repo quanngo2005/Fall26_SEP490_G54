@@ -44,6 +44,9 @@
         <strong>{{t.requestNoteLabel}}</strong> {{k.requestNote}}
       </p>
     }
+    @if (k.status === 'PENDING_APPROVAL') {
+      <p class="callout" role="note">{{t.pendingApproverHint}}</p>
+    }
 
     <h3>{{t.sectionDefinition}}</h3>
     <dl class="facts">
@@ -145,22 +148,29 @@
             </dd>
           </div>
         </dl>
+        <p class="muted">{{t.usageDistinction}}</p>
+      } @else {
+        <p class="muted" role="alert">{{t.usageLoadError}}</p>
       }
 
       <h3>{{t.sectionHistory}}</h3>
-      <ol class="history">
-        @for (entry of history(); track $index) {
-          <li>
-            <span class="num">{{dateTime(entry.occurredAt)}}</span>
-            @if (entry.actorName) {
-              · {{entry.actorName}}
-            }
-            · {{entry.summary}}
-          </li>
-        } @empty {
-          <li class="muted">{{t.historyEmpty}}</li>
-        }
-      </ol>
+      @if (history(); as entries) {
+        <ol class="history">
+          @for (entry of entries; track $index) {
+            <li>
+              <span class="num">{{dateTime(entry.occurredAt)}}</span>
+              @if (entry.actorName) {
+                · {{entry.actorName}}
+              }
+              · {{entry.summary}}
+            </li>
+          } @empty {
+            <li class="muted">{{t.historyEmpty}}</li>
+          }
+        </ol>
+      } @else {
+        <p class="muted" role="alert">{{t.historyLoadError}}</p>
+      }
     }
   </div>
 

@@ -30,6 +30,12 @@ public interface IKpiDefinitionService
     /// <summary>Moves a KPI along the allowed transitions; sending it for approval records <paramref name="accountId"/> as the maker.</summary>
     Task ChangeStatusAsync(Guid accountId, Guid id, KpiStatusDto dto, CancellationToken cancellationToken = default);
 
+    /// <summary>Submits up to 100 DRAFT or REJECTED KPIs for approval in one transaction, returning per-item failures for ineligible IDs.</summary>
+    Task<BatchSubmitResultDto> SubmitBatchAsync(
+        Guid accountId,
+        SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Activates a PENDING_APPROVAL KPI; the approver must not be the one who sent it for approval.</summary>
     Task ApproveKpiAsync(Guid accountId, Guid id, CancellationToken cancellationToken = default);
 

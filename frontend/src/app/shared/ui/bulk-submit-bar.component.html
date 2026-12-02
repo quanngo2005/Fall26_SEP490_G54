@@ -1,0 +1,89 @@
+@if (items().length > 0) {
+  <div class="bulk-bar" role="region" [attr.aria-label]="ariaLabel()">
+    <div class="bulk-summary">
+      <span class="bulk-count">{{selectedCountText()}}</span>
+      @if (helperText()) {
+        <span class="bulk-hint">{{helperText()}}</span>
+      }
+    </div>
+    <div class="bulk-actions">
+      <button
+        type="button"
+        class="bulk-btn bulk-btn-secondary"
+        [disabled]="busy()"
+        (click)="clearSelection.emit()"
+      >
+        {{clearLabel()}}
+      </button>
+      <button
+        type="button"
+        class="bulk-btn bulk-btn-primary"
+        [disabled]="busy()"
+        (click)="openConfirm()"
+      >
+        {{busy() ? submittingLabel() : submitLabel()}}
+      </button>
+    </div>
+  </div>
+}
+
+@if (confirmOpen()) {
+  <div
+    class="modal-backdrop"
+    tabindex="-1"
+    (keydown.escape)="closeConfirm()"
+    (click)="onBackdropClick($event)"
+  >
+    <div
+      class="modal-dialog bulk-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bulk-submit-modal-title"
+    >
+      <div class="modal-header">
+        <h2 id="bulk-submit-modal-title">{{modalTitle()}}</h2>
+        <button
+          type="button"
+          class="modal-close"
+          [attr.aria-label]="closeAriaLabel()"
+          [disabled]="busy()"
+          (click)="closeConfirm()"
+        >
+          ×
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="bulk-modal-lead">{{modalLead()}}</p>
+        <ul class="bulk-confirm-list">
+          @for (item of items(); track item.id) {
+            <li>
+              <span class="bulk-item-code">{{item.code}}</span>
+              <span class="bulk-item-name">{{item.name}}</span>
+              @if (item.meta) {
+                <span class="bulk-item-meta">{{item.meta}}</span>
+              }
+            </li>
+          }
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button
+          type="button"
+          class="bulk-btn bulk-btn-secondary"
+          [disabled]="busy()"
+          (click)="closeConfirm()"
+        >
+          {{cancelLabel()}}
+        </button>
+        <button
+          type="button"
+          class="bulk-btn bulk-btn-primary"
+          [disabled]="busy()"
+          (click)="confirmSubmit()"
+        >
+          {{busy() ? submittingLabel() : confirmLabel()}}
+        </button>
+      </div>
+    </div>
+  </div>
+}
