@@ -207,7 +207,8 @@ WHERE row_no = 6
 ON CONFLICT DO NOTHING;
 
 -- Suggestion history reads monthly actuals on employee years. The two
--- branch-only SUM KPIs use department years as the lowest available tier.
+-- branch-only SUM KPIs use department years as the lowest available tier, all of 2026
+-- included so it can shape the 2027 suggestion.
 INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, status)
 SELECT md5('seed-sales-actual:' || annual.id || ':' || m.code)::uuid, annual.id, m.end_date,
        round(q.target_value * (85 + abs(hashtext(annual.id::text || m.code)::bigint) % 41) / 300),
@@ -221,7 +222,6 @@ JOIN evaluation_period m ON m.parent_period_id = qp.id AND m.period_type = 'MONT
 WHERE q.row_no = 5
   AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
       AND q.kpi_code IN ('KPI_NFI', 'KPI_FEE_CARD')))
-  AND (q.year_no = 2025 OR m.start_date < DATE '2026-09-01')
 ON CONFLICT DO NOTHING;
 
 -- Insert week/day leaves after the targets. The target trigger walks only the
