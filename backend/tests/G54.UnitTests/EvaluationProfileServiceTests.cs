@@ -33,6 +33,7 @@ public sealed class EvaluationProfileServiceTests
             Title = $"Title {code}",
             Status = status,
             UpdatedAt = DateTimeOffset.UtcNow,
+            KpiDefinitions = db.KpiDefinitions.ToList(),
         };
         db.JobPositions.Add(position);
         db.SaveChanges();
@@ -69,6 +70,7 @@ public sealed class EvaluationProfileServiceTests
             Direction = KpiDirection.HigherBetter,
             Status = KpiStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            JobPositions = db.JobPositions.ToList(),
         };
         db.KpiDefinitions.Add(kpi);
         db.SaveChanges();
@@ -1231,6 +1233,35 @@ public sealed class EvaluationProfileServiceTests
         var definition = await db.KpiDefinitions.SingleAsync(k => k.Id == kpi.Id);
         definition.Status = status;
         await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Create_RequiresEveryKpiToBeLinkedToTheJobPosition()
+    {
+        var (db, service) = CreateEnvironment();
+        using (db)
+        {
+            var position = AddPosition(db);
+            var kpi = AddGroup(db, "KPI_X");
+            var definition = await db.KpiDefinitions.SingleAsync(k => k.Id == kpi.Id);
+            definition.JobPositions.Remove(position);
+            await db.SaveChangesAsync();
+            var dto = CreateDto(position, [Item(kpi, 100)]);
+
+            var exception = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateProfileAsync(dto));
+
+            Assert.Equal(422, exception.StatusCode);
+            Assert.Equal(ErrorCodes.EvaluationProfileKpiNotForPosition, exception.ErrorCode);
+            Assert.Contains(kpi.Code, exception.Message, StringComparison.Ordinal);
+            Assert.Contains(position.Code, exception.Message, StringComparison.Ordinal);
+            Assert.Empty(db.EvaluationProfiles);
+
+            definition.JobPositions.Add(position);
+            await db.SaveChangesAsync();
+
+            var created = await service.CreateProfileAsync(dto);
+            Assert.Equal(kpi.Id, Assert.Single(Assert.Single(created.Items).Children).KpiDefinitionId);
+        }
     }
 
     [Theory]

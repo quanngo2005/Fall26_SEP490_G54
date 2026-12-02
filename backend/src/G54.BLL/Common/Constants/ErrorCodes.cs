@@ -64,6 +64,10 @@ public static class ErrorCodes
 
     // Evaluation profile management (docs/api/EVALUATION_PROFILE_CONTRACT.md)
     public const string EvaluationProfileInUse = "EVALUATION_PROFILE_IN_USE";
+    public const string EvaluationProfileKpiNotForPosition = "EVALUATION_PROFILE_KPI_NOT_FOR_POSITION";
+
+    // KPI catalog (docs/api/KPI_DEFINITION_CONTRACT.md)
+    public const string KpiPositionInUse = "KPI_POSITION_IN_USE";
 
     // Business objectives (docs/api/BUSINESS_OBJECTIVE_CONTRACT.md)
     public const string BusinessObjectiveInUse = "BUSINESS_OBJECTIVE_IN_USE";
@@ -199,6 +203,8 @@ public static class ErrorCodes
         [HandoverAlreadyPending] = ("Công việc này đã có yêu cầu bàn giao đang chờ xử lý.", "This work already has a pending handover request."),
         [HandoverNotPending] = ("Yêu cầu bàn giao không còn ở trạng thái chờ xử lý.", "The handover request is no longer pending."),
         [EvaluationProfileInUse] = ("Hồ sơ đánh giá đã được dùng để tính điểm nên không thể đổi cấu trúc. Vui lòng tạo phiên bản mới.", "The evaluation profile is already used by performance evaluations and its structure cannot change. Create a new version instead."),
+        [EvaluationProfileKpiNotForPosition] = ("KPI chưa được liên kết với vị trí công việc của hồ sơ đánh giá.", "The KPI is not linked to the evaluation profile's job position."),
+        [KpiPositionInUse] = ("Hồ sơ đánh giá của vị trí công việc đang sử dụng KPI này.", "An evaluation profile for this job position uses the KPI."),
         [BusinessObjectiveInUse] = ("Mục tiêu kinh doanh đã được dùng bởi chiến dịch, chỉ tiêu, KPI hoặc mục tiêu con nên không thể xóa.", "The business objective is used by campaigns, targets, KPIs or child objectives and cannot be deleted."),
         [WorkTypeStale] = ("Loại công việc đã thay đổi. Vui lòng tải lại trước khi lưu.", "The work type has changed. Reload it before saving."),
         [ObjectiveKpiInUseByRunningCampaign] = ("KPI đang được chiến dịch đang chạy sử dụng nên không thể gỡ.", "The KPI is used by a running campaign and cannot be unlinked."),

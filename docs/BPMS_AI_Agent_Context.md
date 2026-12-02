@@ -1,9 +1,9 @@
-# BPMS – AI Agent Context (as of 23/11/2026)
+# BPMS – AI Agent Context (as of 02/12/2026)
 
 > Paste at the start of any AI session on BPMS. On conflict with older docs (Report 1 rev 12/10, Report 3 rev 21/10) **this file wins**. ⚠ = not final, ask before relying on it. All documents are in **English**.
 
 ## 1. Project
-- **BPMS – Banking Employee Work Management and Performance Evaluation System**, SEP490-G54 capstone, web app. Generic single bank, one branch (references: Techcombank, BIDV interviews).
+- **BPMS – Banking Employee Work Management and Performance Evaluation System**, SEP490-G54 capstone, web app. The development seed models Chi nhánh Hà Nội (`CN-HN`).
 - Team: Ngô Thế Quân (leader, DevOps + overview docs), Nguyễn Tiến Thành (tech lead + AI), Trương Duy Mạnh (dev + QA), Dương Xuân Phú (dev), Nguyễn Tuấn Kiệt (dev).
 - Jira `sep490-bpms`, project `GB`. Planning: 5h/day × 7 days/week. Coding phase: 5 weeks from 12/10/2026; code ships with design spec + sequence diagrams.
 - Report 3: https://docs.google.com/document/d/1Pa0Qo6Vf8U1EleIWR2EXi63MIRLBnxAS/edit
@@ -13,15 +13,14 @@
 - Core chain: Business Objective → KPI Definition → Target Allocation → Work → Result (transaction/CIF code) → Reconciliation with imported data → KPI Contribution (immutable ledger) → Performance Evaluation → Ranking → HR export.
 - Principles: traceability (score → evidence/imported transaction); KPI actuals never entered manually; role-specific evaluation profiles.
 - **Standalone**: no real-time/API integration. Data in/out only via Excel (.xlsx) fixed templates.
-- **2 positions only: Teller, Sales Officer** (individual customers). Credit Officer removed; loans go to a department outside the system.
+- **Individual-customer Sales only.** Điểm giao dịch Trụ sở and PGD Cửa Bắc each have two teams. PGD Cổ Linh and PGD Hàng Đậu report directly to their PGD directors. A team lead keeps the `SALES` position and `EMPLOYEE` role. The head office uses `SALES_MANAGER`. Each PGD uses `PGD_DIRECTOR` with the `DEPT_MANAGER` role and no evaluation profile. The branch also seeds `BRANCH_MANAGER`, `QA`, `HR_OFFICER` and `SYS_ADMIN`.
 - Out of scope: Credit Officer/loans/NPL, Delegation, AI scoring/alerts, priority customers, queue system (JCM/VCM), email, self-service forgot-password, employee transfer UC, session management UC, Head Office actor, regional director, mobile.
 
-## 3. Actors (7)
+## 3. Actors (6)
 | Actor | Responsibilities |
 |---|---|
 | System Admin | Accounts (manual or via employee import; deactivate, never delete; reset passwords), permission matrix (Resource×Action×Scope), system parameters, KPI Definitions, WorkTypes, Evaluation Profiles, product multipliers, quality ratio per period, **all data imports (Admin only)**, except the campaign customer (lead) file, which the Dept Manager imports into their campaign (23/11), audit log |
-| Teller | Counter transactions; creates own work, submits transaction code; hands customers to Sales Officer; views own KPI; appeals |
-| Sales Officer | Serves/sells to individual customers; creates work when approaching a customer (lost deal → Lost); receives handovers; submits transaction/CIF code; views own KPI; appeals |
+| Sales Officer | Serves individual customers, creates work, submits transaction/CIF codes, views their own KPIs and files appeals |
 | Department Manager | Allocates targets to staff, assigns work, approves only work outside WorkType list, evaluates & ranks department, first-level disputes, campaign plans; has a personal KPI separate from department KPI |
 | Branch Manager | Objectives, branch/dept targets, approves KPI definitions, campaigns, multipliers, rankings; pre-close, publish, lock period; second-level appeals. Does not adjust employee targets directly |
 | QA / Inspector | Risk events (penalty points), reconciliation review, quality flags, QA dashboard |
@@ -31,7 +30,7 @@
 The database, JWT role claims and sidebar use exactly these codes (`RoleCodes.cs` in the backend, `role-codes.ts` in the frontend). Migration `ConsolidateRoles` merged ADMIN → SYSTEM_ADMIN, MANAGER → DEPT_MANAGER, QA → VERIFIER.
 | Actor | Role code | Sidebar workspace | Notes |
 |---|---|---|---|
-| Teller, Sales Officer | `EMPLOYEE` | employee | |
+| Sales Officer | `EMPLOYEE` | employee | |
 | Department Manager | `DEPT_MANAGER` | departmentManager | |
 | Branch Manager | `BRANCH_MANAGER` | branchManager | holds `evaluation:finalize` (Branch) |
 | HR Officer | `HR_OFFICER` | hr | read-only: employees, organization, evaluation results |
@@ -41,9 +40,8 @@ The database, JWT role claims and sidebar use exactly these codes (`RoleCodes.cs
 ## 4. Key business decisions
 - **KPI sources (23/10):** all results come from Core Banking transaction imports + service-rating imports. Matched results are auto-approved; manual approval only for work outside the WorkType list.
 - Employee submits a **transaction or CIF code** per work item; system reconciles with imported data → Matched / Not Matched / In Review.
-- **Handover Teller → Sales Officer (23/10):** no approval, no acceptance deadline/SLA. Success identified by transaction/customer code + **Refer ID** column (referrer's employee ID) in the transaction file. Teller and Sales Officer are credited under **two different KPI items**.
 - **Targets (23/10):** system auto-splits into month/week/day (replaces manual monthly split + suggested daily).
-- **Quality ratio** (weights between groups) set by Admin before each quarterly/annual period; never hard-coded (Teller 40/30/30 is only an example).
+- Admin sets the **quality ratio** (weights between groups) before each quarterly or annual period.
 - **Product multipliers** follow bank rules, entered by Admin, approved by Branch Manager.
 - KPI Definitions created by Admin, approved by Branch Manager; Branch Manager can request a missing KPI while creating an objective.
 - **Period-end:** pre-close check (pending In Review results carry to next period after deadline) → Dept ranking → Branch approval → **Publish** (appeal window opens) → **Lock** (snapshot).
@@ -56,7 +54,7 @@ The database, JWT role claims and sidebar use exactly these codes (`RoleCodes.cs
 
 ## 5. Artifact conventions
 - **Use cases:** 118 UCs (UC01–UC118, list as of 15/10). No generic "Manage X"; split Create/Update/View/Delete with explicit actors. Descriptions: "As a <actor>, I want to …, so that …".
-- **UC diagrams:** draw.io, black-and-white, one A4 portrait page, FCM style (actor → few main UCs, others via visible <<include>>/<<extend>>), compact ellipses, no UC numbers, actor lines attach at UC upper-left. Separate Teller and Sales Officer diagrams.
+- **UC diagrams:** draw.io, black-and-white, one A4 portrait page, FCM style (actor → few main UCs, others via visible <<include>>/<<extend>>), compact ellipses, no UC numbers, actor lines attach at UC upper-left.
 - **Swimlanes:** UML activity, black-and-white, single start node, one continuous flow, black-box actor interactions only, no text on connectors, no overlapping lines. AS-IS before TO-BE.
 - **Context diagram:** BPMS as center circle, actors around, no external systems, one line per data flow, straight/orthogonal connectors.
 - **Screen flow:** one diagram per actor, complete; Arial, square boxes; list / details / create-edit are separate screens. Codes: SCR-AUTH, USR, NTF, ADM, ORG, STRAT, CFG, CMP, WRK, REV, PRF, EVL, RSK, APL (106 screens in Screen_Descriptions.md).
@@ -68,7 +66,7 @@ The database, JWT role claims and sidebar use exactly these codes (`RoleCodes.cs
 - Docker Compose (postgres, redis, pgadmin, migrator, api, frontend; separate prod file). GitHub Actions: backend-ci, frontend-ci, codeql.
 
 ## 7. Known document inconsistencies to fix
-- Report 1 still has 3 positions (Credit Officer) → update to 2.
+- Update Report 1 to reflect the Sales scope and two-branch organization.
 - Report 3 entities list ImportBatch / ImportRowError / ImportedTransaction / ImportedServiceRating (conflicts with ERD decision); NFR-09 depends on ImportBatch ID.
 - Report 3 screen list (43) ≠ Screen_Descriptions.md (106); the 106 version is current.
 - Handover approval/SLA remnants (removed 23/10): SCR-WRK-05, SLA parameter in SCR-ADM-04, non-screen function #5, MSG16, NFR-11 wording.
@@ -77,6 +75,9 @@ The database, JWT role claims and sidebar use exactly these codes (`RoleCodes.cs
 - BR-39, BR-42 missing; re-check MSG references to BR numbers.
 
 ## 8. BR decisions (25/10/2026)
+
+This table records the 25/10 decisions. Teller-related BR-01 and BR-07 predate the Sales-only scope.
+
 | BR | Decision | Rule / follow-up |
 |---|---|---|
 | BR-01 | Keep | Requests ≥ configurable amount (e.g. 50M VND) → Teller hands over to Sales Officer. Threshold is a parameter (SCR-ADM-04) |

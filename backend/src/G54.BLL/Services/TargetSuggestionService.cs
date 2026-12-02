@@ -975,10 +975,12 @@ public sealed class TargetSuggestionService(
         Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
     {
         var department = await db.Departments.AsNoTracking().FirstAsync(d => d.Id == departmentId, cancellationToken);
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments, cancellationToken);
+        var subtree = hierarchy.Subtree(departmentId);
         var employees = await db.Employees
             .AsNoTracking()
             .Include(e => e.JobPosition)
-            .Where(e => e.DepartmentId == departmentId && e.Status == EmployeeStatus.Active)
+            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
@@ -988,29 +990,17 @@ public sealed class TargetSuggestionService(
         }
 
         var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
-        var eligibleJobPositionIds = new HashSet<Guid>();
-
-        var activeProfiles = await db.EvaluationProfiles
+        var positionLinks = await db.JobPositions
             .AsNoTracking()
-            .Include(p => p.EvaluationProfileItems)
-            .Where(p => jobPositionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= asOf
-                && (p.EffectiveTo == null || p.EffectiveTo >= asOf))
+            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
+            .Select(p => new { p.Id, IsEligible = p.KpiDefinitions.Any(k => k.Id == kpiId) })
             .ToListAsync(cancellationToken);
 
-        var jobPosWithProfile = new HashSet<Guid>();
-        foreach (var profile in activeProfiles)
-        {
-            jobPosWithProfile.Add(profile.JobPositionId);
-            if (profile.EvaluationProfileItems.Any(i => i.KpiDefinitionId == kpiId))
-            {
-                eligibleJobPositionIds.Add(profile.JobPositionId);
-            }
-        }
+        var eligibleJobPositionIds = positionLinks.Where(p => p.IsEligible).Select(p => p.Id).ToHashSet();
+        var positionsWithKpiLinks = positionLinks.Select(p => p.Id).ToHashSet();
 
-        var jobPosWithoutProfile = jobPositionIds.Where(jp => !jobPosWithProfile.Contains(jp)).ToList();
-        if (jobPosWithoutProfile.Count > 0)
+        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
+        if (positionsWithoutKpiLinks.Count > 0)
         {
             var workTypeIds = await db.WorkTypeKpis
                 .AsNoTracking()
@@ -1022,7 +1012,7 @@ public sealed class TargetSuggestionService(
             {
                 var matching = await db.JobPositionWorkTypes
                     .AsNoTracking()
-                    .Where(jpwt => jobPosWithoutProfile.Contains(jpwt.JobPositionId) && workTypeIds.Contains(jpwt.WorkTypeId))
+                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId) && workTypeIds.Contains(jpwt.WorkTypeId))
                     .Select(jpwt => jpwt.JobPositionId)
                     .ToListAsync(cancellationToken);
 

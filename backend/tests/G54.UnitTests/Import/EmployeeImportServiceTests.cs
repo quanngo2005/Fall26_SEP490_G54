@@ -205,6 +205,30 @@ public sealed class EmployeeImportServiceTests
     }
 
     [Fact]
+    public async Task PreviewAndCommit_DepartmentCodeEqualsBranchCode_AssignsEmployeeToBranch()
+    {
+        var (db, service) = Create(false);
+        using var source = Workbook(("NV001", "Branch manager", "manager@example.test", "BRANCH_MANAGER", "", "ACTIVE"));
+        using var workbook = new XLWorkbook(source);
+        workbook.Worksheet(1).Cell(2, 4).Value = "CN-T01";
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        file.Position = 0;
+
+        var preview = await service.PreviewAsync("branch.xlsx", file, CancellationToken.None);
+        Assert.Equal(1, preview.Summary.Valid);
+
+        file.Position = 0;
+        await service.CommitAsync(file, CancellationToken.None);
+
+        var branch = Assert.Single(db.Departments);
+        Assert.Equal(DepartmentLevelType.Branch, branch.LevelType);
+        Assert.Equal("Chi nhánh Thử nghiệm", branch.Name);
+        Assert.Null(branch.ParentDepartmentId);
+        Assert.Equal(branch.Id, Assert.Single(db.Employees).DepartmentId);
+    }
+
+    [Fact]
     public async Task Preview_ParentCycleThroughDatabase_IsRejected()
     {
         var (db, service) = Create(false);

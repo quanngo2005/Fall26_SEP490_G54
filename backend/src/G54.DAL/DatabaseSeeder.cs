@@ -11,15 +11,16 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
     public static readonly string[] SystemAdminExcludedPermissions =
         ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE"];
 
-    private const string DevSeedResource = "G54.DAL.Scripts.seed_dev_data.sql";
-    private const string ConvertTyVndResource = "G54.DAL.Scripts.convert_ty_vnd_kpis_to_vnd.sql";
+    private const string DevSeedResourcePrefix = "G54.DAL.Scripts.Seed.";
+    private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(5);
 
-    // Seeded demo employees (NV001-NV022) -> the single role of their job position (one role per account), the same
+    // Seeded demo employees (NV001-NV035) -> the single role of their job position (one role per account), the same
     // mapping as G54.BLL PositionMapping. Accounts use the employee email as username.
     private const string DemoUserRolesSql = """
         WITH position_role(position_code, role_code) AS (VALUES
-            ('TELLER', 'EMPLOYEE'), ('SALES', 'EMPLOYEE'),
-            ('TELLER_MANAGER', 'DEPT_MANAGER'), ('SALES_MANAGER', 'DEPT_MANAGER'), ('DEPT_MANAGER', 'DEPT_MANAGER'),
+            ('SALES', 'EMPLOYEE'),
+            ('SALES_MANAGER', 'DEPT_MANAGER'),
+            ('PGD_DIRECTOR', 'DEPT_MANAGER'),
             ('BRANCH_MANAGER', 'BRANCH_MANAGER'), ('QA', 'VERIFIER'), ('HR_OFFICER', 'HR_OFFICER'), ('SYS_ADMIN', 'SYSTEM_ADMIN')
         ),
         demo AS (
@@ -27,7 +28,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             FROM employee e
             JOIN job_position jp ON jp.id = e.job_position_id
             JOIN position_role pr ON pr.position_code = jp.code
-            WHERE e.employee_code IN (SELECT 'NV' || lpad(n::text, 3, '0') FROM generate_series(1, 22) AS n)
+            WHERE e.employee_code IN (SELECT 'NV' || lpad(n::text, 3, '0') FROM generate_series(1, 35) AS n)
         ),
         removed AS (
             DELETE FROM user_role ur
@@ -53,10 +54,25 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
     /// </summary>
     public async Task SeedAsync(string? demoPasswordHash = null, CancellationToken cancellationToken = default)
     {
-        var sql = await ReadEmbeddedScriptAsync(DevSeedResource, cancellationToken);
+        var seedResources = typeof(DatabaseSeeder).Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(DevSeedResourcePrefix, StringComparison.Ordinal))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
 
+        if (seedResources.Length == 0)
+        {
+            throw new InvalidOperationException($"No embedded seed scripts found with prefix '{DevSeedResourcePrefix}'.");
+        }
+
+        // Each script is one command; the comparison-year and evaluation scripts insert tens of thousands of
+        // trigger-validated rows and can run past Npgsql's 30-second default on a busy machine.
+        _dbContext.Database.SetCommandTimeout(SeedCommandTimeout);
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        foreach (var resourceName in seedResources)
+        {
+            var sql = await ReadEmbeddedScriptAsync(resourceName, cancellationToken);
+            await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
 
         if (!string.IsNullOrEmpty(demoPasswordHash))
         {
@@ -82,12 +98,6 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
         }
 
         await transaction.CommitAsync(cancellationToken);
-
-        // Needs its own transaction: ALTER TABLE fails while the seed transaction still has pending trigger events.
-        var convertSql = await ReadEmbeddedScriptAsync(ConvertTyVndResource, cancellationToken);
-        await using var convertTransaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await _dbContext.Database.ExecuteSqlRawAsync(convertSql, cancellationToken);
-        await convertTransaction.CommitAsync(cancellationToken);
     }
 
     private static async Task<string> ReadEmbeddedScriptAsync(string resourceName, CancellationToken cancellationToken)

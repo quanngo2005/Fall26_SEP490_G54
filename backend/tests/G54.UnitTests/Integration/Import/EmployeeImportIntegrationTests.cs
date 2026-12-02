@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using ClosedXML.Excel;
 using G54.DAL.Entities;
 using G54.UnitTests.Import;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +23,25 @@ public sealed class EmployeeImportIntegrationTests(ImportApiFixture api) : IClas
     private static readonly string[] SampleDepartments = [EmployeeOrgSampleWorkbook.BranchCode, .. EmployeeOrgSampleWorkbook.DepartmentCodes];
     private static readonly string[] SampleEmployees = ["NV001", "NV005", "NV006", "NV010", "NV014", "NV015", "NV007"];
 
-    private static byte[] Sample => SampleFiles.Read(SampleFiles.EmployeeOrg);
+    private static byte[] Sample
+    {
+        get
+        {
+            using var source = SampleFiles.Open(SampleFiles.EmployeeOrg);
+            using var workbook = new XLWorkbook(source);
+            foreach (var cell in workbook.Worksheet(1).Column(10).CellsUsed())
+            {
+                if (cell.GetString() == "TELLER")
+                {
+                    cell.Value = "SALES_OFFICER";
+                }
+            }
+
+            using var output = new MemoryStream();
+            workbook.SaveAs(output);
+            return output.ToArray();
+        }
+    }
 
     private static string NewSuffix() => Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
 
@@ -92,8 +111,8 @@ public sealed class EmployeeImportIntegrationTests(ImportApiFixture api) : IClas
     {
         var s = NewSuffix();
         var file = Employees(
-            Emp($"M{s}", "Quản lý Tích hợp", $"m{s}@it.test".ToLowerInvariant(), "TELLER_MANAGER", dept: $"D{s}"),
-            Emp($"T{s}", "Giao dịch viên Tích hợp", $"t{s}@it.test".ToLowerInvariant(), "TELLER", manager: $"M{s}", dept: $"D{s}"));
+            Emp($"M{s}", "Quản lý Tích hợp", $"m{s}@it.test".ToLowerInvariant(), "SALES_MANAGER", dept: $"D{s}"),
+            Emp($"T{s}", "Nhân viên Kinh doanh Tích hợp", $"t{s}@it.test".ToLowerInvariant(), "SALES_OFFICER", manager: $"M{s}", dept: $"D{s}"));
 
         var result = await api.PostFileAsync(Commit, file, Admin);
 

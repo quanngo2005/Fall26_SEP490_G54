@@ -9,14 +9,17 @@ public static class JobPositionCodes
     /// <summary>Giao dịch viên (counter staff).</summary>
     public const string Teller = "TELLER";
 
-    /// <summary>Chuyên viên Kinh doanh (sales staff).</summary>
+    /// <summary>RM Khách hàng cá nhân (sales staff).</summary>
     public const string Sales = "SALES";
 
     /// <summary>Trưởng phòng Giao dịch (head of a teller department).</summary>
     public const string TellerManager = "TELLER_MANAGER";
 
-    /// <summary>Trưởng phòng Kinh doanh (head of a sales department).</summary>
+    /// <summary>Trưởng bộ phận Kinh doanh (head-office sales manager).</summary>
     public const string SalesManager = "SALES_MANAGER";
+
+    /// <summary>Giám đốc PGD (transaction office director).</summary>
+    public const string PgdDirector = "PGD_DIRECTOR";
 
     /// <summary>Retired generic "Trưởng phòng" position, replaced by <see cref="TellerManager"/> and <see cref="SalesManager"/>.</summary>
     public const string DeptManager = "DEPT_MANAGER";

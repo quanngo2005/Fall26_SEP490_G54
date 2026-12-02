@@ -1,5 +1,9 @@
 # BPMS – Backend Status (as of 01/12/2026)
 
+🟡 Evaluation profiles (2026-12-02). KPI item writes require a link to the profile's job position. KPI updates reject removing links used by draft, pending or active profiles.
+
+🟡 Development reseed and target eligibility (2026-12-02). CN-HN has four Sales departments, four teams, 35 demo accounts and 26 KPIs. Allocation and suggestions use KPI–position links and include team members. Live 2026 API checks showed all four departments for KPI_NFI (one eligible manager each) and KPI_CASA (12 at Trụ sở, 9 at Cửa Bắc, 5 each at Cổ Linh and Hàng Đậu). The Trụ sở grid includes ten roster RMs, the manager and the active SALES employee DEMO-F1-NO-ACCOUNT used by the account-creation demo. The employee workbook preview returned 35 valid and three deliberately invalid rows. The 2027 workbook preview requires a 2027 year period.
+
 Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed mapping are retained instead of inserted again. Verified with a PostgreSQL regression test and by running the migrator against the existing local database.
 
 ✅ G54 Queue (26/11/2026). Employee counter commands, scoped supervisor desk configuration, daily wait/service/rating metrics and replay-safe Work activity were verified against both APIs and PostgreSQL. Rating XLSX export and its permission check were exercised. Membership uses synthetic data.

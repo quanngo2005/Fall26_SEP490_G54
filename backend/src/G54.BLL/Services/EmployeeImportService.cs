@@ -259,7 +259,7 @@ public sealed class EmployeeImportService(
             var available = ctx.DepartmentsByCode.Keys
                 .Concat(validRows.SelectMany(r => new[] { r.BranchCode!, r.DeptCode! }))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var row in validRows.Where(r => !available.Contains(r.DeptParentCode!)))
+            foreach (var row in validRows.Where(r => r.DeptCode != r.BranchCode && !available.Contains(r.DeptParentCode!)))
             {
                 row.AddError(DeptParentHeader, ErrorCodes.DataImportReferenceNotFound, $"Đơn vị cha '{row.DeptParentCode}' không tồn tại.");
                 changed = true;
@@ -277,7 +277,7 @@ public sealed class EmployeeImportService(
                 parents[row.BranchCode!] = null;
             }
 
-            foreach (var row in validRows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+            foreach (var row in validRows.Where(r => r.DeptCode != r.BranchCode).DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
             {
                 parents[row.DeptCode!] = row.DeptParentCode;
             }
@@ -464,12 +464,15 @@ public sealed class EmployeeImportService(
             UpsertDepartment(row.BranchCode!, row.BranchName!, DepartmentLevelType.Branch, null, departments);
         }
 
-        foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+        var departmentRows = rows.Where(r => r.DeptCode != r.BranchCode)
+            .DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var row in departmentRows)
         {
             UpsertDepartment(row.DeptCode!, row.DeptName!, DepartmentLevelType.Department, null, departments);
         }
 
-        foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+        foreach (var row in departmentRows)
         {
             departments[row.DeptCode!].ParentDepartmentId = departments[row.DeptParentCode!].Id;
         }
