@@ -77,6 +77,36 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task SaveYearPlanCells_NegativeValue_Throws400()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanCellsAsync(
+            new SaveYearPlanCellsRequest(f.BranchId, year, [new YearPlanCellInput(f.NonRatioKpiId, null, -5m, null)]), f.UserId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SaveYearPlanCells_PublishedKpi_Throws409AndKeepsTheValue()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+        await f.Service.SaveYearPlanCellsAsync(new SaveYearPlanCellsRequest(f.BranchId, year,
+            [new YearPlanCellInput(f.NonRatioKpiId, null, 500m, null)]), f.UserId, CancellationToken.None);
+        var row = await f.Db.TargetAssignments.SingleAsync(t => t.EvaluationPeriod.Code == "2028" && t.ParentAssignmentId == null);
+        row.Status = TargetAssignmentStatus.Active;
+        await f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => f.Service.SaveYearPlanCellsAsync(
+            new SaveYearPlanCellsRequest(f.BranchId, year, [new YearPlanCellInput(f.NonRatioKpiId, null, 900m, null)]), f.UserId, CancellationToken.None));
+
+        Assert.Equal(ErrorCodes.TargetInvalidState, ex.ErrorCode);
+        Assert.Equal(500m, (await f.Db.TargetAssignments.AsNoTracking().SingleAsync(t => t.Id == row.Id)).TargetValue);
+    }
+
+    [Fact]
     public async Task SaveYearPlanCells_DepartmentWithoutStaffForTheKpi_Throws422()
     {
         var f = await CreateAsync();

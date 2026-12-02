@@ -57,6 +57,7 @@ const NO_BRANCH = 'NO_BRANCH';
     '../../../shared/ui/workspace-page.scss',
     '../../../shared/target/target-page.scss',
     './target-plan-page.component.scss',
+    './target-plan-page.component.part2.scss',
   ],
 })
 export class TargetPlanPageComponent extends LocalizedComponent implements OnInit {
