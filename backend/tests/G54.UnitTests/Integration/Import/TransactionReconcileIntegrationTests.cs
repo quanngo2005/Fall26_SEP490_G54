@@ -358,6 +358,55 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
 
     // C12: without a handover in the system, the file's Refer ID splits the credit with the default 30/70.
     [ImportIntegrationFact]
+    public async Task MultiplierUsesTransactionProgressDateAndKeepsRecordedSnapshot()
+    {
+        var scenario = await ArrangeAsync();
+        var boundary = new DateOnly(scenario.Year, 1, 15);
+        Guid laterMapping = Guid.Empty;
+        await api.WithDbAsync(async db =>
+        {
+            var workTypeId = await db.Works.Where(w => w.Id == scenario.WorkId).Select(w => w.WorkTypeId!.Value).SingleAsync();
+            var old = await db.WorkTypeKpis.SingleAsync(k => k.WorkTypeId == workTypeId);
+            old.EffectiveTo = boundary.AddDays(-1);
+            await db.SaveChangesAsync();
+            laterMapping = Guid.NewGuid();
+            db.WorkTypeKpis.Add(new WorkTypeKpi
+            {
+                Id = laterMapping,
+                WorkTypeId = workTypeId,
+                KpiDefinitionId = old.KpiDefinitionId,
+                IsRequired = old.IsRequired,
+                EffectiveFrom = boundary,
+                Multiplier = 2m,
+                ValueSource = old.ValueSource,
+            });
+            await db.SaveChangesAsync();
+        });
+
+        var before = NewCode();
+        var onDate = NewCode();
+        api.AssertStatus(await AddCodesAsync(scenario, before, onDate), HttpStatusCode.OK);
+        api.AssertStatus(await ImportAsync(
+            Tx(before, $"14/01/{scenario.Year}", Assignee, scenario.Product, 1m),
+            Tx(onDate, $"15/01/{scenario.Year}", Assignee, scenario.Product, 1m)), HttpStatusCode.Created);
+        var snapshots = await api.QueryAsync(db => db.WorkResultItems
+            .Where(item => item.VerifiedWorkResult.WorkTransaction!.WorkId == scenario.WorkId)
+            .Select(item => new { item.VerifiedWorkResult.WorkTransaction!.TransactionCode, item.MultiplierApplied })
+            .ToDictionaryAsync(item => item.TransactionCode, item => item.MultiplierApplied));
+        Assert.Equal(1m, snapshots[before]);
+        Assert.Equal(2m, snapshots[onDate]);
+
+        await api.WithDbAsync(async db =>
+        {
+            (await db.WorkTypeKpis.SingleAsync(k => k.Id == laterMapping)).Multiplier = 3m;
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(2m, await api.QueryAsync(db => db.WorkResultItems
+            .Where(item => item.VerifiedWorkResult.WorkTransaction!.TransactionCode == onDate)
+            .Select(item => item.MultiplierApplied).SingleAsync()));
+    }
+
+    [ImportIntegrationFact]
     public async Task C12_ReferIdWithoutHandover_SplitsTheCredit30To70()
     {
         var s = await ArrangeAsync(referrerHasTarget: true);

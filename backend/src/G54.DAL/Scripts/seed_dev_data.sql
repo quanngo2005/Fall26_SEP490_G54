@@ -241,6 +241,13 @@ INSERT INTO employee (id, employee_code, full_name, email, phone, department_id,
  ('5eed0000-0000-0000-0007-000000000016', 'NV022', 'Demo QA',           'qa@bpms.com',           '0901000022', '5eed0000-0000-0000-0001-000000000001', '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000001')
 ON CONFLICT DO NOTHING;
 
+-- Manual account-creation demo. Reseeding must not modify an account created by an admin.
+INSERT INTO employee (id, employee_code, full_name, email, department_id, job_position_id, manager_id)
+VALUES ('5eed0000-0000-0000-0007-0000000000f1', 'DEMO-F1-NO-ACCOUNT', 'Demo F1 Account',
+        'demo.f1.account@progest.local', '5eed0000-0000-0000-0001-000000000004',
+        '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000002')
+ON CONFLICT DO NOTHING;
+
 -- NV015-NV021: staff of the extra departments (KHCN, KHDN: SALES; DVKH: TELLER), so each has headcount in the
 -- Allocation grid. The first of each department is its head.
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id) VALUES
@@ -433,8 +440,10 @@ INSERT INTO work_type (id, code, name, description, product_code) VALUES
  ('5eed0000-0000-0000-000c-000000000014', 'WT_INSURANCE',        'Hợp đồng bảo hiểm liên kết ngân hàng',        NULL, 'INSURANCE')
 ON CONFLICT DO NOTHING;
 
--- Fixed ids are required: the overlap trigger excludes rows with the same id.
-INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from) VALUES
+-- Older seeds used random ids; skip existing overlapping mappings before the insert trigger runs.
+INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+SELECT seed.id::uuid, seed.work_type_id::uuid, seed.kpi_definition_id::uuid, seed.is_required, seed.multiplier, seed.effective_from::date
+FROM (VALUES
  ('5eed0000-0000-0000-000d-000000000001', '5eed0000-0000-0000-000c-000000000001', '5eed0000-0000-0000-0005-000000000002', TRUE,  1.0, '2026-01-01'),
  ('5eed0000-0000-0000-000d-000000000002', '5eed0000-0000-0000-000c-000000000001', '5eed0000-0000-0000-0005-000000000006', FALSE, 1.0, '2026-01-01'),
  ('5eed0000-0000-0000-000d-000000000003', '5eed0000-0000-0000-000c-000000000002', '5eed0000-0000-0000-0005-000000000001', TRUE,  1.0, '2026-01-01'),
@@ -446,6 +455,13 @@ INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, mul
  ('5eed0000-0000-0000-000d-000000000008', '5eed0000-0000-0000-000c-000000000005', '5eed0000-0000-0000-0005-000000000007', TRUE,  1.0, '2026-01-01'),
  ('5eed0000-0000-0000-000d-000000000009', '5eed0000-0000-0000-000c-000000000006', '5eed0000-0000-0000-0005-000000000007', TRUE,  1.2, '2026-01-01'),
  ('5eed0000-0000-0000-000d-00000000000a', '5eed0000-0000-0000-000c-000000000007', '5eed0000-0000-0000-0005-000000000007', TRUE,  1.5, '2026-01-01')
+) AS seed(id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+WHERE NOT EXISTS (
+    SELECT 1 FROM work_type_kpi existing
+    WHERE existing.work_type_id = seed.work_type_id::uuid
+      AND existing.kpi_definition_id = seed.kpi_definition_id::uuid
+      AND (existing.effective_to IS NULL OR existing.effective_to >= seed.effective_from::date)
+)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO job_position_work_type (job_position_id, work_type_id)
@@ -624,9 +640,10 @@ JOIN kpi_definition k ON k.code = m.kpi_code
 JOIN job_position jp ON jp.code = m.position_code
 ON CONFLICT DO NOTHING;
 
-INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status) VALUES
- ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING')
-ON CONFLICT DO NOTHING;
+INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status, owner_department_id) VALUES
+ ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000002')
+ON CONFLICT (id) DO UPDATE SET owner_department_id = EXCLUDED.owner_department_id
+WHERE business_campaign.owner_department_id IS NULL;
 
 -- A campaign now targets exactly one product (CAMPAIGN_CONTRACT.md §5.5). Keep the row the CampaignLeadWorks
 -- migration keeps on existing databases (equal work counts, oldest row wins), so a reseed does not re-add the other.

@@ -10,10 +10,14 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { forkJoin, of } from 'rxjs';
+import { EMPTY, forkJoin, of } from 'rxjs';
+import { catchError, expand, map, reduce, switchMap } from 'rxjs';
 import { EmployeeJobPositionOption } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
-import { EvaluationProfileDetail } from '../../core/evaluation-profile.models';
+import {
+  EvaluationProfileDetail,
+  EvaluationProfileListItem,
+} from '../../core/evaluation-profile.models';
 import { EvaluationProfileService } from '../../core/evaluation-profile.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
@@ -36,6 +40,11 @@ interface KpiChoice {
 const MAX_CODE = 50;
 const MAX_NAME = 200;
 
+export interface EvaluationProfileFormResult {
+  submitted: boolean;
+  submitError?: string;
+}
+
 /** SCR-CFG-01-M1: create an evaluation profile, or edit one (name and KPI weights). */
 @Component({
   selector: 'app-evaluation-profile-form-dialog',
@@ -56,7 +65,7 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
 
   /** null creates a new profile; an id edits that profile. */
   readonly profileId = input<string | null>(null);
-  readonly saved = output<void>();
+  readonly saved = output<EvaluationProfileFormResult>();
   readonly dismissed = output<void>();
 
   protected readonly loading = signal(true);
@@ -67,6 +76,7 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
   protected readonly positions = signal<EmployeeJobPositionOption[]>([]);
   protected readonly kpis = signal<KpiChoice[]>([]);
   protected readonly rows = signal<ProfileRow[]>([]);
+  protected readonly existingProfiles = signal<EvaluationProfileListItem[] | null>(null);
   /** False when the stored tree cannot be shown as KPI rows, so saving would change its shape. */
   protected readonly treeSupported = signal(true);
 
@@ -93,10 +103,12 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
       kpis: this.kpiApi.list({ page: 1, pageSize: 100 }),
       positions: id ? of(null) : this.employeeApi.jobPositions(),
       detail: id ? this.api.detail(id) : of(null),
+      profiles: id ? of(null) : this.loadProfiles(),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ kpis, positions, detail }) => {
+        next: ({ kpis, positions, detail, profiles }) => {
+          this.existingProfiles.set(profiles);
           const choices = kpis.items
             .filter((kpi) => kpi.status === 'ACTIVE')
             .map(({ id: kpiId, code, name }) => ({ id: kpiId, code, name }));
@@ -110,6 +122,39 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
           this.loading.set(false);
         },
       });
+  }
+
+  private loadProfiles() {
+    return this.api.list({ page: 1, pageSize: 100 }).pipe(
+      expand((page) =>
+        page.page * page.pageSize < page.totalCount
+          ? this.api.list({ page: page.page + 1, pageSize: 100 })
+          : EMPTY,
+      ),
+      reduce((all, page) => [...all, ...page.items], [] as EvaluationProfileListItem[]),
+      catchError(() => of(null)),
+    );
+  }
+
+  protected existingVersion(): EvaluationProfileListItem | undefined {
+    const code = this.code.trim().toUpperCase();
+    return (this.existingProfiles() ?? [])
+      .filter((item) => item.code === code)
+      .sort((a, b) => b.version - a.version)[0];
+  }
+
+  protected conflictingProfiles(): EvaluationProfileListItem[] {
+    if (!this.jobPositionId || !this.effectiveFrom || this.periodInvalid()) return [];
+    const code = this.code.trim().toUpperCase();
+    return (this.existingProfiles() ?? []).filter(
+      (item) =>
+        item.jobPositionId === this.jobPositionId &&
+        (item.effectiveFrom === this.effectiveFrom ||
+          (item.status === 'ACTIVE' &&
+            item.code !== code &&
+            (!this.effectiveTo || item.effectiveFrom <= this.effectiveTo) &&
+            (!item.effectiveTo || item.effectiveTo >= this.effectiveFrom))),
+    );
   }
 
   private applyDetail(detail: EvaluationProfileDetail, active: KpiChoice[]): void {
@@ -240,12 +285,23 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
     this.save();
   }
 
+  protected canSubmitOnSave(): boolean {
+    if (!this.isEdit) return true;
+    const status = this.detail()?.status;
+    return status === 'DRAFT' || status === 'REJECTED';
+  }
+
+  protected canSubmit(): boolean {
+    return this.valid() && this.total() === 100 && !this.structureLocked;
+  }
+
   protected close(): void {
     if (!this.saving()) this.dismissed.emit();
   }
 
-  protected save(): void {
+  protected save(submitForApproval = false): void {
     if (this.saving() || this.loading() || this.loadFailed() || !this.valid()) return;
+    if (submitForApproval && !this.canSubmit()) return;
     this.saving.set(true);
     this.saveError.set(null);
     const body = {
@@ -260,18 +316,36 @@ export class EvaluationProfileFormDialogComponent extends LocalizedComponent imp
     const request = id
       ? this.api.update(id, body)
       : this.api.create({ ...body, code: this.code.trim() });
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.saved.emit();
-      },
-      error: (error: unknown) => {
-        this.saving.set(false);
-        this.saveError.set(
-          serverMessage(error) ?? this.localization.evaluationProfileForm.saveError,
-        );
-      },
-    });
+    request
+      .pipe(
+        switchMap((saved) =>
+          submitForApproval
+            ? this.api.submitForApproval(saved.id).pipe(
+                map((): EvaluationProfileFormResult => ({ submitted: true })),
+                catchError((error: unknown) =>
+                  of<EvaluationProfileFormResult>({
+                    submitted: false,
+                    submitError:
+                      serverMessage(error) ?? this.localization.evaluationProfiles.submitError,
+                  }),
+                ),
+              )
+            : of<EvaluationProfileFormResult>({ submitted: false }),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          this.saving.set(false);
+          this.saved.emit(result);
+        },
+        error: (error: unknown) => {
+          this.saving.set(false);
+          this.saveError.set(
+            serverMessage(error) ?? this.localization.evaluationProfileForm.saveError,
+          );
+        },
+      });
   }
 
   private patchRow(index: number, patch: Partial<ProfileRow>): void {

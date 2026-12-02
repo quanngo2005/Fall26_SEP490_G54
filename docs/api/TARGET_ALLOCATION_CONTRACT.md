@@ -687,7 +687,10 @@ so the two features can be built independently; see "Open issues" below for the 
 - `overwrite`: `EMPTY_ONLY` keeps any cell that already has a value (from `currentValues` or persisted draft) fixed
   and only fills empty cells; `UNLOCKED` recomputes every cell that isn't period-locked.
 - `currentValues`: the grid's current (possibly unsaved) values, read from the frontend's draft instead of a second
-  DB read; a unit omitted here is treated as empty. `locked: true` always keeps that cell fixed regardless of `overwrite`.
+  DB read; a unit omitted here is treated as empty (except locked quarters in tier 2/3, which fall back to stored DB
+  values when omitted so saving does not trigger 409 `PERIOD_LOCKED`). `locked: true` always keeps that cell fixed
+  regardless of `overwrite`. Optional `kpiId` disambiguates units in a multi-KPI tier 2 call (omitted/`null` entries
+  apply across all KPIs).
 - `rounding.moneyStep`/`countStep`: default `10,000,000` / `1` (D8); which one applies is chosen from the KPI's unit
   (money-looking units — VND/đồng/triệu/tỷ — use `moneyStep`, everything else uses `countStep`).
 - `remainder.method`: `LARGEST_REMAINDER` (default, D1) or `BUFFER` (`bufferUnitId` required — a quarter's period id
@@ -732,15 +735,20 @@ so the two features can be built independently; see "Open issues" below for the 
   - Tier 1 (a KPI with no previous-year quarters): progressive Q1:Q2:Q3:Q4 = 1:2:3:4 (10/20/30/40%).
   - Tier 2 (no department has history for the KPI): the year is split by each department's number of employees eligible
     for the KPI; its quarters follow the branch's quarter shape, or 1:2:3:4 when the branch has none. When only some
-    departments have history, the others get no suggestion and a warning names them (no peer-average fallback).
+    departments have history, missing departments derive their weight from previous-year employee-level per-head
+    averages grouped by `JobPositionId` (falling back to the branch per-head average when a position has no prior
+    employee history).
   - Tier 3 (no eligible employee has history): the year is split equally across eligible employees; quarters follow the
     department's quarter shape, or 1:2:3:4 when it has none. Employees without history while others have it still take
     the same-position average (D6).
-  The ceiling/floor warning (D9) is skipped for fallback cells.
+  The ceiling/floor warning (D9) is skipped for fallback cells, and compares relative share deviation
+  `|(a_i / w_i) / (T / Sum(w)) - 1| * 100 > targetSuggestionCeilingPercent` for units with history.
 - `lockedUnits`: ineligible departments (`no_headcount`) or employees (`not_responsible_position`), same reasons as
-  the Phase 2/3 `hiddenDepartments`/`lockedEmployees` fields, plus `not_new` (tier 3, `employees: "NEW_ONLY"`).
-- `disabledReason: "no_history"` and empty `cells`/`lockedUnits` only when a tier 2/3 KPI has no eligible department or
-  employee at all; a missing history never disables the suggestion (see the fallbacks above).
+  the Phase 2/3 `hiddenDepartments`/`lockedEmployees` fields, plus `not_new` (tier 3, `employees: "NEW_ONLY"`). Closed
+  or expired quarters (`Status != OPEN` or `EndDate < today`) are also preserved in tier 2/3 (suggesting only open
+  quarters and setting `Year = Q1 + Q2 + Q3 + Q4`).
+- `disabledReason`: `"no_history"` when a tier 2/3 KPI has no eligible department/employee at all; `"unsupported_aggregation"`
+  when tier 3 is called for a non-`SUM` KPI. A missing history never disables the suggestion (see the fallbacks above).
 - `warnings`: non-blocking notes, e.g. a department/employee quarter breakdown that doesn't add back up to the
   branch/department quarter after independent rounding (see "Open issues" below), or every cell already fixed.
 

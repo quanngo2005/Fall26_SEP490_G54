@@ -61,6 +61,8 @@ describe('BranchPerformanceComponent', () => {
           totalCompletedTasks: 0,
           slowCampaignCount: 2,
         },
+        canCreate: true,
+        canReview: true,
         campaigns: { items: [], totalCount: 3, page: 1, pageSize: 5 },
       }),
     );

@@ -13,7 +13,68 @@
   color: #94a3b8;
 }
 
+.profile-table tbody tr.is-bulk-selected td {
+  background: #eff6ff;
+}
+
+.ui-table.profile-table thead th,
+.ui-table.profile-table tbody td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.ui-table.profile-table .col-primary {
+  min-width: 150px;
+}
+
+.ui-table.profile-table .col-select {
+  width: 36px;
+  text-align: center;
+  padding: 0 4px 0 12px;
+}
+
+.ui-table.profile-table .col-action {
+  padding-right: 12px;
+}
+
+.ui-select-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #002b49;
+  cursor: pointer;
+  vertical-align: middle;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+}
+
 .col-action {
   text-align: right;
   white-space: nowrap;
+}
+
+.col-action .ui-action-btn + .ui-action-btn {
+  margin-left: 6px;
+}
+
+.col-action .ui-action-btn.is-primary {
+  border-color: #002b49;
+  background: #002b49;
+  color: #fff;
+  padding: 0 10px;
+
+  &:hover:not(:disabled) {
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #fff;
+  }
+
+  &:disabled {
+    border-color: #cbd5e1;
+    background: #e2e8f0;
+    color: #94a3b8;
+  }
 }

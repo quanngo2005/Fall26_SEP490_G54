@@ -184,7 +184,7 @@ public sealed class CampaignControllerTests
         static string Scope(string method) =>
             typeof(CampaignController).GetMethod(method)!.GetCustomAttribute<G54.Api.Authorization.HasPermissionAttribute>()!.Scope;
 
-        Assert.Equal("All", Scope(nameof(CampaignController.Decide)));
+        Assert.Equal("Branch", Scope(nameof(CampaignController.Decide)));
         Assert.Equal("Dept", Scope(nameof(CampaignController.Create)));
         Assert.Equal("Dept", Scope(nameof(CampaignController.Complete)));
         Assert.Equal("Dept", Scope(nameof(CampaignController.Cancel)));
@@ -233,14 +233,15 @@ public sealed class CampaignControllerTests
             Guid? objectiveId,
             int page,
             int pageSize,
+            Guid currentUserId,
             CancellationToken cancellationToken = default)
         {
             var overview = new CampaignOverviewMetricsDto(1, 1, 0, 0, 10, 5);
             var paged = new PagedResult<CampaignSummaryDto>([], 0, page, pageSize);
-            return Task.FromResult(new CampaignListOverviewDto(overview, paged));
+            return Task.FromResult(new CampaignListOverviewDto(overview, paged, true, true));
         }
 
-        public Task<CampaignDetailDto> GetCampaignByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        public Task<CampaignDetailDto> GetCampaignByIdAsync(Guid id, Guid currentUserId, CancellationToken cancellationToken = default)
         {
             var obj = new CampaignObjectiveDto(Guid.NewGuid(), "OBJ-1", "Objective 1", null);
             var metrics = new CampaignMetricsDto(0, 0, 0, 0, 0);
@@ -252,10 +253,10 @@ public sealed class CampaignControllerTests
         }
 
         public Task<CampaignDetailDto> CreateCampaignAsync(CreateCampaignRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default)
-            => GetCampaignByIdAsync(Guid.NewGuid(), cancellationToken);
+            => GetCampaignByIdAsync(Guid.NewGuid(), currentUserId, cancellationToken);
 
         public Task<CampaignDetailDto> UpdateCampaignAsync(Guid id, UpdateCampaignRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default)
-            => GetCampaignByIdAsync(id, cancellationToken);
+            => GetCampaignByIdAsync(id, currentUserId, cancellationToken);
 
         public Task DeleteCampaignAsync(Guid id, Guid currentUserId, CancellationToken cancellationToken = default)
             => Task.CompletedTask;

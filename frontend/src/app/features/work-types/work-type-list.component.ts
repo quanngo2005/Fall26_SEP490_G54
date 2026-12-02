@@ -1,10 +1,13 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, EMPTY, finalize, forkJoin, map, of, Subject, switchMap } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { JobPositionSummary } from '../../core/job-position.models';
 import { JobPositionService } from '../../core/job-position.service';
+import { FULL_ACCESS_PERMISSION, normalizePermission } from '../../core/organization.guard';
 import { KpiOption, WorkTypeDetail, WorkTypeStatus } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
 import { OPEN_WORK_STATUSES } from '../../core/work.models';
@@ -18,8 +21,15 @@ import {
   UiSelectComponent,
 } from '../../shared/ui';
 import { WorkTypeDetailDrawerComponent } from './work-type-detail-drawer.component';
+import { WorkTypeMultiplierPanelComponent } from './work-type-multiplier-panel.component';
+import {
+  WorkTypeCreatedResult,
+  WorkTypeFormDialogComponent,
+} from './work-type-form-dialog.component';
 
-/** SCR-CFG-02: system administrator work type list. */
+export const UNASSIGNED_POSITION_TAB = '__UNASSIGNED__';
+
+/** SCR-CFG-02: work type list (create/edit/toggle for work-type:manage; read-only for BM/DM). */
 @Component({
   selector: 'app-work-type-list',
   standalone: true,
@@ -32,6 +42,8 @@ import { WorkTypeDetailDrawerComponent } from './work-type-detail-drawer.compone
     TablePaginationComponent,
     UiSelectComponent,
     WorkTypeDetailDrawerComponent,
+    WorkTypeMultiplierPanelComponent,
+    WorkTypeFormDialogComponent,
   ],
   templateUrl: './work-type-list.component.html',
   styleUrls: [
@@ -42,10 +54,38 @@ import { WorkTypeDetailDrawerComponent } from './work-type-detail-drawer.compone
 })
 export class WorkTypeListComponent extends LocalizedComponent {
   private readonly api = inject(WorkTypeService);
+  private readonly auth = inject(AuthService);
   private readonly positionsApi = inject(JobPositionService);
   private readonly worksApi = inject(WorkService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly reload = new Subject<void>();
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected readonly unassignedTabId = UNASSIGNED_POSITION_TAB;
+
+  protected readonly canManage = computed(() =>
+    (this.auth.currentUser()?.permissions ?? []).some((permission) => {
+      const code = normalizePermission(permission);
+      return code === 'WORK_TYPE_MANAGE' || code === FULL_ACCESS_PERMISSION;
+    }),
+  );
+  protected readonly canApprove = computed(() =>
+    (this.auth.currentUser()?.permissions ?? []).some((permission) => {
+      const code = normalizePermission(permission);
+      return code === 'WORK_TYPE_APPROVE' || code === FULL_ACCESS_PERMISSION;
+    }),
+  );
+  protected readonly multiplierQueueOpen = signal(false);
+
+  protected readonly formOpen = signal(false);
+  protected readonly editingTarget = signal<{
+    workType: WorkTypeDetail;
+    openWorksCount: number;
+  } | null>(null);
+  protected readonly highlightedId = signal<string | null>(null);
+  protected readonly toastMessage = signal<{ tone: 'success' | 'error'; text: string } | null>(
+    null,
+  );
 
   protected readonly allWorkTypes = signal<WorkTypeDetail[]>([]);
   protected readonly positions = signal<JobPositionSummary[]>([]);
@@ -56,6 +96,8 @@ export class WorkTypeListComponent extends LocalizedComponent {
 
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+  protected readonly loadErrorStatus = signal<number | null>(null);
+  protected readonly loadErrorTraceId = signal<string | null>(null);
   protected readonly selectedId = signal<string | null>(null);
   protected readonly selectedPositionId = signal<string>('');
   protected readonly selectedKpiId = signal<string>('');
@@ -92,13 +134,17 @@ export class WorkTypeListComponent extends LocalizedComponent {
   protected readonly activeCount = computed(
     () => this.allWorkTypes().filter((item) => item.status === 'ACTIVE').length,
   );
-  protected readonly inactiveCount = computed(
-    () => this.allWorkTypes().filter((item) => item.status !== 'ACTIVE').length,
+  protected readonly unassignedCount = computed(
+    () =>
+      this.allWorkTypes().filter(
+        (item) => (this.workTypePositionNames()[item.id]?.length ?? 0) === 0,
+      ).length,
   );
   protected readonly subtitleText = computed(() =>
     this.i18n.translate('workTypes.subtitleCounts', {
+      total: this.allWorkTypes().length,
       active: this.activeCount(),
-      inactive: this.inactiveCount(),
+      unassigned: this.unassignedCount(),
     }),
   );
 
@@ -107,17 +153,25 @@ export class WorkTypeListComponent extends LocalizedComponent {
     const status = this.filterStatus();
     const posId = this.selectedPositionId();
     const kpiId = this.selectedKpiId();
-    const posWorkIds = posId ? new Set(this.positionWorkTypeIds()[posId] ?? []) : null;
+    const posWorkIds =
+      posId && posId !== UNASSIGNED_POSITION_TAB
+        ? new Set(this.positionWorkTypeIds()[posId] ?? [])
+        : null;
 
     return this.allWorkTypes().filter((item) => {
       if (status && item.status !== status) return false;
-      if (posWorkIds && !posWorkIds.has(item.id)) return false;
+      if (posId === UNASSIGNED_POSITION_TAB) {
+        if ((this.workTypePositionNames()[item.id]?.length ?? 0) > 0) return false;
+      } else if (posWorkIds && !posWorkIds.has(item.id)) {
+        return false;
+      }
       if (kpiId && !item.kpis.some((k) => k.kpiDefinitionId === kpiId)) return false;
       if (keyword) {
         const matchCode = item.code.toLowerCase().includes(keyword);
         const matchName = item.name.toLowerCase().includes(keyword);
         const matchDesc = item.description?.toLowerCase().includes(keyword) ?? false;
-        if (!matchCode && !matchName && !matchDesc) return false;
+        const matchProduct = item.productCode?.toLowerCase().includes(keyword) ?? false;
+        if (!matchCode && !matchName && !matchDesc && !matchProduct) return false;
       }
       return true;
     });
@@ -144,9 +198,16 @@ export class WorkTypeListComponent extends LocalizedComponent {
         switchMap(() => {
           this.loading.set(true);
           this.failed.set(false);
+          this.loadErrorStatus.set(null);
+          this.loadErrorTraceId.set(null);
           return this.api.list({ page: 1, pageSize: 100 }).pipe(
-            catchError(() => {
+            catchError((err: unknown) => {
               this.failed.set(true);
+              if (err instanceof HttpErrorResponse) {
+                this.loadErrorStatus.set(err.status);
+                const traceId = (err.error as { traceId?: unknown } | null)?.traceId;
+                this.loadErrorTraceId.set(typeof traceId === 'string' && traceId ? traceId : null);
+              }
               return EMPTY;
             }),
             finalize(() => this.loading.set(false)),
@@ -219,22 +280,19 @@ export class WorkTypeListComponent extends LocalizedComponent {
     return mapped ? mapped.length : position.workTypeCount;
   }
 
-  protected positionLabel(workType: WorkTypeDetail): string {
-    const names = this.workTypePositionNames()[workType.id];
-    return names && names.length > 0 ? names.join(', ') : this.localization.workTypes.notAvailable;
+  protected assignedPositionNames(workTypeId: string): readonly string[] {
+    return this.workTypePositionNames()[workTypeId] ?? [];
   }
 
-  protected resultUnitLabel(workType: WorkTypeDetail): string {
-    const firstKpi = workType.kpis[0];
-    if (!firstKpi) return this.localization.workTypes.notAvailable;
-    const opt = this.kpiOptions().find((k) => k.id === firstKpi.kpiDefinitionId);
-    return opt?.unit || this.localization.workTypes.notAvailable;
+  protected assignedPositionIds(workTypeId: string): string[] {
+    const mapByPos = this.positionWorkTypeIds();
+    return Object.entries(mapByPos)
+      .filter(([, wtIds]) => wtIds.includes(workTypeId))
+      .map(([posId]) => posId);
   }
 
-  protected transactionCifLabel(workType: WorkTypeDetail): string {
-    const t = this.localization.workTypes;
-    const required = workType.productCode != null || workType.kpis.some((k) => k.isRequired);
-    return required ? t.cifRequired : t.cifNone;
+  protected kpiTooltip(workType: WorkTypeDetail): string {
+    return workType.kpis.map((k) => `${k.kpiCode} · ${k.kpiName}`).join('\n');
   }
 
   protected openCount(workTypeId: string): number | null {
@@ -258,6 +316,81 @@ export class WorkTypeListComponent extends LocalizedComponent {
 
   protected open(workType: WorkTypeDetail): void {
     this.selectedId.set(this.selectedId() === workType.id ? null : workType.id);
+  }
+
+  protected openCreate(): void {
+    if (!this.canManage()) return;
+    this.editingTarget.set(null);
+    this.formOpen.set(true);
+  }
+
+  protected openEdit(event: { workType: WorkTypeDetail; openWorksCount: number }): void {
+    if (!this.canManage()) return;
+    this.editingTarget.set(event);
+    this.formOpen.set(true);
+  }
+
+  protected onCreated(result: WorkTypeCreatedResult): void {
+    this.formOpen.set(false);
+    this.editingTarget.set(null);
+    this.highlightedId.set(result.workType.id);
+    this.selectedId.set(result.workType.id);
+    this.showToast(
+      'success',
+      this.i18n.translate('workTypes.createSuccess', { code: result.workType.code }),
+    );
+    this.load();
+    this.loadLookups();
+  }
+
+  protected onUpdated(result: WorkTypeCreatedResult): void {
+    this.formOpen.set(false);
+    this.editingTarget.set(null);
+    this.highlightedId.set(result.workType.id);
+    this.selectedId.set(result.workType.id);
+    this.showToast(
+      'success',
+      this.i18n.translate('workTypes.updateSuccess', { code: result.workType.code }),
+    );
+    this.load();
+    this.loadLookups();
+  }
+
+  protected onStatusChanged(workType: WorkTypeDetail): void {
+    this.showToast(
+      'success',
+      this.i18n.translate('workTypes.statusChangedSuccess', { code: workType.code }),
+    );
+    this.load();
+    this.loadLookups();
+  }
+
+  protected onOpenExisting(id: string): void {
+    this.formOpen.set(false);
+    this.editingTarget.set(null);
+    this.selectedId.set(id);
+  }
+
+  protected onForbidden(message: string): void {
+    this.formOpen.set(false);
+    this.editingTarget.set(null);
+    this.showToast('error', message);
+  }
+
+  protected closeForm(): void {
+    this.formOpen.set(false);
+    this.editingTarget.set(null);
+  }
+
+  protected traceIdText(): string | null {
+    const id = this.loadErrorTraceId();
+    return id ? this.i18n.translate('workTypes.traceIdLabel', { traceId: id }) : null;
+  }
+
+  private showToast(tone: 'success' | 'error', text: string): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastMessage.set({ tone, text });
+    this.toastTimer = setTimeout(() => this.toastMessage.set(null), 5000);
   }
 
   private loadLookups(): void {

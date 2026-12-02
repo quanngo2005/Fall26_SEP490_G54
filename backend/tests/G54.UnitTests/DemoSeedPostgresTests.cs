@@ -1,8 +1,10 @@
 using G54.DAL;
+using G54.DAL.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace G54.UnitTests;
@@ -34,6 +36,15 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
         services.AddDataAccess(ConnectionString);
+        // This fixture owns its EF services so each class can use a separate data source
+        // without adding an entry to EF Core's process-wide provider cache.
+        services.AddEntityFrameworkNpgsql();
+        services.RemoveAll<DbContextOptions<AppDbContext>>();
+        services.AddScoped(provider => new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
+            .AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>())
+            .UseInternalServiceProvider(provider)
+            .Options);
         Provider = services.BuildServiceProvider();
 
         await using var scope = Provider.CreateAsyncScope();
@@ -91,6 +102,31 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         "NV021=EMPLOYEE",
         "NV022=VERIFIER",
     ];
+
+    [PostgresFact]
+    public async Task ManualAccountDemoIsEligibleAndReseedingPreservesItsAccount()
+    {
+        Assert.Equal(["0"], await QueryAsync("""
+            SELECT count(a.id)::text FROM employee e LEFT JOIN account a ON a.employee_id = e.id
+            WHERE e.employee_code = 'DEMO-F1-NO-ACCOUNT'
+            """));
+        var account = Guid.NewGuid();
+        try
+        {
+            await ExecuteAsync($"""
+                INSERT INTO account (id, employee_id, username, password_hash, must_change_password)
+                SELECT '{account}', id, 'demo-f1-seed-test', 'test-hash', true
+                FROM employee WHERE employee_code = 'DEMO-F1-NO-ACCOUNT'
+                """);
+            await using var scope = fixture.Provider!.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+            Assert.Equal([$"{account}|test-hash"], await QueryAsync($"SELECT id::text || '|' || password_hash FROM account WHERE id = '{account}'"));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM account WHERE id = '{account}'");
+        }
+    }
 
     [PostgresFact]
     public async Task EveryDemoAccountHasExactlyOneRole()
@@ -162,12 +198,13 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             .ToList();
         // Approving evaluation profiles, and owning objectives and KPI requests / approvals, are the Branch Manager's own
         // permissions, not copies of the manager's. Reading objectives is the manager's own grant, widened like the others.
-        string[] ownGrants = ["EVALUATION_PROFILE_APPROVE=", "OBJECTIVE_MANAGE=", "KPI_REQUEST=", "KPI_APPROVE=", "TRANSACTION_IMPORT_MANAGE=", "EVALUATION_FINALIZE="];
+        string[] ownGrants = ["EVALUATION_PROFILE_APPROVE=", "OBJECTIVE_MANAGE=", "KPI_REQUEST=", "KPI_APPROVE=", "WORK_TYPE_APPROVE=", "TRANSACTION_IMPORT_MANAGE=", "EVALUATION_FINALIZE="];
         Assert.Equal(widened, branch.Where(grant => !ownGrants.Any(own => grant.StartsWith(own, StringComparison.Ordinal))));
         Assert.Contains("EVALUATION_PROFILE_APPROVE=All", branch);
         Assert.Contains("OBJECTIVE_MANAGE=All", branch);
         Assert.Contains("KPI_REQUEST=All", branch);
         Assert.Contains("KPI_APPROVE=All", branch);
+        Assert.Contains("WORK_TYPE_APPROVE=All", branch);
         Assert.Contains("TRANSACTION_IMPORT_MANAGE=All", branch);
         Assert.Contains("OBJECTIVE_READ=Branch", branch);
         Assert.Contains("WORK_READ=Branch", branch);
@@ -185,6 +222,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.DoesNotContain(system, g => g.StartsWith("FULL_ACCESS=", StringComparison.Ordinal));
         Assert.Contains("ROLE_UPDATE=All", system);
         Assert.Contains("WORK_TYPE_MANAGE=All", system);
+        Assert.DoesNotContain(system, grant => grant.StartsWith("WORK_TYPE_APPROVE=", StringComparison.Ordinal));
         Assert.All(system, grant => Assert.EndsWith("=All", grant, StringComparison.Ordinal));
     }
 
@@ -282,6 +320,34 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
+    public async Task ReseedingPreservesAnOverlappingMappingFromAnOlderSeed()
+    {
+        const string seededId = "5eed0000-0000-0000-000d-000000000003";
+        const string legacyId = "5eed0000-0000-0000-000d-000000000099";
+        await ExecuteAsync($"""
+            DELETE FROM work_type_kpi WHERE id = '{seededId}';
+            INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+            VALUES ('{legacyId}', '5eed0000-0000-0000-000c-000000000002',
+                    '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+            """);
+        try
+        {
+            await using var scope = fixture.Provider!.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+            Assert.Equal([legacyId], await QueryAsync($"SELECT id::text FROM work_type_kpi WHERE id = '{legacyId}'"));
+        }
+        finally
+        {
+            await ExecuteAsync($"""
+                DELETE FROM work_type_kpi WHERE id = '{legacyId}';
+                INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
+                VALUES ('{seededId}', '5eed0000-0000-0000-000c-000000000002',
+                        '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+                """);
+        }
+    }
+
+    [PostgresFact]
     public async Task AnAdministratorsExtraRoleOnANonDemoAccountIsNotTouched()
     {
         var account = Guid.NewGuid();
@@ -321,7 +387,13 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     public void TheLatestMigrationsAreInOrder()
     {
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
-        var migrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToList();
+        var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
+
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^1]);
+        var migrations = allMigrations[..^1].ToList();
+
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", migrations[^1]);
+        migrations.RemoveAt(migrations.Count - 1);
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

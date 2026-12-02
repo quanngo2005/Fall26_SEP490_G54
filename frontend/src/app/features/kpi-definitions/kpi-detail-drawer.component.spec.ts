@@ -257,7 +257,8 @@ describe('KpiDetailDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(text(element.querySelector('.facts'))).toContain('Core Banking – Transaction');
-    expect(text(element.querySelector('.history'))).toBe('Chưa có thay đổi.');
+    expect(text(element)).toContain('Không tải được lịch sử KPI.');
+    expect(text(element)).toContain('Không tải được thông tin sử dụng KPI.');
   });
 
   it('closes on Escape', async () => {

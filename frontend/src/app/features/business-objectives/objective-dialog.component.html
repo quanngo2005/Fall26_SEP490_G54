@@ -1,0 +1,231 @@
+<div class="modal-backdrop objective-backdrop">
+  <section
+    class="modal-dialog objective-dialog"
+    role="dialog"
+    [attr.aria-modal]="discard ? null : 'true'"
+    aria-labelledby="objective-dialog-title"
+    cdkTrapFocus
+    [cdkTrapFocusAutoCapture]="true"
+    [attr.inert]="discard ? '' : null"
+  >
+    <header class="modal-header">
+      <h2 id="objective-dialog-title">
+        {{objective
+            ? localization.businessObjectives.editTitle
+            : localization.businessObjectives.create}}
+      </h2>
+      <button
+        type="button"
+        class="modal-close"
+        (click)="close()"
+        [disabled]="saving"
+        [attr.aria-label]="localization.businessObjectives.close"
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </header>
+    <form (ngSubmit)="save()" novalidate [attr.aria-busy]="saving">
+      <div class="modal-body">
+        @if (banner) {
+          <p class="objective-note state-error" role="alert">{{banner}} {{trace}}</p>
+        }
+        @if (!objective) {
+          <p class="objective-note">{{localization.businessObjectives.createHint}}</p>
+        }
+        <fieldset class="objective-fields" [disabled]="saving">
+          <div class="objective-identity">
+            <div class="field">
+              <label for="objective-code"
+                >{{localization.businessObjectives.code}}
+                <span class="required" aria-hidden="true">*</span></label
+              >
+              <input
+                id="objective-code"
+                name="code"
+                class="input col-mono"
+                maxlength="50"
+                (input)="codeError = false"
+                [(ngModel)]="form.code"
+                required
+                [attr.aria-invalid]="(attempted && !form.code.trim()) || codeError"
+                [attr.aria-describedby]="
+                  (attempted && !form.code.trim()) || codeError ? 'objective-code-error' : null
+                "
+                cdkFocusInitial
+              />
+              <small class="field-count">{{form.code.length}} / 50</small>
+              @if (attempted && !form.code.trim()) {
+                <p id="objective-code-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.required}}
+                </p>
+              } @else if (codeError) {
+                <p id="objective-code-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.duplicate}}
+                </p>
+              }
+            </div>
+            <div class="field objective-name">
+              <label for="objective-name"
+                >{{localization.businessObjectives.name}}
+                <span class="required" aria-hidden="true">*</span></label
+              >
+              <input
+                id="objective-name"
+                name="name"
+                class="input"
+                maxlength="255"
+                [(ngModel)]="form.name"
+                required
+                [attr.aria-invalid]="attempted && !form.name.trim()"
+                [attr.aria-describedby]="
+                  attempted && !form.name.trim() ? 'objective-name-error' : null
+                "
+              />
+              <small class="field-count">{{form.name.length}} / 255</small>
+              @if (attempted && !form.name.trim()) {
+                <p id="objective-name-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.required}}
+                </p>
+              }
+            </div>
+          </div>
+          <div class="field">
+            <label for="objective-description">{{localization.businessObjectives.description}}</label>
+            <textarea
+              id="objective-description"
+              name="description"
+              class="textarea"
+              [(ngModel)]="form.description"
+            ></textarea>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="objective-start"
+                >{{localization.businessObjectives.startDate}}
+                <span class="required" aria-hidden="true">*</span></label
+              >
+              <input
+                id="objective-start"
+                name="start"
+                class="input"
+                type="date"
+                [attr.lang]="i18n.currentLanguage()"
+                [(ngModel)]="form.startDate"
+                required
+                [attr.aria-invalid]="attempted && !form.startDate"
+                [attr.aria-describedby]="
+                  attempted && !form.startDate ? 'objective-start-error' : null
+                "
+              />
+
+              @if (attempted && !form.startDate) {
+                <p id="objective-start-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.required}}
+                </p>
+              }
+            </div>
+            <div class="field">
+              <label for="objective-end"
+                >{{localization.businessObjectives.endDate}}
+                <span class="required" aria-hidden="true">*</span></label
+              >
+              <input
+                id="objective-end"
+                name="end"
+                class="input"
+                type="date"
+                [attr.lang]="i18n.currentLanguage()"
+                [(ngModel)]="form.endDate"
+                required
+                [attr.aria-invalid]="(attempted && !form.endDate) || (attempted && invalidDates)"
+                [attr.aria-describedby]="
+                  (attempted && !form.endDate) || (attempted && invalidDates)
+                    ? 'objective-end-error'
+                    : null
+                "
+              />
+
+              @if (attempted && !form.endDate) {
+                <p id="objective-end-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.required}}
+                </p>
+              } @else if (attempted && invalidDates) {
+                <p id="objective-end-error" class="field-error" role="alert">
+                  {{localization.businessObjectives.dateError}}
+                </p>
+              }
+            </div>
+          </div>
+          <div class="field">
+            <label for="objective-parent">{{localization.businessObjectives.parent}}</label>
+            <select
+              id="objective-parent"
+              name="parent"
+              class="select"
+              [(ngModel)]="form.parentObjectiveId"
+              (change)="parentError = false"
+              [disabled]="loading"
+              [attr.aria-invalid]="parentError"
+              [attr.aria-describedby]="parentError ? 'objective-parent-error' : null"
+            >
+              @if (loading) {
+                <option [ngValue]="null">{{localization.businessObjectives.loading}}</option>
+              } @else {
+                <option [ngValue]="null">{{localization.businessObjectives.root}}</option>
+                @for (item of parentOptions; track item.id) {
+                  <option [ngValue]="item.id">{{item.code}} · {{item.name}}</option>
+                }
+              }
+            </select>
+            @if (parentError) {
+              <p id="objective-parent-error" class="field-error" role="alert">
+                {{localization.businessObjectives.parentError}}
+              </p>
+            }
+          </div>
+        </fieldset>
+      </div>
+      <footer class="modal-footer">
+        <button class="button button-secondary" type="button" (click)="close()" [disabled]="saving">
+          {{localization.businessObjectives.cancel}}
+        </button>
+        <button
+          class="button button-primary"
+          type="submit"
+          [disabled]="saving || loading || (!!objective && !dirty)"
+        >
+          {{saving ? localization.businessObjectives.saving : localization.businessObjectives.save}}
+        </button>
+      </footer>
+    </form>
+  </section>
+  @if (discard) {
+    <div class="modal-backdrop discard-backdrop">
+      <section
+        class="modal-dialog discard-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="objective-discard-title"
+        cdkTrapFocus
+        [cdkTrapFocusAutoCapture]="true"
+      >
+        <header class="modal-header">
+          <h2 id="objective-discard-title">{{localization.businessObjectives.discard}}</h2>
+        </header>
+        <footer class="modal-footer">
+          <button
+            type="button"
+            class="button button-secondary"
+            cdkFocusInitial
+            (click)="discard = false"
+          >
+            {{localization.businessObjectives.keepEditing}}
+          </button>
+          <button type="button" class="button button-discard" (click)="dismissed.emit()">
+            {{localization.businessObjectives.discardYes}}
+          </button>
+        </footer>
+      </section>
+    </div>
+  }
+</div>

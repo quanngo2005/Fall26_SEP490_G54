@@ -679,6 +679,73 @@ internal static class AutomaticNotifications
             .ToList();
     }
 
+    /// <summary>One summary notification to Branch Managers when an Admin batch-submits KPIs for approval.</summary>
+    public static List<NotificationDraft> KpisBatchSubmitted(
+        IReadOnlyList<KpiDefinition> submitted,
+        Guid senderEmployeeId,
+        IEnumerable<Guid> branchManagerEmployeeIds)
+    {
+        var count = submitted.Count;
+        var title = count == 1
+            ? "Có KPI mới chờ phê duyệt"
+            : $"Có {count} KPI mới chờ phê duyệt";
+        var body = count == 1
+            ? $"KPI {submitted[0].Code} - {submitted[0].Name} đã được gửi chờ bạn phê duyệt."
+            : $"Hệ thống có {count} KPI mới ({FormatCodePreview(submitted.Select(k => k.Code))}) đang chờ bạn phê duyệt.";
+        var relatedId = count == 1 ? submitted[0].Id : (Guid?)null;
+
+        return branchManagerEmployeeIds
+            .Where(id => id != senderEmployeeId)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.Announcement,
+                ClampTitle(title),
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Kpi,
+                relatedId,
+                senderEmployeeId))
+            .ToList();
+    }
+
+    /// <summary>One summary notification to Branch Managers when an Admin batch-submits Evaluation Profiles.</summary>
+    public static List<NotificationDraft> EvaluationProfilesBatchSubmitted(
+        IReadOnlyList<EvaluationProfile> submitted,
+        Guid? senderEmployeeId,
+        IEnumerable<Guid> branchManagerEmployeeIds)
+    {
+        var count = submitted.Count;
+        var title = count == 1
+            ? "Có hồ sơ đánh giá mới chờ phê duyệt"
+            : $"Có {count} hồ sơ đánh giá mới chờ phê duyệt";
+        var body = count == 1
+            ? $"Hồ sơ đánh giá {submitted[0].Code} - {submitted[0].Name} (v{submitted[0].Version}) đã được gửi chờ bạn phê duyệt."
+            : $"Hệ thống có {count} hồ sơ đánh giá mới ({FormatCodePreview(submitted.Select(p => $"{p.Code} v{p.Version}"))}) đang chờ bạn phê duyệt.";
+        var relatedId = count == 1 ? submitted[0].Id : (Guid?)null;
+
+        return branchManagerEmployeeIds
+            .Where(id => !senderEmployeeId.HasValue || id != senderEmployeeId.Value)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.Announcement,
+                ClampTitle(title),
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.EvaluationProfile,
+                relatedId,
+                senderEmployeeId))
+            .ToList();
+    }
+
+    private static string FormatCodePreview(IEnumerable<string> codes)
+    {
+        var list = codes.Take(5).ToList();
+        var joined = string.Join(", ", list);
+        return codes.Skip(5).Any() ? $"{joined}, …" : joined;
+    }
+
     /// <summary>Security or unhandled runtime exception alert routed to active System Administrators.</summary>
     public static List<NotificationDraft> SystemAlertForAdmins(
         IEnumerable<Guid> adminEmployeeIds,

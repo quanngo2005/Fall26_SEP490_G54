@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Claims;
 using System.Text.Json;
 using G54.Api.Authorization;
 using G54.Api.Controllers;
@@ -20,7 +21,11 @@ public sealed class EvaluationProfilesControllerTests
         {
             ControllerContext = new ControllerContext
             {
-                HttpContext = new DefaultHttpContext { TraceIdentifier = "trace-1" },
+                HttpContext = new DefaultHttpContext
+                {
+                    TraceIdentifier = "trace-1",
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "Test")),
+                },
             },
         };
 
@@ -50,6 +55,7 @@ public sealed class EvaluationProfilesControllerTests
     [InlineData(nameof(EvaluationProfilesController.CreateProfile), typeof(HttpPostAttribute), null)]
     [InlineData(nameof(EvaluationProfilesController.UpdateProfile), typeof(HttpPutAttribute), "{id:guid}")]
     [InlineData(nameof(EvaluationProfilesController.ChangeProfileStatus), typeof(HttpPatchAttribute), "{id:guid}/status")]
+    [InlineData(nameof(EvaluationProfilesController.SubmitBatch), typeof(HttpPostAttribute), "submit-batch")]
     [InlineData(nameof(EvaluationProfilesController.ApproveProfile), typeof(HttpPostAttribute), "{id:guid}/approve")]
     [InlineData(nameof(EvaluationProfilesController.RejectProfile), typeof(HttpPostAttribute), "{id:guid}/reject")]
     [InlineData(nameof(EvaluationProfilesController.DeleteProfile), typeof(HttpDeleteAttribute), "{id:guid}")]
@@ -214,6 +220,23 @@ public sealed class EvaluationProfilesControllerTests
     }
 
     [Fact]
+    public async Task SubmitBatch_PassesTheRequestAndCallerAndReturnsBatchEnvelope()
+    {
+        var service = new RecordingService();
+        var controller = CreateController(service);
+        var dto = new SubmitBatchRequestDto { Ids = [Guid.NewGuid(), Guid.NewGuid()] };
+
+        var result = await controller.SubmitBatch(dto, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Same(dto, service.BatchDto);
+        var envelope = Assert.IsType<ApiResponse<BatchSubmitResultDto>>(ok.Value);
+        Assert.True(envelope.Success);
+        Assert.Equal(2, envelope.Data!.SucceededCount);
+        Assert.Equal("trace-1", envelope.TraceId);
+    }
+
+    [Fact]
     public async Task ApproveProfile_PassesTheRouteIdAndReturnsAnEmptyEnvelope()
     {
         var id = Guid.NewGuid();
@@ -352,6 +375,7 @@ public sealed class EvaluationProfilesControllerTests
         public UpdateEvaluationProfileDto? UpdateDto { get; private set; }
         public Guid? StatusId { get; private set; }
         public EvaluationProfileStatusDto? StatusDto { get; private set; }
+        public SubmitBatchRequestDto? BatchDto { get; private set; }
         public Guid? ApprovedId { get; private set; }
         public Guid? RejectedId { get; private set; }
         public RejectEvaluationProfileDto? RejectDto { get; private set; }
@@ -412,6 +436,15 @@ public sealed class EvaluationProfilesControllerTests
             StatusId = id;
             StatusDto = dto;
             return Task.CompletedTask;
+        }
+
+        public Task<BatchSubmitResultDto> SubmitBatchAsync(
+            SubmitBatchRequestDto dto,
+            Guid? submitterAccountId = null,
+            CancellationToken cancellationToken = default)
+        {
+            BatchDto = dto;
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
         }
 
         public Task ApproveProfileAsync(Guid id, CancellationToken cancellationToken = default)

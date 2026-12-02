@@ -52,6 +52,10 @@
     background: #f8fafc;
   }
 
+  &.is-bulk-selected {
+    background: #eff6ff;
+  }
+
   &.is-muted td,
   &.is-muted .code {
     color: #94a3b8;
@@ -60,5 +64,25 @@
   .is-warning {
     color: #b45309;
     font-weight: 600;
+  }
+}
+
+.kpi-table .col-select {
+  width: 44px;
+  text-align: center;
+  padding: 0 8px 0 14px;
+}
+
+.ui-select-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #002b49;
+  cursor: pointer;
+  vertical-align: middle;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
 }
