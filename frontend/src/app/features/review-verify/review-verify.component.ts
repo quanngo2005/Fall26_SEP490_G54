@@ -1,7 +1,19 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { PagedResult } from '../../core/paged-result.model';
+import {
+  catchError,
+  EMPTY,
+  finalize,
+  forkJoin,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -12,6 +24,7 @@ import {
   VerificationDecisionResult,
   VerificationDossier,
   VerificationHistoryItem,
+  VerificationQueueItem,
 } from '../../core/verification.models';
 import { VerificationService } from '../../core/verification.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -23,7 +36,7 @@ const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
 @Component({
   selector: 'app-review-verify',
   standalone: true,
-  imports: [FormsModule, HeaderComponent, SidebarComponent],
+  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent],
   templateUrl: './review-verify.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -40,6 +53,12 @@ export class ReviewVerifyComponent extends LocalizedComponent {
   private readonly reload = new Subject<void>();
 
   protected readonly submissionId = signal<string | null>(null);
+  protected readonly queuePage = signal(1);
+  protected readonly queue = signal<PagedResult<VerificationQueueItem> | null>(null);
+  protected readonly hasNextPage = computed(() => {
+    const page = this.queue();
+    return page !== null && page.page * page.pageSize < page.totalCount;
+  });
   protected readonly dossier = signal<VerificationDossier | null>(null);
   protected readonly history = signal<VerificationHistoryItem[]>([]);
   protected readonly standards = signal<ControlStandard[]>([]);
@@ -88,19 +107,17 @@ export class ReviewVerifyComponent extends LocalizedComponent {
       .pipe(
         switchMap(() => {
           const id = this.submissionId();
-          if (!id) {
-            this.loading.set(false);
-            return EMPTY;
-          }
           this.loading.set(true);
           this.failed.set(false);
           this.notFound.set(false);
-          return forkJoin({
-            dossier: this.api.dossier(id),
-            // History is supplementary; the dossier must still render when it is unavailable.
-            history: this.api.history(id).pipe(catchError(() => of([]))),
-          }).pipe(
-            tap(({ dossier, history }) => this.apply(dossier, history)),
+          const request: Observable<unknown> = id
+            ? forkJoin({
+                dossier: this.api.dossier(id),
+                // History is supplementary; the dossier must still render when it is unavailable.
+                history: this.api.history(id).pipe(catchError(() => of([]))),
+              }).pipe(tap(({ dossier, history }) => this.apply(dossier, history)))
+            : this.api.queue(this.queuePage()).pipe(tap((page) => this.queue.set(page)));
+          return request.pipe(
             catchError((error: unknown) => {
               this.notFound.set(error instanceof HttpErrorResponse && error.status === 404);
               this.failed.set(true);
@@ -121,8 +138,22 @@ export class ReviewVerifyComponent extends LocalizedComponent {
         this.dossier.set(null);
         this.history.set([]);
         this.result.set(null);
+        this.queue.set(null);
+        this.queuePage.set(1);
+        this.decision.set(null);
+        this.verifiedValue.set(null);
+        this.feedback.set('');
+        this.deadline.set('');
+        this.confirmOpen.set(false);
+        this.errorKey.set(null);
+        this.showValidation.set(false);
         this.reload.next();
       });
+  }
+
+  protected openQueuePage(page: number): void {
+    this.queuePage.set(page);
+    this.refresh();
   }
 
   protected refresh(): void {
@@ -182,12 +213,14 @@ export class ReviewVerifyComponent extends LocalizedComponent {
       )
       .subscribe({
         next: (result) => {
+          if (this.submissionId() !== id) return;
           this.confirmOpen.set(false);
           this.result.set(result);
           this.showValidation.set(false);
           this.reload.next();
         },
         error: (error: unknown) => {
+          if (this.submissionId() !== id) return;
           this.confirmOpen.set(false);
           this.errorKey.set(this.errorKeyFor(error));
         },
