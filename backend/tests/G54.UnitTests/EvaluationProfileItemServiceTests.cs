@@ -31,6 +31,7 @@ public sealed class EvaluationProfileItemServiceTests
             Title = "Teller",
             Status = RecordStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            KpiDefinitions = db.KpiDefinitions.ToList(),
         };
         db.JobPositions.Add(position);
         db.SaveChanges();
@@ -65,6 +66,7 @@ public sealed class EvaluationProfileItemServiceTests
             Direction = KpiDirection.HigherBetter,
             Status = KpiStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            JobPositions = db.JobPositions.ToList(),
         };
         db.KpiDefinitions.Add(kpi);
         db.SaveChanges();

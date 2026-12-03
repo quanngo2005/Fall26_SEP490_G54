@@ -343,4 +343,51 @@ public sealed class AdminAccountServiceTests : IDisposable
         await Assert.ThrowsAsync<ValidationException>(() => service.LockAccountAsync(actor.Id, dan.Id));
         await Assert.ThrowsAsync<NotFoundException>(() => service.UnlockAccountAsync(Guid.NewGuid()));
     }
+
+    [Fact]
+    public async Task TheRoleOfAnAccountMustBeTheRoleOfItsJobPosition()
+    {
+        var service = await SeedAsync();
+        var tellerHead = new JobPosition
+        {
+            Id = Guid.NewGuid(),
+            Code = JobPositionCodes.TellerManager,
+            Title = "Trưởng phòng Giao dịch",
+            Status = RecordStatus.Active,
+            LastSyncAt = Now,
+            UpdatedAt = Now,
+        };
+        var deptManager = new Role { Id = Guid.NewGuid(), Code = RoleCodes.DeptManager, Name = "Trưởng phòng", Status = RecordStatus.Active, UpdatedAt = Now };
+        var head = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "E100",
+            FullName = "Head Of Tellers",
+            Email = "head@x.local",
+            DepartmentId = _dept.Id,
+            Department = _dept,
+            JobPositionId = tellerHead.Id,
+            JobPosition = tellerHead,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = Now,
+            UpdatedAt = Now,
+        };
+        _db.AddRange(tellerHead, deptManager, head);
+        await _db.SaveChangesAsync();
+
+        var wrongCreate = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.CreateAccountAsync(new CreateUserAccountRequestDto(head.Id, "head", _admin.Id)));
+        Assert.Equal(ErrorCodes.RolePositionMismatch, wrongCreate.ErrorCode);
+
+        var account = new Account { Id = Guid.NewGuid(), EmployeeId = head.Id, Username = "head", PasswordHash = "h", LastSyncAt = Now, UpdatedAt = Now };
+        _db.Accounts.Add(account);
+        await _db.SaveChangesAsync();
+
+        var wrongUpdate = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(_admin.Id)));
+        Assert.Equal(ErrorCodes.RolePositionMismatch, wrongUpdate.ErrorCode);
+
+        var updated = await service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(deptManager.Id));
+        Assert.Equal(deptManager.Id, updated.RoleId);
+    }
 }

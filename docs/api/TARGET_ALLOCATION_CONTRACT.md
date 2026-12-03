@@ -235,7 +235,11 @@ Response `data`:
 }
 ```
 
-`hiddenDepartments` lists departments without eligible employees for this KPI's work type.
+`headcount` counts active eligible employees assigned directly to the department or to its descendant teams.
+An employee is eligible when their job position is linked to the KPI, including managers with that link. For positions
+with zero KPI links, eligibility falls back to a work-type mapping effective at the start of the target year.
+These rules also apply to suggestions. `hiddenDepartments` lists departments with zero eligible employees.
+Tier 2 allocation rows represent departments.
 
 Department row fields:
 - `previousYear`: the department's last year `ACTIVE` target for this KPI, or `null` when it had none.
@@ -315,9 +319,10 @@ Sets branch-year, branch-quarters, department-years and department-quarters to `
 
 Target Allocation v3 (`docs/plans/TARGET_ALLOCATION_V3_DECISIONS.md`) adds a third tier: once a department's own
 tier (tier 2, the Phase 2 allocation above) is **Published** (its department-year row is `ACTIVE`), the Branch
-Manager / Department Manager splits that department's KPI target across its employees. Only employees holding a
-responsible position for the KPI (an active evaluation profile item, falling back to the work-type link used for
-department headcount) are editable; everyone else is locked with reason `not_responsible_position`.
+Manager / Department Manager splits that department's KPI target across its active employees, including employees in
+descendant teams. Employees who meet the same job-position or work-type eligibility rule used for tier 2 headcount are
+editable; the remaining active employees are locked with reason `not_responsible_position`. Tier 3 suggestions use
+the same employee pool.
 
 Unlike the branch-year anchor (which covers several KPI rows for one branch+year), a department-year row
 (`deptYearId`) already pins **department + KPI + year** — there is exactly one department-year row per KPI per

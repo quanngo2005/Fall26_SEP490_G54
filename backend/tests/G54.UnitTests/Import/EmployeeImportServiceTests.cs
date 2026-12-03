@@ -29,7 +29,7 @@ public sealed class EmployeeImportServiceTests
             .Options;
         var db = new AppDbContext(options);
 
-        foreach (var code in new[] { "TELLER", "SALES", "DEPT_MANAGER", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
+        foreach (var code in new[] { "TELLER", "SALES", "TELLER_MANAGER", "SALES_MANAGER", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
         {
             db.JobPositions.Add(new JobPosition { Id = Guid.NewGuid(), Code = code, Title = code, Status = RecordStatus.Active });
         }
@@ -205,6 +205,30 @@ public sealed class EmployeeImportServiceTests
     }
 
     [Fact]
+    public async Task PreviewAndCommit_DepartmentCodeEqualsBranchCode_AssignsEmployeeToBranch()
+    {
+        var (db, service) = Create(false);
+        using var source = Workbook(("NV001", "Branch manager", "manager@example.test", "BRANCH_MANAGER", "", "ACTIVE"));
+        using var workbook = new XLWorkbook(source);
+        workbook.Worksheet(1).Cell(2, 4).Value = "CN-T01";
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        file.Position = 0;
+
+        var preview = await service.PreviewAsync("branch.xlsx", file, CancellationToken.None);
+        Assert.Equal(1, preview.Summary.Valid);
+
+        file.Position = 0;
+        await service.CommitAsync(file, CancellationToken.None);
+
+        var branch = Assert.Single(db.Departments);
+        Assert.Equal(DepartmentLevelType.Branch, branch.LevelType);
+        Assert.Equal("Chi nhánh Thử nghiệm", branch.Name);
+        Assert.Null(branch.ParentDepartmentId);
+        Assert.Equal(branch.Id, Assert.Single(db.Employees).DepartmentId);
+    }
+
+    [Fact]
     public async Task Preview_ParentCycleThroughDatabase_IsRejected()
     {
         var (db, service) = Create(false);
@@ -321,7 +345,7 @@ public sealed class EmployeeImportServiceTests
         var (_, service) = Create(seedUnrelatedEmployee: false);
 
         using var file = Workbook(
-            ("NV010", "Quản lý lỗi email", "bad-email", "DEPT_MANAGER", "", "ACTIVE"),
+            ("NV010", "Quản lý lỗi email", "bad-email", "SALES_MANAGER", "", "ACTIVE"),
             ("NV001", "Nhân viên cấp 1", "nv001@example.test", "TELLER", "NV010", "ACTIVE"),
             ("NV002", "Nhân viên cấp 2", "nv002@example.test", "TELLER", "NV001", "ACTIVE"),
             ("NV003", "Nhân viên độc lập", "nv003@example.test", "TELLER", "", "ACTIVE"));
@@ -410,6 +434,19 @@ public sealed class EmployeeImportServiceTests
         Assert.Equal("Tên mới", saved.FullName);
         Assert.Equal("moi@bank.local", saved.Email);
         Assert.Equal(EmployeeStatus.OnLeave, saved.Status);
+    }
+
+    [Fact]
+    public async Task CommitAsync_PositionChangedToHead_MovesTheExistingAccountOntoTheManagerRole()
+    {
+        var (db, service) = Create(seedUnrelatedEmployee: false);
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER", "", "ACTIVE")), CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER_MANAGER", "", "ACTIVE")), CancellationToken.None);
+
+        var roles = await db.UserRoles.AsNoTracking().Select(u => u.Role.Code).ToListAsync();
+        Assert.Equal(["DEPT_MANAGER"], roles);
     }
 
     [Fact]

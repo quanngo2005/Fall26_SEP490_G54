@@ -5,6 +5,7 @@ using G54.BLL.Common.Models;
 using G54.BLL.Dtos.EvaluationProfile;
 using G54.DAL;
 using G54.DAL.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -140,7 +141,7 @@ public sealed class EvaluationProfileService(
         ValidateItems(dto.Items);
 
         await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
-        await EnsureKpiDefinitionsUsableAsync(dto.Items, new HashSet<Guid>(), cancellationToken);
+        await EnsureKpiDefinitionsUsableAsync(dto.Items, dto.JobPositionId, [], cancellationToken);
 
         var existingVersion = await db.EvaluationProfiles
             .AsNoTracking()
@@ -207,7 +208,8 @@ public sealed class EvaluationProfileService(
             await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
         }
 
-        await EnsureKpiDefinitionsUsableAsync(dto.Items, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
+        await EnsureKpiDefinitionsUsableAsync(
+            dto.Items, dto.JobPositionId, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
 
         var isInUse = await db.PerformanceEvaluations.AnyAsync(e => e.EvaluationProfileId == id, cancellationToken);
         if (isInUse && (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom || ItemsDiffer(profile, dto.Items)))
@@ -492,6 +494,7 @@ public sealed class EvaluationProfileService(
         {
             await EnsureKpiDefinitionsUsableAsync(
                 [new EvaluationProfileItemInputDto { KpiDefinitionId = dto.KpiDefinitionId }],
+                profile.JobPositionId,
                 PlacedKpiIds(items),
                 cancellationToken);
             if (items.Any(i => i.KpiDefinitionId == dto.KpiDefinitionId))
@@ -534,6 +537,15 @@ public sealed class EvaluationProfileService(
         if (dto.Name is not null && item.KpiDefinitionId.HasValue)
         {
             throw new ValidationException("Chỉ nhóm KPI mới có tên; KPI lấy tên từ danh mục KPI.");
+        }
+
+        if (item.KpiDefinitionId is { } kpiId)
+        {
+            await EnsureKpiDefinitionsUsableAsync(
+                [new EvaluationProfileItemInputDto { KpiDefinitionId = kpiId }],
+                profile.JobPositionId,
+                [kpiId],
+                cancellationToken);
         }
 
         // Only a changed display order is checked, so a tree that already holds a duplicate can still have its weights edited.
@@ -862,11 +874,11 @@ public sealed class EvaluationProfileService(
     }
 
     /// <summary>
-    /// Every KPI sent must exist, and a KPI that is new to the profile must be ACTIVE. A KPI already placed in the
-    /// profile is not checked again, so a profile can still be edited after one of its KPIs was deactivated.
+    /// Every KPI must exist and apply to the profile's position. Only new KPIs must be ACTIVE.
     /// </summary>
     private async Task EnsureKpiDefinitionsUsableAsync(
         List<EvaluationProfileItemInputDto> items,
+        Guid jobPositionId,
         HashSet<Guid> alreadyPlacedKpiIds,
         CancellationToken cancellationToken)
     {
@@ -883,11 +895,25 @@ public sealed class EvaluationProfileService(
         var found = await db.KpiDefinitions
             .AsNoTracking()
             .Where(k => kpiIds.Contains(k.Id))
-            .Select(k => new { k.Id, k.Status })
+            .Select(k => new { k.Id, k.Code, k.Status, AppliesToPosition = k.JobPositions.Any(p => p.Id == jobPositionId) })
             .ToListAsync(cancellationToken);
         if (found.Count != kpiIds.Count)
         {
             throw new NotFoundException("Một hoặc nhiều KPI được chọn không tồn tại.");
+        }
+
+        var unlinkedCodes = found.Where(k => !k.AppliesToPosition).Select(k => k.Code).Order(StringComparer.Ordinal).ToList();
+        if (unlinkedCodes.Count > 0)
+        {
+            var positionCode = await db.JobPositions.AsNoTracking()
+                .Where(p => p.Id == jobPositionId)
+                .Select(p => p.Code)
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new NotFoundException("Không tìm thấy vị trí công việc yêu cầu.");
+            throw new BusinessRuleException(
+                ErrorCodes.EvaluationProfileKpiNotForPosition,
+                $"KPI {string.Join(", ", unlinkedCodes)} chưa được liên kết với vị trí công việc '{positionCode}'.",
+                statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
         if (found.Any(k => k.Status != KpiStatus.Active && !alreadyPlacedKpiIds.Contains(k.Id)))

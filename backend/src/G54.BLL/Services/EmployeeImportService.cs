@@ -259,7 +259,7 @@ public sealed class EmployeeImportService(
             var available = ctx.DepartmentsByCode.Keys
                 .Concat(validRows.SelectMany(r => new[] { r.BranchCode!, r.DeptCode! }))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var row in validRows.Where(r => !available.Contains(r.DeptParentCode!)))
+            foreach (var row in validRows.Where(r => r.DeptCode != r.BranchCode && !available.Contains(r.DeptParentCode!)))
             {
                 row.AddError(DeptParentHeader, ErrorCodes.DataImportReferenceNotFound, $"Đơn vị cha '{row.DeptParentCode}' không tồn tại.");
                 changed = true;
@@ -277,7 +277,7 @@ public sealed class EmployeeImportService(
                 parents[row.BranchCode!] = null;
             }
 
-            foreach (var row in validRows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+            foreach (var row in validRows.Where(r => r.DeptCode != r.BranchCode).DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
             {
                 parents[row.DeptCode!] = row.DeptParentCode;
             }
@@ -399,7 +399,7 @@ public sealed class EmployeeImportService(
         var jobPositions = await uow.JobPositions.ListAsync(ct);
         var roles = await db.Roles.AsNoTracking().ToListAsync(ct);
         var employeeIds = employees.Select(e => e.Id).ToList();
-        var accounts = await db.Accounts.Where(a => employeeIds.Contains(a.EmployeeId)).ToListAsync(ct);
+        var accounts = await db.Accounts.Include(a => a.UserRoles).Where(a => employeeIds.Contains(a.EmployeeId)).ToListAsync(ct);
 
         var emailOwners = emails.Count == 0 ? [] : await QueryEmailOwnersAsync(emails, ct);
         var usernameOwners = emails.Count == 0 ? [] : await QueryUsernameOwnersAsync(emails, ct);
@@ -464,12 +464,15 @@ public sealed class EmployeeImportService(
             UpsertDepartment(row.BranchCode!, row.BranchName!, DepartmentLevelType.Branch, null, departments);
         }
 
-        foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+        var departmentRows = rows.Where(r => r.DeptCode != r.BranchCode)
+            .DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var row in departmentRows)
         {
             UpsertDepartment(row.DeptCode!, row.DeptName!, DepartmentLevelType.Department, null, departments);
         }
 
-        foreach (var row in rows.DistinctBy(r => r.DeptCode, StringComparer.OrdinalIgnoreCase))
+        foreach (var row in departmentRows)
         {
             departments[row.DeptCode!].ParentDepartmentId = departments[row.DeptParentCode!].Id;
         }
@@ -503,7 +506,11 @@ public sealed class EmployeeImportService(
             employee.Status = row.Status;
 
             ctx.AccountsByEmployeeId.TryGetValue(employee.Id, out var account);
-            if (account is null && !row.IsUpdate)
+            if (account is not null)
+            {
+                SyncRole(account, roleCode, ctx);
+            }
+            else if (!row.IsUpdate)
             {
                 var temporaryPassword = TemporaryPassword.Generate();
                 account = new Account
@@ -541,6 +548,19 @@ public sealed class EmployeeImportService(
 
         await db.SaveChangesAsync(ct);
         return new ImportCommitResultDto(created, updated, skippedRows.Count, newAccounts, skippedRows);
+    }
+
+    /// <summary>An existing account follows the role of the imported position.</summary>
+    private void SyncRole(Account account, string roleCode, ImportContext ctx)
+    {
+        if (!ctx.RolesByCode.TryGetValue(roleCode, out var role)
+            || (account.UserRoles.Count == 1 && account.UserRoles.First().RoleId == role.Id))
+        {
+            return;
+        }
+
+        db.UserRoles.RemoveRange(account.UserRoles.ToList());
+        db.UserRoles.Add(new UserRole { Id = Guid.NewGuid(), AccountId = account.Id, RoleId = role.Id });
     }
 
     private void UpsertDepartment(

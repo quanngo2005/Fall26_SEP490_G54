@@ -186,6 +186,7 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
         await RunAsync(async db =>
         {
             // Back to the schema without the indexes, so the duplicates can exist as they did before.
+            await fixture.MoveEmployeesToStaffPositionAsync();
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
@@ -222,6 +223,7 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
         {
             // The database is at the latest migration here, so this runs the Down of the migration under test
             // (and of the ones after it).
+            await fixture.MoveEmployeesToStaffPositionAsync();
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {

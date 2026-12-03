@@ -135,7 +135,7 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
         await drop.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Branch with departments A (2 eligible employees), B (1) and C (none); two KPIs, only the first has a work type.</summary>
+    /// <summary>Branch with departments A (two eligible employees), B (one) and C (none). Only the first KPI is linked to the job.</summary>
     private async Task SeedAsync(AppDbContext db)
     {
         var now = DateTimeOffset.UtcNow;
@@ -163,6 +163,7 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
 
         var kpi = Kpi("SG-K1", group.Id, now);
         var unstaffedKpi = Kpi("SG-K2", group.Id, now);
+        kpi.JobPositions.Add(job);
         var workType = new WorkType { Id = Guid.NewGuid(), Code = "SG-WT", Name = "Work", Status = RecordStatus.Active, UpdatedAt = now };
         db.KpiDefinitions.AddRange(kpi, unstaffedKpi);
         db.WorkTypes.Add(workType);
@@ -271,8 +272,23 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task Tier2_WithoutHistory_SplitsByEligibleHeadcount()
+    public async Task WithoutHistory_SuggestionsIncludeEligibleTeamEmployees()
     {
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var team = Department("SG-TA", DepartmentLevelType.Team, _deptA, DateTimeOffset.UtcNow);
+            db.Departments.Add(team);
+            var teamEmployees = await db.Employees
+                .Where(e => e.Id == _employeeA1 || e.Id == _employeeA2)
+                .ToListAsync();
+            foreach (var employee in teamEmployees)
+            {
+                employee.DepartmentId = team.Id;
+            }
+            await db.SaveChangesAsync();
+        }
+
         var result = await SuggestAsync(2, _branchYearId, kpiIds: [_kpiId]);
 
         var kpi = Assert.Single(result.Kpis);
@@ -288,6 +304,12 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
         Assert.True(kpi.SumMatches);
         var locked = Assert.Single(kpi.LockedUnits);
         Assert.Equal((_deptC, "no_headcount"), (locked.UnitId, locked.Reason));
+
+        var employeeResult = await SuggestAsync(3, _deptYearAId);
+        var employeeKpi = Assert.Single(employeeResult.Kpis);
+        Assert.Equal(2, employeeKpi.Cells.Count);
+        Assert.Contains(employeeKpi.Cells, c => c.UnitId == _employeeA1 && c.Year == 300m);
+        Assert.Contains(employeeKpi.Cells, c => c.UnitId == _employeeA2 && c.Year == 300m);
     }
 
     [PostgresFact]
@@ -566,9 +588,8 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
                 Status = KpiStatus.Active,
                 UpdatedAt = now,
             };
+            secondKpi.JobPositions.Add(await db.JobPositions.SingleAsync(j => j.Code == "SG-JOB"));
             db.KpiDefinitions.Add(secondKpi);
-            var wtId = await db.WorkTypes.Select(w => w.Id).FirstAsync();
-            db.WorkTypeKpis.Add(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = wtId, KpiDefinitionId = secondKpiId, EffectiveFrom = new DateOnly(Year, 1, 1), UpdatedAt = now });
             var yearPeriod = await db.EvaluationPeriods.SingleAsync(p => p.PeriodType == PeriodType.Year && p.StartDate.Year == Year);
             db.TargetAssignments.Add(Row(_branchId, secondKpiId, yearPeriod.Id, 900m, null, null, now));
             await db.SaveChangesAsync();

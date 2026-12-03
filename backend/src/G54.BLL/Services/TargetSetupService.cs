@@ -388,11 +388,14 @@ public sealed class TargetSetupService(
             return result;
         }
 
-        // 1. Load all active employees in these departments
+        // 1. Load active employees in the requested departments and their subtrees.
+        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
+        var subtrees = departmentIds.ToDictionary(id => id, hierarchy.Subtree);
+        var employeeDepartmentIds = subtrees.Values.SelectMany(ids => ids).ToHashSet();
         var employees = await uow.Employees.Query(false)
             .AsNoTracking()
-            .Include(e => e.JobPosition)
-            .Where(e => departmentIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Where(e => employeeDepartmentIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Select(e => new { e.DepartmentId, e.JobPositionId })
             .ToListAsync(cancellationToken);
 
         if (employees.Count == 0)
@@ -400,41 +403,22 @@ public sealed class TargetSetupService(
             return result;
         }
 
-        var employeesByDept = employees.GroupBy(e => e.DepartmentId).ToDictionary(g => g.Key, g => g.ToList());
+        var employeesByDept = employees.ToLookup(e => e.DepartmentId);
         var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
 
-        // 2. Load ACTIVE evaluation profiles
-        var activeProfiles = await uow.EvaluationProfiles.Query(false)
+        // 2. Load all KPI links for the represented positions to determine fallback eligibility.
+        var positionLinks = await uow.JobPositions.Query(false)
             .AsNoTracking()
-            .Include(p => p.EvaluationProfileItems)
-            .Where(p => jobPositionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= asOf
-                && (p.EffectiveTo == null || p.EffectiveTo >= asOf))
+            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
+            .Select(p => new { p.Id, KpiIds = p.KpiDefinitions.Where(k => kpiIds.Contains(k.Id)).Select(k => k.Id).ToList() })
             .ToListAsync(cancellationToken);
 
-        // Build map of (jobPosition, kpi) pairs from profiles
-        var kpisByJobPos = new Dictionary<Guid, HashSet<Guid>>();
-        foreach (var profile in activeProfiles)
-        {
-            foreach (var item in profile.EvaluationProfileItems)
-            {
-                if (item.KpiDefinitionId.HasValue && kpiIds.Contains(item.KpiDefinitionId.Value))
-                {
-                    if (!kpisByJobPos.TryGetValue(profile.JobPositionId, out var kpis))
-                    {
-                        kpis = new HashSet<Guid>();
-                        kpisByJobPos[profile.JobPositionId] = kpis;
-                    }
-                    kpis.Add(item.KpiDefinitionId.Value);
-                }
-            }
-        }
+        var kpisByJobPos = positionLinks.ToDictionary(p => p.Id, p => p.KpiIds.ToHashSet());
 
-        // 3. For job positions without profiles, check WorkType fallback
-        var jobPosWithoutProfile = jobPositionIds.Where(jp => !kpisByJobPos.ContainsKey(jp)).ToList();
+        // 3. For job positions without KPI links, check WorkType fallback.
+        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !kpisByJobPos.ContainsKey(jp)).ToList();
 
-        if (jobPosWithoutProfile.Count > 0)
+        if (positionsWithoutKpiLinks.Count > 0)
         {
             var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
                 .AsNoTracking()
@@ -449,7 +433,7 @@ public sealed class TargetSetupService(
 
                 var jobPosWorkTypes = await uow.JobPositionWorkTypes.Query(false)
                     .AsNoTracking()
-                    .Where(jpwt => jobPosWithoutProfile.Contains(jpwt.JobPositionId)
+                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId)
                         && workTypeIds.Contains(jpwt.WorkTypeId))
                     .ToListAsync(cancellationToken);
 
@@ -469,9 +453,9 @@ public sealed class TargetSetupService(
         }
 
         // 4. Count eligible employees per (KPI, department)
-        foreach (var (deptId, deptEmployees) in employeesByDept)
+        foreach (var (deptId, subtree) in subtrees)
         {
-            foreach (var emp in deptEmployees)
+            foreach (var emp in subtree.SelectMany(id => employeesByDept[id]))
             {
                 if (kpisByJobPos.TryGetValue(emp.JobPositionId, out var eligibleKpis))
                 {
@@ -2078,17 +2062,18 @@ public sealed class TargetSetupService(
     }
 
     /// <summary>
-    /// Splits a department's active employees into those eligible for a KPI (hold a responsible position, via their
-    /// active evaluation profile, falling back to work-type when the position has no profile item for this KPI) and
-    /// those who are not (locked, D7/BR rule: "only employees holding a responsible position receive targets").
+    /// Splits a department subtree's active employees by KPI eligibility through job-position links.
+    /// Positions without KPI links fall back to work-type links.
     /// </summary>
     private async Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
         GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
     {
+        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
+        var subtree = hierarchy.Subtree(departmentId);
         var employees = await uow.Employees.Query(false)
             .AsNoTracking()
             .Include(e => e.JobPosition)
-            .Where(e => e.DepartmentId == departmentId && e.Status == EmployeeStatus.Active)
+            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
@@ -2099,30 +2084,17 @@ public sealed class TargetSetupService(
 
         var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
 
-        var eligibleJobPositionIds = new HashSet<Guid>();
-
-        var activeProfiles = await uow.EvaluationProfiles.Query(false)
+        var positionLinks = await uow.JobPositions.Query(false)
             .AsNoTracking()
-            .Include(p => p.EvaluationProfileItems)
-            .Where(p => jobPositionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= asOf
-                && (p.EffectiveTo == null || p.EffectiveTo >= asOf))
+            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
+            .Select(p => new { p.Id, IsEligible = p.KpiDefinitions.Any(k => k.Id == kpiId) })
             .ToListAsync(cancellationToken);
 
-        var jobPosWithProfile = new HashSet<Guid>();
-        foreach (var profile in activeProfiles)
-        {
-            jobPosWithProfile.Add(profile.JobPositionId);
-            if (profile.EvaluationProfileItems.Any(i => i.KpiDefinitionId == kpiId))
-            {
-                eligibleJobPositionIds.Add(profile.JobPositionId);
-            }
-        }
+        var eligibleJobPositionIds = positionLinks.Where(p => p.IsEligible).Select(p => p.Id).ToHashSet();
+        var positionsWithKpiLinks = positionLinks.Select(p => p.Id).ToHashSet();
 
-        // Job positions without an active profile fall back to the work-type link (same rule as department headcount).
-        var jobPosWithoutProfile = jobPositionIds.Where(jp => !jobPosWithProfile.Contains(jp)).ToList();
-        if (jobPosWithoutProfile.Count > 0)
+        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
+        if (positionsWithoutKpiLinks.Count > 0)
         {
             var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
                 .AsNoTracking()
@@ -2136,7 +2108,7 @@ public sealed class TargetSetupService(
             {
                 var matchingJobPositions = await uow.JobPositionWorkTypes.Query(false)
                     .AsNoTracking()
-                    .Where(jpwt => jobPosWithoutProfile.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
+                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
                     .Select(jpwt => jpwt.JobPositionId)
                     .ToListAsync(cancellationToken);
 

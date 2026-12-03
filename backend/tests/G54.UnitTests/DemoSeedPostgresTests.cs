@@ -54,6 +54,21 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
     }
 
+    /// <summary>
+    /// AddDataImportSupport's Down drops the job positions it added, which only works while nobody holds them. A test that
+    /// rolls back past it first puts every employee on the staff position.
+    /// </summary>
+    public async Task MoveEmployeesToStaffPositionAsync()
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            UPDATE employee SET job_position_id = (SELECT id FROM job_position WHERE code = 'SALES')
+            WHERE job_position_id IN (SELECT id FROM job_position WHERE code NOT IN ('SALES', 'TELLER'));
+            """, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
     public async Task DisposeAsync()
     {
         if (Provider is null)
@@ -71,17 +86,19 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
 }
 
 /// <summary>
-/// Runs the real migrations and the real development seed (<c>seed_dev_data.sql</c> + demo accounts) on PostgreSQL and
+/// Runs the real migrations and the real development seed (<c>Scripts/Seed/*.sql</c> + demo accounts) on PostgreSQL and
 /// checks what the demo accounts end up with: exactly one role each, and every role usable on its own, so a role can be
 /// tried by signing in as one account. Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
 public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
+    private static readonly string[] StandardScopes = ["Own", "Dept", "Branch", "All"];
+
     private static readonly string[] ExpectedAccountRoles =
     [
         "NV001=BRANCH_MANAGER",
-        "NV002=DEPT_MANAGER",
-        "NV003=DEPT_MANAGER",
+        "NV002=EMPLOYEE",
+        "NV003=EMPLOYEE",
         "NV004=EMPLOYEE",
         "NV005=EMPLOYEE",
         "NV006=EMPLOYEE",
@@ -98,9 +115,22 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         "NV017=EMPLOYEE",
         "NV018=DEPT_MANAGER",
         "NV019=EMPLOYEE",
-        "NV020=DEPT_MANAGER",
+        "NV020=EMPLOYEE",
         "NV021=EMPLOYEE",
         "NV022=VERIFIER",
+        "NV023=HR_OFFICER",
+        "NV024=EMPLOYEE",
+        "NV025=EMPLOYEE",
+        "NV026=EMPLOYEE",
+        "NV027=EMPLOYEE",
+        "NV028=EMPLOYEE",
+        "NV029=EMPLOYEE",
+        "NV030=EMPLOYEE",
+        "NV031=DEPT_MANAGER",
+        "NV032=EMPLOYEE",
+        "NV033=EMPLOYEE",
+        "NV034=EMPLOYEE",
+        "NV035=EMPLOYEE",
     ];
 
     [PostgresFact]
@@ -141,23 +171,8 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             ORDER BY e.employee_code
             """);
 
-        Assert.Equal(22, perAccount.Count);
+        Assert.Equal(ExpectedAccountRoles.Length, perAccount.Count);
         Assert.All(perAccount, row => Assert.EndsWith("=1", row, StringComparison.Ordinal));
-    }
-
-    [PostgresFact]
-    public async Task HdvAndDuNoAreStoredInFullVndLikeEveryOtherMonetaryKpi()
-    {
-        var rows = await QueryAsync("""
-            SELECT k.code || '=' || k.unit || '=' || (max(ta.target_value) >= 1000000000)
-            FROM kpi_definition k
-            JOIN target_assignment ta ON ta.kpi_definition_id = k.id
-            WHERE k.code IN ('HDV', 'DU_NO')
-            GROUP BY k.code, k.unit
-            ORDER BY k.code
-            """);
-
-        Assert.Equal(["DU_NO=VND=true", "HDV=VND=true"], rows);
     }
 
     [PostgresFact]
@@ -182,7 +197,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var roles = await QueryAsync("SELECT code FROM role ORDER BY code");
         Assert.Equal(["BRANCH_MANAGER", "DEPT_MANAGER", "EMPLOYEE", "HR_OFFICER", "SYSTEM_ADMIN", "VERIFIER"], roles);
         Assert.Contains("TRANSACTION_IMPORT_MANAGE=All", await GrantsAsync("DEPT_MANAGER"));
-        Assert.Contains("WORK_READ=Department", await GrantsAsync("DEPT_MANAGER"));
+        Assert.Contains("WORK_READ=Dept", await GrantsAsync("DEPT_MANAGER"));
     }
 
     [PostgresFact]
@@ -191,8 +206,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var manager = await GrantsAsync("DEPT_MANAGER");
         var branch = await GrantsAsync("BRANCH_MANAGER");
 
+        // The department head also runs a personal KPI (SUBMISSION_CREATE=Own); the Branch Manager does not.
         var widened = manager
             .Where(grant => !grant.StartsWith("TRANSACTION_IMPORT_MANAGE=", StringComparison.Ordinal))
+            .Where(grant => grant != "SUBMISSION_CREATE=Own")
             .Select(grant => grant.Replace("=Department", "=Branch", StringComparison.Ordinal).Replace("=Dept", "=Branch", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -211,6 +228,102 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Contains("KPI_READ=All", branch); // wider scopes are kept
         Assert.Contains("HANDOVER_CREATE=Own", branch); // narrower scopes are kept
         Assert.DoesNotContain(branch, grant => grant.EndsWith("=Department", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task EveryGrantUsesAStandardScopeAndAppearsOncePerRoleAndPermission()
+    {
+        var scopes = await QueryAsync("SELECT DISTINCT scope FROM role_permission ORDER BY scope");
+        Assert.All(scopes, scope => Assert.Contains(scope, StandardScopes));
+        Assert.Contains("SUBMISSION_CREATE=Own", await GrantsAsync("DEPT_MANAGER"));
+        Assert.Contains("QUEUE_COUNTER_OPERATE=Own", await GrantsAsync("EMPLOYEE"));
+        Assert.Contains("QUEUE_COUNTER_SUPERVISE=Dept", await GrantsAsync("DEPT_MANAGER"));
+        Assert.DoesNotContain("SUBMISSION_CREATE=Own", await GrantsAsync("BRANCH_MANAGER"));
+    }
+
+    [PostgresFact]
+    public async Task ReseedingRemovesAGrantOutsideTheStandardMatrix()
+    {
+        await ExecuteAsync("""
+            INSERT INTO role_permission (role_id, permission_id, scope)
+            SELECT r.id, p.id, 'All' FROM role r, permission p
+            WHERE r.code = 'EMPLOYEE' AND p.code = 'ROLE_UPDATE'
+            ON CONFLICT DO NOTHING;
+            UPDATE role_permission SET scope = 'Department'
+            WHERE role_id = (SELECT id FROM role WHERE code = 'DEPT_MANAGER')
+              AND permission_id = (SELECT id FROM permission WHERE code = 'WORK_READ');
+            """);
+
+        await using (var scope = fixture.Provider!.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        }
+
+        Assert.DoesNotContain("ROLE_UPDATE=All", await GrantsAsync("EMPLOYEE"));
+        Assert.Contains("WORK_READ=Dept", await GrantsAsync("DEPT_MANAGER"));
+    }
+
+    [PostgresFact]
+    public async Task EveryDemoAccountHoldsTheRoleOfItsJobPosition()
+    {
+        var positions = await QueryAsync("""
+            SELECT e.employee_code || '=' || jp.code
+            FROM employee e JOIN job_position jp ON jp.id = e.job_position_id
+            WHERE e.employee_code IN ('NV001', 'NV002', 'NV003', 'NV004', 'NV008', 'NV011', 'NV013', 'NV014', 'NV015', 'NV018', 'NV020', 'NV022', 'NV023', 'NV024')
+            ORDER BY e.employee_code
+            """);
+        Assert.Equal([
+            "NV001=BRANCH_MANAGER", "NV002=SALES", "NV003=SALES", "NV004=SALES", "NV008=SALES",
+            "NV011=SALES_MANAGER", "NV013=SYS_ADMIN", "NV014=QA", "NV015=PGD_DIRECTOR", "NV018=PGD_DIRECTOR",
+            "NV020=SALES", "NV022=QA", "NV023=HR_OFFICER", "NV024=SALES",
+        ], positions);
+
+        var mismatches = await QueryAsync("""
+            SELECT e.employee_code || '=' || jp.code || '/' || r.code
+            FROM user_role ur
+            JOIN account a ON a.id = ur.account_id
+            JOIN employee e ON e.id = a.employee_id
+            JOIN job_position jp ON jp.id = e.job_position_id
+            JOIN role r ON r.id = ur.role_id
+            WHERE e.employee_code LIKE 'NV%'
+              AND r.code <> CASE jp.code
+                  WHEN 'SALES' THEN 'EMPLOYEE'
+                  WHEN 'SALES_MANAGER' THEN 'DEPT_MANAGER'
+                  WHEN 'BRANCH_MANAGER' THEN 'BRANCH_MANAGER' WHEN 'QA' THEN 'VERIFIER'
+                  WHEN 'HR_OFFICER' THEN 'HR_OFFICER' WHEN 'SYS_ADMIN' THEN 'SYSTEM_ADMIN' END
+            """);
+        Assert.Empty(mismatches);
+    }
+
+    [PostgresFact]
+    public async Task SalesProfilesHaveCompleteWeightsAtEveryLevel()
+    {
+        var totals = await QueryAsync("""
+            SELECT ep.code || '=' || ep.status || '=' || trim_scale(sum(i.weight_percent))::text || '=' || count(*)
+            FROM evaluation_profile ep
+            JOIN evaluation_profile_item i ON i.evaluation_profile_id = ep.id AND i.parent_item_id IS NULL
+            GROUP BY ep.code, ep.status
+            ORDER BY ep.code
+            """);
+        Assert.Equal(
+            ["EP-SALES=ACTIVE=100=3", "EP-SALES-MANAGER=ACTIVE=100=3", "EP-SALES-YEARKPI=ACTIVE=100=22"],
+            totals);
+
+        var groups = await QueryAsync("""
+            SELECT ep.code || '=' || root.display_order || '=' || trim_scale(root.weight_percent)::text
+                || '=' || trim_scale(sum(leaf.weight_percent))::text || '=' || count(*)
+            FROM evaluation_profile ep
+            JOIN evaluation_profile_item root ON root.evaluation_profile_id = ep.id
+            JOIN evaluation_profile_item leaf ON leaf.parent_item_id = root.id
+            GROUP BY ep.code, root.id
+            ORDER BY ep.code, root.display_order
+            """);
+        Assert.Equal(
+            [
+                "EP-SALES=1=70=100=16", "EP-SALES=2=20=100=3", "EP-SALES=3=10=100=3",
+                "EP-SALES-MANAGER=1=70=100=16", "EP-SALES-MANAGER=2=20=100=3", "EP-SALES-MANAGER=3=10=100=3",
+            ],
+            groups);
     }
 
     [PostgresFact]
@@ -258,7 +371,31 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal(["BRANCH_MANAGER=Branch", "DEPT_MANAGER=Dept"], holders);
     }
 
-    /// <summary>SCR-STRAT-05 needs every feedback state on the Q4 HDV employee targets, and the demo employee needs a target.</summary>
+    [PostgresFact]
+    public async Task TheSalesCatalogContainsExactlyTheSupportedKpisInTheirGroups()
+    {
+        var rows = await QueryAsync("""
+            SELECT g.code || '=' || k.code
+            FROM kpi_definition k JOIN kpi_group g ON g.id = k.kpi_group_id
+            ORDER BY g.code, k.code
+            """);
+
+        Assert.Equal(
+            [
+                "COMPLIANCE=KPI_DOC_COMPLIANCE", "COMPLIANCE=KPI_RISK_SEVERE", "COMPLIANCE=KPI_TRAINING",
+                "SALES=KPI_ACC_OPEN", "SALES=KPI_ACTIVE_CUST", "SALES=KPI_AUTO_SAVING",
+                "SALES=KPI_CARD_ACTIVE", "SALES=KPI_CARD_CREDIT", "SALES=KPI_CARD_DEBIT", "SALES=KPI_CASA",
+                "SALES=KPI_CHURN", "SALES=KPI_CROSS_SELL", "SALES=KPI_EBANK_ACTIVE", "SALES=KPI_FEE_CARD",
+                "SALES=KPI_FX_FEE", "SALES=KPI_INSURANCE", "SALES=KPI_INSURANCE_CNT", "SALES=KPI_LEAD_CONV",
+                "SALES=KPI_LOAN_DISB", "SALES=KPI_NEW_CUST", "SALES=KPI_NFI",
+                "SALES=KPI_QR", "SALES=KPI_TERM_DEP",
+                "SERVICE_QUALITY=KPI_1STAR_RATE", "SERVICE_QUALITY=KPI_COMPLAINT", "SERVICE_QUALITY=KPI_CSAT",
+            ],
+            rows);
+        Assert.Equal(["COMPLIANCE", "SALES", "SERVICE_QUALITY"], await QueryAsync("SELECT code FROM kpi_group ORDER BY code"));
+    }
+
+    /// <summary>SCR-STRAT-05 needs every feedback state on the Hoàn Kiếm Q4 term deposit targets, and the demo employee needs a target.</summary>
     [PostgresFact]
     public async Task EmployeeTargetFeedbackCoversConfirmedCommentedAndNotViewed()
     {
@@ -272,10 +409,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             SELECT e.employee_code || '=' || COALESCE(f.type::text, 'NOT_VIEWED')
             FROM target_assignment ta
             JOIN employee e ON e.id = ta.employee_id
-            JOIN kpi_definition k ON k.id = ta.kpi_definition_id AND k.code = 'HDV'
+            JOIN kpi_definition k ON k.id = ta.kpi_definition_id AND k.code = 'KPI_TERM_DEP'
             LEFT JOIN target_assignment_feedback f ON f.target_assignment_id = ta.id
             WHERE ta.evaluation_period_id = '5eed0000-0000-0000-000f-000000000003' AND ta.status = 'ACTIVE'
-              AND ta.parent_assignment_id IS NOT NULL
+              AND e.employee_code IN ('NV004', 'NV005', 'NV006', 'NV007')
             ORDER BY e.employee_code
             """);
 
@@ -283,7 +420,12 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal(["NV012=COMMENT"], await QueryAsync("""
             SELECT e.employee_code || '=' || f.type::text
             FROM target_assignment_feedback f JOIN employee e ON e.id = f.employee_id
-            WHERE f.target_assignment_id = '5eed0000-0000-0000-0015-00000000000f'
+            WHERE f.target_assignment_id = md5('seed-sales-target:NV012:KPI_TERM_DEP:2026')::uuid
+            """));
+        Assert.Equal(["NV010=RECONFIRM"], await QueryAsync("""
+            SELECT e.employee_code || '=' || a.status
+            FROM employee_target_ack a JOIN employee e ON e.id = a.employee_id
+            WHERE e.employee_code = 'NV010' AND a.year = 2026
             """));
     }
 
@@ -316,19 +458,19 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             WHERE e.employee_code LIKE 'NV%' ORDER BY e.employee_code
             """);
         Assert.Equal(ExpectedAccountRoles, roles);
-        Assert.Equal(["22"], await QueryAsync("SELECT count(*)::text FROM account a JOIN employee e ON e.id = a.employee_id WHERE e.employee_code LIKE 'NV%'"));
+        Assert.Equal(["35"], await QueryAsync("SELECT count(*)::text FROM account a JOIN employee e ON e.id = a.employee_id WHERE e.employee_code LIKE 'NV%'"));
     }
 
     [PostgresFact]
     public async Task ReseedingPreservesAnOverlappingMappingFromAnOlderSeed()
     {
-        const string seededId = "5eed0000-0000-0000-000d-000000000003";
+        const string seededId = "5eed0000-0000-0000-000d-000000000008";
         const string legacyId = "5eed0000-0000-0000-000d-000000000099";
         await ExecuteAsync($"""
             DELETE FROM work_type_kpi WHERE id = '{seededId}';
             INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
-            VALUES ('{legacyId}', '5eed0000-0000-0000-000c-000000000002',
-                    '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+            VALUES ('{legacyId}', '5eed0000-0000-0000-000c-000000000005',
+                    '5eed0000-0000-0000-0005-000000000110', TRUE, 1.0, '2026-01-01');
             """);
         try
         {
@@ -341,8 +483,8 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             await ExecuteAsync($"""
                 DELETE FROM work_type_kpi WHERE id = '{legacyId}';
                 INSERT INTO work_type_kpi (id, work_type_id, kpi_definition_id, is_required, multiplier, effective_from)
-                VALUES ('{seededId}', '5eed0000-0000-0000-000c-000000000002',
-                        '5eed0000-0000-0000-0005-000000000001', TRUE, 1.0, '2026-01-01');
+                VALUES ('{seededId}', '5eed0000-0000-0000-000c-000000000005',
+                        '5eed0000-0000-0000-0005-000000000110', TRUE, 1.0, '2026-01-01');
                 """);
         }
     }
@@ -370,17 +512,51 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     [PostgresFact]
     public async Task TheGrantMigrationCopiesTheSourceRolesAndCanBeRolledBackWithoutLosingOrganizationRead()
     {
-        await using var scope = fixture.Provider!.CreateAsyncScope();
-        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
-        var before = await GrantsAsync("DEPT_MANAGER");
+        // Down migrations reset profile status and drop the multiplier column.
+        // Isolate the rollback from the fixture used by the seed assertions.
+        var rollbackFixture = new DemoSeedDatabaseFixture();
+        try
+        {
+            await rollbackFixture.InitializeAsync();
 
-        await migrator.MigrateAsync("20261027120000_SeedOrganizationReadAccess");
-        var afterRollback = await GrantsAsync("DEPT_MANAGER");
-        await migrator.MigrateAsync();
-        var reapplied = await GrantsAsync("DEPT_MANAGER");
+            await using var scope = rollbackFixture.Provider!.CreateAsyncScope();
+            var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+            var before = await GrantsAsync("DEPT_MANAGER", rollbackFixture.ConnectionString);
 
-        Assert.Equal(["ORGANIZATION_READ=Dept"], afterRollback);
-        Assert.Equal(before, reapplied);
+            await using var connection = new NpgsqlConnection(rollbackFixture.ConnectionString);
+            await connection.OpenAsync();
+            await using (var prepare = new NpgsqlCommand("""
+                CREATE TEMP TABLE roster_positions AS
+                SELECT e.id, p.code FROM employee e JOIN job_position p ON p.id = e.job_position_id;
+                """, connection))
+            {
+                await prepare.ExecuteNonQueryAsync();
+            }
+
+            await rollbackFixture.MoveEmployeesToStaffPositionAsync();
+            await migrator.MigrateAsync("20261027120000_SeedOrganizationReadAccess");
+            var afterRollback = await GrantsAsync("DEPT_MANAGER", rollbackFixture.ConnectionString);
+            await migrator.MigrateAsync();
+
+            await using (var restore = new NpgsqlCommand("""
+                UPDATE employee e SET job_position_id = p.id
+                FROM roster_positions roster JOIN job_position p ON p.code = roster.code
+                WHERE e.id = roster.id AND e.job_position_id <> p.id;
+                """, connection))
+            {
+                await restore.ExecuteNonQueryAsync();
+            }
+
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+            var reapplied = await GrantsAsync("DEPT_MANAGER", rollbackFixture.ConnectionString);
+
+            Assert.Equal(["ORGANIZATION_READ=Dept"], afterRollback);
+            Assert.Equal(before, reapplied);
+        }
+        finally
+        {
+            await rollbackFixture.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -389,11 +565,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^1]);
-        var migrations = allMigrations[..^1].ToList();
-
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", migrations[^1]);
-        migrations.RemoveAt(migrations.Count - 1);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^1]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^2]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^3]);
+        var migrations = allMigrations[..^3];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);
@@ -477,7 +652,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     /// <summary>The role's grants as <c>CODE=Scope</c>, ordered.</summary>
-    private async Task<List<string>> GrantsAsync(string role)
+    private async Task<List<string>> GrantsAsync(string role, string? connectionString = null)
     {
         var rows = await QueryAsync($"""
             SELECT p.code || '=' || rp.scope
@@ -485,7 +660,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             JOIN role r ON r.id = rp.role_id
             JOIN permission p ON p.id = rp.permission_id
             WHERE r.code = '{role}'
-            """);
+            """, connectionString);
         return [.. rows.Order(StringComparer.Ordinal)];
     }
     private async Task ExecuteAsync(string sql)
@@ -506,30 +681,58 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         }
 
         var statuses = await QueryAsync("""
-            SELECT status || '/' || COALESCE(reason, '-') || '=' || count(*)
-            FROM work_transaction GROUP BY status, reason ORDER BY 1
+            SELECT e.employee_code || '/' || x.status || '/' || COALESCE(x.reason, '-') || '=' || count(*)
+            FROM work_transaction x
+            JOIN work w ON w.id = x.work_id
+            JOIN employee e ON e.id = w.assignee_employee_id
+            WHERE w.code LIKE 'W-DEMO-TX-%'
+            GROUP BY e.employee_code, x.status, x.reason ORDER BY 1
             """);
         Assert.Equal(
-            ["IN_REVIEW/-=1", "MATCHED/-=2", "NOT_MATCHED/EMPLOYEE_MISMATCH=1", "NOT_MATCHED/PRODUCT_MISMATCH=1"],
+            [
+                "NV003/IN_REVIEW/-=1", "NV003/MATCHED/-=2",
+                "NV003/NOT_MATCHED/EMPLOYEE_MISMATCH=1", "NV003/NOT_MATCHED/PRODUCT_MISMATCH=1",
+                "NV004/IN_REVIEW/-=1", "NV004/MATCHED/-=2",
+                "NV004/NOT_MATCHED/EMPLOYEE_MISMATCH=1", "NV004/NOT_MATCHED/PRODUCT_MISMATCH=1",
+            ],
             statuses);
 
-        var sources = await QueryAsync("SELECT value_source || '=' || count(*) FROM work_type_kpi GROUP BY value_source");
-        Assert.Equal(["COUNT=10"], sources);
+        var sources = await QueryAsync("SELECT value_source || '=' || count(*) FROM work_type_kpi GROUP BY value_source ORDER BY value_source");
+        Assert.Equal(["AMOUNT=5", "COUNT=11"], sources);
 
-        var credited = await QueryAsync("""
-            SELECT w.status || '/' || count(i.id)
-            FROM work w
-            JOIN work_transaction wt ON wt.work_id = w.id
-            JOIN verified_work_result vwr ON vwr.work_transaction_id = wt.id
-            JOIN work_result_item i ON i.verified_work_result_id = vwr.id
-            GROUP BY w.status
+        var mappings = await QueryAsync("""
+            SELECT wt.code || '=' || k.code || '=' || trim_scale(m.multiplier)::text || '=' || m.value_source
+            FROM work_type_kpi m JOIN work_type wt ON wt.id = m.work_type_id
+            JOIN kpi_definition k ON k.id = m.kpi_definition_id
+            ORDER BY wt.code, k.code
             """);
-        Assert.Equal(["DONE/2"], credited);
+        Assert.Equal(
+            [
+                "GIAI_NGAN=KPI_LOAN_DISB=1=AMOUNT",
+                "THE_TD_CLASSIC=KPI_CARD_CREDIT=1=COUNT", "THE_TD_GOLD=KPI_CARD_CREDIT=1.2=COUNT",
+                "THE_TD_PLATINUM=KPI_CARD_CREDIT=1.5=COUNT", "WT_ACCOUNT_OPEN=KPI_ACC_OPEN=1=COUNT",
+                "WT_AUTO_SAVING=KPI_AUTO_SAVING=1=COUNT", "WT_CARD_DEBIT_GOLD=KPI_CARD_DEBIT=1=COUNT",
+                "WT_CARD_DEBIT_STD=KPI_CARD_DEBIT=1=COUNT", "WT_DEPOSIT=KPI_CASA=1=AMOUNT",
+                "WT_EBANKING=KPI_EBANK_ACTIVE=1=COUNT", "WT_FX=KPI_FX_FEE=1=AMOUNT",
+                "WT_INSURANCE=KPI_INSURANCE=1=AMOUNT", "WT_INSURANCE=KPI_INSURANCE_CNT=1=COUNT",
+                "WT_NEW_CUSTOMER=KPI_NEW_CUST=1=COUNT", "WT_QR_MERCHANT=KPI_QR=1=COUNT",
+                "WT_TERM_DEPOSIT=KPI_TERM_DEP=1=AMOUNT",
+            ],
+            mappings);
+
+        var positionLinks = await QueryAsync("""
+            SELECT p.code || '=' || count(DISTINCT m.work_type_id)
+            FROM job_position_work_type link
+            JOIN job_position p ON p.id = link.job_position_id
+            JOIN work_type_kpi m ON m.work_type_id = link.work_type_id
+            GROUP BY p.code ORDER BY p.code
+            """);
+        Assert.Equal(["PGD_DIRECTOR=15", "SALES=15", "SALES_MANAGER=15"], positionLinks);
     }
 
-    private async Task<List<string>> QueryAsync(string sql)
+    private async Task<List<string>> QueryAsync(string sql, string? connectionString = null)
     {
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await using var connection = new NpgsqlConnection(connectionString ?? fixture.ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync();

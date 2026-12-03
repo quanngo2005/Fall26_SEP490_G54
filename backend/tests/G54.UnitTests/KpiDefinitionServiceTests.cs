@@ -313,6 +313,88 @@ public sealed class KpiDefinitionServiceTests
         Assert.Equal("New Name", updated.Name);
     }
 
+    [Theory]
+    [InlineData(EvaluationProfileStatus.Draft, true)]
+    [InlineData(EvaluationProfileStatus.Active, true)]
+    [InlineData(EvaluationProfileStatus.PendingApproval, true)]
+    [InlineData(EvaluationProfileStatus.Inactive, false)]
+    public async Task UpdateKpiAsync_RemovingPositionChecksProfilesUsingTheKpi(
+        EvaluationProfileStatus status, bool blocksRemoval)
+    {
+        using var context = CreateInMemoryDbContext();
+        var group = new KpiGroup
+        {
+            Id = Guid.NewGuid(),
+            Code = "SALES",
+            Name = "Sales",
+            Status = KpiStatus.Active,
+        };
+        var position = new JobPosition
+        {
+            Id = Guid.NewGuid(),
+            Code = "SALES",
+            Title = "Sales",
+            Status = RecordStatus.Active,
+        };
+        var kpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-SALES",
+            Name = "Sales KPI",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Active,
+            JobPositions = [position],
+        };
+        var profile = new EvaluationProfile
+        {
+            Id = Guid.NewGuid(),
+            JobPositionId = position.Id,
+            Code = "EP-SALES",
+            Name = "Sales profile",
+            Status = status,
+        };
+        context.AddRange(group, kpi, profile, new EvaluationProfileItem
+        {
+            Id = Guid.NewGuid(),
+            EvaluationProfileId = profile.Id,
+            KpiDefinitionId = kpi.Id,
+            WeightPercent = 100m,
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var service = new KpiDefinitionService(context);
+        var dto = new KpiDefinitionSaveDto
+        {
+            KpiGroupId = group.Id,
+            Code = kpi.Code,
+            Name = kpi.Name,
+            Unit = kpi.Unit,
+            AggregationType = "SUM",
+            Direction = "HIGHER_BETTER",
+            JobPositionIds = [],
+        };
+
+        if (blocksRemoval)
+        {
+            var exception = await Assert.ThrowsAsync<ConflictException>(() => service.UpdateKpiAsync(kpi.Id, dto));
+            Assert.Equal(409, exception.StatusCode);
+            Assert.Equal(ErrorCodes.KpiPositionInUse, exception.ErrorCode);
+            Assert.Contains(profile.Code, exception.Message, StringComparison.Ordinal);
+            var stored = await service.GetKpiByIdAsync(kpi.Id);
+            Assert.NotNull(stored?.JobPositions);
+            Assert.Equal(position.Id, Assert.Single(stored.JobPositions).Id);
+        }
+        else
+        {
+            var updated = await service.UpdateKpiAsync(kpi.Id, dto);
+            Assert.NotNull(updated.JobPositions);
+            Assert.Empty(updated.JobPositions);
+        }
+    }
+
     [Fact]
     public async Task ChangeStatusAsync_ValidStatus_UpdatesStatus()
     {
