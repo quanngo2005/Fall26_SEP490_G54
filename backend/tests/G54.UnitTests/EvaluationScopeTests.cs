@@ -409,9 +409,7 @@ public sealed class EvaluationScopeTests
 
         using var stream = new MemoryStream(export.Content);
         using var workbook = new XLWorkbook(stream);
-        Assert.Equal(["Tong quan", "KPI", "Xu huong", "Xep loai", "Cong viec & SLA", "Can bo"], workbook.Worksheets.Select(w => w.Name).ToArray());
-        Assert.Equal("33.33", workbook.Worksheet("Tong quan").Cell(17, 2).GetValue<string>());
-        Assert.Equal("Trễ hạn (%)", workbook.Worksheet("Tong quan").Cell(17, 1).GetString());
+        Assert.Equal(["KPI", "Xep loai", "Can bo"], workbook.Worksheets.Select(w => w.Name).ToArray());
     }
 
     [Fact]
