@@ -49,6 +49,8 @@
 
 /* Step body: the quarter split (2), department allocation (3) or the publish panel (4). */
 .wizard-body {
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #fff;
@@ -130,4 +132,30 @@
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .wizard-body {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wizard-body {
+    padding: 12px;
+  }
+  .wizard-step {
+    height: auto;
+    min-height: 30px;
+    padding: 4px 10px;
+    white-space: normal;
+    text-align: left;
+  }
+  .allocation-view-switch {
+    justify-content: stretch;
+  }
+  .view-switch-tab {
+    flex: 1 1 0;
+    text-align: center;
+  }
 }

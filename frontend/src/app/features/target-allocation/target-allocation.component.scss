@@ -74,7 +74,9 @@
 }
 
 .search-input {
-  min-width: 220px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .new-employee-note {
@@ -157,6 +159,7 @@
 
 .alloc-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 16px;
