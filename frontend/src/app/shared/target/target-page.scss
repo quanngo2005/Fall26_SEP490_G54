@@ -8,7 +8,9 @@
 .page-actions {
   display: flex;
   flex-wrap: wrap;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 12px;
   margin-left: auto;
@@ -24,6 +26,17 @@
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
+}
+
+@media (max-width: 900px) {
+  .suggest-anchor {
+    position: static;
+  }
+
+  .suggest-popover-anchor {
+    left: 0;
+    right: 0;
+  }
 }
 
 .page-actions > .select {
