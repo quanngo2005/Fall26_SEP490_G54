@@ -274,12 +274,16 @@ public sealed partial class TargetSetupServiceTests
         return dept.Id;
     }
 
-    /// <summary>Two departments, each with one employee whose evaluation profile holds <paramref name="kpiId"/>.</summary>
+    /// <summary>
+    /// Two departments, each with one employee whose job position carries <paramref name="kpiId"/>, both as a direct
+    /// position ↔ KPI link and through its evaluation profile, so the department is eligible under either rule.
+    /// </summary>
     private static async Task<(Guid DeptA, Guid DeptB)> AddStaffedDepartmentsAsync(Fixture f, Guid kpiId)
     {
         var deptA = await AddDepartmentAsync(f, "DEPT-A");
         var deptB = await AddDepartmentAsync(f, "DEPT-B");
         var jobPosition = new JobPosition { Id = Guid.NewGuid(), Code = $"JP-{kpiId:N}"[..12], Title = "Teller", Status = RecordStatus.Active, LastSyncAt = DateTimeOffset.UtcNow };
+        jobPosition.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == kpiId));
         var profile = new EvaluationProfile
         {
             Id = Guid.NewGuid(),
