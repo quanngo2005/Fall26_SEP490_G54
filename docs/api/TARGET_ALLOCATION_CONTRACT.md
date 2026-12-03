@@ -67,10 +67,17 @@ transaction. 0 valid rows -> 422 `TARGET_IMPORT_NO_VALID_ROWS`, nothing written.
 (`branchId`, `year`, `targets: TargetNodeDto[]`) plus `committed`, `skipped`, and `needsReview` (true when any
 DRAFT child row was marked `NEEDS_REVIEW: re-imported`, G6). 201 on success.
 
-### `GET /import/template?year`
+### `GET /import/template?year[&branchId]`
 
 Workbook with the same layout as the sample file: ratio row 2, header row 4 with columns `Mã KPI, Tên KPI, Đơn vị,
 Chiều, Trọng số, Năm {year-1}, Năm {year}, Q1, Q2, Q3, Q4, Tổng hợp`, and a `Mã chi nhánh` cell.
+
+With `branchId` the template is pre-filled from the branch's year plan: one row per KPI of the plan (code, name, unit,
+`Chiều` as `HIGHER_BETTER`/`LOWER_BETTER`/`ON_TARGET`, `Năm {year-1}` = last year's branch target, `Năm {year}` and the
+SUM quarters when already set, `Tổng hợp` as `SUM`/`AVG`/`RATIO`/`NO_AGGREGATION`), plus a trailing column
+`Trạng thái KPI` (the plan row status) and a second sheet `Phân bổ phòng ban` (header row 3: `Mã KPI, Tên KPI, Đơn vị,
+Năm {year}`, then one column per department of the branch; `-` where the department has no staff for the KPI).
+The import reader ignores both additions, so the file stays importable as is.
 
 ### `GET /setup?branchId&year`
 
@@ -119,7 +126,7 @@ Phase 2 extends the response with wizard state and per-KPI status:
 
 `step` is one of: `IMPORT` (no branch-year), `QUARTER` (branch-year exists, quarters incomplete), `ALLOCATE` (quarters done, allocation incomplete), `PUBLISH` (all ready), `PUBLISHED` (already published).
 
-`quarters` counts every SUM and AVG KPI (AVG quarters equal the year value). `allocation` and `blockers` count SUM KPIs only: AVG, RATIO and NO_AGGREGATION KPIs keep one branch-wide value, are not allocated to departments (the per-KPI and bulk allocation endpoints exclude or reject them), and never block publishing.
+`quarters` and `allocation` count every SUM, AVG and RATIO KPI (D4, see "Year plan"): AVG/RATIO quarters equal the year value, and an AVG/RATIO KPI is allocated when every staffed department has its own number (no total to match; done when no department is staffed). NO_AGGREGATION KPIs keep one branch-wide value. A KPI picked in the year plan without a branch number is a blocker. The per-KPI allocation endpoints below still accept SUM KPIs only.
 
 ### `GET /{branchYearId}/quarter-split`
 
@@ -314,6 +321,65 @@ Validation:
 - 422 `TARGET_PUBLISH_BLOCKED` if any KPI is incomplete, with `details` listing the blockers.
 
 Sets branch-year, branch-quarters, department-years and department-quarters to `ACTIVE`, `ApprovedAt = now`, in one transaction. Writes an AuditLog. **Does not generate month/day rows** (out of scope). Triggers `validate_target_children_sum` (DB trigger) on commit.
+
+## Year plan (BM: year numbers first, quarters second)
+
+Replaces the import → quarter split → allocation order of Phase 2 for the BM screen (D1, 02/12/2026). Same rows as
+Phase 2 (branch-year, branch-quarter, dept-year `ORG`, dept-quarter `PERIOD`, all `DRAFT`), so `POST
+/{branchYearId}/publish` and `GET /setup` are unchanged in shape. Permission `target:manage`, branch access via
+`DepartmentAccessGuard`, `ApiResponse` envelope.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| `GET` | `/target-assignments/year-plan?branchId&year` | none | 200 |
+| `POST` | `/target-assignments/year-plan` | `{ "branchId", "year", "kpiIds": [guid] }` | 201 |
+| `PUT` | `/target-assignments/year-plan/kpis` | `{ "branchId", "year", "add": [guid], "remove": [guid] }` | 200 |
+| `PUT` | `/target-assignments/year-plan/cells` | `{ "branchId", "year", "cells": [{ "kpiId", "departmentId": guid or null, "value": number or null, "source": "USER" or "SUGGESTED" or "IMPORTED" or null }] }` | 200 |
+| `PUT` | `/target-assignments/year-plan/quarters` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarters": [4 × number or null], "sources": [4 × source or null] or null }] }` | 200 |
+
+Every route returns the full plan (`data`) below.
+
+```json
+{
+  "branchId": "guid", "branchCode": "CN-HN", "year": 2027, "hasYearPeriod": true,
+  "status": "NONE | DRAFT | ACTIVE", "historyYears": [2025, 2026],
+  "departments": [{ "id": "guid", "code": "CN-HN-KD", "name": "Phòng Kinh doanh" }],
+  "kpis": [{
+    "kpiId": "guid", "code": "DU_NO", "name": "Dư nợ", "unit": "VND", "aggregationType": "SUM",
+    "direction": "HIGHER_BETTER", "groupCode": "KD", "groupName": "Kinh doanh", "branchYearId": "guid", "status": "DRAFT",
+    "year": { "value": 2681855000000, "source": "SUGGESTED" },
+    "quarters": [{ "value": 250000000000, "source": null }, "… 4 items"],
+    "history": [{ "year": 2026, "target": 1200000000000, "actual": 2438050000000, "actualQuarters": [228000000000, null, null, null] }],
+    "departments": [{
+      "departmentId": "guid", "eligible": true, "headcount": 9, "deptYearId": "guid or null",
+      "year": { "value": 2027267000000, "source": "USER" }, "quarters": ["4 × { value, source }"], "history": ["as above"]
+    }]
+  }],
+  "catalog": [{ "kpiId": "guid", "code": "CSAT", "name": "…", "unit": "điểm", "aggregationType": "AVG", "groupName": "…", "hadPreviousYearTarget": false }]
+}
+```
+
+Rules:
+- A value of `null` means "not entered". A KPI picked for the year with no branch number is stored as `target_value 0`,
+  `value_source = 'EMPTY'` and returned as `null`; it blocks publishing (`GET /setup` blocker).
+- `value_source` (`USER`/`SUGGESTED`/`IMPORTED`) is kept per DRAFT row so the screen can colour suggested and imported
+  numbers and clear the suggested ones after a reload. Import commit sets `IMPORTED`.
+- D4: SUM, AVG and RATIO KPIs take a number per department; NO_AGGREGATION stays one branch value (a department cell
+  for it is 400). Only SUM KPIs must have department years equal to the branch year and department quarters adding
+  up to the branch quarters. AVG/RATIO department quarters are stored equal to the department year (written with
+  the year). An AVG/RATIO KPI no department is staffed for keeps its branch number and does not block publishing.
+- Department cells need a department of the branch (422 `TARGET_DEPARTMENT_NOT_IN_BRANCH`) with staff for the KPI
+  (headcount > 0 through evaluation profiles / work types at 01/01 of the year, 422 `TARGET_DEPARTMENT_NOT_ELIGIBLE`).
+  `value: null` deletes the department-year row and its quarters.
+- Quarters are only for SUM KPIs (400 otherwise). A department row needs its department year first (409
+  `TARGET_QUARTERS_NOT_READY`). The branch quarters of a KPI split by department are recomputed as the department
+  totals; a KPI with no department takes its branch quarters directly (`departmentId: null`, 400 when it has departments).
+- All writes need the year period `OPEN` (409 `TARGET_PERIOD_NOT_OPEN`, also when the year period does not exist yet:
+  create it first with `POST /evaluation-periods/years`) and the KPI row `DRAFT` (409 `TARGET_INVALID_STATE`); a locked
+  quarter returns 409 `PERIOD_LOCKED`. `POST` returns 409 `TARGET_INVALID_STATE` when the year already has targets and
+  422 `TARGET_IMPORT_KPI_INACTIVE` for an unknown or inactive KPI.
+- `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
+  by quarter (a team counts for its department; SUM KPIs add up, other KPIs average).
 
 ## Phase 3: Tier 3 employee allocation (department -> employee)
 

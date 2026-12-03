@@ -565,10 +565,12 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^1]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^2]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^3]);
-        var migrations = allMigrations[..^3];
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^1]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^2]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^3]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^4]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^5]);
+        var migrations = allMigrations[..^5];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

@@ -111,6 +111,20 @@ describe('Shared workspace layout', () => {
     user.set(null);
     expect(navigation.items()).toEqual([]);
   });
+  it('offers the year target plan to the branch manager only, right before the target overview', () => {
+    signIn(['BRANCH_MANAGER']);
+    const navigation = TestBed.inject(NavigationService);
+    const ids = navigation.items().map((item) => item.id);
+    expect(ids.indexOf('targetPlan')).toBe(ids.indexOf('targetOverview') - 1);
+    expect(navigation.items().find((item) => item.id === 'targetPlan')?.route).toBe(
+      '/target-setup',
+    );
+
+    signIn(['DEPT_MANAGER']);
+    expect(navigation.items().some((item) => item.id === 'targetPlan')).toBeFalse();
+    signIn(['BRANCH_MANAGER'], ['ORGANIZATION_READ']);
+    expect(navigation.items().some((item) => item.id === 'targetPlan')).toBeFalse();
+  });
   it('unions multiple roles without duplicates', () => {
     signIn(['EMPLOYEE', 'DEPT_MANAGER', 'VERIFIER']);
     const ids = TestBed.inject(NavigationService)

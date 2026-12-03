@@ -7,7 +7,6 @@ import {
   KpiAllocation,
   PublishResult,
   QuarterSplit,
-  SaveKpiAllocationRequest,
   SaveQuarterSplitRequest,
   TargetAssignment,
   TargetAssignmentFeedback,
@@ -176,15 +175,6 @@ export class TargetAssignmentService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** `GET /target-assignments/{branchYearId}/kpis/{kpiId}/allocation`: one KPI's department allocation. */
-  getKpiAllocation(branchYearId: string, kpiId: string): Observable<KpiAllocation> {
-    return this.http
-      .get<ApiResponse<KpiAllocation>>(
-        `${this.url}/${encodeURIComponent(branchYearId)}/kpis/${encodeURIComponent(kpiId)}/allocation`,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
   /**
    * `GET /target-assignments/{branchYearId}/allocations`: every allocatable KPI's department allocation in one
    * call (matrix view), ordered by KPI group code then KPI code. Omits ratio KPIs and KPIs whose quarter split
@@ -194,20 +184,6 @@ export class TargetAssignmentService {
     return this.http
       .get<ApiResponse<KpiAllocation[]>>(
         `${this.url}/${encodeURIComponent(branchYearId)}/allocations`,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** `PUT /target-assignments/{branchYearId}/kpis/{kpiId}/allocation`: saves one KPI's department allocation. */
-  saveKpiAllocation(
-    branchYearId: string,
-    kpiId: string,
-    request: SaveKpiAllocationRequest,
-  ): Observable<KpiAllocation> {
-    return this.http
-      .put<ApiResponse<KpiAllocation>>(
-        `${this.url}/${encodeURIComponent(branchYearId)}/kpis/${encodeURIComponent(kpiId)}/allocation`,
-        request,
       )
       .pipe(map((response) => this.unwrap(response)));
   }

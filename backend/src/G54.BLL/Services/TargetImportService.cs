@@ -4,6 +4,7 @@ using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
+using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetImport;
 using G54.BLL.Services.Import.BranchYearTarget;
 using G54.DAL;
@@ -31,6 +32,8 @@ public sealed class TargetImportService(
     private const string AuditEntityName = "BranchYearTargetImport";
 
     public byte[] BuildTemplate(int year) => BranchYearTargetTemplateWriter.Write(year);
+
+    public byte[] BuildTemplate(int year, YearPlanDto plan) => BranchYearTargetTemplateWriter.Write(year, plan, plan.BranchCode);
 
     public async Task<TargetImportPreviewDto> PreviewAsync(
         Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken)
