@@ -71,12 +71,7 @@ public sealed class ImportApiFixture : IAsyncLifetime
 
         var admin = TestPostgres.AdminConnectionString!;
         _database = $"g54_import_it_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestSeedTemplate.CloneAsync(_database);
 
         var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
@@ -86,12 +81,6 @@ public sealed class ImportApiFixture : IAsyncLifetime
             .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
             .EnableServiceProviderCaching(false).Options);
         _provider = services.BuildServiceProvider();
-        await using (var scope = _provider.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Database.MigrateAsync();
-            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
-        }
 
         await StartApiAsync(connectionString, TestRedis.ConnectionString!);
     }
