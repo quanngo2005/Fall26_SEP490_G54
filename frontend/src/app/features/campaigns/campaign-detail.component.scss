@@ -84,6 +84,7 @@ td .progress-track {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 16px;
   border-bottom: 1px solid #e2e8f0;
@@ -183,6 +184,11 @@ h3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .overview {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .stats {
     grid-template-columns: 1fr;
   }
 }
