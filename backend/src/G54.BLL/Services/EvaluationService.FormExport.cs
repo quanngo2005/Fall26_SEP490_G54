@@ -20,11 +20,8 @@ public sealed partial class EvaluationService
         var generatedAt = timeProvider.GetUtcNow();
         var subtitle = BuildFormExportSubtitle(form, generatedAt);
 
-        using var workbook = new XLWorkbook();
-        workbook.Style.Font.FontName = "Segoe UI";
-        workbook.Style.Font.FontSize = 10;
+        using var workbook = G54.BLL.Common.Export.ExcelExportHelper.CreateWorkbook();
 
-        WriteFormSummarySheet(workbook.AddWorksheet("Tong quan"), form, generatedAt, subtitle);
         WriteFormCriteriaSheet(workbook.AddWorksheet("Tieu chi & KPI"), form, subtitle);
         WriteFormRiskSheet(workbook.AddWorksheet("Su kien rui ro"), form, subtitle);
 
@@ -34,77 +31,6 @@ public sealed partial class EvaluationService
         return new EvaluationFormExportDto(
             stream.ToArray(),
             $"danh-gia-nhan-vien-{SanitizeFileNameSegment(form.Employee.EmployeeCode)}-{SanitizeFileNameSegment(form.Period.Code)}.xlsx");
-    }
-
-    private static void WriteFormSummarySheet(
-        IXLWorksheet sheet,
-        EvaluationFormDto form,
-        DateTimeOffset generatedAt,
-        string subtitle)
-    {
-        var qualitativeGroups = form.CriteriaGroups.Where(g => g.IsQualitative).ToList();
-        decimal? qualitativeAverage = qualitativeGroups.Count == 0
-            ? form.CurrentEvaluation.GeneralQualitativeScore
-            : qualitativeGroups.Where(g => g.QualitativeScore.HasValue).Select(g => g.QualitativeScore!.Value).ToList() switch
-            {
-                { Count: > 0 } values => Math.Round(values.Average(), 2, MidpointRounding.AwayFromZero),
-                _ => null,
-            };
-
-        object?[][] rows =
-        [
-            ["Mã nhân viên", form.Employee.EmployeeCode],
-            ["Họ và tên", form.Employee.FullName],
-            ["Phòng ban", form.Employee.DepartmentName],
-            ["Vị trí công việc", form.Employee.JobPositionTitle],
-            ["Kỳ đánh giá", $"{form.Period.Code} · {form.Period.Name}"],
-            ["Thời gian kỳ", $"{form.Period.StartDate:dd/MM/yyyy} - {form.Period.EndDate:dd/MM/yyyy}"],
-            ["Trạng thái kỳ", form.Period.Status],
-            ["Hồ sơ đánh giá", $"{form.Profile.Code} · {form.Profile.Name} (v{form.Profile.Version})"],
-            ["Trạng thái phiếu", FormatEvaluationStatusLabel(form.CurrentEvaluation.Status)],
-            ["Người đánh giá", form.CurrentEvaluation.ReviewerName],
-            ["Điểm PE", form.Summary.TotalScore],
-            ["Điểm đánh giá (trước phạt)", form.Summary.WeightedScore],
-            ["Điểm trừ rủi ro", form.Summary.TotalRiskPenalty],
-            ["Điểm định tính", qualitativeAverage],
-            ["Kỳ trước so sánh", form.PreviousPeriod?.PeriodCode],
-            ["Điểm kỳ trước", form.PreviousPeriod?.TotalScore],
-            ["Hạng kỳ trước", form.PreviousPeriod?.Tier],
-            ["Chênh lệch với kỳ trước", form.PreviousPeriod?.ScoreDifference],
-            ["Kết quả công việc chờ duyệt", form.PendingSubmissionCount],
-            ["Khiếu nại đang mở", form.OpenAppealCount],
-            ["Yêu cầu kèm cặp", form.CurrentEvaluation.CoachingRequired ? "Có" : "Không"],
-            ["Kế hoạch kèm cặp", form.CurrentEvaluation.CoachingPlan],
-            ["Nhận xét đánh giá", form.CurrentEvaluation.Comment],
-            ["Thời điểm xuất", generatedAt.ToString("u", CultureInfo.InvariantCulture)],
-        ];
-
-        WriteExportTable(
-            sheet,
-            "BÁO CÁO ĐÁNH GIÁ HIỆU SUẤT NHÂN VIÊN",
-            subtitle,
-            ["Chỉ mục", "Giá trị"],
-            rows,
-            [null, "#,##0.##"],
-            maxColumnWidth: 56);
-
-        for (var i = 0; i < rows.Length; i++)
-        {
-            var label = rows[i][0] as string;
-            var valueCell = sheet.Cell(ExportHeaderRow + 1 + i, 2);
-            if (label is "Xếp hạng đề xuất" or "Hạng kỳ trước" && valueCell.GetString().Length > 0)
-            {
-                StyleBadge(valueCell, TierTone(valueCell.GetString()));
-            }
-            else if (label == "Trạng thái phiếu")
-            {
-                StyleBadge(valueCell, EvaluationStatusTone(form.CurrentEvaluation.Status));
-            }
-            else if (label is "Giải thích xếp hạng" or "Kế hoạch kèm cặp" or "Nhận xét đánh giá")
-            {
-                valueCell.Style.Alignment.WrapText = true;
-            }
-        }
     }
 
     private static void WriteFormCriteriaSheet(
@@ -244,8 +170,17 @@ public sealed partial class EvaluationService
         }
     }
 
-    private static string BuildFormExportSubtitle(EvaluationFormDto form, DateTimeOffset generatedAt) =>
-        $"{form.Employee.EmployeeCode} · {form.Employee.FullName} · {form.Employee.DepartmentName} · Kỳ: {form.Period.Code} ({form.Period.Name}) · Xuất ngày {generatedAt:dd/MM/yyyy}";
+    private static string BuildFormExportSubtitle(EvaluationFormDto form, DateTimeOffset generatedAt)
+    {
+        var scoreText = form.Summary.TotalScore.HasValue
+            ? $" · Điểm PE: {form.Summary.TotalScore.Value:0.##}"
+            : string.Empty;
+        var penaltyText = form.Summary.TotalRiskPenalty > 0m
+            ? $" · Trừ rủi ro: -{form.Summary.TotalRiskPenalty:0.##}"
+            : string.Empty;
+        var statusLabel = FormatEvaluationStatusLabel(form.CurrentEvaluation.Status);
+        return $"{form.Employee.EmployeeCode} · {form.Employee.FullName} · {form.Employee.DepartmentName} · Kỳ: {form.Period.Code} ({form.Period.Name}) · Trạng thái: {statusLabel}{scoreText}{penaltyText} · Xuất ngày {generatedAt:dd/MM/yyyy}";
+    }
 
     private static string SanitizeFileNameSegment(string value)
     {
@@ -261,14 +196,6 @@ public sealed partial class EvaluationService
         "SUBMITTED" => "Đã nộp BM",
         "FINAL" => "Đã chốt",
         _ => status,
-    };
-
-    private static (string Fill, string Font) EvaluationStatusTone(string status) => status switch
-    {
-        "FINAL" => ExportGoodTone,
-        "CALCULATED" or "SUBMITTED" => ExportInfoTone,
-        "DISPUTED" => ExportBadTone,
-        _ => ExportWarnTone,
     };
 
     private static (string Fill, string Font) RiskSeverityTone(string severity) => severity switch

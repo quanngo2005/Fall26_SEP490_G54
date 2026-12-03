@@ -1,0 +1,249 @@
+/* Collapsible KPI / department cards of the year plan (SVG review 01-05). */
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kpi-cols {
+  grid-template-columns:
+    18px minmax(190px, 1.6fr)
+    62px 88px 96px 54px 132px 74px 136px 74px 112px 18px;
+}
+.scope-cols {
+  grid-template-columns: 22px minmax(240px, 2fr) 200px 160px 160px;
+}
+.quarter-cols {
+  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 70px 104px repeat(4, 88px) 136px 112px;
+}
+.colhead,
+.card-line {
+  display: grid;
+  align-items: center;
+  gap: 0 8px;
+}
+.colhead {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 4px 11px;
+  background: #f2f4f6;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6b7178;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  .hi {
+    color: #001629;
+  }
+}
+.group {
+  margin: 8px 2px 0;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b7178;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.card {
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  background: #fff;
+  &.is-open {
+    border-color: #1f6fc4;
+    box-shadow: 0 0 0 1px #1f6fc4;
+  }
+}
+.card-line {
+  padding: 7px 10px;
+  border-radius: 8px;
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &.expandable {
+    cursor: pointer;
+    &:hover {
+      background: #f6f9fd;
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid #1f6fc4;
+  }
+}
+.is-open > .card-line {
+  background: #e3eefa;
+  border-radius: 8px 8px 0 0;
+}
+.caret {
+  color: #1f6fc4;
+  font-size: 10px;
+  text-align: center;
+}
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  b {
+    font: 700 12.5px var(--font-mono, Consolas, monospace);
+  }
+  b.plain {
+    font: 700 13.5px inherit;
+  }
+  small {
+    color: #6b7178;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.nr {
+  text-align: right;
+  font-family: var(--font-mono, Consolas, monospace);
+}
+.colhead .nr {
+  font-family: inherit;
+}
+.muted {
+  color: #6b7178;
+}
+.bad {
+  color: #b3261e;
+  font-weight: 700;
+}
+.branch-input {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid #c3c7ce;
+  border-radius: 6px;
+  font: 700 13px var(--font-mono, Consolas, monospace);
+  text-align: right;
+  &:focus {
+    outline: 2px solid #e3eefa;
+    border-color: #1f6fc4;
+  }
+  &.tone-empty {
+    border-style: dashed;
+  }
+  &.tone-suggested {
+    background: #eaf8f2;
+    color: #0c6e4a;
+    font-style: italic;
+  }
+  &.tone-imported {
+    background: #e8f1fc;
+    color: #12457a;
+  }
+}
+.delta {
+  font-weight: 700;
+  font-size: 12px;
+  &.up {
+    color: #0b7a2a;
+  }
+  &.down {
+    color: #b3261e;
+  }
+}
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  .bar {
+    width: 56px;
+    height: 6px;
+    border-radius: 3px;
+    background: #e0e3e5;
+    overflow: hidden;
+    i {
+      display: block;
+      height: 100%;
+      background: #d99a00;
+      &.done {
+        background: #0ca30c;
+      }
+    }
+  }
+  small {
+    color: #42474d;
+    font-weight: 600;
+  }
+}
+.rdot {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #e5302a;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.status {
+  font-size: 12px;
+  color: #42474d;
+  font-weight: 600;
+}
+.st {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  &.st-ok {
+    background: #0ca30c;
+  }
+  &.st-warn {
+    background: #d99a00;
+  }
+  &.st-err {
+    background: #e5302a;
+  }
+}
+.icon-btn {
+  border: 0;
+  background: none;
+  color: #9aa1a9;
+  cursor: pointer;
+  &:hover {
+    color: #b3261e;
+  }
+}
+.card-body {
+  padding: 10px;
+}
+.body-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1200px) {
+  .body-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.empty {
+  padding: 16px;
+  color: #6b7178;
+  text-align: center;
+}
+.quarter-body {
+  margin-top: 10px;
+  grid-template-columns: minmax(0, 560px) auto;
+}
+.note {
+  margin: 0 0 4px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f7f9fb;
+  color: #42474d;
+  font-size: 12.5px;
+}

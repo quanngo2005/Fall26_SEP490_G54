@@ -64,7 +64,7 @@ public static class XlsxBuilder
     public static readonly string[] EmployeeHeaders =
         ["Mã chi nhánh*", "Tên chi nhánh*", "Mã CN cha", "Mã phòng ban*", "Tên phòng ban*", "Đơn vị cha", "Mã NV*", "Họ tên*", "Email*", "Vị trí*", "Mã quản lý trực tiếp", "Trạng thái*"];
 
-    public static object?[] Emp(string code, string name, string email, string position = "TELLER", string? manager = null, string status = "ACTIVE",
+    public static object?[] Emp(string code, string name, string email, string position = "SALES_OFFICER", string? manager = null, string status = "ACTIVE",
         string branch = "ITB", string dept = "IT-DEPT") =>
         [branch, "CN Integration", null, dept, "Phòng Integration", branch, code, name, email, position, manager, status];
 

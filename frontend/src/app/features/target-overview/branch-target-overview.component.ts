@@ -288,17 +288,12 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
       });
   }
 
-  /** G19: nothing imported yet -> import modal; a draft -> continue in the wizard; published -> no button. */
+  /** G19: opens the year plan (it offers the KPI sets when nothing is set up yet); published -> no button. */
   protected openSetup(): void {
     const year = this.year();
-    if (!this.canManageTargets() || !this.branchId() || year === null) {
-      return;
-    }
-    if (this.setup()?.status === 'DRAFT') {
+    if (this.canManageTargets() && this.branchId() && year !== null) {
       void this.router.navigate(['/target-setup', year]);
-      return;
     }
-    this.showImportModal.set(true);
   }
 
   /** Always-visible "Nhập chỉ tiêu từ Excel": same modal, available until the year is published. */
@@ -320,13 +315,11 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
     }
   }
 
-  /** "✦ Gợi ý chia quý": only for a target manager while the year's setup is still DRAFT. */
+  /** "✦ Gợi ý chia quý": only for a target manager while the year's setup is still DRAFT (the plan opens on its next step). */
   protected goToQuarterSuggestion(): void {
     const year = this.year();
     if (this.canManageTargets() && year !== null) {
-      void this.router.navigate(['/target-setup', year], {
-        queryParams: { step: 2, suggest: 1 },
-      });
+      void this.router.navigate(['/target-setup', year]);
     }
   }
 

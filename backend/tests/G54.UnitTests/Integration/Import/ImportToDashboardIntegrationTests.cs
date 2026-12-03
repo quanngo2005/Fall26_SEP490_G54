@@ -19,7 +19,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
     private const string Admin = "NV013";
     private const string Assignee = "NV005";
     private const string Referrer = "NV004";
-    private const string Manager = "NV002";
+    private const string Manager = "NV011";
     private const decimal TargetValue = 10m;
     private static int _nextYear = 2080;
 

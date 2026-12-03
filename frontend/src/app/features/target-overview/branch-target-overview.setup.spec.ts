@@ -98,19 +98,17 @@ describe('BranchTargetOverviewComponent setup button', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('opens the import modal when nothing was imported yet', async () => {
+  it('opens the year plan when nothing was set up yet', async () => {
     const fixture = await render('NONE');
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
 
     expect(targetApi.getSetup).toHaveBeenCalledWith('b', 2026);
     setupButton(fixture)!.click();
-    fixture.detectChanges();
 
-    expect(
-      (fixture.nativeElement as HTMLElement).querySelector('app-import-branch-target-modal'),
-    ).not.toBeNull();
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026]);
   });
 
-  it('continues a draft in the setup wizard', async () => {
+  it('continues a draft in the year plan', async () => {
     const fixture = await render('DRAFT');
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
 

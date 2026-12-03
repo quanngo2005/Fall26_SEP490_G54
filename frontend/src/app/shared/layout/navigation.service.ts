@@ -37,6 +37,7 @@ export type MenuKey =
   | 'importHistory'
   | 'teamPerformance'
   | 'targetsAndCampaigns'
+  | 'targetPlan'
   | 'targetOverview'
   | 'branchWork'
   | 'branchPerformance'
@@ -129,6 +130,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'branchPerformance',
     'departmentPerformance',
     'businessObjectives',
+    'targetPlan',
     'targetOverview',
     'targetsAndCampaigns',
     'kpiDefinitions',
@@ -244,6 +246,13 @@ const ITEMS: readonly NavigationItem[] = [
     permission: 'TRANSACTION_IMPORT_MANAGE',
   },
   { id: 'teamPerformance', icon: 'teamPerformance', route: '/evaluations' },
+  {
+    // SCR-STRAT-04 year plan: `/target-setup` opens the plan year (app.routes.ts).
+    id: 'targetPlan',
+    icon: 'targetsAndCampaigns',
+    route: '/target-setup',
+    permission: 'TARGET_MANAGE',
+  },
   {
     id: 'targetOverview',
     icon: 'targetsAndCampaigns',
@@ -366,6 +375,7 @@ export class NavigationService {
     '/kpi-definitions',
     '/campaigns',
     '/target-overview',
+    '/target-setup',
     '/sidebar-settings',
     '/system-parameters',
     '/ranking-studio',

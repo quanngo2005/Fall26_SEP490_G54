@@ -48,6 +48,7 @@ last password change timestamp, and merged audit/authentication history (`histor
 Body: `{ employeeId, username, roleId, mustChangePassword }`.
 Returns `201 Created` with `ApiResponse<CreateUserAccountResult>` (`account` + one-time `temporaryPassword`).
 Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`.
+The role must be the one mapped from the employee's job position (`suggestedRoleId`, `PositionMapping`), otherwise `400 ROLE_POSITION_MISMATCH`. A position with no mapping accepts any active role.
 
 ### 6. Update account role (SCR-ADM-02-M1)
 
@@ -55,6 +56,7 @@ Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`.
 
 Body: `{ roleId }`.
 Returns `200 OK` with updated `ApiResponse<UserAccountDetail>`.
+Same rule as create: a role other than the one mapped from the job position returns `400 ROLE_POSITION_MISMATCH`. To change the role, change the employee's job position (`PUT /employees/{id}` or the employee import), which moves the account onto the new role.
 
 ### 7. Reset password
 

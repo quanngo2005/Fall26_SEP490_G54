@@ -1,0 +1,535 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { PlanCellInput, PlanKpi } from '../../../core/target-plan.models';
+import { PlanBarsComponent } from './plan-charts.component';
+import {
+  GridCell,
+  GridChange,
+  GridColumn,
+  GridNotice,
+  GridParse,
+  GridRow,
+  PlanGridComponent,
+} from './plan-grid.component';
+import { pctOf } from './plan-number';
+import { TargetPlanStore } from './target-plan.store';
+
+export type PlanView = 'kpi' | 'dept';
+export type PlanFilter = 'all' | 'open' | 'sug';
+
+/** One grid of a card, built once per card and reading the store on every call (stable input references). */
+interface GridConfig {
+  columns: GridColumn[];
+  rows: () => GridRow[];
+  cell: (row: GridRow, col: GridColumn) => GridCell;
+  parse: (row: GridRow, col: GridColumn, text: string) => GridParse;
+  address: (row: GridRow, col: GridColumn) => string;
+  commit: (changes: GridChange[]) => void;
+}
+
+const BRANCH = '__branch';
+
+/**
+ * Step 1 of the year plan: one collapsible card per KPI (the branch number on the card line, the departments
+ * inside), or one card per department with its KPIs. Red dots count what is still empty.
+ */
+@Component({
+  selector: 'app-plan-year',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [PlanGridComponent, PlanBarsComponent],
+  templateUrl: './plan-year.component.html',
+  styleUrls: ['./plan-cards.scss'],
+})
+export class PlanYearComponent extends LocalizedComponent {
+  protected readonly store = inject(TargetPlanStore);
+
+  readonly view = input<PlanView>('kpi');
+  readonly query = input('');
+  readonly filter = input<PlanFilter>('all');
+  readonly compareTwoYears = input(false);
+  readonly notify = output<GridNotice>();
+
+  protected readonly openKpis = signal<ReadonlySet<string>>(new Set());
+  protected readonly openScopes = signal<ReadonlySet<string>>(new Set());
+  private readonly grids = new Map<string, GridConfig>();
+
+  protected readonly year = this.store.year;
+  protected readonly prevYear = this.store.prevYear;
+
+  /** KPI cards grouped by KPI group, after the search and status filters. */
+  protected readonly kpiGroups = computed(() => {
+    this.store.version();
+    const q = this.query().trim().toLowerCase();
+    const groups: { name: string; kpis: PlanKpi[] }[] = [];
+    for (const k of this.store.kpis()) {
+      const deptHit = this.store
+        .deptCells(k)
+        .some((d) => this.store.departmentName(d.departmentId).toLowerCase().includes(q));
+      if (q && !`${k.code} ${k.name}`.toLowerCase().includes(q) && !deptHit) {
+        continue;
+      }
+      if (this.filter() === 'open' && this.store.yearDone(k)) {
+        continue;
+      }
+      if (
+        this.filter() === 'sug' &&
+        k.year.source !== 'SUGGESTED' &&
+        !k.departments.some((d) => d.year.source === 'SUGGESTED')
+      ) {
+        continue;
+      }
+      const group = groups.at(-1);
+      if (group?.name === k.groupName) {
+        group.kpis.push(k);
+      } else {
+        groups.push({ name: k.groupName, kpis: [k] });
+      }
+    }
+    return groups;
+  });
+
+  /** Department cards: the branch first, then every department that is set for a KPI. */
+  protected readonly scopes = computed(() => {
+    this.store.version();
+    const q = this.query().trim().toLowerCase();
+    const all = [
+      { id: BRANCH, name: this.localization.targetPlan.branch },
+      ...this.store.departments().map((d) => ({ id: d.id, name: d.name })),
+    ];
+    return all
+      .map((s) => ({ ...s, kpis: this.kpisOfScope(s.id) }))
+      .filter((s) => s.kpis.length > 0)
+      .filter(
+        (s) =>
+          !q ||
+          s.name.toLowerCase().includes(q) ||
+          s.kpis.some((k) => `${k.code} ${k.name}`.toLowerCase().includes(q)),
+      )
+      .filter((s) => this.filter() !== 'open' || this.missingInScope(s.id) > 0);
+  });
+
+  private kpisOfScope(scope: string): PlanKpi[] {
+    return scope === BRANCH
+      ? this.store.kpis()
+      : this.store
+          .kpis()
+          .filter((k) => this.store.deptCells(k).some((d) => d.departmentId === scope));
+  }
+
+  protected missingInScope(scope: string): number {
+    return this.kpisOfScope(scope).filter((k) => this.scopeValue(k, scope) === null).length;
+  }
+
+  private scopeValue(kpi: PlanKpi, scope: string): number | null {
+    return scope === BRANCH
+      ? kpi.year.value
+      : (kpi.departments.find((d) => d.departmentId === scope)?.year.value ?? null);
+  }
+
+  // ---------------------------------------------------------------- card actions
+
+  protected toggleKpi(id: string): void {
+    this.openKpis.update((s) => toggled(s, id));
+  }
+
+  protected toggleScope(id: string): void {
+    this.openScopes.update((s) => toggled(s, id));
+  }
+
+  expandAll(): void {
+    if (this.view() === 'kpi') {
+      this.openKpis.set(new Set(this.store.kpis().map((k) => k.kpiId)));
+    } else {
+      this.openScopes.set(new Set(this.scopes().map((s) => s.id)));
+    }
+  }
+
+  collapseAll(): void {
+    this.openKpis.set(new Set());
+    this.openScopes.set(new Set());
+  }
+
+  /** Opens the first card that still has something to fill. */
+  openFirstPending(): void {
+    const kpi = this.store
+      .kpis()
+      .find((k) => !this.store.yearDone(k) && this.store.deptCells(k).length);
+    if (kpi) {
+      this.openKpis.set(new Set([kpi.kpiId]));
+    }
+    const scope = this.scopes().find((s) => this.missingInScope(s.id) > 0);
+    if (scope) {
+      this.openScopes.set(new Set([scope.id]));
+    }
+  }
+
+  /** Branch number typed on the KPI card line (a number or a formula). */
+  protected saveBranch(kpi: PlanKpi, input: HTMLInputElement): void {
+    const parsed = this.store.read(input.value, kpi, null);
+    if ('error' in parsed) {
+      this.notify.emit({ kind: 'error', text: parsed.error });
+      input.value = this.store.format(kpi.year.value, kpi.unit);
+      return;
+    }
+    if (parsed.value !== kpi.year.value) {
+      this.store.saveCells([
+        { kpiId: kpi.kpiId, departmentId: null, value: parsed.value, source: 'USER' },
+      ]);
+    }
+  }
+
+  protected splitKpi(kpi: PlanKpi): void {
+    const cells = this.store.splitChanges(kpi);
+    const n = cells.length;
+    this.store.saveCells(cells, this.localization.targetPlan.fillEmpty);
+    this.notify.emit({
+      kind: 'ok',
+      text: n
+        ? this.localization.targetPlan.filled.replace('{n}', `${n}`)
+        : this.localization.targetPlan.nothingToFill,
+    });
+  }
+
+  protected clearKpi(kpi: PlanKpi): void {
+    const cells: PlanCellInput[] = this.store
+      .deptCells(kpi)
+      .filter((d) => d.year.value !== null)
+      .map((d) => ({ kpiId: kpi.kpiId, departmentId: d.departmentId, value: null, source: null }));
+    this.store.saveCells(cells, this.localization.targetPlan.clearDepartments);
+  }
+
+  protected removeKpi(kpi: PlanKpi): void {
+    this.store.updateKpis([], [kpi.kpiId]);
+  }
+
+  // ---------------------------------------------------------------- card line helpers
+
+  protected prev(kpi: PlanKpi) {
+    return kpi.history.find((h) => h.year === this.prevYear());
+  }
+
+  protected change(
+    now: number | null,
+    base: number | null | undefined,
+    kpi: PlanKpi,
+  ): { text: string; good: boolean } | null {
+    const p = pctOf(now, base ?? null);
+    if (p === null) {
+      return null;
+    }
+    const good = kpi.direction === 'LOWER_BETTER' ? p <= 0 : p >= 0;
+    return { text: `${p >= 0 ? '▲ +' : '▼ '}${p.toFixed(1).replace('.', ',')}%`, good };
+  }
+
+  /** A history number, or a dash when there is none. */
+  protected shown(value: number | null | undefined, kpi: PlanKpi): string {
+    return value == null ? '—' : this.store.format(value, kpi.unit);
+  }
+
+  protected percent(a: number | null | undefined, b: number | null | undefined): string {
+    return a == null || !b ? '—' : `${((a / b) * 100).toFixed(1).replace('.', ',')}%`;
+  }
+
+  protected inputTone(kpi: PlanKpi): string {
+    return kpi.year.value === null ? 'empty' : (kpi.year.source ?? 'USER').toLowerCase();
+  }
+
+  protected kpiStatus(kpi: PlanKpi): { text: string; tone: string } {
+    const t = this.localization.targetPlan.status;
+    if (kpi.year.value === null) {
+      return { text: t.noBranch, tone: 'err' };
+    }
+    const missing = this.store.missingDepts(kpi).length;
+    if (missing) {
+      return { text: t.missingDepts.replace('{n}', `${missing}`), tone: 'warn' };
+    }
+    const gap = this.store.deptGap(kpi);
+    if (gap !== null && gap < 0) {
+      return { text: t.short, tone: 'err' };
+    }
+    if (gap !== null && gap > 0) {
+      return { text: t.over, tone: 'err' };
+    }
+    return {
+      text: this.store.isSum(kpi) || !this.store.deptCells(kpi).length ? t.match : t.filled,
+      tone: 'ok',
+    };
+  }
+
+  protected scopeMedian(scope: string): number | null {
+    const values = this.kpisOfScope(scope)
+      .map((k) => {
+        const hist =
+          scope === BRANCH
+            ? k.history
+            : (k.departments.find((d) => d.departmentId === scope)?.history ?? []);
+        return pctOf(
+          this.scopeValue(k, scope),
+          hist.find((h) => h.year === this.prevYear())?.actual ?? null,
+        );
+      })
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b);
+    return values.length ? values[Math.floor(values.length / 2)] : null;
+  }
+
+  protected barGroups(kpi: PlanKpi) {
+    return this.store.deptCells(kpi).map((d) => {
+      const prev = d.history.find((h) => h.year === this.prevYear());
+      return {
+        label: this.store.departmentName(d.departmentId).replace(/^Phòng\s+/i, ''),
+        values: [prev?.target ?? null, prev?.actual ?? null, d.year.value],
+      };
+    });
+  }
+
+  protected formatter(kpi: PlanKpi): (v: number) => string {
+    return (v) => `${this.store.format(v, kpi.unit)} ${this.store.unitLabel(kpi.unit)}`;
+  }
+
+  // ---------------------------------------------------------------- grids
+
+  /** Grid of a KPI card: one row per department. */
+  protected kpiGrid(kpiId: string): GridConfig {
+    const key = `k:${kpiId}:${this.compareTwoYears()}`;
+    const cached = this.grids.get(key);
+    if (cached) {
+      return cached;
+    }
+    const t = this.localization.targetPlan;
+    const kpi = () => this.store.kpis().find((k) => k.kpiId === kpiId)!;
+    const dept = (row: GridRow) => kpi().departments.find((d) => d.departmentId === row.id);
+    const config: GridConfig = {
+      columns: [
+        { key: 'name', label: t.col.department, width: 200, frozen: true },
+        ...this.historyColumns(),
+        {
+          key: 'plan',
+          label: t.col.plan.replace('{year}', `${this.year()}`),
+          width: 124,
+          numeric: true,
+          editable: true,
+        },
+        {
+          key: 'vsActual',
+          label: t.col.vsActual.replace('{year}', `${this.prevYear()}`),
+          width: 96,
+          numeric: true,
+        },
+        { key: 'share', label: t.col.share, width: 140, numeric: true },
+      ],
+      rows: () => this.store.deptCells(kpi()).map((d) => ({ id: d.departmentId })),
+      cell: (row, col) => {
+        const k = kpi();
+        const d = dept(row);
+        const value = d?.year.value ?? null;
+        const prev = d?.history.find((h) => h.year === this.prevYear());
+        switch (col.key) {
+          case 'name':
+            return {
+              text: this.store.departmentName(row.id),
+              missing: value === null,
+              sub: t.headcount.replace('{n}', `${d?.headcount ?? 0}`),
+            };
+          case 'plan':
+            return {
+              text: this.store.format(value, k.unit),
+              edit: true,
+              value,
+              unit: k.unit,
+              tone: value === null ? 'empty' : sourceTone(d?.year.source),
+            };
+          case 'vsActual':
+            return {
+              text: '',
+              delta: this.change(value, prev?.actual, k) ?? { text: '—', good: true },
+            };
+          case 'share': {
+            if (!this.store.isSum(k)) {
+              return { text: '', delta: this.change(value, k.year.value, k) };
+            }
+            const prevShare = this.percent(
+              prev?.actual,
+              k.history.find((h) => h.year === this.prevYear())?.actual,
+            );
+            return { text: `${prevShare} → ${this.percent(value, k.year.value)}` };
+          }
+          default:
+            return this.historyCell(k, d?.history ?? [], col);
+        }
+      },
+      parse: (row, _col, text) => this.store.read(text, kpi(), row.id),
+      address: (row) => `${kpi().code} › ${this.store.departmentName(row.id)}`,
+      commit: (changes) =>
+        this.store.saveCells(
+          changes.map((c) => ({
+            kpiId: kpiId,
+            departmentId: c.rowId,
+            value: c.value,
+            source: 'USER',
+          })),
+        ),
+    };
+    this.grids.set(key, config);
+    return config;
+  }
+
+  /** Grid of a department card (or the branch card): one row per KPI. */
+  protected scopeGrid(scope: string): GridConfig {
+    const key = `s:${scope}:${this.compareTwoYears()}`;
+    const cached = this.grids.get(key);
+    if (cached) {
+      return cached;
+    }
+    const t = this.localization.targetPlan;
+    const isBranch = scope === BRANCH;
+    const kpi = (row: GridRow) => this.store.kpis().find((k) => k.kpiId === row.id)!;
+    const historyOf = (k: PlanKpi) =>
+      isBranch ? k.history : (k.departments.find((d) => d.departmentId === scope)?.history ?? []);
+    const valueOfRow = (k: PlanKpi) => this.scopeValue(k, scope);
+    const sourceOf = (k: PlanKpi) =>
+      isBranch ? k.year.source : k.departments.find((d) => d.departmentId === scope)?.year.source;
+    const config: GridConfig = {
+      columns: [
+        { key: 'kpi', label: t.col.kpi, width: 260, frozen: true },
+        { key: 'unit', label: t.col.unit, width: 76 },
+        ...this.historyColumns(),
+        {
+          key: 'plan',
+          label: t.col.plan.replace('{year}', `${this.year()}`),
+          width: 124,
+          numeric: true,
+          editable: true,
+        },
+        {
+          key: 'vsActual',
+          label: t.col.vsActual.replace('{year}', `${this.prevYear()}`),
+          width: 96,
+          numeric: true,
+        },
+        ...(isBranch
+          ? []
+          : [
+              {
+                key: 'branch',
+                label: t.col.branchPlan.replace('{year}', `${this.year()}`),
+                width: 116,
+                numeric: true,
+              },
+            ]),
+      ],
+      rows: () => {
+        const rows: GridRow[] = [];
+        let group = '';
+        for (const k of this.kpisOfScope(scope)) {
+          if (k.groupName !== group) {
+            group = k.groupName;
+            rows.push({ id: `band:${group}`, band: group });
+          }
+          rows.push({ id: k.kpiId });
+        }
+        return rows;
+      },
+      cell: (row, col) => {
+        const k = kpi(row);
+        const value = valueOfRow(k);
+        const prev = historyOf(k).find((h) => h.year === this.prevYear());
+        switch (col.key) {
+          case 'kpi':
+            return { text: k.code, sub: k.name, missing: value === null };
+          case 'unit':
+            return { text: this.store.unitLabel(k.unit) };
+          case 'plan':
+            return {
+              text: this.store.format(value, k.unit),
+              edit: true,
+              value,
+              unit: k.unit,
+              tone: value === null ? 'empty' : sourceTone(sourceOf(k)),
+            };
+          case 'vsActual':
+            return {
+              text: '',
+              delta: this.change(value, prev?.actual, k) ?? { text: '—', good: true },
+            };
+          case 'branch':
+            return {
+              text: this.store.format(k.year.value, k.unit),
+              value: k.year.value,
+              unit: k.unit,
+            };
+          default:
+            return this.historyCell(k, historyOf(k), col);
+        }
+      },
+      parse: (row, _col, text) => this.store.read(text, kpi(row), isBranch ? null : scope),
+      address: (row) =>
+        `${isBranch ? t.branch : this.store.departmentName(scope)} › ${kpi(row).code}`,
+      commit: (changes) =>
+        this.store.saveCells(
+          changes.map((c) => ({
+            kpiId: c.rowId,
+            departmentId: isBranch ? null : scope,
+            value: c.value,
+            source: 'USER',
+          })),
+        ),
+    };
+    this.grids.set(key, config);
+    return config;
+  }
+
+  private historyColumns(): GridColumn[] {
+    const t = this.localization.targetPlan.col;
+    const years = this.compareTwoYears()
+      ? [this.prevYear() - 1, this.prevYear()]
+      : [this.prevYear()];
+    return [
+      ...years.flatMap((y) => [
+        { key: `mt:${y}`, label: t.target.replace('{year}', `${y}`), width: 100, numeric: true },
+        { key: `tt:${y}`, label: t.actual.replace('{year}', `${y}`), width: 108, numeric: true },
+      ]),
+      { key: 'ht', label: t.achieved, width: 70, numeric: true },
+    ];
+  }
+
+  private historyCell(kpi: PlanKpi, history: PlanKpi['history'], col: GridColumn): GridCell {
+    const prev = history.find((h) => h.year === this.prevYear());
+    if (col.key === 'ht') {
+      return { text: this.percent(prev?.actual, prev?.target), tone: 'ro' };
+    }
+    const [kind, year] = col.key.split(':');
+    const h = history.find((x) => x.year === Number(year));
+    const value = kind === 'mt' ? (h?.target ?? null) : (h?.actual ?? null);
+    return {
+      text: value === null ? '—' : this.store.format(value, kpi.unit),
+      value,
+      unit: kpi.unit,
+      tone: 'ro',
+    };
+  }
+
+  protected readonly branchKey = BRANCH;
+}
+
+function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  return next;
+}
+
+function sourceTone(source: string | null | undefined): 'user' | 'sug' | 'imp' {
+  return source === 'SUGGESTED' ? 'sug' : source === 'IMPORTED' ? 'imp' : 'user';
+}

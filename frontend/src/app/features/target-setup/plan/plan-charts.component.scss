@@ -1,0 +1,39 @@
+.chart {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  background: #fff;
+}
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lbl {
+  font-size: 11px;
+  fill: #42474d;
+}
+.tick {
+  font-size: 9px;
+  fill: #6b7178;
+}
+.grid-line {
+  stroke: #e6e8ea;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #42474d;
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+}

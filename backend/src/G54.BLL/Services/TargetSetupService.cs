@@ -17,7 +17,7 @@ namespace G54.BLL.Services;
 /// <summary>
 /// Implementation of target quarter split, allocation, and publish (Phase 2, docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A).
 /// </summary>
-public sealed class TargetSetupService(
+public sealed partial class TargetSetupService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog,
     INotifier notifier, IDepartmentService departmentService) : ITargetSetupService
 {
@@ -26,13 +26,10 @@ public sealed class TargetSetupService(
     /// <summary>Only SUM KPIs are split additively over quarters; every other KPI keeps its year value in each quarter.</summary>
     private static bool IsPeriodAdditive(KpiAggregationType aggregation) => aggregation == KpiAggregationType.Sum;
 
-    /// <summary>RATIO and NO_AGGREGATION KPIs are one branch-wide value and are not split over quarters or departments.</summary>
-    private static bool IsBranchWide(KpiAggregationType aggregation) =>
-        aggregation is KpiAggregationType.Ratio or KpiAggregationType.NoAggregation;
-
     /// <summary>
-    /// Only SUM KPIs are allocated to departments in step 3. AVG KPIs keep one branch value (step 3 shows them as
-    /// "ngưỡng chung, không phân bổ"), so they are neither allocatable nor a publish blocker.
+    /// The per-KPI allocation endpoints (<c>PUT {branchYearId}/kpis/{kpiId}/allocation</c> and its mid-term adjustment)
+    /// still split SUM KPIs only. The year plan gives AVG / RATIO KPIs a number per department too
+    /// (<see cref="HasDepartmentNumbers"/>, D4).
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
@@ -388,11 +385,14 @@ public sealed class TargetSetupService(
             return result;
         }
 
-        // 1. Load all active employees in these departments
+        // 1. Load active employees in the requested departments and their subtrees.
+        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
+        var subtrees = departmentIds.ToDictionary(id => id, hierarchy.Subtree);
+        var employeeDepartmentIds = subtrees.Values.SelectMany(ids => ids).ToHashSet();
         var employees = await uow.Employees.Query(false)
             .AsNoTracking()
-            .Include(e => e.JobPosition)
-            .Where(e => departmentIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Where(e => employeeDepartmentIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Select(e => new { e.DepartmentId, e.JobPositionId })
             .ToListAsync(cancellationToken);
 
         if (employees.Count == 0)
@@ -400,41 +400,22 @@ public sealed class TargetSetupService(
             return result;
         }
 
-        var employeesByDept = employees.GroupBy(e => e.DepartmentId).ToDictionary(g => g.Key, g => g.ToList());
+        var employeesByDept = employees.ToLookup(e => e.DepartmentId);
         var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
 
-        // 2. Load ACTIVE evaluation profiles
-        var activeProfiles = await uow.EvaluationProfiles.Query(false)
+        // 2. Load all KPI links for the represented positions to determine fallback eligibility.
+        var positionLinks = await uow.JobPositions.Query(false)
             .AsNoTracking()
-            .Include(p => p.EvaluationProfileItems)
-            .Where(p => jobPositionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= asOf
-                && (p.EffectiveTo == null || p.EffectiveTo >= asOf))
+            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
+            .Select(p => new { p.Id, KpiIds = p.KpiDefinitions.Where(k => kpiIds.Contains(k.Id)).Select(k => k.Id).ToList() })
             .ToListAsync(cancellationToken);
 
-        // Build map of (jobPosition, kpi) pairs from profiles
-        var kpisByJobPos = new Dictionary<Guid, HashSet<Guid>>();
-        foreach (var profile in activeProfiles)
-        {
-            foreach (var item in profile.EvaluationProfileItems)
-            {
-                if (item.KpiDefinitionId.HasValue && kpiIds.Contains(item.KpiDefinitionId.Value))
-                {
-                    if (!kpisByJobPos.TryGetValue(profile.JobPositionId, out var kpis))
-                    {
-                        kpis = new HashSet<Guid>();
-                        kpisByJobPos[profile.JobPositionId] = kpis;
-                    }
-                    kpis.Add(item.KpiDefinitionId.Value);
-                }
-            }
-        }
+        var kpisByJobPos = positionLinks.ToDictionary(p => p.Id, p => p.KpiIds.ToHashSet());
 
-        // 3. For job positions without profiles, check WorkType fallback
-        var jobPosWithoutProfile = jobPositionIds.Where(jp => !kpisByJobPos.ContainsKey(jp)).ToList();
+        // 3. For job positions without KPI links, check WorkType fallback.
+        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !kpisByJobPos.ContainsKey(jp)).ToList();
 
-        if (jobPosWithoutProfile.Count > 0)
+        if (positionsWithoutKpiLinks.Count > 0)
         {
             var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
                 .AsNoTracking()
@@ -449,7 +430,7 @@ public sealed class TargetSetupService(
 
                 var jobPosWorkTypes = await uow.JobPositionWorkTypes.Query(false)
                     .AsNoTracking()
-                    .Where(jpwt => jobPosWithoutProfile.Contains(jpwt.JobPositionId)
+                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId)
                         && workTypeIds.Contains(jpwt.WorkTypeId))
                     .ToListAsync(cancellationToken);
 
@@ -469,9 +450,9 @@ public sealed class TargetSetupService(
         }
 
         // 4. Count eligible employees per (KPI, department)
-        foreach (var (deptId, deptEmployees) in employeesByDept)
+        foreach (var (deptId, subtree) in subtrees)
         {
-            foreach (var emp in deptEmployees)
+            foreach (var emp in subtree.SelectMany(id => employeesByDept[id]))
             {
                 if (kpisByJobPos.TryGetValue(emp.JobPositionId, out var eligibleKpis))
                 {
@@ -1509,12 +1490,11 @@ public sealed class TargetSetupService(
 
         // 6. Separate ratio and non-ratio KPIs
         // "Non-ratio" = allocated to departments (SUM and AVG); RATIO / NO_AGGREGATION stay branch-wide
-        var nonRatioKpis = branchYearRows.Where(r => !IsBranchWide(r.KpiDefinition.AggregationType)).ToList();
-        var ratioKpis = branchYearRows.Where(r => IsBranchWide(r.KpiDefinition.AggregationType)).ToList();
+        // D4 (year plan): SUM, AVG and RATIO KPIs are set per department; only NO_AGGREGATION stays branch-wide.
+        var nonRatioKpis = branchYearRows.Where(r => HasDepartmentNumbers(r.KpiDefinition.AggregationType)).ToList();
 
         int totalNonRatioKpis = nonRatioKpis.Count;
-        // Step 3 (department allocation) covers SUM KPIs only; AVG KPIs stop at the quarter split.
-        var allocatedKpis = nonRatioKpis.Where(r => IsAllocatedToDepartments(r.KpiDefinition.AggregationType)).ToList();
+        var allocatedKpis = nonRatioKpis;
 
         // 7. Get quarter periods
         var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(
@@ -1553,8 +1533,9 @@ public sealed class TargetSetupService(
             }
 
             // SUM KPIs: all 4 quarters exist and add up to the year. Other KPIs have nothing to split.
-            bool isDone = !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
-                || QuartersMatch(kpiRow.KpiDefinition.AggregationType, kpiRow.TargetValue, quarterValues);
+            bool isDone = !IsEmptyValue(kpiRow)
+                && (!IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
+                    || QuartersMatch(kpiRow.KpiDefinition.AggregationType, kpiRow.TargetValue, quarterValues));
             quarterDoneByKpi[kpiRow.KpiDefinitionId] = isDone;
             if (isDone)
             {
@@ -1628,7 +1609,15 @@ public sealed class TargetSetupService(
 
             var eligibleDepts = eligibleDeptsByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, new List<Guid>());
 
-            // KPI with NO eligible departments = blocker (allocation not done)
+            // An average / ratio KPI no department works on stays one branch number: nothing to allocate (D4)
+            if (eligibleDepts.Count == 0 && !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType))
+            {
+                allocationDoneByKpi[kpiRow.KpiDefinitionId] = true;
+                allocationDone++;
+                continue;
+            }
+
+            // A SUM KPI with NO eligible departments = blocker (allocation not done)
             if (eligibleDepts.Count == 0)
             {
                 allocationDoneByKpi[kpiRow.KpiDefinitionId] = false;
@@ -1670,15 +1659,17 @@ public sealed class TargetSetupService(
                 }
             }
 
-            // Check that all dept-years sum to branch-year value
-            if (allocationComplete)
+            // Check that all dept-years sum to branch-year value (SUM only: an average / ratio KPI has one number per
+            // department with no total to match, D4)
+            var additiveKpi = IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType);
+            if (allocationComplete && additiveKpi)
             {
                 decimal allDeptSum = kpiDeptYearRows.Sum(r => r.TargetValue);
                 allocationComplete = allDeptSum == kpiRow.TargetValue;
             }
 
             // ...and that each branch quarter is matched by the department quarters (G16 "Còn lại 0")
-            if (allocationComplete)
+            if (allocationComplete && additiveKpi)
             {
                 foreach (var quarterPeriod in quarterPeriods)
                 {
@@ -1712,8 +1703,7 @@ public sealed class TargetSetupService(
         foreach (var kpiRow in nonRatioKpis)
         {
             bool quartersDoneForKpi = quarterDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
-            bool allocationDoneForKpi = !IsAllocatedToDepartments(kpiRow.KpiDefinition.AggregationType)
-                || allocationDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
+            bool allocationDoneForKpi = allocationDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
 
             if (!quartersDoneForKpi || !allocationDoneForKpi)
             {
@@ -1723,6 +1713,12 @@ public sealed class TargetSetupService(
                     KpiName: kpiRow.KpiDefinition.Name
                 ));
             }
+        }
+
+        // A branch-wide KPI picked for the year with no number yet also blocks publishing
+        foreach (var kpiRow in branchYearRows.Where(r => !HasDepartmentNumbers(r.KpiDefinition.AggregationType) && IsEmptyValue(r)))
+        {
+            blockers.Add(new TargetSetupKpiBlockerDto(kpiRow.KpiDefinitionId, kpiRow.KpiDefinition.Code, kpiRow.KpiDefinition.Name));
         }
 
         // 14. Determine Step
@@ -1748,7 +1744,7 @@ public sealed class TargetSetupService(
             step = "PUBLISH";
         }
 
-        bool canPublish = step == "PUBLISH";
+        bool canPublish = step == "PUBLISH" && blockers.Count == 0;
 
         return new TargetSetupDto(
             BranchYearId: branchYearRows[0].Id,
@@ -2078,17 +2074,18 @@ public sealed class TargetSetupService(
     }
 
     /// <summary>
-    /// Splits a department's active employees into those eligible for a KPI (hold a responsible position, via their
-    /// active evaluation profile, falling back to work-type when the position has no profile item for this KPI) and
-    /// those who are not (locked, D7/BR rule: "only employees holding a responsible position receive targets").
+    /// Splits a department subtree's active employees by KPI eligibility through job-position links.
+    /// Positions without KPI links fall back to work-type links.
     /// </summary>
     private async Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
         GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
     {
+        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
+        var subtree = hierarchy.Subtree(departmentId);
         var employees = await uow.Employees.Query(false)
             .AsNoTracking()
             .Include(e => e.JobPosition)
-            .Where(e => e.DepartmentId == departmentId && e.Status == EmployeeStatus.Active)
+            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
@@ -2099,30 +2096,17 @@ public sealed class TargetSetupService(
 
         var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
 
-        var eligibleJobPositionIds = new HashSet<Guid>();
-
-        var activeProfiles = await uow.EvaluationProfiles.Query(false)
+        var positionLinks = await uow.JobPositions.Query(false)
             .AsNoTracking()
-            .Include(p => p.EvaluationProfileItems)
-            .Where(p => jobPositionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= asOf
-                && (p.EffectiveTo == null || p.EffectiveTo >= asOf))
+            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
+            .Select(p => new { p.Id, IsEligible = p.KpiDefinitions.Any(k => k.Id == kpiId) })
             .ToListAsync(cancellationToken);
 
-        var jobPosWithProfile = new HashSet<Guid>();
-        foreach (var profile in activeProfiles)
-        {
-            jobPosWithProfile.Add(profile.JobPositionId);
-            if (profile.EvaluationProfileItems.Any(i => i.KpiDefinitionId == kpiId))
-            {
-                eligibleJobPositionIds.Add(profile.JobPositionId);
-            }
-        }
+        var eligibleJobPositionIds = positionLinks.Where(p => p.IsEligible).Select(p => p.Id).ToHashSet();
+        var positionsWithKpiLinks = positionLinks.Select(p => p.Id).ToHashSet();
 
-        // Job positions without an active profile fall back to the work-type link (same rule as department headcount).
-        var jobPosWithoutProfile = jobPositionIds.Where(jp => !jobPosWithProfile.Contains(jp)).ToList();
-        if (jobPosWithoutProfile.Count > 0)
+        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
+        if (positionsWithoutKpiLinks.Count > 0)
         {
             var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
                 .AsNoTracking()
@@ -2136,7 +2120,7 @@ public sealed class TargetSetupService(
             {
                 var matchingJobPositions = await uow.JobPositionWorkTypes.Query(false)
                     .AsNoTracking()
-                    .Where(jpwt => jobPosWithoutProfile.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
+                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
                     .Select(jpwt => jpwt.JobPositionId)
                     .ToListAsync(cancellationToken);
 

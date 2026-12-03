@@ -83,7 +83,7 @@ Added to `KpiDefinition` (response) and `KpiDefinitionSave` (request). All are o
 | `dataSource` | `TRANSACTION` or `SERVICE_RATING` | same | Imported file the KPI is measured from. Default `TRANSACTION`; omitted on update = keep |
 | `productName` | string ≤ 100, nullable | string or `null` | The list groups rows by it; `null` = not tied to a product |
 | `baselineValue` | number ≥ 0, nullable | number or `null` | |
-| `jobPositionIds` | GUID[] | `jobPositions: { id, code, title }[]` | Each must exist and be `ACTIVE`; replaces the whole set (omitted = none) |
+| `jobPositionIds` | GUID[] | `jobPositions: { id, code, title }[]` | Each must exist and be `ACTIVE`; replaces the whole set (omitted = none). Removing a position returns 409 `KPI_POSITION_IN_USE` if a `DRAFT`, `ACTIVE`, or `PENDING_APPROVAL` evaluation profile for that position contains the KPI. |
 | `effectiveFromPeriodId` / `effectiveToPeriodId` | GUID, nullable | `effectiveFrom` / `effectiveTo`: `{ id, code, name, startDate, endDate }` or `null` | Quarter periods only. `null` from = always applied, `null` to = no end. To needs From and must not be before it. A locked or closed period cannot be chosen (400, `(MSG27)`), except one the KPI already uses |
 | — | — | `submittedAt` | When the KPI was sent for approval |
 

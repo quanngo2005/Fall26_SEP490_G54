@@ -53,6 +53,13 @@ public partial class TargetAssignment
 
     public Guid? ChangedByEmployeeId { get; set; }
 
+    /// <summary>
+    /// Where a DRAFT year-plan value came from (<see cref="TargetValueSources"/>): typed by the user, filled by the
+    /// suggestion engine, imported from Excel, or still empty (a KPI picked for the year with no number yet, stored as 0).
+    /// Null for rows written before the year-plan screen.
+    /// </summary>
+    public string? ValueSource { get; set; }
+
     public virtual ICollection<ActualProgress> ActualProgresses { get; set; } = new List<ActualProgress>();
 
     public virtual BusinessObjective? BusinessObjective { get; set; }

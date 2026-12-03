@@ -196,6 +196,29 @@ public sealed partial class KpiDefinitionService(
         await EnsureGroupExistsAsync(dto.KpiGroupId, cancellationToken);
         var catalog = await ValidateCatalogAsync(dto, kpi, cancellationToken);
 
+        var removedPositionIds = kpi.JobPositions.Select(position => position.Id)
+            .Except(catalog.JobPositions.Select(position => position.Id))
+            .ToList();
+        if (removedPositionIds.Count > 0)
+        {
+            var profileCodes = await db.EvaluationProfiles.AsNoTracking()
+                .Where(profile => removedPositionIds.Contains(profile.JobPositionId)
+                    && (profile.Status == EvaluationProfileStatus.Draft
+                        || profile.Status == EvaluationProfileStatus.Active
+                        || profile.Status == EvaluationProfileStatus.PendingApproval)
+                    && profile.EvaluationProfileItems.Any(item => item.KpiDefinitionId == id))
+                .Select(profile => profile.Code)
+                .Distinct()
+                .OrderBy(profileCode => profileCode)
+                .ToListAsync(cancellationToken);
+            if (profileCodes.Count > 0)
+            {
+                throw new ConflictException(
+                    $"Không thể gỡ vị trí khỏi KPI '{kpi.Code}' vì KPI đang được dùng trong hồ sơ đánh giá {string.Join(", ", profileCodes)}.",
+                    ErrorCodes.KpiPositionInUse);
+            }
+        }
+
         kpi.KpiGroupId = dto.KpiGroupId;
         kpi.Code = code;
         kpi.Name = dto.Name.Trim();

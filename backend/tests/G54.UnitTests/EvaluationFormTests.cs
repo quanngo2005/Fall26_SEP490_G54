@@ -921,17 +921,12 @@ public sealed class EvaluationFormTests
 
         Assert.Equal("danh-gia-nhan-vien-S1-2026-10.xlsx", export.FileName);
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(["Tong quan", "Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name));
-
-        var summary = workbook.Worksheet("Tong quan");
-        Assert.Equal("BÁO CÁO ĐÁNH GIÁ HIỆU SUẤT NHÂN VIÊN", summary.Cell(1, 1).GetString());
-        Assert.Contains("S1 · Employee S1", summary.Cell(2, 1).GetString(), StringComparison.Ordinal);
-        Assert.Equal("S1", ValueOf(summary, "Mã nhân viên"));
-        Assert.Equal("Employee S1", ValueOf(summary, "Họ và tên"));
-        Assert.Equal("Đã nộp BM", ValueOf(summary, "Trạng thái phiếu"));
-        Assert.Equal("Không", ValueOf(summary, "Yêu cầu kèm cặp"));
+        Assert.Equal(["Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name));
 
         var criteria = workbook.Worksheet("Tieu chi & KPI");
+        Assert.Equal("CHI TIẾT NHÓM TIÊU CHÍ & KPI", criteria.Cell(1, 1).GetString());
+        Assert.Contains("S1 · Employee S1", criteria.Cell(2, 1).GetString(), StringComparison.Ordinal);
+        Assert.Contains("Trạng thái: Đã nộp BM", criteria.Cell(2, 1).GetString(), StringComparison.Ordinal);
         var kpiRow = criteria.RowsUsed().Single(r => r.Cell(5).GetString() == "HDV");
         Assert.Equal("Định lượng", kpiRow.Cell(4).GetString());
         Assert.Equal("Deposits", kpiRow.Cell(6).GetString());
@@ -960,7 +955,7 @@ public sealed class EvaluationFormTests
         var export = await service.ExportEvaluationFormAsync(s.Staff1.Id, s.Period.Id, s.Manager.Id);
 
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(label, ValueOf(workbook.Worksheet("Tong quan"), "Trạng thái phiếu"));
+        Assert.Contains($"Trạng thái: {label}", workbook.Worksheet("Tieu chi & KPI").Cell(2, 1).GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1020,11 +1015,11 @@ public sealed class EvaluationFormTests
         var export = await service.ExportEvaluationFormAsync(s.Staff1.Id, s.Period.Id, s.Manager.Id);
 
         using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(["Tong quan", "Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name).ToArray());
+        Assert.Equal(["Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name).ToArray());
         Assert.EndsWith(".xlsx", export.FileName);
         Assert.StartsWith("danh-gia-nhan-vien-", export.FileName);
         Assert.DoesNotContain(export.FileName, c => c is '/' or '\\' or ' ');
-        Assert.Contains(workbook.Worksheet("Tong quan").CellsUsed(), c => c.GetString() == s.Staff1.EmployeeCode);
+        Assert.Contains(s.Staff1.EmployeeCode, workbook.Worksheet("Tieu chi & KPI").Cell(2, 1).GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

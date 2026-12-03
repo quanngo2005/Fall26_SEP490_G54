@@ -75,6 +75,16 @@ public sealed class SidebarConfigurationServiceTests
     }
 
     [Fact]
+    public void BranchManagerOpensTheYearPlanRightBeforeTheTargetOverview()
+    {
+        var bm = SidebarCatalog.Defaults["branchManager"].ToList();
+        Assert.Equal(bm.IndexOf("targetOverview") - 1, bm.IndexOf("targetPlan"));
+        Assert.DoesNotContain("targetPlan", SidebarCatalog.Defaults["departmentManager"]);
+        Assert.Contains("targetPlan", SidebarCatalog.ItemIds);
+        Assert.Contains("/target-setup", SidebarCatalog.Routes);
+    }
+
+    [Fact]
     public void QaOpensDataImportAndImportHistoryAndHasNoItemsWithoutAScreen()
     {
         var qa = SidebarCatalog.Defaults["qa"];

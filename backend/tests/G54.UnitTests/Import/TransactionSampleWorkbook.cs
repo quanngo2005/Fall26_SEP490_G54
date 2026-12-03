@@ -25,7 +25,7 @@ internal static class TransactionSampleWorkbook
         ("TXS0005", "03/10/2026", "KHS005", "NV003", "CARD_CREDIT_PLAT", 0m, null),
         ("TXS0006", "03/10/2026", "KHS006", "NV004", "TERM_DEPOSIT", 60000000m, null),
         ("TXS0007", "04/10/2026", "KHS007", "NV004", "EBANKING", 0m, null),
-        ("TXS0008", "04/10/2026", "KHS008", "NV005", "WITHDRAWAL", 300000m, null),
+        ("TXS0008", "04/10/2026", "KHS008", "NV005", "TRANSFER", 300000m, null),
         ("TXS0009", "05/10/2026", "KHS009", "NV002", "DEPOSIT", 4000000m, null),
         ("TXS0010", "06/10/2026", "KHS010", "NV009", "CARD_DEBIT_GOLD", 0m, null),
         ("TXS0011", "06/10/2026", "KHS011", "NV009", "SMS_BANKING", 0m, null),

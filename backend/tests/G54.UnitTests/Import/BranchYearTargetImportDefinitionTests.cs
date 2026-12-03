@@ -4,6 +4,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetImport;
 using G54.BLL.Services;
 using G54.BLL.Services.Import.BranchYearTarget;
@@ -172,6 +173,29 @@ public sealed class BranchYearTargetImportDefinitionTests
         template.SaveAs(stream);
         stream.Position = 0;
         return stream;
+    }
+
+    [Fact]
+    public async Task PreviewAsync_TemplatePrefilledFromTheYearPlan_ReadsBackItsNumbersAndFlagsEmptyRows()
+    {
+        var f = await CreateAsync();
+        YearPlanValueDto V(decimal? v) => new(v, v is null ? null : "USER");
+        YearPlanKpiDto Kpi(string code, string unit, decimal? year, decimal? quarter) =>
+            new(Guid.NewGuid(), code, code, unit, "SUM", "HIGHER_BETTER", "G", "G", Guid.NewGuid(), "DRAFT",
+                V(year), [V(quarter), V(quarter), V(quarter), V(quarter)], [new YearPlanHistoryDto(2025, 1000m, 1100m, [null, null, null, null])], []);
+        var plan = new YearPlanDto(f.BranchId, "BR", 2026, true, "DRAFT", [2024, 2025], [],
+            [Kpi("KPI_NEW_CUST", "KH", 1200m, 300m), Kpi("KPI_ACC_OPEN", "TK", 800m, 200m), Kpi("KPI_REFERRAL", "KH", null, null)], []);
+
+        using var stream = new MemoryStream(BranchYearTargetTemplateWriter.Write(2026, plan, "BR"));
+        var result = await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(["KPI_NEW_CUST", "KPI_ACC_OPEN", "KPI_REFERRAL"], result.Rows.Select(r => r.KpiCode));
+        Assert.Equal(1200m, result.Rows[0].Value);
+        Assert.Equal(800m, result.Rows[1].Value);
+        Assert.All(result.Rows.Take(2), r => Assert.Empty(r.Errors));
+        // a KPI left empty in the template is reported, and skipped on commit like any invalid row
+        Assert.Equal("INVALID", result.Rows[2].Action);
+        Assert.Equal(2, result.Summary.Valid);
     }
 
     [Fact]

@@ -306,6 +306,11 @@ public sealed class EmployeeService(
             await EnsureNoCircularManagerHierarchyAsync(id, managerId.Value, cancellationToken);
         }
 
+        if (employee.JobPositionId != dto.JobPositionId)
+        {
+            await SyncAccountRoleAsync(id, dto.JobPositionId, cancellationToken);
+        }
+
         employee.EmployeeCode = code;
         employee.FullName = dto.FullName.Trim();
         employee.Email = email;
@@ -377,6 +382,28 @@ public sealed class EmployeeService(
         {
             account.IsLocked = true;
         }
+    }
+
+    /// <summary>Moves the employee's account, if any, onto the role of the new job position (the role follows the position).</summary>
+    private async Task SyncAccountRoleAsync(Guid employeeId, Guid jobPositionId, CancellationToken cancellationToken)
+    {
+        var account = await db.Accounts
+            .Include(a => a.UserRoles)
+            .SingleOrDefaultAsync(a => a.EmployeeId == employeeId, cancellationToken);
+        if (account is null)
+        {
+            return;
+        }
+
+        var roleCode = await ResolveAccountRoleCodeAsync(jobPositionId, cancellationToken);
+        var role = await db.Roles.AsNoTracking().SingleOrDefaultAsync(r => r.Code == roleCode, cancellationToken);
+        if (role is null || (account.UserRoles.Count == 1 && account.UserRoles.First().RoleId == role.Id))
+        {
+            return;
+        }
+
+        db.UserRoles.RemoveRange(account.UserRoles.ToList());
+        db.UserRoles.Add(new UserRole { Id = Guid.NewGuid(), AccountId = account.Id, RoleId = role.Id });
     }
 
     /// <summary>Validates the job position and returns the role its account must get (same mapping as the import).</summary>
