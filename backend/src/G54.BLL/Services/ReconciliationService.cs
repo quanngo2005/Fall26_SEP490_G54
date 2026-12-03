@@ -40,6 +40,7 @@ public sealed partial class ReconciliationService(
         "KPI_AGGREGATION_NOT_SUPPORTED",
         "PERIOD_LOCKED",
         "REFERRER_NOT_CREDITED",
+        WorkTransactionService.ReasonNoImportTimeout,
     ];
 
     private static readonly string[] Statuses =

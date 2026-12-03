@@ -322,6 +322,7 @@ Rules for `POST`, `PUT` and `DELETE`:
 | 404 | `NOT_FOUND` | unknown profile, job position, KPI or tree node |
 | 409 | `CONFLICT` | duplicate `(code, version)` or `(jobPosition, effectiveFrom)`, overlapping active period, illegal transition, archived profile, job position mismatch for a new version, concurrent write |
 | 409 | `EVALUATION_PROFILE_IN_USE` | structural change (including any item endpoint write) to a profile already used by a performance evaluation |
+| 422 | `EVALUATION_PROFILE_KPI_NOT_FOR_POSITION` | a KPI in a profile create or update, or in an item add or update, is missing a link to the profile's job position; the message lists the affected KPI codes and the position code |
 
 ## Not available
 

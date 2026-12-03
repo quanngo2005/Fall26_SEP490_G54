@@ -24,6 +24,9 @@ public sealed class WorkOverdueBackgroundService(
     private static readonly Action<ILogger, int, Exception?> LogMarked =
         LoggerMessage.Define<int>(LogLevel.Information, new EventId(1, "WorkOverdueMarked"), "Marked {Count} work item(s) as overdue");
 
+    private static readonly Action<ILogger, int, Exception?> LogReconcileExpired =
+        LoggerMessage.Define<int>(LogLevel.Information, new EventId(3, "ReconcileCodesExpired"), "Moved {Count} transaction code(s) waiting for Core Banking past reconcilePendingDays to NOT_MATCHED");
+
     private static readonly Action<ILogger, Exception?> LogFailed =
         LoggerMessage.Define(LogLevel.Error, new EventId(2, "WorkOverdueFailed"), "Overdue sweep failed");
 
@@ -71,6 +74,14 @@ public sealed class WorkOverdueBackgroundService(
             if (count > 0)
             {
                 LogMarked(logger, count, null);
+            }
+
+            // Q4: codes that waited too long for their Core Banking row stop blocking the work as IN_REVIEW.
+            var transactionService = scope.ServiceProvider.GetRequiredService<IWorkTransactionService>();
+            var expired = await transactionService.ExpireStaleInReviewAsync(time.GetUtcNow(), cancellationToken);
+            if (expired > 0)
+            {
+                LogReconcileExpired(logger, expired, null);
             }
 
             var campaignService = scope.ServiceProvider.GetRequiredService<ICampaignService>();

@@ -1,19 +1,28 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
+import { PagedResult } from './paged-result.model';
 import {
   VerificationDecisionPayload,
   VerificationDecisionResult,
   VerificationDossier,
   VerificationHistoryItem,
+  VerificationQueueItem,
 } from './verification.models';
 
 @Injectable({ providedIn: 'root' })
 export class VerificationService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/verifications`;
+
+  queue(page: number): Observable<PagedResult<VerificationQueueItem>> {
+    const params = new HttpParams().set('page', page);
+    return this.http
+      .get<ApiResponse<PagedResult<VerificationQueueItem>>>(this.url, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
 
   dossier(submissionId: string): Observable<VerificationDossier> {
     return this.http

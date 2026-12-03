@@ -88,6 +88,7 @@ Sắp xếp cố định: `submittedAt` mới nhất trước, rồi `id`.
 | `KPI_AGGREGATION_NOT_SUPPORTED` | KPI chưa hỗ trợ tính từ giao dịch |
 | `PERIOD_LOCKED` | Kỳ đánh giá của ngày giao dịch đã khóa |
 | `REFERRER_NOT_CREDITED` | Đã khớp, người giới thiệu chưa có chỉ tiêu nên không được cộng phần của mình |
+| `NO_IMPORT_TIMEOUT` | Chờ quá `reconcilePendingDays` ngày mà chưa có trong file Core Banking; file về muộn vẫn được đối soát lại |
 
 Không có lệch số tiền: nhân viên không khai số tiền, hệ thống lấy số tiền từ file (BR-09).
 

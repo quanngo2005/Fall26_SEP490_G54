@@ -11,6 +11,11 @@
           <p class="breadcrumb">{{localization.review.breadcrumb}}</p>
           <p class="eyebrow">{{localization.review.eyebrow}}</p>
         </div>
+        @if (submissionId()) {
+          <a class="button button-secondary" routerLink="/review-verify" [state]="{}">
+            {{localization.review.queueBack}}
+          </a>
+        }
       </div>
       @if (result(); as res) {
         <div class="notice" role="status">
@@ -32,24 +37,90 @@
           <span>{{errorText()}}</span>
         </div>
       }
-      @if (!submissionId()) {
-        <div class="state-card">
-          <p>{{localization.review.noSubmission}}</p>
-        </div>
-      } @else if (loading() && !dossier()) {
+      @if (loading() && !dossier()) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
           <p>{{localization.review.loading}}</p>
         </div>
       } @else if (failed()) {
         <div class="state-card state-error" role="alert">
-          <p>{{notFound() ? localization.review.notFound : localization.review.loadError}}</p>
-          @if (!notFound()) {
+          <p>
+            {{submissionId()
+                ? notFound()
+                  ? localization.review.notFound
+                  : localization.review.loadError
+                : localization.review.queueError}}
+          </p>
+          @if (!submissionId() || !notFound()) {
             <button type="button" class="button button-secondary" (click)="refresh()">
               {{localization.review.retry}}
             </button>
           }
         </div>
+      } @else if (queue(); as page) {
+        <section class="panel surface-card" aria-labelledby="verification-queue-title">
+          <div class="panel-heading">
+            <h2 id="verification-queue-title">{{localization.review.queueTitle}}</h2>
+          </div>
+          @if (page.items.length === 0) {
+            <p role="status">{{localization.review.queueEmpty}}</p>
+          } @else {
+            <div class="table-wrap">
+              <table aria-labelledby="verification-queue-title">
+                <thead>
+                  <tr>
+                    <th scope="col">{{localization.review.queueWork}}</th>
+                    <th scope="col">{{localization.review.submitter}}</th>
+                    <th scope="col">{{localization.review.submittedAt}}</th>
+                    <th scope="col">{{localization.review.queueStatus}}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of page.items; track item.submissionId) {
+                    <tr>
+                      <td>
+                        <a
+                          routerLink="/review-verify"
+                          [state]="{ submissionId: item.submissionId }"
+                        >
+                          {{item.workTitle}}
+                        </a>
+                        <div class="muted mono">{{item.submissionCode}}</div>
+                      </td>
+                      <td>{{item.submitterName}}</td>
+                      <td class="mono">
+                        {{i18n.formatDate(item.submittedAt, 'DD/MM/YYYY HH:mm')}}
+                      </td>
+                      <td>
+                        <span class="status-badge is-warning">{{statusLabel(item.status)}}</span>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @if (page.page > 1 || hasNextPage()) {
+            <div class="queue-pagination">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="page.page <= 1"
+                (click)="openQueuePage(page.page - 1)"
+              >
+                {{localization.review.queuePrevious}}
+              </button>
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!hasNextPage()"
+                (click)="openQueuePage(page.page + 1)"
+              >
+                {{localization.review.queueNext}}
+              </button>
+            </div>
+          }
+        </section>
       } @else if (dossier(); as d) {
         <section class="hero surface-card">
           <div class="hero-mark" aria-hidden="true">{{initials(d.submitter.fullName)}}</div>

@@ -1273,7 +1273,7 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
-    public async Task GetAllocationAsync_ReturnsAllocationWithHeadcountViaProfile()
+    public async Task Allocation_UsesKpiPositionLinkAndIncludesTeamEmployees()
     {
         var f = await CreateAsync();
 
@@ -1295,38 +1295,24 @@ public sealed partial class TargetSetupServiceTests
             LevelType = DepartmentLevelType.Department
         };
 
-        // Create evaluation profile for the non-ratio KPI
-        var profile = new EvaluationProfile
+        var team = new Department
         {
             Id = Guid.NewGuid(),
-            JobPositionId = Guid.NewGuid(),
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
+            Code = "TEAM-001",
+            Name = "Team 1",
+            ParentDepartmentId = dept1.Id,
+            LevelType = DepartmentLevelType.Team
         };
 
-        // Create employees in dept1 with the job position that has the profile
+        // Both team employees hold a position linked to the KPI.
         var jobPos1 = new JobPosition
         {
-            Id = profile.JobPositionId,
+            Id = Guid.NewGuid(),
             Code = "TELLER",
             Title = "Teller",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
 
         var emp1 = new Employee
         {
@@ -1334,7 +1320,7 @@ public sealed partial class TargetSetupServiceTests
             EmployeeCode = "E001",
             FullName = "Employee 1",
             Email = "emp1@test.com",
-            DepartmentId = dept1.Id,
+            DepartmentId = team.Id,
             JobPositionId = jobPos1.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow,
@@ -1347,16 +1333,16 @@ public sealed partial class TargetSetupServiceTests
             EmployeeCode = "E002",
             FullName = "Employee 2",
             Email = "emp2@test.com",
-            DepartmentId = dept1.Id,
+            DepartmentId = team.Id,
             JobPositionId = jobPos1.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow
         };
 
-        f.Db.Departments.AddRange(dept1, dept2);
+        f.Db.Departments.AddRange(dept1, dept2, team);
+        jobPos1.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos1);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.Employees.AddRange(emp1, emp2);
         await f.Db.SaveChangesAsync();
 
@@ -1375,6 +1361,12 @@ public sealed partial class TargetSetupServiceTests
         // Department 2 should be hidden
         Assert.Single(result.HiddenDepartments);
         Assert.Equal(dept2.Id, result.HiddenDepartments[0].DepartmentId);
+
+        var deptYear = await CreateActiveDeptYearAsync(f, dept1.Id, 400m, 100m, 100m, 100m, 100m);
+        var employeeAllocation = await f.Service.GetEmployeeAllocationAsync(deptYear.Id, f.UserId, CancellationToken.None);
+
+        Assert.Equal(new[] { emp1.Id, emp2.Id }, employeeAllocation.Employees.Select(e => e.EmployeeId));
+        Assert.Empty(employeeAllocation.LockedEmployees);
     }
 
     [Fact]
@@ -1528,28 +1520,6 @@ public sealed partial class TargetSetupServiceTests
             LastSyncAt = DateTimeOffset.UtcNow
         };
 
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
         var emp = new Employee
         {
             Id = Guid.NewGuid(),
@@ -1564,8 +1534,8 @@ public sealed partial class TargetSetupServiceTests
         };
 
         f.Db.Departments.Add(dept);
+        jobPos.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.Employees.Add(emp);
         await f.Db.SaveChangesAsync();
 
@@ -1768,28 +1738,6 @@ public sealed partial class TargetSetupServiceTests
             LastSyncAt = DateTimeOffset.UtcNow
         };
 
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
         // Create a department-year allocation row with partial allocation
         var deptYearId = Guid.NewGuid();
         var deptYear = new TargetAssignment
@@ -1819,8 +1767,8 @@ public sealed partial class TargetSetupServiceTests
         };
 
         f.Db.Departments.Add(dept);
+        jobPos.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.TargetAssignments.Add(deptYear);
         f.Db.Employees.Add(emp);
         await f.Db.SaveChangesAsync();
@@ -1926,28 +1874,6 @@ public sealed partial class TargetSetupServiceTests
             LastSyncAt = DateTimeOffset.UtcNow
         };
 
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
         var emp = new Employee
         {
             Id = Guid.NewGuid(),
@@ -1962,8 +1888,8 @@ public sealed partial class TargetSetupServiceTests
         };
 
         f.Db.Departments.Add(dept);
+        jobPos.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.Employees.Add(emp);
         await f.Db.SaveChangesAsync();
 
@@ -2025,28 +1951,6 @@ public sealed partial class TargetSetupServiceTests
             LastSyncAt = DateTimeOffset.UtcNow
         };
 
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
         var emp = new Employee
         {
             Id = Guid.NewGuid(),
@@ -2061,8 +1965,8 @@ public sealed partial class TargetSetupServiceTests
         };
 
         f.Db.Departments.Add(dept);
+        jobPos.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.Employees.Add(emp);
         await f.Db.SaveChangesAsync();
 
@@ -2204,28 +2108,6 @@ public sealed partial class TargetSetupServiceTests
             LastSyncAt = DateTimeOffset.UtcNow
         };
 
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
         var emp = new Employee
         {
             Id = Guid.NewGuid(),
@@ -2240,8 +2122,8 @@ public sealed partial class TargetSetupServiceTests
         };
 
         f.Db.Departments.Add(dept);
+        jobPos.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId));
         f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
         f.Db.Employees.Add(emp);
         await f.Db.SaveChangesAsync();
 
