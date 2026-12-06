@@ -71,6 +71,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
         foreach (var resourceName in seedResources)
         {
             var sql = await ReadEmbeddedScriptAsync(resourceName, cancellationToken);
+            // sql-reviewed: executes static embedded seed SQL bundled inside G54.DAL assembly
             await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
         }
 
@@ -94,6 +95,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             }
 
             await _dbContext.SaveChangesAsync(cancellationToken);
+            // sql-reviewed: executes compile-time constant SQL synchronizing seeded demo user roles
             await _dbContext.Database.ExecuteSqlRawAsync(DemoUserRolesSql, cancellationToken);
         }
 
