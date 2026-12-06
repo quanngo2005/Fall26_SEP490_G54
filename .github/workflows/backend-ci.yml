@@ -2,9 +2,9 @@ name: Backend CI
 
 on:
   push:
-    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_BACKEND.md", ".github/workflows/backend-ci.yml"]
   pull_request:
-    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_BACKEND.md", ".github/workflows/backend-ci.yml"]
 
 jobs:
   validate:
@@ -13,7 +13,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - name: Install dotnet-ef (BE-08 pending model changes)
         run: dotnet tool install --global dotnet-ef --version 8.*
       - name: Review backend

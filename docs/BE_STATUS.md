@@ -1,4 +1,4 @@
-# BPMS – Backend Status (as of 01/12/2026)
+# BPMS – Backend Status (as of 06/12/2026)
 
 🟡 Evaluation profiles (2026-12-02). KPI item writes require a link to the profile's job position. KPI updates reject removing links used by draft, pending or active profiles.
 
@@ -10,7 +10,7 @@ Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed 
 
 Compared against [`BPMS_AI_Agent_Context.md`](BPMS_AI_Agent_Context.md) (25/10, BR decisions). Legend: ✅ done · 🟡 partial · ❌ missing · ⚠ built but conflicts with the 25/10 decisions.
 
-Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (build, 3432 tests, format, 0 Critical, 0 High).
+Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates including `BE-20` `DateTime.Now`/`Thread.Sleep`, `BE-21` per-file >= 50% coverage Gate, `SEC-BE-C02` strict raw SQL review, `SEC-BE-H11` High log-secret check, `global.json` SDK `10.0.403` targeting `net8.0`, Release build, 3524/3524 tests, format, 88.2% line coverage, 0 Critical, 0 High, 0 warnings, 06/12/2026).
 
 ## 1. Core chain
 

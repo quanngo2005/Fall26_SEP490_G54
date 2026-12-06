@@ -1,10 +1,10 @@
-# BPMS – Frontend Status (as of 29/11/2026)
+# BPMS – Frontend Status (as of 06/12/2026)
 
 ✅ G54 Queue (26/11/2026). The employee counter and the separate department/branch lobby pages run against the live APIs. Browser checks covered both SLA alerts, desk settings, daily metrics, ticket issue/call, Work creation, rating and kiosk VI/EN. Supervisor layout checked at 390, 820 and 1440 px.
 
 Counterpart of [`BE_STATUS.md`](BE_STATUS.md). Legend: ✅ done · 🟡 partial · ❌ missing. "Wired" means the screen calls the real API; a route listed here is lazy-loaded in `frontend/src/app/app.routes.ts`.
 
-Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (lint, prettier, 1587 unit tests, production build with 3 SCSS budget warnings on `my-targets` / `target-overview` / `work-type-form-dialog`, i18n key parity, 28/11/2026).
+Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (26/26 gates including `FE-12` env placeholder sync, `FE-22` i18n Vietnamese-diacritic guard in `en`, `SEC-FE-H07` `window.open` `noopener`, lint, prettier, 1589 unit tests, 82.21% line coverage, production build with 0 SCSS budget warnings and 0 missing specs, `auth.interceptor.ts` synchronized with all 46 backend controller root routes, 06/12/2026).
 
 ## 1. Screens
 

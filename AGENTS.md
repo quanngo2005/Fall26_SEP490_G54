@@ -3,37 +3,40 @@
 ## Stack
 
 - Backend: ASP.NET Core 8 MVC controllers, BLL/DAL layers, EF Core, PostgreSQL 16, Redis 7.
-- Frontend: Angular standalone components with strict TypeScript, Node 22 LTS.
-- Operations: Docker Compose, a one-shot DbMigrator, nginx runtime environment replacement.
+- Frontend: Angular 22 standalone components with strict TypeScript 6.0, Signals, SignalR, Node 22 LTS.
+- Operations: Docker Compose, a one-shot DbMigrator (12 ordered SQL seeds), host-based nginx routing + runtime environment replacement.
 
 ## Commands
 
-- Start native development: `./run.ps1` on Windows or `./run.sh` on Unix.
+- Start native development: `./run.ps1` on Windows or `./run.sh` on Unix (`./run.ps1 -ResetDevData` to rebuild sample business data).
 - Start all containers: `./run.ps1 -Docker` or `docker compose --env-file docker/.env -f docker/docker-compose.yml up --build`.
 - Backend validation: `./scripts/codereview-backend.ps1`.
 - Frontend validation: `./scripts/codereview-frontend.ps1`.
+- Synchronize multi-agent skills & rules: `./scripts/sync-agent-skills.ps1`.
 
 ## Skills
 
-Load the matching skill before working:
+Canonical workspace skills live in `.agents/skills/<name>/SKILL.md` and are synchronized to `.claude/skills/` and `.opencode/skills/` via `./scripts/sync-agent-skills.ps1` (enforced by codereview gates). Load the matching skill before working:
 
 | Task | Skill |
 | --- | --- |
-| Controllers, services, entities, backend tests | `backend-feature` |
-| Schema, migrations, seeds, DbMigrator | `db-migration` |
-| Angular components, routes, services, env vars | `frontend-feature` |
+| Controllers, services, entities, RBAC, backend tests | `backend-feature` |
+| Schema, migrations, embedded SQL seeds, DbMigrator | `db-migration` |
+| Angular components, SCSS/responsive UI, routes, services, env vars | `frontend-feature` |
 | UI text, templates, localization dictionaries, language switching | `frontend-feature` (Localization section) |
-| Running review scripts, reports | `code-review` |
+| Running review scripts, manual checklists, reports | `code-review` |
 | Security review, Critical/High/Medium/Low findings | `security-review` |
-| Docker, run scripts, nginx, deployment | `deploy` |
+| Docker, run scripts, host-based nginx, deployment | `deploy` |
+| Local `.env` lookup, demo accounts by role, `/auth/login` token shape | `read-env` |
 
 ## Rules
 
 - Preserve dependency direction: API -> BLL -> DAL.
-- Never put business logic in controllers or access `AppDbContext` from controllers.
-- Every schema change requires an EF Core migration; deployment migrations run through DbMigrator.
+- Never put business logic in controllers, access `AppDbContext` from controllers, or expose `BaseEntity` types on DTOs.
+- Every schema change requires an EF Core migration; deployment migrations and seeds run through DbMigrator. Write `*PostgresTests` whenever touching migrations, PostgreSQL enums, DB check constraints, triggers, or `ILike` queries.
 - Never hardcode deployment URLs or secrets. Add frontend placeholders to both environment files and `replace_env.sh`.
-- For frontend API clients and backend endpoints, follow `docs/api/API_CONVENTIONS.md` and a shared feature contract in `docs/api/` before implementation, regardless of which side is built first. Match routes, DTOs, envelopes, identifier/enum types, pagination, and errors; do not conceal failed API calls or empty responses with automatic mock success.
+- For frontend API clients and backend endpoints, follow `docs/api/API_CONVENTIONS.md` and a shared feature contract in `docs/api/` before implementation, regardless of which side is built first. Match root plural kebab-case routes (no `/api` prefix), `[HasPermission]` matrix scopes, DTOs, `ApiResponse<T>` envelopes, identifier/enum types, pagination, and errors; keep `frontend/src/app/core/auth.interceptor.ts` synchronized with backend root routes; do not conceal failed API calls or empty responses with automatic mock success.
+- Keep component stylesheets under the 4 kB `anyComponentStyle` budget (`FE-26`), enforce responsive `flex-wrap` / `min-width: 0` / table scroll wrappers across `375px`, `768px`, and `1440px`, and ensure every concrete component/service is covered by a `*.spec.ts` (`FE-27`).
 - Critical and High security findings block completion; fix them before finishing.
 - Run the applicable code-review script before declaring work complete.
 - Do not edit generated reports manually or weaken review scripts to make them pass.
@@ -46,7 +49,7 @@ Run these automatically, without waiting to be asked, before reporting the task 
 1. **Run CI locally** for each side you touched:
    - `frontend/**` changed → `./scripts/codereview-frontend.ps1`
    - `backend/**` changed → `./scripts/codereview-backend.ps1`
-   - Both changed → run both.
+   - Multiple sides changed → run each applicable script.
 2. **Fix and rerun** until the generated report (`docs/codereview/reports/FRONTEND_REPORT.md` / `BACKEND_REPORT.md`) ends with `## PASSED`. Fix the code; never weaken a check.
 3. **Code review**: load the `code-review` skill (plus `security-review`), walk the `[manual]` items for the changed files, and report findings with `file:line`, severity, risk, and fix. Critical/High findings block completion. Fix the findings yourself, then rerun step 1-2.
 3a. **Manual test**: exercise the change for real, then fix what breaks. Backend: call the new/changed endpoints against the running API (success, validation, auth and not-found cases). Frontend: drive the changed UI in the running app. State exactly what was exercised.
@@ -79,7 +82,7 @@ If a script cannot run in your environment (missing PowerShell, execution policy
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **Fall26_SEP490_G54** (11448 symbols, 34537 relationships, 518 execution flows).
+This project is indexed by GitNexus as **Fall26_SEP490_G54** (30517 nodes, 89539 edges, 642 execution flows).
 
 > Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 
@@ -112,11 +115,11 @@ This project is indexed by GitNexus as **Fall26_SEP490_G54** (11448 symbols, 345
 
 | Task | Read this skill file |
 | --- | --- |
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
+| Understand architecture / "How does X work?" | `.agents/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.agents/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.agents/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.agents/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.agents/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.agents/skills/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->

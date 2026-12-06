@@ -17,6 +17,8 @@ function Get-SourceFiles([string[]]$Include, [switch]$SkipMigrations, [string]$U
 $csFiles = Get-SourceFiles -Include "*.cs" -SkipMigrations
 $controllerFiles = $csFiles | Where-Object { $_.FullName -match '[\\/]Controllers[\\/]' }
 $serviceFiles = $csFiles | Where-Object { $_.FullName -notmatch '[\\/]G54\.DbMigrator[\\/]' }
+$dtoFiles = Get-SourceFiles -Include "*.cs" -Under "src/G54.BLL/Dtos"
+$entityFiles = Get-SourceFiles -Include "*.cs" -Under "src/G54.DAL/Entities"
 $productionSettings = Get-SourceFiles -Include "appsettings.Production*.json"
 $script:trx = $null
 $script:cobertura = $null
@@ -222,6 +224,24 @@ $checks = @(
                 Add-Finding "the EF model changed without a migration: run dotnet ef migrations add <Name> --project backend/src/G54.DAL"
             }
             $run.ExitCode -eq 0 } },
+    @{ Id = "BE-10"; Severity = "Gate"; Name = "DTOs do not expose DAL persistence entity classes"; Test = {
+            $entityNames = @()
+            foreach ($ef in $entityFiles) {
+                foreach ($m in [regex]::Matches((Get-Content -LiteralPath $ef.FullName -Raw), '(?m)^\s*public\s+(?!static\b)(?:partial\s+|sealed\s+|abstract\s+)*class\s+(?<n>\w+)')) {
+                    if ($m.Groups['n'].Value -notin @("BaseEntity")) { $entityNames += $m.Groups['n'].Value }
+                }
+            }
+            if ($entityNames.Count -eq 0 -or @($dtoFiles).Count -eq 0) { return $true }
+            $entityAlt = ($entityNames | Sort-Object -Unique | ForEach-Object { [regex]::Escape($_) }) -join '|'
+            $hits = @(Select-String -Path $dtoFiles.FullName -Pattern "(?<![\w.])($entityAlt)(\?|\[\])?\s+[A-Z]\w*\s*[,)=;{]|<\s*($entityAlt)\s*\??\s*>" -CaseSensitive | Where-Object { $_.Line -notmatch '^\s*//' })
+            foreach ($hit in $hits) { Add-Finding "DTO exposes DAL entity - $($hit.Line.Trim())" $hit.Path $hit.LineNumber }
+            $hits.Count -eq 0 } },
+    @{ Id = "BE-23"; Severity = "Gate"; Name = "Controllers use explicit root kebab-case routes without /api prefix or [controller]"; Test = {
+            Find-Pattern $controllerFiles '\[Route\(\s*\$?"/?api(/|")|\[controller\]' "use explicit root plural kebab-case route (no /api prefix or [controller] token)" } },
+    @{ Id = "BE-24"; Severity = "Gate"; Name = "Agent skills and guides are synchronized (.agents, .claude, .opencode, AGENTS.md, CLAUDE.md)"; Test = {
+            $run = Invoke-Logged { & (Join-Path $PSScriptRoot "sync-agent-skills.ps1") -VerifyOnly }
+            foreach ($line in $run.Lines | Where-Object { $_.Trim() }) { Add-Finding $line.Trim() }
+            $run.ExitCode -eq 0 } },
     @{ Id = "BE-18"; Severity = "Gate"; Name = "Line coverage thresholds (migrations excluded)"; Test = {
             if ($script:testsBlocked -and $env:CI -ne "true") {
                 docker info *> $null
@@ -247,7 +267,7 @@ $checks = @(
             $a = Find-Pattern $csFiles '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk_live_[0-9a-zA-Z]{16,}' "secret in source"
             $b = Find-Pattern $productionSettings '(?i)(password|pwd)\s*=\s*[^;"\s]+|"Key"\s*:\s*"[^"_]{16,}"' "credential in production settings"
             $a -and $b } },
-    @{ Id = "SEC-BE-C02"; Severity = "Critical"; Name = "No raw SQL built from interpolation or concatenation"; Test = { Find-Pattern $csFiles '(FromSqlRaw|ExecuteSqlRaw)(Async)?\s*\(\s*(\$"|[^)]*"\s*\+)' "SQL injection risk" } },
+    @{ Id = "SEC-BE-C02"; Severity = "Critical"; Name = "No unreviewed raw SQL (FromSqlRaw/ExecuteSqlRaw require // sql-reviewed:)"; Test = { Find-Pattern $csFiles '(FromSqlRaw|ExecuteSqlRaw)(Async)?\s*\(' "raw SQL call without // sql-reviewed: (use LINQ or FromSqlInterpolated)" 'sql-reviewed:' } },
     @{ Id = "SEC-BE-C05"; Severity = "Critical"; Name = "JWT validation flags are never disabled"; Test = { Find-Pattern $csFiles '(ValidateIssuerSigningKey|ValidateLifetime|ValidateIssuer|ValidateAudience)\s*=\s*false' "JWT validation disabled" } },
     @{ Id = "SEC-BE-C07"; Severity = "Critical"; Name = "No insecure deserialization"; Test = { Find-Pattern $csFiles 'BinaryFormatter|TypeNameHandling\.(All|Auto|Objects)' "insecure deserializer" } },
     @{ Id = "SEC-BE-H01"; Severity = "High"; Name = "No High/Critical vulnerable NuGet packages"; Test = {
@@ -260,10 +280,10 @@ $checks = @(
             $bad = @($csFiles | Where-Object { (Select-String -Path $_.FullName -Pattern 'AllowAnyOrigin\s*\(' -Quiet) -and (Select-String -Path $_.FullName -Pattern 'AllowCredentials\s*\(' -Quiet) })
             foreach ($file in $bad) { Add-Finding "combines AllowAnyOrigin and AllowCredentials" $file.FullName }
             $bad.Count -eq 0 } },
-    @{ Id = "SEC-BE-M08"; Severity = "Medium"; Name = "Endpoints without a declarative permission are listed for review"; Test = { Find-OpenEndpoints } },
-    @{ Id = "SEC-BE-M09"; Severity = "Medium"; Name = "Log statements do not mention passwords, tokens or secrets"; Test = {
+    @{ Id = "SEC-BE-H10"; Severity = "High"; Name = "Every controller endpoint declares [HasPermission] unless justified in intentionallyOpen"; Test = { Find-OpenEndpoints } },
+    @{ Id = "SEC-BE-H11"; Severity = "High"; Name = "Log statements do not mention passwords, tokens or secrets"; Test = {
             Find-Pattern $csFiles '(?i)(Log(Trace|Debug|Information|Warning|Error|Critical)|LoggerMessage\.Define).*\b(password|passwd|token|secret)\b' "possible sensitive data in a log" } },
-    @{ Id = "BE-19"; Severity = "Medium"; Name = "No test was skipped"; Test = {
+    @{ Id = "BE-19"; Severity = "Gate"; Name = "No test was skipped"; Test = {
             if ($null -eq $script:trx) { return (Skip-Check "no test results (BE-03 did not run the tests)") }
             $skippedTests = @($script:trx.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq "NotExecuted" })
             foreach ($test in $skippedTests) {
@@ -273,13 +293,16 @@ $checks = @(
             $skippedTests.Count -eq 0 } },
     # .Result only blocks when it reads a Task: the result of a call (`Foo().Result`) or a variable named *task*. A DTO or record
     # property that happens to be called Result (e.g. dto.Result) is not sync-over-async and must not be reported.
-    @{ Id = "BE-20"; Severity = "Medium"; Name = "No sync-over-async, async void, empty catch or console output in services"; Test = {
+    @{ Id = "BE-20"; Severity = "Gate"; Name = "No sync-over-async, async void, empty catch, local DateTime.Now, Thread.Sleep, or Console.Write"; Test = {
             $a = Find-Pattern $serviceFiles '(\)|[Tt]ask\w*)\.Result\b(?!\s*=)|\.Wait\(\)|GetAwaiter\(\)\.GetResult\(\)' "blocking on async code (deadlock/thread starvation risk)"
             $b = Find-Pattern $serviceFiles '\basync\s+void\b' "async void: exceptions crash the process"
             $c = Find-PatternInContent $serviceFiles 'catch\s*(\([^)]*\))?\s*\{\s*\}' "empty catch swallows errors"
             $d = Find-Pattern $serviceFiles 'Console\.Write(Line)?\(' "use ILogger instead of Console"
-            $a -and $b -and $c -and $d } },
-    @{ Id = "BE-21"; Severity = "Low"; Name = "Files with low test coverage (under 50%, at least 30 lines)"; Test = {
+            $e = Find-Pattern $serviceFiles '\bDateTime(Offset)?\.(Now|Today)\b' "use DateTimeOffset.UtcNow or DateOnly instead of local clock"
+            $f = Find-Pattern $serviceFiles '\bThread\.Sleep\b' "blocking thread; use Task.Delay"
+            $a -and $b -and $c -and $d -and $e -and $f } },
+    @{ Id = "BE-22"; Severity = "Gate"; Name = "No TODO/FIXME/HACK left in source"; Test = { Find-Pattern $csFiles '\b(TODO|FIXME|HACK)\b' "unfinished work" } },
+    @{ Id = "BE-21"; Severity = "Gate"; Name = "Every testable file (>= 30 lines) has at least 50% line coverage"; Test = {
             if ($null -eq $script:cobertura) { return (Skip-Check "no coverage report") }
             [xml]$xml = Get-Content -LiteralPath $script:cobertura.FullName -Raw
             $files = @{}
@@ -302,8 +325,7 @@ $checks = @(
                     [pscustomobject]@{ File = $_; Total = $total; Percent = if ($total) { [math]::Round(100.0 * $covered / $total, 1) } else { 100 } }
                 } | Where-Object { $_.Total -ge 30 -and $_.Percent -lt 50 } | Sort-Object Percent | Select-Object -First 20)
             foreach ($entry in $low) { Add-Finding "$($entry.Percent)% of $($entry.Total) lines covered" (Get-NormalizedRepoPath $entry.File) }
-            $low.Count -eq 0 } },
-    @{ Id = "BE-22"; Severity = "Low"; Name = "No TODO/FIXME/HACK left in source"; Test = { Find-Pattern $csFiles '\b(TODO|FIXME|HACK)\b' "unfinished work" } }
+            $low.Count -eq 0 } }
 )
 
 try { $exitCode = Invoke-Review "Backend Review Report" $checks $report }
