@@ -1,0 +1,127 @@
+.quota-actions {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+
+  .quota-save-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .quota-locked-hint {
+    font-size: 0.8125rem;
+    color: var(--color-text-secondary, #64748b);
+    font-style: italic;
+  }
+}
+
+.staff-name.staff-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0284c7;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* View Mode Segmented Switch */
+.view-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+
+  .view-mode-btn {
+    padding: 6px 14px;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.2s ease;
+
+    &:hover {
+      color: #0f172a;
+    }
+
+    &.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+      font-weight: 700;
+    }
+  }
+}
+
+/* All Departments Table */
+.all-depts-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+
+  .tier-col-head,
+  .tier-val {
+    width: 48px;
+    text-align: center;
+  }
+
+  .dept-row {
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover {
+      background: #f8fafc;
+    }
+
+    &.expanded {
+      background: #f0f9ff;
+    }
+  }
+
+  .expand-btn {
+    font-size: 11px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+
+  .expanded-detail-row {
+    background: #f8fafc;
+
+    .nested-roster-container {
+      padding: 12px 16px 16px;
+      background: #f8fafc;
+      border-bottom: 2px solid #e2e8f0;
+    }
+
+    .nested-table-wrap {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .nested-staff-table {
+      width: 100%;
+      margin: 0;
+
+      th {
+        background: #f1f5f9;
+        font-size: 11px;
+      }
+    }
+  }
+}

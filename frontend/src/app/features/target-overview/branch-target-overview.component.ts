@@ -44,33 +44,6 @@ import { SuggestButtonComponent } from '../../shared/target/suggest-button/sugge
 const TARGET_MANAGE_PERMISSION = 'TARGET_MANAGE';
 const FULL_ACCESS_PERMISSION = 'FULL_ACCESS';
 
-/**
- * W2/W8 strings. Pending merge into `core/i18n/localization.json` (`docs/plans/ta-v3-bm.pending.json`, section
- * `targetBm`) - cast narrowly here so the rest of the app keeps compiling before the merge; the heatmap tab and
- * drawer are the only things that read it, and they render on demand (tab click / row click), not on load.
- */
-interface TargetBmOverviewText {
-  readonly tabKpi: string;
-  readonly tabHeatmap: string;
-  readonly heatmapNote: string;
-  readonly heatmapColDepartment: string;
-  readonly heatmapLegendMatched: string;
-  readonly heatmapLegendMismatch: string;
-  readonly heatmapLegendNotEligible: string;
-  readonly heatmapBelowThreshold: string;
-  readonly heatmapLoading: string;
-  readonly heatmapFailed: string;
-  readonly heatmapRetry: string;
-  readonly heatmapEmpty: string;
-  readonly drawerYearCol: string;
-  readonly drawerStatusCol: string;
-  readonly drawerViewPerformance: string;
-  readonly drawerRemindManager: string;
-  readonly drawerRemindSending: string;
-  readonly drawerRemindSent: string;
-  readonly drawerEmpty: string;
-}
-
 const QUARTERS = [1, 2, 3, 4] as const;
 type ViewMode = 'BRANCH' | 'DEPARTMENT';
 /** The "Chia quý" filter: `MISMATCH` covers both `SHORT` and `OVER` row states. */
@@ -97,6 +70,7 @@ type ReminderState = 'IDLE' | 'SENDING' | 'SENT' | 'ERROR';
     '../../shared/target/target-page.scss',
     '../../shared/ui/workspace-page.part2.scss',
     './target-overview.scss',
+    './target-overview.part2.scss',
   ],
 })
 export class BranchTargetOverviewComponent extends LocalizedComponent implements OnInit {
@@ -150,10 +124,7 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
   protected readonly drawerDepartmentId = signal<string | null>(null);
   protected readonly reminderState = signal<ReminderState>('IDLE');
   protected readonly reminderError = signal<string | null>(null);
-  /** See `TargetBmOverviewText`: pending i18n keys, read only by the heatmap/drawer templates. */
-  protected readonly bmText = computed(
-    () => (this.localization as unknown as { targetBm: TargetBmOverviewText }).targetBm,
-  );
+  protected readonly bmText = computed(() => this.localization.targetBm);
 
   protected readonly branchId = computed(
     () => this.departments().find((d) => d.levelType === 'BRANCH')?.id ?? null,

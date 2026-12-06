@@ -1,0 +1,199 @@
+/* Period Total Quota Card */
+.period-quota-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.period-quota-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.period-quota-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.period-quota-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.period-quota-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.period-quota-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #475569;
+  flex-wrap: wrap;
+
+  strong {
+    color: #0f172a;
+  }
+
+  .meta-separator {
+    color: #94a3b8;
+  }
+
+  .meta-item-over {
+    color: #dc2626 !important;
+    font-weight: 700;
+  }
+}
+
+.period-quota-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.period-quota-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  overflow: hidden;
+
+  th.tier-th {
+    padding: 6px 10px;
+    background: #e2e8f0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    text-align: center;
+    border: 1px solid #cbd5e1;
+  }
+
+  td.tier-td {
+    padding: 8px 10px;
+    text-align: center;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+  }
+
+  .period-quota-val {
+    font-weight: 700;
+    font-size: 14px;
+    color: #0f172a;
+  }
+
+  .period-quota-input {
+    width: 100%;
+    max-width: 65px;
+    padding: 4px 6px;
+    border: 1px solid #0284c7;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 13px;
+    font-family: monospace;
+    text-align: center;
+    color: #0f172a;
+    background: #f0f9ff;
+    outline: none;
+
+    &:focus {
+      border-color: #0369a1;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+    }
+  }
+}
+
+.quota-indicator-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+
+  .indicator-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  &.badge-balanced {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #047857;
+  }
+
+  &.badge-under {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+
+  &.badge-over {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+  }
+}
+
+.dept-quota-header-row {
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.quota-warning-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+
+  .warning-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 2px;
+    color: #dc2626;
+  }
+
+  .warning-body {
+    flex: 1;
+
+    strong {
+      display: block;
+      margin-bottom: 4px;
+      font-weight: 700;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 16px;
+      list-style-type: disc;
+
+      li {
+        margin-bottom: 2px;
+      }
+    }
+  }
+}
