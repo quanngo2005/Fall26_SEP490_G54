@@ -341,20 +341,19 @@ SELECT md5('seed-sales-result-item:' || v.result_id || m.id_suffix)::uuid, v.res
 FROM seed_approved_work v JOIN seed_work_metrics m ON m.work_id = v.work_id
 ON CONFLICT DO NOTHING;
 
--- Preserve the 2025 SUM history. For other 2025 KPIs, produce monthly readings
--- with the same fixed factors as the comparison demo. In 2026, the verified
--- work above is the only source of nonzero actuals.
+-- Preserve the 2025 SUM history. Non-SUM KPIs (AVG, RATIO) get monthly readings
+-- with the same fixed factors as the comparison demo in every month of 2025 and 2026.
+-- 2026 SUM KPIs come only from the verified work above; a month without work reads 0.
 INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, denominator, status, updated_at)
 SELECT md5('evaluation-demo-progress-' || c.evaluation_id || ':' || k.id)::uuid,
        t.id, c.end_date,
-       CASE WHEN c.start_date >= DATE '2026-01-01' THEN 0
-            WHEN k.aggregation_type = 'RATIO' THEN round(100 * LEAST(1, t.target_value * f.factor))
+       CASE WHEN k.aggregation_type = 'SUM' THEN 0
+            WHEN k.aggregation_type = 'RATIO' THEN round(LEAST(100, t.target_value * f.factor))
             WHEN k.code = 'KPI_CSAT' THEN round(LEAST(5, t.target_value * f.factor), 4)
-            WHEN k.code = 'KPI_TRAINING' THEN round(LEAST(1, t.target_value * f.factor), 4)
+            WHEN k.code = 'KPI_TRAINING' THEN round(LEAST(100, t.target_value * f.factor), 4)
             WHEN k.direction = 'LOWER_BETTER' THEN round(t.target_value / f.factor, 4)
             ELSE round(t.target_value * f.factor, 4) END,
-       CASE WHEN k.aggregation_type = 'RATIO' THEN
-           CASE WHEN c.start_date < DATE '2026-01-01' THEN 100 ELSE 1 END END,
+       CASE WHEN k.aggregation_type = 'RATIO' THEN 100 END,
        'VALID', c.calculated_at
 FROM seed_evaluation_case c
 JOIN evaluation_profile_item leaf ON leaf.evaluation_profile_id = c.profile_id
@@ -362,8 +361,8 @@ JOIN kpi_definition k ON k.id = leaf.kpi_definition_id
 JOIN target_assignment t ON t.id = md5('seed-sales-target:' || c.employee_code || ':' || k.code || ':' || c.period_code)::uuid
 CROSS JOIN LATERAL (SELECT (ARRAY[0.74, 1.18, 0.91, 1.27, 0.84, 1.04, 0.96, 1.12, 0.79, 1.31, 1.00])
     [1 + ((c.employee_no + 3 * leaf.display_order + extract(month FROM c.start_date)::int) % 11)] AS factor) f
-WHERE c.period_type = 'MONTH' AND c.period_code < '2026-12'
-  AND NOT (c.period_code < '2026-01' AND k.aggregation_type = 'SUM')
+WHERE c.period_type = 'MONTH'
+  AND (k.aggregation_type <> 'SUM' OR c.period_code BETWEEN '2026-01' AND '2026-11')
   AND NOT EXISTS (
       SELECT 1 FROM seed_approved_work w JOIN seed_work_metrics m ON m.work_id = w.work_id
       WHERE w.employee_id = c.employee_id AND w.period_code = c.period_code AND m.kpi_definition_id = k.id
@@ -387,7 +386,7 @@ WITH points_by_progress AS (
     LEFT JOIN points_by_progress points ON points.actual_progress_id = ap.id
     WHERE ap.status = 'VALID'
 )
-SELECT c.evaluation_id, c.employee_id, c.period_id, k.id AS kpi_id, k.aggregation_type, k.direction,
+SELECT c.evaluation_id, c.employee_id, c.period_id, k.id AS kpi_id, k.aggregation_type, k.direction, k.unit,
        k.max_achievement_percent, t.target_value, t.version, leaf.weight_percent AS leaf_weight,
        root.id AS root_id, COALESCE(root.weight_percent, 100) AS root_weight,
        (array_agg(r.id ORDER BY r.progress_date, r.id))[1] AS progress_id,
@@ -412,8 +411,10 @@ WITH achievements AS (
         WHEN m.target_value > 0 THEN actual.value * 100 / m.target_value END), 4) AS raw_score
     FROM seed_evaluation_metric m
     CROSS JOIN LATERAL (
+        -- A % ratio compares in percentage points, as PerformanceScoreFormula does.
         SELECT CASE WHEN m.aggregation_type = 'RATIO'
                     THEN m.weighted_actual_value / NULLIF(m.actual_denominator, 0)
+                         * CASE WHEN trim(m.unit) = '%' THEN 100 ELSE 1 END
                     ELSE m.weighted_actual_value END AS value
     ) actual
 ), capped AS (
