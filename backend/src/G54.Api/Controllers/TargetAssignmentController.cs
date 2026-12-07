@@ -91,6 +91,16 @@ public sealed class TargetAssignmentController(
     // Year plan: KPIs of the year, year numbers (branch + departments), quarters (contract "Year plan")
     // =========================================================================
 
+    [HttpGet("year-plans")]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<YearPlanSummaryDto>>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<YearPlanSummaryDto>>>> ListYearPlans(
+        [FromQuery] Guid branchId, CancellationToken cancellationToken)
+    {
+        var result = await setupService.ListYearPlansAsync(branchId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<YearPlanSummaryDto>>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpGet("year-plan")]
     [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
@@ -118,6 +128,16 @@ public sealed class TargetAssignmentController(
             TraceId = HttpContext.TraceIdentifier,
         };
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpDelete("year-plan")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteYearPlan(
+        [FromQuery] Guid branchId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        await setupService.DeleteYearPlanAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        return NoContent();
     }
 
     [HttpPut("year-plan/kpis")]

@@ -3325,6 +3325,11 @@ public sealed class NoOpTargetPlanDraftService : ITargetPlanDraftService
 {
     public Task<bool> HasStartedAsync(Guid branchId, int year, CancellationToken cancellationToken) => Task.FromResult(false);
 
+    public Task DeleteAllForYearAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<TargetPlanDraftYearSummary>> SummarizeByYearAsync(Guid branchId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TargetPlanDraftYearSummary>>([]);
+
     public Task<IReadOnlyList<TargetPlanDraftItemDto>> ListAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

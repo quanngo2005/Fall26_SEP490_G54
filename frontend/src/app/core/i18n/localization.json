@@ -6006,7 +6006,8 @@
       },
       "targetPlan": {
         "versions": {
-          "button": "Phiên bản",
+          "button": "Lưu phiên bản",
+          "open": "Mở",
           "none": "Chưa có phiên bản nào được lưu.",
           "openLabel": "Đang mở: {name}",
           "unsaved": "Chưa lưu thành phiên bản",
@@ -6020,6 +6021,51 @@
           "saved": "Đã lưu phiên bản {name}",
           "opened": "Đã mở phiên bản, số liệu đã được cập nhật",
           "deleted": "Đã xoá phiên bản"
+        },
+        "list": {
+          "breadcrumb": "Chỉ tiêu năm",
+          "title": "Kế hoạch chỉ tiêu năm",
+          "subtitle": "Mỗi năm một kế hoạch của chi nhánh. Bấm vào một dòng để xem chi tiết.",
+          "create": "Tạo kế hoạch",
+          "loading": "Đang tải danh sách kế hoạch…",
+          "loadFailed": "Không tải được danh sách kế hoạch.",
+          "empty": "Chi nhánh chưa có kế hoạch năm nào. Bấm Tạo kế hoạch để bắt đầu.",
+          "tableAria": "Danh sách kế hoạch năm",
+          "colYear": "Năm",
+          "colStatus": "Trạng thái",
+          "colProgress": "Tiến độ",
+          "colKpis": "Số KPI",
+          "colVersions": "Phiên bản",
+          "colUpdated": "Sửa lần cuối",
+          "details": "Chi tiết",
+          "status": {
+            "DRAFT": "Nháp",
+            "ACTIVE": "Đã phát hành",
+            "CLOSED": "Đã đóng"
+          },
+          "stepYear": "Chỉ tiêu năm",
+          "stepQuarter": "Chia quý",
+          "stepPublish": "Phát hành",
+          "published": "Đã phát hành",
+          "notPublished": "Chưa",
+          "drawerTitle": "Kế hoạch năm {year}",
+          "close": "Đóng",
+          "continue": "Tiếp tục chia chỉ tiêu",
+          "view": "Xem kế hoạch",
+          "versionsTitle": "Phiên bản đã lưu",
+          "deleteHint": "Xoá toàn bộ KPI, số chỉ tiêu, quý và phiên bản của năm này. Không khôi phục được.",
+          "backToList": "Danh sách kế hoạch",
+          "noPlan": "Năm {year} chưa có kế hoạch. Tạo kế hoạch từ danh sách kế hoạch."
+        },
+        "create": {
+          "title": "Tạo kế hoạch năm",
+          "year": "Năm",
+          "taken": "{year} · {status}, đã có kế hoạch",
+          "setLabel": "Bộ KPI",
+          "loading": "Đang tải danh mục KPI…",
+          "loadFailed": "Không tải được danh mục KPI của năm này.",
+          "submit": "Tạo và bắt đầu chia",
+          "cancel": "Huỷ"
         },
         "kpiModal": {
           "title": "Thêm KPI vào năm {year}",
@@ -6070,7 +6116,9 @@
           "previousPlus": "KPI {year} + KPI đang hoạt động chưa giao",
           "empty": "Bắt đầu trống"
         },
-        "created": "Đã tạo nháp với {n} KPI.",
+        "deleteYear": "Xoá nháp năm {year}",
+        "deleteYearConfirm": "Xoá nháp năm {year}? Toàn bộ KPI, số chỉ tiêu, quý và bản lưu phiên bản của năm này sẽ bị xoá và không khôi phục được.",
+        "deleteYearDone": "Đã xoá nháp năm {year}.",
         "stepsAria": "Các bước giao chỉ tiêu",
         "steps": {
           "year": "Chỉ tiêu năm {year} · chi nhánh + phòng ban",
@@ -12225,7 +12273,8 @@
       },
       "targetPlan": {
         "versions": {
-          "button": "Versions",
+          "button": "Save version",
+          "open": "Open",
           "none": "No saved version yet.",
           "openLabel": "Open: {name}",
           "unsaved": "Not saved as a version",
@@ -12239,6 +12288,51 @@
           "saved": "Saved version {name}",
           "opened": "Version opened, numbers updated",
           "deleted": "Version deleted"
+        },
+        "list": {
+          "breadcrumb": "Year targets",
+          "title": "Year target plans",
+          "subtitle": "One plan per year for the branch. Click a row to see its details.",
+          "create": "Create plan",
+          "loading": "Loading the plan list…",
+          "loadFailed": "The plan list could not be loaded.",
+          "empty": "The branch has no year plan yet. Click Create plan to start.",
+          "tableAria": "Year plan list",
+          "colYear": "Year",
+          "colStatus": "Status",
+          "colProgress": "Progress",
+          "colKpis": "KPIs",
+          "colVersions": "Versions",
+          "colUpdated": "Last edited",
+          "details": "Details",
+          "status": {
+            "DRAFT": "Draft",
+            "ACTIVE": "Published",
+            "CLOSED": "Closed"
+          },
+          "stepYear": "Year targets",
+          "stepQuarter": "Quarter split",
+          "stepPublish": "Publish",
+          "published": "Published",
+          "notPublished": "Not yet",
+          "drawerTitle": "{year} plan",
+          "close": "Close",
+          "continue": "Continue setting targets",
+          "view": "View plan",
+          "versionsTitle": "Saved versions",
+          "deleteHint": "Deletes every KPI, target, quarter and version of this year. This cannot be undone.",
+          "backToList": "Plan list",
+          "noPlan": "{year} has no plan yet. Create it from the plan list."
+        },
+        "create": {
+          "title": "Create a year plan",
+          "year": "Year",
+          "taken": "{year} · {status}, already has a plan",
+          "setLabel": "KPI set",
+          "loading": "Loading the KPI catalogue…",
+          "loadFailed": "The KPI catalogue of this year could not be loaded.",
+          "submit": "Create and start",
+          "cancel": "Cancel"
         },
         "kpiModal": {
           "title": "Add KPI to {year}",
@@ -12289,7 +12383,9 @@
           "previousPlus": "{year} KPIs + active KPIs not assigned",
           "empty": "Start empty"
         },
-        "created": "Draft created with {n} KPIs.",
+        "deleteYear": "Delete the {year} draft",
+        "deleteYearConfirm": "Delete the draft of {year}? All KPIs, targets, quarters and saved versions of this year will be deleted and cannot be restored.",
+        "deleteYearDone": "The {year} draft was deleted.",
         "stepsAria": "Target setting steps",
         "steps": {
           "year": "Year {year} targets · branch + departments",

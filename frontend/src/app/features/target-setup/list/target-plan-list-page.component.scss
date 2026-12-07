@@ -1,0 +1,109 @@
+/* Plan list: one row per year; colours follow the plan page. */
+.subtitle {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+.message {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #e3f5e8;
+  color: #0b7a2a;
+  font-size: 13px;
+  &[data-kind='error'] {
+    background: #fde7e6;
+    color: #b3261e;
+  }
+}
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  background: #fff;
+}
+.plans {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  th {
+    padding: 10px 14px;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+  }
+  td {
+    padding: 12px 14px;
+    border-top: 1px solid #f1f1f3;
+  }
+  tbody tr {
+    cursor: pointer;
+    &:hover {
+      background: #fafafa;
+    }
+    &.on {
+      background: #eff6ff;
+      box-shadow: inset 3px 0 0 #1d4ed8;
+    }
+    &:focus-visible {
+      outline: 2px solid #1d4ed8;
+      outline-offset: -2px;
+    }
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .end {
+    text-align: right;
+  }
+}
+.muted {
+  color: #71717a;
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #fff3d6;
+  color: #8a5a00;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  &[data-status='ACTIVE'] {
+    background: #e3f5e8;
+    color: #0b7a2a;
+  }
+  &[data-status='CLOSED'] {
+    background: #f1f5f9;
+    color: #334155;
+  }
+}
+.steps {
+  display: inline-flex;
+  gap: 4px;
+  i {
+    width: 28px;
+    height: 6px;
+    border-radius: 3px;
+    background: #e4e4e7;
+    &.part {
+      background: #f5c26b;
+    }
+    &.done {
+      background: #1baf7a;
+    }
+  }
+}
+.pill {
+  padding: 4px 12px;
+  border: 1px solid #c3c7ce;
+  border-radius: 14px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}

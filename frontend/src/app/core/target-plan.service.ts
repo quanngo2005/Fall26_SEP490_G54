@@ -9,6 +9,7 @@ import {
   TargetPlanDraft,
   TargetPlanDraftItem,
   YearPlan,
+  YearPlanSummary,
 } from './target-plan.models';
 
 /** `/target-assignments/year-plan`: the BM year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan"). */
@@ -16,6 +17,15 @@ import {
 export class TargetPlanService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/target-assignments`;
+
+  /** Every year of the branch with a plan or a saved version, newest first (`year-plans`). */
+  list(branchId: string): Observable<YearPlanSummary[]> {
+    return this.http
+      .get<ApiResponse<YearPlanSummary[]>>(`${this.url}/year-plans`, {
+        params: new HttpParams().set('branchId', branchId),
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
 
   get(branchId: string, year: number): Observable<YearPlan> {
     const params = new HttpParams().set('branchId', branchId).set('year', year);
@@ -67,6 +77,12 @@ export class TargetPlanService {
 
   deleteDraft(draftId: string): Observable<void> {
     return this.http.delete(`${this.url}/year-plan/drafts/${draftId}`).pipe(map(() => undefined));
+  }
+
+  /** Deletes a year that is still a DRAFT with its KPIs, numbers, quarters and saved versions (204). */
+  deleteYear(branchId: string, year: number): Observable<void> {
+    const params = new HttpParams().set('branchId', branchId).set('year', year);
+    return this.http.delete(`${this.url}/year-plan`, { params }).pipe(map(() => undefined));
   }
 
   /** Creates the DRAFT plan of a year with the picked KPIs (201). */

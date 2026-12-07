@@ -93,67 +93,6 @@
     cursor: pointer;
   }
 }
-.sets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-}
-.set-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 112px;
-  padding: 18px 18px 16px;
-  border: 1px solid #e4e4e7;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.15s ease;
-  &:hover:not(:disabled) {
-    border-color: #1d4ed8;
-    box-shadow: 0 4px 14px rgb(15 23 42 / 10%);
-    transform: translateY(-1px);
-  }
-  &:focus-visible {
-    outline: 2px solid #1d4ed8;
-    outline-offset: 2px;
-  }
-  &:disabled {
-    cursor: default;
-    opacity: 0.6;
-  }
-  &.rec {
-    border-color: #1baf7a;
-    box-shadow:
-      inset 3px 0 0 #1baf7a,
-      0 1px 2px rgb(15 23 42 / 6%);
-  }
-  b {
-    font-size: 15px;
-    font-weight: 700;
-    color: #18181b;
-  }
-  > span:last-child {
-    margin-top: auto;
-    color: #52525b;
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-  }
-}
-.badge-rec {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: #e3f5e8;
-  color: #0b7a2a;
-  font-size: 11px;
-}
 .add-row {
   display: flex;
   align-items: center;
@@ -213,58 +152,22 @@
   margin-top: 16px;
 }
 
-/* Saved versions list inside the Versions menu */
+/* Save version popover in the header */
 .menu .status {
   margin: 0;
   color: #52525b;
   font-size: 12.5px;
-}
-.versions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 260px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow: auto;
-  li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px;
-    border-radius: 6px;
-    &.on {
-      background: #eff6ff;
-    }
-  }
-}
-.version {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 4px 6px;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-  b {
-    overflow: hidden;
-    max-width: 100%;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
-  }
-  small {
-    color: #71717a;
-    font-size: 11.5px;
-  }
 }
 .version-actions {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+}
+.heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }

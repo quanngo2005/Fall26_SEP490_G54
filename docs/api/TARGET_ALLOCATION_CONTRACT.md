@@ -331,13 +331,25 @@ Phase 2 (branch-year, branch-quarter, dept-year `ORG`, dept-quarter `PERIOD`, al
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| `GET` | `/target-assignments/year-plans?branchId` | none | 200 (plan list, below) |
 | `GET` | `/target-assignments/year-plan?branchId&year` | none | 200 |
 | `POST` | `/target-assignments/year-plan` | `{ "branchId", "year", "kpiIds": [guid] }` | 201 |
+| `DELETE` | `/target-assignments/year-plan?branchId&year` | none | 204; 409 `TARGET_INVALID_STATE` once any row is published or has actuals |
 | `PUT` | `/target-assignments/year-plan/kpis` | `{ "branchId", "year", "add": [guid], "remove": [guid] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/cells` | `{ "branchId", "year", "cells": [{ "kpiId", "departmentId": guid or null, "value": number or null, "source": "USER" or "SUGGESTED" or "IMPORTED" or null }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/quarters` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarters": [4 × number or null], "sources": [4 × source or null] or null }] }` | 200 |
 
-Every route returns the full plan (`data`) below.
+`GET /year-plans` lists every year of the branch that has KPI rows or a saved version, newest first:
+
+```json
+[{ "year": 2027, "status": "DRAFT | ACTIVE | CLOSED", "kpiCount": 26, "yearDone": 26, "quarterDone": 0,
+   "versionCount": 3, "updatedAt": "2026-12-07T03:30:08Z or null" }]
+```
+
+`yearDone` counts KPIs whose branch year number is set; `quarterDone` those whose 4 branch quarters are set (an AVG /
+RATIO / NO_AGGREGATION KPI counts once its year is set). A year with only saved versions is `DRAFT` with `kpiCount 0`.
+
+The other routes except `DELETE` return the full plan (`data`) below.
 
 ```json
 {

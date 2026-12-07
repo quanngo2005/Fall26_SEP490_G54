@@ -30,6 +30,13 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         await db.TargetPlanDrafts.AsNoTracking()
             .AnyAsync(d => !d.IsDeleted && d.BranchId == branchId && d.Year == year, cancellationToken);
 
+    public async Task<IReadOnlyList<TargetPlanDraftYearSummary>> SummarizeByYearAsync(Guid branchId, CancellationToken cancellationToken) =>
+        await db.TargetPlanDrafts.AsNoTracking()
+            .Where(d => !d.IsDeleted && d.BranchId == branchId)
+            .GroupBy(d => d.Year)
+            .Select(g => new TargetPlanDraftYearSummary(g.Key, g.Count(), g.Max(d => d.UpdatedAt ?? d.CreatedAt)))
+            .ToListAsync(cancellationToken);
+
     public async Task<TargetPlanDraftDto> GetAsync(Guid draftId, Guid userId, CancellationToken cancellationToken)
     {
         var draft = await LoadAsync(draftId, cancellationToken);
@@ -83,6 +90,23 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         draft.IsDeleted = true;
         draft.UpdatedBy = userId;
         draft.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteAllForYearAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken)
+    {
+        await EnsureBranchAccessAsync(branchId, userId, cancellationToken);
+        var drafts = await db.TargetPlanDrafts
+            .Where(d => !d.IsDeleted && d.BranchId == branchId && d.Year == year)
+            .ToListAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var draft in drafts)
+        {
+            draft.IsDeleted = true;
+            draft.UpdatedBy = userId;
+            draft.UpdatedAt = now;
+        }
+
         await db.SaveChangesAsync(cancellationToken);
     }
 

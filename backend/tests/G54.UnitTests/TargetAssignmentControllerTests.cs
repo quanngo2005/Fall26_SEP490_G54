@@ -581,6 +581,9 @@ public sealed class TargetAssignmentControllerTests
         public YearPlanDto YearPlanResult { get; set; } = null!;
         public object? LastYearPlanRequest { get; private set; }
 
+        public Task<IReadOnlyList<YearPlanSummaryDto>> ListYearPlansAsync(Guid branchId, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<YearPlanSummaryDto>>([]);
+
         public Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(YearPlanResult);
 
@@ -595,6 +598,8 @@ public sealed class TargetAssignmentControllerTests
             LastYearPlanRequest = request;
             return Task.FromResult(YearPlanResult);
         }
+
+        public Task DeleteYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<YearPlanDto> SaveYearPlanCellsAsync(SaveYearPlanCellsRequest request, Guid userId, CancellationToken cancellationToken)
         {

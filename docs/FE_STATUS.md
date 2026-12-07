@@ -1,4 +1,6 @@
-# BPMS – Frontend Status (as of 06/12/2026)
+# BPMS – Frontend Status (as of 07/12/2026)
+
+🟡 Year plan list (2026-12-07). `/target-setup` is now the plan list: one row per year (status, 3-step progress, KPIs, versions, last edit). A row opens a detail drawer with the progress, "Tiếp tục chia chỉ tiêu", saved versions (open / rename / delete) and "Xoá nháp năm". "Tạo kế hoạch" opens a dialog with a data-driven year dropdown (years with a plan are disabled) and the 3 KPI sets. The allocation page `/target-setup/:year` keeps only "Danh sách kế hoạch" and "Lưu phiên bản" in its header; `?version=` opens a saved version and is then cleared. Checked in the running app as bm.hanoi: list, drawer, save version, open version, create dialog options; list at 375px does not overflow. Not run in the app: creating a plan and the delete actions.
 
 ✅ G54 Queue (26/11/2026). The employee counter and the separate department/branch lobby pages run against the live APIs. Browser checks covered both SLA alerts, desk settings, daily metrics, ticket issue/call, Work creation, rating and kiosk VI/EN. Supervisor layout checked at 390, 820 and 1440 px.
 

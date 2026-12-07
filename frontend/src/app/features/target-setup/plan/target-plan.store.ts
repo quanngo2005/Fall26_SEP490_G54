@@ -331,10 +331,6 @@ export class TargetPlanStore {
     }
   }
 
-  create(kpiIds: string[]): Observable<YearPlan> {
-    return this.api.create(this.branchId()!, this.year() || this.plan()!.year, kpiIds);
-  }
-
   updateKpis(add: string[], remove: string[]): void {
     this.run(this.api.updateKpis(this.branchId()!, this.year(), add, remove));
   }
@@ -478,26 +474,6 @@ export class TargetPlanStore {
           this.notifyError(error);
         },
       });
-  }
-
-  renameVersion(draftId: string, name: string): void {
-    this.api.updateDraft(draftId, { name }).subscribe({
-      next: () => this.loadDrafts(),
-      error: (error: HttpErrorResponse) => this.notifyError(error),
-    });
-  }
-
-  deleteVersion(draftId: string): void {
-    this.api.deleteDraft(draftId).subscribe({
-      next: () => {
-        if (this.activeDraftId() === draftId) {
-          this.activeDraftId.set(null);
-        }
-        this.loadDrafts();
-        this.notify('ok', this.i18n.localization.targetPlan.versions.deleted);
-      },
-      error: (error: HttpErrorResponse) => this.notifyError(error),
-    });
   }
 
   /**

@@ -4,31 +4,82 @@
     <app-header />
     <main class="workspace-content">
       <div class="page-toolbar">
-        <div class="page-heading">
-          <p class="breadcrumb">{{localization.targetPlan.breadcrumb}}</p>
-          <h1>{{title()}}</h1>
+        <div class="heading-row">
+          <button type="button" class="tb" (click)="backToList()">
+            {{localization.targetPlan.list.backToList}}
+          </button>
+          <div class="page-heading">
+            <p class="breadcrumb">{{localization.targetPlan.breadcrumb}}</p>
+            <h1>{{title()}}</h1>
+          </div>
         </div>
         @if (hasPlan()) {
-          <button
-            type="button"
-            class="view-switch"
-            [attr.aria-label]="localization.targetPlan.viewSwitchAria"
-            [attr.aria-pressed]="view() === 'dept'"
-            (click)="toggleView()"
-          >
-            <span [class.on]="view() === 'kpi'">
-              {{localization.targetPlan.byKpi}}
-              @if (dots().kpi) {
-                <span class="rdot">{{dots().kpi}}</span>
+          <div class="heading-row">
+            <button
+              type="button"
+              class="view-switch"
+              [attr.aria-label]="localization.targetPlan.viewSwitchAria"
+              [attr.aria-pressed]="view() === 'dept'"
+              (click)="toggleView()"
+            >
+              <span [class.on]="view() === 'kpi'">
+                {{localization.targetPlan.byKpi}}
+                @if (dots().kpi) {
+                  <span class="rdot">{{dots().kpi}}</span>
+                }
+              </span>
+              <span [class.on]="view() === 'dept'">
+                {{localization.targetPlan.byDepartment}}
+                @if (dots().dept) {
+                  <span class="rdot">{{dots().dept}}</span>
+                }
+              </span>
+            </button>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [attr.aria-expanded]="menu() === 'save'"
+                (click)="toggleMenu('save')"
+              >
+                {{localization.targetPlan.versions.button}}
+              </button>
+              @if (menu() === 'save') {
+                <div
+                  class="menu wide"
+                  role="dialog"
+                  [attr.aria-label]="localization.targetPlan.versions.button"
+                >
+                  <p class="status">
+                    {{activeVersionName()
+                        ? localization.targetPlan.versions.openLabel.replace(
+                            '{name}',
+                            activeVersionName()!
+                          )
+                        : localization.targetPlan.versions.unsaved}}
+                  </p>
+                  <div class="version-actions">
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      (click)="saveNewVersion()"
+                    >
+                      {{localization.targetPlan.versions.saveNew}}
+                    </button>
+                    @if (store.activeDraftId()) {
+                      <button
+                        type="button"
+                        class="button button-primary"
+                        (click)="saveOpenVersion()"
+                      >
+                        {{localization.targetPlan.versions.saveOpen}}
+                      </button>
+                    }
+                  </div>
+                </div>
               }
             </span>
-            <span [class.on]="view() === 'dept'">
-              {{localization.targetPlan.byDepartment}}
-              @if (dots().dept) {
-                <span class="rdot">{{dots().dept}}</span>
-              }
-            </span>
-          </button>
+          </div>
         }
       </div>
 
@@ -49,31 +100,14 @@
           }
         </div>
       } @else if (!hasPlan()) {
-        <section class="sets" [attr.aria-label]="localization.targetPlan.pickSetAria">
-          @for (set of kpiSets(); track set.id) {
-            <button
-              type="button"
-              class="set-card"
-              [class.rec]="set.recommended"
-              [disabled]="creating()"
-              (click)="pickSet(set.id)"
-            >
-              <b>
-                {{localization.targetPlan.sets[set.id].replace(
-                    '{year}',
-                    '' + ((yearParam() ?? 0) - 1)
-                  )}}
-                @if (set.recommended) {
-                  <span class="badge-rec">{{localization.targetPlan.recommended}}</span>
-                }
-              </b>
-              <span>{{localization.targetPlan.kpiTotal.replace('{n}', '' + set.count)}}</span>
-            </button>
-          }
-        </section>
-        @if (store.message(); as m) {
-          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
-        }
+        <div class="state-card" role="status">
+          <p>
+            {{localization.targetPlan.list.noPlan.replace('{year}', '' + (yearParam() ?? ''))}}
+          </p>
+          <button type="button" class="button button-primary" (click)="backToList()">
+            {{localization.targetPlan.list.backToList}}
+          </button>
+        </div>
       } @else {
         <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
@@ -208,90 +242,6 @@
               </button>
             </span>
             <span class="grow"></span>
-            <span class="menu-anchor">
-              <button
-                type="button"
-                class="tb"
-                [attr.aria-expanded]="menu() === 'versions'"
-                (click)="toggleMenu('versions')"
-              >
-                {{localization.targetPlan.versions.button}}
-              </button>
-              @if (menu() === 'versions') {
-                <div
-                  class="menu wide"
-                  role="dialog"
-                  [attr.aria-label]="localization.targetPlan.versions.button"
-                >
-                  <p class="status">
-                    {{activeVersionName()
-                        ? localization.targetPlan.versions.openLabel.replace(
-                            '{name}',
-                            activeVersionName()!
-                          )
-                        : localization.targetPlan.versions.unsaved}}
-                  </p>
-                  @if (store.drafts().length === 0) {
-                    <p class="status">{{localization.targetPlan.versions.none}}</p>
-                  }
-                  <ul class="versions">
-                    @for (draft of store.drafts(); track draft.id) {
-                      <li [class.on]="draft.id === store.activeDraftId()">
-                        <button type="button" class="version" (click)="openVersion(draft.id)">
-                          <b>{{draft.name}}</b>
-                          <small>
-                            {{localization.targetPlan.versions.editedBy
-                                .replace('{time}', formatTime(draft.updatedAt))
-                                .replace('{name}', draft.updatedByName ?? '—')}}
-                          </small>
-                        </button>
-                        <button
-                          type="button"
-                          class="tb"
-                          (click)="startRename(draft.id, draft.name)"
-                        >
-                          {{localization.targetPlan.versions.rename}}
-                        </button>
-                        <button
-                          type="button"
-                          class="tb danger"
-                          (click)="removeVersion(draft.id, draft.name)"
-                        >
-                          {{localization.targetPlan.versions.delete}}
-                        </button>
-                      </li>
-                    }
-                  </ul>
-                  @if (renamingId()) {
-                    <input
-                      class="input"
-                      [value]="renameText()"
-                      [attr.aria-label]="localization.targetPlan.versions.newName"
-                      (input)="renameText.set($any($event.target).value)"
-                      (keydown.enter)="commitRename()"
-                    />
-                  }
-                  <div class="version-actions">
-                    <button
-                      type="button"
-                      class="button button-secondary"
-                      (click)="saveNewVersion()"
-                    >
-                      {{localization.targetPlan.versions.saveNew}}
-                    </button>
-                    @if (store.activeDraftId()) {
-                      <button
-                        type="button"
-                        class="button button-primary"
-                        (click)="saveOpenVersion()"
-                      >
-                        {{localization.targetPlan.versions.saveOpen}}
-                      </button>
-                    }
-                  </div>
-                </div>
-              }
-            </span>
             @if (step() === 'year') {
               <span class="menu-anchor">
                 <button

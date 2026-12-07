@@ -1,11 +1,10 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
-import { EvaluationService } from '../../../core/evaluation.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
 import {
@@ -379,8 +378,9 @@ describe('TargetPlanPageComponent', () => {
     lastSyncAt: '2026-11-03T08:00:00Z',
   };
 
-  function render(plan: YearPlan) {
+  function render(plan: YearPlan, version: string | null = null) {
     const api = planApi(plan);
+    api.getDraft.and.returnValue(throwError(() => new Error('not needed')));
     const departments = jasmine.createSpyObj<DepartmentService>('DepartmentService', ['list']);
     departments.list.and.returnValue(
       of({ items: [branch], totalCount: 1, page: 1, pageSize: 100 }),
@@ -390,12 +390,6 @@ describe('TargetPlanPageComponent', () => {
         { provide: TargetPlanService, useValue: api },
         { provide: DepartmentService, useValue: departments },
         {
-          provide: EvaluationService,
-          useValue: jasmine.createSpyObj<EvaluationService>('EvaluationService', [
-            'createYearPeriods',
-          ]),
-        },
-        {
           provide: TargetAssignmentService,
           useValue: jasmine.createSpyObj<TargetAssignmentService>('TargetAssignmentService', [
             'getSetup',
@@ -404,7 +398,10 @@ describe('TargetPlanPageComponent', () => {
         },
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: of(convertToParamMap({ year: '2027' })) },
+          useValue: {
+            paramMap: of(convertToParamMap({ year: '2027' })),
+            snapshot: { queryParamMap: convertToParamMap(version ? { version } : {}) },
+          },
         },
       ],
     }).overrideComponent(TargetPlanPageComponent, {
@@ -412,9 +409,10 @@ describe('TargetPlanPageComponent', () => {
       add: { imports: [HeaderStub, SidebarStub] },
     });
     TestBed.inject(I18nService).setLanguage('vi');
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     const fixture = TestBed.createComponent(TargetPlanPageComponent);
     fixture.detectChanges();
-    return { fixture, api };
+    return { fixture, api, navigate };
   }
 
   it('loads the plan of the branch and starts on the year step with red dots', () => {
@@ -426,9 +424,51 @@ describe('TargetPlanPageComponent', () => {
     expect(page.querySelector('.view-switch .rdot')?.textContent?.trim()).toBe('1');
   });
 
-  it('offers the KPI sets when the year has no plan yet', () => {
-    const { fixture } = render({ ...samplePlan(), status: 'NONE', kpis: [] });
-    expect(fixture.nativeElement.querySelectorAll('.set-card').length).toBe(3);
+  const buttonWith = (page: HTMLElement, text: string): HTMLButtonElement =>
+    Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes(text),
+    ) as HTMLButtonElement;
+
+  it('sends a year with no plan back to the plan list', () => {
+    const { fixture, navigate } = render({ ...samplePlan(), status: 'NONE', kpis: [] });
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('app-plan-year')).toBeNull();
+    expect(page.querySelector('.state-card')?.textContent).toContain('2027');
+
+    buttonWith(page, 'Danh sách kế hoạch').click();
+
+    expect(navigate).toHaveBeenCalledWith(['/target-setup']);
+  });
+
+  it('opens the saved version named in the URL once the plan is loaded', () => {
+    const { api, navigate } = render(samplePlan(), 'v1');
+    expect(api.getDraft).toHaveBeenCalledWith('v1');
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      jasmine.objectContaining({ queryParams: {}, replaceUrl: true }),
+    );
+  });
+
+  it('saves the plan on screen as a new version from the header', () => {
+    const { fixture, api } = render(samplePlan());
+    api.createDraft.and.returnValue(
+      of({
+        id: 'v2',
+        branchId: 'br1',
+        year: 2027,
+        name: 'Bản 2',
+        payload: '{}',
+        updatedAt: '',
+        updatedByName: null,
+      }),
+    );
+    const page = fixture.nativeElement as HTMLElement;
+
+    buttonWith(page, 'Lưu phiên bản').click();
+    fixture.detectChanges();
+    buttonWith(page, 'Lưu thành phiên bản mới').click();
+
+    expect(api.createDraft).toHaveBeenCalledWith('br1', 2027, null, jasmine.any(String));
   });
 
   it('fills empty cells from the suggestion menu', () => {

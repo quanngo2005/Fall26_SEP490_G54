@@ -93,6 +93,19 @@ export interface TargetPlanDraftItem {
   updatedByName: string | null;
 }
 
+/** One year of the branch on the plan list (`GET /target-assignments/year-plans`). */
+export interface YearPlanSummary {
+  year: number;
+  status: 'DRAFT' | 'ACTIVE' | 'CLOSED';
+  kpiCount: number;
+  /** KPIs whose branch year number is set. */
+  yearDone: number;
+  /** KPIs whose four branch quarters are set. */
+  quarterDone: number;
+  versionCount: number;
+  updatedAt: string | null;
+}
+
 /** One saved version with its plan document (`payload` is a JSON object as text). */
 export interface TargetPlanDraft extends TargetPlanDraftItem {
   branchId: string;

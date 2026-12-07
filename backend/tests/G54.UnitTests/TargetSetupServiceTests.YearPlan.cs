@@ -200,6 +200,75 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task DeleteYearPlan_DraftYear_EmptiesThePlanSoItOpensOnThePicker()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+
+        await f.Service.DeleteYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None);
+
+        var plan = await f.Service.GetYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None);
+        Assert.Empty(plan.Kpis);
+        Assert.Equal("NONE", plan.Status);
+        Assert.False(await f.Db.TargetAssignments.AnyAsync(t => t.KpiDefinitionId == f.NonRatioKpiId
+            && t.EvaluationPeriod.Code.StartsWith("2028") && t.Status != TargetAssignmentStatus.Superseded));
+    }
+
+    [Fact]
+    public async Task DeleteYearPlan_PublishedRow_Throws409AndKeepsTheRows()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+        var rows = await f.Db.TargetAssignments.Where(t => t.DepartmentId == f.BranchId && t.KpiDefinitionId == f.NonRatioKpiId).ToListAsync();
+        foreach (var row in rows)
+        {
+            row.Status = TargetAssignmentStatus.Active;
+        }
+
+        await f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Service.DeleteYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None));
+
+        Assert.Equal(ErrorCodes.TargetInvalidState, ex.ErrorCode);
+        Assert.True(await f.Db.TargetAssignments.AnyAsync(t => t.KpiDefinitionId == f.NonRatioKpiId && t.Status == TargetAssignmentStatus.Active));
+    }
+
+    [Fact]
+    public async Task ListYearPlans_DraftYear_ShowsKpiCountAndYearProgress()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId, f.RatioKpiId]), f.UserId, CancellationToken.None);
+        await f.Service.SaveYearPlanCellsAsync(new SaveYearPlanCellsRequest(f.BranchId, year,
+            [new YearPlanCellInput(f.NonRatioKpiId, null, 100m, null)]), f.UserId, CancellationToken.None);
+
+        var plans = await f.Service.ListYearPlansAsync(f.BranchId, f.UserId, CancellationToken.None);
+
+        var plan = Assert.Single(plans, p => p.Year == year);
+        Assert.Equal("DRAFT", plan.Status);
+        Assert.Equal(2, plan.KpiCount);
+        Assert.Equal(1, plan.YearDone);
+        Assert.NotNull(plan.UpdatedAt);
+        Assert.Equal(plans.OrderByDescending(p => p.Year).Select(p => p.Year), plans.Select(p => p.Year));
+    }
+
+    [Fact]
+    public async Task ListYearPlans_DeletedYear_IsNoLongerListed()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+        await f.Service.DeleteYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None);
+
+        var plans = await f.Service.ListYearPlansAsync(f.BranchId, f.UserId, CancellationToken.None);
+
+        Assert.DoesNotContain(plans, p => p.Year == year);
+    }
+
+    [Fact]
     public async Task GetSetup_KpiWithoutBranchNumber_BlocksPublishing()
     {
         var f = await CreateAsync();

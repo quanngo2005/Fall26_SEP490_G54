@@ -15,6 +15,12 @@ public interface ITargetPlanDraftService
 
     Task DeleteAsync(Guid draftId, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>Soft-deletes every saved version of the branch and year (used when the year plan itself is deleted).</summary>
+    Task DeleteAllForYearAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Saved versions of the branch per year (count and latest save), for the plan list.</summary>
+    Task<IReadOnlyList<TargetPlanDraftYearSummary>> SummarizeByYearAsync(Guid branchId, CancellationToken cancellationToken);
+
     /// <summary>True when the year has any saved version, including one started with no KPI.</summary>
     Task<bool> HasStartedAsync(Guid branchId, int year, CancellationToken cancellationToken);
 }
