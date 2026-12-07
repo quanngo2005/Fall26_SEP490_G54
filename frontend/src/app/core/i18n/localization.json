@@ -6055,6 +6055,7 @@
           "versionsTitle": "Phiên bản đã lưu",
           "deleteHint": "Xoá toàn bộ KPI, số chỉ tiêu, quý và phiên bản của năm này. Không khôi phục được.",
           "backToList": "Danh sách kế hoạch",
+          "breadcrumbAria": "Đường dẫn trang",
           "noPlan": "Năm {year} chưa có kế hoạch. Tạo kế hoạch từ danh sách kế hoạch."
         },
         "create": {
@@ -6099,7 +6100,6 @@
           "addedDraft": "Đã thêm KPI nháp {code}",
           "addedCatalog": "Đã thêm {n} KPI"
         },
-        "breadcrumb": "Chỉ tiêu năm / Kế hoạch năm",
         "title": "Chỉ tiêu năm {year}",
         "loading": "Đang tải kế hoạch năm…",
         "loadFailed": "Không tải được kế hoạch năm.",
@@ -12322,6 +12322,7 @@
           "versionsTitle": "Saved versions",
           "deleteHint": "Deletes every KPI, target, quarter and version of this year. This cannot be undone.",
           "backToList": "Plan list",
+          "breadcrumbAria": "Breadcrumb",
           "noPlan": "{year} has no plan yet. Create it from the plan list."
         },
         "create": {
@@ -12366,7 +12367,6 @@
           "addedDraft": "Draft KPI {code} added",
           "addedCatalog": "Added {n} KPI"
         },
-        "breadcrumb": "Year targets / Year plan",
         "title": "Year targets {year}",
         "loading": "Loading the year plan…",
         "loadFailed": "The year plan could not be loaded.",

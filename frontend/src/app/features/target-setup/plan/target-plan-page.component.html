@@ -4,14 +4,20 @@
     <app-header />
     <main class="workspace-content">
       <div class="page-toolbar">
-        <div class="heading-row">
-          <button type="button" class="tb" (click)="backToList()">
-            {{localization.targetPlan.list.backToList}}
-          </button>
-          <div class="page-heading">
-            <p class="breadcrumb">{{localization.targetPlan.breadcrumb}}</p>
-            <h1>{{title()}}</h1>
-          </div>
+        <div class="page-heading">
+          <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+            <button
+              type="button"
+              class="crumb"
+              [attr.title]="localization.targetPlan.list.backToList"
+              (click)="backToList()"
+            >
+              {{localization.targetPlan.list.title}}
+            </button>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{{yearParam()}}</span>
+          </nav>
+          <h1>{{title()}}</h1>
         </div>
         @if (hasPlan()) {
           <div class="heading-row">

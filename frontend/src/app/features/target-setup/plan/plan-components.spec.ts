@@ -440,6 +440,16 @@ describe('TargetPlanPageComponent', () => {
     expect(navigate).toHaveBeenCalledWith(['/target-setup']);
   });
 
+  it('goes back to the plan list from the breadcrumb', () => {
+    const { fixture, navigate } = render(samplePlan());
+    const crumb = fixture.nativeElement.querySelector('.breadcrumb .crumb') as HTMLButtonElement;
+    expect(crumb.textContent).toContain('Kế hoạch chỉ tiêu năm');
+
+    crumb.click();
+
+    expect(navigate).toHaveBeenCalledWith(['/target-setup']);
+  });
+
   it('opens the saved version named in the URL once the plan is loaded', () => {
     const { api, navigate } = render(samplePlan(), 'v1');
     expect(api.getDraft).toHaveBeenCalledWith('v1');

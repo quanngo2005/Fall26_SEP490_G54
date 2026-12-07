@@ -164,6 +164,27 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+  &:focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
 .heading-row {
   display: flex;
   flex-wrap: wrap;
