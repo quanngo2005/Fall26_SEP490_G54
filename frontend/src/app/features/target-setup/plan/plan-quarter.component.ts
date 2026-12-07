@@ -186,7 +186,7 @@ export class PlanQuarterComponent extends LocalizedComponent {
   /** Row picked in a card's grid, or null when none (or the total row) is picked. */
   private pickedRow(cardKey: string): string | null {
     const id = this.chartRow()[cardKey];
-    return id === undefined || id === BRANCH || id.startsWith('band:') ? null : id;
+    return id === undefined || id.startsWith('total:') || id.startsWith('band:') ? null : id;
   }
 
   /** Suggestions of a KPI card: the picked department row only, else the whole KPI. */
@@ -246,7 +246,7 @@ export class PlanQuarterComponent extends LocalizedComponent {
 
   protected chartScope(cardKey: string, fallback: Scope): Scope {
     const id = this.chartRow()[cardKey];
-    return id === undefined ? fallback : toScope(id);
+    return id === undefined ? fallback : id.startsWith('total:') ? null : toScope(id);
   }
 
   protected chartKpi(cardKey: string, fallback: PlanKpi): PlanKpi {
@@ -254,9 +254,21 @@ export class PlanQuarterComponent extends LocalizedComponent {
     return (id && this.store.kpis().find((k) => k.kpiId === id)) || fallback;
   }
 
+  /** Keyboard move: the chart and the card's clear button follow the row. */
   protected pick(cardKey: string, row: GridRow): void {
-    const id = row.id.startsWith('total:') ? BRANCH : row.id;
-    this.chartRow.update((m) => ({ ...m, [cardKey]: id }));
+    this.chartRow.update((m) => ({ ...m, [cardKey]: row.id }));
+  }
+
+  /** Click: picks the row, or unpicks it when it is already picked (the button clears the whole card again). */
+  protected togglePick(cardKey: string, row: GridRow): void {
+    this.chartRow.update((m) => {
+      const { [cardKey]: current, ...rest } = m;
+      return current === row.id ? rest : { ...rest, [cardKey]: row.id };
+    });
+  }
+
+  protected pickedId(cardKey: string): string | null {
+    return this.chartRow()[cardKey] ?? null;
   }
 
   /** Quarter targets or actuals of the two previous years, oldest first (8 values). */

@@ -117,7 +117,9 @@
                 [fxHelp]="localization.targetPlan.formulaHelp"
                 (commit)="grid.commit($event)"
                 (notify)="notify.emit($event)"
+                [pickedRow]="pickedId(kpi.kpiId)"
                 (selectRow)="pick(kpi.kpiId, $event)"
+                (clickRow)="togglePick(kpi.kpiId, $event)"
               />
               <app-plan-bars
                 [groups]="barGroups(kpi)"
@@ -144,6 +146,7 @@
                 >
                   {{target.label}}
                 </button>
+                <small class="muted">{{localization.targetPlan.pickHint}}</small>
               </div>
             }
           </div>
@@ -222,7 +225,9 @@
             [fxHelp]="localization.targetPlan.formulaHelp"
             (commit)="grid.commit($event)"
             (notify)="notify.emit($event)"
+            [pickedRow]="pickedId(scope.id)"
             (selectRow)="pick(scope.id, $event)"
+            (clickRow)="togglePick(scope.id, $event)"
           />
           @if (store.isDraft()) {
             @let target = scopeClear(scope.id, scope.name);
@@ -235,6 +240,7 @@
               >
                 {{target.label}}
               </button>
+              <small class="muted">{{localization.targetPlan.pickHint}}</small>
             </div>
           }
         </div>

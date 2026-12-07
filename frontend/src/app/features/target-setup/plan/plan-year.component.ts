@@ -206,8 +206,21 @@ export class PlanYearComponent extends LocalizedComponent {
     });
   }
 
+  /** Keyboard move: the card's clear button follows the row. */
   protected pick(cardKey: string, row: GridRow): void {
     this.picked.update((m) => ({ ...m, [cardKey]: row.id }));
+  }
+
+  /** Click: picks the row, or unpicks it when it is already picked (the button clears the whole card again). */
+  protected togglePick(cardKey: string, row: GridRow): void {
+    this.picked.update((m) => {
+      const { [cardKey]: current, ...rest } = m;
+      return current === row.id ? rest : { ...rest, [cardKey]: row.id };
+    });
+  }
+
+  protected pickedId(cardKey: string): string | null {
+    return this.picked()[cardKey] ?? null;
   }
 
   /** Row picked in a card's grid, or null when none (or a group band) is picked. */

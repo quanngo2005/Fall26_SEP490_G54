@@ -78,7 +78,9 @@
               [fxHelp]="localization.targetPlan.quarterFormulaHelp"
               (commit)="grid.commit($event)"
               (notify)="notify.emit($event)"
+              [pickedRow]="pickedId(kpi.kpiId)"
               (selectRow)="pick(kpi.kpiId, $event)"
+              (clickRow)="togglePick(kpi.kpiId, $event)"
             />
             <div class="body-grid quarter-body">
               <app-plan-quarter-chart
@@ -111,6 +113,7 @@
                     >
                       {{target.label}}{{target.count ? ' (' + target.count + ')' : ''}}
                     </button>
+                    <small class="muted">{{localization.targetPlan.pickHint}}</small>
                   </div>
                 }
               </app-plan-quarter-summary>
@@ -183,7 +186,9 @@
             [fxHelp]="localization.targetPlan.quarterFormulaHelp"
             (commit)="grid.commit($event)"
             (notify)="notify.emit($event)"
+            [pickedRow]="pickedId(s.id)"
             (selectRow)="pick(s.id, $event)"
+            (clickRow)="togglePick(s.id, $event)"
           />
           @let sc = s.id === branchKey ? null : s.id;
           <div class="body-grid quarter-body">
@@ -214,6 +219,7 @@
                   >
                     {{target.label}}{{target.count ? ' (' + target.count + ')' : ''}}
                   </button>
+                  <small class="muted">{{localization.targetPlan.pickHint}}</small>
                 </div>
               }
             </app-plan-quarter-summary>

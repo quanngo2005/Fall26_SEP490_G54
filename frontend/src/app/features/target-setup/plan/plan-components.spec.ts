@@ -329,6 +329,27 @@ describe('PlanGridComponent', () => {
     expect(commits[0]).toEqual([{ rowId: 'a', colKey: 'plan', value: 123 }]);
   });
 
+  it('reports a clicked row (not the second click of a double click) and highlights the picked row', () => {
+    const clicked: string[] = [];
+    const moved: string[] = [];
+    fixture.componentInstance.clickRow.subscribe((r) => clicked.push(r.id));
+    fixture.componentInstance.selectRow.subscribe((r) => moved.push(r.id));
+    const cell = () =>
+      fixture.nativeElement.querySelector('td[data-r="1"][data-c="1"]') as HTMLElement;
+
+    cell().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 1 }));
+    cell().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 2 }));
+    expect(clicked).toEqual(['b']);
+    expect(moved).toEqual([]);
+
+    key('ArrowUp');
+    expect(moved).toEqual(['a']);
+
+    fixture.componentRef.setInput('pickedRow', 'b');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('tr.picked td')?.textContent).toContain('b');
+  });
+
   it('fills down the selection with Ctrl+D', () => {
     key('ArrowRight');
     key('ArrowDown', { shiftKey: true });
@@ -447,6 +468,25 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
       { kpiId: 'k1', departmentId: 'd2', value: null, source: null },
     ]);
+  });
+
+  it('unpicks a row clicked again, so the button clears the whole KPI again', () => {
+    storeWith(samplePlan({ d1: 700, d2: 300 }));
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('article.card .card-line') as HTMLElement).click();
+    fixture.detectChanges();
+    const grid = fixture.debugElement.query(By.css('app-plan-grid'));
+
+    grid.triggerEventHandler('clickRow', { id: 'd2' });
+    fixture.detectChanges();
+    expect(buttonIn(fixture, 'Xoá số · Phòng Hai')).toBeDefined();
+    expect(grid.componentInstance.pickedRow()).toBe('d2');
+
+    grid.triggerEventHandler('clickRow', { id: 'd2' });
+    fixture.detectChanges();
+    expect(buttonIn(fixture, 'Xoá số các phòng')).toBeDefined();
+    expect(grid.componentInstance.pickedRow()).toBeNull();
   });
 
   it('clears the numbers of the picked KPI only in a department card of the year step', () => {

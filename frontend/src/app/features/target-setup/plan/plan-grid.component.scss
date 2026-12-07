@@ -132,6 +132,12 @@ td.in-rng {
 td.act {
   box-shadow: inset 0 0 0 2px #1d4ed8;
 }
+/* the row the card's clear button applies to */
+tr.picked > td:first-child {
+  background: #dbeafe;
+  box-shadow: inset 3px 0 0 #1d4ed8;
+  font-weight: 700;
+}
 .grid-editor {
   width: 100%;
   height: 28px;
