@@ -6281,7 +6281,8 @@
           "heading": "Mục tiêu và thực tế theo quý · {scope}",
           "subtitle": "2 năm trước và kế hoạch {year} đang chia",
           "branch": "Chi nhánh",
-          "reach": "đạt {pct}"
+          "reach": "đạt {pct}",
+          "scopeKpis": "So sánh KPI · {name}"
         },
         "summary": {
           "title": "Tóm tắt chia quý {year}",
@@ -6295,7 +6296,12 @@
           "reached": "Đạt {year}",
           "reachedDetail": "thực tế {actual} / mục tiêu {target}",
           "noData": "Chưa có số liệu",
-          "season": "Mùa vụ 2 năm: Q{q} cao nhất ({pct} thực tế cả năm)"
+          "shareTitle": "Tỷ trọng theo quý",
+          "points": "{n} điểm",
+          "shiftNote": "Q{q} kế hoạch {plan}, thực tế {year} là {actual} ({n} điểm)",
+          "entered": "Đã nhập",
+          "medianGrowth": "Tăng trung vị",
+          "kpisDown": "KPI giảm so với TT {year}"
         },
         "grid": {
           "activeCellAria": "Ô đang chọn",
@@ -12572,7 +12578,8 @@
           "heading": "Target and actual by quarter · {scope}",
           "subtitle": "The 2 previous years and the {year} plan being split",
           "branch": "Branch",
-          "reach": "reached {pct}"
+          "reach": "reached {pct}",
+          "scopeKpis": "KPIs of {name}"
         },
         "summary": {
           "title": "{year} quarter split summary",
@@ -12586,7 +12593,12 @@
           "reached": "Reached {year}",
           "reachedDetail": "actual {actual} / target {target}",
           "noData": "No data yet",
-          "season": "Last 2 years: Q{q} is the strongest ({pct} of yearly actuals)"
+          "shareTitle": "Share by quarter",
+          "points": "{n} pts",
+          "shiftNote": "Q{q} plan {plan}, {year} actual {actual} ({n} pts)",
+          "entered": "Entered",
+          "medianGrowth": "Median growth",
+          "kpisDown": "KPIs below {year} actual"
         },
         "grid": {
           "activeCellAria": "Selected cell",

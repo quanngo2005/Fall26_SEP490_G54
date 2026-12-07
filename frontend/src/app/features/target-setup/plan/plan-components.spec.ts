@@ -16,7 +16,7 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { PlanBarsComponent, PlanQuarterChartComponent } from './plan-charts.component';
+import { BarGroup, PlanBarsComponent, PlanQuarterChartComponent } from './plan-charts.component';
 import {
   GridCell,
   GridChange,
@@ -26,7 +26,7 @@ import {
   PlanGridComponent,
 } from './plan-grid.component';
 import { PlanQuarterComponent } from './plan-quarter.component';
-import { PlanQuarterSummaryComponent } from './plan-quarter-summary.component';
+import { PlanQuarterSummaryComponent, shares } from './plan-quarter-summary.component';
 import { PlanYearComponent } from './plan-year.component';
 import { TargetPlanPageComponent } from './target-plan-page.component';
 import { QuarterMatch, TargetPlanStore } from './target-plan.store';
@@ -414,7 +414,21 @@ describe('PlanQuarterSummaryComponent', () => {
     expect(text).toContain('+14% so với TT 2026');
     expect(text).toContain('103%'); // 2026: 123 / 120
     expect(text).toContain('104%'); // 2025: 104 / 100
-    expect(text).toContain('Q4 cao nhất (31%');
+    // shares: 2025 [21,22,27,30], 2026 [19,24,24,33], plan [21,24,25,30]
+    const bars = fixture.debugElement
+      .query(By.directive(PlanBarsComponent))
+      .componentInstance.groups() as BarGroup[];
+    expect(bars.map((b) => b.values)).toEqual([
+      [21, 19, 21],
+      [22, 24, 24],
+      [27, 24, 25],
+      [30, 33, 30],
+    ]);
+    expect(bars.map((b) => b.note)).toEqual(['+2 điểm', '0 điểm', '+1 điểm', '−3 điểm']);
+    expect(bars.map((b) => b.noteTone)).toEqual(['up', 'muted', 'up', 'down']);
+    expect(fixture.nativeElement.querySelector('.shift')?.textContent).toContain(
+      'Q4 kế hoạch 30%, thực tế 2026 là 33% (−3 điểm)',
+    );
   });
 
   it('shows dashes when there is no past data', () => {
@@ -425,7 +439,13 @@ describe('PlanQuarterSummaryComponent', () => {
     fixture.detectChanges();
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chưa có số liệu');
-    expect(text).not.toContain('Mùa vụ');
+    expect(fixture.nativeElement.querySelector('.shift')).toBeNull();
+  });
+
+  it('splits shares by largest remainder so they add up to 100', () => {
+    expect(shares([24, 30, 29, 40])).toEqual([19, 24, 24, 33]);
+    expect(shares([1, 1, 1, 0])).toEqual([34, 33, 33, 0]);
+    expect(shares([null, null, null, null])).toEqual([null, null, null, null]);
   });
 });
 
@@ -487,6 +507,53 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     fixture.detectChanges();
     expect(buttonIn(fixture, 'Xoá số các phòng')).toBeDefined();
     expect(grid.componentInstance.pickedRow()).toBeNull();
+  });
+
+  it('highlights the picked department in the chart of a KPI card', () => {
+    storeWith(samplePlan({ d1: 700, d2: 300 }));
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('article.card .card-line') as HTMLElement).click();
+    fixture.detectChanges();
+    const groups = () =>
+      fixture.debugElement
+        .query(By.directive(PlanBarsComponent))
+        .componentInstance.groups() as BarGroup[];
+    expect(groups().some((g) => g.picked)).toBeFalse();
+
+    fixture.debugElement
+      .query(By.css('app-plan-grid'))
+      .triggerEventHandler('clickRow', { id: 'd2' });
+    fixture.detectChanges();
+
+    expect(groups().map((g) => !!g.picked)).toEqual([false, true]);
+    expect(fixture.nativeElement.querySelector('app-plan-bars rect.picked')).not.toBeNull();
+  });
+
+  it('draws the KPIs of a department card on their own scales and follows the picked KPI', () => {
+    storeWith(samplePlan({ d1: 700, d2: 300 }));
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.componentRef.setInput('view', 'dept');
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelectorAll('article.card .card-line')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    const bars = () =>
+      fixture.debugElement.query(By.directive(PlanBarsComponent)).componentInstance;
+    const groups = () => bars().groups() as BarGroup[];
+
+    expect(bars().scale()).toBe('group');
+    // Phòng Một: KH_MOI 500 / 600 last year, plan 700 (+17%); NPS 75 / 78, plan 80 (+3%)
+    expect(groups().map((g) => [g.label, g.values, g.note])).toEqual([
+      ['KH_MOI', [500, 600, 700], '+17%'],
+      ['NPS', [75, 78, 80], '+3%'],
+    ]);
+    expect(fixture.nativeElement.querySelector('.scope-tiles')?.textContent).toContain('2/2');
+
+    fixture.debugElement
+      .query(By.css('app-plan-grid'))
+      .triggerEventHandler('clickRow', { id: 'k2' });
+    fixture.detectChanges();
+    expect(groups().map((g) => !!g.picked)).toEqual([false, true]);
   });
 
   it('clears the numbers of the picked KPI only in a department card of the year step', () => {

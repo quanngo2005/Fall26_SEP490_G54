@@ -47,20 +47,13 @@ tfoot td {
 .down {
   color: #b3261e;
 }
-.bar {
-  display: inline-block;
-  width: 40px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: 3px;
-  background: #eef0f2;
-  vertical-align: middle;
-  overflow: hidden;
-  i {
-    display: block;
-    height: 100%;
-    background: #2a78d6;
-  }
+.shift {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-weight: 600;
 }
 small {
   color: #6b7178;
@@ -84,8 +77,4 @@ small {
   small {
     font-size: 10.5px;
   }
-}
-.season {
-  margin: 0;
-  color: #3f3f46;
 }

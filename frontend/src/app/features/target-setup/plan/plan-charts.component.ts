@@ -1,26 +1,53 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 
-/** One group of horizontal bars: last-year target, last-year actual, plan. */
+/** One group of horizontal bars: last-year target, last-year actual, plan (or any 3 series of the legend). */
 export interface BarGroup {
   label: string;
   values: (number | null)[];
+  /** Short text at the end of the group, e.g. the plan against last year's actual. */
+  note?: string;
+  noteTone?: 'up' | 'down' | 'muted';
+  /** The row picked in the card's table: the group gets a highlight. */
+  picked?: boolean;
+  /** Formats this group's values when they have their own unit (else the chart's `format`). */
+  format?: (v: number) => string;
 }
 
 const COLORS = ['#2a78d6', '#eb6834', '#1baf7a'];
+const GROUP_H = 44;
 
-/** Department comparison of one KPI (target / actual of last year and the plan), drawn as plain SVG. */
+/**
+ * Horizontal bar groups drawn as plain SVG: departments of a KPI, KPIs of a department or quarter shares. With
+ * `scale="group"` each group is scaled to its own largest value (groups of different units); the picked group is
+ * highlighted so the chart follows the row selected in the table.
+ */
 @Component({
   selector: 'app-plan-bars',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <figure class="chart">
+  @if (heading()) {
+    <b class="bars-head">{{heading()}}</b>
+  }
   <svg [attr.viewBox]="'0 0 300 ' + height()" role="img" [attr.aria-label]="label()">
     @for (group of layout(); track group.label) {
-      <text x="0" [attr.y]="group.y + 14" class="lbl">{{group.label}}</text>
+      @if (group.picked) {
+        <rect
+          x="0"
+          [attr.y]="group.y"
+          width="300"
+          [attr.height]="groupHeight - 6"
+          rx="4"
+          class="picked"
+        />
+      }
+      <text x="4" [attr.y]="group.y + 14" class="lbl" [class.on]="group.picked">
+        {{group.label}}
+      </text>
       @for (bar of group.bars; track $index) {
         <rect
-          x="110"
+          [attr.x]="barX"
           [attr.y]="bar.y"
           [attr.width]="bar.w"
           height="8"
@@ -29,12 +56,22 @@ const COLORS = ['#2a78d6', '#eb6834', '#1baf7a'];
         >
           <title>{{bar.title}}</title>
         </rect>
+        @if (bar.text) {
+          <text [attr.x]="barX + bar.w + 3" [attr.y]="bar.y + 7" class="bar-val">
+            {{bar.text}}
+          </text>
+        }
+      }
+      @if (group.note) {
+        <text x="296" [attr.y]="group.y + 18" [attr.class]="'note ' + (group.noteTone ?? '')">
+          {{group.note}}
+        </text>
       }
     }
   </svg>
   <figcaption class="legend">
     @for (name of legend(); track $index) {
-      <span><i [style.background]="colors[$index]"></i>{{name}}</span>
+      <span><i [style.background]="colors()[$index]"></i>{{name}}</span>
     }
   </figcaption>
 </figure>
@@ -44,22 +81,41 @@ const COLORS = ['#2a78d6', '#eb6834', '#1baf7a'];
 export class PlanBarsComponent extends LocalizedComponent {
   readonly groups = input.required<BarGroup[]>();
   readonly legend = input.required<string[]>();
+  readonly heading = input('');
   readonly label = input('');
   readonly format = input<(v: number) => string>((v) => `${v}`);
-  protected readonly colors = COLORS;
-  protected readonly height = computed(() => Math.max(40, this.groups().length * 44));
+  /** `shared`: one scale for every group; `group`: each group scaled to its own largest value. */
+  readonly scale = input<'shared' | 'group'>('shared');
+  /** Writes each value at the end of its bar (short values such as shares). */
+  readonly showValues = input(false);
+  readonly palette = input<string[]>(COLORS);
+
+  protected readonly colors = this.palette;
+  protected readonly groupHeight = GROUP_H;
+  protected readonly barX = 110;
+  protected readonly height = computed(() => Math.max(40, this.groups().length * GROUP_H));
   protected readonly layout = computed(() => {
-    const max = Math.max(1, ...this.groups().flatMap((g) => g.values.map((v) => v ?? 0)));
-    return this.groups().map((g, i) => ({
-      label: g.label,
-      y: i * 44,
-      bars: g.values.map((v, j) => ({
-        y: i * 44 + 4 + j * 11,
-        w: Math.max(1, (180 * (v ?? 0)) / max),
-        color: COLORS[j],
-        title: `${this.legend()[j]}: ${v === null ? '—' : this.format()(v)}`,
-      })),
-    }));
+    const all = Math.max(1, ...this.groups().flatMap((g) => g.values.map((v) => v ?? 0)));
+    const withNotes = this.groups().some((g) => g.note);
+    const room = (withNotes ? 130 : 180) - (this.showValues() ? 26 : 0);
+    return this.groups().map((g, i) => {
+      const max = this.scale() === 'group' ? Math.max(1, ...g.values.map((v) => v ?? 0)) : all;
+      const format = g.format ?? this.format();
+      return {
+        label: g.label,
+        picked: !!g.picked,
+        note: g.note ?? null,
+        noteTone: g.noteTone,
+        y: i * GROUP_H,
+        bars: g.values.map((v, j) => ({
+          y: i * GROUP_H + 4 + j * 11,
+          w: Math.max(1, (room * (v ?? 0)) / max),
+          color: this.palette()[j],
+          title: `${g.label} · ${this.legend()[j]}: ${v === null ? '—' : format(v)}`,
+          text: this.showValues() && v !== null ? format(v) : '',
+        })),
+      };
+    });
   });
 }
 

@@ -65,7 +65,7 @@
         </div>
         @if (open) {
           @let grid = kpiGrid(kpi.kpiId);
-          @let scope = chartScope(kpi.kpiId, scopes[0] ?? null);
+          @let scope = chartScope(kpi.kpiId, null);
           <div class="card-body">
             <app-plan-grid
               [columns]="grid.columns"
