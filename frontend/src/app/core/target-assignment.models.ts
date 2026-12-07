@@ -256,19 +256,6 @@ export interface KpiAllocation {
   hiddenDepartments: DepartmentAllocationMetadata[];
 }
 
-export interface SaveKpiAllocationDepartmentRequest {
-  departmentId: string;
-  year: number;
-  q1: number;
-  q2: number;
-  q3: number;
-  q4: number;
-}
-
-export interface SaveKpiAllocationRequest {
-  departments: SaveKpiAllocationDepartmentRequest[];
-}
-
 // =========================================================================
 // Publish (docs/api/TARGET_ALLOCATION_CONTRACT.md, phase 2.A)
 // =========================================================================

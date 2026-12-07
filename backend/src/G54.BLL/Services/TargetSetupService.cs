@@ -17,7 +17,7 @@ namespace G54.BLL.Services;
 /// <summary>
 /// Implementation of target quarter split, allocation, and publish (Phase 2, docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A).
 /// </summary>
-public sealed class TargetSetupService(
+public sealed partial class TargetSetupService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog,
     INotifier notifier, IDepartmentService departmentService) : ITargetSetupService
 {
@@ -26,13 +26,10 @@ public sealed class TargetSetupService(
     /// <summary>Only SUM KPIs are split additively over quarters; every other KPI keeps its year value in each quarter.</summary>
     private static bool IsPeriodAdditive(KpiAggregationType aggregation) => aggregation == KpiAggregationType.Sum;
 
-    /// <summary>RATIO and NO_AGGREGATION KPIs are one branch-wide value and are not split over quarters or departments.</summary>
-    private static bool IsBranchWide(KpiAggregationType aggregation) =>
-        aggregation is KpiAggregationType.Ratio or KpiAggregationType.NoAggregation;
-
     /// <summary>
-    /// Only SUM KPIs are allocated to departments in step 3. AVG KPIs keep one branch value (step 3 shows them as
-    /// "ngưỡng chung, không phân bổ"), so they are neither allocatable nor a publish blocker.
+    /// The per-KPI allocation endpoints (<c>PUT {branchYearId}/kpis/{kpiId}/allocation</c> and its mid-term adjustment)
+    /// still split SUM KPIs only. The year plan gives AVG / RATIO KPIs a number per department too
+    /// (<see cref="HasDepartmentNumbers"/>, D4).
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
@@ -1493,12 +1490,11 @@ public sealed class TargetSetupService(
 
         // 6. Separate ratio and non-ratio KPIs
         // "Non-ratio" = allocated to departments (SUM and AVG); RATIO / NO_AGGREGATION stay branch-wide
-        var nonRatioKpis = branchYearRows.Where(r => !IsBranchWide(r.KpiDefinition.AggregationType)).ToList();
-        var ratioKpis = branchYearRows.Where(r => IsBranchWide(r.KpiDefinition.AggregationType)).ToList();
+        // D4 (year plan): SUM, AVG and RATIO KPIs are set per department; only NO_AGGREGATION stays branch-wide.
+        var nonRatioKpis = branchYearRows.Where(r => HasDepartmentNumbers(r.KpiDefinition.AggregationType)).ToList();
 
         int totalNonRatioKpis = nonRatioKpis.Count;
-        // Step 3 (department allocation) covers SUM KPIs only; AVG KPIs stop at the quarter split.
-        var allocatedKpis = nonRatioKpis.Where(r => IsAllocatedToDepartments(r.KpiDefinition.AggregationType)).ToList();
+        var allocatedKpis = nonRatioKpis;
 
         // 7. Get quarter periods
         var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(
@@ -1537,8 +1533,9 @@ public sealed class TargetSetupService(
             }
 
             // SUM KPIs: all 4 quarters exist and add up to the year. Other KPIs have nothing to split.
-            bool isDone = !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
-                || QuartersMatch(kpiRow.KpiDefinition.AggregationType, kpiRow.TargetValue, quarterValues);
+            bool isDone = !IsEmptyValue(kpiRow)
+                && (!IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType)
+                    || QuartersMatch(kpiRow.KpiDefinition.AggregationType, kpiRow.TargetValue, quarterValues));
             quarterDoneByKpi[kpiRow.KpiDefinitionId] = isDone;
             if (isDone)
             {
@@ -1612,7 +1609,15 @@ public sealed class TargetSetupService(
 
             var eligibleDepts = eligibleDeptsByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, new List<Guid>());
 
-            // KPI with NO eligible departments = blocker (allocation not done)
+            // An average / ratio KPI no department works on stays one branch number: nothing to allocate (D4)
+            if (eligibleDepts.Count == 0 && !IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType))
+            {
+                allocationDoneByKpi[kpiRow.KpiDefinitionId] = true;
+                allocationDone++;
+                continue;
+            }
+
+            // A SUM KPI with NO eligible departments = blocker (allocation not done)
             if (eligibleDepts.Count == 0)
             {
                 allocationDoneByKpi[kpiRow.KpiDefinitionId] = false;
@@ -1654,15 +1659,17 @@ public sealed class TargetSetupService(
                 }
             }
 
-            // Check that all dept-years sum to branch-year value
-            if (allocationComplete)
+            // Check that all dept-years sum to branch-year value (SUM only: an average / ratio KPI has one number per
+            // department with no total to match, D4)
+            var additiveKpi = IsPeriodAdditive(kpiRow.KpiDefinition.AggregationType);
+            if (allocationComplete && additiveKpi)
             {
                 decimal allDeptSum = kpiDeptYearRows.Sum(r => r.TargetValue);
                 allocationComplete = allDeptSum == kpiRow.TargetValue;
             }
 
             // ...and that each branch quarter is matched by the department quarters (G16 "Còn lại 0")
-            if (allocationComplete)
+            if (allocationComplete && additiveKpi)
             {
                 foreach (var quarterPeriod in quarterPeriods)
                 {
@@ -1696,8 +1703,7 @@ public sealed class TargetSetupService(
         foreach (var kpiRow in nonRatioKpis)
         {
             bool quartersDoneForKpi = quarterDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
-            bool allocationDoneForKpi = !IsAllocatedToDepartments(kpiRow.KpiDefinition.AggregationType)
-                || allocationDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
+            bool allocationDoneForKpi = allocationDoneByKpi.GetValueOrDefault(kpiRow.KpiDefinitionId, false);
 
             if (!quartersDoneForKpi || !allocationDoneForKpi)
             {
@@ -1707,6 +1713,12 @@ public sealed class TargetSetupService(
                     KpiName: kpiRow.KpiDefinition.Name
                 ));
             }
+        }
+
+        // A branch-wide KPI picked for the year with no number yet also blocks publishing
+        foreach (var kpiRow in branchYearRows.Where(r => !HasDepartmentNumbers(r.KpiDefinition.AggregationType) && IsEmptyValue(r)))
+        {
+            blockers.Add(new TargetSetupKpiBlockerDto(kpiRow.KpiDefinitionId, kpiRow.KpiDefinition.Code, kpiRow.KpiDefinition.Name));
         }
 
         // 14. Determine Step
@@ -1732,7 +1744,7 @@ public sealed class TargetSetupService(
             step = "PUBLISH";
         }
 
-        bool canPublish = step == "PUBLISH";
+        bool canPublish = step == "PUBLISH" && blockers.Count == 0;
 
         return new TargetSetupDto(
             BranchYearId: branchYearRows[0].Id,

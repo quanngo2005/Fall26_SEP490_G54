@@ -138,4 +138,21 @@ public interface ITargetSetupService
     Task<TargetNodeDto> ConfirmAsync(Guid deptYearId, Guid userId, CancellationToken ct = default);
 
     Task<List<TargetNodeDto>> GetTreeAsync(Guid branchId, int year, int? compareYear, Guid userId, CancellationToken ct = default);
+
+    // Year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan")
+
+    /// <summary>The year plan of a branch: KPIs, branch / department year and quarter numbers, past years.</summary>
+    Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Creates the DRAFT plan of a year with the picked KPIs (no numbers yet).</summary>
+    Task<YearPlanDto> CreateYearPlanAsync(CreateYearPlanRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Adds or removes KPIs of a DRAFT plan.</summary>
+    Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Saves year numbers of the branch and of departments (null clears a cell). No quarter is required.</summary>
+    Task<YearPlanDto> SaveYearPlanCellsAsync(SaveYearPlanCellsRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Saves department quarters of SUM KPIs; the branch quarters become the department totals.</summary>
+    Task<YearPlanDto> SaveYearPlanQuartersAsync(SaveYearPlanQuartersRequest request, Guid userId, CancellationToken cancellationToken);
 }

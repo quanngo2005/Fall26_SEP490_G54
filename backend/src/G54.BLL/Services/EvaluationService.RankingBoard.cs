@@ -200,51 +200,53 @@ public sealed partial class EvaluationService
         CancellationToken cancellationToken = default)
     {
         var board = await GetRankingBoardAsync(periodId, departmentId, null, currentUserId, cancellationToken);
+        var generatedDate = timeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(7));
+        var subtitle = $"Kỳ: {board.PeriodCode} · Xuất ngày {generatedDate:dd/MM/yyyy}";
 
-        using var workbook = new XLWorkbook();
-        workbook.Style.Font.FontName = "Segoe UI";
-        workbook.Style.Font.FontSize = 10;
-
-        var tierSheet = workbook.AddWorksheet("Hạng");
-        WriteRankingRow(tierSheet, 1, "Hạng", "Slot", "Thực tế");
-        for (var i = 0; i < board.Tiers.Count; i++)
-        {
-            var tier = board.Tiers[i];
-            WriteRankingRow(
-                tierSheet,
-                i + 2,
-                tier.TierCode,
-                tier.Headcount?.ToString(CultureInfo.InvariantCulture) ?? "—",
-                tier.ActualCount.ToString(CultureInfo.InvariantCulture));
-        }
+        using var workbook = G54.BLL.Common.Export.ExcelExportHelper.CreateWorkbook();
 
         var staffSheet = workbook.AddWorksheet("Nhân viên");
-        WriteRankingRow(staffSheet, 1, "STT", "Nhân viên", "Trễ hạn (%)", "Đạt chỉ tiêu", "Sự kiện rủi ro",
-            "Phạt", "Điểm đánh giá", "Hạng hệ thống", "Hạng chốt", "Lý do điều chỉnh");
-        for (var i = 0; i < board.StaffRows.Count; i++)
-        {
-            var row = board.StaffRows[i];
-            WriteRankingRow(
-                staffSheet,
-                i + 2,
-                row.Rank.ToString(CultureInfo.InvariantCulture),
+        var staffRows = board.StaffRows
+            .Select(row => new object?[]
+            {
+                row.Rank,
                 row.FullName,
-                FormatRankingNumber(row.OnTimeSla.Value),
+                row.OnTimeSla.Value,
                 row.AchievedCriteria.HasValue
                     ? string.Create(CultureInfo.InvariantCulture, $"{row.AchievedCriteria}/{row.TotalCriteria}")
                     : "—",
-                FormatRankingNumber(row.RiskEventCount.Value),
-                FormatRankingNumber(row.RiskPenalty.Value),
-                FormatRankingNumber(row.QuantitativeScore.Value),
+                row.RiskEventCount.Value,
+                row.RiskPenalty.Value,
+                row.QuantitativeScore.Value,
                 row.SystemTier ?? "—",
                 row.FinalTier ?? "—",
-                row.AdjustmentReason ?? string.Empty);
-        }
-
-        foreach (var sheet in workbook.Worksheets)
+                row.AdjustmentReason ?? string.Empty,
+            })
+            .ToArray();
+        G54.BLL.Common.Export.ExcelExportHelper.WriteTable(
+            staffSheet,
+            "BẢNG XẾP HẠNG CHI TIẾT NHÂN VIÊN",
+            subtitle,
+            ["STT", "Nhân viên", "Trễ hạn (%)", "Đạt chỉ tiêu", "Sự kiện rủi ro", "Phạt", "Điểm đánh giá", "Hạng hệ thống", "Hạng chốt", "Lý do điều chỉnh"],
+            staffRows,
+            ["#,##0", null, "#,##0.##", null, "#,##0.##", "#,##0.##", "#,##0.##", null, null, null]);
+        for (var i = 0; i < board.StaffRows.Count; i++)
         {
-            sheet.Row(1).Style.Font.Bold = true;
-            sheet.Columns().AdjustToContents();
+            var r = G54.BLL.Common.Export.ExcelExportHelper.HeaderRow + 1 + i;
+            var staffRow = board.StaffRows[i];
+            if (!string.IsNullOrEmpty(staffRow.SystemTier))
+            {
+                G54.BLL.Common.Export.ExcelExportHelper.StyleBadge(
+                    staffSheet.Cell(r, 8),
+                    G54.BLL.Common.Export.ExcelExportHelper.TierTone(staffRow.SystemTier));
+            }
+
+            if (!string.IsNullOrEmpty(staffRow.FinalTier))
+            {
+                G54.BLL.Common.Export.ExcelExportHelper.StyleBadge(
+                    staffSheet.Cell(r, 9),
+                    G54.BLL.Common.Export.ExcelExportHelper.TierTone(staffRow.FinalTier));
+            }
         }
 
         using var stream = new MemoryStream();

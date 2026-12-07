@@ -712,9 +712,9 @@ public sealed class DepartmentServiceTests
 
         Assert.Equal("hieu-suat-B-2026-10.xlsx", file.FileName);
         using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(file.Content));
-        Assert.Equal(["Tong quan", "KPI", "Can bo", "Don vi"], workbook.Worksheets.Select(w => w.Name));
-        Assert.Equal("Mã cán bộ", workbook.Worksheet("Can bo").Cell(1, 1).GetString());
-        Assert.Equal(5, workbook.Worksheet("Can bo").RowsUsed().Count()); // header + 4 members
+        Assert.Equal(["KPI", "Can bo", "Don vi"], workbook.Worksheets.Select(w => w.Name));
+        Assert.Equal("Mã cán bộ", workbook.Worksheet("Can bo").Cell(3, 1).GetString());
+        Assert.Equal(7, workbook.Worksheet("Can bo").RowsUsed().Count()); // title + subtitle + header + 4 members
     }
 
     [Fact]

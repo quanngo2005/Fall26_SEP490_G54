@@ -44,33 +44,6 @@ import { SuggestButtonComponent } from '../../shared/target/suggest-button/sugge
 const TARGET_MANAGE_PERMISSION = 'TARGET_MANAGE';
 const FULL_ACCESS_PERMISSION = 'FULL_ACCESS';
 
-/**
- * W2/W8 strings. Pending merge into `core/i18n/localization.json` (`docs/plans/ta-v3-bm.pending.json`, section
- * `targetBm`) - cast narrowly here so the rest of the app keeps compiling before the merge; the heatmap tab and
- * drawer are the only things that read it, and they render on demand (tab click / row click), not on load.
- */
-interface TargetBmOverviewText {
-  readonly tabKpi: string;
-  readonly tabHeatmap: string;
-  readonly heatmapNote: string;
-  readonly heatmapColDepartment: string;
-  readonly heatmapLegendMatched: string;
-  readonly heatmapLegendMismatch: string;
-  readonly heatmapLegendNotEligible: string;
-  readonly heatmapBelowThreshold: string;
-  readonly heatmapLoading: string;
-  readonly heatmapFailed: string;
-  readonly heatmapRetry: string;
-  readonly heatmapEmpty: string;
-  readonly drawerYearCol: string;
-  readonly drawerStatusCol: string;
-  readonly drawerViewPerformance: string;
-  readonly drawerRemindManager: string;
-  readonly drawerRemindSending: string;
-  readonly drawerRemindSent: string;
-  readonly drawerEmpty: string;
-}
-
 const QUARTERS = [1, 2, 3, 4] as const;
 type ViewMode = 'BRANCH' | 'DEPARTMENT';
 /** The "Chia quý" filter: `MISMATCH` covers both `SHORT` and `OVER` row states. */
@@ -97,6 +70,7 @@ type ReminderState = 'IDLE' | 'SENDING' | 'SENT' | 'ERROR';
     '../../shared/target/target-page.scss',
     '../../shared/ui/workspace-page.part2.scss',
     './target-overview.scss',
+    './target-overview.part2.scss',
   ],
 })
 export class BranchTargetOverviewComponent extends LocalizedComponent implements OnInit {
@@ -150,10 +124,7 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
   protected readonly drawerDepartmentId = signal<string | null>(null);
   protected readonly reminderState = signal<ReminderState>('IDLE');
   protected readonly reminderError = signal<string | null>(null);
-  /** See `TargetBmOverviewText`: pending i18n keys, read only by the heatmap/drawer templates. */
-  protected readonly bmText = computed(
-    () => (this.localization as unknown as { targetBm: TargetBmOverviewText }).targetBm,
-  );
+  protected readonly bmText = computed(() => this.localization.targetBm);
 
   protected readonly branchId = computed(
     () => this.departments().find((d) => d.levelType === 'BRANCH')?.id ?? null,
@@ -288,17 +259,12 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
       });
   }
 
-  /** G19: nothing imported yet -> import modal; a draft -> continue in the wizard; published -> no button. */
+  /** G19: opens the year plan (it offers the KPI sets when nothing is set up yet); published -> no button. */
   protected openSetup(): void {
     const year = this.year();
-    if (!this.canManageTargets() || !this.branchId() || year === null) {
-      return;
-    }
-    if (this.setup()?.status === 'DRAFT') {
+    if (this.canManageTargets() && this.branchId() && year !== null) {
       void this.router.navigate(['/target-setup', year]);
-      return;
     }
-    this.showImportModal.set(true);
   }
 
   /** Always-visible "Nhập chỉ tiêu từ Excel": same modal, available until the year is published. */
@@ -320,13 +286,11 @@ export class BranchTargetOverviewComponent extends LocalizedComponent implements
     }
   }
 
-  /** "✦ Gợi ý chia quý": only for a target manager while the year's setup is still DRAFT. */
+  /** "✦ Gợi ý chia quý": only for a target manager while the year's setup is still DRAFT (the plan opens on its next step). */
   protected goToQuarterSuggestion(): void {
     const year = this.year();
     if (this.canManageTargets() && year !== null) {
-      void this.router.navigate(['/target-setup', year], {
-        queryParams: { step: 2, suggest: 1 },
-      });
+      void this.router.navigate(['/target-setup', year]);
     }
   }
 

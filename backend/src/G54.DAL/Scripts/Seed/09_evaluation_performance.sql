@@ -125,8 +125,8 @@ ANALYZE seed_work_verification;
 
 -- 2026 sales volume: approved work brings every work-measured KPI to the employee's monthly target
 -- times a stable band (top fifth 105-130%, bottom fifth 55-80%, the rest 85-110%), less what the
--- cases above already credit. December runs up to 2026-12-02. Counts round cumulatively so a year
--- keeps its total; transactions is NULL for one work per unit, else the number of amount transactions.
+-- cases above already credit. December is a full month, so 2026 is a complete year to suggest 2027
+-- from. Counts round cumulatively so a year keeps its total; transactions is NULL for one work per unit, else the number of amount transactions.
 CREATE TEMP TABLE seed_bulk_need ON COMMIT DROP AS
 WITH kpi_work (kpi_code, work_type_code, transactions) AS (VALUES
     ('KPI_ACC_OPEN', 'WT_ACCOUNT_OPEN', NULL::int), ('KPI_AUTO_SAVING', 'WT_AUTO_SAVING', NULL),
@@ -145,7 +145,7 @@ WITH kpi_work (kpi_code, work_type_code, transactions) AS (VALUES
            kw.kpi_code, kw.work_type_code, kw.transactions,
            t.target_value * (CASE band.tile WHEN 1 THEN 105 WHEN 5 THEN 55 ELSE 85 END
                 + abs(hashtext('seed-bulk:' || c.employee_code || ':' || kw.kpi_code || ':' || c.period_code)) % 26) / 100.0
-               * CASE WHEN c.period_code = '2026-12' THEN 2 / 31.0 ELSE 1 END AS planned_value
+               AS planned_value
     FROM seed_evaluation_case c
     JOIN band ON band.employee_id = c.employee_id
     CROSS JOIN kpi_work kw
@@ -165,18 +165,20 @@ WITH kpi_work (kpi_code, work_type_code, transactions) AS (VALUES
     SELECT p.*, GREATEST(round(sum(p.planned_value) OVER w) - sum(COALESCE(x.value, 0)) OVER w, 0) AS shortfall
     FROM planned p
     LEFT JOIN credited x ON x.employee_id = p.employee_id AND x.period_code = p.period_code AND x.kpi_code = p.kpi_code
-    WINDOW w AS (PARTITION BY p.employee_id, p.kpi_code ORDER BY p.period_code)
+    WINDOW w AS (PARTITION BY p.employee_id, p.kpi_code, date_trunc('quarter', p.start_date) ORDER BY p.period_code)
 ), topped AS (
-    -- Work credited above plan in one month counts towards the following months.
+    -- Work credited above plan in one month counts towards the rest of its quarter, so each
+    -- quarter keeps its own share of the year for the next year's suggestion.
     SELECT r.*, max(r.shortfall) OVER w AS bulk_to_date
     FROM running r
-    WINDOW w AS (PARTITION BY r.employee_id, r.kpi_code ORDER BY r.period_code)
+    WINDOW w AS (PARTITION BY r.employee_id, r.kpi_code, date_trunc('quarter', r.start_date) ORDER BY r.period_code)
 )
-SELECT t.*, t.bulk_to_date - COALESCE(lag(t.bulk_to_date) OVER (PARTITION BY t.employee_id, t.kpi_code ORDER BY t.period_code), 0) AS gap
+SELECT t.*, t.bulk_to_date - COALESCE(lag(t.bulk_to_date) OVER (
+           PARTITION BY t.employee_id, t.kpi_code, date_trunc('quarter', t.start_date) ORDER BY t.period_code), 0) AS gap
 FROM topped t;
 
 -- One approved work per unit or amount transaction, on its own day so each lands on a separate
--- quarter progress row: days 12-28 except 15 (the cases above use days 3-11 and 15), Dec 1-2.
+-- quarter progress row: days 12-28 except 15 (the cases above use days 3-11 and 15).
 INSERT INTO seed_work_verification (employee_id, manager_id, verifier_code, period_code, work_id, submission_id,
     verification_id, work_code, title, work_type_code, work_date, decision, submission_status, appeal_status,
     work_type_id, product_code, verifier_id, amount, verified_at, transaction_code)
@@ -201,11 +203,10 @@ LEFT JOIN (
                / NULLIF(sum(gap) FILTER (WHERE kpi_code = 'KPI_INSURANCE_CNT'), 0)) AS amount
     FROM seed_bulk_need GROUP BY employee_id
 ) premium ON premium.employee_id = n.employee_id
-CROSS JOIN LATERAL (SELECT LEAST(COALESCE(n.transactions, n.gap::int),
-                        CASE WHEN n.period_code = '2026-12' THEN 2 ELSE 16 END) AS count) units
+CROSS JOIN LATERAL (SELECT LEAST(COALESCE(n.transactions, n.gap::int), 16) AS count) units
 CROSS JOIN LATERAL generate_series(1, units.count) unit(no)
-CROSS JOIN LATERAL (SELECT n.start_date + CASE WHEN n.period_code = '2026-12' THEN unit.no - 1
-                        ELSE (ARRAY[11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27])[unit.no] END AS work_date) day
+CROSS JOIN LATERAL (SELECT n.start_date
+                        + (ARRAY[11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27])[unit.no] AS work_date) day
 CROSS JOIN LATERAL (SELECT 'W-BULK-' || n.period_code || '-' || n.employee_code || '-'
                         || substr(n.kpi_code, 5) || '-' || unit.no AS code) key
 WHERE n.gap > 0;

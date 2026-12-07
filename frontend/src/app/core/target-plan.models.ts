@@ -1,0 +1,86 @@
+/** Year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan"): numbers are VND / catalogue units, null = empty. */
+
+export type PlanValueSource = 'USER' | 'SUGGESTED' | 'IMPORTED';
+export type PlanAggregation = 'SUM' | 'AVG' | 'RATIO' | 'NO_AGGREGATION';
+export type PlanDirection = 'HIGHER_BETTER' | 'LOWER_BETTER' | 'ON_TARGET';
+
+export interface PlanValue {
+  value: number | null;
+  source: PlanValueSource | null;
+}
+
+export interface PlanHistory {
+  year: number;
+  target: number | null;
+  actual: number | null;
+  actualQuarters: (number | null)[];
+}
+
+export interface PlanDepartmentCell {
+  departmentId: string;
+  eligible: boolean;
+  headcount: number;
+  deptYearId: string | null;
+  year: PlanValue;
+  quarters: PlanValue[];
+  history: PlanHistory[];
+}
+
+export interface PlanKpi {
+  kpiId: string;
+  code: string;
+  name: string;
+  unit: string;
+  aggregationType: PlanAggregation;
+  direction: PlanDirection;
+  groupCode: string;
+  groupName: string;
+  branchYearId: string;
+  status: 'DRAFT' | 'ACTIVE';
+  year: PlanValue;
+  quarters: PlanValue[];
+  history: PlanHistory[];
+  departments: PlanDepartmentCell[];
+}
+
+export interface PlanDepartment {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface PlanCatalogKpi {
+  kpiId: string;
+  code: string;
+  name: string;
+  unit: string;
+  aggregationType: PlanAggregation;
+  groupName: string;
+  hadPreviousYearTarget: boolean;
+}
+
+export interface YearPlan {
+  branchId: string;
+  branchCode: string;
+  year: number;
+  hasYearPeriod: boolean;
+  status: 'NONE' | 'DRAFT' | 'ACTIVE';
+  historyYears: number[];
+  departments: PlanDepartment[];
+  kpis: PlanKpi[];
+  catalog: PlanCatalogKpi[];
+}
+
+export interface PlanCellInput {
+  kpiId: string;
+  departmentId: string | null;
+  value: number | null;
+  source: PlanValueSource | null;
+}
+
+export interface PlanQuarterInput {
+  kpiId: string;
+  departmentId: string | null;
+  quarters: (number | null)[];
+  sources: (PlanValueSource | null)[] | null;
+}

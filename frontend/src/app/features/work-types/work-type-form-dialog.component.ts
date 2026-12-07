@@ -93,6 +93,7 @@ function formatMult(value: number | null): string {
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/modal.scss',
     './work-type-form-dialog.component.scss',
+    './work-type-form-dialog.component.part2.scss',
   ],
 })
 export class WorkTypeFormDialogComponent extends LocalizedComponent implements OnInit {

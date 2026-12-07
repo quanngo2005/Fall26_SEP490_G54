@@ -77,6 +77,7 @@ const CONFLICT = 409;
     '../../shared/ui/workspace-page.part2.scss',
     '../../shared/ui/modal.scss',
     './my-targets.component.scss',
+    './my-targets.component.part2.scss',
   ],
 })
 export class MyTargetsComponent extends LocalizedComponent {

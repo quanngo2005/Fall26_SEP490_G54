@@ -63,9 +63,12 @@ import { RouteStateService } from '../../../core/route-state.service';
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     '../department-ranking/department-ranking.component.scss',
+    '../department-ranking/department-ranking.component.part2.scss',
     '../department-ranking/department-ranking.popup.scss',
     '../evaluations.layout.scss',
     './department-ranking-approval.component.scss',
+    './department-ranking-approval.component.part2.scss',
+    './department-ranking-approval.component.part3.scss',
   ],
 })
 export class DepartmentRankingApprovalComponent implements OnInit {

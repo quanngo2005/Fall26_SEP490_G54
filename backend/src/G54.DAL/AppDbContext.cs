@@ -1762,6 +1762,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EffectiveTo).HasColumnName("effective_to");
             entity.Property(e => e.PreviousVersionId).HasColumnName("previous_version_id");
             entity.Property(e => e.ChangedByEmployeeId).HasColumnName("changed_by_employee_id");
+            entity.Property(e => e.ValueSource)
+                .HasMaxLength(16)
+                .HasColumnName("value_source");
 
             // No database FK for PreviousVersionId (self-referencing): see the doc comment on the property.
             entity.HasIndex(e => e.PreviousVersionId, "ix_target_assignment_previous_version");

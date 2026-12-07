@@ -1,5 +1,6 @@
 .preview-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   border: 1px solid #bfdbfe;
@@ -19,7 +20,8 @@
 }
 
 .banner-text {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
   margin: 0;
   color: #1e3a8a;
   font-size: 13px;
@@ -35,6 +37,7 @@
 
 .banner-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }

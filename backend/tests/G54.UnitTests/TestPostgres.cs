@@ -1,3 +1,4 @@
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace G54.UnitTests;
@@ -34,7 +35,13 @@ public static class TestPostgres
             {
                 var container = new PostgreSqlBuilder("postgres:16-alpine").Build();
                 container.StartAsync().GetAwaiter().GetResult();
-                return container.GetConnectionString();
+                // Fixtures seed and migrate their databases in parallel on this one container; opening a connection
+                // or running DDL under coverage instrumentation can wait longer than Npgsql's defaults (15s / 30s).
+                return new NpgsqlConnectionStringBuilder(container.GetConnectionString())
+                {
+                    Timeout = 60,
+                    CommandTimeout = 120,
+                }.ConnectionString;
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
