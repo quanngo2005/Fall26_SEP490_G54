@@ -119,8 +119,8 @@ This table records the 25/10 decisions. Teller-related BR-01 and BR-07 predate t
 | BR-48 | Contribution = Σ(Actual/Target × Multiplier) | Confirm with auto-split targets |
 | BR-39, BR-42 | Missing | Removed or renumber? |
 
-## 10. Mentor guidance on the problem (meetings W6–W11, 18/10–19/11/2026)
-Source: team meeting minutes (Note GG Meet), weeks 6–11 only.
+## 10. Mentor guidance on the problem (meetings W6–W11 and W13, 18/10–03/12/2026)
+Source: team meeting minutes (Note GG Meet), weeks 6–11 and 13 (W12 not recorded here).
 
 ### Problem framing
 - Input data comes from import/export (or API) — never hardcoded.
@@ -138,3 +138,12 @@ Source: team meeting minutes (Note GG Meet), weeks 6–11 only.
 | Daily staff & work monitoring (12/11) | For following, not controlling staff. Show daily progress toward targets (KPI is only the evaluation criterion); all work to date for staff + manager; upcoming milestones (schedule, evaluations) linking to target-setting screen to adjust; no per-person daily raw numbers |
 | Branch/target progress (19/11) | Annual KPI is back-loaded (Q1 ~10%, Q2 20–30%, most in Q3–Q4). Compare against seasonal patterns of the fiscal year/quarter and a reference curve; charts over raw numbers so the remaining period can be adjusted. Top tiers usually need special, higher-impact KPIs |
 | My Performance (19/11) | KPI progress list first (summary stats less important); track daily progress per KPI and per work item; show actual units, not only %; alerts must point to the exact work to fix; show which KPIs each work type needs; ⚠ open: how to order KPIs that carry more points/urgency |
+
+### Council review 2 and instructor feedback (W13, 03/12/2026)
+- **Result:** the team did not grasp the problem and must rework it. Screen design has issues: build accurate mockups. The team's working attitude must be corrected before solutions can be found.
+- **Main focus is KPI.** Dig deep into what a KPI is, what it is for, how it is evaluated and how to track it effectively. Concrete problem to solve: one department has many KPIs; how is progress tracked, and how does the manager see which KPI is urgent?
+- **Regional director scope (open scope risk):** treat it as a simple option — one more management layer, more data and small handling, little value to assess. Do not stop at it. Ask the instructor about the real business to be implemented. Do not ask about mockups again.
+- **Domain method:** learn the financial concepts, then find who handles them and where they get stuck → extract the problem → find the solution. Present problem first, then feature (solution).
+- **Testing:** state the numbers to reach and which problem they solve. The team must explain what testing is for, the test types and steps, and why each case or user is tested. If unanswerable before the council, it looks like the work was generated without understanding.
+- **Capstone mindset:** not a pass-the-course subject; it tests applying everything learned. Meeting the council's requirements is the minimum.
+- **Presentation:** the council has 1 hour, so it only finds flaws visible in that hour, not all system problems; discuss the rest with the mentor. Unclear explanation makes the council misunderstand the problem or solution, which directly hurts the team's result. Keep asking and confirming, even what is thought known.
