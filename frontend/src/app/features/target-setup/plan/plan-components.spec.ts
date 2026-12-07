@@ -423,6 +423,55 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     expect(fixture.nativeElement.querySelector('app-plan-grid')).not.toBeNull();
   });
 
+  const buttonIn = (fixture: ComponentFixture<unknown>, text: string) =>
+    [...fixture.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) =>
+      b.textContent?.includes(text),
+    ) as HTMLButtonElement;
+
+  it('clears the numbers of the picked department only in a KPI card of the year step', () => {
+    const plan = samplePlan({ d1: 700, d2: 300 });
+    const api = planApi(plan);
+    storeWith(plan, api);
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('article.card .card-line') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(buttonIn(fixture, 'Xoá số các phòng')).toBeDefined();
+
+    fixture.debugElement
+      .query(By.css('app-plan-grid'))
+      .triggerEventHandler('selectRow', { id: 'd2' });
+    fixture.detectChanges();
+    buttonIn(fixture, 'Xoá số · Phòng Hai').click();
+
+    expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+      { kpiId: 'k1', departmentId: 'd2', value: null, source: null },
+    ]);
+  });
+
+  it('clears the numbers of the picked KPI only in a department card of the year step', () => {
+    const plan = samplePlan({ d1: 700, d2: 300 });
+    const api = planApi(plan);
+    storeWith(plan, api);
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.componentRef.setInput('view', 'dept');
+    fixture.detectChanges();
+    const cards = fixture.nativeElement.querySelectorAll('article.card .card-line');
+    (cards[1] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(buttonIn(fixture, 'Xoá số · Phòng Một')).toBeDefined();
+
+    fixture.debugElement
+      .query(By.css('app-plan-grid'))
+      .triggerEventHandler('selectRow', { id: 'k1' });
+    fixture.detectChanges();
+    buttonIn(fixture, 'Xoá số · KH_MOI · Phòng Một').click();
+
+    expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+      { kpiId: 'k1', departmentId: 'd1', value: null, source: null },
+    ]);
+  });
+
   it('lists department cards in the department view', () => {
     storeWith(samplePlan());
     const fixture = TestBed.createComponent(PlanYearComponent);

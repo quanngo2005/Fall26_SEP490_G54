@@ -98,7 +98,7 @@
                 [tick]="ticker(kpi)"
               >
                 @if (store.isDraft()) {
-                  @let target = kpiClear(kpi, scope);
+                  @let target = kpiClear(kpi);
                   <div class="card-actions">
                     <button type="button" class="button button-secondary" (click)="fillKpi(kpi)">
                       {{localization.targetPlan.fillKpiQuarters}}

@@ -183,28 +183,39 @@ export class PlanQuarterComponent extends LocalizedComponent {
     });
   }
 
-  /** Suggestions of a KPI card: the selected department row only, or the whole KPI on the total row. */
-  protected kpiClear(kpi: PlanKpi, scope: Scope): ClearTarget {
+  /** Row picked in a card's grid, or null when none (or the total row) is picked. */
+  private pickedRow(cardKey: string): string | null {
+    const id = this.chartRow()[cardKey];
+    return id === undefined || id === BRANCH || id.startsWith('band:') ? null : id;
+  }
+
+  /** Suggestions of a KPI card: the picked department row only, else the whole KPI. */
+  protected kpiClear(kpi: PlanKpi): ClearTarget {
     const t = this.localization.targetPlan;
-    const match: QuarterMatch = (k, s) => k.kpiId === kpi.kpiId && (scope === null || s === scope);
+    const dept = this.pickedRow(kpi.kpiId);
+    const match: QuarterMatch = (k, s) => k.kpiId === kpi.kpiId && (dept === null || s === dept);
     return {
       match,
       count: this.store.suggestedQuarterCount(match),
       label:
-        scope === null
+        dept === null
           ? t.clearKpiQuarters
-          : t.clearScopeQuarters.replace('{name}', this.store.departmentName(scope)),
+          : t.clearScopeQuarters.replace('{name}', this.store.departmentName(dept)),
     };
   }
 
-  /** Suggestions of a department card: every KPI of that department (or of the branch-only KPIs). */
+  /** Suggestions of a department card: the picked KPI row only, else every KPI of the department. */
   protected scopeClear(scopeId: string, name: string): ClearTarget {
     const scope = toScope(scopeId);
-    const match: QuarterMatch = (_k, s) => s === scope;
+    const kpi = this.store.kpis().find((k) => k.kpiId === this.pickedRow(scopeId));
+    const match: QuarterMatch = (k, s) => s === scope && (!kpi || k.kpiId === kpi.kpiId);
     return {
       match,
       count: this.store.suggestedQuarterCount(match),
-      label: this.localization.targetPlan.clearScopeQuarters.replace('{name}', name),
+      label: this.localization.targetPlan.clearScopeQuarters.replace(
+        '{name}',
+        kpi ? `${kpi.code} · ${name}` : name,
+      ),
     };
   }
 

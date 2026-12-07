@@ -117,6 +117,7 @@
                 [fxHelp]="localization.targetPlan.formulaHelp"
                 (commit)="grid.commit($event)"
                 (notify)="notify.emit($event)"
+                (selectRow)="pick(kpi.kpiId, $event)"
               />
               <app-plan-bars
                 [groups]="barGroups(kpi)"
@@ -134,8 +135,14 @@
                 <button type="button" class="button button-secondary" (click)="splitKpi(kpi)">
                   {{localization.targetPlan.splitKpi}}
                 </button>
-                <button type="button" class="button button-secondary" (click)="clearKpi(kpi)">
-                  {{localization.targetPlan.clearDepartments}}
+                @let target = kpiClear(kpi);
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  [disabled]="!target.cells.length"
+                  (click)="clear(target)"
+                >
+                  {{target.label}}
                 </button>
               </div>
             }
@@ -215,7 +222,21 @@
             [fxHelp]="localization.targetPlan.formulaHelp"
             (commit)="grid.commit($event)"
             (notify)="notify.emit($event)"
+            (selectRow)="pick(scope.id, $event)"
           />
+          @if (store.isDraft()) {
+            @let target = scopeClear(scope.id, scope.name);
+            <div class="card-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!target.cells.length"
+                (click)="clear(target)"
+              >
+                {{target.label}}
+              </button>
+            </div>
+          }
         </div>
       }
     </article>

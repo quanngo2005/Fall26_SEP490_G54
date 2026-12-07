@@ -35,6 +35,12 @@ interface GridConfig {
   commit: (changes: GridChange[]) => void;
 }
 
+/** Year numbers a "clear" button of a card empties, with its label. */
+interface YearClear {
+  cells: PlanCellInput[];
+  label: string;
+}
+
 const BRANCH = '__branch';
 
 /**
@@ -59,6 +65,8 @@ export class PlanYearComponent extends LocalizedComponent {
 
   protected readonly openKpis = signal<ReadonlySet<string>>(new Set());
   protected readonly openScopes = signal<ReadonlySet<string>>(new Set());
+  /** Row picked in each card's grid: the "clear" button of the card follows it. */
+  private readonly picked = signal<Record<string, string>>({});
   private readonly grids = new Map<string, GridConfig>();
 
   protected readonly year = this.store.year;
@@ -198,12 +206,59 @@ export class PlanYearComponent extends LocalizedComponent {
     });
   }
 
-  protected clearKpi(kpi: PlanKpi): void {
-    const cells: PlanCellInput[] = this.store
-      .deptCells(kpi)
-      .filter((d) => d.year.value !== null)
-      .map((d) => ({ kpiId: kpi.kpiId, departmentId: d.departmentId, value: null, source: null }));
-    this.store.saveCells(cells, this.localization.targetPlan.clearDepartments);
+  protected pick(cardKey: string, row: GridRow): void {
+    this.picked.update((m) => ({ ...m, [cardKey]: row.id }));
+  }
+
+  /** Row picked in a card's grid, or null when none (or a group band) is picked. */
+  private pickedRow(cardKey: string): string | null {
+    const id = this.picked()[cardKey];
+    return id === undefined || id.startsWith('band:') ? null : id;
+  }
+
+  /** Numbers a KPI card clears: the picked department only, else every department of the KPI. */
+  protected kpiClear(kpi: PlanKpi): YearClear {
+    const t = this.localization.targetPlan;
+    const dept = this.pickedRow(kpi.kpiId);
+    return {
+      cells: this.store
+        .deptCells(kpi)
+        .filter((d) => d.year.value !== null && (dept === null || d.departmentId === dept))
+        .map((d) => ({
+          kpiId: kpi.kpiId,
+          departmentId: d.departmentId,
+          value: null,
+          source: null,
+        })),
+      label:
+        dept === null
+          ? t.clearDepartments
+          : t.clearYearScope.replace('{name}', this.store.departmentName(dept)),
+    };
+  }
+
+  /** Numbers a department card clears: the picked KPI only, else every KPI of the department (or branch). */
+  protected scopeClear(scope: string, name: string): YearClear {
+    const kpiId = this.pickedRow(scope);
+    const kpi = this.store.kpis().find((k) => k.kpiId === kpiId);
+    return {
+      cells: this.kpisOfScope(scope)
+        .filter((k) => (!kpi || k.kpiId === kpi.kpiId) && this.scopeValue(k, scope) !== null)
+        .map((k) => ({
+          kpiId: k.kpiId,
+          departmentId: scope === BRANCH ? null : scope,
+          value: null,
+          source: null,
+        })),
+      label: this.localization.targetPlan.clearYearScope.replace(
+        '{name}',
+        kpi ? `${kpi.code} · ${name}` : name,
+      ),
+    };
+  }
+
+  protected clear(target: YearClear): void {
+    this.store.saveCells(target.cells, target.label);
   }
 
   protected removeKpi(kpi: PlanKpi): void {
