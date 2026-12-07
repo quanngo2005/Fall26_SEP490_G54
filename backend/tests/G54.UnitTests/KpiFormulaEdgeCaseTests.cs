@@ -20,8 +20,9 @@ public sealed class KpiFormulaEdgeCaseTests
         decimal? max = null,
         KpiAggregationType aggregation = KpiAggregationType.Sum,
         decimal? denominator = null,
-        string unit = "unit") => new(
-            Guid.NewGuid(), "KPI", unit, direction, aggregation, max, target, actual, denominator);
+        string unit = "unit",
+        bool allowIncentive = false) => new(
+            Guid.NewGuid(), "KPI", unit, direction, aggregation, max, target, actual, denominator, null, null, 1m, allowIncentive);
 
     // ----- Storage clamp --------------------------------------------------------------------
 
@@ -46,7 +47,7 @@ public sealed class KpiFormulaEdgeCaseTests
     [Fact]
     public void CalculateKpi_ACapLowerThanTheClampWinsOverTheClamp()
     {
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 0.0001m, 1_000_000m, max: 150m));
+        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 0.0001m, 1_000_000m, max: 150m, allowIncentive: true));
 
         Assert.Equal(MaxStoredPercent, result.AchievementPercentRaw);
         Assert.Equal(150m, result.AchievementPercentCapped);
@@ -63,7 +64,7 @@ public sealed class KpiFormulaEdgeCaseTests
     public void CalculateKpi_AppliesTheCapAtItsBoundary(decimal cap, decimal achievement, decimal expectedCapped)
     {
         // target 100, so the actual equals the achievement percent
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, achievement, max: cap));
+        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, achievement, max: cap, allowIncentive: true));
 
         Assert.Equal(achievement, result.AchievementPercentRaw);
         Assert.Equal(expectedCapped, result.AchievementPercentCapped);

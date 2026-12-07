@@ -276,6 +276,7 @@ public sealed class PerformanceScoreCalculatorTests
     {
         using var w = await World.CreateAsync();
         w.Hdv.MaxAchievementPercent = 120m;
+        w.Hdv.AllowIncentive = true;
         await w.Db.SaveChangesAsync();
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 300m);

@@ -40,6 +40,12 @@ public partial class PerformanceContribution
 
     public decimal? ComponentScore { get; set; }
 
+    public bool IsBaselineMet { get; set; }
+
+    public bool IsIncentiveEligible { get; set; }
+
+    public decimal? CapPoints { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public virtual ActualProgress? ActualProgress { get; set; }

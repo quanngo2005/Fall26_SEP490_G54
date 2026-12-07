@@ -1759,6 +1759,12 @@ namespace G54.DAL.Migrations
                         .HasColumnType("kpi_aggregation_type")
                         .HasColumnName("aggregation_type");
 
+                    b.Property<bool>("AllowIncentive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("allow_incentive");
+
                     b.Property<decimal?>("BaselineValue")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -1840,6 +1846,11 @@ namespace G54.DAL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("requested_by");
 
+                    b.Property<decimal?>("StandardPoints")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("standard_points");
+
                     b.Property<int>("Status")
                         .HasColumnType("kpi_status")
                         .HasColumnName("status");
@@ -1886,6 +1897,8 @@ namespace G54.DAL.Migrations
                     b.ToTable("kpi_definition", null, t =>
                         {
                             t.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
+
+                            t.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
                         });
                 });
 
@@ -2110,9 +2123,14 @@ namespace G54.DAL.Migrations
                         .HasColumnType("numeric(18,4)")
                         .HasColumnName("actual_value");
 
+                    b.Property<decimal?>("CapPoints")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("cap_points");
+
                     b.Property<decimal?>("ComponentScore")
-                        .HasPrecision(10, 4)
-                        .HasColumnType("numeric(10,4)")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
                         .HasColumnName("component_score");
 
                     b.Property<Guid>("EmployeeId")
@@ -2122,6 +2140,18 @@ namespace G54.DAL.Migrations
                     b.Property<Guid>("EvaluationPeriodId")
                         .HasColumnType("uuid")
                         .HasColumnName("evaluation_period_id");
+
+                    b.Property<bool>("IsBaselineMet")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_baseline_met");
+
+                    b.Property<bool>("IsIncentiveEligible")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_incentive_eligible");
 
                     b.Property<Guid?>("PerformanceEvaluationId")
                         .HasColumnType("uuid")
@@ -2179,6 +2209,8 @@ namespace G54.DAL.Migrations
                             t.HasCheckConstraint("ck_performance_contribution_achievement_capped", "achievement_percent_capped IS NULL OR achievement_percent_capped >= 0");
 
                             t.HasCheckConstraint("ck_performance_contribution_achievement_raw", "achievement_percent_raw IS NULL OR achievement_percent_raw >= 0");
+
+                            t.HasCheckConstraint("ck_performance_contribution_cap_points", "cap_points IS NULL OR cap_points >= 0");
 
                             t.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= achievement_percent_raw");
 
@@ -2239,8 +2271,8 @@ namespace G54.DAL.Migrations
                         .HasColumnName("status");
 
                     b.Property<decimal?>("TotalScore")
-                        .HasPrecision(10, 4)
-                        .HasColumnType("numeric(10,4)")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
                         .HasColumnName("total_score");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -2300,13 +2332,13 @@ namespace G54.DAL.Migrations
                         .HasColumnName("from_status");
 
                     b.Property<decimal?>("NewTotalScore")
-                        .HasPrecision(10, 4)
-                        .HasColumnType("numeric(10,4)")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
                         .HasColumnName("new_total_score");
 
                     b.Property<decimal?>("OldTotalScore")
-                        .HasPrecision(10, 4)
-                        .HasColumnType("numeric(10,4)")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
                         .HasColumnName("old_total_score");
 
                     b.Property<Guid>("PerformanceEvaluationId")
@@ -2707,8 +2739,8 @@ namespace G54.DAL.Migrations
                         .HasDefaultValueSql("gen_random_uuid()");
 
                     b.Property<decimal>("MinScore")
-                        .HasPrecision(7, 4)
-                        .HasColumnType("numeric(7,4)")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
                         .HasColumnName("min_score");
 
                     b.Property<int>("RankOrder")
@@ -2738,7 +2770,7 @@ namespace G54.DAL.Migrations
 
                     b.ToTable("ranking_tier_threshold", null, t =>
                         {
-                            t.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0 AND min_score <= 100");
+                            t.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0");
 
                             t.HasCheckConstraint("ck_ranking_tier_threshold_rank_order", "rank_order >= 1");
                         });

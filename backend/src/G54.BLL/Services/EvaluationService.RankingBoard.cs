@@ -366,7 +366,8 @@ public sealed partial class EvaluationService
                 focusGate.MetCount,
                 focusGate.TotalCount,
                 focusGate.MaxAllowedTier,
-                focusGate.Details));
+                focusGate.Details,
+                criteria.Count(c => c.IsIncentiveEligible)));
         }
 
         return staffRows;
@@ -400,7 +401,8 @@ public sealed partial class EvaluationService
                 k.ActualValue,
                 k.TargetValue!.Value,
                 k.Unit,
-                k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= Params.EvalKpiMetThresholdPercent))
+                k.IsBaselineMet || (k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= Params.EvalKpiMetThresholdPercent),
+                k.IsIncentiveEligible))
             .ToList();
         var achieved = criteria.Count(c => c.IsAchieved);
         var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
@@ -468,7 +470,8 @@ public sealed partial class EvaluationService
                 k.ActualValue,
                 k.TargetValue!.Value,
                 k.Unit,
-                k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= metThresholdPercent))
+                k.IsBaselineMet || (k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= metThresholdPercent),
+                k.IsIncentiveEligible))
             .ToList();
 
         if (details.Count == 0)
