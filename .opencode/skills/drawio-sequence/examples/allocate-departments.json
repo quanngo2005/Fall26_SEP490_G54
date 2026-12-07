@@ -1,0 +1,71 @@
+{
+  "title": "Allocate Branch Year Target to Departments",
+  "participants": [
+    { "id": "mgr", "name": "Branch Manager", "type": "actor" },
+    { "id": "ui", "name": ":TargetAllocationPage", "type": "boundary" },
+    { "id": "ctrl", "name": ":TargetAssignmentController", "type": "control" },
+    { "id": "svc", "name": ":TargetAllocationService", "type": "control" },
+    { "id": "uow", "name": ":IUnitOfWork", "type": "entity" },
+    { "id": "db", "name": "PostgreSQL", "type": "database" }
+  ],
+  "steps": [
+    { "from": "mgr", "to": "ui", "text": "enterDepartmentTargets() + Save" },
+    { "from": "ui", "to": "ctrl", "text": "PUT /target-assignments/{branchYearId}/departments\n{ items[], changeReason }" },
+    { "from": "ctrl", "to": "svc", "text": "AllocateDepartmentsAsync(branchYearId, dto, userId)" },
+    { "from": "svc", "to": "uow", "text": "TargetAssignments.GetWithContextAsync(branchYearId)" },
+    { "from": "uow", "to": "db", "text": "SELECT target_assignment + evaluation_period" },
+    { "from": "db", "to": "uow", "text": "rows", "return": true },
+    { "from": "uow", "to": "svc", "text": "branchYearTarget", "return": true },
+    {
+      "frame": "alt",
+      "guard": "target not found OR period not Open",
+      "steps": [
+        { "from": "svc", "to": "ctrl", "text": "throw NotFoundException / ConflictException", "return": true },
+        { "from": "ctrl", "to": "ui", "text": "404 / 409 ApiResponse.Fail(errorCode)", "return": true }
+      ]
+    },
+    { "from": "svc", "to": "uow", "text": "Departments.ListAsync(deptIds)" },
+    { "from": "uow", "to": "svc", "text": "departments", "return": true },
+    { "self": "svc", "text": "validate(): departments belong to branch,\nsingle KPI = branch target KPI" },
+    { "from": "svc", "to": "uow", "text": "TargetAssignments.AnyAsync(clash)" },
+    { "from": "uow", "to": "svc", "text": "clash: bool", "return": true },
+    { "self": "svc", "text": "check Sum(items) >= branchYearTarget.TargetValue" },
+    {
+      "frame": "alt",
+      "guard": "dept not in branch OR duplicate target OR sum < branch target",
+      "steps": [
+        { "from": "svc", "to": "ctrl", "text": "throw BusinessRuleException (422) / ConflictException (409)", "return": true },
+        { "from": "ctrl", "to": "ui", "text": "422 / 409 ApiResponse.Fail(errorCode)", "return": true }
+      ]
+    },
+    { "from": "svc", "to": "uow", "text": "ExecuteInTransactionAsync(...)" },
+    { "from": "uow", "to": "db", "text": "BEGIN", "number": false },
+    {
+      "frame": "loop",
+      "guard": "for each item in dto.Items",
+      "steps": [
+        { "from": "svc", "to": "uow", "text": "GetCurrentChildrenAsync(branchYearTargetId)" },
+        {
+          "frame": "alt",
+          "guard": "existing.Status = Draft",
+          "steps": [{ "self": "svc", "text": "update TargetValue" }],
+          "else": [
+            {
+              "guard": "existing.Status = Active (changeReason required)",
+              "steps": [
+                { "self": "svc", "text": "mark old + descendants Superseded" },
+                { "from": "svc", "to": "uow", "text": "AddAsync(TargetAssignment v+1, Draft)" }
+              ]
+            },
+            { "guard": "else", "steps": [{ "from": "svc", "to": "uow", "text": "AddAsync(TargetAssignment v1, Draft)" }] }
+          ]
+        }
+      ]
+    },
+    { "from": "uow", "to": "db", "text": "INSERT / UPDATE, COMMIT" },
+    { "self": "svc", "text": "GetTreeAsync(branchId, year)" },
+    { "from": "svc", "to": "ctrl", "text": "List<TargetNodeDto>", "return": true },
+    { "from": "ctrl", "to": "ui", "text": "200 OK ApiResponse<List<TargetNodeDto>>", "return": true },
+    { "from": "ui", "to": "mgr", "text": "display allocated target tree", "return": true }
+  ]
+}
