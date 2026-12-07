@@ -64,7 +64,9 @@ public sealed partial class TargetSetupService
         var catalog = await LoadPlanCatalogAsync(branchId, year, branchYearRows.Select(r => r.KpiDefinitionId).ToHashSet(), cancellationToken);
         if (yearPeriod is null || branchYearRows.Count == 0)
         {
-            return new YearPlanDto(branchId, branch.Code, year, yearPeriod is not null, "NONE", historyYears, departmentDtos, [], catalog);
+            // A year started with no KPI (empty start) is a DRAFT plan: it opens on the department view.
+            var started = yearPeriod is not null && await drafts.HasStartedAsync(branchId, year, cancellationToken);
+            return new YearPlanDto(branchId, branch.Code, year, yearPeriod is not null, started ? "DRAFT" : "NONE", historyYears, departmentDtos, [], catalog);
         }
 
         var status = branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT";
@@ -137,6 +139,12 @@ public sealed partial class TargetSetupService
 
         var kpiIds = request.KpiIds.Distinct().ToList();
         await EnsureActiveKpisAsync(kpiIds, cancellationToken);
+        if (kpiIds.Count == 0)
+        {
+            // A year started with no KPI keeps a saved version, so it is not forgotten and opens on the department view.
+            await drafts.CreateAsync(new CreateTargetPlanDraftRequest(request.BranchId, request.Year, "Bắt đầu trống", null), userId, cancellationToken);
+            return await GetYearPlanAsync(request.BranchId, request.Year, userId, cancellationToken);
+        }
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {

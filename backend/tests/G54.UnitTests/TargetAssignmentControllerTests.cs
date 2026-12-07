@@ -27,7 +27,8 @@ public sealed class TargetAssignmentControllerTests
     {
         return new TargetAssignmentController(
             importService ?? new StubTargetImportService(),
-            setupService ?? new StubTargetSetupService())
+            setupService ?? new StubTargetSetupService(),
+            new NoOpTargetPlanDraftService())
         {
             ControllerContext = new ControllerContext
             {

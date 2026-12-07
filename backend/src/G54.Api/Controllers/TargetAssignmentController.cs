@@ -16,6 +16,7 @@ namespace G54.Api.Controllers;
 public sealed class TargetAssignmentController(
     ITargetImportService importService,
     ITargetSetupService setupService,
+    ITargetPlanDraftService draftService,
     IOptions<SystemParametersOptions>? parameters = null) : ControllerBase
 {
     private const int HardRequestLimitMb = 50;
@@ -165,6 +166,66 @@ public sealed class TargetAssignmentController(
     {
         var result = await setupService.GetQuartersAsync(branchYearId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    // =========================================================================
+    // Plan drafts: saved versions of the year plan (contract "Plan drafts")
+    // =========================================================================
+
+    [HttpGet("year-plan/drafts")]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<TargetPlanDraftItemDto>>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<TargetPlanDraftItemDto>>>> ListYearPlanDrafts(
+        [FromQuery] Guid branchId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await draftService.ListAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<TargetPlanDraftItemDto>>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("year-plan/drafts/{draftId:guid}")]
+    [ProducesResponseType<ApiResponse<TargetPlanDraftDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<TargetPlanDraftDto>>> GetYearPlanDraft(Guid draftId, CancellationToken cancellationToken)
+    {
+        var result = await draftService.GetAsync(draftId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<TargetPlanDraftDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("year-plan/drafts")]
+    [ProducesResponseType<ApiResponse<TargetPlanDraftDto>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<TargetPlanDraftDto>>> CreateYearPlanDraft(
+        [FromBody] CreateTargetPlanDraftRequest request, CancellationToken cancellationToken)
+    {
+        var result = await draftService.CreateAsync(request, User.GetRequiredUserId(), cancellationToken);
+        var response = new ApiResponse<TargetPlanDraftDto>
+        {
+            Success = true,
+            Status = StatusCodes.Status201Created,
+            Data = result,
+            Message = SuccessMessages.GetMessage(SuccessMessages.Created),
+            TraceId = HttpContext.TraceIdentifier,
+        };
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpPut("year-plan/drafts/{draftId:guid}")]
+    [ProducesResponseType<ApiResponse<TargetPlanDraftDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<TargetPlanDraftDto>>> UpdateYearPlanDraft(
+        Guid draftId, [FromBody] UpdateTargetPlanDraftRequest request, CancellationToken cancellationToken)
+    {
+        var result = await draftService.UpdateAsync(draftId, request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<TargetPlanDraftDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpDelete("year-plan/drafts/{draftId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteYearPlanDraft(Guid draftId, CancellationToken cancellationToken)
+    {
+        await draftService.DeleteAsync(draftId, User.GetRequiredUserId(), cancellationToken);
+        return NoContent();
     }
 
     [HttpPut("{branchYearId:guid}/quarter-split")]

@@ -19,7 +19,7 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed partial class TargetSetupService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog,
-    INotifier notifier, IDepartmentService departmentService) : ITargetSetupService
+    INotifier notifier, IDepartmentService departmentService, ITargetPlanDraftService drafts) : ITargetSetupService
 {
     private const string AuditEntityName = "BranchYearTargetImport";
 

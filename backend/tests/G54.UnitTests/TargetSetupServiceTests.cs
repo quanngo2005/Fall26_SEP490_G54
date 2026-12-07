@@ -235,7 +235,7 @@ public sealed partial class TargetSetupServiceTests
         var userId = Guid.NewGuid();
         var uow = new UnitOfWork(db);
         var permissionService = new AllocationPermissions(admin: true);
-        var service = new TargetSetupService(uow, permissionService, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var service = new TargetSetupService(uow, permissionService, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         return new Fixture(
             db,
@@ -387,7 +387,7 @@ public sealed partial class TargetSetupServiceTests
 
         // Should throw forbidden because user doesn't have access to other branch
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetQuartersAsync(otherBranchYear.Id, f.UserId, CancellationToken.None));
@@ -1673,7 +1673,7 @@ public sealed partial class TargetSetupServiceTests
         await f.Db.SaveChangesAsync();
 
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetAllAllocationsAsync(otherBranchYear.Id, f.UserId, CancellationToken.None));
@@ -1709,7 +1709,7 @@ public sealed partial class TargetSetupServiceTests
         await f.Db.SaveChangesAsync();
 
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetAllocationAsync(otherBranchYear.Id, f.NonRatioKpiId, f.UserId, CancellationToken.None));
@@ -2393,7 +2393,7 @@ public sealed partial class TargetSetupServiceTests
 
         // Try to access with restricted permission
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetSetupAsync(otherBranch.Id, f.Year, f.UserId, CancellationToken.None));
@@ -3117,7 +3117,7 @@ public sealed partial class TargetSetupServiceTests
         // Wire a real (not no-op) change-log so this test can verify the ADJUST entry it writes.
         var service = new TargetSetupService(
             new UnitOfWork(f.Db), new AllocationPermissions(admin: true), new TargetChangeLogService(f.Db, TimeProvider.System),
-            new RecordingNotifier(), new NoOpDepartmentService());
+            new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
         f = f with { Service = service };
         await MakeBranchYearActiveAsync(f);
         var deptA = await CreateDepartmentAsync(f, "DEPT-ADJ2-A");
@@ -3315,6 +3315,28 @@ public sealed class NoOpTargetChangeLogService : ITargetChangeLogService
     public Task<IReadOnlyList<TargetChangeLog>> GetByEmployeeYearAsync(
         Guid employeeId, int year, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<TargetChangeLog>>(new List<TargetChangeLog>());
+}
+
+/// <summary>
+/// No-op test double for TargetSetupService's draft dependency: no year has a saved draft, and the draft
+/// operations are not used by the setup tests.
+/// </summary>
+public sealed class NoOpTargetPlanDraftService : ITargetPlanDraftService
+{
+    public Task<bool> HasStartedAsync(Guid branchId, int year, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public Task<IReadOnlyList<TargetPlanDraftItemDto>> ListAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> GetAsync(Guid draftId, Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> CreateAsync(CreateTargetPlanDraftRequest request, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> UpdateAsync(Guid draftId, UpdateTargetPlanDraftRequest request, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task DeleteAsync(Guid draftId, Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
 }
 
 /// <summary>
