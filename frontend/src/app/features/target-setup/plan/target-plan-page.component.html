@@ -190,7 +190,7 @@
                   [attr.aria-expanded]="menu() === 'excel'"
                   (click)="toggleMenu('excel')"
                 >
-                  {{localization.targetPlan.excelMenu}} ▾
+                  {{localization.targetPlan.excelMenu}}
                 </button>
                 @if (menu() === 'excel') {
                   <div class="menu" role="menu">
@@ -217,7 +217,7 @@
                 [attr.aria-expanded]="menu() === 'suggest'"
                 (click)="toggleMenu('suggest')"
               >
-                ✦ {{localization.targetPlan.suggest}} ▾
+                ✦ {{localization.targetPlan.suggest}}
               </button>
               @if (menu() === 'suggest') {
                 <div
@@ -313,7 +313,7 @@
                 [attr.aria-expanded]="menu() === 'display'"
                 (click)="toggleMenu('display')"
               >
-                ⚙ {{localization.targetPlan.money[store.prefs().money]}} ▾
+                ⚙ {{localization.targetPlan.money[store.prefs().money]}}
               </button>
               @if (menu() === 'display') {
                 <div class="menu" role="dialog" [attr.aria-label]="localization.targetPlan.display">

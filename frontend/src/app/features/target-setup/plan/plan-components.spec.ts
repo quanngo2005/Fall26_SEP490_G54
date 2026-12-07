@@ -428,7 +428,7 @@ describe('TargetPlanPageComponent', () => {
   it('fills empty cells from the suggestion menu', () => {
     const { fixture, api } = render(samplePlan());
     const button = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (b: HTMLButtonElement) => b.textContent?.includes('Gợi ý ▾'),
+      (b: HTMLButtonElement) => b.textContent?.trim() === '✦ Gợi ý',
     ) as HTMLButtonElement;
     button.click();
     fixture.detectChanges();
@@ -447,7 +447,7 @@ describe('TargetPlanPageComponent', () => {
     const buttons = () =>
       [...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[];
     buttons()
-      .find((b) => b.textContent?.trim() === `${menu} ▾`)!
+      .find((b) => b.textContent?.trim() === menu)!
       .click();
     fixture.detectChanges();
     return buttons().find((b) => b.textContent?.includes(item))!;

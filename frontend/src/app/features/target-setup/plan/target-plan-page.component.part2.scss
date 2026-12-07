@@ -31,11 +31,18 @@
 }
 .pair button,
 .tb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
   border: 1px solid #c3c7ce;
-  border-radius: 8px;
-  padding: 5px 10px;
+  border-radius: 6px;
+  padding: 0 12px;
   background: #fff;
+  color: #1e293b;
   cursor: pointer;
+  font-size: 13px;
   font-weight: 600;
   &:disabled {
     opacity: 0.45;
@@ -43,8 +50,8 @@
   }
 }
 .tb.accent {
-  border-color: #1f6fc4;
-  background: #e3eefa;
+  border-color: #1d4ed8;
+  background: #eff6ff;
   color: #001629;
 }
 .tb.danger {
