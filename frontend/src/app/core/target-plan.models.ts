@@ -84,3 +84,18 @@ export interface PlanQuarterInput {
   quarters: (number | null)[];
   sources: (PlanValueSource | null)[] | null;
 }
+
+/** One saved version of a year plan in the list (`GET year-plan/drafts`). */
+export interface TargetPlanDraftItem {
+  id: string;
+  name: string;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+/** One saved version with its plan document (`payload` is a JSON object as text). */
+export interface TargetPlanDraft extends TargetPlanDraftItem {
+  branchId: string;
+  year: number;
+  payload: string;
+}

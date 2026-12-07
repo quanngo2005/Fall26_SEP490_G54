@@ -203,6 +203,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         next: (plan) => {
           this.store.setPlan(plan);
           this.loading.set(false);
+          this.openEmptyYearByDepartment();
           this.step.set(this.yearDone() ? (this.quarterDone() ? 'publish' : 'quarter') : 'year');
           if (this.step() === 'publish') {
             this.loadSetup();
@@ -222,6 +223,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   }
 
   // ---------------------------------------------------------------- KPI set (no plan yet)
+
+  /** A year started with no KPI has nothing to pick per KPI: it opens on the department view. */
+  private openEmptyYearByDepartment(): void {
+    const plan = this.store.plan();
+    if (plan?.status === 'DRAFT' && plan.kpis.length === 0) {
+      this.view.set('dept');
+    }
+  }
 
   protected pickSet(set: KpiSet): void {
     const plan = this.store.plan();
@@ -247,6 +256,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         next: (created) => {
           this.creating.set(false);
           this.store.setPlan(created);
+          this.openEmptyYearByDepartment();
           this.store.notify(
             'ok',
             this.localization.targetPlan.created.replace('{n}', `${created.kpis.length}`),

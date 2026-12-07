@@ -3,7 +3,13 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
-import { PlanCellInput, PlanQuarterInput, YearPlan } from './target-plan.models';
+import {
+  PlanCellInput,
+  PlanQuarterInput,
+  TargetPlanDraft,
+  TargetPlanDraftItem,
+  YearPlan,
+} from './target-plan.models';
 
 /** `/target-assignments/year-plan`: the BM year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan"). */
 @Injectable({ providedIn: 'root' })
@@ -16,6 +22,51 @@ export class TargetPlanService {
     return this.http
       .get<ApiResponse<YearPlan>>(`${this.url}/year-plan`, { params })
       .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Saved versions of a year plan, newest first (`year-plan/drafts`). */
+  listDrafts(branchId: string, year: number): Observable<TargetPlanDraftItem[]> {
+    const params = new HttpParams().set('branchId', branchId).set('year', year);
+    return this.http
+      .get<ApiResponse<TargetPlanDraftItem[]>>(`${this.url}/year-plan/drafts`, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getDraft(draftId: string): Observable<TargetPlanDraft> {
+    return this.http
+      .get<ApiResponse<TargetPlanDraft>>(`${this.url}/year-plan/drafts/${draftId}`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Saves a new version; an empty payload is a plan started with no KPI (201). */
+  createDraft(
+    branchId: string,
+    year: number,
+    name: string | null,
+    payload: string | null,
+  ): Observable<TargetPlanDraft> {
+    return this.http
+      .post<ApiResponse<TargetPlanDraft>>(`${this.url}/year-plan/drafts`, {
+        branchId,
+        year,
+        name,
+        payload,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Renames a version and/or replaces its plan document. Null fields are left as they are. */
+  updateDraft(
+    draftId: string,
+    change: { name?: string | null; payload?: string | null },
+  ): Observable<TargetPlanDraft> {
+    return this.http
+      .put<ApiResponse<TargetPlanDraft>>(`${this.url}/year-plan/drafts/${draftId}`, change)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  deleteDraft(draftId: string): Observable<void> {
+    return this.http.delete(`${this.url}/year-plan/drafts/${draftId}`).pipe(map(() => undefined));
   }
 
   /** Creates the DRAFT plan of a year with the picked KPIs (201). */
