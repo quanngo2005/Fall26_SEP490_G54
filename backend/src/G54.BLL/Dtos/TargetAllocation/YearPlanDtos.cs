@@ -5,12 +5,13 @@ namespace G54.BLL.Dtos.TargetAllocation;
 // docs/api/TARGET_ALLOCATION_CONTRACT.md, section "Year plan".
 // =========================================================================
 
-/// <summary>One past year of a KPI for the branch or one department.</summary>
+/// <summary>One past year of a KPI for the branch or one department; quarter lists have 4 items (null = none).</summary>
 public sealed record YearPlanHistoryDto(
     int Year,
     decimal? Target,
     decimal? Actual,
-    IReadOnlyList<decimal?> ActualQuarters);
+    IReadOnlyList<decimal?> ActualQuarters,
+    IReadOnlyList<decimal?> TargetQuarters);
 
 /// <summary>A number of the plan: null when nothing is entered. <c>Source</c> is USER / SUGGESTED / IMPORTED.</summary>
 public sealed record YearPlanValueDto(decimal? Value, string? Source);

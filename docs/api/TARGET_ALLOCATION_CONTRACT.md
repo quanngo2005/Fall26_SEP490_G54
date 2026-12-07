@@ -361,7 +361,7 @@ The other routes except `DELETE` return the full plan (`data`) below.
     "direction": "HIGHER_BETTER", "groupCode": "KD", "groupName": "Kinh doanh", "branchYearId": "guid", "status": "DRAFT",
     "year": { "value": 2681855000000, "source": "SUGGESTED" },
     "quarters": [{ "value": 250000000000, "source": null }, "… 4 items"],
-    "history": [{ "year": 2026, "target": 1200000000000, "actual": 2438050000000, "actualQuarters": [228000000000, null, null, null] }],
+    "history": [{ "year": 2026, "target": 1200000000000, "actual": 2438050000000, "actualQuarters": [228000000000, null, null, null], "targetQuarters": [250000000000, 300000000000, 300000000000, 350000000000] }],
     "departments": [{
       "departmentId": "guid", "eligible": true, "headcount": 9, "deptYearId": "guid or null",
       "year": { "value": 2027267000000, "source": "USER" }, "quarters": ["4 × { value, source }"], "history": ["as above"]

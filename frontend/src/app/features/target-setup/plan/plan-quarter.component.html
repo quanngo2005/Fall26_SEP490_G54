@@ -82,19 +82,38 @@
             />
             <div class="body-grid quarter-body">
               <app-plan-quarter-chart
-                [actual]="actualSeries(kpi, scope)"
+                [target]="pastSeries(kpi, scope, 'targetQuarters')"
+                [actual]="pastSeries(kpi, scope, 'actualQuarters')"
                 [plan]="planSeries(kpi, scope)"
                 [years]="[prevYear() - 1, prevYear()]"
+                [heading]="chartHeading(kpi, scope)"
                 [label]="localization.targetPlan.chart.quarters.replace('{kpi}', kpi.code)"
+                [tick]="ticker(kpi)"
                 [format]="formatter(kpi)"
               />
-              @if (store.isDraft()) {
-                <div class="card-actions">
-                  <button type="button" class="button button-secondary" (click)="fillKpi(kpi)">
-                    {{localization.targetPlan.fillKpiQuarters}}
-                  </button>
-                </div>
-              }
+              <app-plan-quarter-summary
+                [year]="year()"
+                [plan]="planSeries(kpi, scope)"
+                [history]="store.historyOf(kpi, scope)"
+                [tick]="ticker(kpi)"
+              >
+                @if (store.isDraft()) {
+                  @let target = kpiClear(kpi, scope);
+                  <div class="card-actions">
+                    <button type="button" class="button button-secondary" (click)="fillKpi(kpi)">
+                      {{localization.targetPlan.fillKpiQuarters}}
+                    </button>
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      [disabled]="!target.count"
+                      (click)="clear(target)"
+                    >
+                      {{target.label}}{{target.count ? ' (' + target.count + ')' : ''}}
+                    </button>
+                  </div>
+                }
+              </app-plan-quarter-summary>
             </div>
           </div>
         }
@@ -166,14 +185,38 @@
             (notify)="notify.emit($event)"
             (selectRow)="pick(s.id, $event)"
           />
-          <div class="quarter-body">
+          @let sc = s.id === branchKey ? null : s.id;
+          <div class="body-grid quarter-body">
             <app-plan-quarter-chart
-              [actual]="actualSeries(ck, s.id === branchKey ? null : s.id)"
-              [plan]="planSeries(ck, s.id === branchKey ? null : s.id)"
+              [target]="pastSeries(ck, sc, 'targetQuarters')"
+              [actual]="pastSeries(ck, sc, 'actualQuarters')"
+              [plan]="planSeries(ck, sc)"
               [years]="[prevYear() - 1, prevYear()]"
+              [heading]="chartHeading(ck, sc)"
               [label]="localization.targetPlan.chart.quarters.replace('{kpi}', ck.code)"
+              [tick]="ticker(ck)"
               [format]="formatter(ck)"
             />
+            <app-plan-quarter-summary
+              [year]="year()"
+              [plan]="planSeries(ck, sc)"
+              [history]="store.historyOf(ck, sc)"
+              [tick]="ticker(ck)"
+            >
+              @if (store.isDraft()) {
+                @let target = scopeClear(s.id, s.name);
+                <div class="card-actions">
+                  <button
+                    type="button"
+                    class="button button-secondary"
+                    [disabled]="!target.count"
+                    (click)="clear(target)"
+                  >
+                    {{target.label}}{{target.count ? ' (' + target.count + ')' : ''}}
+                  </button>
+                </div>
+              }
+            </app-plan-quarter-summary>
           </div>
         </div>
       }

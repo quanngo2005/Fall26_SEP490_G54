@@ -813,11 +813,30 @@ public sealed partial class TargetSetupService
                 .Where(t => t.ParentAssignmentId != null && rootIds.Contains(t.ParentAssignmentId.Value)
                     && t.SplitDimension == TargetSplitDimension.Org
                     && t.Status != TargetAssignmentStatus.Superseded)
-                .Select(t => new { t.KpiDefinitionId, t.DepartmentId, t.TargetValue })
+                .Select(t => new { t.Id, t.KpiDefinitionId, t.DepartmentId, t.TargetValue })
                 .ToListAsync(ct);
             foreach (var row in deptRows.Where(r => r.DepartmentId is { } d && departmentIds.Contains(d)))
             {
                 history.SetTarget(row.KpiDefinitionId, row.DepartmentId, year, row.TargetValue);
+            }
+
+            // quarter targets under the branch-year (branch) and the department-years (departments)
+            var parentIds = rootIds.Concat(deptRows.Select(r => r.Id)).ToList();
+            var rootIdSet = rootIds.ToHashSet();
+            var quarterRows = await uow.TargetAssignments.Query(false)
+                .AsNoTracking()
+                .Where(t => t.ParentAssignmentId != null && parentIds.Contains(t.ParentAssignmentId.Value)
+                    && t.SplitDimension == TargetSplitDimension.Period
+                    && t.Status != TargetAssignmentStatus.Superseded)
+                .Select(t => new { t.KpiDefinitionId, t.DepartmentId, ParentId = t.ParentAssignmentId!.Value, t.EvaluationPeriod.StartDate.Month, t.TargetValue })
+                .ToListAsync(ct);
+            foreach (var row in quarterRows)
+            {
+                var dept = rootIdSet.Contains(row.ParentId) ? null : row.DepartmentId;
+                if (dept is null || departmentIds.Contains(dept.Value))
+                {
+                    history.SetQuarterTarget(row.KpiDefinitionId, dept, year, (row.Month - 1) / 3, row.TargetValue);
+                }
             }
         }
 
@@ -868,13 +887,17 @@ public sealed partial class TargetSetupService
         return history;
     }
 
-    /// <summary>Targets and quarterly actuals per (KPI, department or branch, year).</summary>
+    /// <summary>Year and quarter targets and quarterly actuals per (KPI, department or branch, year).</summary>
     private sealed class PlanHistory
     {
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year), decimal> targets = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), decimal> quarterTargets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), (decimal Total, int Count)> actuals = [];
 
         public void SetTarget(Guid kpi, Guid? dept, int year, decimal value) => targets[(kpi, dept, year)] = value;
+
+        public void SetQuarterTarget(Guid kpi, Guid? dept, int year, int quarter, decimal value) =>
+            quarterTargets[(kpi, dept, year, quarter)] = value;
 
         public void AddActual(Guid kpi, Guid? dept, int year, int quarter, decimal total, int count)
         {
@@ -896,7 +919,10 @@ public sealed partial class TargetSetupService
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
                 decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
                 decimal? target = targets.TryGetValue((kpi.Id, dept, year), out var t) ? t : null;
-                return new YearPlanHistoryDto(year, target, actual, quarters);
+                var targetQuarters = Enumerable.Range(0, 4)
+                    .Select(q => quarterTargets.TryGetValue((kpi.Id, dept, year, q), out var v) ? (decimal?)v : null)
+                    .ToList();
+                return new YearPlanHistoryDto(year, target, actual, quarters, targetQuarters);
             }).ToList();
         }
     }

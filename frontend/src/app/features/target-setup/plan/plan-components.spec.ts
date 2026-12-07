@@ -26,9 +26,10 @@ import {
   PlanGridComponent,
 } from './plan-grid.component';
 import { PlanQuarterComponent } from './plan-quarter.component';
+import { PlanQuarterSummaryComponent } from './plan-quarter-summary.component';
 import { PlanYearComponent } from './plan-year.component';
 import { TargetPlanPageComponent } from './target-plan-page.component';
-import { TargetPlanStore } from './target-plan.store';
+import { QuarterMatch, TargetPlanStore } from './target-plan.store';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -42,6 +43,7 @@ const hist = (year: number, target: number | null, actual: number | null): PlanH
   target,
   actual,
   actualQuarters: [null, null, null, null],
+  targetQuarters: [null, null, null, null],
 });
 
 /** SUM KPI split over two departments (600 / 400 last year), AVG KPI per department. */
@@ -208,6 +210,46 @@ describe('TargetPlanStore', () => {
     expect(d1.quarters.reduce<number>((s, v) => s + (v ?? 0), 0)).toBe(600);
   });
 
+  it('clears the suggested quarters of one department only and keeps the typed ones', () => {
+    const plan = samplePlan({ d1: 600, d2: 400 });
+    const suggested = (v: number) => ({ value: v, source: 'SUGGESTED' as const });
+    plan.kpis[0].departments[0].quarters = [
+      { value: 100, source: 'USER' },
+      suggested(150),
+      suggested(150),
+      suggested(200),
+    ];
+    plan.kpis[0].departments[1].quarters = [100, 100, 100, 100].map(suggested);
+    const api = planApi(plan);
+    const store = storeWith(plan, api);
+    const onlyD1: QuarterMatch = (k, s) => k.kpiId === 'k1' && s === 'd1';
+    expect(store.suggestedQuarterCount()).toBe(7);
+    expect(store.suggestedQuarterCount(onlyD1)).toBe(3);
+
+    expect(store.clearSuggestedQuarters(onlyD1)).toBe(1);
+
+    const rows = api.saveQuarters.calls.mostRecent().args[2] as PlanQuarterInput[];
+    expect(rows).toEqual([
+      {
+        kpiId: 'k1',
+        departmentId: 'd1',
+        quarters: [100, null, null, null],
+        sources: ['USER', null, null, null],
+      },
+    ]);
+  });
+
+  it('clears the suggested quarters of every row of a KPI from its total row', () => {
+    const plan = samplePlan({ d1: 600, d2: 400 });
+    plan.kpis[0].departments.forEach(
+      (d) => (d.quarters = [1, 2, 3, 4].map((v) => ({ value: v, source: 'SUGGESTED' as const }))),
+    );
+    const api = planApi(plan);
+    const store = storeWith(plan, api);
+
+    expect(store.clearSuggestedQuarters((k) => k.kpiId === 'k1')).toBe(2);
+  });
+
   it('remembers the toolbar settings', () => {
     const store = storeWith(samplePlan());
     store.setPrefs({ pct: 15 });
@@ -310,16 +352,59 @@ describe('plan charts', () => {
     expect(fixture.nativeElement.querySelector('title').textContent).toContain('MT');
   });
 
-  it('draws the actual quarters and the dashed plan line', () => {
+  it('draws a target line continued by the dashed plan and an actual line', () => {
     const fixture = TestBed.createComponent(PlanQuarterChartComponent);
-    fixture.componentRef.setInput('actual', [1, 2, 3, 4, 5, 6, 7, 8]);
-    fixture.componentRef.setInput('plan', [2, 3, null, null]);
+    fixture.componentRef.setInput('target', [20, 24, 26, 30, 25, 28, 30, 37]);
+    fixture.componentRef.setInput('actual', [22, 23, 28, 31, 24, 30, null, 40]);
+    fixture.componentRef.setInput('plan', [30, 33, null, null]);
     fixture.componentRef.setInput('years', [2025, 2026]);
     fixture.detectChanges();
-    const lines = fixture.nativeElement.querySelectorAll('polyline');
-    expect(lines[0].getAttribute('points').split(' ').length).toBe(8);
-    expect(lines[1].getAttribute('points').split(' ').length).toBe(3);
-    expect(fixture.nativeElement.querySelectorAll('circle').length).toBe(10);
+    const lines = [...fixture.nativeElement.querySelectorAll('polyline')] as SVGPolylineElement[];
+    const points = (l: SVGPolylineElement) => l.getAttribute('points')!.split(' ').length;
+    // target 8, plan (from the last target) 3, actual broken at the missing Q3/2026: 6 + 1
+    expect(lines.map(points)).toEqual([8, 3, 6, 1]);
+    expect(lines[1].getAttribute('stroke-dasharray')).toBe('6 4');
+    expect(fixture.nativeElement.querySelectorAll('circle').length).toBe(8 + 7 + 2);
+    const tip = fixture.nativeElement.querySelectorAll('circle title')[7].textContent;
+    expect(tip).toContain('Q4/2026');
+    expect(tip).toContain('đạt 108%');
+    expect(fixture.nativeElement.textContent).toContain('Kế hoạch 2027');
+  });
+});
+
+describe('PlanQuarterSummaryComponent', () => {
+  beforeEach(() => TestBed.inject(I18nService).setLanguage('vi'));
+
+  it('shows the share of each quarter, the change against last year and the past reach', () => {
+    const fixture = TestBed.createComponent(PlanQuarterSummaryComponent);
+    fixture.componentRef.setInput('year', 2027);
+    fixture.componentRef.setInput('plan', [30, 33, 35, 42]);
+    fixture.componentRef.setInput('history', [
+      { ...hist(2025, 100, 104), actualQuarters: [22, 23, 28, 31] },
+      { ...hist(2026, 120, 123), actualQuarters: [24, 30, 29, 40] },
+    ]);
+    fixture.detectChanges();
+    const rows = [...fixture.nativeElement.querySelectorAll('tbody tr')].map((r: Element) =>
+      [...r.children].map((c) => c.textContent?.trim()),
+    );
+    expect(rows[0]).toEqual(['Q1', '30', '21%', '+25%']);
+    expect(rows[3]).toEqual(['Q4', '42', '30%', '+5%']);
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('+14% so với TT 2026');
+    expect(text).toContain('103%'); // 2026: 123 / 120
+    expect(text).toContain('104%'); // 2025: 104 / 100
+    expect(text).toContain('Q4 cao nhất (31%');
+  });
+
+  it('shows dashes when there is no past data', () => {
+    const fixture = TestBed.createComponent(PlanQuarterSummaryComponent);
+    fixture.componentRef.setInput('year', 2027);
+    fixture.componentRef.setInput('plan', [null, null, null, null]);
+    fixture.componentRef.setInput('history', []);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Chưa có số liệu');
+    expect(text).not.toContain('Mùa vụ');
   });
 });
 

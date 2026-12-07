@@ -54,6 +54,8 @@ const DEFAULT_PREFS: PlanPrefs = {
 
 /** A plan scope: the branch (`null`) or a department. */
 export type Scope = string | null;
+/** Picks the quarter rows (KPI, department or branch) a bulk action applies to. */
+export type QuarterMatch = (kpi: PlanKpi, scope: Scope) => boolean;
 
 const NO_VALUE = { value: null, source: null };
 
@@ -770,10 +772,14 @@ export class TargetPlanStore {
     return rows.length;
   }
 
-  clearSuggestedQuarters(): number {
+  /**
+   * Clears the suggested quarters of the rows `match` keeps (all rows by default: a KPI card passes its KPI, a
+   * department row or card its department); typed and imported quarters stay.
+   */
+  clearSuggestedQuarters(match: QuarterMatch = () => true): number {
     const rows: PlanQuarterInput[] = [];
     for (const k of this.kpis()) {
-      for (const scope of this.quarterScopes(k)) {
+      for (const scope of this.quarterScopes(k).filter((s) => match(k, s))) {
         const q = this.quartersOf(k, scope);
         if (q.some((v) => v.source === 'SUGGESTED')) {
           rows.push({
@@ -789,14 +795,17 @@ export class TargetPlanStore {
     return rows.length;
   }
 
-  suggestedQuarterCount(): number {
+  /** Suggested quarter cells of the rows `match` keeps (all rows by default). */
+  suggestedQuarterCount(match: QuarterMatch = () => true): number {
     return this.kpis().reduce(
       (n, k) =>
         n +
-        this.quarterScopes(k).reduce(
-          (m, s) => m + this.quartersOf(k, s).filter((v) => v.source === 'SUGGESTED').length,
-          0,
-        ),
+        this.quarterScopes(k)
+          .filter((s) => match(k, s))
+          .reduce(
+            (m, s) => m + this.quartersOf(k, s).filter((v) => v.source === 'SUGGESTED').length,
+            0,
+          ),
       0,
     );
   }

@@ -169,6 +169,34 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task GetYearPlan_HistoryCarriesThePastQuarterTargetsOfTheBranchAndEachDepartment()
+    {
+        var f = await CreateAsync();
+        var past = await AddYearAsync(f, 2028);
+        var year = await AddYearAsync(f, 2029);
+        var (deptA, deptB) = await AddStaffedDepartmentsAsync(f, f.NonRatioKpiId);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, past, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+        await f.Service.SaveYearPlanCellsAsync(new SaveYearPlanCellsRequest(f.BranchId, past,
+        [
+            new YearPlanCellInput(f.NonRatioKpiId, null, 1000m, null),
+            new YearPlanCellInput(f.NonRatioKpiId, deptA, 600m, null),
+            new YearPlanCellInput(f.NonRatioKpiId, deptB, 400m, null),
+        ]), f.UserId, CancellationToken.None);
+        await f.Service.SaveYearPlanQuartersAsync(new SaveYearPlanQuartersRequest(f.BranchId, past,
+        [
+            new YearPlanQuarterInput(f.NonRatioKpiId, deptA, [100m, 150m, 150m, 200m], null),
+            new YearPlanQuarterInput(f.NonRatioKpiId, deptB, [100m, 100m, 100m, 100m], null),
+        ]), f.UserId, CancellationToken.None);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+
+        var kpi = Assert.Single((await f.Service.GetYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None)).Kpis);
+
+        Assert.Equal([200m, 250m, 250m, 300m], kpi.History.Single(h => h.Year == past).TargetQuarters);
+        var deptHistory = kpi.Departments.Single(d => d.DepartmentId == deptA).History.Single(h => h.Year == past);
+        Assert.Equal([100m, 150m, 150m, 200m], deptHistory.TargetQuarters);
+    }
+
+    [Fact]
     public async Task SaveYearPlanQuarters_DepartmentWithoutYearNumber_Throws409()
     {
         var f = await CreateAsync();

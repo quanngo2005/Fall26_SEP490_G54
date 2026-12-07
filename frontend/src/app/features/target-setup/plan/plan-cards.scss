@@ -235,9 +235,20 @@
   color: #6b7178;
   text-align: center;
 }
+/* Quarter card: chart (target / actual) on the left, summary panel on the right. */
 .quarter-body {
   margin-top: 10px;
-  grid-template-columns: minmax(0, 560px) auto;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: stretch;
+}
+.quarter-body .card-actions {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+@media (max-width: 1100px) {
+  .quarter-body {
+    grid-template-columns: 1fr;
+  }
 }
 .note {
   margin: 0 0 4px;

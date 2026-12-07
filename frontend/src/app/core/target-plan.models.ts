@@ -14,6 +14,7 @@ export interface PlanHistory {
   target: number | null;
   actual: number | null;
   actualQuarters: (number | null)[];
+  targetQuarters: (number | null)[];
 }
 
 export interface PlanDepartmentCell {
