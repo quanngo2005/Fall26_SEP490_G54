@@ -10,6 +10,7 @@ import { EvaluationService } from '../../../core/evaluation.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetSetup } from '../../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
+import { TempKpiDefinition } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { ImportBranchTargetModalComponent } from '../../target-overview/import-branch-target-modal/import-branch-target-modal.component';
@@ -26,12 +27,13 @@ import {
 import { MONEY_UNITS, MoneyUnit, ROUND_STEPS } from './plan-number';
 import { GridNotice } from './plan-grid.component';
 import { PlanQuarterComponent } from './plan-quarter.component';
+import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
 import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
 type PlanStep = 'year' | 'quarter' | 'publish';
 type KpiSet = 'previous' | 'previousPlus' | 'empty';
-type Menu = 'excel' | 'suggest' | 'display' | null;
+type Menu = 'excel' | 'suggest' | 'display' | 'versions' | null;
 
 const NO_BRANCH = 'NO_BRANCH';
 
@@ -45,6 +47,7 @@ const NO_BRANCH = 'NO_BRANCH';
   imports: [
     HeaderComponent,
     SidebarComponent,
+    PlanAddKpiModalComponent,
     PlanYearComponent,
     PlanQuarterComponent,
     PublishStepComponent,
@@ -89,7 +92,9 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly confirmingPublish = signal(false);
   protected readonly publishing = signal(false);
   protected readonly publishError = signal<string | null>(null);
-  protected readonly addText = signal('');
+  protected readonly showAddKpi = signal(false);
+  protected readonly renamingId = signal<string | null>(null);
+  protected readonly renameText = signal('');
 
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
@@ -169,6 +174,11 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   /** ACTIVE catalogue KPIs not in the plan, for "add KPI". */
   protected readonly addable = computed(() => this.store.plan()?.catalog ?? []);
+  /** Codes already on the plan, catalogue and draft KPIs alike. */
+  protected readonly planCodes = computed(() => (this.store.plan()?.kpis ?? []).map((k) => k.code));
+  protected readonly activeVersionName = computed(
+    () => this.store.drafts().find((d) => d.id === this.store.activeDraftId())?.name ?? null,
+  );
 
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
@@ -202,6 +212,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       .subscribe({
         next: (plan) => {
           this.store.setPlan(plan);
+          this.store.loadDrafts();
           this.loading.set(false);
           this.openEmptyYearByDepartment();
           this.step.set(this.yearDone() ? (this.quarterDone() ? 'publish' : 'quarter') : 'year');
@@ -256,6 +267,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         next: (created) => {
           this.creating.set(false);
           this.store.setPlan(created);
+          this.store.loadDrafts();
           this.openEmptyYearByDepartment();
           this.store.notify(
             'ok',
@@ -274,15 +286,61 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       });
   }
 
-  protected addKpi(): void {
-    const text = this.addText().trim().toUpperCase();
-    const kpi = this.addable().find((k) => k.code.toUpperCase() === text.split(/\s/)[0]);
-    if (!kpi) {
-      this.store.notify('error', this.localization.targetPlan.kpiNotFound);
-      return;
+  protected onAddCatalog(kpiIds: string[]): void {
+    this.store.updateKpis(kpiIds, []);
+    this.showAddKpi.set(false);
+  }
+
+  protected onAddTemp(definition: TempKpiDefinition): void {
+    this.store.addTempKpi(definition);
+    this.store.notify(
+      'ok',
+      this.localization.targetPlan.kpiModal.addedDraft.replace('{code}', definition.code),
+    );
+    this.showAddKpi.set(false);
+  }
+
+  // ---------------------------------------------------------------- saved versions
+
+  protected openVersion(draftId: string): void {
+    this.menu.set(null);
+    this.store.openVersion(draftId);
+  }
+
+  protected saveNewVersion(): void {
+    this.menu.set(null);
+    this.store.saveVersion(null, false);
+  }
+
+  protected saveOpenVersion(): void {
+    this.menu.set(null);
+    this.store.saveVersion(null, true);
+  }
+
+  protected startRename(draftId: string, name: string): void {
+    this.renamingId.set(draftId);
+    this.renameText.set(name);
+  }
+
+  protected commitRename(): void {
+    const id = this.renamingId();
+    const name = this.renameText().trim();
+    this.renamingId.set(null);
+    if (id && name) {
+      this.store.renameVersion(id, name);
     }
-    this.store.updateKpis([kpi.kpiId], []);
-    this.addText.set('');
+  }
+
+  protected removeVersion(draftId: string, name: string): void {
+    if (
+      window.confirm(this.localization.targetPlan.versions.deleteConfirm.replace('{name}', name))
+    ) {
+      this.store.deleteVersion(draftId);
+    }
+  }
+
+  protected formatTime(iso: string): string {
+    return new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
   }
 
   // ---------------------------------------------------------------- steps and views

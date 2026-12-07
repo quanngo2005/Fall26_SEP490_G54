@@ -99,3 +99,28 @@ export interface TargetPlanDraft extends TargetPlanDraftItem {
   year: number;
   payload: string;
 }
+
+/** Prefix of a KPI made in a draft (not in the catalogue): it has no id in the database until publish. */
+export const TEMP_KPI_PREFIX = 'temp:';
+
+/** A KPI made in a draft: definition only, kept in the saved version and not written to the catalogue. */
+export interface TempKpiDefinition {
+  code: string;
+  name: string;
+  unit: string;
+  aggregationType: PlanAggregation;
+  direction: PlanDirection;
+  groupName: string;
+}
+
+/**
+ * The plan as a saved version: KPIs, every year and quarter number (branch and departments) and the KPIs made in the
+ * draft. Restoring a version compares it with the plan on screen and sends only the differences.
+ */
+export interface PlanSnapshot {
+  version: 1;
+  kpiIds: string[];
+  tempKpis: TempKpiDefinition[];
+  cells: PlanCellInput[];
+  quarters: PlanQuarterInput[];
+}

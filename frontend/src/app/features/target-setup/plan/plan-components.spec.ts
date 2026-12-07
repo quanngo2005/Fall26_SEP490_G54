@@ -124,8 +124,14 @@ function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
     'saveCells',
     'saveQuarters',
     'downloadTemplate',
+    'listDrafts',
+    'getDraft',
+    'createDraft',
+    'updateDraft',
+    'deleteDraft',
   ]);
   api.get.and.returnValue(of(plan));
+  api.listDrafts.and.returnValue(of([]));
   api.saveCells.and.returnValue(of(plan));
   api.saveQuarters.and.returnValue(of(plan));
   return api;

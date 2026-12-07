@@ -208,6 +208,90 @@
               </button>
             </span>
             <span class="grow"></span>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [attr.aria-expanded]="menu() === 'versions'"
+                (click)="toggleMenu('versions')"
+              >
+                {{localization.targetPlan.versions.button}}
+              </button>
+              @if (menu() === 'versions') {
+                <div
+                  class="menu wide"
+                  role="dialog"
+                  [attr.aria-label]="localization.targetPlan.versions.button"
+                >
+                  <p class="status">
+                    {{activeVersionName()
+                        ? localization.targetPlan.versions.openLabel.replace(
+                            '{name}',
+                            activeVersionName()!
+                          )
+                        : localization.targetPlan.versions.unsaved}}
+                  </p>
+                  @if (store.drafts().length === 0) {
+                    <p class="status">{{localization.targetPlan.versions.none}}</p>
+                  }
+                  <ul class="versions">
+                    @for (draft of store.drafts(); track draft.id) {
+                      <li [class.on]="draft.id === store.activeDraftId()">
+                        <button type="button" class="version" (click)="openVersion(draft.id)">
+                          <b>{{draft.name}}</b>
+                          <small>
+                            {{localization.targetPlan.versions.editedBy
+                                .replace('{time}', formatTime(draft.updatedAt))
+                                .replace('{name}', draft.updatedByName ?? '—')}}
+                          </small>
+                        </button>
+                        <button
+                          type="button"
+                          class="tb"
+                          (click)="startRename(draft.id, draft.name)"
+                        >
+                          {{localization.targetPlan.versions.rename}}
+                        </button>
+                        <button
+                          type="button"
+                          class="tb danger"
+                          (click)="removeVersion(draft.id, draft.name)"
+                        >
+                          {{localization.targetPlan.versions.delete}}
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                  @if (renamingId()) {
+                    <input
+                      class="input"
+                      [value]="renameText()"
+                      [attr.aria-label]="localization.targetPlan.versions.newName"
+                      (input)="renameText.set($any($event.target).value)"
+                      (keydown.enter)="commitRename()"
+                    />
+                  }
+                  <div class="version-actions">
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      (click)="saveNewVersion()"
+                    >
+                      {{localization.targetPlan.versions.saveNew}}
+                    </button>
+                    @if (store.activeDraftId()) {
+                      <button
+                        type="button"
+                        class="button button-primary"
+                        (click)="saveOpenVersion()"
+                      >
+                        {{localization.targetPlan.versions.saveOpen}}
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </span>
             @if (step() === 'year') {
               <span class="menu-anchor">
                 <button
@@ -381,25 +465,14 @@
               [compareTwoYears]="store.prefs().compareTwoYears"
               (notify)="onNotify($event)"
             />
-            @if (store.isDraft() && view() === 'kpi') {
+            @if (store.isDraft()) {
               <div class="add-row">
-                <span aria-hidden="true">＋</span>
-                <input
-                  class="input"
-                  list="target-plan-catalog"
-                  [placeholder]="localization.targetPlan.addPlaceholder"
-                  [attr.aria-label]="localization.targetPlan.addPlaceholder"
-                  [value]="addText()"
-                  (input)="addText.set($any($event.target).value)"
-                  (keydown.enter)="addKpi()"
-                />
-                <datalist id="target-plan-catalog">
-                  @for (k of addable(); track k.kpiId) {
-                    <option [value]="k.code">{{k.name}}</option>
-                  }
-                </datalist>
-                <button type="button" class="button button-secondary" (click)="addKpi()">
-                  {{localization.targetPlan.addKpi}}
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  (click)="showAddKpi.set(true)"
+                >
+                  ＋ {{localization.targetPlan.addKpi}}
                 </button>
               </div>
             }
@@ -461,6 +534,17 @@
             </button>
           }
         </footer>
+      }
+
+      @if (showAddKpi() && store.plan(); as plan) {
+        <app-plan-add-kpi-modal
+          [year]="plan.year"
+          [catalog]="plan.catalog"
+          [planCodes]="planCodes()"
+          (addCatalog)="onAddCatalog($event)"
+          (addTemp)="onAddTemp($event)"
+          (closed)="showAddKpi.set(false)"
+        />
       }
 
       @if (showImport() && store.branchId()) {
