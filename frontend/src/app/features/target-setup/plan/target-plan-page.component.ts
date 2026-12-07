@@ -106,6 +106,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly yearDone = computed(
     () => this.counts().kpis > 0 && this.counts().yearDone === this.counts().kpis,
   );
+  /** Progress shown on a step: done / total of its own rows (null when the step has none). */
+  protected stepProgress(s: PlanStep): string | null {
+    const c = this.counts();
+    if (s === 'year') return `${c.yearDone}/${c.kpis}`;
+    if (s === 'quarter') return `${c.quarterRows - c.quarterOpen}/${c.quarterRows}`;
+    return null;
+  }
+
   protected readonly quarterDone = computed(
     () => this.yearDone() && this.counts().quarterOpen === 0,
   );

@@ -51,8 +51,11 @@
 }
 .tb.accent {
   border-color: #1d4ed8;
-  background: #eff6ff;
-  color: #001629;
+  background: #1d4ed8;
+  color: #fff;
+  &:hover:not(:disabled) {
+    background: #1e40af;
+  }
 }
 .tb.danger {
   border-color: #f0b9b5;

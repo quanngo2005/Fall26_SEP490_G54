@@ -1,27 +1,31 @@
 /* Year plan page: steps, summary tiles, one-line toolbar (SVG review 01 / 05). */
 .view-switch {
   display: inline-flex;
-  border: 2px solid #001629;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #d4d4d8;
   border-radius: 8px;
-  padding: 0;
-  background: #fff;
+  background: #f1f5f9;
   cursor: pointer;
-  overflow: hidden;
   > span {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 7px 14px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 13px;
     font-weight: 600;
-    color: #42474d;
+    color: #52525b;
   }
   .on {
-    background: #001629;
-    color: #fff;
+    background: #fff;
+    color: #18181b;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
   }
   .sw {
-    color: #001629;
-    border-inline: 1px solid #c3c7ce;
+    display: none;
   }
 }
 .rdot {
@@ -38,22 +42,33 @@
 }
 .steps {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
   margin-bottom: 12px;
 }
 .step {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid #e0e3e5;
-  border-radius: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #e4e4e7;
+  border-radius: 999px;
   background: #fff;
-  color: #6b7178;
+  color: #71717a;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
+  .step-count {
+    margin-left: auto;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #f4f4f5;
+    color: #52525b;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
   i {
     display: grid;
     place-items: center;
