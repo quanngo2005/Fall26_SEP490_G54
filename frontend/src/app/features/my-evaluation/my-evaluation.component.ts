@@ -63,7 +63,6 @@ const LEDGER_STATUS_CLASS_MAP: Readonly<Record<string, string>> = {
 
 const ROLE_KEY_MAP: Readonly<Record<string, string>> = {
   'Chuyên viên Kinh doanh': 'roleSalesOfficer',
-  'Giao dịch viên': 'roleTeller',
   'Trưởng phòng': 'roleDepartmentManager',
   'Nhân viên': 'roleEmployee',
 };

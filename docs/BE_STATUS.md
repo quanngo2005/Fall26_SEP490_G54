@@ -12,7 +12,7 @@ Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed 
 
 Compared against [`BPMS_AI_Agent_Context.md`](BPMS_AI_Agent_Context.md) (25/10, BR decisions). Legend: ✅ done · 🟡 partial · ❌ missing · ⚠ built but conflicts with the 25/10 decisions.
 
-Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates, Release build, format, 88.4% line coverage, 0 Critical, 0 High, 0 warnings, G54 Queue integration removed with migration `20261208161000_RemoveQueueCounterSystem` verified on PostgreSQL & live HTTP, 08/12/2026).
+Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates, Release build, format, 88.4% line coverage, 0 Critical, 0 High, 0 warnings, G54 Queue & Teller removed with migrations `20261208161000_RemoveQueueCounterSystem` and `20261208213500_RemoveTellerJobPositions` verified on PostgreSQL & live HTTP, 08/12/2026).
 
 ## 1. Core chain
 

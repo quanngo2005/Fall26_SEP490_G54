@@ -6,14 +6,8 @@ namespace G54.BLL.Common.Constants;
 /// </summary>
 public static class JobPositionCodes
 {
-    /// <summary>Giao dịch viên (counter staff).</summary>
-    public const string Teller = "TELLER";
-
     /// <summary>RM Khách hàng cá nhân (sales staff).</summary>
     public const string Sales = "SALES";
-
-    /// <summary>Trưởng phòng Giao dịch (head of a teller department).</summary>
-    public const string TellerManager = "TELLER_MANAGER";
 
     /// <summary>Trưởng bộ phận Kinh doanh (head-office sales manager).</summary>
     public const string SalesManager = "SALES_MANAGER";
@@ -21,7 +15,7 @@ public static class JobPositionCodes
     /// <summary>Giám đốc PGD (transaction office director).</summary>
     public const string PgdDirector = "PGD_DIRECTOR";
 
-    /// <summary>Retired generic "Trưởng phòng" position, replaced by <see cref="TellerManager"/> and <see cref="SalesManager"/>.</summary>
+    /// <summary>Retired generic "Trưởng phòng" position, replaced by <see cref="SalesManager"/> and <see cref="PgdDirector"/>.</summary>
     public const string DeptManager = "DEPT_MANAGER";
 
     /// <summary>Giám đốc chi nhánh (branch manager).</summary>

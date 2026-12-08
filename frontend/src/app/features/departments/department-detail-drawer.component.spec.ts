@@ -25,7 +25,6 @@ function summary(code: string, extra: Partial<DepartmentSummary> = {}): Departme
     employeeCount: 5,
     childDepartmentCount: 0,
     managerName: 'Boss',
-    tellerCount: 2,
     salesCount: 3,
     lastSyncAt: '2026-10-01T00:00:00+00:00',
     ...extra,
@@ -158,7 +157,6 @@ describe('DepartmentDetailDrawerComponent', () => {
     expect(text(root().querySelector('.manager-name'))).toBe('Tran Thi Binh');
     expect(text(root().querySelector('.manager-meta'))).toBe('M-D1 · Lead');
     expect(Array.from(root().querySelectorAll('.structure-value')).map((v) => text(v))).toEqual([
-      '2',
       '3',
     ]);
     expect(root().querySelectorAll('.mini-table tbody tr').length).toBe(3); // preview

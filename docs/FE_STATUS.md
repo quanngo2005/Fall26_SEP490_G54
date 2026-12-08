@@ -6,7 +6,7 @@
 
 Counterpart of [`BE_STATUS.md`](BE_STATUS.md). Legend: ✅ done · 🟡 partial · ❌ missing. "Wired" means the screen calls the real API; a route listed here is lazy-loaded in `frontend/src/app/app.routes.ts`.
 
-Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (26/26 gates, lint, prettier, 1619 unit tests, 82.45% line coverage, production build with 0 SCSS budget warnings and 0 missing specs, G54 Queue routes/UI/i18n/interceptor entries removed, 08/12/2026).
+Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (26/26 gates, lint, prettier, 1619 unit tests, 82.45% line coverage, production build with 0 SCSS budget warnings and 0 missing specs, G54 Queue & Teller UI/models/i18n removed, 08/12/2026).
 
 ## 1. Screens
 

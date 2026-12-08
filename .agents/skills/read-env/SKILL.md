@@ -21,7 +21,7 @@ When `SEED_DEMO_PASSWORD` is set in `docker/.env` and `DbMigrator` has run, `Dat
 | `SYSTEM_ADMIN` | `sysadmin@bpms.com` | `NV013` (Demo System Admin) | `SYS_ADMIN` | KPI/WorkType/Profile setup, user accounts, roles, system parameters, imports, audit logs |
 | `BRANCH_MANAGER` | `bm.hanoi@bpms.com` | `NV001` (Nguyễn Văn An) | `BRANCH_MANAGER` | Branch targets, approvals (KPI, profile, campaign, ranking), branch dashboards |
 | `DEPT_MANAGER` | `manager@bpms.com` | `NV011` (Demo Manager) | `SALES_MANAGER` | Sales department targets, works, verifications, evaluations, department ranking |
-| `DEPT_MANAGER` | `nam.trinh@progest.local` | `NV015` (Trịnh Hoài Nam) | `PGD_DIRECTOR` | PGD / Teller department manager scenarios |
+| `DEPT_MANAGER` | `nam.trinh@progest.local` | `NV015` (Trịnh Hoài Nam) | `PGD_DIRECTOR` | PGD department manager scenarios |
 | `VERIFIER` | `verifier@bpms.com` | `NV014` (Demo Verifier) | `QA` | QA queue, quality flags, 5% samples, risk events, reconciliations, AI review flags |
 | `EMPLOYEE` | `employee@bpms.com` | `NV012` (Demo Employee) | `SALES` | My work, submissions, my targets, my campaigns, appeals, personal evaluation |
 

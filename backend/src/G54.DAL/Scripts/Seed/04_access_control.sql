@@ -78,14 +78,14 @@ ON CONFLICT DO NOTHING;
 CREATE TEMP TABLE standard_role_permission ON COMMIT DROP AS
 SELECT m.role_code, m.permission_code, m.scope
 FROM (VALUES
-    -- Teller, Sales Officer: their own work, results, KPIs and evaluation.
+    -- Sales Officer: their own work, results, KPIs and evaluation.
     ('EMPLOYEE', 'WORK_READ', 'Own'), ('EMPLOYEE', 'WORK_UPDATE', 'Own'),
     ('EMPLOYEE', 'SUBMISSION_READ', 'Own'), ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'),
     ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'), ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'),
     ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
     ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'),
 
-    -- Department head (Trưởng phòng Giao dịch / Kinh doanh): manages the department and runs a personal KPI (own work
+    -- Department head (Trưởng bộ phận Kinh doanh / Giám đốc PGD): manages the department and runs a personal KPI (own work
     -- and results; a result they submit is verified by someone else, VerificationService rejects self-verification).
     ('DEPT_MANAGER', 'WORK_READ', 'Dept'), ('DEPT_MANAGER', 'WORK_CREATE', 'Dept'), ('DEPT_MANAGER', 'WORK_UPDATE', 'Dept'),
     ('DEPT_MANAGER', 'SUBMISSION_READ', 'Dept'), ('DEPT_MANAGER', 'SUBMISSION_CREATE', 'Own'), ('DEPT_MANAGER', 'VERIFICATION_DECIDE', 'Dept'),

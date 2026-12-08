@@ -86,7 +86,6 @@ public sealed partial class DepartmentService(
             var subtree = org.Subtree(n.Id);
             var subtreeSet = subtree.ToHashSet();
             var subtreeEmployees = activeEmployees.Where(e => subtreeSet.Contains(e.DepartmentId)).ToList();
-            var tellers = subtreeEmployees.Count(e => e.JobPositionCode == JobPositionCodes.Teller);
             var sales = subtreeEmployees.Count(e => e.JobPositionCode == JobPositionCodes.Sales);
 
             items.Add(new DepartmentSummaryDto(
@@ -100,7 +99,6 @@ public sealed partial class DepartmentService(
                 subtree.Sum(id => counts.GetValueOrDefault(id)),
                 org.ChildrenOf(n.Id).Count,
                 FindInternalManager(subtreeEmployees)?.FullName,
-                tellers,
                 sales,
                 n.LastSyncAt));
         }
