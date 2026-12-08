@@ -95,8 +95,8 @@ Grants of the six roles outside it are removed. The role of an account follows i
 
 | Job position | Role |
 |---|---|
-| `TELLER` (Giao dịch viên), `SALES` (Chuyên viên Kinh doanh) | `EMPLOYEE` |
-| `TELLER_MANAGER` (Trưởng phòng Giao dịch), `SALES_MANAGER` (Trưởng phòng Kinh doanh) | `DEPT_MANAGER` |
+| `SALES` (RM Khách hàng cá nhân) | `EMPLOYEE` |
+| `SALES_MANAGER` (Trưởng bộ phận Kinh doanh), `PGD_DIRECTOR` (Giám đốc PGD) | `DEPT_MANAGER` |
 | `BRANCH_MANAGER` | `BRANCH_MANAGER` |
 | `QA` | `VERIFIER` |
 | `HR_OFFICER` | `HR_OFFICER` |
@@ -144,7 +144,7 @@ Grants of the six roles outside it are removed. The role of an account follows i
 `JOB_POSITION_MANAGE` and `WORK_TYPE_APPROVE` (`DatabaseSeeder.SystemAdminExcludedPermissions`).
 The department head (Trưởng phòng Giao dịch / Kinh doanh) runs a personal KPI as well, hence `SUBMISSION_CREATE` at `Own`;
 `VerificationService` rejects verifying one's own submission, so a head's result is decided by someone else.
-Their evaluation profiles `EP-SALES-MANAGER` / `EP-TELLER-MANAGER` are seeded with **placeholder weights** (same KPI tree as the
+Their evaluation profile `EP-SALES-MANAGER` is seeded with **placeholder weights** (same KPI tree as the
 staff profiles, weights split evenly) until the team sets the real ones.
 
 Open points for the team to confirm (not changed here): `SYSTEM_ADMIN` holds `KPI_APPROVE` and `EVALUATION_PROFILE_APPROVE`

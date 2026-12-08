@@ -28,7 +28,6 @@ const branch: DepartmentSummary = {
   employeeCount: 10,
   childDepartmentCount: 2,
   managerName: null,
-  tellerCount: 5,
   salesCount: 3,
   lastSyncAt: '2026-11-03T08:00:00Z',
 };
