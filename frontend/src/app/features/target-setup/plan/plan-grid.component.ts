@@ -95,10 +95,15 @@ export class PlanGridComponent extends LocalizedComponent {
   readonly fxHelp = input('');
   /** Bumped by the parent after the data changed, so the cells re-read. */
   readonly version = input(0);
+  /** Row the parent has picked (its name cell is highlighted). */
+  readonly pickedRow = input<string | null>(null);
 
   readonly commit = output<GridChange[]>();
   readonly notify = output<GridNotice>();
+  /** The active cell moved to another row with the keyboard. */
   readonly selectRow = output<GridRow>();
+  /** A row was clicked (not Shift+click, not the second click of a double click). */
+  readonly clickRow = output<GridRow>();
 
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly editor = viewChild<ElementRef<HTMLInputElement>>('editor');
@@ -211,7 +216,7 @@ export class PlanGridComponent extends LocalizedComponent {
 
   // ---------------------------------------------------------------- selection
 
-  private select(r: number, c: number, extend = false): void {
+  private select(r: number, c: number, extend = false, byMouse = false): void {
     const pos = {
       r: Math.max(0, Math.min(this.dataRows().length - 1, r)),
       c: Math.max(0, Math.min(this.columns().length - 1, c)),
@@ -221,7 +226,7 @@ export class PlanGridComponent extends LocalizedComponent {
       this.anc.set(pos);
     }
     const row = this.dataRows()[pos.r];
-    if (row) {
+    if (row && !byMouse) {
       this.selectRow.emit(row);
     }
     queueMicrotask(() => this.scrollIntoView());
@@ -260,7 +265,12 @@ export class PlanGridComponent extends LocalizedComponent {
     if (this.editing()) {
       this.finishEdit(this.editing()!.text);
     }
-    this.select(r, c, event.shiftKey);
+    this.select(r, c, event.shiftKey, true);
+    const row = this.dataRows()[r];
+    // the second click of a double click (edit) must not undo the first one's pick
+    if (row && !event.shiftKey && event.detail < 2) {
+      this.clickRow.emit(row);
+    }
     this.dragging = true;
   }
 

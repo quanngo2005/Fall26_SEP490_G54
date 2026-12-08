@@ -24,11 +24,12 @@ public sealed class ControllerDelegationTests
     {
         var controller = new TargetAssignmentController(
             Stub<ITargetImportService>(out var import),
-            Stub<ITargetSetupService>(out var setup));
+            Stub<ITargetSetupService>(out var setup),
+            Stub<ITargetPlanDraftService>(out _));
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(28, actions.Count);
+        Assert.Equal(35, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);
@@ -39,7 +40,8 @@ public sealed class ControllerDelegationTests
     {
         var controller = Prepare(new TargetAssignmentController(
             Stub<ITargetImportService>(out var import),
-            Stub<ITargetSetupService>(out _)));
+            Stub<ITargetSetupService>(out _),
+            Stub<ITargetPlanDraftService>(out _)));
         var notXlsx = new FormFile(new MemoryStream(XlsxBytes), 0, XlsxBytes.Length, "file", "targets.csv");
         var fakeXlsx = new FormFile(new MemoryStream([1, 2, 3, 4, 5, 6, 7, 8]), 0, 8, "file", "targets.xlsx");
 

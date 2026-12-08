@@ -117,6 +117,9 @@
                 [fxHelp]="localization.targetPlan.formulaHelp"
                 (commit)="grid.commit($event)"
                 (notify)="notify.emit($event)"
+                [pickedRow]="pickedId(kpi.kpiId)"
+                (selectRow)="pick(kpi.kpiId, $event)"
+                (clickRow)="togglePick(kpi.kpiId, $event)"
               />
               <app-plan-bars
                 [groups]="barGroups(kpi)"
@@ -134,9 +137,16 @@
                 <button type="button" class="button button-secondary" (click)="splitKpi(kpi)">
                   {{localization.targetPlan.splitKpi}}
                 </button>
-                <button type="button" class="button button-secondary" (click)="clearKpi(kpi)">
-                  {{localization.targetPlan.clearDepartments}}
+                @let target = kpiClear(kpi);
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  [disabled]="!target.cells.length"
+                  (click)="clear(target)"
+                >
+                  {{target.label}}
                 </button>
+                <small class="muted">{{localization.targetPlan.pickHint}}</small>
               </div>
             }
           </div>
@@ -203,19 +213,66 @@
       </div>
       @if (open) {
         @let grid = scopeGrid(scope.id);
+        @let stats = scopeStats(scope.id);
         <div class="card-body">
-          <app-plan-grid
-            [columns]="grid.columns"
-            [rows]="grid.rows()"
-            [cell]="grid.cell"
-            [parse]="grid.parse"
-            [address]="grid.address"
-            [version]="store.version()"
-            [fxHint]="localization.targetPlan.formulaHint"
-            [fxHelp]="localization.targetPlan.formulaHelp"
-            (commit)="grid.commit($event)"
-            (notify)="notify.emit($event)"
-          />
+          <div class="body-grid">
+            <app-plan-grid
+              [columns]="grid.columns"
+              [rows]="grid.rows()"
+              [cell]="grid.cell"
+              [parse]="grid.parse"
+              [address]="grid.address"
+              [version]="store.version()"
+              [fxHint]="localization.targetPlan.formulaHint"
+              [fxHelp]="localization.targetPlan.formulaHelp"
+              (commit)="grid.commit($event)"
+              (notify)="notify.emit($event)"
+              [pickedRow]="pickedId(scope.id)"
+              (selectRow)="pick(scope.id, $event)"
+              (clickRow)="togglePick(scope.id, $event)"
+            />
+            <div class="scope-side">
+              <app-plan-bars
+                [groups]="scopeBars(scope.id)"
+                scale="group"
+                [heading]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
+                [legend]="[
+                  localization.targetPlan.col.target.replace('{year}', '' + prevYear()),
+                  localization.targetPlan.col.actual.replace('{year}', '' + prevYear()),
+                  localization.targetPlan.col.plan.replace('{year}', '' + year()),
+                ]"
+                [label]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
+              />
+              <div class="scope-tiles">
+                <div>
+                  <small>{{localization.targetPlan.summary.entered}}</small
+                  ><b>{{stats.entered}}</b>
+                </div>
+                <div>
+                  <small>{{localization.targetPlan.summary.medianGrowth}}</small
+                  ><b>{{stats.median}}</b>
+                </div>
+                <div>
+                  <small>{{localization.targetPlan.summary.kpisDown.replace('{year}', '' + prevYear())}}</small
+                  ><b>{{stats.down}}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+          @if (store.isDraft()) {
+            @let target = scopeClear(scope.id, scope.name);
+            <div class="card-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!target.cells.length"
+                (click)="clear(target)"
+              >
+                {{target.label}}
+              </button>
+              <small class="muted">{{localization.targetPlan.pickHint}}</small>
+            </div>
+          }
         </div>
       }
     </article>

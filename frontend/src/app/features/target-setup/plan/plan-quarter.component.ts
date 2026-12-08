@@ -10,6 +10,7 @@ import {
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { PlanKpi, PlanQuarterInput, PlanValueSource } from '../../../core/target-plan.models';
 import { PlanQuarterChartComponent } from './plan-charts.component';
+import { PlanQuarterSummaryComponent } from './plan-quarter-summary.component';
 import {
   GridCell,
   GridChange,
@@ -21,7 +22,7 @@ import {
 } from './plan-grid.component';
 import { pctOf } from './plan-number';
 import { PlanFilter, PlanView } from './plan-year.component';
-import { Scope, TargetPlanStore } from './target-plan.store';
+import { QuarterMatch, Scope, TargetPlanStore } from './target-plan.store';
 
 interface QuarterGrid {
   columns: GridColumn[];
@@ -30,6 +31,13 @@ interface QuarterGrid {
   parse: (row: GridRow, col: GridColumn, text: string) => GridParse;
   address: (row: GridRow, col: GridColumn) => string;
   commit: (changes: GridChange[]) => void;
+}
+
+/** Rows a "clear suggestions" button of a card applies to, with its label and how many cells it clears. */
+interface ClearTarget {
+  match: QuarterMatch;
+  count: number;
+  label: string;
 }
 
 const BRANCH = '__branch';
@@ -43,7 +51,7 @@ const toScope = (id: string): Scope => (id === BRANCH ? null : id);
 @Component({
   selector: 'app-plan-quarter',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanQuarterChartComponent],
+  imports: [PlanGridComponent, PlanQuarterChartComponent, PlanQuarterSummaryComponent],
   templateUrl: './plan-quarter.component.html',
   styleUrls: ['./plan-cards.scss'],
 })
@@ -175,6 +183,53 @@ export class PlanQuarterComponent extends LocalizedComponent {
     });
   }
 
+  /** Row picked in a card's grid, or null when none (or the total row) is picked. */
+  private pickedRow(cardKey: string): string | null {
+    const id = this.chartRow()[cardKey];
+    return id === undefined || id.startsWith('total:') || id.startsWith('band:') ? null : id;
+  }
+
+  /** Suggestions of a KPI card: the picked department row only, else the whole KPI. */
+  protected kpiClear(kpi: PlanKpi): ClearTarget {
+    const t = this.localization.targetPlan;
+    const dept = this.pickedRow(kpi.kpiId);
+    const match: QuarterMatch = (k, s) => k.kpiId === kpi.kpiId && (dept === null || s === dept);
+    return {
+      match,
+      count: this.store.suggestedQuarterCount(match),
+      label:
+        dept === null
+          ? t.clearKpiQuarters
+          : t.clearScopeQuarters.replace('{name}', this.store.departmentName(dept)),
+    };
+  }
+
+  /** Suggestions of a department card: the picked KPI row only, else every KPI of the department. */
+  protected scopeClear(scopeId: string, name: string): ClearTarget {
+    const scope = toScope(scopeId);
+    const kpi = this.store.kpis().find((k) => k.kpiId === this.pickedRow(scopeId));
+    const match: QuarterMatch = (k, s) => s === scope && (!kpi || k.kpiId === kpi.kpiId);
+    return {
+      match,
+      count: this.store.suggestedQuarterCount(match),
+      label: this.localization.targetPlan.clearScopeQuarters.replace(
+        '{name}',
+        kpi ? `${kpi.code} · ${name}` : name,
+      ),
+    };
+  }
+
+  protected clear(target: ClearTarget): void {
+    const n = target.count;
+    this.store.clearSuggestedQuarters(target.match);
+    this.notify.emit({
+      kind: 'ok',
+      text: n
+        ? this.localization.targetPlan.cleared.replace('{n}', `${n}`)
+        : this.localization.targetPlan.nothingToClear,
+    });
+  }
+
   protected branchStatus(kpi: PlanKpi): { text: string; tone: string } {
     const t = this.localization.targetPlan.status;
     const open = this.store.openQuarterScopes(kpi).length;
@@ -191,7 +246,7 @@ export class PlanQuarterComponent extends LocalizedComponent {
 
   protected chartScope(cardKey: string, fallback: Scope): Scope {
     const id = this.chartRow()[cardKey];
-    return id === undefined ? fallback : toScope(id);
+    return id === undefined ? fallback : id.startsWith('total:') ? null : toScope(id);
   }
 
   protected chartKpi(cardKey: string, fallback: PlanKpi): PlanKpi {
@@ -199,20 +254,47 @@ export class PlanQuarterComponent extends LocalizedComponent {
     return (id && this.store.kpis().find((k) => k.kpiId === id)) || fallback;
   }
 
+  /** Keyboard move: the chart and the card's clear button follow the row. */
   protected pick(cardKey: string, row: GridRow): void {
-    const id = row.id.startsWith('total:') ? BRANCH : row.id;
-    this.chartRow.update((m) => ({ ...m, [cardKey]: id }));
+    this.chartRow.update((m) => ({ ...m, [cardKey]: row.id }));
   }
 
-  protected actualSeries(kpi: PlanKpi, scope: Scope): (number | null)[] {
+  /** Click: picks the row, or unpicks it when it is already picked (the button clears the whole card again). */
+  protected togglePick(cardKey: string, row: GridRow): void {
+    this.chartRow.update((m) => {
+      const { [cardKey]: current, ...rest } = m;
+      return current === row.id ? rest : { ...rest, [cardKey]: row.id };
+    });
+  }
+
+  protected pickedId(cardKey: string): string | null {
+    return this.chartRow()[cardKey] ?? null;
+  }
+
+  /** Quarter targets or actuals of the two previous years, oldest first (8 values). */
+  protected pastSeries(
+    kpi: PlanKpi,
+    scope: Scope,
+    field: 'actualQuarters' | 'targetQuarters',
+  ): (number | null)[] {
     const history = this.store.historyOf(kpi, scope);
     return [this.prevYear() - 1, this.prevYear()].flatMap(
-      (y) => history.find((h) => h.year === y)?.actualQuarters ?? [null, null, null, null],
+      (y) => history.find((h) => h.year === y)?.[field] ?? [null, null, null, null],
     );
   }
 
   protected planSeries(kpi: PlanKpi, scope: Scope): (number | null)[] {
     return this.store.quartersOf(kpi, scope).map((v) => v.value);
+  }
+
+  protected chartHeading(kpi: PlanKpi, scope: Scope): string {
+    const t = this.localization.targetPlan.chart;
+    const scopeName = scope === null ? t.branch : this.store.departmentName(scope);
+    return `${t.heading.replace('{scope}', scopeName)} (${this.store.unitLabel(kpi.unit)})`;
+  }
+
+  protected ticker(kpi: PlanKpi): (v: number) => string {
+    return (v) => this.store.format(v, kpi.unit);
   }
 
   protected formatter(kpi: PlanKpi): (v: number) => string {

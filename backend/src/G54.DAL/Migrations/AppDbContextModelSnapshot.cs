@@ -3532,6 +3532,67 @@ namespace G54.DAL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("target_plan_draft_pkey");
+
+                    b.HasIndex(new[] { "BranchId", "Year" }, "ix_target_plan_draft_branch_year");
+
+                    b.ToTable("target_plan_draft", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_target_plan_draft_year", "year >= 2000");
+                        });
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.TaskHandover", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5427,6 +5488,18 @@ namespace G54.DAL.Migrations
                     b.Navigation("Employee");
 
                     b.Navigation("KpiDefinition");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanDraft", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_draft_branch");
+
+                    b.Navigation("Branch");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.TaskHandover", b =>

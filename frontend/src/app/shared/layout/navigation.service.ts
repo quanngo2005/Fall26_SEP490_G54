@@ -247,7 +247,7 @@ const ITEMS: readonly NavigationItem[] = [
   },
   { id: 'teamPerformance', icon: 'teamPerformance', route: '/evaluations' },
   {
-    // SCR-STRAT-04 year plan: `/target-setup` opens the plan year (app.routes.ts).
+    // SCR-STRAT-04 year plan: `/target-setup` is the plan list; a year opens at `/target-setup/:year`.
     id: 'targetPlan',
     icon: 'targetsAndCampaigns',
     route: '/target-setup',

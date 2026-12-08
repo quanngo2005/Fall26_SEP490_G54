@@ -20,6 +20,7 @@ const h = (
   target,
   actual,
   actualQuarters: q,
+  targetQuarters: [null, null, null, null],
 });
 const total = (parts: number[]) => parts.reduce((s, v) => s + v, 0);
 

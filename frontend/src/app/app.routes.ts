@@ -13,7 +13,6 @@ import { personalEvaluationGuard } from './core/personal-evaluation.guard';
 import { reconciliationGuard } from './core/reconciliation.guard';
 import { transactionImportGuard } from './core/transaction-import.guard';
 import { permissionGuard } from './core/permission.guard';
-import { defaultPlanYear } from './features/target-setup/plan/plan-engine';
 
 export const routes: Routes = [
   {
@@ -116,7 +115,12 @@ export const routes: Routes = [
   {
     path: 'target-setup',
     pathMatch: 'full',
-    redirectTo: () => `target-setup/${defaultPlanYear(new Date())}`,
+    canActivate: [authGuard, targetManageGuard],
+    title: 'Kế hoạch chỉ tiêu năm',
+    loadComponent: () =>
+      import('./features/target-setup/list/target-plan-list-page.component').then(
+        (m) => m.TargetPlanListPageComponent,
+      ),
   },
   {
     path: 'target-setup/:year',

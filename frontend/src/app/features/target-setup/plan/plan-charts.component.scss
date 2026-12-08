@@ -13,13 +13,104 @@ svg {
 .lbl {
   font-size: 11px;
   fill: #42474d;
+  &.on {
+    fill: #1d4ed8;
+    font-weight: 700;
+  }
+}
+.picked {
+  fill: #eff6ff;
+}
+.note {
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: end;
+  &.up {
+    fill: #0b7a2a;
+  }
+  &.down {
+    fill: #b3261e;
+  }
+  &.muted {
+    fill: #a1a1aa;
+    font-weight: 400;
+  }
+}
+.bar-val {
+  font-size: 9px;
+  fill: #6b7178;
+}
+.bars-head {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
 }
 .tick {
   font-size: 9px;
   fill: #6b7178;
+  &.end {
+    text-anchor: end;
+  }
+  &.mid {
+    font-size: 10px;
+    text-anchor: middle;
+  }
 }
 .grid-line {
   stroke: #e6e8ea;
+}
+.divider {
+  stroke: #d4d4d8;
+  stroke-dasharray: 3 3;
+}
+.plan-zone {
+  fill: #f0fdf4;
+}
+.zone-lbl,
+.year,
+.val {
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+.zone-lbl {
+  fill: #0b7a2a;
+}
+.year {
+  fill: #3f3f46;
+}
+.val {
+  fill: #2a78d6;
+  font-weight: 700;
+}
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 4px;
+  b {
+    display: block;
+    font-size: 13.5px;
+  }
+  small {
+    color: #6b7178;
+    font-size: 11.5px;
+  }
+  .legend {
+    margin-top: 2px;
+  }
+}
+.legend .ln {
+  width: 18px;
+  height: 0;
+  border-top: 2.5px solid;
+  border-radius: 0;
+  vertical-align: 3px;
+  &.dash {
+    border-top-style: dashed;
+  }
 }
 .legend {
   display: flex;

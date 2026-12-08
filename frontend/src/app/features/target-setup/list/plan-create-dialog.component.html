@@ -1,0 +1,73 @@
+@let text = localization.targetPlan.create;
+<div class="backdrop" role="presentation" (click)="closed.emit()">
+  <div
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="plan-create-title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="closed.emit()"
+  >
+    <h2 id="plan-create-title">{{text.title}}</h2>
+
+    <label class="field">
+      {{text.year}}
+      <select class="select" (change)="pickYear(+$any($event.target).value)">
+        @for (option of years(); track option.year) {
+          <option
+            [value]="option.year"
+            [disabled]="option.status !== null"
+            [selected]="option.year === year()"
+          >
+            {{yearLabel(option)}}
+          </option>
+        }
+      </select>
+    </label>
+
+    <div class="sets" role="radiogroup" [attr.aria-label]="text.setLabel">
+      <span class="label">{{text.setLabel}}</span>
+      @if (catalog() === null && !error()) {
+        <p class="muted" role="status">{{text.loading}}</p>
+      }
+      @for (option of sets(); track option.id) {
+        <button
+          type="button"
+          role="radio"
+          class="set-card"
+          [class.on]="set() === option.id"
+          [attr.aria-checked]="set() === option.id"
+          [disabled]="catalog() === null"
+          (click)="set.set(option.id)"
+        >
+          <b>
+            {{localization.targetPlan.sets[option.id].replace('{year}', '' + (year() - 1))}}
+            @if (option.recommended) {
+              <span class="badge-rec">{{localization.targetPlan.recommended}}</span>
+            }
+          </b>
+          <span>{{localization.targetPlan.kpiTotal.replace('{n}', '' + option.count)}}</span>
+        </button>
+      }
+    </div>
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{message}}</p>
+    }
+
+    <div class="actions">
+      <button type="button" class="button button-secondary" (click)="closed.emit()">
+        {{text.cancel}}
+      </button>
+      <button
+        type="button"
+        class="button button-primary"
+        [disabled]="catalog() === null || creating()"
+        (click)="submit()"
+      >
+        {{text.submit}}
+      </button>
+    </div>
+  </div>
+</div>
