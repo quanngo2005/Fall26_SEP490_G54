@@ -138,8 +138,6 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | RECONCILIATION_READ | | Dept | Branch | | All | All |
 | AI_REVIEW_FLAG_READ, AI_REVIEW_FLAG_REVIEW, CALL_RECORDING_PLAY | | | | | All | All |
 | TRANSACTION_IMPORT_MANAGE, SERVICE_RATING_IMPORT_MANAGE | | All | All | | All | All |
-| QUEUE_COUNTER_OPERATE | Own | | | | | All |
-| QUEUE_COUNTER_SUPERVISE | | Dept | Branch | | | All |
 | DATA_IMPORT, AUDIT_LOG_VIEW, ROLE_UPDATE, SYSTEM_PARAMETER_VIEW, SYSTEM_PARAMETER_UPDATE | | | | | | All |
 
 `SYSTEM_ADMIN` holds every permission at `All` except `FULL_ACCESS`, `DEPARTMENT_MANAGE`, `EMPLOYEE_MANAGE`,

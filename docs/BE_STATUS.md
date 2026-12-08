@@ -1,4 +1,4 @@
-# BPMS – Backend Status (as of 07/12/2026)
+# BPMS – Backend Status (as of 08/12/2026)
 
 🟡 Year plan list and draft-year delete (2026-12-07). `GET /target-assignments/year-plans?branchId` lists every year of the branch with KPI rows or saved versions (status, KPI count, year/quarter progress, version count, last edit), newest first. `DELETE /target-assignments/year-plan?branchId&year` removes a DRAFT year's rows (children first) and soft-deletes its versions; 409 once any row is published or has actuals. Unit-tested; the list was called over HTTP on the local seed as bm.hanoi (200 with 2025–2027, 401 without a token, 404 for an unknown branch). The delete was not exercised over HTTP.
 
@@ -10,11 +10,9 @@
 
 Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed mapping are retained instead of inserted again. Verified with a PostgreSQL regression test and by running the migrator against the existing local database.
 
-✅ G54 Queue (26/11/2026). Employee counter commands, scoped supervisor desk configuration, daily wait/service/rating metrics and replay-safe Work activity were verified against both APIs and PostgreSQL. Rating XLSX export and its permission check were exercised. Membership uses synthetic data.
-
 Compared against [`BPMS_AI_Agent_Context.md`](BPMS_AI_Agent_Context.md) (25/10, BR decisions). Legend: ✅ done · 🟡 partial · ❌ missing · ⚠ built but conflicts with the 25/10 decisions.
 
-Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates including `BE-20` `DateTime.Now`/`Thread.Sleep`, `BE-21` per-file >= 50% coverage Gate, `SEC-BE-C02` strict raw SQL review, `SEC-BE-H11` High log-secret check, `global.json` SDK `10.0.403` targeting `net8.0`, Release build, 3524/3524 tests, format, 88.2% line coverage, 0 Critical, 0 High, 0 warnings, 06/12/2026).
+Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates, Release build, format, 88.4% line coverage, 0 Critical, 0 High, 0 warnings, G54 Queue integration removed with migration `20261208161000_RemoveQueueCounterSystem` verified on PostgreSQL & live HTTP, 08/12/2026).
 
 ## 1. Core chain
 

@@ -65,9 +65,7 @@ INSERT INTO permission (id, code, name, resource, action) VALUES
  ('5eed0000-0000-0000-0009-000000000034', 'AI_REVIEW_FLAG_REVIEW', 'Xác nhận hoặc bỏ qua đoạn ghi âm cần nghe lại', 'ai_review_flag', 'review'),
  ('5eed0000-0000-0000-0009-000000000035', 'CALL_RECORDING_PLAY', 'Nghe ghi âm cuộc gọi', 'call_recording', 'play'),
  ('5eed0000-0000-0000-0009-000000000036', 'SERVICE_RATING_IMPORT_MANAGE', 'Import đánh giá dịch vụ', 'service_rating_import', 'manage'),
- ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update'),
- ('5eed0000-0000-0000-0009-000000000038', 'QUEUE_COUNTER_OPERATE',   'Điều hành quầy cá nhân', 'queue_counter', 'operate'),
- ('5eed0000-0000-0000-0009-000000000039', 'QUEUE_COUNTER_SUPERVISE', 'Điều phối sảnh',         'queue_counter', 'supervise')
+ ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update')
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -85,7 +83,7 @@ FROM (VALUES
     ('EMPLOYEE', 'SUBMISSION_READ', 'Own'), ('EMPLOYEE', 'SUBMISSION_CREATE', 'Own'),
     ('EMPLOYEE', 'KPI_READ', 'All'), ('EMPLOYEE', 'EVALUATION_READ', 'Own'), ('EMPLOYEE', 'EMPLOYEE_READ', 'Own'),
     ('EMPLOYEE', 'HANDOVER_CREATE', 'Own'), ('EMPLOYEE', 'HANDOVER_RESPOND', 'Own'),
-    ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'), ('EMPLOYEE', 'QUEUE_COUNTER_OPERATE', 'Own'),
+    ('EMPLOYEE', 'NOTIFICATION_READ', 'Own'), ('EMPLOYEE', 'CAMPAIGN_CONTACT', 'Own'),
 
     -- Department head (Trưởng phòng Giao dịch / Kinh doanh): manages the department and runs a personal KPI (own work
     -- and results; a result they submit is verified by someone else, VerificationService rejects self-verification).
@@ -101,7 +99,6 @@ FROM (VALUES
     ('DEPT_MANAGER', 'NOTIFICATION_READ', 'Own'), ('DEPT_MANAGER', 'NOTIFICATION_SEND', 'Dept'),
     ('DEPT_MANAGER', 'QUALITY_FLAG_CREATE', 'Dept'), ('DEPT_MANAGER', 'QUALITY_FLAG_REWORK', 'Dept'),
     ('DEPT_MANAGER', 'RISK_EVENT_READ', 'Dept'), ('DEPT_MANAGER', 'RECONCILIATION_READ', 'Dept'),
-    ('DEPT_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Dept'),
     ('DEPT_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('DEPT_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
 
     -- Branch Manager: the department head's management grants widened to Branch (no personal KPI), plus its own
@@ -118,7 +115,6 @@ FROM (VALUES
     ('BRANCH_MANAGER', 'NOTIFICATION_READ', 'Own'), ('BRANCH_MANAGER', 'NOTIFICATION_SEND', 'Branch'),
     ('BRANCH_MANAGER', 'QUALITY_FLAG_CREATE', 'Branch'), ('BRANCH_MANAGER', 'QUALITY_FLAG_REWORK', 'Branch'),
     ('BRANCH_MANAGER', 'RISK_EVENT_READ', 'Branch'), ('BRANCH_MANAGER', 'RECONCILIATION_READ', 'Branch'),
-    ('BRANCH_MANAGER', 'QUEUE_COUNTER_SUPERVISE', 'Branch'),
     ('BRANCH_MANAGER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('BRANCH_MANAGER', 'SERVICE_RATING_IMPORT_MANAGE', 'All'),
     ('BRANCH_MANAGER', 'OBJECTIVE_MANAGE', 'All'), ('BRANCH_MANAGER', 'KPI_REQUEST', 'All'), ('BRANCH_MANAGER', 'KPI_APPROVE', 'All'),
     ('BRANCH_MANAGER', 'EVALUATION_PROFILE_APPROVE', 'All'), ('BRANCH_MANAGER', 'WORK_TYPE_APPROVE', 'All'),
