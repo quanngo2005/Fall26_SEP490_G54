@@ -43,15 +43,15 @@ WITH branch_year AS (
         ('KPI_INSURANCE', 640000000), ('KPI_CASA', 64000000000),
         ('KPI_TERM_DEP', 133000000000), ('KPI_ACC_OPEN', 1275),
         ('KPI_NEW_CUST', 1060), ('KPI_ACTIVE_CUST', 18000),
-        ('KPI_CROSS_SELL', 2.8), ('KPI_CHURN', 0.035),
+        ('KPI_CROSS_SELL', 2.8), ('KPI_CHURN', 3.5),
         ('KPI_CARD_DEBIT', 640), ('KPI_CARD_CREDIT', 160),
         ('KPI_EBANK_ACTIVE', 660), ('KPI_INSURANCE_CNT', 80),
-        ('KPI_AUTO_SAVING', 425), ('KPI_CSAT', 4.6), ('KPI_1STAR_RATE', 0.02),
-        ('KPI_RISK_SEVERE', 0), ('KPI_TRAINING', 1),
+        ('KPI_AUTO_SAVING', 425), ('KPI_CSAT', 4.6), ('KPI_1STAR_RATE', 2),
+        ('KPI_RISK_SEVERE', 0), ('KPI_TRAINING', 100),
         ('KPI_LOAN_DISB', 53000000000), ('KPI_FX_FEE', 480000000),
-        ('KPI_CARD_ACTIVE', 0.85),
-        ('KPI_QR', 150), ('KPI_LEAD_CONV', 0.25),
-        ('KPI_COMPLAINT', 0), ('KPI_DOC_COMPLIANCE', 0.98)
+        ('KPI_CARD_ACTIVE', 85),
+        ('KPI_QR', 150), ('KPI_LEAD_CONV', 25),
+        ('KPI_COMPLAINT', 0), ('KPI_DOC_COMPLIANCE', 98)
     ) v(kpi_code, base_value)
     JOIN kpi_definition k ON k.code = v.kpi_code
     CROSS JOIN (VALUES ('CN-HN', 1.6, 'OBJ-2026-TT')) b(code, scale, objective_code)
@@ -222,6 +222,22 @@ JOIN evaluation_period m ON m.parent_period_id = qp.id AND m.period_type = 'MONT
 WHERE q.row_no = 5
   AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
       AND q.kpi_code IN ('KPI_NFI', 'KPI_FEE_CARD')))
+ON CONFLICT DO NOTHING;
+
+-- The two department-only non-SUM KPIs get a monthly reading on each 2026 department year:
+-- churn varies 70-130% of target, active customers grow from about 89% to 106% of target.
+INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, status)
+SELECT md5('seed-sales-actual:' || t.id || ':' || m.code)::uuid, t.id, m.end_date,
+       CASE WHEN k.code = 'KPI_CHURN'
+            THEN round(t.target_value * (70 + abs(hashtext(t.id::text || m.code)::bigint) % 61) / 100, 4)
+            ELSE round(t.target_value * (88 + extract(month FROM m.start_date)::int
+                 + abs(hashtext(t.id::text || m.code)::bigint) % 7) / 100) END,
+       'VALID'::actual_progress_status
+FROM target_assignment t
+JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code IN ('KPI_CHURN', 'KPI_ACTIVE_CUST')
+JOIN department d ON d.id = t.department_id AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
+JOIN evaluation_period y ON y.id = t.evaluation_period_id AND y.code = '2026'
+JOIN evaluation_period m ON m.period_type = 'MONTH' AND m.start_date BETWEEN y.start_date AND y.end_date
 ON CONFLICT DO NOTHING;
 
 -- Insert week/day leaves after the targets. The target trigger walks only the

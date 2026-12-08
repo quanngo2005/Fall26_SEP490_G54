@@ -40,6 +40,33 @@ describe('TargetPlanService', () => {
     expect(result).toEqual(plan);
   });
 
+  it('lists the plans of a branch and deletes a draft year', () => {
+    let years: number[] = [];
+    service.list('b').subscribe((value) => (years = value.map((p) => p.year)));
+    const list = http.expectOne(`${base}/year-plans?branchId=b`);
+    expect(list.request.method).toBe('GET');
+    list.flush({
+      success: true,
+      data: [
+        {
+          year: 2027,
+          status: 'DRAFT',
+          kpiCount: 2,
+          yearDone: 1,
+          quarterDone: 0,
+          versionCount: 1,
+          updatedAt: null,
+        },
+      ],
+    });
+    expect(years).toEqual([2027]);
+
+    service.deleteYear('b', 2027).subscribe();
+    const remove = http.expectOne(`${base}/year-plan?branchId=b&year=2027`);
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush(null, { status: 204, statusText: 'No Content' });
+  });
+
   it('creates the plan with the picked KPIs', () => {
     service.create('b', 2027, ['k1']).subscribe();
     const request = http.expectOne(`${base}/year-plan`);

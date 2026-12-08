@@ -49,8 +49,8 @@
   border-radius: 8px;
   background: #fff;
   &.is-open {
-    border-color: #1f6fc4;
-    box-shadow: 0 0 0 1px #1f6fc4;
+    border-color: #1d4ed8;
+    box-shadow: 0 0 0 1px #1d4ed8;
   }
 }
 .card-line {
@@ -69,15 +69,15 @@
     }
   }
   &:focus-visible {
-    outline: 2px solid #1f6fc4;
+    outline: 2px solid #1d4ed8;
   }
 }
 .is-open > .card-line {
-  background: #e3eefa;
+  background: #eff6ff;
   border-radius: 8px 8px 0 0;
 }
 .caret {
-  color: #1f6fc4;
+  color: #1d4ed8;
   font-size: 10px;
   text-align: center;
 }
@@ -119,8 +119,8 @@
   font: 700 13px var(--font-mono, Consolas, monospace);
   text-align: right;
   &:focus {
-    outline: 2px solid #e3eefa;
-    border-color: #1f6fc4;
+    outline: 2px solid #eff6ff;
+    border-color: #1d4ed8;
   }
   &.tone-empty {
     border-style: dashed;
@@ -235,9 +235,20 @@
   color: #6b7178;
   text-align: center;
 }
+/* Quarter card: chart (target / actual) on the left, summary panel on the right. */
 .quarter-body {
   margin-top: 10px;
-  grid-template-columns: minmax(0, 560px) auto;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: stretch;
+}
+.quarter-body .card-actions {
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+@media (max-width: 1100px) {
+  .quarter-body {
+    grid-template-columns: 1fr;
+  }
 }
 .note {
   margin: 0 0 4px;

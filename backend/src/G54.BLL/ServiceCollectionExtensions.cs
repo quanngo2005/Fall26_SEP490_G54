@@ -104,6 +104,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<BranchYearTargetCommitter>();
         services.AddScoped<ITargetImportService, TargetImportService>();
         services.AddScoped<ITargetSetupService, TargetSetupService>();
+        services.AddScoped<ITargetPlanDraftService, TargetPlanDraftService>();
         services.AddScoped<ITargetSuggestionService, TargetSuggestionService>();
         services.AddScoped<ITargetChangeLogService, TargetChangeLogService>();
         services.AddScoped<IMyTargetsService, MyTargetsService>();

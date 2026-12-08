@@ -14,7 +14,7 @@ public sealed class BranchYearTargetTemplatePrefillTests
     {
         YearPlanValueDto V(decimal? v) => new(v, v is null ? null : "USER");
         var quarters = new[] { V(100m), V(200m), V(300m), V(400m) };
-        var history = new[] { new YearPlanHistoryDto(2026, 900m, 950m, [null, null, null, null]) };
+        var history = new[] { new YearPlanHistoryDto(2026, 900m, 950m, [null, null, null, null], [null, null, null, null]) };
         var sum = new YearPlanKpiDto(Guid.NewGuid(), "DU_NO", "Dư nợ", "VND", "SUM", "HIGHER_BETTER", "G", "Kinh doanh", Guid.NewGuid(), "DRAFT",
             V(1000m), quarters, history,
             [

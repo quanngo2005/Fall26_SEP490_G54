@@ -5,31 +5,88 @@
     <main class="workspace-content">
       <div class="page-toolbar">
         <div class="page-heading">
-          <p class="breadcrumb">{{localization.targetPlan.breadcrumb}}</p>
+          <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+            <button
+              type="button"
+              class="crumb"
+              [attr.title]="localization.targetPlan.list.backToList"
+              (click)="backToList()"
+            >
+              {{localization.targetPlan.list.title}}
+            </button>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{{yearParam()}}</span>
+          </nav>
           <h1>{{title()}}</h1>
         </div>
         @if (hasPlan()) {
-          <button
-            type="button"
-            class="view-switch"
-            [attr.aria-label]="localization.targetPlan.viewSwitchAria"
-            [attr.aria-pressed]="view() === 'dept'"
-            (click)="toggleView()"
-          >
-            <span [class.on]="view() === 'kpi'">
-              {{localization.targetPlan.byKpi}}
-              @if (dots().kpi) {
-                <span class="rdot">{{dots().kpi}}</span>
+          <div class="heading-row">
+            <button
+              type="button"
+              class="view-switch"
+              [attr.aria-label]="localization.targetPlan.viewSwitchAria"
+              [attr.aria-pressed]="view() === 'dept'"
+              (click)="toggleView()"
+            >
+              <span [class.on]="view() === 'kpi'">
+                {{localization.targetPlan.byKpi}}
+                @if (dots().kpi) {
+                  <span class="rdot">{{dots().kpi}}</span>
+                }
+              </span>
+              <span [class.on]="view() === 'dept'">
+                {{localization.targetPlan.byDepartment}}
+                @if (dots().dept) {
+                  <span class="rdot">{{dots().dept}}</span>
+                }
+              </span>
+            </button>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [disabled]="!store.isDraft()"
+                [attr.aria-expanded]="menu() === 'save'"
+                (click)="toggleMenu('save')"
+              >
+                {{localization.targetPlan.versions.button}}
+              </button>
+              @if (menu() === 'save') {
+                <div
+                  class="menu wide"
+                  role="dialog"
+                  [attr.aria-label]="localization.targetPlan.versions.button"
+                >
+                  <p class="status">
+                    {{activeVersionName()
+                        ? localization.targetPlan.versions.openLabel.replace(
+                            '{name}',
+                            activeVersionName()!
+                          )
+                        : localization.targetPlan.versions.unsaved}}
+                  </p>
+                  <div class="version-actions">
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      (click)="saveNewVersion()"
+                    >
+                      {{localization.targetPlan.versions.saveNew}}
+                    </button>
+                    @if (store.activeDraftId()) {
+                      <button
+                        type="button"
+                        class="button button-primary"
+                        (click)="saveOpenVersion()"
+                      >
+                        {{localization.targetPlan.versions.saveOpen}}
+                      </button>
+                    }
+                  </div>
+                </div>
               }
             </span>
-            <span class="sw" aria-hidden="true">⇄</span>
-            <span [class.on]="view() === 'dept'">
-              {{localization.targetPlan.byDepartment}}
-              @if (dots().dept) {
-                <span class="rdot">{{dots().dept}}</span>
-              }
-            </span>
-          </button>
+          </div>
         }
       </div>
 
@@ -50,31 +107,14 @@
           }
         </div>
       } @else if (!hasPlan()) {
-        <section class="sets" [attr.aria-label]="localization.targetPlan.pickSetAria">
-          @for (set of kpiSets(); track set.id) {
-            <button
-              type="button"
-              class="set-card"
-              [class.rec]="set.recommended"
-              [disabled]="creating()"
-              (click)="pickSet(set.id)"
-            >
-              <b>
-                {{localization.targetPlan.sets[set.id].replace(
-                    '{year}',
-                    '' + ((yearParam() ?? 0) - 1)
-                  )}}
-                @if (set.recommended) {
-                  <span class="badge-rec">{{localization.targetPlan.recommended}}</span>
-                }
-              </b>
-              <span>{{localization.targetPlan.kpiTotal.replace('{n}', '' + set.count)}}</span>
-            </button>
-          }
-        </section>
-        @if (store.message(); as m) {
-          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
-        }
+        <div class="state-card" role="status">
+          <p>
+            {{localization.targetPlan.list.noPlan.replace('{year}', '' + (yearParam() ?? ''))}}
+          </p>
+          <button type="button" class="button button-primary" (click)="backToList()">
+            {{localization.targetPlan.list.backToList}}
+          </button>
+        </div>
       } @else {
         <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
@@ -89,6 +129,9 @@
             >
               <i>{{done ? '✓' : i + 1}}</i
               >{{localization.targetPlan.steps[s].replace('{year}', '' + store.year())}}
+              @if (stepProgress(s); as p) {
+                <small class="step-count">{{p}}</small>
+              }
             </button>
           }
         </nav>
@@ -170,7 +213,19 @@
                 [attr.title]="localization.targetPlan.expandAll"
                 (click)="expandAll()"
               >
-                ⊞
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 6l5 5 5-5" />
+                </svg>
               </button>
               <button
                 type="button"
@@ -178,7 +233,19 @@
                 [attr.title]="localization.targetPlan.collapseAll"
                 (click)="collapseAll()"
               >
-                ⊟
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 10l5-5 5 5" />
+                </svg>
               </button>
             </span>
             <span class="grow"></span>
@@ -190,7 +257,7 @@
                   [attr.aria-expanded]="menu() === 'excel'"
                   (click)="toggleMenu('excel')"
                 >
-                  {{localization.targetPlan.excelMenu}} ▾
+                  {{localization.targetPlan.excelMenu}}
                 </button>
                 @if (menu() === 'excel') {
                   <div class="menu" role="menu">
@@ -217,7 +284,7 @@
                 [attr.aria-expanded]="menu() === 'suggest'"
                 (click)="toggleMenu('suggest')"
               >
-                ✦ {{localization.targetPlan.suggest}} ▾
+                ✦ {{localization.targetPlan.suggest}}
               </button>
               @if (menu() === 'suggest') {
                 <div
@@ -304,7 +371,20 @@
               [attr.title]="localization.targetPlan.undo"
               (click)="store.undo()"
             >
-              ↶
+              <svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 3L2 6l3 3" />
+                <path d="M2 6h7.5a4 4 0 010 8H7" />
+              </svg>
             </button>
             <span class="menu-anchor">
               <button
@@ -313,7 +393,7 @@
                 [attr.aria-expanded]="menu() === 'display'"
                 (click)="toggleMenu('display')"
               >
-                ⚙ {{localization.targetPlan.money[store.prefs().money]}} ▾
+                ⚙ {{localization.targetPlan.money[store.prefs().money]}}
               </button>
               @if (menu() === 'display') {
                 <div class="menu" role="dialog" [attr.aria-label]="localization.targetPlan.display">
@@ -342,25 +422,14 @@
               [compareTwoYears]="store.prefs().compareTwoYears"
               (notify)="onNotify($event)"
             />
-            @if (store.isDraft() && view() === 'kpi') {
+            @if (store.isDraft()) {
               <div class="add-row">
-                <span aria-hidden="true">＋</span>
-                <input
-                  class="input"
-                  list="target-plan-catalog"
-                  [placeholder]="localization.targetPlan.addPlaceholder"
-                  [attr.aria-label]="localization.targetPlan.addPlaceholder"
-                  [value]="addText()"
-                  (input)="addText.set($any($event.target).value)"
-                  (keydown.enter)="addKpi()"
-                />
-                <datalist id="target-plan-catalog">
-                  @for (k of addable(); track k.kpiId) {
-                    <option [value]="k.code">{{k.name}}</option>
-                  }
-                </datalist>
-                <button type="button" class="button button-secondary" (click)="addKpi()">
-                  {{localization.targetPlan.addKpi}}
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  (click)="showAddKpi.set(true)"
+                >
+                  ＋ {{localization.targetPlan.addKpi}}
                 </button>
               </div>
             }
@@ -422,6 +491,17 @@
             </button>
           }
         </footer>
+      }
+
+      @if (showAddKpi() && store.plan(); as plan) {
+        <app-plan-add-kpi-modal
+          [year]="plan.year"
+          [catalog]="plan.catalog"
+          [planCodes]="planCodes()"
+          (addCatalog)="onAddCatalog($event)"
+          (addTemp)="onAddTemp($event)"
+          (closed)="showAddKpi.set(false)"
+        />
       }
 
       @if (showImport() && store.branchId()) {

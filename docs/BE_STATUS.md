@@ -1,4 +1,8 @@
-# BPMS – Backend Status (as of 06/12/2026)
+# BPMS – Backend Status (as of 07/12/2026)
+
+🟡 Year plan list and draft-year delete (2026-12-07). `GET /target-assignments/year-plans?branchId` lists every year of the branch with KPI rows or saved versions (status, KPI count, year/quarter progress, version count, last edit), newest first. `DELETE /target-assignments/year-plan?branchId&year` removes a DRAFT year's rows (children first) and soft-deletes its versions; 409 once any row is published or has actuals. Unit-tested; the list was called over HTTP on the local seed as bm.hanoi (200 with 2025–2027, 401 without a token, 404 for an unknown branch). The delete was not exercised over HTTP.
+
+🟡 Year plan history quarter targets (2026-12-07). Each `history` item of `GET /target-assignments/year-plan` (branch and department) now carries `targetQuarters` (the 4 past quarter targets, null when not split). Unit-tested; called over HTTP on the local seed as bm.hanoi (2027 plan: 2026 quarter targets returned for the SUM KPIs, e.g. KPI_CASA).
 
 🟡 Evaluation profiles (2026-12-02). KPI item writes require a link to the profile's job position. KPI updates reject removing links used by draft, pending or active profiles.
 

@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, of, switchMap, tap } from 'rxjs';
 import { ApiResponse } from '../../../core/api-response.model';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import {
@@ -8,7 +8,11 @@ import {
   PlanDepartment,
   PlanKpi,
   PlanQuarterInput,
+  PlanSnapshot,
   PlanValueSource,
+  TEMP_KPI_PREFIX,
+  TempKpiDefinition,
+  TargetPlanDraftItem,
   YearPlan,
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
@@ -50,6 +54,50 @@ const DEFAULT_PREFS: PlanPrefs = {
 
 /** A plan scope: the branch (`null`) or a department. */
 export type Scope = string | null;
+/** Picks the quarter rows (KPI, department or branch) a bulk action applies to. */
+export type QuarterMatch = (kpi: PlanKpi, scope: Scope) => boolean;
+
+const NO_VALUE = { value: null, source: null };
+
+/** A KPI made in the draft, with empty numbers for the branch and every department. */
+function newTempKpi(definition: TempKpiDefinition, departments: PlanDepartment[]): PlanKpi {
+  return {
+    kpiId: TEMP_KPI_PREFIX + definition.code,
+    code: definition.code,
+    name: definition.name,
+    unit: definition.unit,
+    aggregationType: definition.aggregationType,
+    direction: definition.direction,
+    groupCode: 'TEMP',
+    groupName: definition.groupName,
+    branchYearId: '',
+    status: 'DRAFT',
+    year: NO_VALUE,
+    quarters: [0, 1, 2, 3].map(() => NO_VALUE),
+    history: [],
+    departments: departments.map((d) => ({
+      departmentId: d.id,
+      eligible: true,
+      headcount: 0,
+      deptYearId: null,
+      year: NO_VALUE,
+      quarters: [0, 1, 2, 3].map(() => NO_VALUE),
+      history: [],
+    })),
+  };
+}
+
+/** A version saved without a plan (an empty start) has no lists: they read as empty. */
+function parseSnapshot(payload: string): PlanSnapshot {
+  const parsed = JSON.parse(payload) as Partial<PlanSnapshot>;
+  return {
+    version: 1,
+    kpiIds: parsed.kpiIds ?? [],
+    tempKpis: parsed.tempKpis ?? [],
+    cells: parsed.cells ?? [],
+    quarters: parsed.quarters ?? [],
+  };
+}
 
 interface UndoEntry {
   label: string;
@@ -76,6 +124,12 @@ export class TargetPlanStore {
   readonly version = signal(0);
   private readonly undoStack: UndoEntry[] = [];
   readonly canUndo = signal(false);
+
+  /** KPIs made in this draft: they sit on the plan next to the catalogue KPIs and are saved in the versions. */
+  readonly tempKpis = signal<PlanKpi[]>([]);
+  /** Saved versions of this year, newest first, and the one on screen (null: unsaved work). */
+  readonly drafts = signal<TargetPlanDraftItem[]>([]);
+  readonly activeDraftId = signal<string | null>(null);
 
   readonly year = computed(() => this.plan()?.year ?? 0);
   readonly prevYear = computed(() => this.year() - 1);
@@ -248,13 +302,35 @@ export class TargetPlanStore {
     return this.api.get(branchId, year);
   }
 
+  /** Replaces the plan from the server and keeps the KPIs made in this draft on it. */
   setPlan(plan: YearPlan): void {
-    this.plan.set(plan);
+    this.plan.set({
+      ...plan,
+      kpis: [...plan.kpis.filter((k) => !this.isTempKpi(k)), ...this.tempKpis()],
+    });
     this.version.update((v) => v + 1);
   }
 
-  create(kpiIds: string[]): Observable<YearPlan> {
-    return this.api.create(this.branchId()!, this.year() || this.plan()!.year, kpiIds);
+  isTempKpi(kpi: PlanKpi): boolean {
+    return kpi.kpiId.startsWith(TEMP_KPI_PREFIX);
+  }
+
+  /** Adds a KPI made in this draft (no catalogue entry, no request): its numbers stay local until publish. */
+  addTempKpi(definition: TempKpiDefinition): void {
+    const plan = this.plan();
+    if (!plan) {
+      return;
+    }
+    this.tempKpis.update((list) => [...list, newTempKpi(definition, plan.departments)]);
+    this.setPlan(plan);
+  }
+
+  removeTempKpi(code: string): void {
+    const plan = this.plan();
+    this.tempKpis.update((list) => list.filter((k) => k.code !== code));
+    if (plan) {
+      this.setPlan(plan);
+    }
   }
 
   updateKpis(add: string[], remove: string[]): void {
@@ -263,23 +339,265 @@ export class TargetPlanStore {
 
   /** Saves year cells; `label` makes the write undoable from the toolbar (bulk actions). */
   saveCells(cells: PlanCellInput[], label?: string): void {
-    if (!cells.length) {
+    const temp = cells.filter((c) => c.kpiId.startsWith(TEMP_KPI_PREFIX));
+    const real = cells.filter((c) => !c.kpiId.startsWith(TEMP_KPI_PREFIX));
+    this.applyTemp(temp, []);
+    if (!real.length) {
       return;
     }
     if (label) {
-      this.remember(label, cells, []);
+      this.remember(label, real, []);
     }
-    this.run(this.api.saveCells(this.branchId()!, this.year(), cells));
+    this.run(this.api.saveCells(this.branchId()!, this.year(), real));
   }
 
   saveQuarters(rows: PlanQuarterInput[], label?: string): void {
-    if (!rows.length) {
+    const temp = rows.filter((r) => r.kpiId.startsWith(TEMP_KPI_PREFIX));
+    const real = rows.filter((r) => !r.kpiId.startsWith(TEMP_KPI_PREFIX));
+    this.applyTemp([], temp);
+    if (!real.length) {
       return;
     }
     if (label) {
-      this.remember(label, [], rows);
+      this.remember(label, [], real);
     }
-    this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
+    this.run(this.api.saveQuarters(this.branchId()!, this.year(), real));
+  }
+
+  // ---------------------------------------------------------------- saved versions
+
+  loadDrafts(): void {
+    const branchId = this.branchId();
+    const year = this.year();
+    if (!branchId || !year) {
+      return;
+    }
+    this.api.listDrafts(branchId, year).subscribe({
+      next: (drafts) => this.drafts.set(drafts),
+      error: (error: HttpErrorResponse) => this.notifyError(error),
+    });
+  }
+
+  /** The plan as it is on screen, in the form a saved version keeps. */
+  snapshot(): PlanSnapshot {
+    const kpis = this.plan()?.kpis ?? [];
+    const cells: PlanCellInput[] = [];
+    const quarters: PlanQuarterInput[] = [];
+    for (const kpi of kpis) {
+      cells.push({
+        kpiId: kpi.kpiId,
+        departmentId: null,
+        value: kpi.year.value,
+        source: kpi.year.source,
+      });
+      for (const dept of this.deptCells(kpi)) {
+        cells.push({
+          kpiId: kpi.kpiId,
+          departmentId: dept.departmentId,
+          value: dept.year.value,
+          source: dept.year.source,
+        });
+      }
+      for (const scope of this.quarterScopes(kpi)) {
+        const values = this.quartersOf(kpi, scope);
+        quarters.push({
+          kpiId: kpi.kpiId,
+          departmentId: scope,
+          quarters: values.map((v) => v.value),
+          sources: values.map((v) => v.source),
+        });
+      }
+    }
+    return {
+      version: 1,
+      kpiIds: kpis.filter((k) => !this.isTempKpi(k)).map((k) => k.kpiId),
+      tempKpis: this.tempKpis().map((k) => ({
+        code: k.code,
+        name: k.name,
+        unit: k.unit,
+        aggregationType: k.aggregationType,
+        direction: k.direction,
+        groupName: k.groupName,
+      })),
+      cells,
+      quarters,
+    };
+  }
+
+  /** Saves the plan on screen as a new version, or overwrites the open one when `overwrite` is true. */
+  saveVersion(name: string | null, overwrite: boolean): void {
+    const branchId = this.branchId();
+    const year = this.year();
+    const openId = this.activeDraftId();
+    if (!branchId || !year) {
+      return;
+    }
+    const payload = JSON.stringify(this.snapshot());
+    const request =
+      overwrite && openId
+        ? this.api.updateDraft(openId, { name, payload })
+        : this.api.createDraft(branchId, year, name, payload);
+    this.saving.set(true);
+    request.subscribe({
+      next: (draft) => {
+        this.saving.set(false);
+        this.activeDraftId.set(draft.id);
+        this.loadDrafts();
+        this.notify(
+          'ok',
+          this.i18n.localization.targetPlan.versions.saved.replace('{name}', draft.name),
+        );
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.set(false);
+        this.notifyError(error);
+      },
+    });
+  }
+
+  /** Puts a saved version on screen: the differences with the plan on screen are sent to the server. */
+  openVersion(draftId: string): void {
+    this.saving.set(true);
+    this.api
+      .getDraft(draftId)
+      .pipe(
+        switchMap((draft) => {
+          this.activeDraftId.set(draft.id);
+          return this.restore(parseSnapshot(draft.payload));
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.notify('ok', this.i18n.localization.targetPlan.versions.opened);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.saving.set(false);
+          this.reloadAfterFailedOpen(error);
+        },
+      });
+  }
+
+  /** The version is applied in several requests: after a failure the screen shows what the server kept. */
+  private reloadAfterFailedOpen(failure: HttpErrorResponse): void {
+    const branchId = this.branchId();
+    if (!branchId) {
+      this.notifyError(failure);
+      return;
+    }
+    const reason = (failure.error as ApiResponse<unknown> | undefined)?.message ?? '';
+    this.api.get(branchId, this.year()).subscribe({
+      next: (plan) => {
+        this.setPlan(plan);
+        this.notify(
+          'error',
+          this.i18n.localization.targetPlan.versions.openFailed.replace('{reason}', reason).trim(),
+        );
+      },
+      error: (error: HttpErrorResponse) => this.notifyError(error),
+    });
+  }
+
+  /**
+   * Makes the plan equal to `snapshot`: KPIs added or removed first, then the year numbers and quarters that differ.
+   * KPIs made in the draft are rebuilt from their definitions and their numbers are kept locally.
+   */
+  private restore(snapshot: PlanSnapshot): Observable<YearPlan> {
+    const plan = this.plan()!;
+    const current = this.snapshot();
+    const departments = plan.departments;
+    this.tempKpis.set(snapshot.tempKpis.map((def) => newTempKpi(def, departments)));
+    this.setPlan(plan);
+
+    const onScreen = plan.kpis.filter((k) => !this.isTempKpi(k)).map((k) => k.kpiId);
+    const add = snapshot.kpiIds.filter((id) => !onScreen.includes(id));
+    const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id));
+    const cellKey = (c: PlanCellInput) => `${c.kpiId}|${c.departmentId ?? ''}`;
+    const before = new Map(current.cells.map((c) => [cellKey(c), c]));
+    const cells = snapshot.cells.filter((c) => {
+      if (c.kpiId.startsWith(TEMP_KPI_PREFIX)) {
+        return false;
+      }
+      const old = before.get(cellKey(c));
+      return !old || old.value !== c.value || old.source !== c.source;
+    });
+    const quarterKey = (r: PlanQuarterInput) => `${r.kpiId}|${r.departmentId ?? ''}`;
+    const quarterBefore = new Map(
+      current.quarters.map((r) => [quarterKey(r), JSON.stringify(r.quarters)]),
+    );
+    const quarters = snapshot.quarters.filter(
+      (r) =>
+        !r.kpiId.startsWith(TEMP_KPI_PREFIX) &&
+        quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
+    );
+    const branchId = this.branchId()!;
+    const year = this.year();
+
+    const kpis$ =
+      add.length || remove.length ? this.api.updateKpis(branchId, year, add, remove) : of(plan);
+    return kpis$.pipe(
+      tap((p) => this.setPlan(p)),
+      switchMap(() =>
+        cells.length ? this.api.saveCells(branchId, year, cells) : of(this.plan()!),
+      ),
+      tap((p) => this.setPlan(p)),
+      switchMap(() =>
+        quarters.length ? this.api.saveQuarters(branchId, year, quarters) : of(this.plan()!),
+      ),
+      tap((p) => {
+        this.setPlan(p);
+        this.applyTemp(
+          snapshot.cells.filter((c) => c.kpiId.startsWith(TEMP_KPI_PREFIX)),
+          snapshot.quarters.filter((r) => r.kpiId.startsWith(TEMP_KPI_PREFIX)),
+        );
+      }),
+    );
+  }
+
+  /** Writes the numbers of KPIs made in this draft into their local copies. */
+  private applyTemp(cells: PlanCellInput[], rows: PlanQuarterInput[]): void {
+    if (!cells.length && !rows.length) {
+      return;
+    }
+    this.tempKpis.update((list) =>
+      list.map((kpi) => {
+        let next = kpi;
+        for (const c of cells.filter((x) => x.kpiId === kpi.kpiId)) {
+          const value = { value: c.value, source: c.value === null ? null : c.source };
+          next =
+            c.departmentId === null
+              ? { ...next, year: value }
+              : {
+                  ...next,
+                  departments: next.departments.map((d) =>
+                    d.departmentId === c.departmentId ? { ...d, year: value } : d,
+                  ),
+                };
+        }
+        for (const r of rows.filter((x) => x.kpiId === kpi.kpiId)) {
+          const values = r.quarters.map((v, i) => ({
+            value: v,
+            source: v === null ? null : (r.sources?.[i] ?? 'USER'),
+          }));
+          next =
+            r.departmentId === null
+              ? { ...next, quarters: values }
+              : {
+                  ...next,
+                  departments: next.departments.map((d) =>
+                    d.departmentId === r.departmentId ? { ...d, quarters: values } : d,
+                  ),
+                };
+        }
+        return next;
+      }),
+    );
+    this.setPlan(this.plan()!);
+  }
+
+  private notifyError(error: HttpErrorResponse): void {
+    const body = error.error as ApiResponse<unknown> | undefined;
+    this.notify('error', body?.message ?? this.i18n.localization.targetPlan.saveFailed);
   }
 
   undo(): void {
@@ -474,10 +792,14 @@ export class TargetPlanStore {
     return rows.length;
   }
 
-  clearSuggestedQuarters(): number {
+  /**
+   * Clears the suggested quarters of the rows `match` keeps (all rows by default: a KPI card passes its KPI, a
+   * department row or card its department); typed and imported quarters stay.
+   */
+  clearSuggestedQuarters(match: QuarterMatch = () => true): number {
     const rows: PlanQuarterInput[] = [];
     for (const k of this.kpis()) {
-      for (const scope of this.quarterScopes(k)) {
+      for (const scope of this.quarterScopes(k).filter((s) => match(k, s))) {
         const q = this.quartersOf(k, scope);
         if (q.some((v) => v.source === 'SUGGESTED')) {
           rows.push({
@@ -493,14 +815,17 @@ export class TargetPlanStore {
     return rows.length;
   }
 
-  suggestedQuarterCount(): number {
+  /** Suggested quarter cells of the rows `match` keeps (all rows by default). */
+  suggestedQuarterCount(match: QuarterMatch = () => true): number {
     return this.kpis().reduce(
       (n, k) =>
         n +
-        this.quarterScopes(k).reduce(
-          (m, s) => m + this.quartersOf(k, s).filter((v) => v.source === 'SUGGESTED').length,
-          0,
-        ),
+        this.quarterScopes(k)
+          .filter((s) => match(k, s))
+          .reduce(
+            (m, s) => m + this.quartersOf(k, s).filter((v) => v.source === 'SUGGESTED').length,
+            0,
+          ),
       0,
     );
   }

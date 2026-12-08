@@ -331,13 +331,35 @@ Phase 2 (branch-year, branch-quarter, dept-year `ORG`, dept-quarter `PERIOD`, al
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| `GET` | `/target-assignments/year-plans?branchId` | none | 200 (plan list, below) |
 | `GET` | `/target-assignments/year-plan?branchId&year` | none | 200 |
 | `POST` | `/target-assignments/year-plan` | `{ "branchId", "year", "kpiIds": [guid] }` | 201 |
+| `DELETE` | `/target-assignments/year-plan?branchId&year` | none | 204; 409 `TARGET_INVALID_STATE` once any row is published or has actuals. Removes every row under the branch-year rows (any depth) and soft-deletes the saved versions in one transaction |
 | `PUT` | `/target-assignments/year-plan/kpis` | `{ "branchId", "year", "add": [guid], "remove": [guid] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/cells` | `{ "branchId", "year", "cells": [{ "kpiId", "departmentId": guid or null, "value": number or null, "source": "USER" or "SUGGESTED" or "IMPORTED" or null }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/quarters` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarters": [4 × number or null], "sources": [4 × source or null] or null }] }` | 200 |
+| `GET` | `/target-assignments/year-plan/drafts?branchId&year` | none | 200 `[{ "id", "name", "updatedAt", "updatedByName" }]` |
+| `GET` | `/target-assignments/year-plan/drafts/{id}` | none | 200 `{ "id", "branchId", "year", "name", "payload", "updatedAt", "updatedByName" }` |
+| `POST` | `/target-assignments/year-plan/drafts` | `{ "branchId", "year", "name": string or null, "payload": JSON object string or null }` | 201 |
+| `PUT` | `/target-assignments/year-plan/drafts/{id}` | `{ "name": string or null, "payload": string or null }` (null keeps the field) | 200 |
+| `DELETE` | `/target-assignments/year-plan/drafts/{id}` | none | 204 (soft delete) |
 
-Every route returns the full plan (`data`) below.
+Saved versions (drafts): the payload is a JSON object of at most 2 MB (400 otherwise), the name at most 120
+characters. Creating one, or replacing its payload, needs `year >= 2000` (400), an `OPEN` year period (409
+`TARGET_PERIOD_NOT_OPEN`) and a branch plan not yet published (409 `TARGET_INVALID_STATE`); a branch keeps at most 50
+versions per year (409 `TARGET_INVALID_STATE`).
+
+`GET /year-plans` lists every year of the branch that has KPI rows or a saved version, newest first:
+
+```json
+[{ "year": 2027, "status": "DRAFT | ACTIVE | CLOSED", "kpiCount": 26, "yearDone": 26, "quarterDone": 0,
+   "versionCount": 3, "updatedAt": "2026-12-07T03:30:08Z or null" }]
+```
+
+`yearDone` counts KPIs whose branch year number is set; `quarterDone` those whose 4 branch quarters are set (an AVG /
+RATIO / NO_AGGREGATION KPI counts once its year is set). A year with only saved versions is `DRAFT` with `kpiCount 0`.
+
+The other routes except `DELETE` return the full plan (`data`) below.
 
 ```json
 {
@@ -349,7 +371,7 @@ Every route returns the full plan (`data`) below.
     "direction": "HIGHER_BETTER", "groupCode": "KD", "groupName": "Kinh doanh", "branchYearId": "guid", "status": "DRAFT",
     "year": { "value": 2681855000000, "source": "SUGGESTED" },
     "quarters": [{ "value": 250000000000, "source": null }, "… 4 items"],
-    "history": [{ "year": 2026, "target": 1200000000000, "actual": 2438050000000, "actualQuarters": [228000000000, null, null, null] }],
+    "history": [{ "year": 2026, "target": 1200000000000, "actual": 2438050000000, "actualQuarters": [228000000000, null, null, null], "targetQuarters": [250000000000, 300000000000, 300000000000, 350000000000] }],
     "departments": [{
       "departmentId": "guid", "eligible": true, "headcount": 9, "deptYearId": "guid or null",
       "year": { "value": 2027267000000, "source": "USER" }, "quarters": ["4 × { value, source }"], "history": ["as above"]
@@ -376,7 +398,8 @@ Rules:
   totals; a KPI with no department takes its branch quarters directly (`departmentId: null`, 400 when it has departments).
 - All writes need the year period `OPEN` (409 `TARGET_PERIOD_NOT_OPEN`, also when the year period does not exist yet:
   create it first with `POST /evaluation-periods/years`) and the KPI row `DRAFT` (409 `TARGET_INVALID_STATE`); a locked
-  quarter returns 409 `PERIOD_LOCKED`. `POST` returns 409 `TARGET_INVALID_STATE` when the year already has targets and
+  quarter returns 409 `PERIOD_LOCKED`. `POST` returns 409 `TARGET_INVALID_STATE` when the year already has targets or saved versions (an empty start keeps one
+  version, so it is not created twice) and
   422 `TARGET_IMPORT_KPI_INACTIVE` for an unknown or inactive KPI.
 - `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
   by quarter (a team counts for its department; SUM KPIs add up, other KPIs average).

@@ -90,7 +90,7 @@ public sealed class BranchYearTargetImportDefinitionTests
             db,
             new BranchYearTargetImportDefinition(uow, permissions),
             new BranchYearTargetCommitter(uow),
-            new TargetSetupService(new UnitOfWork(db), permissions, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService()),
+            new TargetSetupService(new UnitOfWork(db), permissions, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService()),
             Options.Create(new SystemParametersOptions()),
             TimeProvider.System);
     }
@@ -182,7 +182,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         YearPlanValueDto V(decimal? v) => new(v, v is null ? null : "USER");
         YearPlanKpiDto Kpi(string code, string unit, decimal? year, decimal? quarter) =>
             new(Guid.NewGuid(), code, code, unit, "SUM", "HIGHER_BETTER", "G", "G", Guid.NewGuid(), "DRAFT",
-                V(year), [V(quarter), V(quarter), V(quarter), V(quarter)], [new YearPlanHistoryDto(2025, 1000m, 1100m, [null, null, null, null])], []);
+                V(year), [V(quarter), V(quarter), V(quarter), V(quarter)], [new YearPlanHistoryDto(2025, 1000m, 1100m, [null, null, null, null], [null, null, null, null])], []);
         var plan = new YearPlanDto(f.BranchId, "BR", 2026, true, "DRAFT", [2024, 2025], [],
             [Kpi("KPI_NEW_CUST", "KH", 1200m, 300m), Kpi("KPI_ACC_OPEN", "TK", 800m, 200m), Kpi("KPI_REFERRAL", "KH", null, null)], []);
 

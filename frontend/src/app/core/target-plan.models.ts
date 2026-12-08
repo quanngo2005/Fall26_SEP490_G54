@@ -14,6 +14,7 @@ export interface PlanHistory {
   target: number | null;
   actual: number | null;
   actualQuarters: (number | null)[];
+  targetQuarters: (number | null)[];
 }
 
 export interface PlanDepartmentCell {
@@ -83,4 +84,57 @@ export interface PlanQuarterInput {
   departmentId: string | null;
   quarters: (number | null)[];
   sources: (PlanValueSource | null)[] | null;
+}
+
+/** One saved version of a year plan in the list (`GET year-plan/drafts`). */
+export interface TargetPlanDraftItem {
+  id: string;
+  name: string;
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+/** One year of the branch on the plan list (`GET /target-assignments/year-plans`). */
+export interface YearPlanSummary {
+  year: number;
+  status: 'DRAFT' | 'ACTIVE' | 'CLOSED';
+  kpiCount: number;
+  /** KPIs whose branch year number is set. */
+  yearDone: number;
+  /** KPIs whose four branch quarters are set. */
+  quarterDone: number;
+  versionCount: number;
+  updatedAt: string | null;
+}
+
+/** One saved version with its plan document (`payload` is a JSON object as text). */
+export interface TargetPlanDraft extends TargetPlanDraftItem {
+  branchId: string;
+  year: number;
+  payload: string;
+}
+
+/** Prefix of a KPI made in a draft (not in the catalogue): it has no id in the database until publish. */
+export const TEMP_KPI_PREFIX = 'temp:';
+
+/** A KPI made in a draft: definition only, kept in the saved version and not written to the catalogue. */
+export interface TempKpiDefinition {
+  code: string;
+  name: string;
+  unit: string;
+  aggregationType: PlanAggregation;
+  direction: PlanDirection;
+  groupName: string;
+}
+
+/**
+ * The plan as a saved version: KPIs, every year and quarter number (branch and departments) and the KPIs made in the
+ * draft. Restoring a version compares it with the plan on screen and sends only the differences.
+ */
+export interface PlanSnapshot {
+  version: 1;
+  kpiIds: string[];
+  tempKpis: TempKpiDefinition[];
+  cells: PlanCellInput[];
+  quarters: PlanQuarterInput[];
 }
