@@ -11,8 +11,32 @@ namespace G54.Api.Controllers;
 [ApiController]
 [Route("target-assignments")]
 [HasPermission("target", "manage", PermissionScopes.Dept)]
-public sealed class EmployeePlanController(IEmployeePlanService planService) : ControllerBase
+public sealed class EmployeePlanController(IEmployeePlanService planService, IEmployeePeriodService periodService) : ControllerBase
 {
+    [HttpGet("employee-plan/period")]
+    [ProducesResponseType<ApiResponse<EmployeePeriodDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<EmployeePeriodDto>>> GetEmployeePlanPeriod(
+        [FromQuery] Guid departmentId, [FromQuery] int year, [FromQuery] string period, CancellationToken cancellationToken)
+    {
+        var result = await periodService.GetAsync(departmentId, year, period, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeePeriodDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("employee-plan/period")]
+    [ProducesResponseType<ApiResponse<EmployeePeriodDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<EmployeePeriodDto>>> SaveEmployeePlanPeriod(
+        [FromBody] SaveEmployeePeriodRequest request, CancellationToken cancellationToken)
+    {
+        var result = await periodService.SaveAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeePeriodDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpGet("employee-plans")]
     [ProducesResponseType<ApiResponse<IReadOnlyList<EmployeePlanSummaryDto>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]

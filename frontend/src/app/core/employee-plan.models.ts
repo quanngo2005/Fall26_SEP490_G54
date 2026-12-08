@@ -122,3 +122,78 @@ export interface EmployeeAdjustRow {
   q3: number;
   q4: number;
 }
+
+// ---------------------------------------------------------------- period detail and mid-year reallocation
+
+export type EmployeePeriodState = 'ENDED' | 'CURRENT' | 'UPCOMING';
+
+/** A year (`YEAR`), quarter (`Q1`..`Q4`) or month (`M1`..`M12`). */
+export interface EmployeePeriodInfo {
+  readonly code: string;
+  readonly name: string;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly state: EmployeePeriodState;
+}
+
+export interface EmployeePeriodPoint {
+  readonly label: string;
+  readonly target: number | null;
+  readonly actual: number | null;
+}
+
+export interface EmployeePeriodCell {
+  readonly employeeId: string;
+  readonly target: number | null;
+  readonly actual: number | null;
+  readonly expected: number | null;
+  /** A month without its own row: its quarter split evenly. */
+  readonly derived: boolean;
+  readonly series: EmployeePeriodPoint[];
+}
+
+export interface EmployeePeriodKpi {
+  readonly kpiId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly aggregationType: PlanAggregation;
+  readonly direction: PlanDirection;
+  readonly groupName: string;
+  readonly editable: boolean;
+  readonly target: number | null;
+  readonly actual: number | null;
+  readonly expected: number | null;
+  readonly departmentTarget: number | null;
+  readonly children: EmployeePeriodPoint[];
+  readonly series: EmployeePeriodPoint[];
+  readonly employees: EmployeePeriodCell[];
+}
+
+export interface EmployeePeriodEmployee {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly jobPositionName: string | null;
+  readonly teamName: string | null;
+}
+
+/** `GET /target-assignments/employee-plan/period`. */
+export interface EmployeePeriod {
+  readonly departmentId: string;
+  readonly departmentName: string;
+  readonly year: number;
+  readonly today: string;
+  readonly period: EmployeePeriodInfo;
+  readonly children: EmployeePeriodInfo[];
+  readonly editable: boolean;
+  readonly lockedReason: string | null;
+  readonly employees: EmployeePeriodEmployee[];
+  readonly kpis: EmployeePeriodKpi[];
+}
+
+export interface EmployeePeriodCellInput {
+  kpiId: string;
+  employeeId: string;
+  value: number;
+}

@@ -538,6 +538,147 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Empty(await plans.ListDraftsAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
     }
 
+    /// <summary>
+    /// Mid-year reallocation of a sent year with a team between the department and one employee: moving a month from
+    /// the team member to an employee of the department changes their quarter and year and the team's year and quarter,
+    /// keeps the department numbers, and passes <c>trg_validate_target_children_sum</c> at commit.
+    /// </summary>
+    [PostgresFact]
+    public async Task EmployeePeriod_MovesAMonthBetweenEmployees_ThroughATeam()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        const int y = 2032;
+        var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = $"{y}", Name = $"{y}", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(y, 1, 1), EndDate = new(y, 12, 31), UpdatedAt = now };
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        var halves = Enumerable.Range(0, 2).Select(h => new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{y}-H{h + 1}",
+            Name = $"H{h + 1}",
+            PeriodType = PeriodType.HalfYear,
+            ParentPeriodId = year.Id,
+            Status = PeriodStatus.Open,
+            StartDate = new(y, h * 6 + 1, 1),
+            EndDate = new DateOnly(y, h * 6 + 6, 1).AddMonths(1).AddDays(-1),
+            UpdatedAt = now,
+        }).ToList();
+        db.EvaluationPeriods.AddRange(halves);
+        await db.SaveChangesAsync();
+        var quarters = Enumerable.Range(0, 4).Select(i => new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{y}-Q{i + 1}",
+            Name = $"Q{i + 1}",
+            PeriodType = PeriodType.Quarter,
+            ParentPeriodId = halves[i / 2].Id,
+            Status = PeriodStatus.Open,
+            StartDate = new(y, i * 3 + 1, 1),
+            EndDate = new DateOnly(y, i * 3 + 3, 1).AddMonths(1).AddDays(-1),
+            UpdatedAt = now,
+        }).ToList();
+        db.EvaluationPeriods.AddRange(quarters);
+        await db.SaveChangesAsync();
+        var months = Enumerable.Range(0, 12).Select(j => new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{y}-{j + 1:00}",
+            Name = $"T{j + 1}",
+            PeriodType = PeriodType.Month,
+            ParentPeriodId = quarters[j / 3].Id,
+            Status = PeriodStatus.Open,
+            StartDate = new(y, j + 1, 1),
+            EndDate = new DateOnly(y, j + 1, 1).AddMonths(1).AddDays(-1),
+            UpdatedAt = now,
+        }).ToList();
+        db.EvaluationPeriods.AddRange(months);
+
+        var member = await db.Employees.SingleAsync(e => e.Id == _memberId);
+        var teamMember = Employee("PG-TEAM", _teamId, member.JobPositionId, now);
+        db.Employees.Add(teamMember);
+        await db.SaveChangesAsync();
+
+        TargetAssignment Row(Guid? departmentId, Guid? employeeId, EvaluationPeriod period, decimal value, Guid? parentId, TargetSplitDimension? split) => new()
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            EmployeeId = employeeId,
+            KpiDefinitionId = _kpiId,
+            EvaluationPeriodId = period.Id,
+            ParentAssignmentId = parentId,
+            SplitDimension = split,
+            TargetValue = value,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = now,
+            AssignedAt = now,
+            ApprovedAt = now,
+            EffectiveFrom = period.StartDate,
+        };
+        var rows = new List<TargetAssignment>();
+        var branchYear = Row(_branchId, null, year, 2400m, null, null);
+        var deptYear = Row(_deptA, null, year, 2400m, branchYear.Id, TargetSplitDimension.Org);
+        var teamYear = Row(_teamId, null, year, 1200m, deptYear.Id, TargetSplitDimension.Org);
+        rows.AddRange([branchYear, deptYear, teamYear]);
+        foreach (var q in quarters)
+        {
+            rows.Add(Row(_branchId, null, q, 600m, branchYear.Id, TargetSplitDimension.Period));
+            rows.Add(Row(_deptA, null, q, 600m, deptYear.Id, TargetSplitDimension.Period));
+            rows.Add(Row(_teamId, null, q, 300m, teamYear.Id, TargetSplitDimension.Period));
+        }
+
+        foreach (var (employee, parent) in new[] { (member.Id, deptYear.Id), (teamMember.Id, teamYear.Id) })
+        {
+            var empYear = Row(null, employee, year, 1200m, parent, TargetSplitDimension.Org);
+            rows.Add(empYear);
+            foreach (var (q, i) in quarters.Select((q, i) => (q, i)))
+            {
+                var empQuarter = Row(null, employee, q, 300m, empYear.Id, TargetSplitDimension.Period);
+                rows.Add(empQuarter);
+                rows.AddRange(months.Skip(i * 3).Take(3).Select(mo => Row(null, employee, mo, 100m, empQuarter.Id, TargetSplitDimension.Period)));
+            }
+        }
+
+        db.TargetAssignments.AddRange(rows);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier());
+        var before = await service.GetAsync(_deptA, y, "M2", _adminAccount, CancellationToken.None);
+        Assert.True(before.Editable);
+        Assert.Equal(200m, before.Kpis.Single().Target);
+
+        var unbalanced = await Assert.ThrowsAsync<BusinessRuleException>(() => service.SaveAsync(
+            new SaveEmployeePeriodRequest(_deptA, y, "M2", "x", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 90m)]), _adminAccount, CancellationToken.None));
+        Assert.Equal(ErrorCodes.TargetEmployeeAllocationSumMismatch, unbalanced.ErrorCode);
+
+        var after = await service.SaveAsync(
+            new SaveEmployeePeriodRequest(_deptA, y, "M2", "Chuyển khách", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 70m), new EmployeePeriodCellInput(_kpiId, member.Id, 130m)]),
+            _adminAccount, CancellationToken.None);
+        Assert.Equal(200m, after.Kpis.Single().Target);
+
+        db.ChangeTracker.Clear();
+        decimal Value(Guid? department, Guid? employee, EvaluationPeriod period) => db.TargetAssignments.AsNoTracking()
+            .Single(t => t.DepartmentId == department && t.EmployeeId == employee && t.EvaluationPeriodId == period.Id && t.Status == TargetAssignmentStatus.Active).TargetValue;
+        Assert.Equal(1170m, Value(null, teamMember.Id, year));
+        Assert.Equal(270m, Value(null, teamMember.Id, quarters[0]));
+        Assert.Equal(1230m, Value(null, member.Id, year));
+        Assert.Equal(1170m, Value(_teamId, null, year));
+        Assert.Equal(270m, Value(_teamId, null, quarters[0]));
+        Assert.Equal(2400m, Value(_deptA, null, year));
+        Assert.Equal(600m, Value(_deptA, null, quarters[0]));
+
+        // a year change is spread over the open quarters and months of the person
+        var yearly = await service.SaveAsync(
+            new SaveEmployeePeriodRequest(_deptA, y, "YEAR", "Cân lại năm", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 1200m), new EmployeePeriodCellInput(_kpiId, member.Id, 1200m)]),
+            _adminAccount, CancellationToken.None);
+        Assert.Equal(2400m, yearly.Kpis.Single().Target);
+        db.ChangeTracker.Clear();
+        Assert.Equal(1200m, Value(_teamId, null, year));
+    }
+
     private static Department Department(string code, DepartmentLevelType level, Guid? parent, DateTimeOffset now) => new()
     {
         Id = Guid.NewGuid(),

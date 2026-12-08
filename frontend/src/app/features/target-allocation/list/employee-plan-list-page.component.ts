@@ -9,6 +9,7 @@ import { EmployeePlanDraftItem, EmployeePlanSummary } from '../../../core/employ
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { EmployeePeriodDrawerComponent } from './employee-period-drawer.component';
 
 /**
  * SCR-STRAT-05 year list (`/target-allocation`): one row per year of the DM's department with the BM's department
@@ -17,7 +18,7 @@ import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
  */
 @Component({
   selector: 'app-employee-plan-list-page',
-  imports: [HeaderComponent, SidebarComponent],
+  imports: [HeaderComponent, SidebarComponent, EmployeePeriodDrawerComponent],
   templateUrl: './employee-plan-list-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -43,6 +44,11 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   protected readonly renamingId = signal<string | null>(null);
   protected readonly renameText = signal('');
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  /** Drill-down of a sent year: YEAR, then a quarter, then a month; the last one is on top. */
+  protected readonly stack = signal<string[]>([]);
+  protected readonly stackYear = signal<number | null>(null);
+  /** Bumped after a save so every open drawer reloads its period. */
+  protected readonly stackVersion = signal(0);
 
   ngOnInit(): void {
     this.load();
@@ -101,10 +107,30 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   }
 
   protected select(plan: EmployeePlanSummary): void {
+    if (plan.status === 'SENT') {
+      this.selected.set(null);
+      this.stackYear.set(plan.year);
+      this.stack.set(['YEAR']);
+      return;
+    }
     this.selected.set(plan);
     this.renamingId.set(null);
     this.message.set(null);
     this.loadVersions(plan.year);
+  }
+
+  protected openPeriod(code: string): void {
+    this.stack.update((s) => [...s, code]);
+  }
+
+  /** Closes the top drawer of the drill-down (the year drawer closes the whole stack). */
+  protected closePeriod(): void {
+    this.stack.update((s) => s.slice(0, -1));
+  }
+
+  protected periodSaved(): void {
+    this.stackVersion.update((v) => v + 1);
+    this.refresh();
   }
 
   protected closeDrawer(): void {

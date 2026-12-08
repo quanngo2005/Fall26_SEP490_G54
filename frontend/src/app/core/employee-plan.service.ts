@@ -5,6 +5,8 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   EmployeeAdjustRow,
+  EmployeePeriod,
+  EmployeePeriodCellInput,
   EmployeePlan,
   EmployeePlanCellInput,
   EmployeePlanDraft,
@@ -87,6 +89,34 @@ export class EmployeePlanService {
     return this.http
       .put(`${this.url}/${deptYearId}/employee-allocation/adjust`, { employees, changeReason })
       .pipe(map(() => undefined));
+  }
+
+  /** Detail of a year, quarter or month of a sent year: targets, actuals and progress by employee. */
+  getPeriod(departmentId: string, year: number, period: string): Observable<EmployeePeriod> {
+    return this.http
+      .get<ApiResponse<EmployeePeriod>>(`${this.url}/employee-plan/period`, {
+        params: this.scope(departmentId, year).set('period', period),
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Moves numbers between employees of an open period; the department total stays the same. */
+  savePeriod(
+    departmentId: string,
+    year: number,
+    period: string,
+    reason: string,
+    cells: EmployeePeriodCellInput[],
+  ): Observable<EmployeePeriod> {
+    return this.http
+      .put<ApiResponse<EmployeePeriod>>(`${this.url}/employee-plan/period`, {
+        departmentId,
+        year,
+        period,
+        reason,
+        cells,
+      })
+      .pipe(map((response) => this.unwrap(response)));
   }
 
   listDrafts(departmentId: string, year: number): Observable<EmployeePlanDraftItem[]> {

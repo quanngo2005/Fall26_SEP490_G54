@@ -109,4 +109,24 @@ describe('EmployeePlanService', () => {
       .expectOne({ method: 'DELETE', url: `${base}/employee-plan/drafts/v1` })
       .flush(null, { status: 204, statusText: 'No Content' });
   });
+  it('reads and saves a period of a sent year', () => {
+    service.getPeriod('d1', 2026, 'M12').subscribe();
+    const get = http.expectOne((r) => r.url === `${base}/employee-plan/period`);
+    expect(get.request.params.get('period')).toBe('M12');
+    expect(get.request.params.get('year')).toBe('2026');
+    get.flush(ok({ period: { code: 'M12' } }));
+
+    service
+      .savePeriod('d1', 2026, 'M12', 'Chuyển khách', [{ kpiId: 'k1', employeeId: 'e1', value: 7 }])
+      .subscribe();
+    const put = http.expectOne({ method: 'PUT', url: `${base}/employee-plan/period` });
+    expect(put.request.body).toEqual({
+      departmentId: 'd1',
+      year: 2026,
+      period: 'M12',
+      reason: 'Chuyển khách',
+      cells: [{ kpiId: 'k1', employeeId: 'e1', value: 7 }],
+    });
+    put.flush(ok({ period: { code: 'M12' } }));
+  });
 });

@@ -111,6 +111,22 @@
         <p class="muted">{{text.progressHint}}</p>
       }
 
+      @if (stack().length && departmentId() && stackYear()) {
+        <div class="drawer-backdrop" role="presentation" (click)="stack.set([])"></div>
+        @for (code of stack(); track $index; let i = $index) {
+          <app-employee-period-drawer
+            [departmentId]="departmentId()!"
+            [year]="stackYear()!"
+            [period]="code"
+            [depth]="i"
+            [reload]="stackVersion()"
+            (closed)="closePeriod()"
+            (openChild)="openPeriod($event)"
+            (saved)="periodSaved()"
+          />
+        }
+      }
+
       @if (selected(); as plan) {
         <div class="drawer-backdrop" role="presentation" (click)="closeDrawer()"></div>
         <aside

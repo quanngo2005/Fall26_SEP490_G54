@@ -583,6 +583,61 @@ Writes (`cells`, `quarters`, `DELETE`):
 - Saved versions: `payload` is a JSON object (≤ 2 MB, 400 otherwise), `name` ≤ 120 characters; a draft of a
   department the caller cannot see is 403/404.
 
+### Period detail and mid-year reallocation (DM, sent years)
+
+Once a year is sent (employee rows `ACTIVE`), the DM drills into it from the year list: year → quarter → month. Every
+period can be viewed; only a period that has not ended can be changed, and a change only moves numbers between the
+department's employees: the department total of the period stays the same and ended periods are never touched.
+Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelope.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| `GET` | `/target-assignments/employee-plan/period?departmentId&year&period` | none | 200 (period detail) |
+| `PUT` | `/target-assignments/employee-plan/period` | `{ "departmentId", "year", "period", "reason", "cells": [{ "kpiId", "employeeId", "value" }] }` | 200 (period detail) |
+
+`period` is `YEAR`, `Q1`..`Q4` or `M1`..`M12` (400 otherwise). Response `data`:
+
+```json
+{
+  "departmentId": "guid", "departmentName": "…", "year": 2026, "today": "2026-12-08",
+  "period": { "code": "Q4", "name": "Quý 4/2026", "startDate": "2026-10-01", "endDate": "2026-12-31", "state": "ENDED | CURRENT | UPCOMING" },
+  "children": [{ "code": "M10", "name": "Tháng 10/2026", "startDate": "…", "endDate": "…", "state": "ENDED" }],
+  "editable": true, "lockedReason": "null or text",
+  "employees": [{ "id": "guid", "code": "NV002", "name": "…", "jobPositionName": "…", "teamName": "Team 1" }],
+  "kpis": [{
+    "kpiId": "guid", "code": "KPI_ACC_OPEN", "name": "…", "unit": "TK", "aggregationType": "SUM", "direction": "HIGHER_BETTER",
+    "groupName": "Kinh doanh", "editable": true,
+    "target": 190, "actual": 150, "expected": 160, "departmentTarget": 190,
+    "children": [{ "code": "M10", "target": 60, "actual": 58 }],
+    "series": [{ "label": "T10", "target": 60, "actual": 58 }],
+    "employees": [{ "employeeId": "guid", "target": 20, "actual": 15, "expected": 17, "derived": false,
+                    "series": [{ "label": "T10", "target": 6, "actual": 5 }] }]
+  }]
+}
+```
+
+- `state`: `ENDED` once `endDate` is before today, `CURRENT` while today is inside the period, `UPCOMING` before it.
+- `editable`: the period has not ended, the year is sent and the period is `OPEN`; `lockedReason` says why not.
+  A KPI is `editable` when it is SUM, or AVG/RATIO at `YEAR` level only (its quarters and months keep the year value).
+- Targets come from the employee rows of the period (year, quarter under the year, month under the quarter, at any depth
+  below the department, e.g. under a team). A quarter without month rows shows months split evenly (`derived: true`).
+- `actual` is the sum (SUM) or average (other KPIs) of the employee's VALID actual progress dated in the period up to
+  today; `expected` is the target scaled by the elapsed share of the period (`target` once ended, 0 before it starts;
+  non-SUM KPIs: the target). `series` is by month for a year or quarter and by week (days 1-7, 8-14, …) for a month.
+
+`PUT` validation:
+- `reason` is required (400 `VALIDATION_ERROR`); the period must not have ended and must be `OPEN` (409 `PERIOD_LOCKED`);
+  the year must be sent (409 `TARGET_INVALID_STATE`); values ≥ 0; an AVG/RATIO KPI only at `YEAR` (400).
+- SUM KPIs: the employees' new total for the period must equal their current total (422
+  `TARGET_EMPLOYEE_ALLOCATION_SUM_MISMATCH`), so the department numbers never change.
+- A changed year is spread over the employee's open quarters (and their open months), a changed quarter over its open
+  months, both by the current proportions (largest remainder); 422 when the open part cannot absorb a decrease.
+  Missing month rows are created (even split) before a month is changed.
+- The change is written in place on the `ACTIVE` rows and added to every ancestor up to the department (the employee's
+  quarter and year, the team's year and the team quarter of the same period), so `trg_validate_target_children_sum`
+  holds; each changed employee row gets a `TargetChangeLog` `ADJUST` entry with the reason, changed employees move to
+  `RECONFIRM` and get a best-effort `TARGET_REVISED` notification.
+
 ## Mid-term adjustment (Target Allocation v3, D12/D13)
 
 Once a tier is published (`ACTIVE`), the **only** way to change its values is this flow — the regular

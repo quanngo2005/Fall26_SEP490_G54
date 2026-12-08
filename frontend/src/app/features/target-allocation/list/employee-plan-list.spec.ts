@@ -69,7 +69,54 @@ describe('EmployeePlanListPageComponent', () => {
       'updateDraft',
       'deleteDraft',
       'deleteYear',
+      'getPeriod',
     ]);
+    api.getPeriod.and.callFake((_d: string, _y: number, code: string) =>
+      of({
+        departmentId: 'd1',
+        departmentName: 'Phòng',
+        year: 2026,
+        today: '2026-12-08',
+        period: {
+          code,
+          name: code === 'YEAR' ? 'Năm 2026' : 'Quý 4/2026',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          state: 'CURRENT' as const,
+        },
+        children: [
+          {
+            code: 'Q4',
+            name: 'Quý 4/2026',
+            startDate: '2026-10-01',
+            endDate: '2026-12-31',
+            state: 'CURRENT' as const,
+          },
+        ],
+        editable: true,
+        lockedReason: null,
+        employees: [],
+        kpis: [
+          {
+            kpiId: 'k1',
+            code: 'KPI_ACC',
+            name: 'Mở tài khoản',
+            unit: 'TK',
+            aggregationType: 'SUM' as const,
+            direction: 'HIGHER_BETTER' as const,
+            groupName: 'Kinh doanh',
+            editable: true,
+            target: 10,
+            actual: 5,
+            expected: 6,
+            departmentTarget: 10,
+            children: [],
+            series: [],
+            employees: [],
+          },
+        ],
+      }),
+    );
     api.list.and.returnValue(
       of([
         summary(2028, { departmentStatus: 'DRAFT', status: 'NONE', kpiCount: 0, versionCount: 0 }),
@@ -157,7 +204,23 @@ describe('EmployeePlanListPageComponent', () => {
     (page.querySelectorAll('tbody tr')[2] as HTMLElement).click();
     fixture.detectChanges();
     expect(buttonWith('Xoá nháp giao nhân viên')).toBeUndefined();
-    expect(buttonWith('Xem / điều chỉnh')).toBeDefined();
+  });
+
+  it('opens a sent year as a drill-down: year, then quarter, then back', () => {
+    create();
+    (page.querySelectorAll('tbody tr')[2] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(api.getPeriod).toHaveBeenCalledWith('d1', 2026, 'YEAR');
+    expect(page.querySelectorAll('app-employee-period-drawer').length).toBe(1);
+
+    buttonWith('Quý 4/2026').click();
+    fixture.detectChanges();
+    expect(api.getPeriod).toHaveBeenCalledWith('d1', 2026, 'Q4');
+    expect(page.querySelectorAll('app-employee-period-drawer').length).toBe(2);
+
+    buttonWith('Quay lại').click();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('app-employee-period-drawer').length).toBe(1);
   });
 
   it('asks to wait for the BM on an unpublished year', () => {
