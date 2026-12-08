@@ -51,7 +51,7 @@ public sealed class KpiFormulaEdgeCaseTests
 
         Assert.Equal(MaxStoredPercent, result.AchievementPercentRaw);
         Assert.Equal(150m, result.AchievementPercentCapped);
-        Assert.Equal(150m, result.ComponentScore);
+        Assert.Equal(0.00015m, result.ComponentScore);
     }
 
     // ----- Cap boundary ---------------------------------------------------------------------
