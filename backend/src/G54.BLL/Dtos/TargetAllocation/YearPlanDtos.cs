@@ -5,12 +5,13 @@ namespace G54.BLL.Dtos.TargetAllocation;
 // docs/api/TARGET_ALLOCATION_CONTRACT.md, section "Year plan".
 // =========================================================================
 
-/// <summary>One past year of a KPI for the branch or one department.</summary>
+/// <summary>One past year of a KPI for the branch or one department; quarter lists have 4 items (null = none).</summary>
 public sealed record YearPlanHistoryDto(
     int Year,
     decimal? Target,
     decimal? Actual,
-    IReadOnlyList<decimal?> ActualQuarters);
+    IReadOnlyList<decimal?> ActualQuarters,
+    IReadOnlyList<decimal?> TargetQuarters);
 
 /// <summary>A number of the plan: null when nothing is entered. <c>Source</c> is USER / SUGGESTED / IMPORTED.</summary>
 public sealed record YearPlanValueDto(decimal? Value, string? Source);
@@ -62,6 +63,22 @@ public sealed record YearPlanDto(
     IReadOnlyList<YearPlanDepartmentDto> Departments,
     IReadOnlyList<YearPlanKpiDto> Kpis,
     IReadOnlyList<YearPlanCatalogKpiDto> Catalog);
+
+/// <summary>
+/// One year of the branch on the plan list (<c>GET /target-assignments/year-plans</c>). Status is DRAFT, ACTIVE or
+/// CLOSED; <c>YearDone</c> and <c>QuarterDone</c> count the KPIs whose branch year number / 4 quarters are set.
+/// </summary>
+public sealed record YearPlanSummaryDto(
+    int Year,
+    string Status,
+    int KpiCount,
+    int YearDone,
+    int QuarterDone,
+    int VersionCount,
+    DateTimeOffset? UpdatedAt);
+
+/// <summary>Saved versions of one year: how many and when the latest was saved.</summary>
+public sealed record TargetPlanDraftYearSummary(int Year, int Count, DateTimeOffset UpdatedAt);
 
 /// <summary><c>POST /target-assignments/year-plan</c>: creates the DRAFT plan with the picked KPIs.</summary>
 public sealed record CreateYearPlanRequest(Guid BranchId, int Year, IReadOnlyList<Guid> KpiIds);

@@ -66,6 +66,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         services.AddScoped<ITargetAssignmentService, TargetAssignmentService>();
         services.AddScoped<ITargetChangeLogService, NoOpTargetChangeLogService>();
         services.AddScoped<IDepartmentService, NoOpDepartmentService>();
+        services.AddScoped<ITargetPlanDraftService, NoOpTargetPlanDraftService>();
         services.AddScoped<ITargetSetupService, TargetSetupService>();
         services.AddScoped(provider => new VerificationService(
             provider.GetRequiredService<AppDbContext>(),

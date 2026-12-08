@@ -141,6 +141,9 @@ public interface ITargetSetupService
 
     // Year plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Year plan")
 
+    /// <summary>The plan list: every year of the branch with a plan or a saved version, newest first.</summary>
+    Task<IReadOnlyList<YearPlanSummaryDto>> ListYearPlansAsync(Guid branchId, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>The year plan of a branch: KPIs, branch / department year and quarter numbers, past years.</summary>
     Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 
@@ -149,6 +152,9 @@ public interface ITargetSetupService
 
     /// <summary>Adds or removes KPIs of a DRAFT plan.</summary>
     Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Deletes a year that is still a DRAFT (its rows and saved versions); refused once published.</summary>
+    Task DeleteYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 
     /// <summary>Saves year numbers of the branch and of departments (null clears a cell). No quarter is required.</summary>
     Task<YearPlanDto> SaveYearPlanCellsAsync(SaveYearPlanCellsRequest request, Guid userId, CancellationToken cancellationToken);

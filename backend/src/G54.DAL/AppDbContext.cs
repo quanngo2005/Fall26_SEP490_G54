@@ -23,6 +23,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<AuditLog> AuditLogs { get; set; }
 
+    public virtual DbSet<TargetPlanDraft> TargetPlanDrafts { get; set; }
+
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
 
     public virtual DbSet<BusinessCampaign> BusinessCampaigns { get; set; }
@@ -1662,6 +1664,34 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.Role).WithMany(p => p.RolePermissions)
                 .HasForeignKey(d => d.RoleId)
                 .HasConstraintName("fk_role_permission_role");
+        });
+
+        modelBuilder.Entity<TargetPlanDraft>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_draft_pkey");
+
+            entity.ToTable("target_plan_draft", table =>
+            {
+                table.HasCheckConstraint("ck_target_plan_draft_year", "year >= 2000");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Payload).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").HasColumnName("payload");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.BranchId, e.Year }, "ix_target_plan_draft_branch_year");
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_draft_branch");
         });
 
         modelBuilder.Entity<TargetAssignment>(entity =>

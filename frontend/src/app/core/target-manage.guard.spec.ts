@@ -66,12 +66,14 @@ describe('targetManageGuard', () => {
     expect(canManageTargets([])).toBeFalse();
   });
 
-  it('is applied after authGuard on the target setup route', () => {
-    const route = routes.find((item) => item.path === 'target-setup/:year');
+  it('is applied after authGuard on the plan list and the plan year routes', () => {
+    for (const path of ['target-setup', 'target-setup/:year']) {
+      const route = routes.find((item) => item.path === path);
 
-    expect(route).toBeDefined();
-    const guards = route?.canActivate ?? [];
-    expect(guards.length).toBe(2);
-    expect(guards[1]).toBe(targetManageGuard);
+      expect(route).toBeDefined();
+      const guards = route?.canActivate ?? [];
+      expect(guards.length).toBe(2);
+      expect(guards[1]).toBe(targetManageGuard);
+    }
   });
 });

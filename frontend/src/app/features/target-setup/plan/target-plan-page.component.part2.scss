@@ -31,11 +31,18 @@
 }
 .pair button,
 .tb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
   border: 1px solid #c3c7ce;
-  border-radius: 8px;
-  padding: 5px 10px;
+  border-radius: 6px;
+  padding: 0 12px;
   background: #fff;
+  color: #1e293b;
   cursor: pointer;
+  font-size: 13px;
   font-weight: 600;
   &:disabled {
     opacity: 0.45;
@@ -43,9 +50,12 @@
   }
 }
 .tb.accent {
-  border-color: #1f6fc4;
-  background: #e3eefa;
-  color: #001629;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+  &:hover:not(:disabled) {
+    background: #1e40af;
+  }
 }
 .tb.danger {
   border-color: #f0b9b5;
@@ -82,36 +92,6 @@
     padding: 6px 4px;
     cursor: pointer;
   }
-}
-.sets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-}
-.set-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px;
-  border: 2px solid #e0e3e5;
-  border-radius: 10px;
-  background: #fff;
-  text-align: left;
-  cursor: pointer;
-  &.rec {
-    border-color: #1baf7a;
-  }
-  b {
-    font-size: 15px;
-  }
-}
-.badge-rec {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: #e3f5e8;
-  color: #0b7a2a;
-  font-size: 11px;
 }
 .add-row {
   display: flex;
@@ -170,4 +150,45 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* Save version popover in the header */
+.menu .status {
+  margin: 0;
+  color: #52525b;
+  font-size: 12.5px;
+}
+.version-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+  &:focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+.heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }

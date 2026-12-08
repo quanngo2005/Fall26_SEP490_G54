@@ -1,0 +1,202 @@
+@let text = localization.targetPlan.list;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <div class="page-heading">
+          <p class="breadcrumb">{{text.breadcrumb}}</p>
+          <h1>{{text.title}}</h1>
+          <p class="subtitle">{{text.subtitle}}</p>
+        </div>
+        @if (!loading() && !failed()) {
+          <button type="button" class="button button-primary" (click)="showCreate.set(true)">
+            {{text.create}}
+          </button>
+        }
+      </div>
+
+      @if (message(); as m) {
+        <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+      }
+
+      @if (loading()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{text.loading}}</p>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          @if (noAccess()) {
+            <p>{{localization.targetPlan.noAccess}}</p>
+          } @else {
+            <p>{{text.loadFailed}}</p>
+            <button type="button" class="button button-secondary" (click)="load()">
+              {{localization.targetPlan.retry}}
+            </button>
+          }
+        </div>
+      } @else if (plans().length === 0) {
+        <div class="state-card" role="status">
+          <p>{{text.empty}}</p>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="plans" [attr.aria-label]="text.tableAria">
+            <thead>
+              <tr>
+                <th scope="col">{{text.colYear}}</th>
+                <th scope="col">{{text.colStatus}}</th>
+                <th scope="col">{{text.colProgress}}</th>
+                <th scope="col" class="num">{{text.colKpis}}</th>
+                <th scope="col" class="num">{{text.colVersions}}</th>
+                <th scope="col">{{text.colUpdated}}</th>
+                <th scope="col" [attr.aria-label]="text.details"></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (plan of plans(); track plan.year) {
+                <tr
+                  tabindex="0"
+                  [class.on]="selected()?.year === plan.year"
+                  (click)="select(plan)"
+                  (keydown.enter)="select(plan)"
+                >
+                  <td>
+                    <b>{{plan.year}}</b>
+                  </td>
+                  <td>
+                    <span class="badge" [attr.data-status]="plan.status">
+                      {{text.status[plan.status]}}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="steps" aria-hidden="true">
+                      <i [class]="stepState(plan.yearDone, plan.kpiCount)"></i>
+                      <i [class]="stepState(plan.quarterDone, plan.kpiCount)"></i>
+                      <i [class.done]="plan.status !== 'DRAFT'"></i>
+                    </span>
+                  </td>
+                  <td class="num">{{plan.kpiCount}}</td>
+                  <td class="num">{{plan.versionCount}}</td>
+                  <td class="muted">{{formatTime(plan.updatedAt)}}</td>
+                  <td class="end">
+                    <button
+                      type="button"
+                      class="pill"
+                      (click)="$event.stopPropagation(); select(plan)"
+                    >
+                      {{text.details}}
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      @if (selected(); as plan) {
+        <div class="drawer-backdrop" role="presentation" (click)="closeDrawer()"></div>
+        <aside
+          class="drawer"
+          role="dialog"
+          aria-modal="true"
+          [attr.aria-label]="text.drawerTitle.replace('{year}', '' + plan.year)"
+          (keydown.escape)="closeDrawer()"
+        >
+          <header class="drawer-head">
+            <h2>{{text.drawerTitle.replace('{year}', '' + plan.year)}}</h2>
+            <span class="badge" [attr.data-status]="plan.status">{{text.status[plan.status]}}</span>
+            <button type="button" class="button button-secondary" (click)="closeDrawer()">
+              {{text.close}}
+            </button>
+          </header>
+
+          <dl class="progress">
+            <dt>{{text.stepYear}}</dt>
+            <dd>{{plan.yearDone}}/{{plan.kpiCount}}</dd>
+            <dt>{{text.stepQuarter}}</dt>
+            <dd>{{plan.quarterDone}}/{{plan.kpiCount}}</dd>
+            <dt>{{text.stepPublish}}</dt>
+            <dd>{{plan.status === 'DRAFT' ? text.notPublished : text.published}}</dd>
+            <dt>{{text.colUpdated}}</dt>
+            <dd>{{formatTime(plan.updatedAt)}}</dd>
+          </dl>
+
+          <button type="button" class="button button-primary wide" (click)="openPlan(plan.year)">
+            {{plan.status === 'DRAFT' ? text.continue : text.view}}
+          </button>
+
+          <section class="versions">
+            <h3>{{text.versionsTitle}} ({{versions().length}})</h3>
+            @if (versions().length === 0) {
+              <p class="muted">{{localization.targetPlan.versions.none}}</p>
+            }
+            <ul>
+              @for (version of versions(); track version.id) {
+                <li>
+                  @if (renamingId() === version.id) {
+                    <input
+                      class="input"
+                      [value]="renameText()"
+                      [attr.aria-label]="localization.targetPlan.versions.newName"
+                      (input)="renameText.set($any($event.target).value)"
+                      (keydown.enter)="commitRename()"
+                      (blur)="commitRename()"
+                    />
+                  } @else {
+                    <span class="name">
+                      <b>{{version.name}}</b>
+                      <small>
+                        {{localization.targetPlan.versions.editedBy
+                            .replace('{time}', formatTime(version.updatedAt))
+                            .replace('{name}', version.updatedByName ?? '—')}}
+                      </small>
+                    </span>
+                  }
+                  <span class="actions">
+                    <button
+                      type="button"
+                      class="link"
+                      [disabled]="plan.status !== 'DRAFT'"
+                      (click)="openVersion(plan.year, version)"
+                    >
+                      {{localization.targetPlan.versions.open}}
+                    </button>
+                    <button type="button" class="link" (click)="startRename(version)">
+                      {{localization.targetPlan.versions.rename}}
+                    </button>
+                    <button type="button" class="link danger" (click)="removeVersion(version)">
+                      {{localization.targetPlan.versions.delete}}
+                    </button>
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+
+          @if (plan.status === 'DRAFT') {
+            <footer class="danger-zone">
+              <button type="button" class="button danger" (click)="deleteYear()">
+                {{localization.targetPlan.deleteYear.replace('{year}', '' + plan.year)}}
+              </button>
+              <small>{{text.deleteHint}}</small>
+            </footer>
+          }
+        </aside>
+      }
+
+      @if (showCreate() && branchId()) {
+        <app-plan-create-dialog
+          [branchId]="branchId()!"
+          [years]="yearOptions()"
+          [initialYear]="createYear()"
+          (created)="onCreated($event)"
+          (closed)="showCreate.set(false)"
+        />
+      }
+    </main>
+  </div>
+</div>

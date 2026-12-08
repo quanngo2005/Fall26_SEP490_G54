@@ -2,14 +2,14 @@ import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } fr
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Observable, of, switchMap, throwError } from 'rxjs';
+import { switchMap, throwError } from 'rxjs';
 import { ApiResponse } from '../../../core/api-response.model';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
-import { EvaluationService } from '../../../core/evaluation.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetSetup } from '../../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
+import { TempKpiDefinition } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { ImportBranchTargetModalComponent } from '../../target-overview/import-branch-target-modal/import-branch-target-modal.component';
@@ -26,31 +26,34 @@ import {
 import { MONEY_UNITS, MoneyUnit, ROUND_STEPS } from './plan-number';
 import { GridNotice } from './plan-grid.component';
 import { PlanQuarterComponent } from './plan-quarter.component';
+import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
 import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
 type PlanStep = 'year' | 'quarter' | 'publish';
-type KpiSet = 'previous' | 'previousPlus' | 'empty';
-type Menu = 'excel' | 'suggest' | 'display' | null;
+type Menu = 'excel' | 'suggest' | 'display' | 'save' | null;
 
 const NO_BRANCH = 'NO_BRANCH';
 
 /**
  * SCR-STRAT-04 (year plan, D1): the BM sets the year of the branch and of every department, then the quarters, then
  * publishes. Replaces the import → quarter split → allocation wizard. Cards per KPI or per department, red dots for
- * what is still empty, Excel-like grids, suggestions from the plan engine.
+ * what is still empty, Excel-like grids, suggestions from the plan engine. Plans are created, listed and their saved
+ * versions managed on the plan list (`/target-setup`); `?version=<id>` opens a saved version after loading.
  */
 @Component({
   selector: 'app-target-plan-page',
   imports: [
     HeaderComponent,
     SidebarComponent,
+    PlanAddKpiModalComponent,
     PlanYearComponent,
     PlanQuarterComponent,
     PublishStepComponent,
     ImportBranchTargetModalComponent,
   ],
   providers: [TargetPlanStore],
+  host: { '(window:beforeunload)': 'warnUnsaved($event)' },
   templateUrl: './target-plan-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -65,7 +68,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly departmentApi = inject(DepartmentService);
-  private readonly evaluationApi = inject(EvaluationService);
   private readonly targetApi = inject(TargetAssignmentService);
   private readonly planApi = inject(TargetPlanService);
   private readonly destroyRef = inject(DestroyRef);
@@ -76,7 +78,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly noAccess = signal(false);
-  protected readonly creating = signal(false);
   protected readonly yearParam = signal<number | null>(null);
   protected readonly departments = signal<readonly DepartmentSummary[]>([]);
   protected readonly step = signal<PlanStep>('year');
@@ -89,7 +90,9 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly confirmingPublish = signal(false);
   protected readonly publishing = signal(false);
   protected readonly publishError = signal<string | null>(null);
-  protected readonly addText = signal('');
+  protected readonly showAddKpi = signal(false);
+  /** Saved version to open once the plan is loaded (`?version=` from the plan list). */
+  private pendingVersion: string | null = null;
 
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
@@ -106,6 +109,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly yearDone = computed(
     () => this.counts().kpis > 0 && this.counts().yearDone === this.counts().kpis,
   );
+  /** Progress shown on a step: done / total of its own rows (null when the step has none). */
+  protected stepProgress(s: PlanStep): string | null {
+    const c = this.counts();
+    if (s === 'year') return `${c.yearDone}/${c.kpis}`;
+    if (s === 'quarter') return `${c.quarterRows - c.quarterOpen}/${c.quarterRows}`;
+    return null;
+  }
+
   protected readonly quarterDone = computed(
     () => this.yearDone() && this.counts().quarterOpen === 0,
   );
@@ -149,20 +160,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     return this.step() === 'quarter' ? this.store.suggestedQuarterCount() : this.counts().suggested;
   });
 
-  protected readonly kpiSets = computed(() => {
-    const catalog = this.store.plan()?.catalog ?? [];
-    const previous = catalog.filter((k) => k.hadPreviousYearTarget);
-    return [
-      { id: 'previous' as KpiSet, count: previous.length, recommended: true },
-      { id: 'previousPlus' as KpiSet, count: catalog.length, recommended: false },
-      { id: 'empty' as KpiSet, count: 0, recommended: false },
-    ];
-  });
-
-  /** ACTIVE catalogue KPIs not in the plan, for "add KPI". */
-  protected readonly addable = computed(() => this.store.plan()?.catalog ?? []);
+  /** Codes already on the plan, catalogue and draft KPIs alike. */
+  protected readonly planCodes = computed(() => (this.store.plan()?.kpis ?? []).map((k) => k.code));
+  protected readonly activeVersionName = computed(
+    () => this.store.drafts().find((d) => d.id === this.store.activeDraftId())?.name ?? null,
+  );
 
   ngOnInit(): void {
+    this.pendingVersion = this.route.snapshot.queryParamMap.get('version');
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const year = Number(params.get('year'));
       this.yearParam.set(Number.isInteger(year) && year > 0 ? year : null);
@@ -194,7 +199,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       .subscribe({
         next: (plan) => {
           this.store.setPlan(plan);
+          this.store.loadDrafts();
           this.loading.set(false);
+          this.openPendingVersion();
+          this.openEmptyYearByDepartment();
           this.step.set(this.yearDone() ? (this.quarterDone() ? 'publish' : 'quarter') : 'year');
           if (this.step() === 'publish') {
             this.loadSetup();
@@ -213,58 +221,55 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       });
   }
 
-  // ---------------------------------------------------------------- KPI set (no plan yet)
-
-  protected pickSet(set: KpiSet): void {
+  /** A year started with no KPI has nothing to pick per KPI: it opens on the department view. */
+  private openEmptyYearByDepartment(): void {
     const plan = this.store.plan();
-    if (!plan || this.creating()) {
-      return;
+    if (plan?.status === 'DRAFT' && plan.kpis.length === 0) {
+      this.view.set('dept');
     }
-    const ids =
-      set === 'empty'
-        ? []
-        : plan.catalog
-            .filter((k) => set === 'previousPlus' || k.hadPreviousYearTarget)
-            .map((k) => k.kpiId);
-    this.creating.set(true);
-    const periods: Observable<unknown> = plan.hasYearPeriod
-      ? of(null)
-      : this.evaluationApi.createYearPeriods(plan.year);
-    periods
-      .pipe(
-        switchMap(() => this.store.create(ids)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (created) => {
-          this.creating.set(false);
-          this.store.setPlan(created);
-          this.store.notify(
-            'ok',
-            this.localization.targetPlan.created.replace('{n}', `${created.kpis.length}`),
-          );
-          queueMicrotask(() => this.openFirstPending());
-        },
-        error: (error: HttpErrorResponse) => {
-          this.creating.set(false);
-          this.store.notify(
-            'error',
-            (error.error as ApiResponse<unknown> | undefined)?.message ??
-              this.localization.targetPlan.saveFailed,
-          );
-        },
-      });
   }
 
-  protected addKpi(): void {
-    const text = this.addText().trim().toUpperCase();
-    const kpi = this.addable().find((k) => k.code.toUpperCase() === text.split(/\s/)[0]);
-    if (!kpi) {
-      this.store.notify('error', this.localization.targetPlan.kpiNotFound);
+  private openPendingVersion(): void {
+    const draftId = this.pendingVersion;
+    this.pendingVersion = null;
+    if (!draftId) {
       return;
     }
-    this.store.updateKpis([kpi.kpiId], []);
-    this.addText.set('');
+    // cleared from the URL so a reload does not apply the version again
+    void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+    if (this.store.isDraft()) {
+      this.store.openVersion(draftId);
+    }
+  }
+
+  protected backToList(): void {
+    void this.router.navigate(['/target-setup']);
+  }
+
+  protected onAddCatalog(kpiIds: string[]): void {
+    this.store.updateKpis(kpiIds, []);
+    this.showAddKpi.set(false);
+  }
+
+  protected onAddTemp(definition: TempKpiDefinition): void {
+    this.store.addTempKpi(definition);
+    this.store.notify(
+      'ok',
+      this.localization.targetPlan.kpiModal.addedDraft.replace('{code}', definition.code),
+    );
+    this.showAddKpi.set(false);
+  }
+
+  // ---------------------------------------------------------------- saved versions
+
+  protected saveNewVersion(): void {
+    this.menu.set(null);
+    this.store.saveVersion(null, false);
+  }
+
+  protected saveOpenVersion(): void {
+    this.menu.set(null);
+    this.store.saveVersion(null, true);
   }
 
   // ---------------------------------------------------------------- steps and views
@@ -403,7 +408,24 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       .subscribe({ next: (setup) => this.setup.set(setup), error: () => this.setup.set(null) });
   }
 
+  /** KPIs made in the draft live only in the browser: the browser asks before leaving. */
+  protected warnUnsaved(event: BeforeUnloadEvent): void {
+    if (this.store.tempKpis().length) {
+      event.preventDefault();
+    }
+  }
+
   protected askPublish(): void {
+    const temp = this.store.tempKpis();
+    if (temp.length) {
+      this.publishError.set(
+        this.localization.targetPlan.kpiModal.publishBlocked.replace(
+          '{codes}',
+          temp.map((k) => k.code).join(', '),
+        ),
+      );
+      return;
+    }
     if (this.setup()?.canPublish) {
       this.publishError.set(null);
       this.confirmingPublish.set(true);
