@@ -166,9 +166,7 @@
         "importHistory": "Lịch sử import",
         "dataImport": "Nhập dữ liệu",
         "reconciliation": "Đối soát giao dịch",
-        "myCampaigns": "Chiến dịch của tôi",
-        "queueCounter": "Quầy giao dịch",
-        "queueLobby": "Điều phối sảnh"
+        "myCampaigns": "Chiến dịch của tôi"
       },
       "common": {
         "close": "Đóng",
@@ -6466,9 +6464,7 @@
         "importHistory": "Import history",
         "dataImport": "Data import",
         "reconciliation": "Transaction reconciliation",
-        "myCampaigns": "My campaigns",
-        "queueCounter": "Service counter",
-        "queueLobby": "Lobby operations"
+        "myCampaigns": "My campaigns"
       },
       "common": {
         "close": "Close",

@@ -9,7 +9,7 @@ Use this skill whenever performing live manual API or UI testing (Step 3a of `AG
 
 ## Strict Secret Hygiene
 
-- **Never print, echo, log, or paste secret values** (`JWT_KEY`, `SEED_DEMO_PASSWORD`, `BOOTSTRAP_ADMIN_PASSWORD`, `POSTGRES_PASSWORD`, `QUEUE_SERVICE_KEY`) into chat responses, commit messages, test files, or status docs.
+- **Never print, echo, log, or paste secret values** (`JWT_KEY`, `SEED_DEMO_PASSWORD`, `BOOTSTRAP_ADMIN_PASSWORD`, `POSTGRES_PASSWORD`) into chat responses, commit messages, test files, or status docs.
 - Read `docker/.env` **in memory only** inside the shell session that needs to authenticate. If `docker/.env` does not exist yet, check `docker/.env.example` (note: demo accounts are only created by `DbMigrator` when `SEED_DEMO_PASSWORD` is non-empty in `docker/.env`).
 
 ## Seeded Demo Accounts (`NV001` – `NV035`)
@@ -20,10 +20,10 @@ When `SEED_DEMO_PASSWORD` is set in `docker/.env` and `DbMigrator` has run, `Dat
 | --- | --- | --- | --- | --- |
 | `SYSTEM_ADMIN` | `sysadmin@bpms.com` | `NV013` (Demo System Admin) | `SYS_ADMIN` | KPI/WorkType/Profile setup, user accounts, roles, system parameters, imports, audit logs |
 | `BRANCH_MANAGER` | `bm.hanoi@bpms.com` | `NV001` (Nguyễn Văn An) | `BRANCH_MANAGER` | Branch targets, approvals (KPI, profile, campaign, ranking), branch dashboards |
-| `DEPT_MANAGER` | `manager@bpms.com` | `NV011` (Demo Manager) | `SALES_MANAGER` | Sales department targets, works, verifications, evaluations, department ranking, lobby |
+| `DEPT_MANAGER` | `manager@bpms.com` | `NV011` (Demo Manager) | `SALES_MANAGER` | Sales department targets, works, verifications, evaluations, department ranking |
 | `DEPT_MANAGER` | `nam.trinh@progest.local` | `NV015` (Trịnh Hoài Nam) | `PGD_DIRECTOR` | PGD / Teller department manager scenarios |
 | `VERIFIER` | `verifier@bpms.com` | `NV014` (Demo Verifier) | `QA` | QA queue, quality flags, 5% samples, risk events, reconciliations, AI review flags |
-| `EMPLOYEE` | `employee@bpms.com` | `NV012` (Demo Employee) | `SALES` | My work, submissions, my targets, my campaigns, appeals, personal evaluation, counter |
+| `EMPLOYEE` | `employee@bpms.com` | `NV012` (Demo Employee) | `SALES` | My work, submissions, my targets, my campaigns, appeals, personal evaluation |
 
 *(Optional bootstrap admin: if `BOOTSTRAP_ADMIN_ENABLED=true`, email is `BOOTSTRAP_ADMIN_EMAIL` with `BOOTSTRAP_ADMIN_PASSWORD`.)*
 
