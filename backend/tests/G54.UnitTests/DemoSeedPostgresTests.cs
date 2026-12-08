@@ -395,6 +395,38 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal(["COMPLIANCE", "SALES", "SERVICE_QUALITY"], await QueryAsync("SELECT code FROM kpi_group ORDER BY code"));
     }
 
+    /// <summary>% targets are percentage points, as PerformanceScoreFormula scales a % ratio by 100.</summary>
+    [PostgresFact]
+    public async Task EveryKpiHas2026ActualsAndPercentTargetsArePercentagePoints()
+    {
+        var percentTargets = await QueryAsync("""
+            SELECT k.code || '=' || t.target_value::numeric(10, 1)
+            FROM target_assignment t
+            JOIN kpi_definition k ON k.id = t.kpi_definition_id AND trim(k.unit) = '%'
+            JOIN department d ON d.id = t.department_id AND d.code = 'CN-HN'
+            JOIN evaluation_period p ON p.id = t.evaluation_period_id AND p.code = '2026'
+            ORDER BY k.code
+            """);
+
+        Assert.Equal(
+            ["KPI_1STAR_RATE=2.0", "KPI_CARD_ACTIVE=85.0", "KPI_CHURN=3.5",
+             "KPI_DOC_COMPLIANCE=98.0", "KPI_LEAD_CONV=25.0", "KPI_TRAINING=100.0"],
+            percentTargets);
+
+        // Only the KPIs whose target is zero incidents have no nonzero 2026 actual.
+        var withoutActuals = await QueryAsync("""
+            SELECT k.code FROM kpi_definition k
+            WHERE NOT EXISTS (
+                SELECT 1 FROM actual_progress ap
+                JOIN target_assignment t ON t.id = ap.target_assignment_id
+                WHERE t.kpi_definition_id = k.id AND ap.value <> 0
+                  AND ap.progress_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31')
+            ORDER BY k.code
+            """);
+
+        Assert.Equal(["KPI_COMPLAINT", "KPI_RISK_SEVERE"], withoutActuals);
+    }
+
     /// <summary>SCR-STRAT-05 needs every feedback state on the Hoàn Kiếm Q4 term deposit targets, and the demo employee needs a target.</summary>
     [PostgresFact]
     public async Task EmployeeTargetFeedbackCoversConfirmedCommentedAndNotViewed()
