@@ -159,6 +159,14 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
     );
   }
 
+  /** Opening a version rewrites the plan on the server: numbers not saved as a version are lost. */
+  protected openVersion(year: number, version: TargetPlanDraftItem): void {
+    const text = this.localization.targetPlan.versions.openConfirm;
+    if (window.confirm(text.replace('{name}', version.name).replace('{year}', `${year}`))) {
+      this.openPlan(year, version.id);
+    }
+  }
+
   protected startRename(version: TargetPlanDraftItem): void {
     this.renamingId.set(version.id);
     this.renameText.set(version.name);
@@ -239,7 +247,10 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
 
   protected formatTime(iso: string | null): string {
     return iso
-      ? new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+      ? new Date(iso).toLocaleString(this.i18n.currentLanguage() === 'en' ? 'en-GB' : 'vi-VN', {
+          dateStyle: 'short',
+          timeStyle: 'short',
+        })
       : '—';
   }
 

@@ -6020,6 +6020,8 @@
           "editedBy": "Sửa {time} bởi {name}",
           "saved": "Đã lưu phiên bản {name}",
           "opened": "Đã mở phiên bản, số liệu đã được cập nhật",
+          "openConfirm": "Mở phiên bản \"{name}\"? Kế hoạch {year} trên máy chủ sẽ được thay bằng số của phiên bản này. Phần đang làm chưa lưu thành phiên bản sẽ mất.",
+          "openFailed": "Chưa mở được trọn phiên bản. {reason} Trang đã tải lại số đang lưu trên máy chủ.",
           "deleted": "Đã xoá phiên bản"
         },
         "list": {
@@ -6078,7 +6080,8 @@
           "selected": "Đã chọn {n}",
           "addSelected": "Thêm {n} KPI",
           "createTitle": "Tạo KPI mới (nháp)",
-          "createNote": "Chỉ nằm trong bản nháp này cho đến khi phát hành, không ghi vào danh mục.",
+          "createNote": "Chỉ giữ trên trang này và trong phiên bản bạn lưu, không ghi vào danh mục. Tải lại trang mà chưa lưu phiên bản sẽ mất. Không phát hành được: cần thêm KPI vào danh mục trước.",
+          "publishBlocked": "Chưa phát hành được: KPI nháp {codes} chưa có trong danh mục KPI. Bỏ các KPI này hoặc thêm chúng vào danh mục rồi chọn lại.",
           "code": "Mã KPI",
           "codeHint": "Chữ in hoa, số và dấu gạch dưới",
           "codeInvalid": "Mã chỉ gồm chữ in hoa, số và dấu gạch dưới, bắt đầu bằng chữ",
@@ -12317,6 +12320,8 @@
           "editedBy": "Edited {time} by {name}",
           "saved": "Saved version {name}",
           "opened": "Version opened, numbers updated",
+          "openConfirm": "Open version \"{name}\"? The {year} plan on the server will be replaced by the numbers of this version. Work not saved as a version will be lost.",
+          "openFailed": "The version was not fully opened. {reason} The page now shows the numbers kept on the server.",
           "deleted": "Version deleted"
         },
         "list": {
@@ -12375,7 +12380,8 @@
           "selected": "{n} selected",
           "addSelected": "Add {n} KPI",
           "createTitle": "Create a new KPI (draft)",
-          "createNote": "Only in this draft until publish; not written to the catalogue.",
+          "createNote": "Kept only on this page and in the versions you save; not written to the catalogue. Reloading before saving a version loses it. It cannot be published: add the KPI to the catalogue first.",
+          "publishBlocked": "Cannot publish yet: draft KPIs {codes} are not in the KPI catalogue. Remove them, or add them to the catalogue and pick them again.",
           "code": "KPI code",
           "codeHint": "Upper case, digits and underscores",
           "codeInvalid": "Upper case, digits and underscores; starts with a letter",

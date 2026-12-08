@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.TargetAllocation;
@@ -13,6 +14,8 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
 {
     private const int MaxNameLength = 120;
     private const int MaxPayloadBytes = 2 * 1024 * 1024;
+    private const int MaxVersionsPerYear = 50;
+    private const int MinYear = 2000;
 
     public async Task<IReadOnlyList<TargetPlanDraftItemDto>> ListAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken)
     {
@@ -47,6 +50,15 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
     public async Task<TargetPlanDraftDto> CreateAsync(CreateTargetPlanDraftRequest request, Guid userId, CancellationToken cancellationToken)
     {
         await EnsureBranchAccessAsync(request.BranchId, userId, cancellationToken);
+        await EnsureDraftYearAsync(request.BranchId, request.Year, cancellationToken);
+        var count = await db.TargetPlanDrafts
+            .CountAsync(d => !d.IsDeleted && d.BranchId == request.BranchId && d.Year == request.Year, cancellationToken);
+        if (count >= MaxVersionsPerYear)
+        {
+            throw new ConflictException(
+                $"Năm {request.Year} đã có {MaxVersionsPerYear} phiên bản, xoá bớt trước khi lưu thêm.", ErrorCodes.TargetInvalidState);
+        }
+
         var payload = NormalizePayload(request.Payload);
         var draft = new TargetPlanDraft
         {
@@ -74,6 +86,7 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
 
         if (request.Payload is not null)
         {
+            await EnsureDraftYearAsync(draft.BranchId, draft.Year, cancellationToken);
             draft.Payload = NormalizePayload(request.Payload);
         }
 
@@ -125,6 +138,38 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         }
 
         await DepartmentAccessGuard.EnsureDepartmentAccessAsync(uow, permissions, userId, branchId, cancellationToken);
+    }
+
+    /// <summary>
+    /// A version holds a plan still being made: the year must have an open period and its branch plan must not be
+    /// published yet (a plan with a draft row, or no row at all, is still being made).
+    /// </summary>
+    private async Task EnsureDraftYearAsync(Guid branchId, int year, CancellationToken cancellationToken)
+    {
+        if (year < MinYear)
+        {
+            throw new ValidationException($"Năm {year} không hợp lệ.");
+        }
+
+        var period = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken);
+        if (period is null || period.Status != PeriodStatus.Open)
+        {
+            throw new ConflictException($"Kỳ năm {year} chưa mở hoặc không còn mở.", ErrorCodes.TargetPeriodNotOpen);
+        }
+
+        var statuses = await uow.TargetAssignments.Query(false)
+            .AsNoTracking()
+            .Where(t => t.DepartmentId == branchId
+                && t.EvaluationPeriodId == period.Id
+                && t.ParentAssignmentId == null
+                && t.SplitDimension == null
+                && t.Status != TargetAssignmentStatus.Superseded)
+            .Select(t => t.Status)
+            .ToListAsync(cancellationToken);
+        if (statuses.Count > 0 && statuses.All(s => s != TargetAssignmentStatus.Draft))
+        {
+            throw new ConflictException($"Năm {year} đã phát hành, không lưu phiên bản được.", ErrorCodes.TargetInvalidState);
+        }
     }
 
     private async Task<TargetPlanDraftDto> ToDtoAsync(TargetPlanDraft draft, CancellationToken cancellationToken)

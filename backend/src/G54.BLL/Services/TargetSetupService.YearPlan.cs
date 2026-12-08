@@ -190,7 +190,8 @@ public sealed partial class TargetSetupService
                 && t.SplitDimension == null
                 && t.Status != TargetAssignmentStatus.Superseded,
                 cancellationToken);
-        if (exists)
+        // a year started empty has no KPI row but keeps a version: it is started too
+        if (exists || await drafts.HasStartedAsync(request.BranchId, request.Year, cancellationToken))
         {
             throw new ConflictException($"Năm {request.Year} đã có bộ chỉ tiêu của chi nhánh.", ErrorCodes.TargetInvalidState);
         }
@@ -228,45 +229,39 @@ public sealed partial class TargetSetupService
     }
 
     /// <summary>
-    /// Empties a year that is still a draft: its rows of the branch and its departments are removed and its saved versions
-    /// are deleted, so the year opens on the KPI-set picker again. A year with any published or closed row, or with actual
-    /// progress, is refused.
+    /// Empties a year that is still a draft: every row under its branch-year rows (departments, quarters and anything
+    /// split further) is removed and its saved versions are deleted, in one transaction, so the year opens on the KPI-set
+    /// picker again. A year with any published or closed row, or with actual progress, is refused.
     /// </summary>
     public async Task DeleteYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken)
     {
         await LoadPlanBranchAsync(branchId, userId, cancellationToken);
         var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken);
-        if (yearPeriod is not null)
+        var levels = yearPeriod is null ? [] : await LoadYearSubtreeAsync(branchId, yearPeriod.Id, cancellationToken);
+        var rows = levels.SelectMany(level => level).ToList();
+        if (rows.Any(r => r.Status != TargetAssignmentStatus.Draft))
         {
-            var departmentIds = (await LoadPlanDepartmentsAsync(branchId, cancellationToken)).Select(d => d.Id).Append(branchId).ToList();
-            var periodIds = (await uow.EvaluationPeriods.GetInRangeAsync(
-                PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken))
-                .Select(p => p.Id).Append(yearPeriod.Id).ToList();
-            var rows = await uow.TargetAssignments.Query(false)
-                .Where(t => t.DepartmentId != null
-                    && departmentIds.Contains(t.DepartmentId.Value)
-                    && periodIds.Contains(t.EvaluationPeriodId))
-                .ToListAsync(cancellationToken);
-            if (rows.Any(r => r.Status != TargetAssignmentStatus.Draft))
-            {
-                throw new ConflictException($"Năm {year} đã phát hành hoặc đã có lịch sử, không thể xoá bản nháp.", ErrorCodes.TargetInvalidState);
-            }
+            throw new ConflictException($"Năm {year} đã phát hành hoặc đã có lịch sử, không thể xoá bản nháp.", ErrorCodes.TargetInvalidState);
+        }
 
-            var rowIds = rows.Select(r => r.Id).ToList();
-            if (rowIds.Count > 0 && await uow.ActualProgresses.AnyAsync(a => rowIds.Contains(a.TargetAssignmentId), cancellationToken))
-            {
-                throw new ConflictException($"Năm {year} đã có tiến độ thực tế, không thể xoá bản nháp.", ErrorCodes.TargetInvalidState);
-            }
+        var rowIds = rows.Select(r => r.Id).ToList();
+        if (rowIds.Count > 0 && await uow.ActualProgresses.AnyAsync(a => rowIds.Contains(a.TargetAssignmentId), cancellationToken))
+        {
+            throw new ConflictException($"Năm {year} đã có tiến độ thực tế, không thể xoá bản nháp.", ErrorCodes.TargetInvalidState);
+        }
 
-            var now = DateTimeOffset.UtcNow;
-            await uow.ExecuteInTransactionAsync(async ct =>
+        await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            // Draft rows have no approval, so they are removed, not superseded (ck_target_assignment_approval).
+            // Deepest level first: the parent FK is RESTRICT.
+            foreach (var level in Enumerable.Reverse(levels))
             {
-                // Draft rows have no approval, so they are removed, not superseded (ck_target_assignment_approval).
-                // Children first: the parent FK is RESTRICT.
-                uow.TargetAssignments.RemoveRange(rows.Where(r => r.SplitDimension == TargetSplitDimension.Period).ToList());
+                uow.TargetAssignments.RemoveRange(level);
                 await uow.SaveChangesAsync(ct);
-                uow.TargetAssignments.RemoveRange(rows.Where(r => r.SplitDimension != TargetSplitDimension.Period).ToList());
+            }
 
+            if (yearPeriod is not null)
+            {
                 await uow.AuditLogs.AddAsync(new AuditLog
                 {
                     Id = Guid.NewGuid(),
@@ -275,13 +270,35 @@ public sealed partial class TargetSetupService
                     Action = "Delete",
                     NewValues = JsonSerializer.Serialize(new { rowCount = rows.Count }),
                     ActorId = userId,
-                    OccurredAt = now,
+                    OccurredAt = DateTimeOffset.UtcNow,
                 }, ct);
                 await uow.SaveChangesAsync(ct);
-            }, cancellationToken);
+            }
+
+            await drafts.DeleteAllForYearAsync(branchId, year, userId, ct);
+        }, cancellationToken);
+    }
+
+    /// <summary>The branch-year rows of the year and every row below them, level by level from the top.</summary>
+    private async Task<List<List<TargetAssignment>>> LoadYearSubtreeAsync(Guid branchId, Guid yearPeriodId, CancellationToken ct)
+    {
+        var levels = new List<List<TargetAssignment>>();
+        var level = await uow.TargetAssignments.Query(false)
+            .Where(t => t.DepartmentId == branchId
+                && t.EvaluationPeriodId == yearPeriodId
+                && t.ParentAssignmentId == null
+                && t.SplitDimension == null)
+            .ToListAsync(ct);
+        while (level.Count > 0)
+        {
+            levels.Add(level);
+            var parentIds = level.Select(r => r.Id).ToList();
+            level = await uow.TargetAssignments.Query(false)
+                .Where(t => t.ParentAssignmentId != null && parentIds.Contains(t.ParentAssignmentId.Value))
+                .ToListAsync(ct);
         }
 
-        await drafts.DeleteAllForYearAsync(branchId, year, userId, cancellationToken);
+        return levels;
     }
 
     public async Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken)
