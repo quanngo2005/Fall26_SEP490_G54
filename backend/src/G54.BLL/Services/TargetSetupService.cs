@@ -1797,8 +1797,6 @@ public sealed partial class TargetSetupService(
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            var now = DateTimeOffset.UtcNow;
-
             // Load all tracked branch-year rows and their children
             var branchYearRowsTracked = await uow.TargetAssignments.Query(false)
                 .Include(t => t.KpiDefinition)
@@ -1837,6 +1835,10 @@ public sealed partial class TargetSetupService(
                     && t.ParentAssignmentId != null
                     && deptYearIds.Contains(t.ParentAssignmentId.Value))
                 .ToListAsync(ct);
+
+            // Taken after the fixed quarter rows above are created: approved_at must not be before created_at
+            // (ck_target_assignment_approved_by_time).
+            var now = DateTimeOffset.UtcNow;
 
             // Set all to Active and ApprovedAt
             foreach (var row in branchYearRowsTracked)
@@ -2077,70 +2079,9 @@ public sealed partial class TargetSetupService(
     /// Splits a department subtree's active employees by KPI eligibility through job-position links.
     /// Positions without KPI links fall back to work-type links.
     /// </summary>
-    private async Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
-        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
-    {
-        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
-        var subtree = hierarchy.Subtree(departmentId);
-        var employees = await uow.Employees.Query(false)
-            .AsNoTracking()
-            .Include(e => e.JobPosition)
-            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
-            .OrderBy(e => e.EmployeeCode)
-            .ToListAsync(cancellationToken);
-
-        if (employees.Count == 0)
-        {
-            return (new List<Employee>(), new List<Employee>(), null);
-        }
-
-        var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
-
-        var positionLinks = await uow.JobPositions.Query(false)
-            .AsNoTracking()
-            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
-            .Select(p => new { p.Id, IsEligible = p.KpiDefinitions.Any(k => k.Id == kpiId) })
-            .ToListAsync(cancellationToken);
-
-        var eligibleJobPositionIds = positionLinks.Where(p => p.IsEligible).Select(p => p.Id).ToHashSet();
-        var positionsWithKpiLinks = positionLinks.Select(p => p.Id).ToHashSet();
-
-        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
-        if (positionsWithoutKpiLinks.Count > 0)
-        {
-            var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
-                .AsNoTracking()
-                .Where(wk => wk.KpiDefinitionId == kpiId
-                    && wk.EffectiveFrom <= asOf
-                    && (wk.EffectiveTo == null || wk.EffectiveTo >= asOf))
-                .Select(wk => wk.WorkTypeId)
-                .ToListAsync(cancellationToken);
-
-            if (workTypeKpiLinks.Count > 0)
-            {
-                var matchingJobPositions = await uow.JobPositionWorkTypes.Query(false)
-                    .AsNoTracking()
-                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
-                    .Select(jpwt => jpwt.JobPositionId)
-                    .ToListAsync(cancellationToken);
-
-                foreach (var jp in matchingJobPositions)
-                {
-                    eligibleJobPositionIds.Add(jp);
-                }
-            }
-        }
-
-        var eligible = employees.Where(e => eligibleJobPositionIds.Contains(e.JobPositionId)).ToList();
-        var ineligible = employees.Where(e => !eligibleJobPositionIds.Contains(e.JobPositionId)).ToList();
-        var mostCommonJobPositionName = eligible
-            .GroupBy(e => e.JobPosition.Title)
-            .OrderByDescending(g => g.Count())
-            .Select(g => g.Key)
-            .FirstOrDefault();
-
-        return (eligible, ineligible, mostCommonJobPositionName);
-    }
+    private Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
+        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken) =>
+        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, asOf, cancellationToken);
 
     public async Task<EmployeeAllocationDto> GetEmployeeAllocationAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {

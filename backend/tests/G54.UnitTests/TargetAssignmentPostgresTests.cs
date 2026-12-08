@@ -1,4 +1,5 @@
 using G54.BLL.Common;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
@@ -359,6 +360,182 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
             t => t.EmployeeId == memberA.Id && t.KpiDefinitionId == _kpiId && t.SplitDimension == TargetSplitDimension.Org
                 && t.Status == TargetAssignmentStatus.Active);
         Assert.Equal(500m, rebalanced.TargetValue);
+    }
+
+    /// <summary>
+    /// An average KPI never split by quarter gets its 4 branch-quarter rows while publishing; they are created in the
+    /// same transaction, so their approval time must not be earlier than their creation time
+    /// (<c>ck_target_assignment_approved_by_time</c>).
+    /// </summary>
+    [PostgresFact]
+    public async Task Publish_AverageKpiWithoutQuarters_CreatesApprovedQuarterRows()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+
+        var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030", Name = "2030", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 12, 31), UpdatedAt = now };
+        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 6, 30), UpdatedAt = now };
+        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 7, 1), EndDate = new(2030, 12, 31), UpdatedAt = now };
+        var quarters = new[]
+        {
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2030, 4, 1), EndDate = new(2030, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2030, 7, 1), EndDate = new(2030, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2030, 10, 1), EndDate = new(2030, 12, 31), UpdatedAt = now },
+        };
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(h1, h2);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(quarters);
+
+        var groupId = (await db.KpiDefinitions.SingleAsync(k => k.Id == _kpiId)).KpiGroupId;
+        var avg = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = groupId,
+            Code = "PG-AVG",
+            Name = "Avg",
+            Unit = "điểm",
+            AggregationType = KpiAggregationType.Avg,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Active,
+            UpdatedAt = now,
+        };
+        db.KpiDefinitions.Add(avg);
+        var branchYear = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = _branchId,
+            KpiDefinitionId = avg.Id,
+            EvaluationPeriodId = year.Id,
+            TargetValue = 4.5m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+            CreatedAt = now,
+            AssignedAt = now,
+        };
+        db.TargetAssignments.Add(branchYear);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        var result = await service.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
+
+        Assert.Equal((1, 4), (result.BranchYearCount, result.QuarterCount));
+        var rows = await db.TargetAssignments.AsNoTracking().Where(t => t.ParentAssignmentId == branchYear.Id).ToListAsync();
+        Assert.All(rows, r => Assert.Equal((TargetAssignmentStatus.Active, 4.5m), (r.Status, r.TargetValue)));
+    }
+
+    /// <summary>
+    /// Employee plan (DM): a draft may be short or over the department number and still save, the children-sum
+    /// trigger accepts the DRAFT rows under an ACTIVE department year, publishing blocks until the numbers match, and
+    /// once sent the plan refuses direct edits and deleting the draft. Saved versions live in employee_plan_draft.
+    /// </summary>
+    [PostgresFact]
+    public async Task EmployeePlan_FlexibleDraft_PublishesOnlyWhenMatched()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+
+        var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029", Name = "2029", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 12, 31), UpdatedAt = now };
+        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 6, 30), UpdatedAt = now };
+        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 7, 1), EndDate = new(2029, 12, 31), UpdatedAt = now };
+        var quarters = new[]
+        {
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2029, 4, 1), EndDate = new(2029, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2029, 7, 1), EndDate = new(2029, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2029, 10, 1), EndDate = new(2029, 12, 31), UpdatedAt = now },
+        };
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(h1, h2);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(quarters);
+
+        var member = await db.Employees.SingleAsync(e => e.Id == _memberId);
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = "PG-WT3", Name = "Work", Status = RecordStatus.Active, UpdatedAt = now };
+        db.WorkTypes.Add(workType);
+        db.JobPositionWorkTypes.Add(new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = member.JobPositionId, WorkTypeId = workType.Id, UpdatedAt = now });
+        db.WorkTypeKpis.Add(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = workType.Id, KpiDefinitionId = _kpiId, EffectiveFrom = year.StartDate, UpdatedAt = now });
+
+        TargetAssignment Row(Guid departmentId, Guid periodId, decimal value, Guid? parentId, TargetSplitDimension? split) => new()
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            KpiDefinitionId = _kpiId,
+            EvaluationPeriodId = periodId,
+            ParentAssignmentId = parentId,
+            SplitDimension = split,
+            TargetValue = value,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+            CreatedAt = now,
+            AssignedAt = now,
+        };
+
+        var branchYear = Row(_branchId, year.Id, 400m, null, null);
+        var deptYear = Row(_deptA, year.Id, 400m, branchYear.Id, TargetSplitDimension.Org);
+        db.TargetAssignments.AddRange(branchYear, deptYear);
+        foreach (var quarter in quarters)
+        {
+            db.TargetAssignments.Add(Row(_branchId, quarter.Id, 100m, branchYear.Id, TargetSplitDimension.Period));
+            db.TargetAssignments.Add(Row(_deptA, quarter.Id, 100m, deptYear.Id, TargetSplitDimension.Period));
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        await setup.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var plans = new EmployeePlanService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService());
+
+        // short of the department number: saved as a draft, publishing blocks
+        var shortPlan = await plans.SaveCellsAsync(
+            new SaveEmployeePlanCellsRequest(_deptA, 2029, [new EmployeePlanCellInput(_kpiId, _memberId, 300m, "SUGGESTED")]),
+            _adminAccount, CancellationToken.None);
+        var kpi = Assert.Single(shortPlan.Kpis);
+        Assert.Equal((300m, "SUGGESTED"), (kpi.Employees.Single().Year.Value, kpi.Employees.Single().Year.Source));
+        Assert.Equal("DRAFT", shortPlan.Status);
+        var anchor = kpi.DeptYearId;
+        await Assert.ThrowsAsync<BusinessRuleException>(() => setup.PublishEmployeesAsync(anchor, _adminAccount, CancellationToken.None));
+
+        // matched year and quarters (one quarter short first: still saves)
+        await plans.SaveCellsAsync(
+            new SaveEmployeePlanCellsRequest(_deptA, 2029, [new EmployeePlanCellInput(_kpiId, _memberId, 400m, null)]),
+            _adminAccount, CancellationToken.None);
+        await plans.SaveQuartersAsync(
+            new SaveEmployeePlanQuartersRequest(_deptA, 2029, [new EmployeePlanQuarterInput(_kpiId, _memberId, [100m, 100m, 100m, null], null)]),
+            _adminAccount, CancellationToken.None);
+        var matched = await plans.SaveQuartersAsync(
+            new SaveEmployeePlanQuartersRequest(_deptA, 2029, [new EmployeePlanQuarterInput(_kpiId, _memberId, [100m, 100m, 100m, 100m], ["USER", "USER", "USER", "SUGGESTED"])]),
+            _adminAccount, CancellationToken.None);
+        Assert.True(EmployeePlanService.QuarterDone(matched.Kpis.Single()));
+
+        var version = await plans.CreateDraftAsync(new CreateEmployeePlanDraftRequest(_deptA, 2029, "Bản A", "{\"kpis\":[]}"), _adminAccount, CancellationToken.None);
+        Assert.Single(await plans.ListDraftsAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
+
+        db.ChangeTracker.Clear();
+        await setup.PublishEmployeesAsync(anchor, _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        var sent = await plans.GetAsync(_deptA, 2029, _adminAccount, CancellationToken.None);
+        Assert.Equal(("SENT", "ACTIVE"), (sent.Status, sent.Kpis.Single().Status));
+        var summary = Assert.Single(await plans.ListAsync(_deptA, _adminAccount, CancellationToken.None));
+        Assert.Equal((2029, "SENT", 1, 1, 1), (summary.Year, summary.Status, summary.YearDone, summary.QuarterDone, summary.VersionCount));
+
+        var edit = await Assert.ThrowsAsync<ConflictException>(() => plans.SaveCellsAsync(
+            new SaveEmployeePlanCellsRequest(_deptA, 2029, [new EmployeePlanCellInput(_kpiId, _memberId, 350m, null)]),
+            _adminAccount, CancellationToken.None));
+        Assert.Equal(ErrorCodes.TargetInvalidState, edit.ErrorCode);
+        await Assert.ThrowsAsync<ConflictException>(() => plans.DeleteAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
+
+        await plans.DeleteDraftAsync(version.Id, _adminAccount, CancellationToken.None);
+        Assert.Empty(await plans.ListDraftsAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
     }
 
     private static Department Department(string code, DepartmentLevelType level, Guid? parent, DateTimeOffset now) => new()

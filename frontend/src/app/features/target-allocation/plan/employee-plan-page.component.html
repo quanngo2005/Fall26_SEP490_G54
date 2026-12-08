@@ -1,0 +1,401 @@
+@let t = localization.employeePlan;
+@let tp = localization.targetPlan;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <div class="page-heading">
+          <nav class="breadcrumb" [attr.aria-label]="tp.list.breadcrumbAria">
+            <button
+              type="button"
+              class="crumb"
+              [attr.title]="t.list.backToList"
+              (click)="backToList()"
+            >
+              {{t.list.title}}
+            </button>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{{year()}}</span>
+          </nav>
+          <h1>
+            {{t.title
+                .replace('{year}', '' + (year() ?? ''))
+                .replace('{dept}', store.plan()?.departmentName ?? '')}}
+          </h1>
+        </div>
+        @if (store.plan() && store.editable()) {
+          <div class="heading-row">
+            @if (step() !== 'review') {
+              <button
+                type="button"
+                class="view-switch"
+                [attr.aria-label]="t.viewSwitchAria"
+                [attr.aria-pressed]="view() === 'emp'"
+                (click)="toggleView()"
+              >
+                <span [class.on]="view() === 'kpi'">{{tp.byKpi}}</span>
+                <span [class.on]="view() === 'emp'">{{t.byEmployee}}</span>
+              </button>
+            }
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [attr.aria-expanded]="menu() === 'save'"
+                (click)="toggleMenu('save')"
+              >
+                {{tp.versions.button}}
+              </button>
+              @if (menu() === 'save') {
+                <div class="menu wide" role="dialog" [attr.aria-label]="tp.versions.button">
+                  <p class="status">
+                    {{activeVersionName()
+                        ? tp.versions.openLabel.replace('{name}', activeVersionName()!)
+                        : tp.versions.unsaved}}
+                  </p>
+                  <div class="version-actions">
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      (click)="saveNewVersion()"
+                    >
+                      {{tp.versions.saveNew}}
+                    </button>
+                    @if (store.activeDraftId()) {
+                      <button
+                        type="button"
+                        class="button button-primary"
+                        (click)="saveOpenVersion()"
+                      >
+                        {{tp.versions.saveOpen}}
+                      </button>
+                    }
+                  </div>
+                  <p class="status">{{t.versionsHint}}</p>
+                </div>
+              }
+            </span>
+          </div>
+        }
+      </div>
+
+      @if (loading()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{tp.loading}}</p>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          @if (noAccess()) {
+            <p>{{t.noAccess}}</p>
+          } @else {
+            <p>{{tp.loadFailed}}</p>
+            <button type="button" class="button button-secondary" (click)="load()">
+              {{tp.retry}}
+            </button>
+          }
+        </div>
+      } @else if (!store.editable()) {
+        <div class="state-card" role="status">
+          <p>{{t.notPublished.replace('{year}', '' + year())}}</p>
+          <button type="button" class="button button-primary" (click)="backToList()">
+            {{t.list.backToList}}
+          </button>
+        </div>
+      } @else {
+        @for (kpi of store.changedKpis(); track kpi.kpiId) {
+          <div class="banner" data-tone="warn" role="status">
+            <b>{{t.bmChange.title.replace('{kpi}', kpi.code)}}</b>
+            <span>{{t.bmChange.body
+                .replace('{from}', store.format(kpi.department.previousValue, kpi.unit))
+                .replace('{to}', store.format(kpi.department.year, kpi.unit))
+                .replace('{total}', store.format(store.total(kpi), kpi.unit))}}</span>
+            <span class="grow"></span>
+            <button type="button" class="button button-primary" (click)="splitDifference(kpi)">
+              {{t.bmChange.split}}
+            </button>
+          </div>
+        }
+        @if (store.isSent()) {
+          <div class="banner" data-tone="info" role="status">
+            <b>{{t.sentBanner}}</b>
+            <span>{{t.sentBody}}</span>
+            @if (store.dirty().size) {
+              <span class="grow"></span>
+              <b>{{t.dirtyCount.replace('{n}', '' + store.dirty().size)}}</b>
+            }
+          </div>
+        }
+
+        <nav class="steps" [attr.aria-label]="tp.stepsAria">
+          @for (s of stepIds; track s; let i = $index) {
+            @let done =
+              (s === 'year' && yearDone()) ||
+              (s === 'quarter' && quarterDone()) ||
+              (s === 'review' && store.isSent() && !store.dirty().size);
+            <button
+              type="button"
+              class="step"
+              [class.is-current]="step() === s"
+              [class.is-done]="done"
+              [attr.aria-current]="step() === s ? 'step' : null"
+              (click)="goTo(s)"
+            >
+              <i>{{done ? '✓' : i + 1}}</i
+              >{{t.steps[s].replace('{year}', '' + store.year())}}
+              @if (stepProgress(s); as p) {
+                <small class="step-count">{{p}}</small>
+              }
+            </button>
+          }
+        </nav>
+
+        @if (step() !== 'review') {
+          <section class="tiles">
+            @if (step() === 'year') {
+              <div class="tile" data-tone="ok">
+                <span>{{t.tiles.yearDone}}</span
+                ><b>{{counts().yearDone}}/{{counts().kpis}}</b>
+              </div>
+              <div class="tile" data-tone="warn">
+                <span>{{t.tiles.off}}</span
+                ><b>{{counts().off}}</b>
+              </div>
+              <div class="tile" data-tone="err">
+                <span>{{t.tiles.missing}}</span
+                ><b>{{counts().missingCells}}</b>
+              </div>
+            } @else {
+              <div class="tile" data-tone="ok">
+                <span>{{t.tiles.quarterDone}}</span
+                ><b>{{counts().quarterDone}}/{{counts().kpis}}</b>
+              </div>
+              <div class="tile" data-tone="err">
+                <span>{{t.tiles.quarterOpen}}</span
+                ><b>{{counts().quarterOpen}}</b>
+              </div>
+            }
+            <div class="tile" data-tone="info">
+              <span>{{tp.tiles.suggested}}</span
+              ><b>{{suggestedCount()}}</b>
+            </div>
+          </section>
+        }
+
+        @if (store.message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+
+        @if (step() !== 'review') {
+          <div class="toolbar">
+            <input
+              class="input search"
+              type="search"
+              [placeholder]="t.searchPlaceholder"
+              [attr.aria-label]="t.searchPlaceholder"
+              [value]="query()"
+              (input)="query.set($any($event.target).value)"
+            />
+            <div class="segments" role="radiogroup" [attr.aria-label]="tp.filterAria">
+              @for (seg of segments(); track seg.id) {
+                <button
+                  type="button"
+                  role="radio"
+                  [attr.aria-checked]="filter() === seg.id"
+                  [class.on]="filter() === seg.id"
+                  (click)="filter.set(seg.id)"
+                >
+                  {{seg.label}}
+                  <span [class.rdot]="seg.id === 'open' && seg.n > 0" class="n">{{seg.n}}</span>
+                </button>
+              }
+            </div>
+            <span class="pair">
+              <button
+                type="button"
+                [attr.aria-label]="tp.expandAll"
+                [attr.title]="tp.expandAll"
+                (click)="expandAll()"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 6l5 5 5-5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                [attr.aria-label]="tp.collapseAll"
+                [attr.title]="tp.collapseAll"
+                (click)="collapseAll()"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 10l5-5 5 5" />
+                </svg>
+              </button>
+            </span>
+            <span class="grow"></span>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb accent"
+                [attr.aria-expanded]="menu() === 'suggest'"
+                (click)="toggleMenu('suggest')"
+              >
+                ✦ {{tp.suggest}}
+              </button>
+              @if (menu() === 'suggest') {
+                <div class="menu wide" role="dialog" [attr.aria-label]="tp.suggest">
+                  @if (step() === 'year') {
+                    <label>
+                      {{t.employeeMethod}}
+                      <select
+                        class="select"
+                        (change)="setEmployeeMethod($any($event.target).value)"
+                      >
+                        @for (m of employeeMethods; track m) {
+                          <option [value]="m" [selected]="store.prefs().employeeMethod === m">
+                            {{t.methods.employee[m]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                    <p class="status">{{t.averageHint}}</p>
+                  } @else {
+                    <label>
+                      {{tp.quarterMethod}}
+                      <select class="select" (change)="setQuarterMethod($any($event.target).value)">
+                        @for (m of quarterMethods; track m) {
+                          <option [value]="m" [selected]="store.prefs().quarterMethod === m">
+                            {{t.methods.quarter[m]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  }
+                  <label>
+                    {{tp.rounding}}
+                    <select class="select" (change)="setStep($any($event.target).value)">
+                      @for (s of roundSteps; track s) {
+                        <option [value]="s" [selected]="store.prefs().moneyStep === s">
+                          {{roundLabel(s)}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  <button type="button" class="button button-primary" (click)="fillEmpty()">
+                    {{tp.fillEmpty}}
+                  </button>
+                </div>
+              }
+            </span>
+            <button
+              type="button"
+              class="tb danger"
+              [disabled]="!suggestedCount()"
+              (click)="clearSuggested()"
+            >
+              ✕ {{tp.clearSuggested}}{{suggestedCount() ? ' (' + suggestedCount() + ')' : ''}}
+            </button>
+            <button
+              type="button"
+              class="tb"
+              [disabled]="!store.canUndo()"
+              [attr.aria-label]="tp.undo"
+              [attr.title]="tp.undo"
+              (click)="store.undo()"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 3L2 6l3 3" />
+                <path d="M2 6h7.5a4 4 0 010 8H7" />
+              </svg>
+            </button>
+            <span class="menu-anchor">
+              <button
+                type="button"
+                class="tb"
+                [attr.aria-expanded]="menu() === 'display'"
+                (click)="toggleMenu('display')"
+              >
+                ⚙ {{tp.money[store.prefs().money]}}
+              </button>
+              @if (menu() === 'display') {
+                <div class="menu" role="dialog" [attr.aria-label]="tp.display">
+                  <label>
+                    {{tp.moneyUnit}}
+                    <select class="select" (change)="setMoney($any($event.target).value)">
+                      @for (u of moneyUnits; track u) {
+                        <option [value]="u" [selected]="store.prefs().money === u">
+                          {{tp.money[u]}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                </div>
+              }
+            </span>
+          </div>
+          <app-employee-plan-cards
+            [step]="step() === 'quarter' ? 'quarter' : 'year'"
+            [view]="view()"
+            [query]="query()"
+            [filter]="filter()"
+            (notify)="onNotify($event)"
+          />
+        } @else {
+          <app-employee-plan-review (back)="goTo('quarter')" (goStep)="goTo($event)" />
+        }
+
+        <footer class="plan-foot">
+          <span class="draft">{{store.isSent() ? t.sent : tp.draft}}</span>
+          @if (store.saving()) {
+            <span class="muted" role="status">{{tp.saving}}</span>
+          }
+          <span class="grow"></span>
+          @if (step() === 'year') {
+            <button type="button" class="button button-primary" (click)="goTo('quarter')">
+              {{t.nextQuarter}}
+            </button>
+          } @else if (step() === 'quarter') {
+            <button type="button" class="button button-secondary" (click)="goTo('year')">
+              {{tp.backYear}}
+            </button>
+            <button type="button" class="button button-primary" (click)="goTo('review')">
+              {{t.nextReview}}
+            </button>
+          }
+        </footer>
+      }
+    </main>
+  </div>
+</div>

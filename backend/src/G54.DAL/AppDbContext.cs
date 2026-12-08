@@ -25,6 +25,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TargetPlanDraft> TargetPlanDrafts { get; set; }
 
+    public virtual DbSet<EmployeePlanDraft> EmployeePlanDrafts { get; set; }
+
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
 
     public virtual DbSet<BusinessCampaign> BusinessCampaigns { get; set; }
@@ -1692,6 +1694,34 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.BranchId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_target_plan_draft_branch");
+        });
+
+        modelBuilder.Entity<EmployeePlanDraft>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("employee_plan_draft_pkey");
+
+            entity.ToTable("employee_plan_draft", table =>
+            {
+                table.HasCheckConstraint("ck_employee_plan_draft_year", "year >= 2000");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Payload).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").HasColumnName("payload");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.DepartmentId, e.Year }, "ix_employee_plan_draft_department_year");
+
+            entity.HasOne(d => d.Department).WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_employee_plan_draft_department");
         });
 
         modelBuilder.Entity<TargetAssignment>(entity =>

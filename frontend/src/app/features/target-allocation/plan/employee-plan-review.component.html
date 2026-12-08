@@ -1,0 +1,127 @@
+@let r = localization.employeePlan.review;
+@let c = checks();
+<section class="panel" [attr.aria-label]="r.checksTitle">
+  <h3>{{r.checksTitle}}</h3>
+  <ul class="checks">
+    <li>
+      <span class="pill" [attr.data-tone]="c.yearOpen.length ? 'err' : 'ok'">{{c.yearOpen.length ? r.block : r.pass}}</span>
+      <span class="grow">
+        {{r.checkYear}}
+        @if (c.yearOpen.length) {
+          <small>{{r.notDone.replace('{list}', list(c.yearOpen))}}</small>
+        }
+      </span>
+      @if (c.yearOpen.length) {
+        <button type="button" class="link" (click)="goStep.emit('year')">{{r.open}}</button>
+      }
+    </li>
+    <li>
+      <span class="pill" [attr.data-tone]="c.quarterOpen.length ? 'err' : 'ok'">{{c.quarterOpen.length ? r.block : r.pass}}</span>
+      <span class="grow">
+        {{r.checkQuarter}}
+        @if (c.quarterOpen.length) {
+          <small>{{r.notDone.replace('{list}', list(c.quarterOpen))}}</small>
+        }
+      </span>
+      @if (c.quarterOpen.length) {
+        <button type="button" class="link" (click)="goStep.emit('quarter')">{{r.open}}</button>
+      }
+    </li>
+    <li>
+      <span class="pill" [attr.data-tone]="c.suggested ? 'warn' : 'ok'">{{c.suggested ? r.note : r.pass}}</span>
+      <span class="grow">{{c.suggested ? r.suggestedLeft.replace('{n}', '' + c.suggested) : r.noSuggested}}</span>
+    </li>
+  </ul>
+</section>
+
+<div class="table-wrap">
+  <table class="people" [attr.aria-label]="r.tableAria">
+    <thead>
+      <tr>
+        <th scope="col">{{localization.employeePlan.col.employee}}</th>
+        <th scope="col">{{localization.employeePlan.col.position}}</th>
+        <th scope="col" class="num">{{localization.employeePlan.col.kpis}}</th>
+        <th scope="col" class="num">{{r.suggestedCol}}</th>
+        <th scope="col">{{r.ackCol}}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.id) {
+        <tr>
+          <td>
+            <b>{{row.name}}</b> <small>{{row.code}}</small>
+          </td>
+          <td>{{row.jobPositionName ?? '—'}}</td>
+          <td class="num">{{row.set}}/{{row.kpis}}</td>
+          <td class="num">{{row.suggested}}</td>
+          <td>
+            {{row.ackStatus ? r.ack[row.ackStatus] : r.ack.NONE}}
+            @if (row.changed) {
+              <span class="pill" data-tone="warn">{{r.changed}}</span>
+            }
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@if (error(); as e) {
+  <p class="message" data-kind="error" role="alert">{{e}}</p>
+}
+
+<div class="actions">
+  <button type="button" class="button button-secondary" (click)="back.emit()">{{r.back}}</button>
+  <span class="grow"></span>
+  @if (!store.isSent()) {
+    <button type="button" class="button button-primary" [disabled]="busy()" (click)="askPublish()">
+      {{r.publish}}
+    </button>
+  } @else if (store.dirty().size) {
+    <label class="reason">
+      {{r.reason}}
+      <input
+        class="input"
+        [value]="reason()"
+        [placeholder]="r.reasonPlaceholder"
+        (input)="reason.set($any($event.target).value); reasonError.set(false)"
+      />
+      @if (reasonError()) {
+        <small class="field-error">{{r.reasonRequired}}</small>
+      }
+    </label>
+    <button type="button" class="button button-primary" [disabled]="busy()" (click)="sendAgain()">
+      {{r.sendAgain}}
+    </button>
+  } @else {
+    <span class="muted">{{r.nothingChanged}}</span>
+  }
+</div>
+
+@if (confirming()) {
+  <div class="confirm-backdrop">
+    <div
+      class="confirm-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="ep-publish-title"
+      aria-describedby="ep-publish-body"
+    >
+      <h2 id="ep-publish-title">{{r.confirmTitle}}</h2>
+      <p id="ep-publish-body">{{r.confirmBody.replace('{n}', '' + store.employees().length)}}</p>
+      <div class="confirm-actions">
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="busy()"
+          (click)="confirming.set(false)"
+        >
+          {{r.cancel}}
+        </button>
+        <button type="button" class="button button-primary" [disabled]="busy()" (click)="publish()">
+          {{r.confirm}}
+        </button>
+      </div>
+    </div>
+  </div>
+}
