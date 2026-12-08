@@ -147,7 +147,10 @@ public sealed partial class EvaluationService(
                     kpi.TargetValue is > 0m ? kpi.TargetValue : null,
                     kpi.ResolvedActualValue ?? kpi.ActualValue,
                     kpi.AchievementPercentCapped,
-                    kpi.ComponentScore))
+                    kpi.ComponentScore,
+                    kpi.IsBaselineMet,
+                    kpi.IsIncentiveEligible,
+                    kpi.CapPoints))
                 .ToList();
 
             var normalizedGroupWeight = totalQuantitativeWeight > 0m

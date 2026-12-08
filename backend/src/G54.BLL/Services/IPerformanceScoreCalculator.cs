@@ -55,7 +55,10 @@ public sealed record ScoredKpi(
     decimal? AchievementPercentRaw,
     decimal? AchievementPercentCapped,
     decimal? ComponentScore,
-    decimal? ResolvedActualValue = null)
+    decimal? ResolvedActualValue = null,
+    bool IsBaselineMet = false,
+    bool IsIncentiveEligible = false,
+    decimal? CapPoints = null)
 {
     /// <summary>Both a target and progress exist, so the KPI is recorded in the KPI detail table.</summary>
     public bool HasContribution => TargetAssignmentId.HasValue && ActualValue.HasValue;

@@ -227,6 +227,8 @@ public static class SystemParameterCatalog
             o => o.EvalKpiMetThresholdPercent, (o, v) => o.EvalKpiMetThresholdPercent = v),
         Pct("evalKpiNearThresholdPercent", SystemParameterGroups.ScoringQa, 0, 200,
             o => o.EvalKpiNearThresholdPercent, (o, v) => o.EvalKpiNearThresholdPercent = v),
+        Dec("evalStandardKpiPoints", SystemParameterGroups.ScoringQa, 1m, 10000m,
+            o => o.EvalStandardKpiPoints, (o, v) => o.EvalStandardKpiPoints = v),
         Int("evalCommentMaxLength", SystemParameterGroups.ScoringQa, 50, 5000,
             o => o.EvalCommentMaxLength, (o, v) => o.EvalCommentMaxLength = v),
 
