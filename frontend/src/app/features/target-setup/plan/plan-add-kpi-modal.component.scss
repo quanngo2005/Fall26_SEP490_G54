@@ -1,4 +1,4 @@
-/* Add KPI dialog: two sides (catalogue pick, draft KPI). Colours follow the plan page. */
+/* Add KPI dialog: catalogue pick. Colours follow the plan page. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -45,7 +45,7 @@
 
 .sides {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
@@ -56,21 +56,12 @@
   gap: 10px;
   min-height: 0;
   padding: 16px 18px;
-  &:first-child {
-    border-right: 1px solid #e4e4e7;
-  }
   h3 {
     margin: 0;
     font-size: 13px;
     font-weight: 700;
     color: #3f3f46;
   }
-}
-
-.note {
-  margin: 0;
-  color: #71717a;
-  font-size: 12.5px;
 }
 
 .list {
@@ -122,26 +113,6 @@
   font-size: 13px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12.5px;
-  color: #3f3f46;
-  small {
-    color: #71717a;
-  }
-  .bad {
-    color: #b3261e;
-  }
-}
-
-.two {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .foot {
   display: flex;
   align-items: center;
@@ -153,16 +124,5 @@
   .count {
     color: #52525b;
     font-size: 12.5px;
-  }
-}
-
-@media (max-width: 760px) {
-  .sides {
-    grid-template-columns: 1fr;
-    overflow: auto;
-  }
-  .side:first-child {
-    border-right: 0;
-    border-bottom: 1px solid #e4e4e7;
   }
 }

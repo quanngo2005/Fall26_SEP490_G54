@@ -497,9 +497,7 @@
         <app-plan-add-kpi-modal
           [year]="plan.year"
           [catalog]="plan.catalog"
-          [planCodes]="planCodes()"
           (addCatalog)="onAddCatalog($event)"
-          (addTemp)="onAddTemp($event)"
           (closed)="showAddKpi.set(false)"
         />
       }

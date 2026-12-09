@@ -9,7 +9,6 @@ import { DepartmentService } from '../../../core/department.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetSetup } from '../../../core/target-assignment.models';
 import { TargetAssignmentService } from '../../../core/target-assignment.service';
-import { TempKpiDefinition } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { ImportBranchTargetModalComponent } from '../../target-overview/import-branch-target-modal/import-branch-target-modal.component';
@@ -53,7 +52,6 @@ const NO_BRANCH = 'NO_BRANCH';
     ImportBranchTargetModalComponent,
   ],
   providers: [TargetPlanStore],
-  host: { '(window:beforeunload)': 'warnUnsaved($event)' },
   templateUrl: './target-plan-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -159,8 +157,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     return this.step() === 'quarter' ? this.store.suggestedQuarterCount() : this.counts().suggested;
   });
 
-  /** Codes already on the plan, catalogue and draft KPIs alike. */
-  protected readonly planCodes = computed(() => (this.store.plan()?.kpis ?? []).map((k) => k.code));
   protected readonly activeVersionName = computed(
     () => this.store.drafts().find((d) => d.id === this.store.activeDraftId())?.name ?? null,
   );
@@ -247,15 +243,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   protected onAddCatalog(kpiIds: string[]): void {
     this.store.updateKpis(kpiIds, []);
-    this.showAddKpi.set(false);
-  }
-
-  protected onAddTemp(definition: TempKpiDefinition): void {
-    this.store.addTempKpi(definition);
-    this.store.notify(
-      'ok',
-      this.localization.targetPlan.kpiModal.addedDraft.replace('{code}', definition.code),
-    );
     this.showAddKpi.set(false);
   }
 
@@ -407,24 +394,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       .subscribe({ next: (setup) => this.setup.set(setup), error: () => this.setup.set(null) });
   }
 
-  /** KPIs made in the draft live only in the browser: the browser asks before leaving. */
-  protected warnUnsaved(event: BeforeUnloadEvent): void {
-    if (this.store.tempKpis().length) {
-      event.preventDefault();
-    }
-  }
-
   protected askPublish(): void {
-    const temp = this.store.tempKpis();
-    if (temp.length) {
-      this.publishError.set(
-        this.localization.targetPlan.kpiModal.publishBlocked.replace(
-          '{codes}',
-          temp.map((k) => k.code).join(', '),
-        ),
-      );
-      return;
-    }
     if (this.setup()?.canPublish) {
       this.publishError.set(null);
       this.confirmingPublish.set(true);

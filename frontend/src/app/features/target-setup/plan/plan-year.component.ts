@@ -288,13 +288,8 @@ export class PlanYearComponent extends LocalizedComponent {
     this.store.saveCells(target.cells, target.label);
   }
 
-  /** A KPI made in this draft has no server row: it is only dropped from the screen. */
   protected removeKpi(kpi: PlanKpi): void {
-    if (this.store.isTempKpi(kpi)) {
-      this.store.removeTempKpi(kpi.code);
-    } else {
-      this.store.updateKpis([], [kpi.kpiId]);
-    }
+    this.store.updateKpis([], [kpi.kpiId]);
   }
 
   // ---------------------------------------------------------------- card line helpers

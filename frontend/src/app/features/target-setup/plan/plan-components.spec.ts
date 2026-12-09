@@ -502,30 +502,6 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     ]);
   });
 
-  it('drops a KPI made in the draft without a request when its remove button is clicked', () => {
-    const plan = samplePlan({ d1: 700, d2: 300 });
-    const api = planApi(plan);
-    const store = storeWith(plan, api);
-    store.addTempKpi({
-      code: 'KPI_NHAP',
-      name: 'KPI nháp',
-      unit: 'khách',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_BETTER',
-      groupName: 'Nhóm nháp',
-    });
-    const fixture = TestBed.createComponent(PlanYearComponent);
-    fixture.detectChanges();
-    const remove = [...fixture.nativeElement.querySelectorAll('.icon-btn')].find(
-      (b: HTMLButtonElement) => b.getAttribute('aria-label')?.includes('KPI_NHAP'),
-    ) as HTMLButtonElement;
-
-    remove.click();
-
-    expect(api.updateKpis).not.toHaveBeenCalled();
-    expect(store.kpis().map((k) => k.code)).not.toContain('KPI_NHAP');
-  });
-
   it('unpicks a row clicked again, so the button clears the whole KPI again', () => {
     storeWith(samplePlan({ d1: 700, d2: 300 }));
     const fixture = TestBed.createComponent(PlanYearComponent);
@@ -735,28 +711,6 @@ describe('TargetPlanPageComponent', () => {
       [],
       jasmine.objectContaining({ queryParams: {}, replaceUrl: true }),
     );
-  });
-
-  it('refuses to publish while the plan holds KPIs made in the draft', () => {
-    const { fixture } = render(samplePlan());
-    fixture.debugElement.injector.get(TargetPlanStore).addTempKpi({
-      code: 'KPI_NHAP',
-      name: 'KPI nháp',
-      unit: 'khách',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_BETTER',
-      groupName: 'Nhóm nháp',
-    });
-    const page = fixture.componentInstance as unknown as {
-      askPublish(): void;
-      publishError(): string | null;
-      confirmingPublish(): boolean;
-    };
-
-    page.askPublish();
-
-    expect(page.publishError()).toContain('KPI_NHAP');
-    expect(page.confirmingPublish()).toBeFalse();
   });
 
   it('saves the plan on screen as a new version from the header', () => {
