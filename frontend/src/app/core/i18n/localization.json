@@ -3014,43 +3014,195 @@
           "backToList": "Danh sách năm"
         },
         "period": {
-          "loading": "Đang tải kỳ…",
+          "loading": "Đang tải số liệu kỳ…",
           "loadFailed": "Không tải được số liệu của kỳ.",
-          "edit": "Chỉnh sửa",
-          "back": "Quay lại",
+          "breadcrumbAria": "Đường dẫn kỳ",
+          "fullYear": "Cả năm {year}",
+          "quarter": "Quý {n}",
+          "month": "Tháng {n}",
+          "periodName": {
+            "YEAR": "năm {year}",
+            "Q": "quý {n}/{year}",
+            "M": "tháng {n}/{year}"
+          },
+          "title": {
+            "view": "Theo dõi chỉ tiêu {period} · {dept}",
+            "edit": "Điều chỉnh giao chỉ tiêu {period} · {dept}",
+            "ended": "Kết quả chỉ tiêu {period} · {dept}"
+          },
+          "sub": {
+            "CURRENT": "{from} – {to} · ngày {day}/{days} · còn {left} ngày",
+            "ENDED": "{from} – {to} · đã kết thúc, số liệu chốt, chỉ xem",
+            "UPCOMING": "{from} – {to} · chưa đến kỳ",
+            "edit": "Chỉ chuyển chỉ tiêu giữa nhân viên; tổng giao mỗi KPI phải bằng KH {period} của phòng"
+          },
           "state": {
             "ENDED": "Đã kết thúc",
-            "CURRENT": "Đang chạy",
-            "UPCOMING": "Sắp tới"
+            "CURRENT": "Đang thực hiện",
+            "UPCOMING": "Chưa đến kỳ"
           },
-          "kpi": "KPI",
-          "target": "Kế hoạch",
-          "actual": "Thực tế",
-          "toDate": "đến hôm nay",
-          "reached": "Đạt",
-          "pace": "Nhịp",
-          "paceHint": "so với mức cần đạt đến hôm nay",
-          "chartAria": "Kế hoạch và thực tế theo kỳ con của {kpi}",
-          "today": "hôm nay",
-          "quarters": "Các quý",
-          "months": "Các tháng",
-          "employees": "Nhân viên",
-          "employee": "Nhân viên",
-          "total": "Tổng",
-          "notYet": "chưa tới",
-          "derivedHint": "Tháng chưa có số riêng: chia đều từ quý",
-          "cellAria": "Kế hoạch của {name}",
-          "balanced": "Tổng nhân viên giữ đúng {total}.",
-          "over": "Đang vượt {n}: giảm ở người khác cho bằng.",
-          "short": "Đang thiếu {n}: tăng ở người khác cho bằng.",
-          "reason": "Lý do điều chỉnh",
-          "reasonPlaceholder": "Ví dụ: chuyển khách hàng lớn sang Hà",
-          "reasonRequired": "Nhập lý do điều chỉnh.",
-          "mustMatch": "Tổng nhân viên phải giữ đúng {total}.",
-          "invalidNumber": "Có ô chưa phải số hợp lệ.",
+          "navAria": "Chọn kỳ",
+          "strip": {
+            "title": "Trạng thái KPI {period}",
+            "endedTitle": "Kết quả KPI {period}",
+            "editTitle": "Điều chỉnh",
+            "all": "Tất cả",
+            "standard": "TĐ chuẩn {period}",
+            "standardValue": "{pct}% · ngày {day}/{days}",
+            "ended": "Kỳ đã kết thúc",
+            "endedValue": "{date} · không điều chỉnh",
+            "changed": "KPI đã thay đổi",
+            "balanced": "KPI cân đối",
+            "people": "Nhân viên thay đổi KH"
+          },
+          "status": {
+            "DONE": "Hoàn thành",
+            "ON_TRACK": "Đúng tiến độ",
+            "SLOW": "Chậm tiến độ",
+            "AT_RISK": "Nguy cơ không HT",
+            "MISSED": "Không hoàn thành",
+            "NONE": "—"
+          },
+          "glossaryAria": "Giải thích các cột",
+          "terms": {
+            "target": {
+              "term": "KH",
+              "def": "kế hoạch giao cho {period}"
+            },
+            "actual": {
+              "term": "TH lũy kế",
+              "def": "thực hiện hợp lệ từ đầu kỳ đến hết {today}"
+            },
+            "pct": {
+              "term": "% HTKH",
+              "def": "= TH lũy kế ÷ KH"
+            },
+            "standard": {
+              "term": "TĐ chuẩn",
+              "def": "= ngày đã qua ÷ ngày của kỳ = {day}/{days} = {pct}%"
+            },
+            "gap": {
+              "term": "Chênh TĐ",
+              "def": "= % HTKH − TĐ chuẩn (điểm %)"
+            },
+            "left": {
+              "term": "Còn phải TH",
+              "def": "= KH − TH lũy kế, cần đạt trong {left} ngày còn lại"
+            },
+            "status": {
+              "term": "Trạng thái",
+              "def": "Hoàn thành: % HTKH ≥ 100% · Đúng tiến độ: Chênh TĐ ≥ 0 · Chậm tiến độ: Chênh TĐ từ −10 đến dưới 0 · Nguy cơ không HT: Chênh TĐ dưới −10 điểm"
+            },
+            "actualEnded": {
+              "term": "TH cả kỳ",
+              "def": "thực hiện hợp lệ từ {from} đến {to}"
+            },
+            "pctEnded": {
+              "term": "% HTKH",
+              "def": "= TH cả kỳ ÷ KH"
+            },
+            "missing": {
+              "term": "Còn thiếu",
+              "def": "= KH − TH cả kỳ (nếu dương)"
+            },
+            "result": {
+              "term": "Kết quả",
+              "def": "Hoàn thành: % HTKH ≥ 100% · Không hoàn thành: % HTKH dưới 100%"
+            },
+            "now": {
+              "term": "KH hiện tại",
+              "def": "KH {period} đang giao"
+            },
+            "next": {
+              "term": "KH mới",
+              "def": "số sau điều chỉnh, ô sửa được"
+            },
+            "delta": {
+              "term": "Tăng/giảm",
+              "def": "= KH mới − KH hiện tại"
+            },
+            "balance": {
+              "term": "Cân đối",
+              "def": "tổng KH mới = KH {period} của phòng"
+            },
+            "pctNext": {
+              "term": "% HTKH mới",
+              "def": "= TH lũy kế ÷ KH mới"
+            },
+            "scope": {
+              "term": "Phạm vi",
+              "def": "cập nhật KH kỳ này và KH quý, năm của nhân viên"
+            }
+          },
+          "col": {
+            "kpi": "KPI",
+            "unit": "ĐVT",
+            "target": "KH {period}",
+            "actual": "TH lũy kế",
+            "actualEnded": "TH cả kỳ",
+            "pct": "% HTKH",
+            "gap": "Chênh TĐ",
+            "onTrack": "NV đúng tiến độ",
+            "done": "NV hoàn thành",
+            "status": "Trạng thái",
+            "result": "Kết quả",
+            "left": "Còn phải TH",
+            "missing": "Còn thiếu",
+            "now": "KH hiện tại",
+            "next": "KH mới",
+            "delta": "Tăng/giảm",
+            "pctNext": "% HTKH mới",
+            "statusNext": "Trạng thái mới",
+            "employee": "Nhân viên",
+            "running": "(đang TH)"
+          },
+          "points": "{n} điểm",
+          "expandAria": "Mở chi tiết {kpi}",
+          "chart": {
+            "title": "{kpi} · KH và TH theo {by}",
+            "byMonth": "tháng",
+            "byWeek": "tuần",
+            "sub": "ĐVT: {unit}",
+            "subWeek": "KH tuần = KH tháng chia theo số ngày của tuần · ĐVT: {unit}",
+            "target": "KH",
+            "actual": "TH lũy kế",
+            "future": "KH phần chưa tới",
+            "hint": "Số trên cột = giá trị · số dưới nhãn = % HTKH",
+            "today": "hôm nay {date}",
+            "aria": "KH và TH của {kpi}",
+            "week": "Ngày {range}"
+          },
+          "note": {
+            "sort": "Xếp % HTKH thấp trước.",
+            "children": "Cột {kind} ghi TH / KH; bấm tên cột để mở kỳ đó.",
+            "quarters": "Q1–Q4",
+            "months": "tháng",
+            "edit": "Sửa ở cột KH mới. Tổng KH mới {sum} / KH phòng {total}.",
+            "ended": "Số liệu chốt ngày {date}.",
+            "notTracked": "KPI không cộng dồn: chỉ xem KH và TH, không xét tiến độ."
+          },
+          "total": "Cả phòng ({n} nhân viên)",
+          "totalEdit": "Tổng / KH phòng",
+          "foot": {
+            "CURRENT": "{period} · ngày {day}/{days} · còn {left} ngày",
+            "ENDED": "{period} · số liệu chốt {date} · chỉ xem",
+            "UPCOMING": "{period} · chưa đến kỳ",
+            "editing": "Đang điều chỉnh",
+            "balanced": "Cân đối {ok}/{n} KPI"
+          },
+          "adjust": "Điều chỉnh giao chỉ tiêu",
+          "openCurrent": "Mở kỳ đang thực hiện",
           "cancel": "Huỷ",
           "save": "Lưu điều chỉnh",
-          "saved": "Đã lưu điều chỉnh {n} người; họ cần xác nhận lại.",
+          "saving": "Đang lưu…",
+          "reason": "Lý do điều chỉnh",
+          "reasonPlaceholder": "Ví dụ: nhân viên nghỉ phép, chuyển chỉ tiêu sang người khác",
+          "reasonRequired": "Nhập lý do điều chỉnh.",
+          "mustMatch": "{kpi}: tổng KH mới phải bằng {total}.",
+          "invalidNumber": "Có ô chưa phải số hợp lệ.",
+          "nothingChanged": "Chưa có ô nào thay đổi.",
+          "cellAria": "KH mới của {name}, {kpi}",
+          "saved": "Đã lưu điều chỉnh {n} ô; nhân viên liên quan cần xác nhận lại.",
           "saveFailed": "Không lưu được điều chỉnh."
         }
       },
@@ -8855,43 +9007,195 @@
         },
         "period": {
           "loading": "Loading the period…",
-          "loadFailed": "Couldn't load the period.",
-          "edit": "Edit",
-          "back": "Back",
+          "loadFailed": "Could not load the period.",
+          "breadcrumbAria": "Period path",
+          "fullYear": "Full year {year}",
+          "quarter": "Q{n}",
+          "month": "Month {n}",
+          "periodName": {
+            "YEAR": "year {year}",
+            "Q": "Q{n} {year}",
+            "M": "month {n}/{year}"
+          },
+          "title": {
+            "view": "Target tracking {period} · {dept}",
+            "edit": "Reassign targets {period} · {dept}",
+            "ended": "Target results {period} · {dept}"
+          },
+          "sub": {
+            "CURRENT": "{from} – {to} · day {day}/{days} · {left} days left",
+            "ENDED": "{from} – {to} · ended, figures closed, view only",
+            "UPCOMING": "{from} – {to} · not started",
+            "edit": "Only move targets between employees; each KPI must still add up to the department plan for {period}"
+          },
           "state": {
             "ENDED": "Ended",
             "CURRENT": "In progress",
-            "UPCOMING": "Upcoming"
+            "UPCOMING": "Not started"
           },
-          "kpi": "KPI",
-          "target": "Plan",
-          "actual": "Actual",
-          "toDate": "to date",
-          "reached": "Reached",
-          "pace": "Pace",
-          "paceHint": "vs what was due by today",
-          "chartAria": "Plan and actual by sub-period of {kpi}",
-          "today": "today",
-          "quarters": "Quarters",
-          "months": "Months",
-          "employees": "Employees",
-          "employee": "Employee",
-          "total": "Total",
-          "notYet": "not yet",
-          "derivedHint": "No month number yet: the quarter split evenly",
-          "cellAria": "Plan of {name}",
-          "balanced": "Employees still add up to {total}.",
-          "over": "{n} over: lower someone else to match.",
-          "short": "{n} short: raise someone else to match.",
-          "reason": "Reason for the change",
-          "reasonPlaceholder": "For example: moved a large client to Ha",
-          "reasonRequired": "Enter a reason for the change.",
-          "mustMatch": "Employees must still add up to {total}.",
-          "invalidNumber": "Some cells aren't valid numbers.",
+          "navAria": "Choose a period",
+          "strip": {
+            "title": "KPI status {period}",
+            "endedTitle": "KPI results {period}",
+            "editTitle": "Reassignment",
+            "all": "All",
+            "standard": "Standard progress {period}",
+            "standardValue": "{pct}% · day {day}/{days}",
+            "ended": "Period ended",
+            "endedValue": "{date} · no changes",
+            "changed": "KPIs changed",
+            "balanced": "KPIs balanced",
+            "people": "Employees with a new plan"
+          },
+          "status": {
+            "DONE": "Achieved",
+            "ON_TRACK": "On track",
+            "SLOW": "Behind",
+            "AT_RISK": "At risk",
+            "MISSED": "Not achieved",
+            "NONE": "—"
+          },
+          "glossaryAria": "What the columns mean",
+          "terms": {
+            "target": {
+              "term": "Plan",
+              "def": "target assigned for {period}"
+            },
+            "actual": {
+              "term": "Actual to date",
+              "def": "valid results from the start of the period to the end of {today}"
+            },
+            "pct": {
+              "term": "% of plan",
+              "def": "= actual to date ÷ plan"
+            },
+            "standard": {
+              "term": "Standard",
+              "def": "= days gone ÷ days of the period = {day}/{days} = {pct}%"
+            },
+            "gap": {
+              "term": "Gap",
+              "def": "= % of plan − standard progress (points)"
+            },
+            "left": {
+              "term": "Still to do",
+              "def": "= plan − actual to date, within the {left} days left"
+            },
+            "status": {
+              "term": "Status",
+              "def": "Achieved: % of plan ≥ 100% · On track: gap ≥ 0 · Behind: gap from −10 to below 0 · At risk: gap below −10 points"
+            },
+            "actualEnded": {
+              "term": "Actual",
+              "def": "valid results from {from} to {to}"
+            },
+            "pctEnded": {
+              "term": "% of plan",
+              "def": "= actual ÷ plan"
+            },
+            "missing": {
+              "term": "Shortfall",
+              "def": "= plan − actual (when positive)"
+            },
+            "result": {
+              "term": "Result",
+              "def": "Achieved: % of plan ≥ 100% · Not achieved: % of plan below 100%"
+            },
+            "now": {
+              "term": "Current plan",
+              "def": "plan assigned for {period}"
+            },
+            "next": {
+              "term": "New plan",
+              "def": "the number after the change, editable"
+            },
+            "delta": {
+              "term": "Change",
+              "def": "= new plan − current plan"
+            },
+            "balance": {
+              "term": "Balanced",
+              "def": "new plans add up to the department plan for {period}"
+            },
+            "pctNext": {
+              "term": "New % of plan",
+              "def": "= actual to date ÷ new plan"
+            },
+            "scope": {
+              "term": "Scope",
+              "def": "updates this period and the employee quarter and year plans"
+            }
+          },
+          "col": {
+            "kpi": "KPI",
+            "unit": "Unit",
+            "target": "Plan {period}",
+            "actual": "Actual to date",
+            "actualEnded": "Actual",
+            "pct": "% of plan",
+            "gap": "Gap",
+            "onTrack": "Employees on track",
+            "done": "Employees achieved",
+            "status": "Status",
+            "result": "Result",
+            "left": "Still to do",
+            "missing": "Shortfall",
+            "now": "Current plan",
+            "next": "New plan",
+            "delta": "Change",
+            "pctNext": "New % of plan",
+            "statusNext": "New status",
+            "employee": "Employee",
+            "running": "(in progress)"
+          },
+          "points": "{n} pts",
+          "expandAria": "Open the details of {kpi}",
+          "chart": {
+            "title": "{kpi} · plan and actual by {by}",
+            "byMonth": "month",
+            "byWeek": "week",
+            "sub": "Unit: {unit}",
+            "subWeek": "Weekly plan = monthly plan split by the days of the week · unit: {unit}",
+            "target": "Plan",
+            "actual": "Actual to date",
+            "future": "Plan still ahead",
+            "hint": "Numbers on bars = values · under the label = % of plan",
+            "today": "today {date}",
+            "aria": "Plan and actual of {kpi}",
+            "week": "Days {range}"
+          },
+          "note": {
+            "sort": "Lowest % of plan first.",
+            "children": "The {kind} columns show actual / plan; click a column name to open that period.",
+            "quarters": "Q1–Q4",
+            "months": "month",
+            "edit": "Edit the new plan column. New total {sum} / department plan {total}.",
+            "ended": "Figures closed on {date}.",
+            "notTracked": "Non-additive KPI: plan and actual only, no progress status."
+          },
+          "total": "Department ({n} employees)",
+          "totalEdit": "Total / department plan",
+          "foot": {
+            "CURRENT": "{period} · day {day}/{days} · {left} days left",
+            "ENDED": "{period} · figures closed {date} · view only",
+            "UPCOMING": "{period} · not started",
+            "editing": "Reassigning",
+            "balanced": "Balanced {ok}/{n} KPIs"
+          },
+          "adjust": "Reassign targets",
+          "openCurrent": "Open the running period",
           "cancel": "Cancel",
-          "save": "Save change",
-          "saved": "Change saved for {n} people; they need to reconfirm.",
-          "saveFailed": "Couldn't save the change."
+          "save": "Save changes",
+          "saving": "Saving…",
+          "reason": "Reason for the change",
+          "reasonPlaceholder": "For example: employee on leave, targets moved to colleagues",
+          "reasonRequired": "Enter the reason for the change.",
+          "mustMatch": "{kpi}: the new plans must add up to {total}.",
+          "invalidNumber": "Some cells are not valid numbers.",
+          "nothingChanged": "No cell has changed yet.",
+          "cellAria": "New plan of {name}, {kpi}",
+          "saved": "Saved {n} cells; the employees concerned must confirm again.",
+          "saveFailed": "Could not save the changes."
         }
       },
       "kpiCatalog": {

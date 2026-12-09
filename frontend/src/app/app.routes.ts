@@ -129,6 +129,15 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'target-allocation/:year/:period',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Theo dõi chỉ tiêu nhân viên',
+    loadComponent: () =>
+      import('./features/target-allocation/period/employee-period-page.component').then(
+        (m) => m.EmployeePeriodPageComponent,
+      ),
+  },
+  {
     path: 'target-allocation/:year',
     canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
     title: 'Giao chỉ tiêu nhân viên',
