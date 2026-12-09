@@ -16,7 +16,12 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { BarGroup, PlanBarsComponent, PlanQuarterChartComponent } from './plan-charts.component';
+import {
+  BarGroup,
+  niceStep,
+  PlanBarsComponent,
+  PlanQuarterChartComponent,
+} from './plan-charts.component';
 import {
   GridCell,
   GridChange,
@@ -424,13 +429,7 @@ describe('PlanQuarterSummaryComponent', () => {
       [27, 24, 25],
       [30, 33, 30],
     ]);
-    expect(bars.map((b) => b.note)).toEqual([
-      'TT 2026: 19%',
-      'TT 2026: 24%',
-      'TT 2026: 24%',
-      'TT 2026: 33%',
-    ]);
-    expect(bars.map((b) => b.noteTone)).toEqual(['up', 'muted', 'up', 'down']);
+    expect(bars.every((b) => b.note === undefined)).toBeTrue();
     expect(fixture.nativeElement.querySelector('.shift')?.textContent).toContain(
       'Q4 kế hoạch 30%, thực tế 2026 là 33%',
     );
@@ -445,6 +444,12 @@ describe('PlanQuarterSummaryComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chưa có số liệu');
     expect(fixture.nativeElement.querySelector('.shift')).toBeNull();
+  });
+
+  it('uses round y-axis steps', () => {
+    expect(niceStep(8.8 / 3)).toBe(5);
+    expect(niceStep(2.2)).toBe(2.5);
+    expect(niceStep(1700)).toBe(2000);
   });
 
   it('splits shares by largest remainder so they add up to 100', () => {
