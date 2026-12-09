@@ -236,8 +236,9 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var scopes = await QueryAsync("SELECT DISTINCT scope FROM role_permission ORDER BY scope");
         Assert.All(scopes, scope => Assert.Contains(scope, StandardScopes));
         Assert.Contains("SUBMISSION_CREATE=Own", await GrantsAsync("DEPT_MANAGER"));
-        Assert.Contains("QUEUE_COUNTER_OPERATE=Own", await GrantsAsync("EMPLOYEE"));
-        Assert.Contains("QUEUE_COUNTER_SUPERVISE=Dept", await GrantsAsync("DEPT_MANAGER"));
+        Assert.DoesNotContain("QUEUE_COUNTER_OPERATE=Own", await GrantsAsync("EMPLOYEE"));
+        Assert.DoesNotContain("QUEUE_COUNTER_SUPERVISE=Dept", await GrantsAsync("DEPT_MANAGER"));
+        Assert.DoesNotContain("QUEUE_COUNTER_SUPERVISE=Branch", await GrantsAsync("BRANCH_MANAGER"));
         Assert.DoesNotContain("SUBMISSION_CREATE=Own", await GrantsAsync("BRANCH_MANAGER"));
     }
 

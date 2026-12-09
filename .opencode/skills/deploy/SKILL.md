@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Use when running, containerizing, configuring, or deploying the G54 API, Angular frontend, PostgreSQL, Redis, pgAdmin, DbMigrator, or optional G54-Queue integration, or when editing run.ps1, run-api.ps1, run-frontend.ps1, run.sh, Dockerfiles, docker-compose, replace_env.sh, or nginx.conf.
+description: Use when running, containerizing, configuring, or deploying the G54 API, Angular frontend, PostgreSQL, Redis, pgAdmin, or DbMigrator, or when editing run.ps1, run-api.ps1, run-frontend.ps1, run.sh, Dockerfiles, docker-compose, replace_env.sh, or nginx.conf.
 ---
 
 # Deploy & Local Runtime
@@ -23,7 +23,7 @@ Startup chain: `postgres (healthy) -> migrator (exited 0) -> redis (healthy) -> 
 
 - **Native dev (Docker infra + hot-reload API & Angular)**: `./run.ps1` (Windows) or `./run.sh` (Unix)
 - **Reset dev sample business data & reseed**: `./run.ps1 -ResetDevData`
-- **Run only native API (`http://localhost:5000`)**: `./run-api.ps1` (auto-reads `docker/.env` and optional sibling `../G54-Queue/.env`)
+- **Run only native API (`http://localhost:5000`)**: `./run-api.ps1` (auto-reads `docker/.env`)
 - **Run only native frontend (`http://localhost:4200`)**: `./run-frontend.ps1`
 - **Full stack in Docker**: `./run.ps1 -Docker` or `docker compose --env-file docker/.env -f docker/docker-compose.yml up --build -d`
 - **Stop**: `./run.ps1 -Stop`

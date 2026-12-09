@@ -40,8 +40,7 @@ public sealed class MyDashboardService(
 
         var role = caller.JobPositionCode switch
         {
-            JobPositionCodes.Teller or JobPositionCodes.TellerManager => "TELLER",
-            JobPositionCodes.Sales or JobPositionCodes.SalesManager => "SALES",
+            JobPositionCodes.Sales or JobPositionCodes.SalesManager or JobPositionCodes.PgdDirector => "SALES",
             _ => "OTHER"
         };
 
@@ -240,9 +239,8 @@ public sealed class MyDashboardService(
                     SumDenominator = g.Sum(x => x.Denominator ?? 0m)
                 });
 
-        // A department head runs the KPIs of the staff they lead: a teller head is scored like a teller, a sales head like sales.
-        var isTeller = caller.JobPositionCode is JobPositionCodes.Teller or JobPositionCodes.TellerManager;
-        var isSales = caller.JobPositionCode is JobPositionCodes.Sales or JobPositionCodes.SalesManager;
+        // A department head runs the KPIs of the sales staff they lead.
+        var isSales = caller.JobPositionCode is JobPositionCodes.Sales or JobPositionCodes.SalesManager or JobPositionCodes.PgdDirector;
 
         if (isSales)
         {

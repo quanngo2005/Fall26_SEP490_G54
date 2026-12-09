@@ -52,7 +52,7 @@ Strict dependency direction: `G54.Api -> G54.BLL -> G54.DAL`. `G54.DbMigrator ->
 ## Authorization, Role Sync & Anti-IDOR (Fail-Closed)
 
 - Align every `[HasPermission(resource, action, scope)]` with `docs/api/ROLE_PERMISSION_MATRIX_CONTRACT.md` (`Own | Dept | Branch | All`).
-- Account role strictly follows JobPosition (`PositionMapping`: `TELLER`/`SALES` -> `EMPLOYEE`; `TELLER_MANAGER`/`SALES_MANAGER`/`PGD_DIRECTOR` -> `DEPT_MANAGER`; `BRANCH_MANAGER` -> `BRANCH_MANAGER`; `QA` -> `VERIFIER`; `HR_OFFICER` -> `HR_OFFICER`; `SYS_ADMIN` -> `SYSTEM_ADMIN`). Reject mismatches with `400 ROLE_POSITION_MISMATCH`.
+- Account role strictly follows JobPosition (`PositionMapping`: `SALES` -> `EMPLOYEE`; `SALES_MANAGER`/`PGD_DIRECTOR` -> `DEPT_MANAGER`; `BRANCH_MANAGER` -> `BRANCH_MANAGER`; `QA` -> `VERIFIER`; `HR_OFFICER` -> `HR_OFFICER`; `SYS_ADMIN` -> `SYSTEM_ADMIN`). Reject mismatches with `400 ROLE_POSITION_MISMATCH`.
 - Enforce Maker != Checker (`BR-02`): users cannot verify or approve their own submissions/requests.
 - Any endpoint without `[HasPermission]` (self-scoped `/me`, `/my-*`, or shared lookup catalogs) **fails `SEC-BE-H10`** unless:
   1. Ownership/department scope is strictly enforced in the BLL service from JWT claims,
