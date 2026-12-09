@@ -154,8 +154,11 @@ export class TargetPlanStore {
 
   /** Departments assigned the KPI: a number, and for a SUM KPI not 0 (empty or 0 means not assigned). */
   assignedDepts(kpi: PlanKpi) {
+    // 0 is a real target on a lower-is-better KPI (risk events, complaints)
     return this.deptCells(kpi).filter(
-      (d) => d.year.value !== null && (d.year.value !== 0 || !this.isSum(kpi)),
+      (d) =>
+        d.year.value !== null &&
+        (d.year.value !== 0 || !this.isSum(kpi) || kpi.direction !== 'HIGHER_BETTER'),
     );
   }
 

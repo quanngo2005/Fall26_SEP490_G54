@@ -33,9 +33,12 @@ public sealed partial class TargetSetupService(
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
-    /// <summary>A department or employee row with 0 on a SUM KPI is not assigned that KPI.</summary>
-    private static bool IsUnassigned(TargetAssignment row, KpiAggregationType aggregation) =>
-        row.TargetValue == 0 && aggregation == KpiAggregationType.Sum;
+    /// <summary>
+    /// A department or employee row with 0 on a SUM KPI where more is better is not assigned that KPI. On a
+    /// lower-is-better KPI (risk events, complaints) 0 is a real target and stays.
+    /// </summary>
+    private static bool IsUnassigned(TargetAssignment row, KpiDefinition kpi) =>
+        row.TargetValue == 0 && kpi.AggregationType == KpiAggregationType.Sum && kpi.Direction == KpiDirection.HigherBetter;
 
     /// <summary>All 4 quarters are present and match the year: their sum for SUM KPIs, each value otherwise.</summary>
     private static bool QuartersMatch(KpiAggregationType aggregation, decimal yearValue, List<decimal> quarters) =>
@@ -1636,15 +1639,14 @@ public sealed partial class TargetSetupService(
             bool allocationComplete = true;
 
             // Check the departments that are assigned the KPI: no number (or 0 on a SUM KPI) means not assigned
-            var kpiAggregation = kpiRow.KpiDefinition.AggregationType;
-            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiAggregation)) && kpiRow.TargetValue != 0)
+            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && kpiRow.TargetValue != 0)
             {
                 allocationComplete = false;
             }
 
             foreach (var deptId in eligibleDepts)
             {
-                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear) || IsUnassigned(deptYear, kpiAggregation))
+                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear) || IsUnassigned(deptYear, kpiRow.KpiDefinition))
                 {
                     continue;
                 }
@@ -1863,9 +1865,9 @@ public sealed partial class TargetSetupService(
             }
 
             // A department with 0 on a SUM KPI is not assigned it: its rows are dropped instead of published
-            var aggregationOf = branchYearRowsTracked.ToDictionary(r => r.Id, r => r.KpiDefinition.AggregationType);
+            var kpiOf = branchYearRowsTracked.ToDictionary(r => r.Id, r => r.KpiDefinition);
             var unassignedDeptYears = orgChildren
-                .Where(r => IsUnassigned(r, aggregationOf[r.ParentAssignmentId!.Value]))
+                .Where(r => IsUnassigned(r, kpiOf[r.ParentAssignmentId!.Value]))
                 .Select(r => r.Id)
                 .ToHashSet();
             uow.TargetAssignments.RemoveRange(periodGrandchildren.Where(r => unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)));
@@ -2634,7 +2636,7 @@ public sealed partial class TargetSetupService(
             // An employee without a number (or with 0 on an additive KPI) is not assigned this KPI: no target row is
             // published for them. Only the assigned employees must add up to the department number.
             var additive = row.KpiDefinition.AggregationType == KpiAggregationType.Sum;
-            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition.AggregationType)).ToList();
+            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)).ToList();
             employeeYearRows = employeeYearRows.Except(zeroRows).ToList();
             var sum = employeeYearRows.Sum(r => r.TargetValue);
 

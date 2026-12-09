@@ -116,9 +116,12 @@ public sealed partial class EmployeePlanService(
         return assigned.All(e => e.Quarters.Sum(q => q.Value ?? 0m) == e.Year.Value);
     }
 
+    // 0 means "not assigned" only on an additive KPI where more is better; on a lower-is-better KPI 0 is a real target
     private static IEnumerable<EmployeePlanCellDto> Assigned(EmployeePlanKpiDto kpi) =>
         kpi.Employees.Where(e => e.Year.Value is not null
-            && (e.Year.Value != 0 || kpi.AggregationType != KpiAggregationType.Sum.ToEnumString()));
+            && (e.Year.Value != 0
+                || kpi.AggregationType != KpiAggregationType.Sum.ToEnumString()
+                || kpi.Direction != KpiDirection.HigherBetter.ToEnumString()));
 
     /// <summary>The BM changed the department number after publishing and the SUM employee total no longer equals it.</summary>
     internal static bool DepartmentChanged(EmployeePlanKpiDto kpi) =>

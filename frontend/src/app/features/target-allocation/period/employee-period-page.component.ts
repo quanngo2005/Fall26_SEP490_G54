@@ -15,6 +15,7 @@ import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { isMoneyUnit } from '../../target-setup/plan/plan-engine';
 import { fromInput, toInput } from '../../target-setup/plan/plan-number';
+import { zeroIsNone } from '../plan/employee-plan.store';
 import { EmployeePeriodChartComponent, PeriodChartModel } from './employee-period-chart.component';
 import {
   clockOf,
@@ -293,9 +294,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
     const rows = k.employees
       // not assigned (no target, or 0 on a SUM KPI) and nothing done: not listed
       .filter(
-        (c) =>
-          (c.target !== null && (c.target !== 0 || k.aggregationType !== 'SUM')) ||
-          (c.actual ?? 0) > 0,
+        (c) => (c.target !== null && (c.target !== 0 || !zeroIsNone(k))) || (c.actual ?? 0) > 0,
       )
       .map((c) => {
         const text = drafts[c.employeeId];

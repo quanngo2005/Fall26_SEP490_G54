@@ -293,6 +293,20 @@ describe('EmployeePlanStore', () => {
     expect(store.splitChanges(k)).toEqual([]);
   });
 
+  it('keeps 0 as a real target on a lower-is-better KPI', () => {
+    store.setPlan(
+      plan([
+        sumKpi([cell('e1', 0, 0, [0, 0, 0, 0]), cell('e2', 0, 1, [0, 0, 0, 0])], {
+          direction: 'LOWER_BETTER',
+          department: { year: 0, quarters: [0, 0, 0, 0], previousValue: null, changedAt: null },
+        }),
+      ]),
+    );
+    const k = store.kpis()[0];
+    expect(store.assigned(k).length).toBe(2);
+    expect(store.quarterDone(k)).toBeTrue();
+  });
+
   it('cannot balance when the typed numbers alone exceed the department number', () => {
     store.setPlan(plan([sumKpi([cell('e1', 70, 40), cell('e2', 50, 60)])]));
     expect(store.balanceChanges(store.kpis()[0], 'KEEP_OWN')).toBeNull();

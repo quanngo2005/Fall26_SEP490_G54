@@ -143,7 +143,10 @@ export class PlanYearComponent extends LocalizedComponent {
   protected assignedInScope(scope: string): number {
     return this.kpisOfScope(scope).filter((k) => {
       const v = this.scopeValue(k, scope);
-      return v !== null && (v !== 0 || scope === BRANCH || !this.store.isSum(k));
+      return (
+        v !== null &&
+        (v !== 0 || scope === BRANCH || !this.store.isSum(k) || k.direction !== 'HIGHER_BETTER')
+      );
     }).length;
   }
 

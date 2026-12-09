@@ -317,7 +317,7 @@ No body. Response `data`:
 Validation:
 - All non-ratio KPIs must have quarters matched and allocations matched (every assigned department has a complete
   allocation, its quarters equal its year, and the department quarters add up to each branch quarter).
-- A department with no number, or 0 on a SUM KPI, is not assigned that KPI: it is not required, and its 0 rows
+- A department with no number, or 0 on a SUM KPI where more is better, is not assigned that KPI (on a lower-is-better KPI such as risk events 0 is a real target): it is not required, and its 0 rows
   (year and quarters) are deleted at publish instead of being published.
 - 409 `TARGET_INVALID_STATE` if already published.
 - 422 `TARGET_PUBLISH_BLOCKED` if any KPI is incomplete, with `details` listing the blockers.
@@ -507,11 +507,11 @@ branch-wide Phase 2 `publish`), not just the one KPI the anchor row belongs to. 
 Validation:
 - Department tier (tier 2) must already be `ACTIVE` (409 `TARGET_TIER_NOT_PUBLISHED`).
 - For every KPI whose department-year row is `ACTIVE` and has at least one eligible employee: the assigned employees
-  (an employee-year row, not 0 on a SUM KPI) must add up to the department year and their quarters must match their
+  (an employee-year row, not 0 on a SUM KPI where more is better) must add up to the department year and their quarters must match their
   year; at least one employee must be assigned unless the department number is 0 — otherwise 422 `TARGET_EMPLOYEE_PUBLISH_BLOCKED` with one human-readable entry per incomplete KPI in
   `errors`. A KPI with zero eligible employees in this department is skipped (nothing to publish, not a blocker).
 
-An eligible employee with no row, or 0 on a SUM KPI, is not assigned the KPI: no target is published for them and
+An eligible employee with no row, or 0 on a SUM KPI where more is better, is not assigned the KPI: no target is published for them and
 their 0 rows are deleted. Sets every covered employee-year and employee-quarter row to `ACTIVE`, `ApprovedAt = now`, in one transaction, and
 writes an `AuditLog` entry (`EntityName = "EmployeeTargetPublish"`, `EntityId = "{departmentId}:{year}"`).
 

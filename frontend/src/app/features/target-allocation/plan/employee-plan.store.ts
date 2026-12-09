@@ -142,12 +142,13 @@ export class EmployeePlanStore {
   }
 
   /**
-   * Employees assigned the KPI: a number, and for a SUM KPI not 0. Empty or 0 means "not assigned"; nothing is
-   * published for them (the backend drops 0 rows).
+   * Employees assigned the KPI: a number, and not 0 on a SUM KPI where more is better. Empty or that 0 means
+   * "not assigned"; nothing is published for them (the backend drops those rows). On a lower-is-better KPI (risk
+   * events, complaints) 0 is a real target.
    */
   assigned(kpi: EmployeePlanKpi): EmployeePlanCell[] {
     return kpi.employees.filter(
-      (e) => e.year.value !== null && (e.year.value !== 0 || !this.isSum(kpi)),
+      (e) => e.year.value !== null && (e.year.value !== 0 || !zeroIsNone(kpi)),
     );
   }
 
@@ -840,4 +841,9 @@ export class EmployeePlanStore {
       return DEFAULT_PREFS;
     }
   }
+}
+
+/** 0 means "not assigned" only on an additive KPI where more is better. */
+export function zeroIsNone(kpi: { aggregationType: string; direction: string }): boolean {
+  return kpi.aggregationType === 'SUM' && kpi.direction === 'HIGHER_BETTER';
 }
