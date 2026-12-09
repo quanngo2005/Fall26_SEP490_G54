@@ -262,59 +262,6 @@ public sealed class MyDashboardService(
             return Math.Round(sumAchievement / validTargets.Count, 2, MidpointRounding.AwayFromZero);
         }
 
-        if (isTeller)
-        {
-            // Teller: Weighted sum based on EvaluationProfileItem with capped achievement
-            var profile = await db.EvaluationProfiles.AsNoTracking()
-                .Include(ep => ep.EvaluationProfileItems)
-                    .ThenInclude(epi => epi.KpiDefinition)
-                .Where(ep => ep.JobPositionId == caller.JobPositionId
-                    && ep.Status == EvaluationProfileStatus.Active
-                    && ep.EffectiveFrom <= period.EndDate
-                    && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
-                .OrderByDescending(ep => ep.EffectiveFrom)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            var leafItems = profile?.EvaluationProfileItems
-                .Where(i => i.KpiDefinitionId.HasValue && i.KpiDefinition != null)
-                .ToList();
-
-            if (leafItems != null && leafItems.Count > 0)
-            {
-                var targetDict = targets.ToDictionary(t => t.KpiDefinitionId, t => t.TargetValue);
-                var totalWeight = leafItems.Sum(i => i.WeightPercent);
-                if (totalWeight <= 0m)
-                {
-                    totalWeight = 100m;
-                }
-
-                var weightedScore = 0m;
-                foreach (var leaf in leafItems)
-                {
-                    var kpiId = leaf.KpiDefinitionId!.Value;
-                    var targetVal = targetDict.TryGetValue(kpiId, out var tv) ? tv : 0m;
-                    actualByKpi.TryGetValue(kpiId, out var act);
-
-                    var kpiInput = new KpiScoreInput(
-                        leaf.KpiDefinitionId!.Value,
-                        leaf.KpiDefinition!.Code,
-                        leaf.KpiDefinition.Unit,
-                        leaf.KpiDefinition.Direction,
-                        leaf.KpiDefinition.AggregationType,
-                        leaf.KpiDefinition.MaxAchievementPercent,
-                        targetVal,
-                        act?.SumValue ?? 0m,
-                        act?.SumDenominator > 0 ? act.SumDenominator : null);
-
-                    var kpiResult = formula.CalculateKpi(kpiInput);
-                    var score = kpiResult.AchievementPercentCapped ?? 0m; // pacing is a progress %, not points
-                    weightedScore += score * (leaf.WeightPercent / totalWeight);
-                }
-
-                return Math.Round(weightedScore, 2, MidpointRounding.AwayFromZero);
-            }
-        }
-
         // Standard fallback for any other role
         var scoredTargets = targets.Where(t => t.TargetValue > 0).ToList();
         if (scoredTargets.Count == 0)
