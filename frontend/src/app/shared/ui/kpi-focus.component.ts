@@ -11,7 +11,7 @@ import type { FocusKpiSummary } from '../../core/evaluation.models';
     <div class="focus-kpi-chips">
       @for (kpi of kpis(); track kpi.id) {
         <span class="focus-kpi-chip"
-          ><strong>{{kpi.code}}</strong> Â· {{kpi.name}}</span
+          ><strong>{{kpi.code}}</strong> · {{kpi.name}}</span
         >
       }
     </div>
