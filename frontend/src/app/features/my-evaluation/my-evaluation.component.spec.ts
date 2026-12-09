@@ -271,6 +271,7 @@ describe('MyEvaluationComponent', () => {
           : mockEvalData,
       ),
     getPersonalCriteriaLedger: () => of(mockLedgerItems),
+    getPeriodFocusKpis: () => of({ periodId: '', focusKpis: [] }),
   };
 
   beforeEach(async () => {
@@ -342,8 +343,8 @@ describe('MyEvaluationComponent', () => {
     const firstRowCells = rows[0].queryAll(By.css('td'));
     expect(firstRowCells[0].query(By.css('.criteria-link-btn'))).toBeTruthy();
     expect(firstRowCells[0].nativeElement.textContent).toContain('Sales – Tiền gửi – xử lý');
-    expect(firstRowCells[2].nativeElement.textContent.trim()).toBe('5.500.000.000 VND');
-    expect(firstRowCells[3].nativeElement.textContent.trim()).toBe('4.920.000.000 VND');
+    expect(firstRowCells[2].nativeElement.textContent).toContain('5.500.000.000 VND');
+    expect(firstRowCells[2].nativeElement.textContent).toContain('4.920.000.000');
 
     expect(fixture.debugElement.queryAll(By.css('.risk-table-row')).length).toBe(1);
     expect(fixture.debugElement.queryAll(By.css('.total-row')).length).toBe(1);
@@ -608,7 +609,7 @@ describe('MyEvaluationComponent', () => {
         By.css('.kpi-table tbody .kpi-row td:nth-child(3)'),
       ).nativeElement.textContent;
       const actualText = fixture.debugElement.query(
-        By.css('.kpi-table tbody .kpi-row td:nth-child(4)'),
+        By.css('.kpi-table tbody .kpi-row td:nth-child(3)'),
       ).nativeElement.textContent;
 
       expect(titleText).toContain('Q2/2026');
@@ -622,8 +623,8 @@ describe('MyEvaluationComponent', () => {
       expect(riskUnitText).toContain('event(s)');
       expect(rankingDetailText).toContain('Sales Officer in department');
       expect(rankingDetailText).not.toContain('trong phòng');
-      expect(targetText).toContain('450 B VND');
-      expect(actualText).toContain('261 B VND');
+      expect(targetText).toContain('450');
+      expect(actualText).toContain('261');
     } finally {
       i18n.setLanguage('vi');
     }

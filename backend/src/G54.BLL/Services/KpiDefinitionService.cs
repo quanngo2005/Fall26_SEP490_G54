@@ -63,7 +63,10 @@ public sealed partial class KpiDefinitionService(
         kpi.EffectiveToPeriod == null
             ? null
             : new KpiPeriodRefDto(kpi.EffectiveToPeriod.Id, kpi.EffectiveToPeriod.Code, kpi.EffectiveToPeriod.Name, kpi.EffectiveToPeriod.StartDate, kpi.EffectiveToPeriod.EndDate),
-        kpi.SubmittedAt);
+        kpi.SubmittedAt,
+        kpi.AllowIncentive,
+        kpi.StandardPoints,
+        kpi.PointsPerUnit);
 
     public async Task<PagedResult<KpiDefinitionDto>> GetKpisAsync(
         KpiFilterDto filter,
@@ -228,6 +231,9 @@ public sealed partial class KpiDefinitionService(
         kpi.AggregationType = aggregationType;
         kpi.Direction = direction;
         kpi.MaxAchievementPercent = dto.MaxAchievementPercent;
+        kpi.AllowIncentive = dto.AllowIncentive;
+        kpi.StandardPoints = dto.StandardPoints;
+        kpi.PointsPerUnit = dto.PointsPerUnit ?? kpi.PointsPerUnit;
         ApplyCatalog(kpi, dto, catalog);
         kpi.UpdatedAt = time.GetUtcNow();
 
@@ -397,6 +403,9 @@ public sealed partial class KpiDefinitionService(
             AggregationType = aggregationType,
             Direction = direction,
             MaxAchievementPercent = dto.MaxAchievementPercent,
+            AllowIncentive = dto.AllowIncentive,
+            StandardPoints = dto.StandardPoints,
+            PointsPerUnit = dto.PointsPerUnit ?? 1m,
             Status = KpiStatus.Draft,
             RequestedBy = requestedBy,
             RequestNote = requestNote,

@@ -13,6 +13,8 @@ import {
   EvaluationFormModel,
   EvaluationPeriodOption,
   SubmitEvaluationRequest,
+  EvaluationKpiItem,
+  FocusKpiSummary,
 } from '../../core/evaluation.models';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
@@ -22,6 +24,7 @@ import {
   StatusBadgeComponent,
   RiskSummaryCardComponent,
   CompareSliderComponent,
+  KpiFocusComponent,
   ComparePeriodMode,
 } from '../../shared/ui';
 import { findPreviousPeriod, findSameLastYearPeriod } from '../../core/period-options';
@@ -48,6 +51,7 @@ const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
     MetricCardComponent,
     RiskSummaryCardComponent,
     CompareSliderComponent,
+    KpiFocusComponent,
   ],
   templateUrl: './evaluation-form.component.html',
   styleUrls: [
@@ -66,6 +70,7 @@ export class EvaluationFormComponent extends LocalizedComponent {
   private readonly formTarget = inject(EvaluationFormTargetService);
   private readonly destroyRef = inject(DestroyRef);
   private formRequest?: Subscription;
+  private focusKpiRequest?: Subscription;
   private rosterRequest?: Subscription;
   private periodsRequest?: Subscription;
   private exportRequest?: Subscription;
@@ -73,6 +78,8 @@ export class EvaluationFormComponent extends LocalizedComponent {
   private rosterKey = '';
 
   readonly form = signal<EvaluationFormModel | null>(null);
+  readonly focusKpiIds = signal<ReadonlySet<string>>(new Set());
+  readonly focusKpis = signal<FocusKpiSummary[]>([]);
   readonly maxCommentLength = computed(() => this.form()?.formSettings.maxCommentLength ?? null);
   readonly periods = signal<EvaluationPeriodOption[]>([]);
   readonly selectedEmployeeId = signal<string | null>(null);
@@ -319,6 +326,24 @@ export class EvaluationFormComponent extends LocalizedComponent {
     return 'tone-bad';
   }
 
+  /** KPI points are on the 100-point scale, so the tone follows the baseline flag, not the % thresholds. */
+  kpiPointsToneClass(item: { isBaselineMet?: boolean; isIncentiveEligible?: boolean }): string {
+    return item.isBaselineMet ? 'tone-good' : 'tone-bad';
+  }
+
+  /** The actual-points cell turns green once the KPI reaches its incentive cap. */
+  kpiCapToneClass(item: EvaluationKpiItem): string {
+    return item.isIncentiveEligible ? 'tone-good' : '';
+  }
+
+  /** Actual / target in the KPI's own unit, e.g. "22 / 20 account". */
+  kpiActualTarget(item: EvaluationKpiItem): string {
+    const empty = this.localization.evaluations.emptyValue;
+    const actual = item.actualValue === null ? empty : String(item.actualValue);
+    const target = item.targetValue === null ? empty : String(item.targetValue);
+    return `${actual} / ${target} ${item.unit}`.trim();
+  }
+
   onPrev(): void {
     this.openRosterEntry(this.rosterIndex() - 1);
   }
@@ -476,6 +501,7 @@ export class EvaluationFormComponent extends LocalizedComponent {
         this.commentInput.set(form.currentEvaluation.comment ?? '');
         this.loading.set(false);
         this.loadRoster(form);
+        this.loadFocusKpis(form.period.id);
       },
       error: (error: unknown) => {
         const status = error instanceof HttpErrorResponse ? error.status : null;
@@ -492,6 +518,48 @@ export class EvaluationFormComponent extends LocalizedComponent {
         this.loading.set(false);
       },
     });
+  }
+
+  private loadFocusKpis(periodId: string): void {
+    this.focusKpiRequest?.unsubscribe();
+    this.focusKpiRequest = this.evaluationService
+      .getPeriodFocusKpis(periodId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.focusKpis.set(result.focusKpis);
+          this.focusKpiIds.set(new Set(result.focusKpis.map((kpi) => kpi.id)));
+        },
+        error: () => {
+          this.focusKpis.set([]);
+          this.focusKpiIds.set(new Set());
+        },
+      });
+  }
+
+  isFocusKpi(item: EvaluationKpiItem): boolean {
+    return this.focusKpiIds().has(item.kpiDefinitionId);
+  }
+
+  /** Capped KPIs show the points they kept; the points before the cap appear on hover. */
+  kpiCapTitle(item: EvaluationKpiItem): string | null {
+    if (!item.isIncentiveEligible || item.weightedActualPoints == null) return null;
+    return `${this.localization.evaluationForm.capTooltipPrefix} ${item.weightedActualPoints.toFixed(2)}`;
+  }
+
+  /** Score change against the compared period; null when there is nothing to compare. */
+  scoreDelta(item: EvaluationKpiItem): { value: number; text: string } | null {
+    if (item.componentScore === null || item.previousComponentScore == null) return null;
+    const value = item.componentScore - item.previousComponentScore;
+    const sign = value > 0 ? '▲ +' : value < 0 ? '▼ -' : '';
+    const text = `${sign}${this.i18n.formatNumber(Math.abs(value), 2)}`;
+    return { value, text };
+  }
+
+  cappedActualPoints(item: EvaluationKpiItem): number | null {
+    if (item.weightedActualPoints == null) return null;
+    if (!item.isIncentiveEligible || item.capPoints == null) return item.weightedActualPoints;
+    return Math.min(item.weightedActualPoints, item.capPoints);
   }
 
   /**

@@ -33,3 +33,20 @@ INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, unit, agg
  ('5eed0000-0000-0000-0005-000000000125', '5eed0000-0000-0000-0003-00000000000b', 'KPI_COMPLAINT', 'Khiếu nại hợp lệ', 'Risk event do QA ghi nhận', 'vụ', 'SUM', 'LOWER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000126', '5eed0000-0000-0000-0003-00000000000c', 'KPI_DOC_COMPLIANCE', 'Hồ sơ đúng quy trình', 'Hồ sơ mở TK / phát hành thẻ đủ KYC (thay TUAN_THU)', '%', 'RATIO', 'HIGHER_BETTER')
 ON CONFLICT DO NOTHING;
+
+-- Point-based scoring: volume KPIs (SUM, higher is better) score transaction points against the baseline; points above
+-- 110% of the baseline are cut and flag the incentive. Quality and ratio KPIs earn the standard points.
+UPDATE kpi_definition
+SET allow_incentive = TRUE,
+    max_achievement_percent = COALESCE(max_achievement_percent, 110)
+WHERE aggregation_type = 'SUM' AND direction = 'HIGHER_BETTER'
+  AND code IN ('KPI_NFI', 'KPI_FEE_CARD', 'KPI_INSURANCE', 'KPI_CASA', 'KPI_TERM_DEP', 'KPI_ACC_OPEN', 'KPI_NEW_CUST',
+               'KPI_CARD_DEBIT', 'KPI_CARD_CREDIT', 'KPI_EBANK_ACTIVE', 'KPI_INSURANCE_CNT', 'KPI_AUTO_SAVING',
+               'KPI_LOAN_DISB', 'KPI_FX_FEE', 'KPI_QR');
+-- Points per unit: a counted KPI earns the listed points per item (a work type multiplier then adjusts it, e.g. a VIP
+-- account 1.2x); an amount KPI earns 1 point per million VND.
+UPDATE kpi_definition k
+SET points_per_unit = v.points
+FROM (VALUES ('KPI_ACC_OPEN', 30), ('KPI_NEW_CUST', 40), ('KPI_CARD_DEBIT', 20), ('KPI_CARD_CREDIT', 50),
+             ('KPI_EBANK_ACTIVE', 15), ('KPI_INSURANCE_CNT', 40), ('KPI_AUTO_SAVING', 15), ('KPI_QR', 10)) AS v(code, points)
+WHERE k.code = v.code;

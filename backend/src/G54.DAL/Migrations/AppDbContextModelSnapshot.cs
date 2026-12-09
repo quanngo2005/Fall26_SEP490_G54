@@ -1827,6 +1827,13 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
 
+                    b.Property<decimal>("PointsPerUnit")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasDefaultValue(1m)
+                        .HasColumnName("points_per_unit");
+
                     b.Property<string>("ProductName")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -1897,6 +1904,8 @@ namespace G54.DAL.Migrations
                     b.ToTable("kpi_definition", null, t =>
                         {
                             t.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
+
+                            t.HasCheckConstraint("ck_kpi_points_per_unit", "points_per_unit > 0");
 
                             t.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
                         });
@@ -4214,8 +4223,8 @@ namespace G54.DAL.Migrations
 
                     b.Property<decimal>("MultiplierApplied")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(6, 4)
-                        .HasColumnType("numeric(6,4)")
+                        .HasPrecision(18, 10)
+                        .HasColumnType("numeric(18,10)")
                         .HasDefaultValue(1.0m)
                         .HasColumnName("multiplier_applied");
 

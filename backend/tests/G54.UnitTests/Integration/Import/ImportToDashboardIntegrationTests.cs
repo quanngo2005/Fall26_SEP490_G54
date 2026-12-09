@@ -250,7 +250,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         api.AssertStatus(denied, HttpStatusCode.Forbidden);
         var evaluation = await CalculateAsync(s, Assignee, Manager);
         Assert.Equal("CALCULATED", evaluation.GetProperty("status").GetString());
-        Assert.Equal(10m, Dec(evaluation, "totalScore"));
+        Assert.Equal(8.5m, Dec(evaluation, "totalScore"));
         var calculated = SingleKpi(evaluation);
         Assert.Equal(s.KpiId, calculated.GetProperty("kpiDefinitionId").GetGuid());
         Assert.Equal(TargetValue, Dec(calculated, "targetValue"));
@@ -262,7 +262,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         Assert.Equal(s.EmployeeIds[Assignee], mine.GetProperty("employee").GetProperty("id").GetGuid());
         Assert.Equal(s.MonthId, mine.GetProperty("period").GetProperty("id").GetGuid());
         Assert.Equal("CALCULATED", mine.GetProperty("evaluationStatus").GetString());
-        Assert.Equal(10m, Dec(mine, "totalScore"));
+        Assert.Equal(8.5m, Dec(mine, "totalScore"));
         var kpi = SingleKpi(mine);
         Assert.Equal(s.KpiCode, kpi.GetProperty("code").GetString());
         Assert.Equal(TargetValue, Dec(kpi, "targetValue"));
@@ -275,7 +275,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         Assert.Equal(1, unitKpi.GetProperty("employeeCount").GetInt32());
         Assert.Equal(10m, Dec(unitKpi, "averageAchievementPercent"));
         var member = department.GetProperty("members").EnumerateArray().Single(m => m.GetProperty("employeeCode").GetString() == Assignee);
-        Assert.Equal(10m, Dec(member, "totalScore"));
+        Assert.Equal(8.5m, Dec(member, "totalScore"));
 
         // ... the ledger line behind the score and the imported transaction behind the line.
         var ledger = await GetAsync($"/performance-dashboard/employees/{s.EmployeeIds[Assignee]}/ledger?periodId={s.MonthId}&kpiId={s.KpiId}", Assignee);
@@ -305,17 +305,17 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
 
         api.AssertStatus(await ImportAsync("dot_1.xlsx", first.Select(c => Tx(c, s.Date, Assignee, s.Product, 1m)).ToArray()), HttpStatusCode.Created);
         await CalculateAsync(s, Assignee);
-        Assert.Equal(40m, Dec(await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee), "totalScore"));
+        Assert.Equal(34m, Dec(await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee), "totalScore"));
 
         var import = await ImportAsync("dot_2.xlsx", second.Select(c => Tx(c, s.Date, Assignee, s.Product, 1m)).ToArray());
         api.AssertStatus(import, HttpStatusCode.Created);
         Assert.Equal(6, import.Data.GetProperty("reconcile").GetProperty("matched").GetInt32());
         // Still the stored score until the KPI is calculated again.
-        Assert.Equal(40m, Dec(await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee), "totalScore"));
+        Assert.Equal(34m, Dec(await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee), "totalScore"));
 
         await CalculateAsync(s, Assignee);
         var mine = await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee);
-        Assert.Equal(100m, Dec(mine, "totalScore"));
+        Assert.Equal(85m, Dec(mine, "totalScore"));
         Assert.Equal(10m, Dec(SingleKpi(mine), "actualValue"));
 
         var ledger = await GetAsync($"/performance-dashboard/employees/{s.EmployeeIds[Assignee]}/ledger?periodId={s.MonthId}&kpiId={s.KpiId}", Assignee);
@@ -360,11 +360,11 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
 
         var assignee = await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Assignee);
         Assert.Equal(0.7m, Dec(SingleKpi(assignee), "actualValue"));
-        Assert.Equal(7m, Dec(assignee, "totalScore"));
+        Assert.Equal(5.95m, Dec(assignee, "totalScore"));
 
         var referrer = await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", Referrer);
         Assert.Equal(0.3m, Dec(SingleKpi(referrer), "actualValue"));
-        Assert.Equal(3m, Dec(referrer, "totalScore"));
+        Assert.Equal(2.55m, Dec(referrer, "totalScore"));
 
         var referrerLedger = await GetAsync($"/performance-dashboard/employees/{s.EmployeeIds[Referrer]}/ledger?periodId={s.MonthId}&kpiId={s.KpiId}", Referrer);
         var line = Assert.Single(referrerLedger.GetProperty("entries").GetProperty("items").EnumerateArray());

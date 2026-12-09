@@ -58,6 +58,9 @@ public partial class KpiDefinition
 
     public decimal? StandardPoints { get; set; }
 
+    /// <summary>Points earned per unit of the KPI (per 1 million VND for amount-based KPIs).</summary>
+    public decimal PointsPerUnit { get; set; } = 1m;
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public KpiAggregationType AggregationType { get; set; }

@@ -14,10 +14,12 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { EvaluationService } from '../../core/evaluation.service';
+import type { FocusKpiSummary } from '../../core/evaluation.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
 import {
+  KpiFocusComponent,
   MetricCardComponent,
   RiskSummaryCardComponent,
   StatusBadgeComponent,
@@ -101,6 +103,7 @@ function periodMonth(period: EvaluationPeriodOption): number {
     StatusBadgeComponent,
     UiSelectComponent,
     MetricCardComponent,
+    KpiFocusComponent,
     RiskSummaryCardComponent,
   ],
   templateUrl: './my-evaluation.component.html',
@@ -129,6 +132,8 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
   readonly month = signal(0);
 
   readonly evaluation = signal<PersonalEvaluationView | null>(null);
+  readonly focusKpiIds = signal<ReadonlySet<string>>(new Set());
+  readonly focusKpis = signal<FocusKpiSummary[]>([]);
   readonly loading = signal<boolean>(true);
   readonly loadFailed = signal<boolean>(false);
 
@@ -298,6 +303,7 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
       .subscribe({
         next: (evalData) => {
           this.evaluation.set(evalData);
+          this.loadFocusKpis(evalData);
           const currentPeriod = this.periods().find((p) => p.id === evalData.periodId);
           if (currentPeriod && this.selectedPeriod()?.id !== evalData.periodId) {
             this.applyPeriod(currentPeriod);
@@ -755,6 +761,44 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     if (score >= 100) return 'tone-good';
     if (score >= 80) return 'tone-warn';
     return 'tone-bad';
+  }
+
+  critToneClass(crit: PersonalEvaluationCriteriaItem): string {
+    if (crit.isBaselineMet === undefined) return '';
+    return crit.isBaselineMet ? 'tone-good' : 'tone-bad';
+  }
+
+  critCapToneClass(crit: PersonalEvaluationCriteriaItem): string {
+    return crit.isIncentiveEligible ? 'tone-good' : '';
+  }
+
+  isFocusKpi(crit: PersonalEvaluationCriteriaItem): boolean {
+    return !!crit.kpiDefinitionId && this.focusKpiIds().has(crit.kpiDefinitionId);
+  }
+
+  critCapTitle(crit: PersonalEvaluationCriteriaItem): string | null {
+    if (!crit.isIncentiveEligible || crit.weightedActualPoints == null) return null;
+    return `${this.localization.evaluationForm.capTooltipPrefix} ${crit.weightedActualPoints.toFixed(2)}`;
+  }
+
+  scoreDelta(crit: PersonalEvaluationCriteriaItem): { value: number; text: string } | null {
+    if (crit.weightedScore === null || crit.previousScore == null) return null;
+    const value = crit.weightedScore - crit.previousScore;
+    const sign = value > 0 ? '▲ +' : value < 0 ? '▼ -' : '';
+    return { value, text: `${sign}${this.i18n.formatNumber(Math.abs(value), 2)}` };
+  }
+
+  cappedCritPoints(crit: PersonalEvaluationCriteriaItem): number | null {
+    if (crit.weightedActualPoints == null) return null;
+    return crit.isIncentiveEligible && crit.capPoints != null
+      ? Math.min(crit.weightedActualPoints, crit.capPoints)
+      : crit.weightedActualPoints;
+  }
+
+  private loadFocusKpis(evalData: PersonalEvaluationView): void {
+    const focusKpis = evalData.focusKpis ?? [];
+    this.focusKpis.set(focusKpis);
+    this.focusKpiIds.set(new Set(focusKpis.map((kpi) => kpi.id)));
   }
 
   riskPenaltyPillText(evalData: PersonalEvaluationView): string {
