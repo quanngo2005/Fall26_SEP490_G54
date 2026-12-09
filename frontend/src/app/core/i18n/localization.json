@@ -2855,7 +2855,7 @@
         "tiles": {
           "yearDone": "KPI đã khớp số phòng",
           "off": "KPI đang thiếu / vượt",
-          "missing": "Ô nhân viên còn trống",
+          "missing": "Ô để trống (không giao)",
           "quarterDone": "KPI đã chia quý xong",
           "quarterOpen": "Dòng quý chưa khớp năm"
         },
@@ -2891,8 +2891,8 @@
         "pickHintEmployee": "Bấm một KPI để chỉ xoá KPI đó, bấm lại để bỏ chọn.",
         "chartEmployees": "Từng nhân viên",
         "chartKpis": "Các KPI của nhân viên",
-        "employeeCount": "{done}/{total} người",
-        "kpiCount": "{done}/{total} KPI",
+        "employeeCount": "{done}/{total} người được giao",
+        "kpiCount": "{done}/{total} KPI được giao",
         "missingTitle": "Số ô còn trống",
         "fixedQuarters": "{n} KPI trung bình / tỷ lệ giữ số năm ở mỗi quý, không cần chia.",
         "formulaHint": "Số, hoặc =TT26*1,1 · =PB*30% · +10%",
@@ -2914,13 +2914,13 @@
         "status": {
           "short": "Thiếu",
           "over": "Vượt",
-          "empty": "Trống {n} người",
           "match": "Khớp",
           "filled": "Đủ nhân viên",
           "rowsOpen": "{n} dòng chưa khớp",
           "kpisLeft": "Còn {n} KPI",
           "kpisOff": "{n} KPI lệch phòng",
-          "complete": "Đủ"
+          "complete": "Đủ",
+          "noneAssigned": "Chưa giao cho ai"
         },
         "check": {
           "noYear": "Chưa có số năm",
@@ -2969,7 +2969,6 @@
           "openTitle": "Còn {n} KPI cần xử lý",
           "openBody": "Gửi khi mọi KPI khớp số phòng BM và 4 quý cộng đúng số năm.",
           "totalVsBm": "Tổng giao {total} / số BM {bm}",
-          "emptyCells": "Còn {n} ô trống",
           "quarterOff": "Quý chưa khớp năm",
           "openFix": "Mở sửa",
           "matched": "{n} KPI khớp",
@@ -2978,7 +2977,8 @@
           "receives": "Nhân viên sẽ nhận",
           "total": "Tổng {n} nhân viên",
           "blockedShort": "Chưa gửi được: {n} KPI cần xử lý",
-          "publishTo": "Gửi cho {n} nhân viên"
+          "publishTo": "Gửi cho {n} nhân viên",
+          "noneAssigned": "Chưa giao cho nhân viên nào"
         },
         "list": {
           "breadcrumb": "Chỉ tiêu phòng",
@@ -3098,7 +3098,7 @@
             },
             "gap": {
               "term": "Chênh TĐ",
-              "def": "= % HTKH − TĐ chuẩn (điểm %)"
+              "def": "= % HTKH − TĐ chuẩn"
             },
             "left": {
               "term": "Còn phải TH",
@@ -3106,7 +3106,7 @@
             },
             "status": {
               "term": "Trạng thái",
-              "def": "Hoàn thành: % HTKH ≥ 100% · Đúng tiến độ: Chênh TĐ ≥ 0 · Chậm tiến độ: Chênh TĐ từ −10 đến dưới 0 · Nguy cơ không HT: Chênh TĐ dưới −10 điểm"
+              "def": "Hoàn thành: % HTKH ≥ 100% · Đúng tiến độ: Chênh TĐ ≥ 0% · Chậm tiến độ: Chênh TĐ từ −10% đến dưới 0% · Nguy cơ không HT: Chênh TĐ dưới −10%"
             },
             "actualEnded": {
               "term": "TH cả kỳ",
@@ -3171,7 +3171,6 @@
             "employee": "Nhân viên",
             "running": "(đang TH)"
           },
-          "points": "{n} điểm",
           "expandAria": "Mở chi tiết {kpi}",
           "chart": {
             "title": "{kpi} · KH và TH theo {by}",
@@ -6393,7 +6392,7 @@
         "tiles": {
           "branch": "Số chi nhánh {year}",
           "done": "KPI đã xong",
-          "missing": "Ô phòng chưa nhập",
+          "missing": "Ô phòng để trống (không giao)",
           "suggested": "Số gợi ý chưa xác nhận",
           "quarterRows": "Dòng đã chia quý",
           "quarterOpen": "Dòng chưa chia xong"
@@ -6476,7 +6475,6 @@
         "deptCount": "{done}/{total} phòng",
         "kpiCount": "{done}/{total} KPI",
         "headcount": "{n} NS",
-        "missingDeptsTitle": "Số phòng chưa nhập",
         "missingKpisTitle": "Số KPI chưa nhập",
         "missingQuartersTitle": "Số dòng chưa chia quý xong",
         "removeKpi": "Bỏ {kpi} khỏi năm",
@@ -6503,14 +6501,14 @@
         "yearNotDone": "Cần đủ số chi nhánh, đủ số các phòng và tổng các phòng khớp chi nhánh.",
         "status": {
           "noBranch": "Chưa có số CN",
-          "missingDepts": "Trống {n} phòng",
           "short": "Thiếu so với CN",
           "over": "Vượt CN",
           "match": "Khớp",
           "filled": "Đủ phòng",
           "rowsLeft": "Còn {n} dòng",
           "kpisLeft": "Còn {n} KPI",
-          "complete": "Đủ"
+          "complete": "Đủ",
+          "noneAssigned": "Chưa giao phòng nào"
         },
         "col": {
           "kpi": "KPI",
@@ -6562,8 +6560,8 @@
           "reachedDetail": "thực tế {actual} / mục tiêu {target}",
           "noData": "Chưa có số liệu",
           "shareTitle": "Tỷ trọng theo quý",
-          "points": "{n} điểm",
-          "shiftNote": "Q{q} kế hoạch {plan}, thực tế {year} là {actual} ({n} điểm)",
+          "points": "TT {year}: {actual}",
+          "shiftNote": "Q{q} kế hoạch {plan}, thực tế {year} là {actual}",
           "entered": "Đã nhập",
           "medianGrowth": "Tăng trung vị",
           "kpisDown": "KPI giảm so với TT {year}"
@@ -6579,7 +6577,8 @@
           "pasted": "Đã dán {n} ô.",
           "countMixed": "Đếm: {n} (khác đơn vị)",
           "selectionTotal": "Tổng: {sum} · TB: {avg} · Đếm: {n}"
-        }
+        },
+        "deptAssigned": "{done}/{total} phòng được giao"
       }
     },
     "en": {
@@ -8878,7 +8877,7 @@
         "tiles": {
           "yearDone": "KPIs matching the department",
           "off": "KPIs short / over",
-          "missing": "Empty employee cells",
+          "missing": "Empty cells (not assigned)",
           "quarterDone": "KPIs fully split",
           "quarterOpen": "Quarter rows not matching"
         },
@@ -8914,8 +8913,8 @@
         "pickHintEmployee": "Click a KPI to clear only that KPI; click again to unpick.",
         "chartEmployees": "Per employee",
         "chartKpis": "KPIs of the employee",
-        "employeeCount": "{done}/{total} people",
-        "kpiCount": "{done}/{total} KPIs",
+        "employeeCount": "{done}/{total} assigned",
+        "kpiCount": "{done}/{total} KPIs assigned",
         "missingTitle": "Empty cells",
         "fixedQuarters": "{n} average / ratio KPIs keep the year number in every quarter: nothing to split.",
         "formulaHint": "Number, or =TT26*1,1 · =PB*30% · +10%",
@@ -8937,13 +8936,13 @@
         "status": {
           "short": "Short",
           "over": "Over",
-          "empty": "{n} empty",
           "match": "Matches",
           "filled": "All set",
           "rowsOpen": "{n} rows not matching",
           "kpisLeft": "{n} KPIs left",
           "kpisOff": "{n} KPIs off",
-          "complete": "Complete"
+          "complete": "Complete",
+          "noneAssigned": "Not assigned to anyone"
         },
         "check": {
           "noYear": "No year number",
@@ -8992,7 +8991,6 @@
           "openTitle": "{n} KPIs to fix",
           "openBody": "Send when every KPI matches the BM number and the 4 quarters add up to the year.",
           "totalVsBm": "Assigned {total} / BM {bm}",
-          "emptyCells": "{n} empty cells",
           "quarterOff": "Quarters do not match the year",
           "openFix": "Open to fix",
           "matched": "{n} KPIs match",
@@ -9001,7 +8999,8 @@
           "receives": "What employees will get",
           "total": "Total {n} employees",
           "blockedShort": "Cannot send yet: {n} KPIs to fix",
-          "publishTo": "Send to {n} employees"
+          "publishTo": "Send to {n} employees",
+          "noneAssigned": "Not assigned to any employee"
         },
         "list": {
           "breadcrumb": "Department targets",
@@ -9121,7 +9120,7 @@
             },
             "gap": {
               "term": "Gap",
-              "def": "= % of plan − standard progress (points)"
+              "def": "= % of plan − standard progress"
             },
             "left": {
               "term": "Still to do",
@@ -9129,7 +9128,7 @@
             },
             "status": {
               "term": "Status",
-              "def": "Achieved: % of plan ≥ 100% · On track: gap ≥ 0 · Behind: gap from −10 to below 0 · At risk: gap below −10 points"
+              "def": "Achieved: % of plan ≥ 100% · On track: gap ≥ 0% · Behind: gap from −10% to below 0% · At risk: gap below −10%"
             },
             "actualEnded": {
               "term": "Actual",
@@ -9194,7 +9193,6 @@
             "employee": "Employee",
             "running": "(in progress)"
           },
-          "points": "{n} pts",
           "expandAria": "Open the details of {kpi}",
           "chart": {
             "title": "{kpi} · plan and actual by {by}",
@@ -12955,7 +12953,7 @@
         "tiles": {
           "branch": "Branch numbers {year}",
           "done": "KPIs done",
-          "missing": "Empty department cells",
+          "missing": "Empty department cells (not assigned)",
           "suggested": "Unconfirmed suggestions",
           "quarterRows": "Rows split by quarter",
           "quarterOpen": "Rows not split yet"
@@ -13038,7 +13036,6 @@
         "deptCount": "{done}/{total} departments",
         "kpiCount": "{done}/{total} KPIs",
         "headcount": "{n} staff",
-        "missingDeptsTitle": "Departments not entered",
         "missingKpisTitle": "KPIs not entered",
         "missingQuartersTitle": "Rows not split by quarter",
         "removeKpi": "Remove {kpi} from the year",
@@ -13065,14 +13062,14 @@
         "yearNotDone": "Every KPI needs its branch number, every department number and department totals equal to the branch.",
         "status": {
           "noBranch": "No branch number",
-          "missingDepts": "{n} departments empty",
           "short": "Below the branch",
           "over": "Above the branch",
           "match": "Matched",
           "filled": "All departments set",
           "rowsLeft": "{n} rows left",
           "kpisLeft": "{n} KPIs left",
-          "complete": "Complete"
+          "complete": "Complete",
+          "noneAssigned": "Not assigned to any department"
         },
         "col": {
           "kpi": "KPI",
@@ -13124,8 +13121,8 @@
           "reachedDetail": "actual {actual} / target {target}",
           "noData": "No data yet",
           "shareTitle": "Share by quarter",
-          "points": "{n} pts",
-          "shiftNote": "Q{q} plan {plan}, {year} actual {actual} ({n} pts)",
+          "points": "{year} actual: {actual}",
+          "shiftNote": "Q{q} plan {plan}, {year} actual {actual}",
           "entered": "Entered",
           "medianGrowth": "Median growth",
           "kpisDown": "KPIs below {year} actual"
@@ -13141,7 +13138,8 @@
           "pasted": "Pasted {n} cells.",
           "countMixed": "Count: {n} (mixed units)",
           "selectionTotal": "Sum: {sum} · Avg: {avg} · Count: {n}"
-        }
+        },
+        "deptAssigned": "{done}/{total} departments assigned"
       }
     }
   }

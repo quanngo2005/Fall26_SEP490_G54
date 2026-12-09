@@ -83,33 +83,42 @@ public sealed partial class EmployeePlanService(
         return plan.Dto;
     }
 
-    /// <summary>Every eligible employee has a year number and, for a SUM KPI, they add up to the department year.</summary>
+    /// <summary>
+    /// Employees with a number are the ones assigned the KPI (empty, or 0 on a SUM KPI, means not assigned). The year is
+    /// done when someone is assigned and, for a SUM KPI, the assigned numbers add up to the department year.
+    /// </summary>
     internal static bool YearDone(EmployeePlanKpiDto kpi)
     {
-        if (kpi.Employees.Any(e => e.Year.Value is null))
+        var assigned = Assigned(kpi).ToList();
+        if (kpi.AggregationType != KpiAggregationType.Sum.ToEnumString())
         {
-            return false;
+            return assigned.Count > 0;
         }
 
-        return kpi.AggregationType != KpiAggregationType.Sum.ToEnumString()
-            || kpi.Employees.Sum(e => e.Year.Value ?? 0m) == kpi.Department.Year;
+        return assigned.Sum(e => e.Year.Value ?? 0m) == kpi.Department.Year
+            && (assigned.Count > 0 || kpi.Department.Year == 0);
     }
 
-    /// <summary>The year is done and every employee's 4 quarters match their year (the rule publishing checks).</summary>
+    /// <summary>The year is done and every assigned employee's 4 quarters match their year (the rule publishing checks).</summary>
     internal static bool QuarterDone(EmployeePlanKpiDto kpi)
     {
-        if (!YearDone(kpi) || kpi.Employees.Any(e => e.Quarters.Any(q => q.Value is null)))
+        var assigned = Assigned(kpi).ToList();
+        if (!YearDone(kpi) || assigned.Any(e => e.Quarters.Any(q => q.Value is null)))
         {
             return false;
         }
 
         if (kpi.AggregationType != KpiAggregationType.Sum.ToEnumString())
         {
-            return kpi.Employees.All(e => e.Quarters.All(q => q.Value == e.Year.Value));
+            return assigned.All(e => e.Quarters.All(q => q.Value == e.Year.Value));
         }
 
-        return kpi.Employees.All(e => e.Quarters.Sum(q => q.Value ?? 0m) == e.Year.Value);
+        return assigned.All(e => e.Quarters.Sum(q => q.Value ?? 0m) == e.Year.Value);
     }
+
+    private static IEnumerable<EmployeePlanCellDto> Assigned(EmployeePlanKpiDto kpi) =>
+        kpi.Employees.Where(e => e.Year.Value is not null
+            && (e.Year.Value != 0 || kpi.AggregationType != KpiAggregationType.Sum.ToEnumString()));
 
     /// <summary>The BM changed the department number after publishing and the SUM employee total no longer equals it.</summary>
     internal static bool DepartmentChanged(EmployeePlanKpiDto kpi) =>

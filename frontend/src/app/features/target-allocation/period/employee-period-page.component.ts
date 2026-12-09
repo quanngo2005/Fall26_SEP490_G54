@@ -291,7 +291,12 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
     const names = new Map(d.employees.map((e) => [e.id, e]));
     const drafts = this.drafts()[k.kpiId] ?? {};
     const rows = k.employees
-      .filter((c) => c.target !== null || c.actual !== null)
+      // not assigned (no target, or 0 on a SUM KPI) and nothing done: not listed
+      .filter(
+        (c) =>
+          (c.target !== null && (c.target !== 0 || k.aggregationType !== 'SUM')) ||
+          (c.actual ?? 0) > 0,
+      )
       .map((c) => {
         const text = drafts[c.employeeId];
         const next = text === undefined ? c.target : (fromInput(text, k.unit, 'trieu') ?? null);
@@ -537,7 +542,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
       return '—';
     }
     const sign = gap > 0 ? '+' : gap < 0 ? '−' : '';
-    return this.localization.employeePlan.period.points.replace('{n}', `${sign}${Math.abs(gap)}`);
+    return `${sign}${Math.abs(gap)}%`;
   }
 
   protected delta(next: number | null, now: number | null, kpi: EmployeePeriodKpi): string {

@@ -55,11 +55,10 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
         continue;
       }
       const gap = this.store.gap(k);
-      const missing = k.employees.filter((e) => e.year.value === null).length;
       open.push({
         kpi: k,
         gap,
-        missing,
+        none: this.store.assigned(k).length === 0,
         step: (yearOk ? 'quarter' : 'year') as Step,
         canBalance: !!gap && (this.store.balanceChanges(k, 'KEEP_OWN')?.length ?? 0) > 0,
       });
@@ -73,7 +72,9 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
     this.store.version();
     return this.store.employees().map((e) => {
       const kpis = this.store.kpisOf(e.id);
-      const set = kpis.filter((k) => this.store.yearOf(k, e.id) !== null).length;
+      const set = kpis.filter((k) =>
+        this.store.assigned(k).some((c) => c.employeeId === e.id),
+      ).length;
       const changed = kpis.some(
         (k) => this.store.dirty().has(k.kpiId) && this.store.cell(k, e.id) !== undefined,
       );

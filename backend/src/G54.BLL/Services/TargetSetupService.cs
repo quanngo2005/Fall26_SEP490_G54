@@ -33,6 +33,10 @@ public sealed partial class TargetSetupService(
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
+    /// <summary>A department or employee row with 0 on a SUM KPI is not assigned that KPI.</summary>
+    private static bool IsUnassigned(TargetAssignment row, KpiAggregationType aggregation) =>
+        row.TargetValue == 0 && aggregation == KpiAggregationType.Sum;
+
     /// <summary>All 4 quarters are present and match the year: their sum for SUM KPIs, each value otherwise.</summary>
     private static bool QuartersMatch(KpiAggregationType aggregation, decimal yearValue, List<decimal> quarters) =>
         quarters.Count == 4 && (IsPeriodAdditive(aggregation) ? quarters.Sum() == yearValue : quarters.All(q => q == yearValue));
@@ -1631,13 +1635,18 @@ public sealed partial class TargetSetupService(
 
             bool allocationComplete = true;
 
-            // Check all eligible departments
+            // Check the departments that are assigned the KPI: no number (or 0 on a SUM KPI) means not assigned
+            var kpiAggregation = kpiRow.KpiDefinition.AggregationType;
+            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiAggregation)) && kpiRow.TargetValue != 0)
+            {
+                allocationComplete = false;
+            }
+
             foreach (var deptId in eligibleDepts)
             {
-                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear))
+                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear) || IsUnassigned(deptYear, kpiAggregation))
                 {
-                    allocationComplete = false;
-                    break;
+                    continue;
                 }
 
                 // Check dept-year's quarters match its value
@@ -1853,13 +1862,22 @@ public sealed partial class TargetSetupService(
                 row.ApprovedAt = now;
             }
 
-            foreach (var row in orgChildren)
+            // A department with 0 on a SUM KPI is not assigned it: its rows are dropped instead of published
+            var aggregationOf = branchYearRowsTracked.ToDictionary(r => r.Id, r => r.KpiDefinition.AggregationType);
+            var unassignedDeptYears = orgChildren
+                .Where(r => IsUnassigned(r, aggregationOf[r.ParentAssignmentId!.Value]))
+                .Select(r => r.Id)
+                .ToHashSet();
+            uow.TargetAssignments.RemoveRange(periodGrandchildren.Where(r => unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)));
+            uow.TargetAssignments.RemoveRange(orgChildren.Where(r => unassignedDeptYears.Contains(r.Id)));
+
+            foreach (var row in orgChildren.Where(r => !unassignedDeptYears.Contains(r.Id)))
             {
                 row.Status = TargetAssignmentStatus.Active;
                 row.ApprovedAt = now;
             }
 
-            foreach (var row in periodGrandchildren)
+            foreach (var row in periodGrandchildren.Where(r => !unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)))
             {
                 row.Status = TargetAssignmentStatus.Active;
                 row.ApprovedAt = now;
@@ -2593,6 +2611,7 @@ public sealed partial class TargetSetupService(
         var blockers = new List<string>();
         var allEmployeeYearRows = new List<TargetAssignment>();
         var allEmployeeQuarterRows = new List<TargetAssignment>();
+        var unassignedRows = new List<TargetAssignment>();
 
         foreach (var row in deptYearRows)
         {
@@ -2612,11 +2631,14 @@ public sealed partial class TargetSetupService(
                 continue;
             }
 
-            var coveredIds = employeeYearRows.Select(r => r.EmployeeId!.Value).ToHashSet();
-            var missing = eligibleIds.Except(coveredIds).Any();
+            // An employee without a number (or with 0 on an additive KPI) is not assigned this KPI: no target row is
+            // published for them. Only the assigned employees must add up to the department number.
+            var additive = row.KpiDefinition.AggregationType == KpiAggregationType.Sum;
+            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition.AggregationType)).ToList();
+            employeeYearRows = employeeYearRows.Except(zeroRows).ToList();
             var sum = employeeYearRows.Sum(r => r.TargetValue);
 
-            if (missing || sum != row.TargetValue)
+            if (employeeYearRows.Count == 0 && row.TargetValue != 0 || additive && sum != row.TargetValue)
             {
                 blockers.Add($"{row.KpiDefinition.Name}: chưa giao đủ chỉ tiêu nhân viên (tổng {sum}/{row.TargetValue}).");
                 continue;
@@ -2648,6 +2670,14 @@ public sealed partial class TargetSetupService(
 
             allEmployeeYearRows.AddRange(employeeYearRows);
             allEmployeeQuarterRows.AddRange(employeeQuarterRows);
+            if (zeroRows.Count > 0)
+            {
+                var zeroIds = zeroRows.Select(r => r.Id).ToHashSet();
+                unassignedRows.AddRange(await uow.TargetAssignments.Query(false)
+                    .Where(t => t.ParentAssignmentId != null && zeroIds.Contains(t.ParentAssignmentId.Value))
+                    .ToListAsync(cancellationToken));
+                unassignedRows.AddRange(zeroRows);
+            }
         }
 
         if (blockers.Count > 0)
@@ -2658,6 +2688,9 @@ public sealed partial class TargetSetupService(
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTimeOffset.UtcNow;
+
+            // children (quarters) are listed before their 0 year row
+            uow.TargetAssignments.RemoveRange(unassignedRows);
 
             foreach (var row in allEmployeeYearRows)
             {

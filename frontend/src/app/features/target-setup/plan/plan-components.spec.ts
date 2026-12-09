@@ -424,10 +424,15 @@ describe('PlanQuarterSummaryComponent', () => {
       [27, 24, 25],
       [30, 33, 30],
     ]);
-    expect(bars.map((b) => b.note)).toEqual(['+2 điểm', '0 điểm', '+1 điểm', '−3 điểm']);
+    expect(bars.map((b) => b.note)).toEqual([
+      'TT 2026: 19%',
+      'TT 2026: 24%',
+      'TT 2026: 24%',
+      'TT 2026: 33%',
+    ]);
     expect(bars.map((b) => b.noteTone)).toEqual(['up', 'muted', 'up', 'down']);
     expect(fixture.nativeElement.querySelector('.shift')?.textContent).toContain(
-      'Q4 kế hoạch 30%, thực tế 2026 là 33% (−3 điểm)',
+      'Q4 kế hoạch 30%, thực tế 2026 là 33%',
     );
   });
 
@@ -457,7 +462,9 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const cards = fixture.nativeElement.querySelectorAll('article.card');
     expect(cards.length).toBe(2);
     expect(cards[0].textContent).toContain('KH_MOI');
-    expect(cards[0].querySelector('.rdot')?.textContent.trim()).toBe('1');
+    // one department left empty is not assigned the KPI: no "missing" badge, the count reads "assigned"
+    expect(cards[0].querySelector('.rdot')).toBeNull();
+    expect(cards[0].textContent).toContain('phòng được giao');
 
     fixture.componentInstance.openFirstPending();
     fixture.detectChanges();

@@ -157,11 +157,22 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   }
 
   /** Cells of an employee still to fill in this step (an empty year, or quarters not matching the year). */
-  protected employeeOpen(employeeId: string): number {
+  /** KPIs the employee is assigned (a number, not 0 on a SUM KPI), out of the KPIs they are eligible for. */
+  protected assignedKpis(employeeId: string): number {
     return this.kpisOf(employeeId).filter((k) =>
-      this.step() === 'year'
-        ? this.store.yearOf(k, employeeId) === null
-        : !this.store.quarterRowDone(k, employeeId),
+      this.store.assigned(k).some((e) => e.employeeId === employeeId),
+    ).length;
+  }
+
+  /** Quarter step: KPIs assigned to the employee whose quarters do not match the year (empty year = not assigned). */
+  protected employeeOpen(employeeId: string): number {
+    if (this.step() === 'year') {
+      return 0;
+    }
+    return this.kpisOf(employeeId).filter(
+      (k) =>
+        this.store.assigned(k).some((e) => e.employeeId === employeeId) &&
+        !this.store.quarterRowDone(k, employeeId),
     ).length;
   }
 
@@ -383,23 +394,22 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   protected kpiStatus(kpi: EmployeePlanKpi): { text: string; tone: string } {
     const t = this.localization.employeePlan.status;
     if (this.step() === 'quarter') {
-      const open = kpi.employees.filter(
-        (e) => !this.store.quarterRowDone(kpi, e.employeeId),
-      ).length;
+      const open = this.store
+        .assigned(kpi)
+        .filter((e) => !this.store.quarterRowDone(kpi, e.employeeId)).length;
       return open
         ? { text: t.rowsOpen.replace('{n}', `${open}`), tone: 'warn' }
         : { text: t.match, tone: 'ok' };
     }
-    const missing = this.store.missing(kpi).length;
     const gap = this.store.gap(kpi) ?? 0;
+    if (!this.store.assigned(kpi).length && kpi.department.year !== 0) {
+      return { text: t.noneAssigned, tone: 'err' };
+    }
     if (gap < 0) {
       return { text: t.short, tone: 'warn' };
     }
     if (gap > 0) {
       return { text: t.over, tone: 'warn' };
-    }
-    if (missing) {
-      return { text: t.empty.replace('{n}', `${missing}`), tone: 'err' };
     }
     return { text: this.store.isSum(kpi) ? t.match : t.filled, tone: 'ok' };
   }
@@ -665,11 +675,11 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
         return {
           text: person?.name ?? employeeId,
           sub: [person?.code, person?.jobPositionName].filter(Boolean).join(' · '),
-          missing: value === null,
+          missing: false,
         };
       }
       case 'kpi':
-        return { text: kpi.code, sub: kpi.name, missing: value === null };
+        return { text: kpi.code, sub: kpi.name };
       case 'unit':
         return { text: this.store.unitLabel(kpi.unit), tone: 'ro' };
       case 'mt':
@@ -723,7 +733,7 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
           value,
           unit: kpi.unit,
           tone: 'ro',
-          missing: value === null,
+          missing: false,
         };
       case 'check':
         return this.rowCheck(kpi, employeeId);

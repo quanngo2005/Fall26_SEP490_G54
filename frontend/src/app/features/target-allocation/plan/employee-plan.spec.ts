@@ -279,6 +279,20 @@ describe('EmployeePlanStore', () => {
     expect(total(store.splitChanges(k))).toBe(100);
   });
 
+  it('treats an empty or 0 employee as not assigned', () => {
+    store.setPlan(
+      plan([
+        sumKpi([cell('e1', 100, 40, [20, 25, 25, 30]), cell('e2', null, 60), cell('e3', 0, 10)]),
+      ]),
+    );
+    const k = store.kpis()[0];
+    expect(store.assigned(k).map((e) => e.employeeId)).toEqual(['e1']);
+    expect(store.yearDone(k)).toBeTrue();
+    expect(store.quarterDone(k)).toBeTrue();
+    // matched KPI: suggesting changes nothing, the unassigned people stay out
+    expect(store.splitChanges(k)).toEqual([]);
+  });
+
   it('cannot balance when the typed numbers alone exceed the department number', () => {
     store.setPlan(plan([sumKpi([cell('e1', 70, 40), cell('e2', 50, 60)])]));
     expect(store.balanceChanges(store.kpis()[0], 'KEEP_OWN')).toBeNull();

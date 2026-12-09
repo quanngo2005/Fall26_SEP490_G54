@@ -136,8 +136,19 @@ export class EmployeePlanStore {
     return this.kpis().filter((k) => k.employees.some((e) => e.employeeId === employeeId));
   }
 
+  /** Employees with no number: they are not assigned the KPI (not an error). */
   missing(kpi: EmployeePlanKpi): string[] {
     return kpi.employees.filter((e) => e.year.value === null).map((e) => e.employeeId);
+  }
+
+  /**
+   * Employees assigned the KPI: a number, and for a SUM KPI not 0. Empty or 0 means "not assigned"; nothing is
+   * published for them (the backend drops 0 rows).
+   */
+  assigned(kpi: EmployeePlanKpi): EmployeePlanCell[] {
+    return kpi.employees.filter(
+      (e) => e.year.value !== null && (e.year.value !== 0 || !this.isSum(kpi)),
+    );
   }
 
   total(kpi: EmployeePlanKpi): number | null {
@@ -151,9 +162,13 @@ export class EmployeePlanStore {
     return !this.isSum(kpi) || total === null ? null : total - kpi.department.year;
   }
 
-  /** Year step done: every employee has a number and a SUM KPI adds up to the department. */
+  /** Year step done: someone is assigned and, for a SUM KPI, the assigned numbers add up to the department. */
   yearDone(kpi: EmployeePlanKpi): boolean {
-    return this.missing(kpi).length === 0 && (this.gap(kpi) ?? 0) === 0;
+    const n = this.assigned(kpi).length;
+    if (!this.isSum(kpi)) {
+      return n > 0;
+    }
+    return (this.gap(kpi) ?? -kpi.department.year) === 0 && (n > 0 || kpi.department.year === 0);
   }
 
   /** An employee's 4 quarters match their year (SUM adds up, others equal it). */
@@ -168,7 +183,9 @@ export class EmployeePlanStore {
   }
 
   quarterDone(kpi: EmployeePlanKpi): boolean {
-    return this.yearDone(kpi) && kpi.employees.every((e) => this.quarterRowDone(kpi, e.employeeId));
+    return (
+      this.yearDone(kpi) && this.assigned(kpi).every((e) => this.quarterRowDone(kpi, e.employeeId))
+    );
   }
 
   /** Employees of a SUM KPI against each department quarter (warning only; publishing checks the rows). */
@@ -188,13 +205,10 @@ export class EmployeePlanStore {
       kpis: kpis.length,
       yearDone: kpis.filter((k) => this.yearDone(k)).length,
       off: kpis.filter((k) => (this.gap(k) ?? 0) !== 0).length,
-      missingCells: kpis.reduce((n, k) => n + this.missing(k).length, 0),
+      missingCells: kpis.reduce((n, k) => n + k.employees.length - this.assigned(k).length, 0),
       quarterDone: kpis.filter((k) => this.quarterDone(k)).length,
       quarterOpen: kpis.reduce(
-        (n, k) =>
-          n +
-          k.employees.filter((e) => e.year.value !== null && !this.quarterRowDone(k, e.employeeId))
-            .length,
+        (n, k) => n + this.assigned(k).filter((e) => !this.quarterRowDone(k, e.employeeId)).length,
         0,
       ),
       suggestedYear: this.suggestedCount(false),
@@ -434,8 +448,8 @@ export class EmployeePlanStore {
    */
   splitChanges(kpi: EmployeePlanKpi): EmployeePlanCellInput[] {
     if (this.isSum(kpi)) {
-      const open = kpi.employees.some((e) => e.year.value === null);
-      return open || this.gap(kpi) ? (this.balanceChanges(kpi, 'KEEP_OWN') ?? []) : [];
+      const none = this.assigned(kpi).length === 0 && kpi.department.year !== 0;
+      return none || this.gap(kpi) ? (this.balanceChanges(kpi, 'KEEP_OWN') ?? []) : [];
     }
     const empty = kpi.employees.filter((e) => e.year.value === null);
     if (!empty.length) {
@@ -470,11 +484,13 @@ export class EmployeePlanStore {
     if (!this.isSum(kpi)) {
       return [];
     }
+    // only the employees already assigned take part; with nobody assigned yet, every eligible employee does
+    const pool = this.assigned(kpi).length ? this.assigned(kpi) : kpi.employees;
     const fixed =
       method === 'KEEP_OWN'
-        ? kpi.employees.filter((e) => e.year.value !== null && e.year.source !== 'SUGGESTED')
+        ? pool.filter((e) => e.year.source !== 'SUGGESTED' && e.year.value !== null)
         : [];
-    const free = kpi.employees.filter((e) => !fixed.includes(e));
+    const free = pool.filter((e) => !fixed.includes(e));
     const left = kpi.department.year - fixed.reduce((s, e) => s + (e.year.value ?? 0), 0);
     if (left < 0 || (!free.length && left !== 0)) {
       return null;

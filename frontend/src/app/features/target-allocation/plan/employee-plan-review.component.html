@@ -28,8 +28,8 @@
             '{n}',
             store.format(o.gap > 0 ? o.gap : -o.gap, o.kpi.unit)
           )}}</b>
-      } @else if (o.missing) {
-        <b>{{r.emptyCells.replace('{n}', '' + o.missing)}}</b>
+      } @else if (o.none) {
+        <b>{{r.noneAssigned}}</b>
       } @else {
         <b>{{r.quarterOff}}</b>
       }

@@ -149,7 +149,11 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
       return {
         label: `Q${q + 1}`,
         values: [before[q], lastShares[q], planShares[q]],
-        note: d === null ? '—' : t.points.replace('{n}', d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0'),
+        // last year's actual share next to the plan share on the bar: two percentages, no "points" to decode
+        note:
+          lastShares[q] === null
+            ? '—'
+            : t.points.replace('{year}', `${year - 1}`).replace('{actual}', `${lastShares[q]}%`),
         noteTone: d === null || d === 0 ? 'muted' : d > 0 ? 'up' : 'down',
       };
     });
@@ -175,7 +179,6 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
             .replace('{plan}', `${planShares[moved.q]}%`)
             .replace('{year}', `${year - 1}`)
             .replace('{actual}', `${lastShares[moved.q]}%`)
-            .replace('{n}', moved.d > 0 ? `+${moved.d}` : `−${-moved.d}`)
         : null,
     };
   });

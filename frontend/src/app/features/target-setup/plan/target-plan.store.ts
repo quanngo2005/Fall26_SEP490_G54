@@ -152,6 +152,14 @@ export class TargetPlanStore {
     return kpi.aggregationType === 'SUM';
   }
 
+  /** Departments assigned the KPI: a number, and for a SUM KPI not 0 (empty or 0 means not assigned). */
+  assignedDepts(kpi: PlanKpi) {
+    return this.deptCells(kpi).filter(
+      (d) => d.year.value !== null && (d.year.value !== 0 || !this.isSum(kpi)),
+    );
+  }
+
+  /** Departments with no number: not assigned the KPI (not an error). */
   missingDepts(kpi: PlanKpi): string[] {
     return this.deptCells(kpi)
       .filter((d) => d.year.value === null)
@@ -167,12 +175,13 @@ export class TargetPlanStore {
     return cells.reduce((s, d) => s + (d.year.value ?? 0), 0) - kpi.year.value;
   }
 
-  /** Year step done: branch number set, every department set, SUM totals equal (D2). */
+  /** Year step done: branch number set, someone assigned (when departments work on it), SUM totals equal (D2). */
   yearDone(kpi: PlanKpi): boolean {
+    const cells = this.deptCells(kpi);
     return (
       kpi.year.value !== null &&
-      this.missingDepts(kpi).length === 0 &&
-      (this.deptGap(kpi) ?? 0) === 0
+      (!cells.length || this.assignedDepts(kpi).length > 0 || kpi.year.value === 0) &&
+      (this.deptGap(kpi) ?? (cells.length && this.isSum(kpi) ? -kpi.year.value : 0)) === 0
     );
   }
 
@@ -181,8 +190,7 @@ export class TargetPlanStore {
     if (!this.isSum(kpi)) {
       return [];
     }
-    const cells = this.deptCells(kpi);
-    return cells.length ? cells.map((d) => d.departmentId) : [null];
+    return this.deptCells(kpi).length ? this.assignedDepts(kpi).map((d) => d.departmentId) : [null];
   }
 
   yearOf(kpi: PlanKpi, scope: Scope): number | null {
@@ -226,7 +234,10 @@ export class TargetPlanStore {
       kpis: kpis.length,
       branchSet: kpis.filter((k) => k.year.value !== null).length,
       yearDone: kpis.filter((k) => this.yearDone(k)).length,
-      missingCells: kpis.reduce((n, k) => n + this.missingDepts(k).length, 0),
+      missingCells: kpis.reduce(
+        (n, k) => n + this.deptCells(k).length - this.assignedDepts(k).length,
+        0,
+      ),
       suggested: this.suggestedCells().length,
       quarterRows: sums.reduce((n, k) => n + this.quarterScopes(k).length, 0),
       quarterOpen: sums.reduce((n, k) => n + this.openQuarterScopes(k).length, 0),

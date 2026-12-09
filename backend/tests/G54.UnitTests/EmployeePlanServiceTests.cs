@@ -154,6 +154,20 @@ public sealed class EmployeePlanServiceTests
     }
 
     [Fact]
+    public async Task YearDone_OnlyAssignedEmployeesMustAddUp()
+    {
+        var f = await CreateAsync();
+
+        // EmpB left empty, then 0: both mean "not assigned"; EmpA alone carries the department number
+        var plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 400m, null)), UserId, Ct);
+        Assert.True(EmployeePlanService.YearDone(plan.Kpis.Single(k => k.KpiId == f.SumKpi)));
+
+        plan = await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpB, 0m, null)), UserId, Ct);
+        Assert.True(EmployeePlanService.YearDone(plan.Kpis.Single(k => k.KpiId == f.SumKpi)));
+        Assert.False(EmployeePlanService.QuarterDone(plan.Kpis.Single(k => k.KpiId == f.SumKpi)));
+    }
+
+    [Fact]
     public async Task SaveCells_ShortOfTheDepartment_IsSavedAsDraft()
     {
         var f = await CreateAsync();

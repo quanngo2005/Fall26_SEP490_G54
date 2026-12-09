@@ -132,8 +132,19 @@ export class PlanYearComponent extends LocalizedComponent {
           .filter((k) => this.store.deptCells(k).some((d) => d.departmentId === scope));
   }
 
+  /** Branch card: KPIs still without a branch number. A department leaving a KPI empty is not assigned it (0 open). */
   protected missingInScope(scope: string): number {
-    return this.kpisOfScope(scope).filter((k) => this.scopeValue(k, scope) === null).length;
+    return scope === BRANCH
+      ? this.kpisOfScope(scope).filter((k) => this.scopeValue(k, scope) === null).length
+      : 0;
+  }
+
+  /** KPIs with a number in the card (for a department: assigned, not 0 on a SUM KPI). */
+  protected assignedInScope(scope: string): number {
+    return this.kpisOfScope(scope).filter((k) => {
+      const v = this.scopeValue(k, scope);
+      return v !== null && (v !== 0 || scope === BRANCH || !this.store.isSum(k));
+    }).length;
   }
 
   private scopeValue(kpi: PlanKpi, scope: string): number | null {
@@ -320,9 +331,12 @@ export class PlanYearComponent extends LocalizedComponent {
     if (kpi.year.value === null) {
       return { text: t.noBranch, tone: 'err' };
     }
-    const missing = this.store.missingDepts(kpi).length;
-    if (missing) {
-      return { text: t.missingDepts.replace('{n}', `${missing}`), tone: 'warn' };
+    if (
+      this.store.deptCells(kpi).length &&
+      !this.store.assignedDepts(kpi).length &&
+      kpi.year.value !== 0
+    ) {
+      return { text: t.noneAssigned, tone: 'warn' };
     }
     const gap = this.store.deptGap(kpi);
     if (gap !== null && gap < 0) {
@@ -468,7 +482,7 @@ export class PlanYearComponent extends LocalizedComponent {
           case 'name':
             return {
               text: this.store.departmentName(row.id),
-              missing: value === null,
+              missing: false,
               sub: t.headcount.replace('{n}', `${d?.headcount ?? 0}`),
             };
           case 'plan':
@@ -576,7 +590,7 @@ export class PlanYearComponent extends LocalizedComponent {
         const prev = historyOf(k).find((h) => h.year === this.prevYear());
         switch (col.key) {
           case 'kpi':
-            return { text: k.code, sub: k.name, missing: value === null };
+            return { text: k.code, sub: k.name };
           case 'unit':
             return { text: this.store.unitLabel(k.unit) };
           case 'plan':

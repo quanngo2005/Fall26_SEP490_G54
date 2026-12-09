@@ -30,7 +30,7 @@
       @for (kpi of group.kpis; track kpi.kpiId) {
         @let open = isOpen(kpi.kpiId);
         @let status = kpiStatus(kpi);
-        @let missing = store.missing(kpi).length;
+        @let assigned = store.assigned(kpi).length;
         @let gap = store.gap(kpi);
         <article class="card" [class.is-open]="open">
           <div
@@ -62,18 +62,13 @@
             <span class="progress">
               <span class="bar"
                 ><i
-                  [style.width.%]="
-                    (100 * (kpi.employees.length - missing)) / (kpi.employees.length || 1)
-                  "
-                  [class.done]="!missing"
+                  [style.width.%]="(100 * assigned) / (kpi.employees.length || 1)"
+                  [class.done]="store.yearDone(kpi)"
                 ></i
               ></span>
               <small>{{t.employeeCount
-                  .replace('{done}', '' + (kpi.employees.length - missing))
+                  .replace('{done}', '' + assigned)
                   .replace('{total}', '' + kpi.employees.length)}}</small>
-              @if (missing && step() === 'year') {
-                <span class="rdot" [attr.title]="t.missingTitle">{{missing}}</span>
-              }
             </span>
             <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
           </div>
@@ -232,12 +227,12 @@
           <span class="progress">
             <span class="bar"
               ><i
-                [style.width.%]="(100 * (kpis.length - left)) / (kpis.length || 1)"
+                [style.width.%]="(100 * assignedKpis(person.id)) / (kpis.length || 1)"
                 [class.done]="!left"
               ></i
             ></span>
             <small>{{t.kpiCount
-                .replace('{done}', '' + (kpis.length - left))
+                .replace('{done}', '' + assignedKpis(person.id))
                 .replace('{total}', '' + kpis.length)}}</small>
             @if (left) {
               <span class="rdot" [attr.title]="t.missingTitle">{{left}}</span>

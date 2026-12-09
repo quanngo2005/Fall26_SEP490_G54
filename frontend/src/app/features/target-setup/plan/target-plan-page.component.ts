@@ -132,11 +132,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         dept: scopes.size,
       };
     }
-    const depts = new Set(kpis.flatMap((k) => this.store.missingDepts(k)));
     const branchEmpty = kpis.some((k) => k.year.value === null);
     return {
       kpi: kpis.filter((k) => !this.store.yearDone(k)).length,
-      dept: depts.size + (branchEmpty ? 1 : 0),
+      dept: branchEmpty ? 1 : 0,
     };
   });
 
