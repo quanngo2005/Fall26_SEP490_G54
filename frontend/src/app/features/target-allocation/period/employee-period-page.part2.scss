@@ -1,4 +1,8 @@
 /* Period tracking page (v4): KPI table, employee grid, footer. */
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .kpi-table {
   border: 1px solid #e0e3e5;
   border-radius: 10px;

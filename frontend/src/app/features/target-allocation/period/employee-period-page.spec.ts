@@ -134,6 +134,10 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('.kpi')).toBeNull();
     button('Quý 4').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'Q4']);
+
+    params.next(convertToParamMap({ year: '2026', period: 'Q4' }));
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi')).not.toBeNull();
   });
 
   it('reassigns: totals must match, a reason is required, then saves', () => {

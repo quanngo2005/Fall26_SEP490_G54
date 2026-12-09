@@ -86,6 +86,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
           this.failed.set(false);
           this.editing.set(false);
           this.notice.set(null);
+          this.filter.set('ALL');
           const year = Number(params.get('year'));
           const period = (params.get('period') ?? 'YEAR').toUpperCase();
           return this.employeeApi
