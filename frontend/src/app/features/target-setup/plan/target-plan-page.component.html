@@ -45,6 +45,7 @@
               <button
                 type="button"
                 class="tb"
+                [disabled]="!store.isDraft()"
                 [attr.aria-expanded]="menu() === 'save'"
                 (click)="toggleMenu('save')"
               >

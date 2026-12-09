@@ -229,6 +229,7 @@ public sealed class PerformanceEvaluationServiceTests
     public async Task Calculate_KeepsTheRealActualAndScoresTheProductMultiplierOnTheSumKpi()
     {
         using var world = await World.CreateAsync();
+        world.KpiSum.AllowIncentive = true;
         world.AddTarget(world.KpiSum, 10m, employeeLevel: false, version: 1);
         var progress = world.AddProgress(world.KpiSum, 10m, null, Day10); // 10 real cards, as the ledger stores them
         var valid = world.AddResultItem(progress, rawValue: 10m, value: 15m, VerifiedResultStatus.Valid);
@@ -240,7 +241,8 @@ public sealed class PerformanceEvaluationServiceTests
         var kpi = Assert.Single(Assert.Single(dto.Groups).Kpis);
         Assert.Equal(10m, kpi.ActualValue);
         Assert.Equal(valid.Value, kpi.WeightedActualValue);
-        Assert.Equal(150m, kpi.AchievementPercentRaw);
+        Assert.Equal(100m, kpi.AchievementPercentRaw);
+        Assert.Equal(15m, kpi.ComponentScore);
         Assert.Equal(15m, (await world.Db.PerformanceContributions.AsNoTracking().SingleAsync()).WeightedActualValue);
     }
 

@@ -39,7 +39,7 @@ Fix: Enforce DepartmentAccessGuard against the caller's effective evaluation:rea
 
 ## Backend Security Rules (ASP.NET Core 8)
 
-- **Secrets**: Load only from environment variables (`Jwt__Key`, `ConnectionStrings__Postgres`, `ConnectionStrings__Redis`, `Queue__ServiceKey`). Never commit real secrets in `appsettings*.json` or scripts.
+- **Secrets**: Load only from environment variables (`Jwt__Key`, `ConnectionStrings__Postgres`, `ConnectionStrings__Redis`). Never commit real secrets in `appsettings*.json` or scripts.
 - **SQL Safety**: Use LINQ or `FromSqlInterpolated`; never call `FromSqlRaw` / `ExecuteSqlRaw` without `// sql-reviewed:` justification (`SEC-BE-C02`). Escape `%` and `_` wildcards in `ILike` user search patterns.
 - **Declarative + Scope RBAC (`SEC-BE-C03`, `SEC-BE-C04`, `SEC-BE-H10`)**:
   - Every controller/action requires `[Authorize]` plus `[HasPermission(resource, action, scope)]` matching `docs/api/ROLE_PERMISSION_MATRIX_CONTRACT.md`.

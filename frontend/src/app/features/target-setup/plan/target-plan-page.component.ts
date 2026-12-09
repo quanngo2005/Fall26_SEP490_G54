@@ -53,6 +53,7 @@ const NO_BRANCH = 'NO_BRANCH';
     ImportBranchTargetModalComponent,
   ],
   providers: [TargetPlanStore],
+  host: { '(window:beforeunload)': 'warnUnsaved($event)' },
   templateUrl: './target-plan-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -407,7 +408,24 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       .subscribe({ next: (setup) => this.setup.set(setup), error: () => this.setup.set(null) });
   }
 
+  /** KPIs made in the draft live only in the browser: the browser asks before leaving. */
+  protected warnUnsaved(event: BeforeUnloadEvent): void {
+    if (this.store.tempKpis().length) {
+      event.preventDefault();
+    }
+  }
+
   protected askPublish(): void {
+    const temp = this.store.tempKpis();
+    if (temp.length) {
+      this.publishError.set(
+        this.localization.targetPlan.kpiModal.publishBlocked.replace(
+          '{codes}',
+          temp.map((k) => k.code).join(', '),
+        ),
+      );
+      return;
+    }
     if (this.setup()?.canPublish) {
       this.publishError.set(null);
       this.confirmingPublish.set(true);

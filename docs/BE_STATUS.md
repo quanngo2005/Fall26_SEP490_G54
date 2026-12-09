@@ -14,11 +14,9 @@
 
 Development seed (29/11/2026): WorkType/KPI mappings already overlapping a seed mapping are retained instead of inserted again. Verified with a PostgreSQL regression test and by running the migrator against the existing local database.
 
-✅ G54 Queue (26/11/2026). Employee counter commands, scoped supervisor desk configuration, daily wait/service/rating metrics and replay-safe Work activity were verified against both APIs and PostgreSQL. Rating XLSX export and its permission check were exercised. Membership uses synthetic data.
-
 Compared against [`BPMS_AI_Agent_Context.md`](BPMS_AI_Agent_Context.md) (25/10, BR decisions). Legend: ✅ done · 🟡 partial · ❌ missing · ⚠ built but conflicts with the 25/10 decisions.
 
-Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates including `BE-20` `DateTime.Now`/`Thread.Sleep`, `BE-21` per-file >= 50% coverage Gate, `SEC-BE-C02` strict raw SQL review, `SEC-BE-H11` High log-secret check, `global.json` SDK `10.0.403` targeting `net8.0`, Release build, 3524/3524 tests, format, 88.2% line coverage, 0 Critical, 0 High, 0 warnings, 06/12/2026).
+Quality gate: `scripts/codereview-backend.ps1` → **ALL CHECKS PASSED** (24/24 gates, Release build, format, 88.4% line coverage, 0 Critical, 0 High, 0 warnings, G54 Queue & Teller removed with migrations `20261208161000_RemoveQueueCounterSystem` and `20261208213500_RemoveTellerJobPositions` verified on PostgreSQL & live HTTP, 08/12/2026).
 
 ## 1. Core chain
 

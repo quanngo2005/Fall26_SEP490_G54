@@ -161,7 +161,7 @@
                       type="button"
                       class="link"
                       [disabled]="plan.status !== 'DRAFT'"
-                      (click)="openPlan(plan.year, version.id)"
+                      (click)="openVersion(plan.year, version)"
                     >
                       {{localization.targetPlan.versions.open}}
                     </button>

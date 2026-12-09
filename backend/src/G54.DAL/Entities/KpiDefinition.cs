@@ -54,6 +54,10 @@ public partial class KpiDefinition
 
     public decimal? MaxAchievementPercent { get; set; }
 
+    public bool AllowIncentive { get; set; }
+
+    public decimal? StandardPoints { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public KpiAggregationType AggregationType { get; set; }

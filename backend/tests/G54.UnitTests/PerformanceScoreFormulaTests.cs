@@ -14,7 +14,11 @@ public sealed class PerformanceScoreFormulaTests
         decimal? max = null,
         KpiAggregationType aggregation = KpiAggregationType.Sum,
         decimal? denominator = null,
-        string unit = "unit") => new(
+        string unit = "unit",
+        bool allowIncentive = false,
+        decimal baseMultiplier = 1m,
+        decimal? rawActual = null,
+        decimal? standardPoints = null) => new(
             Guid.NewGuid(),
             "KPI",
             unit,
@@ -23,7 +27,12 @@ public sealed class PerformanceScoreFormulaTests
             max,
             target,
             actual,
-            denominator);
+            denominator,
+            null,
+            rawActual,
+            baseMultiplier,
+            allowIncentive,
+            standardPoints);
 
     // ----- KPI ------------------------------------------------------------------------------
 
@@ -94,11 +103,64 @@ public sealed class PerformanceScoreFormulaTests
     [Fact]
     public void CalculateKpi_CapsTheScoreAtTheKpiMaximum_AndKeepsTheRawValue()
     {
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, 180m, max: 150m));
+        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, 180m, max: 150m, allowIncentive: true));
 
         Assert.Equal(180m, result.AchievementPercentRaw);
         Assert.Equal(150m, result.AchievementPercentCapped);
         Assert.Equal(150m, result.ComponentScore);
+        Assert.True(result.IsBaselineMet);
+        Assert.True(result.IsIncentiveEligible);
+    }
+
+    [Fact]
+    public void CalculateKpi_PointBasedWithBaseMultiplier_CapsAtCapPointsAndFlagsIncentive()
+    {
+        var result = _formula.CalculateKpi(Kpi(
+            KpiDirection.HigherBetter,
+            target: 30m,
+            actual: 1050m,
+            max: 110m,
+            allowIncentive: true,
+            baseMultiplier: 30m,
+            rawActual: 35m));
+
+        Assert.Equal(990m, result.CapPoints);
+        Assert.Equal(990m, result.ComponentScore);
+        Assert.True(result.IsBaselineMet);
+        Assert.True(result.IsIncentiveEligible);
+    }
+
+    [Fact]
+    public void CalculateKpi_PointBasedBelowBaseline_DoesNotFlagIncentive()
+    {
+        var result = _formula.CalculateKpi(Kpi(
+            KpiDirection.HigherBetter,
+            target: 30m,
+            actual: 600m,
+            max: 110m,
+            allowIncentive: true,
+            baseMultiplier: 30m,
+            rawActual: 20m));
+
+        Assert.Equal(600m, result.ComponentScore);
+        Assert.False(result.IsBaselineMet);
+        Assert.False(result.IsIncentiveEligible);
+    }
+
+    [Fact]
+    public void CalculateKpi_NonIncentiveQualityKpi_CapsAtStandardPointsAndNeverFlagsIncentive()
+    {
+        var result = _formula.CalculateKpi(Kpi(
+            KpiDirection.HigherBetter,
+            target: 4.5m,
+            actual: 4.6m,
+            aggregation: KpiAggregationType.Avg,
+            allowIncentive: false,
+            standardPoints: 100m));
+
+        Assert.Equal(100m, result.ComponentScore);
+        Assert.True(result.IsBaselineMet);
+        Assert.False(result.IsIncentiveEligible);
     }
 
     [Fact]

@@ -31,12 +31,19 @@ public sealed record KpiScoreInput(
     decimal? TargetValue,
     decimal ActualValue,
     decimal? ActualDenominator,
-    decimal? BaselineValue = null);
+    decimal? BaselineValue = null,
+    decimal? RawActualValue = null,
+    decimal BaseMultiplier = 1m,
+    bool AllowIncentive = false,
+    decimal? StandardPoints = null);
 
 public sealed record KpiScoreResult(
     decimal? AchievementPercentRaw,
     decimal? AchievementPercentCapped,
-    decimal? ComponentScore);
+    decimal? ComponentScore,
+    bool IsBaselineMet = false,
+    bool IsIncentiveEligible = false,
+    decimal? CapPoints = null);
 
 public sealed record KpiScoreEntry(Guid KpiDefinitionId, string KpiCode, KpiScoreResult Score);
 

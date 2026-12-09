@@ -29,7 +29,7 @@ public sealed class EmployeeImportServiceTests
             .Options;
         var db = new AppDbContext(options);
 
-        foreach (var code in new[] { "TELLER", "SALES", "TELLER_MANAGER", "SALES_MANAGER", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
+        foreach (var code in new[] { "SALES", "SALES_MANAGER", "PGD_DIRECTOR", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
         {
             db.JobPositions.Add(new JobPosition { Id = Guid.NewGuid(), Code = code, Title = code, Status = RecordStatus.Active });
         }
@@ -52,7 +52,7 @@ public sealed class EmployeeImportServiceTests
                 FullName = "Người không trong file",
                 Email = "unrelated@bank.local",
                 DepartmentId = branch.Id,
-                JobPositionId = db.JobPositions.Local.First(j => j.Code == "TELLER").Id,
+                JobPositionId = db.JobPositions.Local.First(j => j.Code == "SALES").Id,
                 Status = EmployeeStatus.Active,
             };
             db.Employees.Add(unrelated);
@@ -186,8 +186,8 @@ public sealed class EmployeeImportServiceTests
     {
         var (db, service) = Create(false);
         using var source = Workbook(
-            ("NV001", "Child", "child@example.test", "TELLER", "", "ACTIVE"),
-            ("NV002", "Parent", "parent@example.test", "TELLER", "", "ACTIVE"));
+            ("NV001", "Child", "child@example.test", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV002", "Parent", "parent@example.test", "SALES_OFFICER", "", "ACTIVE"));
         using var workbook = new XLWorkbook(source);
         var sheet = workbook.Worksheet(1);
         sheet.Cell(2, 4).Value = "CHILD";
@@ -236,7 +236,7 @@ public sealed class EmployeeImportServiceTests
         var second = new Department { Id = Guid.NewGuid(), Code = "SECOND", Name = "Second", LevelType = DepartmentLevelType.Department, ParentDepartmentId = first.Id };
         db.Departments.AddRange(first, second);
         await db.SaveChangesAsync();
-        using var source = Workbook(("NV001", "Employee", "employee@example.test", "TELLER", "", "ACTIVE"));
+        using var source = Workbook(("NV001", "Employee", "employee@example.test", "SALES_OFFICER", "", "ACTIVE"));
         using var workbook = new XLWorkbook(source);
         workbook.Worksheet(1).Cell(2, 4).Value = "FIRST";
         workbook.Worksheet(1).Cell(2, 6).Value = "SECOND";
@@ -252,9 +252,9 @@ public sealed class EmployeeImportServiceTests
     {
         var (_, service) = Create(false);
         using var source = Workbook(
-            ("NV001", "Parent", "bad-email", "TELLER", "", "ACTIVE"),
-            ("NV002", "Child", "child@example.test", "TELLER", "", "ACTIVE"),
-            ("NV003", "Other", "other@example.test", "TELLER", "", "ACTIVE"));
+            ("NV001", "Parent", "bad-email", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV002", "Child", "child@example.test", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV003", "Other", "other@example.test", "SALES_OFFICER", "", "ACTIVE"));
         using var workbook = new XLWorkbook(source);
         var sheet = workbook.Worksheet(1);
         sheet.Cell(2, 4).Value = "PARENT";
@@ -281,7 +281,7 @@ public sealed class EmployeeImportServiceTests
         account.IsLocked = true;
         account.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(10);
         await db.SaveChangesAsync();
-        await service.CommitAsync(Workbook(("NV888", "Employee", "unrelated@bank.local", "TELLER", "", "TERMINATED")), CancellationToken.None);
+        await service.CommitAsync(Workbook(("NV888", "Employee", "unrelated@bank.local", "SALES_OFFICER", "", "TERMINATED")), CancellationToken.None);
         Assert.True(account.IsLocked);
         Assert.Null(account.LockedUntil);
     }
@@ -292,7 +292,7 @@ public sealed class EmployeeImportServiceTests
         var (db, service) = Create();
 
         var preview = await service.PreviewAsync(
-            "f.xlsx", Workbook(("nv888", "Tên mới", "new@bank.local", "TELLER", "", "ACTIVE")), CancellationToken.None);
+            "f.xlsx", Workbook(("nv888", "Tên mới", "new@bank.local", "SALES_OFFICER", "", "ACTIVE")), CancellationToken.None);
 
         Assert.Equal("UPDATE", preview.Rows.Single().Action);
         Assert.Equal("Người không trong file", db.Employees.Single(e => e.EmployeeCode == "NV888").FullName);
@@ -306,8 +306,8 @@ public sealed class EmployeeImportServiceTests
         var exception = await Assert.ThrowsAsync<BusinessRuleException>(
             () => service.CommitAsync(
                 Workbook(
-                    ("NV007", "Nhân viên 007", "nv007.example.test", "TELLER", "", "ACTIVE"),
-                    ("NV019", "Nhân viên 019", "nv019@example.test", "TELLER", "NV099", "ACTIVE")),
+                    ("NV007", "Nhân viên 007", "nv007.example.test", "SALES_OFFICER", "", "ACTIVE"),
+                    ("NV019", "Nhân viên 019", "nv019@example.test", "SALES_OFFICER", "NV099", "ACTIVE")),
                 CancellationToken.None));
 
         Assert.Equal("DATA_IMPORT_HAS_ERRORS", exception.ErrorCode);
@@ -320,10 +320,10 @@ public sealed class EmployeeImportServiceTests
         var (_, service) = Create(); // seeds NV888 with email/username unrelated@bank.local
 
         using var file = Workbook(
-            ("NV001", "Nhân viên 001", "nv001@example.test", "TELLER", "", "ACTIVE"),
-            ("NV002", "Nhân viên 002", "not-an-email", "TELLER", "", "ACTIVE"),
-            ("NV003", "Nhân viên 003", "NV001@EXAMPLE.TEST", "TELLER", "", "ACTIVE"),
-            ("NV004", "Nhân viên 004", "unrelated@bank.local", "TELLER", "", "ACTIVE"));
+            ("NV001", "Nhân viên 001", "nv001@example.test", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV002", "Nhân viên 002", "not-an-email", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV003", "Nhân viên 003", "NV001@EXAMPLE.TEST", "SALES_OFFICER", "", "ACTIVE"),
+            ("NV004", "Nhân viên 004", "unrelated@bank.local", "SALES_OFFICER", "", "ACTIVE"));
 
         var preview = await service.PreviewAsync("emails.xlsx", file, CancellationToken.None);
 
@@ -346,9 +346,9 @@ public sealed class EmployeeImportServiceTests
 
         using var file = Workbook(
             ("NV010", "Quản lý lỗi email", "bad-email", "SALES_MANAGER", "", "ACTIVE"),
-            ("NV001", "Nhân viên cấp 1", "nv001@example.test", "TELLER", "NV010", "ACTIVE"),
-            ("NV002", "Nhân viên cấp 2", "nv002@example.test", "TELLER", "NV001", "ACTIVE"),
-            ("NV003", "Nhân viên độc lập", "nv003@example.test", "TELLER", "", "ACTIVE"));
+            ("NV001", "Nhân viên cấp 1", "nv001@example.test", "SALES_OFFICER", "NV010", "ACTIVE"),
+            ("NV002", "Nhân viên cấp 2", "nv002@example.test", "SALES_OFFICER", "NV001", "ACTIVE"),
+            ("NV003", "Nhân viên độc lập", "nv003@example.test", "SALES_OFFICER", "", "ACTIVE"));
 
         var preview = await service.PreviewAsync("cascade.xlsx", file, CancellationToken.None);
 
@@ -372,7 +372,7 @@ public sealed class EmployeeImportServiceTests
         var result = await service.CommitAsync(
             Workbook(
                 ("NV001", "Nhân viên 001", "Nv001@Example.Test", "BRANCH_MANAGER", "", "ACTIVE"),
-                ("NV002", "Nhân viên 002", "nv002@example.test", "TELLER", "NV001", "ACTIVE")),
+                ("NV002", "Nhân viên 002", "nv002@example.test", "SALES_OFFICER", "NV001", "ACTIVE")),
             CancellationToken.None);
 
         Assert.Equal(2, result.Created);
@@ -401,7 +401,7 @@ public sealed class EmployeeImportServiceTests
         var (db, service) = Create();
 
         await service.CommitAsync(
-            Workbook(("NV003", "Lê Văn Cường", "cuong.le@bank.local", "TELLER", "", "TERMINATED")), CancellationToken.None);
+            Workbook(("NV003", "Lê Văn Cường", "cuong.le@bank.local", "SALES_OFFICER", "", "TERMINATED")), CancellationToken.None);
 
         var employee = db.Employees.Single(e => e.EmployeeCode == "NV003");
         Assert.Equal(EmployeeStatus.Terminated, employee.Status);
@@ -414,7 +414,7 @@ public sealed class EmployeeImportServiceTests
         var (db, service) = Create();
 
         await service.CommitAsync(
-            Workbook(("NV004", "Phạm Thị Dung", "dung.pham@bank.local", "TELLER", "", "ACTIVE")), CancellationToken.None);
+            Workbook(("NV004", "Phạm Thị Dung", "dung.pham@bank.local", "SALES_OFFICER", "", "ACTIVE")), CancellationToken.None);
 
         var untouched = db.Employees.Single(e => e.EmployeeCode == "NV888");
         Assert.Equal("Người không trong file", untouched.FullName);
@@ -440,10 +440,10 @@ public sealed class EmployeeImportServiceTests
     public async Task CommitAsync_PositionChangedToHead_MovesTheExistingAccountOntoTheManagerRole()
     {
         var (db, service) = Create(seedUnrelatedEmployee: false);
-        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER", "", "ACTIVE")), CancellationToken.None);
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "SALES_OFFICER", "", "ACTIVE")), CancellationToken.None);
         db.ChangeTracker.Clear();
 
-        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER_MANAGER", "", "ACTIVE")), CancellationToken.None);
+        await service.CommitAsync(Workbook(("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "SALES_MANAGER", "", "ACTIVE")), CancellationToken.None);
 
         var roles = await db.UserRoles.AsNoTracking().Select(u => u.Role.Code).ToListAsync();
         Assert.Equal(["DEPT_MANAGER"], roles);
@@ -453,7 +453,7 @@ public sealed class EmployeeImportServiceTests
     public async Task CommitAsync_ReimportingSameFile_UpdatesWithoutCreatingAnotherAccount()
     {
         var (db, service) = Create(seedUnrelatedEmployee: false);
-        var row = ("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "TELLER", "", "ACTIVE");
+        var row = ("NV005", "Ngô Thị Kim", "kim.ngo@bank.local", "SALES_OFFICER", "", "ACTIVE");
         await service.CommitAsync(Workbook(row), CancellationToken.None);
 
         var second = await service.CommitAsync(Workbook(row), CancellationToken.None);

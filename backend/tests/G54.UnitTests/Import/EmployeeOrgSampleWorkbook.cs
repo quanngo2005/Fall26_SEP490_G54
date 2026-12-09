@@ -42,17 +42,17 @@ internal static class EmployeeOrgSampleWorkbook
         const string T2 = "PGD-T2", T2Name = "Phòng Giao dịch T2";
         var rows = new List<Row>
         {
-            Valid("NV001", "TELLER", "NV010"),
-            Valid("NV002", "TELLER", "NV010"),
-            Valid("NV015", "TELLER", "NV010", "ON_LEAVE", note: "Nghỉ phép"),
+            Valid("NV001", "SALES_OFFICER", "NV010"),
+            Valid("NV002", "SALES_OFFICER", "NV010"),
+            Valid("NV015", "SALES_OFFICER", "NV010", "ON_LEAVE", note: "Nghỉ phép"),
             Valid("NV003", "SALES_OFFICER", "NV010"),
             Valid("NV004", "SALES_OFFICER", "NV010"),
             Valid("NV014", "SALES_OFFICER", "NV010", "PENDING_RESIGNATION", note: "Chờ nghỉ"),
             Valid("NV010", "SALES_MANAGER", "NV020"),
             // row 9 - valid on its own; kept when row 21 repeats NV005.
-            Valid("NV005", "TELLER", "NV011", dept: T2, deptName: T2Name),
-            Valid("NV009", "TELLER", "NV011", dept: T2, deptName: T2Name),
-            Valid("NV013", "TELLER", "NV011", dept: T2, deptName: T2Name),
+            Valid("NV005", "SALES_OFFICER", "NV011", dept: T2, deptName: T2Name),
+            Valid("NV009", "SALES_OFFICER", "NV011", dept: T2, deptName: T2Name),
+            Valid("NV013", "SALES_OFFICER", "NV011", dept: T2, deptName: T2Name),
             Valid("NV006", "SALES_OFFICER", "NV011", "TERMINATED", T2, T2Name, "Đã nghỉ"),
             Valid("NV012", "SALES_OFFICER", "NV011", dept: T2, deptName: T2Name),
             Valid("NV011", "SALES_MANAGER", "NV020", dept: T2, deptName: T2Name),
@@ -61,13 +61,13 @@ internal static class EmployeeOrgSampleWorkbook
             Valid("NV017", "HR_OFFICER", "NV020", dept: "HCNS-T", deptName: "Phòng Nhân sự T"),
             Valid("NV018", "SYS_ADMIN", "NV020", dept: "HCNS-T", deptName: "Phòng Nhân sự T"),
             // row 19 - invalid: bad email format.
-            new("NV007", NameOf("NV007"), "nv007.example.test", "TELLER", "NV010", "ACTIVE", Note: "LỖI: email sai định dạng"),
+            new("NV007", NameOf("NV007"), "nv007.example.test", "SALES_OFFICER", "NV010", "ACTIVE", Note: "LỖI: email sai định dạng"),
             // row 20 - invalid: missing name/email, unknown position CREDIT_OFFICER.
             new("NV008", null, null, "CREDIT_OFFICER", "NV010", "ACTIVE", Note: "LỖI: thiếu họ tên/email; vị trí không hợp lệ"),
             // row 21 - invalid: duplicate employee code (same as row 9).
-            new("NV005", NameOf("NV005") + " B", "nv005b@example.test", "TELLER", "NV011", "ACTIVE", T2, T2Name, "LỖI: trùng mã NV trong file"),
+            new("NV005", NameOf("NV005") + " B", "nv005b@example.test", "SALES_OFFICER", "NV011", "ACTIVE", T2, T2Name, "LỖI: trùng mã NV trong file"),
             // row 22 - invalid: manager code NV099 does not exist.
-            new("NV019", NameOf("NV019"), EmailOf("NV019"), "TELLER", "NV099", "ACTIVE", T2, T2Name, "LỖI: mã quản lý không tồn tại"),
+            new("NV019", NameOf("NV019"), EmailOf("NV019"), "SALES_OFFICER", "NV099", "ACTIVE", T2, T2Name, "LỖI: mã quản lý không tồn tại"),
         };
 
         using var workbook = new XLWorkbook();

@@ -37,7 +37,8 @@ public sealed record RankingBoardStaffRowDto(
     int FocusKpisMet = 0,
     int FocusKpisTotal = 0,
     string? MaxAllowedTier = null,
-    IReadOnlyList<RankingBoardCriterionDto>? FocusKpiDetails = null);
+    IReadOnlyList<RankingBoardCriterionDto>? FocusKpiDetails = null,
+    int IncentiveKpiCount = 0);
 
 /// <summary>One KPI of the criteria count: its target, its actual value and whether it reached the threshold.</summary>
 public sealed record RankingBoardCriterionDto(
@@ -45,7 +46,8 @@ public sealed record RankingBoardCriterionDto(
     decimal? ActualValue,
     decimal TargetValue,
     string Unit,
-    bool IsAchieved);
+    bool IsAchieved,
+    bool IsIncentiveEligible = false);
 
 /// <summary>A confirmed risk event of the employee in the period.</summary>
 public sealed record RankingBoardRiskEventDto(

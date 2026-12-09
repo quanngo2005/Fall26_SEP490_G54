@@ -851,6 +851,7 @@ public partial class AppDbContext : DbContext
             entity.ToTable("kpi_definition", table =>
             {
                 table.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
+                table.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
             });
 
             entity.HasIndex(e => e.Code, "uq_kpi_definition_code").IsUnique();
@@ -867,6 +868,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.MaxAchievementPercent)
                 .HasPrecision(8, 4)
                 .HasColumnName("max_achievement_percent");
+            entity.Property(e => e.AllowIncentive)
+                .HasDefaultValue(false)
+                .HasColumnName("allow_incentive");
+            entity.Property(e => e.StandardPoints)
+                .HasPrecision(10, 4)
+                .HasColumnName("standard_points");
             entity.Property(e => e.Name)
                 .HasMaxLength(255)
                 .HasColumnName("name");
@@ -1087,6 +1094,7 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_performance_contribution_achievement_capped", "achievement_percent_capped IS NULL OR achievement_percent_capped >= 0");
                 table.HasCheckConstraint("ck_performance_contribution_weight_snapshot", "weight_snapshot IS NULL OR (weight_snapshot > 0 AND weight_snapshot <= 100)");
                 table.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= achievement_percent_raw");
+                table.HasCheckConstraint("ck_performance_contribution_cap_points", "cap_points IS NULL OR cap_points >= 0");
             });
 
             entity.HasIndex(e => e.ActualProgressId, "ix_performance_contribution_progress");
@@ -1123,8 +1131,17 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(18, 4)
                 .HasColumnName("weighted_actual_value");
             entity.Property(e => e.ComponentScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("component_score");
+            entity.Property(e => e.IsBaselineMet)
+                .HasDefaultValue(false)
+                .HasColumnName("is_baseline_met");
+            entity.Property(e => e.IsIncentiveEligible)
+                .HasDefaultValue(false)
+                .HasColumnName("is_incentive_eligible");
+            entity.Property(e => e.CapPoints)
+                .HasPrecision(18, 4)
+                .HasColumnName("cap_points");
             entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
             entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
             entity.Property(e => e.PerformanceEvaluationId).HasColumnName("performance_evaluation_id");
@@ -1195,7 +1212,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EvaluationProfileId).HasColumnName("evaluation_profile_id");
             entity.Property(e => e.ParentEvaluationId).HasColumnName("parent_evaluation_id");
             entity.Property(e => e.TotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("total_score");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
@@ -1252,10 +1269,10 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("performance_evaluation_status")
                 .HasColumnName("to_status");
             entity.Property(e => e.OldTotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("old_total_score");
             entity.Property(e => e.NewTotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("new_total_score");
             entity.Property(e => e.ChangedBy).HasColumnName("changed_by");
             entity.Property(e => e.Comment).HasColumnName("comment");
@@ -1491,7 +1508,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("ranking_tier_threshold", table =>
             {
-                table.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0 AND min_score <= 100");
+                table.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0");
                 table.HasCheckConstraint("ck_ranking_tier_threshold_rank_order", "rank_order >= 1");
             });
 
@@ -1507,7 +1524,7 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("tier_code");
             entity.Property(e => e.RankOrder).HasColumnName("rank_order");
             entity.Property(e => e.MinScore)
-                .HasPrecision(7, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("min_score");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")

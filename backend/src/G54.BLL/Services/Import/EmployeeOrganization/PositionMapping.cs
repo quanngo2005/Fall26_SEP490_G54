@@ -10,9 +10,7 @@ public static class PositionMapping
 {
     private static readonly Dictionary<string, (string JobPositionCode, string RoleCode)> Map = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["TELLER"] = (JobPositionCodes.Teller, RoleCodes.Employee),
         ["SALES_OFFICER"] = (JobPositionCodes.Sales, RoleCodes.Employee),
-        ["TELLER_MANAGER"] = (JobPositionCodes.TellerManager, RoleCodes.DeptManager),
         ["SALES_MANAGER"] = (JobPositionCodes.SalesManager, RoleCodes.DeptManager),
         ["PGD_DIRECTOR"] = (JobPositionCodes.PgdDirector, RoleCodes.DeptManager),
         ["BRANCH_MANAGER"] = (JobPositionCodes.BranchManager, RoleCodes.BranchManager),

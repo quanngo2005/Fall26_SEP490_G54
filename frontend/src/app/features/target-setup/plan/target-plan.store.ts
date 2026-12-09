@@ -473,9 +473,29 @@ export class TargetPlanStore {
         },
         error: (error: HttpErrorResponse) => {
           this.saving.set(false);
-          this.notifyError(error);
+          this.reloadAfterFailedOpen(error);
         },
       });
+  }
+
+  /** The version is applied in several requests: after a failure the screen shows what the server kept. */
+  private reloadAfterFailedOpen(failure: HttpErrorResponse): void {
+    const branchId = this.branchId();
+    if (!branchId) {
+      this.notifyError(failure);
+      return;
+    }
+    const reason = (failure.error as ApiResponse<unknown> | undefined)?.message ?? '';
+    this.api.get(branchId, this.year()).subscribe({
+      next: (plan) => {
+        this.setPlan(plan);
+        this.notify(
+          'error',
+          this.i18n.localization.targetPlan.versions.openFailed.replace('{reason}', reason).trim(),
+        );
+      },
+      error: (error: HttpErrorResponse) => this.notifyError(error),
+    });
   }
 
   /**

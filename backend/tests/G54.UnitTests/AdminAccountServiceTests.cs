@@ -348,11 +348,11 @@ public sealed class AdminAccountServiceTests : IDisposable
     public async Task TheRoleOfAnAccountMustBeTheRoleOfItsJobPosition()
     {
         var service = await SeedAsync();
-        var tellerHead = new JobPosition
+        var salesHead = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = JobPositionCodes.TellerManager,
-            Title = "Trưởng phòng Giao dịch",
+            Code = JobPositionCodes.SalesManager,
+            Title = "Trưởng bộ phận Kinh doanh",
             Status = RecordStatus.Active,
             LastSyncAt = Now,
             UpdatedAt = Now,
@@ -362,17 +362,17 @@ public sealed class AdminAccountServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             EmployeeCode = "E100",
-            FullName = "Head Of Tellers",
+            FullName = "Head Of Sales",
             Email = "head@x.local",
             DepartmentId = _dept.Id,
             Department = _dept,
-            JobPositionId = tellerHead.Id,
-            JobPosition = tellerHead,
+            JobPositionId = salesHead.Id,
+            JobPosition = salesHead,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
             UpdatedAt = Now,
         };
-        _db.AddRange(tellerHead, deptManager, head);
+        _db.AddRange(salesHead, deptManager, head);
         await _db.SaveChangesAsync();
 
         var wrongCreate = await Assert.ThrowsAsync<BusinessRuleException>(() =>

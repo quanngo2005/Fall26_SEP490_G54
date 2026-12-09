@@ -38,7 +38,10 @@ public sealed record EvaluationKpiItemDto(
     decimal? TargetValue,
     decimal? ActualValue,
     decimal? AchievementPercent,
-    decimal? ComponentScore);
+    decimal? ComponentScore,
+    bool IsBaselineMet = false,
+    bool IsIncentiveEligible = false,
+    decimal? CapPoints = null);
 
 /// <summary>
 /// A root group of the evaluation profile tree. EvaluationProfileItemId is the tree node and the key of its

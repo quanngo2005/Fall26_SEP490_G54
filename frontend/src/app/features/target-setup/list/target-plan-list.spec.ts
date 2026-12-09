@@ -28,7 +28,6 @@ const branch: DepartmentSummary = {
   employeeCount: 10,
   childDepartmentCount: 2,
   managerName: null,
-  tellerCount: 5,
   salesCount: 3,
   lastSyncAt: '2026-11-03T08:00:00Z',
 };
@@ -160,7 +159,8 @@ describe('TargetPlanListPageComponent', () => {
     expect(page.querySelector('.drawer')).toBeNull();
   });
 
-  it('continues the plan or opens a saved version from the drawer', () => {
+  it('continues the plan or opens a saved version from the drawer after a confirm', () => {
+    spyOn(window, 'confirm').and.returnValue(true);
     (page.querySelector('tbody tr') as HTMLElement).click();
     fixture.detectChanges();
 
@@ -171,6 +171,16 @@ describe('TargetPlanListPageComponent', () => {
     expect(navigate).toHaveBeenCalledWith(['/target-setup', 2027], {
       queryParams: { version: 'v1' },
     });
+  });
+
+  it('stays on the list when opening a version is not confirmed', () => {
+    spyOn(window, 'confirm').and.returnValue(false);
+    (page.querySelector('tbody tr') as HTMLElement).click();
+    fixture.detectChanges();
+
+    buttonWith('Mở').click();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('deletes the draft year after a confirm and reloads the list', () => {

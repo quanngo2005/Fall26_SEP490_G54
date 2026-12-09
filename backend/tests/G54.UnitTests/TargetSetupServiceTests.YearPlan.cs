@@ -1,7 +1,9 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.TargetAllocation;
+using G54.BLL.Services;
 using G54.DAL.Entities;
+using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 
 namespace G54.UnitTests;
@@ -265,6 +267,44 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task DeleteYearPlan_RowsBelowTheQuarters_AreRemovedWithTheVersions()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
+        var root = await f.Db.TargetAssignments.SingleAsync(t => t.DepartmentId == f.BranchId
+            && t.KpiDefinitionId == f.NonRatioKpiId && t.EvaluationPeriod.Code == "2028");
+        // a department-year row, then a row split once more below it (team / employee level)
+        var deptYear = ChildOf(root, TargetSplitDimension.Org);
+        var below = ChildOf(deptYear, TargetSplitDimension.Org);
+        f.Db.TargetAssignments.AddRange(deptYear, below);
+        await f.Db.SaveChangesAsync();
+        await f.Db.TargetPlanDrafts.AddAsync(new TargetPlanDraft { BranchId = f.BranchId, Year = year, Name = "Bản A", Payload = "{}" });
+        await f.Db.SaveChangesAsync();
+
+        await WithDrafts(f).DeleteYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None);
+
+        var ids = new[] { root.Id, deptYear.Id, below.Id };
+        Assert.False(await f.Db.TargetAssignments.AnyAsync(t => ids.Contains(t.Id)));
+        Assert.False(await f.Db.TargetPlanDrafts.AnyAsync(d => d.BranchId == f.BranchId && d.Year == year && !d.IsDeleted));
+    }
+
+    [Fact]
+    public async Task CreateYearPlan_EmptyStartTwice_Throws409AndKeepsOneVersion()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        var service = WithDrafts(f);
+        await service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, []), f.UserId, CancellationToken.None);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, []), f.UserId, CancellationToken.None));
+
+        Assert.Equal(ErrorCodes.TargetInvalidState, ex.ErrorCode);
+        Assert.Equal(1, await f.Db.TargetPlanDrafts.CountAsync(d => d.BranchId == f.BranchId && d.Year == year && !d.IsDeleted));
+    }
+
+    [Fact]
     public async Task ListYearPlans_DraftYear_ShowsKpiCountAndYearProgress()
     {
         var f = await CreateAsync();
@@ -310,6 +350,32 @@ public sealed partial class TargetSetupServiceTests
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>The service with the real saved-version store on the same database.</summary>
+    private static TargetSetupService WithDrafts(Fixture f)
+    {
+        var permissions = new AllocationPermissions(admin: true);
+        var uow = new UnitOfWork(f.Db);
+        return new TargetSetupService(uow, permissions, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(),
+            new TargetPlanDraftService(uow, f.Db, permissions));
+    }
+
+    private static TargetAssignment ChildOf(TargetAssignment parent, TargetSplitDimension split) => new()
+    {
+        Id = Guid.NewGuid(),
+        ParentAssignmentId = parent.Id,
+        SplitDimension = split,
+        DepartmentId = parent.DepartmentId,
+        KpiDefinitionId = parent.KpiDefinitionId,
+        EvaluationPeriodId = parent.EvaluationPeriodId,
+        TargetValue = 0m,
+        ValueSource = parent.ValueSource,
+        Version = 1,
+        Status = TargetAssignmentStatus.Draft,
+        CreatedAt = DateTimeOffset.UtcNow,
+        AssignedAt = DateTimeOffset.UtcNow,
+        EffectiveFrom = parent.EffectiveFrom,
+    };
 
     /// <summary>Adds an OPEN year with its 4 quarters (no target yet) and returns the year.</summary>
     private static async Task<int> AddYearAsync(Fixture f, int year)

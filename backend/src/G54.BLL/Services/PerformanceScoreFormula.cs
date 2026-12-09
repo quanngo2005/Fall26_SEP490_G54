@@ -17,9 +17,13 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
 
     public KpiScoreResult CalculateKpi(KpiScoreInput input)
     {
-        var actual = ResolveActual(input);
+        var rawActual = ResolveActual(
+            input.AggregationType,
+            input.Unit,
+            input.RawActualValue ?? input.ActualValue,
+            input.ActualDenominator);
         var threshold = ResolveThreshold(input);
-        if (actual is null || threshold is null)
+        if (rawActual is null || threshold is null)
         {
             return new KpiScoreResult(null, null, null);
         }
@@ -34,10 +38,32 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
             return new KpiScoreResult(null, null, null);
         }
 
-        var raw = Math.Min(Math.Max(AchievementPercent(input, actual.Value, threshold.Value), 0m), MaxStoredPercent);
-        var capped = input.MaxAchievementPercent is { } cap ? Math.Min(raw, cap) : raw;
+        var rawPercent = Math.Min(Math.Max(AchievementPercent(input, rawActual.Value, threshold.Value), 0m), MaxStoredPercent);
+        var cappedPercent = input.MaxAchievementPercent is { } cap ? Math.Min(rawPercent, cap) : rawPercent;
+        var isBaselineMet = input.Direction switch
+        {
+            KpiDirection.HigherBetter => rawActual.Value >= threshold.Value,
+            KpiDirection.LowerBetter => rawActual.Value <= threshold.Value,
+            _ => rawPercent >= ZeroActualPercent,
+        };
 
-        return new KpiScoreResult(raw, capped, capped);
+        if (input.AllowIncentive)
+        {
+            var rawPoints = Math.Max(input.ActualValue, 0m);
+            var baselinePoints = threshold.Value * input.BaseMultiplier;
+            var capPoints = input.MaxAchievementPercent is { } maxPct
+                ? baselinePoints * maxPct / ZeroActualPercent
+                : (decimal?)null;
+            var componentScore = capPoints.HasValue ? Math.Min(rawPoints, capPoints.Value) : rawPoints;
+            var isIncentiveEligible = isBaselineMet && capPoints.HasValue && rawPoints >= capPoints.Value;
+            return new KpiScoreResult(rawPercent, cappedPercent, componentScore, isBaselineMet, isIncentiveEligible, capPoints);
+        }
+
+        var standardPoints = input.StandardPoints ?? ZeroActualPercent;
+        var nonIncentiveScore = isBaselineMet
+            ? standardPoints
+            : Math.Min(standardPoints, Math.Max(0m, rawPercent / ZeroActualPercent * standardPoints));
+        return new KpiScoreResult(rawPercent, cappedPercent, nonIncentiveScore, isBaselineMet, false, standardPoints);
     }
 
     public decimal? CalculateGroup(GroupScoreInput input) =>
