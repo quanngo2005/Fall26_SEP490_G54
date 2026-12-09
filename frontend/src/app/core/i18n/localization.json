@@ -2957,13 +2957,28 @@
           "reasonRequired": "Nhập lý do trước khi gửi lại.",
           "sendAgain": "Gửi lại cho nhân viên",
           "nothingChanged": "Không có thay đổi nào chưa gửi.",
-          "confirmTitle": "Gửi chỉ tiêu cho nhân viên?",
-          "confirmBody": "{n} nhân viên sẽ nhận chỉ tiêu năm và quý và cần xác nhận. Sau khi gửi, đổi số phải kèm lý do.",
+          "confirmTitle": "Gửi chỉ tiêu {year}?",
+          "confirmBody": "{n} nhân viên nhận thông báo và xác nhận trên \"Mục tiêu của tôi\". Sửa sau khi gửi cần ghi lý do.",
           "cancel": "Huỷ",
           "confirm": "Gửi",
           "blocked": "Chưa gửi được: còn KPI chưa khớp (xem phần kiểm tra).",
           "published": "Đã gửi chỉ tiêu cho nhân viên.",
-          "resent": "Đã gửi lại; người bị đổi số chuyển sang cần xác nhận lại."
+          "resent": "Đã gửi lại; người bị đổi số chuyển sang cần xác nhận lại.",
+          "readyTitle": "Sẵn sàng gửi",
+          "readyBody": "{kpis} KPI khớp số phòng BM và quý khớp năm · {n} nhân viên",
+          "openTitle": "Còn {n} KPI cần xử lý",
+          "openBody": "Gửi khi mọi KPI khớp số phòng BM và 4 quý cộng đúng số năm.",
+          "totalVsBm": "Tổng giao {total} / số BM {bm}",
+          "emptyCells": "Còn {n} ô trống",
+          "quarterOff": "Quý chưa khớp năm",
+          "openFix": "Mở sửa",
+          "matched": "{n} KPI khớp",
+          "show": "Xem",
+          "hide": "Ẩn",
+          "receives": "Nhân viên sẽ nhận",
+          "total": "Tổng {n} nhân viên",
+          "blockedShort": "Chưa gửi được: {n} KPI cần xử lý",
+          "publishTo": "Gửi cho {n} nhân viên"
         },
         "list": {
           "breadcrumb": "Chỉ tiêu phòng",
@@ -3204,6 +3219,22 @@
           "cellAria": "KH mới của {name}, {kpi}",
           "saved": "Đã lưu điều chỉnh {n} ô; nhân viên liên quan cần xác nhận lại.",
           "saveFailed": "Không lưu được điều chỉnh."
+        },
+        "gapRow": "Chênh (giao − BM)",
+        "balance": {
+          "title": "Cân về số BM",
+          "over": "Vượt số phòng {n}",
+          "short": "Thiếu so với số phòng {n}",
+          "sendWhen": "Gửi được khi tổng giao đúng {total}.",
+          "methods": {
+            "KEEP_OWN": "Giữ số tự nhập, cân phần còn lại",
+            "PROPORTIONAL": "Theo tỷ lệ hiện tại",
+            "PREV_ACTUAL": "Theo thực hiện năm trước"
+          },
+          "preview": "{n} ô đổi · tổng {from} → {to}",
+          "cannot": "Không cân được: riêng số tự nhập đã vượt số phòng. Chọn cách khác hoặc sửa tay.",
+          "apply": "Áp dụng",
+          "applied": "Cân về số BM"
         }
       },
       "kpiCatalog": {
@@ -8949,13 +8980,28 @@
           "reasonRequired": "Enter a reason before sending again.",
           "sendAgain": "Send again to employees",
           "nothingChanged": "No unsent changes.",
-          "confirmTitle": "Send targets to employees?",
-          "confirmBody": "{n} employees will receive their year and quarter targets and must confirm them. After sending, changes need a reason.",
+          "confirmTitle": "Send the {year} targets?",
+          "confirmBody": "{n} employees get a notification and confirm in \"My targets\". Changes after sending need a reason.",
           "cancel": "Cancel",
           "confirm": "Send",
           "blocked": "Can't send yet: some KPIs don't match (see the checks).",
           "published": "Targets sent to employees.",
-          "resent": "Sent again; changed employees now need to reconfirm."
+          "resent": "Sent again; changed employees now need to reconfirm.",
+          "readyTitle": "Ready to send",
+          "readyBody": "{kpis} KPIs match the BM numbers and quarters match years · {n} employees",
+          "openTitle": "{n} KPIs to fix",
+          "openBody": "Send when every KPI matches the BM number and the 4 quarters add up to the year.",
+          "totalVsBm": "Assigned {total} / BM {bm}",
+          "emptyCells": "{n} empty cells",
+          "quarterOff": "Quarters do not match the year",
+          "openFix": "Open to fix",
+          "matched": "{n} KPIs match",
+          "show": "Show",
+          "hide": "Hide",
+          "receives": "What employees will get",
+          "total": "Total {n} employees",
+          "blockedShort": "Cannot send yet: {n} KPIs to fix",
+          "publishTo": "Send to {n} employees"
         },
         "list": {
           "breadcrumb": "Department targets",
@@ -9196,6 +9242,22 @@
           "cellAria": "New plan of {name}, {kpi}",
           "saved": "Saved {n} cells; the employees concerned must confirm again.",
           "saveFailed": "Could not save the changes."
+        },
+        "gapRow": "Gap (assigned − BM)",
+        "balance": {
+          "title": "Match the BM number",
+          "over": "Over the department number by {n}",
+          "short": "Short of the department number by {n}",
+          "sendWhen": "Can be sent when the total is exactly {total}.",
+          "methods": {
+            "KEEP_OWN": "Keep typed numbers, balance the rest",
+            "PROPORTIONAL": "By current proportions",
+            "PREV_ACTUAL": "By last year's actual"
+          },
+          "preview": "{n} cells change · total {from} → {to}",
+          "cannot": "Cannot balance: the typed numbers alone exceed the department number. Pick another way or edit by hand.",
+          "apply": "Apply",
+          "applied": "Match the BM number"
         }
       },
       "kpiCatalog": {

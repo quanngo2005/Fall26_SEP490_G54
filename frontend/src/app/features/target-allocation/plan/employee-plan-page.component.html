@@ -373,7 +373,11 @@
             (notify)="onNotify($event)"
           />
         } @else {
-          <app-employee-plan-review (back)="goTo('quarter')" (goStep)="goTo($event)" />
+          <app-employee-plan-review
+            (back)="goTo('quarter')"
+            (goStep)="goTo($event)"
+            (goKpi)="query.set($event.code); filter.set('all'); goTo($event.step)"
+          />
         }
 
         <footer class="plan-foot">

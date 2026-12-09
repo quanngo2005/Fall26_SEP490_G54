@@ -1,47 +1,74 @@
 @let r = localization.employeePlan.review;
-@let c = checks();
-<section class="panel" [attr.aria-label]="r.checksTitle">
-  <h3>{{r.checksTitle}}</h3>
-  <ul class="checks">
-    <li>
-      <span class="pill" [attr.data-tone]="c.yearOpen.length ? 'err' : 'ok'">{{c.yearOpen.length ? r.block : r.pass}}</span>
-      <span class="grow">
-        {{r.checkYear}}
-        @if (c.yearOpen.length) {
-          <small>{{r.notDone.replace('{list}', list(c.yearOpen))}}</small>
-        }
-      </span>
-      @if (c.yearOpen.length) {
-        <button type="button" class="link" (click)="goStep.emit('year')">{{r.open}}</button>
-      }
-    </li>
-    <li>
-      <span class="pill" [attr.data-tone]="c.quarterOpen.length ? 'err' : 'ok'">{{c.quarterOpen.length ? r.block : r.pass}}</span>
-      <span class="grow">
-        {{r.checkQuarter}}
-        @if (c.quarterOpen.length) {
-          <small>{{r.notDone.replace('{list}', list(c.quarterOpen))}}</small>
-        }
-      </span>
-      @if (c.quarterOpen.length) {
-        <button type="button" class="link" (click)="goStep.emit('quarter')">{{r.open}}</button>
-      }
-    </li>
-    <li>
-      <span class="pill" [attr.data-tone]="c.suggested ? 'warn' : 'ok'">{{c.suggested ? r.note : r.pass}}</span>
-      <span class="grow">{{c.suggested ? r.suggestedLeft.replace('{n}', '' + c.suggested) : r.noSuggested}}</span>
-    </li>
-  </ul>
-</section>
+@let tb = localization.employeePlan.balance;
+@let k = kpiRows();
+<header class="head">
+  <h3 [class.ok]="ready()">
+    {{ready() ? r.readyTitle : r.openTitle.replace('{n}', '' + k.open.length)}}
+  </h3>
+  <p>
+    {{ready()
+        ? r.readyBody.replace('{kpis}', '' + k.matched.length).replace('{n}', '' + rows().length)
+        : r.openBody}}
+  </p>
+</header>
 
+@for (o of k.open; track o.kpi.kpiId) {
+  <div class="issue">
+    <i class="dot" data-tone="err"></i>
+    <span class="name">
+      <code>{{o.kpi.code}}</code>
+      <small>{{o.kpi.name}}</small>
+    </span>
+    <span class="what">
+      @if (o.gap) {
+        {{r.totalVsBm
+            .replace('{total}', store.format(o.kpi.department.year + o.gap, o.kpi.unit))
+            .replace('{bm}', store.format(o.kpi.department.year, o.kpi.unit))}}
+        <b>{{(o.gap > 0 ? tb.over : tb.short).replace(
+            '{n}',
+            store.format(o.gap > 0 ? o.gap : -o.gap, o.kpi.unit)
+          )}}</b>
+      } @else if (o.missing) {
+        <b>{{r.emptyCells.replace('{n}', '' + o.missing)}}</b>
+      } @else {
+        <b>{{r.quarterOff}}</b>
+      }
+    </span>
+    @if (o.canBalance && store.editable()) {
+      <button type="button" class="button button-primary" (click)="balance(o.kpi.kpiId)">
+        {{tb.title}}
+      </button>
+    }
+    <button
+      type="button"
+      class="button button-secondary"
+      (click)="goKpi.emit({ step: o.step, code: o.kpi.code })"
+    >
+      {{r.openFix}}
+    </button>
+  </div>
+}
+
+@if (k.matched.length) {
+  <div class="issue matched">
+    <i class="dot" data-tone="ok"></i>
+    <span class="name">{{r.matched.replace('{n}', '' + k.matched.length)}}</span>
+    @if (showMatched()) {
+      <small class="what">{{k.matched.join(', ')}}</small>
+    }
+    <button type="button" class="link" (click)="showMatched.set(!showMatched())">
+      {{showMatched() ? r.hide : r.show}}
+    </button>
+  </div>
+}
+
+<h3 class="sub">{{r.receives}}</h3>
 <div class="table-wrap">
   <table class="people" [attr.aria-label]="r.tableAria">
     <thead>
       <tr>
         <th scope="col">{{localization.employeePlan.col.employee}}</th>
-        <th scope="col">{{localization.employeePlan.col.position}}</th>
         <th scope="col" class="num">{{localization.employeePlan.col.kpis}}</th>
-        <th scope="col" class="num">{{r.suggestedCol}}</th>
         <th scope="col">{{r.ackCol}}</th>
       </tr>
     </thead>
@@ -49,20 +76,25 @@
       @for (row of rows(); track row.id) {
         <tr>
           <td>
-            <b>{{row.name}}</b> <small>{{row.code}}</small>
+            {{row.name}} <small>{{row.jobPositionName ?? row.code}}</small>
           </td>
-          <td>{{row.jobPositionName ?? '—'}}</td>
           <td class="num">{{row.set}}/{{row.kpis}}</td>
-          <td class="num">{{row.suggested}}</td>
           <td>
             {{row.ackStatus ? r.ack[row.ackStatus] : r.ack.NONE}}
             @if (row.changed) {
-              <span class="pill" data-tone="warn">{{r.changed}}</span>
+              <small class="changed">{{r.changed}}</small>
             }
           </td>
         </tr>
       }
     </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row">{{r.total.replace('{n}', '' + rows().length)}}</th>
+        <td class="num">{{totals().set}}/{{totals().kpis}}</td>
+        <td></td>
+      </tr>
+    </tfoot>
   </table>
 </div>
 
@@ -74,8 +106,16 @@
   <button type="button" class="button button-secondary" (click)="back.emit()">{{r.back}}</button>
   <span class="grow"></span>
   @if (!store.isSent()) {
-    <button type="button" class="button button-primary" [disabled]="busy()" (click)="askPublish()">
-      {{r.publish}}
+    @if (!ready()) {
+      <small class="blocked">{{r.blockedShort.replace('{n}', '' + k.open.length)}}</small>
+    }
+    <button
+      type="button"
+      class="button button-primary"
+      [disabled]="busy() || !ready()"
+      (click)="askPublish()"
+    >
+      {{r.publishTo.replace('{n}', '' + rows().length)}}
     </button>
   } @else if (store.dirty().size) {
     <label class="reason">
@@ -107,8 +147,8 @@
       aria-labelledby="ep-publish-title"
       aria-describedby="ep-publish-body"
     >
-      <h2 id="ep-publish-title">{{r.confirmTitle}}</h2>
-      <p id="ep-publish-body">{{r.confirmBody.replace('{n}', '' + store.employees().length)}}</p>
+      <h2 id="ep-publish-title">{{r.confirmTitle.replace('{year}', '' + store.year())}}</h2>
+      <p id="ep-publish-body">{{r.confirmBody.replace('{n}', '' + rows().length)}}</p>
       <div class="confirm-actions">
         <button
           type="button"

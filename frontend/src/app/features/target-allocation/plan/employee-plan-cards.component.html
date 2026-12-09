@@ -80,7 +80,51 @@
           @if (open) {
             @let grid = kpiGrid(kpi.kpiId);
             <div class="card-body">
-              <p class="rule" [class.warn]="gap !== null && gap !== 0">{{ruleText(kpi)}}</p>
+              @if (step() === 'year' && store.editable() && gap !== null && gap !== 0) {
+                @let tb = t.balance;
+                @let n = balancePreview(kpi);
+                <div class="balance" role="group" [attr.aria-label]="tb.title">
+                  <span class="balance-gap">
+                    <b>{{(gap > 0 ? tb.over : tb.short).replace(
+                        '{n}',
+                        store.format(gap > 0 ? gap : -gap, kpi.unit)
+                      )}}</b>
+                    <small>{{tb.sendWhen.replace('{total}', store.format(kpi.department.year, kpi.unit))}}</small>
+                  </span>
+                  <span class="balance-methods">
+                    <b>{{tb.title}}</b>
+                    @for (m of balanceOptions; track m) {
+                      <label>
+                        <input
+                          type="radio"
+                          [name]="'balance-' + kpi.kpiId"
+                          [checked]="balanceMethod(kpi) === m"
+                          (change)="setBalanceMethod(kpi, m)"
+                        />
+                        {{tb.methods[m]}}
+                      </label>
+                    }
+                  </span>
+                  <small class="balance-preview">
+                    {{n === null
+                        ? tb.cannot
+                        : tb.preview
+                            .replace('{n}', '' + n)
+                            .replace('{from}', store.format(kpi.department.year + gap, kpi.unit))
+                            .replace('{to}', store.format(kpi.department.year, kpi.unit))}}
+                  </small>
+                  <button
+                    type="button"
+                    class="button button-primary"
+                    [disabled]="!n"
+                    (click)="applyBalance(kpi)"
+                  >
+                    {{tb.apply}}
+                  </button>
+                </div>
+              } @else {
+                <p class="rule" [class.warn]="gap !== null && gap !== 0">{{ruleText(kpi)}}</p>
+              }
               <div [class]="step() === 'year' ? 'body-grid' : ''">
                 <app-plan-grid
                   [columns]="grid.columns"

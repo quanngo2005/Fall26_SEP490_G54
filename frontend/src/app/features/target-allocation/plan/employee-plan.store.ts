@@ -31,6 +31,8 @@ import {
   toInput,
 } from '../../target-setup/plan/plan-number';
 
+export type BalanceMethod = 'KEEP_OWN' | 'PROPORTIONAL' | 'PREV_ACTUAL';
+
 /** Quarter suggestion: the department's quarter shape (BM), the employee's last-year actual shape, or 4 equal parts. */
 export type EmployeeQuarterMethod = 'DEPT_SHAPE' | 'SEASON_PREV' | 'EVEN';
 /** Employee split methods offered to the DM (a subset of the department engines). */
@@ -425,8 +427,16 @@ export class EmployeePlanStore {
 
   // ---------------------------------------------------------------- suggestions
 
-  /** Empty year cells of a KPI: SUM splits what the department still has left; AVG / RATIO per employee. */
+  /**
+   * Suggestion for the year cells of a KPI. AVG / RATIO: each empty cell per employee. SUM: the suggestion always lands
+   * on the department number (the BM quota): numbers the DM typed stay, empty and suggested cells take what is left,
+   * also when the KPI is already short or over.
+   */
   splitChanges(kpi: EmployeePlanKpi): EmployeePlanCellInput[] {
+    if (this.isSum(kpi)) {
+      const open = kpi.employees.some((e) => e.year.value === null);
+      return open || this.gap(kpi) ? (this.balanceChanges(kpi, 'KEEP_OWN') ?? []) : [];
+    }
     const empty = kpi.employees.filter((e) => e.year.value === null);
     if (!empty.length) {
       return [];
@@ -438,28 +448,95 @@ export class EmployeePlanStore {
       value,
       source: 'SUGGESTED',
     });
+    // the department number, or the employee's own last-year actual when that is already better
+    return empty.map((e) => {
+      const actual = e.history.find((h) => h.year === prev)?.actual ?? null;
+      const own =
+        actual === null
+          ? kpi.department.year
+          : kpi.direction === 'LOWER_BETTER'
+            ? Math.min(kpi.department.year, actual)
+            : Math.max(kpi.department.year, actual);
+      return sug(e.employeeId, own);
+    });
+  }
+
+  /**
+   * Cells that bring a SUM KPI to exactly the department number, largest remainder on the money / unit step.
+   * KEEP_OWN keeps the numbers the DM typed and splits the rest; PROPORTIONAL scales everyone by their current number;
+   * PREV_ACTUAL re-splits by last year's actual. Null when it cannot (the kept numbers alone exceed the department).
+   */
+  balanceChanges(kpi: EmployeePlanKpi, method: BalanceMethod): EmployeePlanCellInput[] | null {
     if (!this.isSum(kpi)) {
-      // the department number, or the employee's own last-year actual when that is already better
-      return empty.map((e) => {
-        const actual = e.history.find((h) => h.year === prev)?.actual ?? null;
-        const own =
-          actual === null
-            ? kpi.department.year
-            : kpi.direction === 'LOWER_BETTER'
-              ? Math.min(kpi.department.year, actual)
-              : Math.max(kpi.department.year, actual);
-        return sug(e.employeeId, own);
-      });
+      return [];
     }
-    const left = Math.max(0, kpi.department.year - (this.total(kpi) ?? 0));
-    const parts = splitDepartments(
-      left,
-      empty.map((e) => ({ departmentId: e.employeeId, headcount: 1, history: e.history })),
-      this.prefs().employeeMethod,
-      prev,
-      stepOf(kpi.unit, this.prefs().moneyStep),
-    );
-    return empty.map((e, i) => sug(e.employeeId, parts[i]));
+    const fixed =
+      method === 'KEEP_OWN'
+        ? kpi.employees.filter((e) => e.year.value !== null && e.year.source !== 'SUGGESTED')
+        : [];
+    const free = kpi.employees.filter((e) => !fixed.includes(e));
+    const left = kpi.department.year - fixed.reduce((s, e) => s + (e.year.value ?? 0), 0);
+    if (left < 0 || (!free.length && left !== 0)) {
+      return null;
+    }
+    const step = stepOf(kpi.unit, this.prefs().moneyStep);
+    const current = free.map((e) => e.year.value ?? 0);
+    const parts =
+      method !== 'PREV_ACTUAL' && current.length && current.every((v) => v > 0)
+        ? distribute(left, current, step)
+        : splitDepartments(
+            left,
+            free.map((e) => ({ departmentId: e.employeeId, headcount: 1, history: e.history })),
+            method === 'PREV_ACTUAL' ? 'PREV_ACTUAL' : this.prefs().employeeMethod,
+            this.prevYear(),
+            step,
+          );
+    // a floor method can land above the quota (each floor rounded up); scale back so the total is exact
+    const sum = parts.reduce((t, v) => t + v, 0);
+    const exact =
+      Math.abs(sum - left) < 1e-6
+        ? parts
+        : distribute(left, sum > 0 ? parts : free.map(() => 1), step);
+    return free
+      .map((e, i) => ({
+        kpiId: kpi.kpiId,
+        employeeId: e.employeeId,
+        value: exact[i],
+        source: 'SUGGESTED' as const,
+      }))
+      .filter((c, i) => c.value !== free[i].year.value);
+  }
+
+  /** Applies {@link balanceChanges}; the number of changed cells, or null when the KPI cannot be balanced that way. */
+  balance(kpi: EmployeePlanKpi, method: BalanceMethod): number | null {
+    const cells = this.balanceChanges(kpi, method);
+    if (cells === null) {
+      return null;
+    }
+    const label = this.i18n.localization.employeePlan.balance.applied;
+    this.saveCells(cells, label);
+    // the 4 quarters of each changed employee follow the new year number (same quarter method as "suggest")
+    const p = this.prefs();
+    const step = stepOf(kpi.unit, p.moneyStep);
+    const quarters = cells.flatMap((c) => {
+      const e = kpi.employees.find((x) => x.employeeId === c.employeeId);
+      if (!e || c.value === null || e.quarters.every((q) => q.value === null)) {
+        return [];
+      }
+      const shape = this.quarterShape(kpi, e, p.quarterMethod);
+      return [
+        {
+          kpiId: kpi.kpiId,
+          employeeId: c.employeeId,
+          quarters: distribute(c.value, shape.some((w) => w > 0) ? shape : [1, 1, 1, 1], step),
+          sources: ['SUGGESTED', 'SUGGESTED', 'SUGGESTED', 'SUGGESTED'] as EmployeePlanSource[],
+        },
+      ];
+    });
+    if (quarters.length) {
+      this.saveQuarters(quarters, label);
+    }
+    return cells.length;
   }
 
   fillEmptyYear(only?: EmployeePlanKpi): number {

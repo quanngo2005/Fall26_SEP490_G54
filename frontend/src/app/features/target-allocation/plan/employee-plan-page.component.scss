@@ -24,3 +24,35 @@
     flex: 1;
   }
 }
+/* Steps as underlined tabs (clean review design). */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  border-bottom: 1px solid #e0e3e5;
+}
+.step {
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  i {
+    width: auto;
+    height: auto;
+    background: none;
+    color: inherit;
+  }
+  &.is-done i {
+    background: none;
+    color: #0b7a2a;
+  }
+  &.is-current {
+    border-color: #001629;
+    background: none;
+    i {
+      background: none;
+    }
+  }
+}

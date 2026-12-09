@@ -26,7 +26,7 @@ import {
 } from '../../target-setup/plan/plan-grid.component';
 import { pctOf } from '../../target-setup/plan/plan-number';
 import { PlanQuarterSummaryComponent } from '../../target-setup/plan/plan-quarter-summary.component';
-import { CellMatch, EmployeePlanStore } from './employee-plan.store';
+import { BalanceMethod, CellMatch, EmployeePlanStore } from './employee-plan.store';
 
 export type EmployeePlanStep = 'year' | 'quarter';
 export type EmployeePlanView = 'kpi' | 'emp';
@@ -51,6 +51,7 @@ interface CardClear {
 
 const SUM_ROW = '_sum';
 const DEPT_ROW = '_dept';
+const GAP_ROW = '_gap';
 const QUARTERS = [0, 1, 2, 3];
 
 /**
@@ -81,6 +82,13 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
 
   private readonly open = signal<ReadonlySet<string>>(new Set());
   private readonly picked = signal<Record<string, string>>({});
+  /** "Match the BM number" method chosen per KPI (KEEP_OWN by default). */
+  private readonly balanceMethods = signal<Record<string, BalanceMethod>>({});
+  protected readonly balanceOptions: readonly BalanceMethod[] = [
+    'KEEP_OWN',
+    'PROPORTIONAL',
+    'PREV_ACTUAL',
+  ];
   private readonly grids = new Map<string, GridConfig>();
 
   protected readonly year = this.store.year;
@@ -336,6 +344,26 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
       : `${value > 0 ? '+' : '−'}${this.store.format(Math.abs(value), kpi.unit)}`;
   }
 
+  protected balanceMethod(kpi: EmployeePlanKpi): BalanceMethod {
+    return this.balanceMethods()[kpi.kpiId] ?? 'KEEP_OWN';
+  }
+
+  protected setBalanceMethod(kpi: EmployeePlanKpi, method: BalanceMethod): void {
+    this.balanceMethods.update((m) => ({ ...m, [kpi.kpiId]: method }));
+  }
+
+  /** Preview of "match the BM number": changed cells, or null when the kept numbers alone exceed the department. */
+  protected balancePreview(kpi: EmployeePlanKpi): number | null {
+    return this.store.balanceChanges(kpi, this.balanceMethod(kpi))?.length ?? null;
+  }
+
+  protected applyBalance(kpi: EmployeePlanKpi): void {
+    const n = this.store.balance(kpi, this.balanceMethod(kpi));
+    if (n === null) {
+      this.notify.emit({ kind: 'error', text: this.localization.employeePlan.balance.cannot });
+    }
+  }
+
   /** The rule line of a KPI card: how its numbers add up, and how far the draft is from the department number. */
   protected ruleText(kpi: EmployeePlanKpi): string {
     const t = this.localization.employeePlan;
@@ -501,11 +529,7 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
     const kpi = () => this.store.kpis().find((k) => k.kpiId === kpiId)!;
     const config: GridConfig = {
       columns: [this.nameColumn(), ...this.valueColumns(false)],
-      rows: () => [
-        ...kpi().employees.map((e) => ({ id: e.employeeId })),
-        { id: SUM_ROW },
-        { id: DEPT_ROW },
-      ],
+      rows: () => [...kpi().employees.map((e) => ({ id: e.employeeId })), ...this.totalRows(kpi())],
       cell: (row, col) => this.cellOf(kpi(), row.id, col),
       parse: (row, col, text) => this.parseOf(kpi(), row.id, col, text),
       address: (row, col) => `${kpi().code} › ${this.rowName(kpi(), row.id)} › ${col.label}`,
@@ -617,11 +641,16 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
       ? e.sumRow
       : rowId === DEPT_ROW
         ? e.deptRow
-        : this.store.employeeName(rowId);
+        : rowId === GAP_ROW
+          ? e.gapRow
+          : this.store.employeeName(rowId);
   }
 
   /** One cell of either card: `employeeId` is the row's employee (KPI card) or the card's (employee card). */
   private cellOf(kpi: EmployeePlanKpi, employeeId: string, col: GridColumn): GridCell {
+    if (employeeId === GAP_ROW) {
+      return this.gapCell(kpi, col);
+    }
     if (employeeId === SUM_ROW || employeeId === DEPT_ROW) {
       return this.totalCell(kpi, employeeId, col);
     }
@@ -752,6 +781,40 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   }
 
   /** Total row (employees) and department row (the BM number and the gap) of a KPI card. */
+  /** Bold total rows under the employees; a SUM KPI also gets "gap = assigned − department", red when off. */
+  private totalRows(kpi: EmployeePlanKpi): GridRow[] {
+    const rows: GridRow[] = [
+      { id: SUM_ROW, kind: 'first' },
+      { id: DEPT_ROW, kind: 'total' },
+    ];
+    if (this.store.isSum(kpi)) {
+      const off =
+        (this.store.gap(kpi) ?? 0) !== 0 ||
+        (this.step() === 'quarter' && this.store.quarterColumnGaps(kpi).some((g) => !!g));
+      rows.push({ id: GAP_ROW, kind: off ? 'bad' : 'total' });
+    }
+    return rows;
+  }
+
+  private gapCell(kpi: EmployeePlanKpi, col: GridColumn): GridCell {
+    const signed = (v: number | null): GridCell => ({
+      text:
+        v === null
+          ? ''
+          : `${v > 0 ? '+' : v < 0 ? '−' : ''}${this.store.format(Math.abs(v), kpi.unit)}`,
+      tone: 'ro',
+    });
+    if (col.key === 'name') {
+      return { text: this.localization.employeePlan.gapRow, tone: 'ro' };
+    }
+    if (col.key === 'plan' || col.key === 'yearValue') {
+      return signed(this.store.gap(kpi));
+    }
+    return col.key.startsWith('q')
+      ? signed(this.store.quarterColumnGaps(kpi)[Number(col.key.slice(1))] ?? null)
+      : { text: '', tone: 'ro' };
+  }
+
   private totalCell(kpi: EmployeePlanKpi, rowId: string, col: GridColumn): GridCell {
     const e = this.localization.employeePlan;
     const isSum = this.store.isSum(kpi);

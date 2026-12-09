@@ -32,52 +32,72 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
 
   readonly back = output<void>();
   readonly goStep = output<Step>();
+  /** "Open to fix": the step and the KPI code to search for. */
+  readonly goKpi = output<{ step: Step; code: string }>();
 
   protected readonly confirming = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly reason = signal('');
   protected readonly reasonError = signal(false);
+  protected readonly showMatched = signal(false);
 
-  /** KPIs whose employee years are missing or do not add up, and those whose quarters do not match the years. */
-  protected readonly checks = computed(() => {
+  /** KPIs that block sending (year off or missing, quarters off), first; then the matched ones. */
+  protected readonly kpiRows = computed(() => {
     this.store.version();
-    const kpis = this.store.kpis();
-    const yearOpen = kpis.filter((k) => !this.store.yearDone(k)).map((k) => k.code);
-    const quarterOpen = kpis.filter((k) => !this.store.quarterDone(k)).map((k) => k.code);
-    const suggested = this.store.counts().suggestedYear + this.store.counts().suggestedQuarter;
-    return { yearOpen, quarterOpen, suggested, ready: !yearOpen.length && !quarterOpen.length };
+    const open = [];
+    const matched = [];
+    for (const k of this.store.kpis()) {
+      const yearOk = this.store.yearDone(k);
+      const quarterOk = this.store.quarterDone(k);
+      if (yearOk && quarterOk) {
+        matched.push(k.code);
+        continue;
+      }
+      const gap = this.store.gap(k);
+      const missing = k.employees.filter((e) => e.year.value === null).length;
+      open.push({
+        kpi: k,
+        gap,
+        missing,
+        step: (yearOk ? 'quarter' : 'year') as Step,
+        canBalance: !!gap && (this.store.balanceChanges(k, 'KEEP_OWN')?.length ?? 0) > 0,
+      });
+    }
+    return { open, matched };
   });
+
+  protected readonly ready = computed(() => !this.kpiRows().open.length);
 
   protected readonly rows = computed(() => {
     this.store.version();
     return this.store.employees().map((e) => {
       const kpis = this.store.kpisOf(e.id);
       const set = kpis.filter((k) => this.store.yearOf(k, e.id) !== null).length;
-      const suggested = kpis.reduce((n, k) => {
-        const cell = this.store.cell(k, e.id);
-        return (
-          n +
-          (cell?.year.source === 'SUGGESTED' ? 1 : 0) +
-          (cell?.quarters.filter((q) => q.source === 'SUGGESTED').length ?? 0)
-        );
-      }, 0);
       const changed = kpis.some(
         (k) => this.store.dirty().has(k.kpiId) && this.store.cell(k, e.id) !== undefined,
       );
-      return { ...e, kpis: kpis.length, set, suggested, changed };
+      return { ...e, kpis: kpis.length, set, changed };
     });
   });
 
-  protected list(codes: string[]): string {
-    return codes.length > 6
-      ? `${codes.slice(0, 6).join(', ')} … (+${codes.length - 6})`
-      : codes.join(', ');
+  protected readonly totals = computed(() =>
+    this.rows().reduce((t, r) => ({ set: t.set + r.set, kpis: t.kpis + r.kpis }), {
+      set: 0,
+      kpis: 0,
+    }),
+  );
+
+  protected balance(kpiId: string): void {
+    const k = this.store.kpis().find((x) => x.kpiId === kpiId);
+    if (k && this.store.balance(k, 'KEEP_OWN') === null) {
+      this.store.notify('error', this.localization.employeePlan.balance.cannot);
+    }
   }
 
   protected askPublish(): void {
     this.error.set(null);
-    if (!this.checks().ready) {
+    if (!this.ready()) {
       this.error.set(this.localization.employeePlan.review.blocked);
       return;
     }

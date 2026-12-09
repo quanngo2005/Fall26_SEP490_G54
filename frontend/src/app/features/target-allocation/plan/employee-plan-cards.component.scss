@@ -37,3 +37,39 @@
   flex-wrap: wrap;
   align-items: center;
 }
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  font-size: 13px;
+  small {
+    color: #6b7178;
+    font-size: 12px;
+  }
+}
+.balance-gap {
+  display: flex;
+  flex-direction: column;
+  b {
+    color: #b3261e;
+  }
+}
+.balance-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+}
+.balance-preview {
+  margin-left: auto;
+}

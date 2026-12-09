@@ -220,6 +220,7 @@ describe('EmployeePeriodPageComponent', () => {
       remove: { imports: [HeaderComponent, SidebarComponent] },
       add: { imports: [HeaderStub, SidebarStub] },
     });
+    TestBed.inject(I18nService).setLanguage('vi');
     fixture = TestBed.createComponent(EmployeePeriodPageComponent);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('không có quyền');

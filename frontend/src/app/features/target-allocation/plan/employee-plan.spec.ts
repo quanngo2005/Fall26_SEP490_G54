@@ -248,6 +248,43 @@ describe('EmployeePlanStore', () => {
     expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.value)).toEqual([30, 50]);
   });
 
+  it('balances an over KPI to exactly the department number, three ways, quarters following', () => {
+    const sug = (c: ReturnType<typeof cell>) => ({
+      ...c,
+      year: { ...c.year, source: 'SUGGESTED' as const },
+    });
+    store.setPlan(
+      plan([
+        sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), sug(cell('e2', 80, 60, [20, 20, 20, 20]))]),
+      ]),
+    );
+    const k = store.kpis()[0];
+    expect(store.gap(k)).toBe(20);
+    const total = (cells: { employeeId: string; value: number | null }[] | null) =>
+      k.employees.reduce(
+        (t, e) =>
+          t + (cells?.find((c) => c.employeeId === e.employeeId)?.value ?? e.year.value ?? 0),
+        0,
+      );
+    expect(store.balanceChanges(k, 'KEEP_OWN')).toEqual([
+      { kpiId: 'k1', employeeId: 'e2', value: 60, source: 'SUGGESTED' },
+    ]);
+    expect(total(store.balanceChanges(k, 'PROPORTIONAL'))).toBe(100);
+    expect(total(store.balanceChanges(k, 'PREV_ACTUAL'))).toBe(100);
+    expect(store.balance(k, 'KEEP_OWN')).toBe(1);
+    expect(
+      api.saveQuarters.calls.mostRecent().args[2][0].quarters.reduce((a, b) => a! + b!, 0),
+    ).toBe(60);
+    // suggest uses the same rule: an over KPI is brought back to the department number
+    expect(total(store.splitChanges(k))).toBe(100);
+  });
+
+  it('cannot balance when the typed numbers alone exceed the department number', () => {
+    store.setPlan(plan([sumKpi([cell('e1', 70, 40), cell('e2', 50, 60)])]));
+    expect(store.balanceChanges(store.kpis()[0], 'KEEP_OWN')).toBeNull();
+    expect(store.balance(store.kpis()[0], 'KEEP_OWN')).toBeNull();
+  });
+
   it('clears suggested year numbers only', () => {
     store.setPlan(
       plan([
@@ -485,9 +522,9 @@ describe('EmployeePlanPageComponent', () => {
           (d) => d.componentInstance instanceof EmployeePlanReviewComponent,
         ),
       ).not.toBeNull();
-      buttonWith('Gửi cho nhân viên').click();
-      fixture.detectChanges();
+      expect(page.textContent).toContain('KPI cần xử lý');
       expect(page.textContent).toContain('Chưa gửi được');
+      expect(buttonWith('Gửi cho').disabled).toBeTrue();
       expect(api.publish).not.toHaveBeenCalled();
     });
 
@@ -496,12 +533,26 @@ describe('EmployeePlanPageComponent', () => {
         sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 60, 60, [15, 15, 15, 15])]),
       ]);
       create(ready, 'review');
-      buttonWith('Gửi cho nhân viên').click();
+      expect(page.textContent).toContain('Sẵn sàng gửi');
+      buttonWith('Gửi cho').click();
       fixture.detectChanges();
       expect(page.querySelector('.confirm-dialog')).not.toBeNull();
       (page.querySelector('.confirm-dialog .button-primary') as HTMLButtonElement).click();
       fixture.detectChanges();
       expect(api.publish).toHaveBeenCalledWith('dy1');
+    });
+
+    it('balances an over KPI from the review and opens a KPI to fix', () => {
+      create(
+        plan([
+          sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 80, 60, [20, 20, 20, 20])]),
+        ]),
+        'review',
+      );
+      expect(page.textContent).toContain('Vượt số phòng 20');
+      buttonWith('Mở sửa').click();
+      fixture.detectChanges();
+      expect(page.querySelector<HTMLInputElement>('input.search')?.value).toBe('KPI_ACC');
     });
 
     it('needs a reason to send changes again after publishing', () => {
