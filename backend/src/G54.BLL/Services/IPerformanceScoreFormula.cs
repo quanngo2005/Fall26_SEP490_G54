@@ -43,7 +43,8 @@ public sealed record KpiScoreResult(
     decimal? ComponentScore,
     bool IsBaselineMet = false,
     bool IsIncentiveEligible = false,
-    decimal? CapPoints = null);
+    decimal? CapPoints = null,
+    decimal? BaselinePoints = null);
 
 public sealed record KpiScoreEntry(Guid KpiDefinitionId, string KpiCode, KpiScoreResult Score);
 

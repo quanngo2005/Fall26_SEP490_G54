@@ -77,6 +77,13 @@ export interface EvaluationKpiItem {
   actualValue: number | null;
   achievementPercent: number | null;
   componentScore: number | null;
+  isBaselineMet?: boolean;
+  isIncentiveEligible?: boolean;
+  capPoints?: number | null;
+  baselinePoints?: number | null;
+  weightedActualPoints?: number | null;
+  /** Score of the same KPI in the compared period; null when it cannot be compared. */
+  previousComponentScore?: number | null;
 }
 
 export interface EvaluationCriterionGroup {
@@ -528,6 +535,12 @@ export interface PersonalEvaluationCriteriaItem {
   weightedScore: number | null;
   hasDrilldown: boolean;
   kpiDefinitionId?: string | null;
+  baselinePoints?: number | null;
+  weightedActualPoints?: number | null;
+  isBaselineMet?: boolean;
+  isIncentiveEligible?: boolean;
+  capPoints?: number | null;
+  previousScore?: number | null;
 }
 
 export interface PersonalEvaluationCriteriaGroup {
@@ -559,6 +572,7 @@ export interface PersonalEvaluationView {
   rankingRoleTitle: string;
   criteria: PersonalEvaluationCriteriaItem[];
   criteriaGroups?: PersonalEvaluationCriteriaGroup[];
+  focusKpis?: FocusKpiSummary[];
   criteriaSummary?: EvaluationCriteriaSummary;
   slaSummary?: EvaluationSlaSummary;
   riskCount?: number;

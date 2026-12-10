@@ -213,13 +213,16 @@ WHERE n.gap > 0;
 
 -- One submission and transaction may contribute to several KPIs (e.g. insurance).
 CREATE TEMP TABLE seed_work_metrics ON COMMIT DROP AS
-SELECT v.work_id, m.kpi_definition_id, m.multiplier, q.id AS target_id,
+SELECT v.work_id, m.kpi_definition_id,
+       dk.points_per_unit * m.multiplier / CASE WHEN m.value_source = 'AMOUNT' THEN 1000000 ELSE 1 END AS multiplier,
+       q.id AS target_id,
        CASE WHEN m.value_source = 'AMOUNT' THEN v.amount ELSE 1 END AS value,
        CASE WHEN v.work_type_code = 'WT_INSURANCE' AND m.value_source = 'AMOUNT'
             THEN ':' || m.kpi_definition_id::text ELSE '' END AS id_suffix
 FROM seed_work_verification v
 JOIN work_type_kpi m ON m.work_type_id = v.work_type_id AND v.work_date >= m.effective_from
     AND (m.effective_to IS NULL OR v.work_date <= m.effective_to)
+JOIN kpi_definition dk ON dk.id = m.kpi_definition_id
 JOIN evaluation_period mo ON mo.code = v.period_code
 JOIN target_assignment q ON q.evaluation_period_id = mo.parent_period_id
     AND q.employee_id = v.employee_id AND q.kpi_definition_id = m.kpi_definition_id AND q.status = 'ACTIVE';
@@ -380,9 +383,10 @@ WITH points_by_progress AS (
     GROUP BY item.actual_progress_id
 ), readings AS (
     SELECT t.employee_id, t.kpi_definition_id, ap.id, ap.progress_date, ap.value, ap.denominator,
-           COALESCE(points.weighted_value, ap.value) AS weighted_value
+           COALESCE(points.weighted_value, ap.value * kd.points_per_unit / CASE WHEN trim(kd.unit) = 'VND' THEN 1000000 ELSE 1 END) AS weighted_value
     FROM actual_progress ap
     JOIN target_assignment t ON t.id = ap.target_assignment_id AND t.employee_id IS NOT NULL
+    JOIN kpi_definition kd ON kd.id = t.kpi_definition_id
     LEFT JOIN points_by_progress points ON points.actual_progress_id = ap.id
     WHERE ap.status = 'VALID'
 )
@@ -403,27 +407,52 @@ JOIN readings r ON r.employee_id = c.employee_id AND r.kpi_definition_id = k.id
 WHERE c.period_code <> '2026-12'
 GROUP BY c.evaluation_id, c.employee_id, c.period_id, k.id, t.id, leaf.id, root.id;
 
+-- Mirrors PerformanceScoreFormula: the target is only the baseline (met / not met); a volume KPI scores its
+-- transaction points against baseline points (target x smallest multiplier), cut at the cap, scaled so the baseline
+-- earns the standard points (85 = the A3 threshold); a quality KPI that meets its baseline earns the standard points.
 CREATE TEMP TABLE seed_evaluation_score ON COMMIT DROP AS
-WITH achievements AS (
+WITH kpi_metric AS (
+    SELECT m.*, k.allow_incentive, COALESCE(k.standard_points, 85) AS standard_points,
+           COALESCE((SELECT min(k.points_per_unit * wtk.multiplier / CASE WHEN wtk.value_source = 'AMOUNT' THEN 1000000 ELSE 1 END) FROM work_type_kpi wtk
+                     WHERE wtk.kpi_definition_id = m.kpi_id AND wtk.multiplier > 0
+                       AND wtk.effective_from <= p.end_date
+                       AND (wtk.effective_to IS NULL OR wtk.effective_to >= p.start_date)), k.points_per_unit / CASE WHEN trim(k.unit) = 'VND' THEN 1000000 ELSE 1 END) AS base_multiplier,
+           -- A % ratio compares in percentage points, as PerformanceScoreFormula does.
+           CASE WHEN m.aggregation_type = 'RATIO'
+                THEN m.actual_value / NULLIF(m.actual_denominator, 0) * CASE WHEN trim(m.unit) = '%' THEN 100 ELSE 1 END
+                ELSE m.actual_value END AS raw_actual
+    FROM seed_evaluation_metric m
+    JOIN kpi_definition k ON k.id = m.kpi_id
+    JOIN evaluation_period p ON p.id = m.period_id
+), achievements AS (
     SELECT m.*, round(GREATEST(0, CASE
         WHEN m.direction = 'LOWER_BETTER' THEN
-            COALESCE(m.max_achievement_percent, 100) - GREATEST(actual.value - m.target_value, 0)
-        WHEN m.target_value > 0 THEN actual.value * 100 / m.target_value END), 4) AS raw_score
-    FROM seed_evaluation_metric m
-    CROSS JOIN LATERAL (
-        -- A % ratio compares in percentage points, as PerformanceScoreFormula does.
-        SELECT CASE WHEN m.aggregation_type = 'RATIO'
-                    THEN m.weighted_actual_value / NULLIF(m.actual_denominator, 0)
-                         * CASE WHEN trim(m.unit) = '%' THEN 100 ELSE 1 END
-                    ELSE m.weighted_actual_value END AS value
-    ) actual
-), capped AS (
-    SELECT a.*, LEAST(a.raw_score, COALESCE(a.max_achievement_percent, a.raw_score)) AS score
+            COALESCE(m.max_achievement_percent, 100) - GREATEST(m.raw_actual - m.target_value, 0)
+        WHEN m.target_value > 0 THEN m.raw_actual * 100 / m.target_value END), 4) AS raw_score
+    FROM kpi_metric m
+), graded AS (
+    SELECT a.*, LEAST(a.raw_score, COALESCE(a.max_achievement_percent, a.raw_score)) AS capped_score,
+           COALESCE(CASE a.direction WHEN 'HIGHER_BETTER' THEN a.raw_actual >= a.target_value
+                                     WHEN 'LOWER_BETTER' THEN a.raw_actual <= a.target_value
+                                     ELSE a.raw_score >= 100 END, FALSE) AS baseline_met,
+           a.target_value * a.base_multiplier AS baseline_points,
+           a.target_value * a.base_multiplier * a.max_achievement_percent / 100 AS cap_points,
+           GREATEST(a.weighted_actual_value, 0) AS points
     FROM achievements a
+), scored AS (
+    SELECT g.*,
+           g.allow_incentive AND g.baseline_met AND g.cap_points IS NOT NULL AND g.points >= g.cap_points AS incentive_eligible,
+           CASE WHEN g.allow_incentive
+                THEN CASE WHEN g.baseline_points > 0
+                          THEN LEAST(g.points, COALESCE(g.cap_points, g.points)) / g.baseline_points * g.standard_points
+                          ELSE 0 END
+                WHEN g.baseline_met THEN g.standard_points
+                ELSE LEAST(g.standard_points, g.raw_score / 100 * g.standard_points) END AS score
+    FROM graded g
 )
 SELECT c.*, COALESCE(c.score * c.leaf_weight * c.root_weight / 100
        / NULLIF(sum(c.leaf_weight) OVER (PARTITION BY c.evaluation_id, c.root_id), 0), 0) AS component_score
-FROM capped c;
+FROM scored c;
 
 ANALYZE seed_evaluation_score;
 
@@ -484,11 +513,13 @@ WITH rounded AS (
 )
 INSERT INTO performance_contribution (id, performance_evaluation_id, employee_id, evaluation_period_id,
     actual_progress_id, target_value_snapshot, target_version_snapshot, actual_value, weighted_actual_value,
-    actual_denominator, achievement_percent_raw, achievement_percent_capped, weight_snapshot, component_score, updated_at)
+    actual_denominator, achievement_percent_raw, achievement_percent_capped, weight_snapshot, component_score,
+    is_baseline_met, is_incentive_eligible, cap_points, updated_at)
 SELECT md5('evaluation-demo-contribution-' || s.evaluation_id || ':' || s.kpi_id)::uuid,
        s.evaluation_id, s.employee_id, s.period_id, s.progress_id, s.target_value, s.version,
-       s.actual_value, s.weighted_actual_value, s.actual_denominator, s.raw_score, s.score,
-       s.leaf_weight, s.stored_component, c.calculated_at
+       s.actual_value, s.weighted_actual_value, s.actual_denominator, s.raw_score, s.capped_score,
+       s.leaf_weight, s.stored_component, s.baseline_met, s.incentive_eligible,
+       CASE WHEN s.allow_incentive THEN s.cap_points ELSE s.standard_points END, c.calculated_at
 FROM reconciled s JOIN seed_evaluation_case c ON c.evaluation_id = s.evaluation_id
 ON CONFLICT DO NOTHING;
 

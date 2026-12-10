@@ -37,7 +37,7 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.ScoreAsync(w.Staff1);
 
         var sales = result.Groups.Single(g => g.Name == "Sales");
-        Assert.Equal(40m, sales.Score); // (80 + 0) / 2: KH counts as 0 and keeps its share
+        Assert.Equal(34.0m, sales.Score); // (80 + 0) / 2: KH counts as 0 and keeps its share
         var kh = sales.Kpis.Single(k => k.Code == "KH");
         Assert.Null(kh.TargetValue);
         Assert.Null(kh.ComponentScore);
@@ -98,8 +98,8 @@ public sealed class PerformanceScoreCalculatorTests
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        Assert.Equal(50m, result.Groups.Single(g => g.Name == "Sales").Score);
-        Assert.Equal(30m, result.WeightedScore);
+        Assert.Equal(42.5m, result.Groups.Single(g => g.Name == "Sales").Score);
+        Assert.Equal(25.5m, result.WeightedScore);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.ScoreAsync(w.Staff1);
 
         var sales = result.Groups.Single(g => g.Name == "Sales");
-        Assert.Equal(80m, sales.Score); // HDV carries the whole group
+        Assert.Equal(68.0m, sales.Score); // HDV carries the whole group
         Assert.DoesNotContain(sales.Kpis, k => k.Code == "KH");
     }
 
@@ -142,7 +142,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        Assert.Equal(50m, result.Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV").ComponentScore);
+        Assert.Equal(42.5m, result.Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV").ComponentScore);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        Assert.Equal(100m, result.Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV").ComponentScore);
+        Assert.Equal(85m, result.Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV").ComponentScore);
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class PerformanceScoreCalculatorTests
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
         Assert.Equal(2, kpi.TargetVersion);
-        Assert.Equal(100m, kpi.ComponentScore);
+        Assert.Equal(85m, kpi.ComponentScore);
     }
 
     // ----- BR-15 mid-period target change: segment scoring -----------------------------------------
@@ -184,7 +184,7 @@ public sealed class PerformanceScoreCalculatorTests
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
         Assert.Equal(100m, kpi.TargetValue);
-        Assert.Equal(80m, kpi.ComponentScore);
+        Assert.Equal(68.0m, kpi.ComponentScore);
     }
 
     [Fact]
@@ -237,8 +237,8 @@ public sealed class PerformanceScoreCalculatorTests
         Assert.Equal(160m, segment2.TargetValue);
         Assert.Equal(100m, segment1.ActualValue);
         Assert.Equal(50m, segment2.ActualValue);
-        Assert.Equal(Math.Round(100m / 150m * 100m, 4), segment1.ComponentScore);
-        Assert.Equal(Math.Round(50m / 160m * 100m, 4), segment2.ComponentScore);
+        Assert.Equal(Math.Round(100m / 150m * 85m, 4), segment1.ComponentScore);
+        Assert.Equal(Math.Round(50m / 160m * 85m, 4), segment2.ComponentScore);
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         Assert.Equal(300m, kpi.AchievementPercentRaw);
         Assert.Equal(120m, kpi.AchievementPercentCapped);
-        Assert.Equal(120m, kpi.ComponentScore);
+        Assert.Equal(102.0m, kpi.ComponentScore);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
-        Assert.Equal(33.3333m, kpi.ComponentScore);
+        Assert.Equal(28.3333m, kpi.ComponentScore);
     }
 
     // ----- calculator: total ----------------------------------------------------------------------------
@@ -329,9 +329,9 @@ public sealed class PerformanceScoreCalculatorTests
 
         // Sales: HDV 100 and KH has no data (0), so (100 + 0) / 2 = 50 -> 50 x 40% = 20;
         // Service 100 x 40% = 40; qualitative 50 x 20% = 10; weighted score 70.
-        Assert.Equal(70m, result.WeightedScore);
+        Assert.Equal(61.0m, result.WeightedScore);
         Assert.Equal(EvaluationService.MapRiskPenalty(RiskEventSeverity.Medium), result.RiskPenalty);
-        Assert.Equal(70m - result.RiskPenalty, result.TotalScore);
+        Assert.Equal(61m - result.RiskPenalty, result.TotalScore);
     }
 
     [Fact]
@@ -395,7 +395,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         // Sales is (100 + 0) / 2 = 50 (KH has no data) and Service is 0 (CSAT has none); both KPI groups weigh 40, so the
         // quantitative score is 25. The qualitative group (score 0, weight 20) does not dilute it.
-        Assert.Equal(25m, result.QuantitativeScore);
+        Assert.Equal(21.25m, result.QuantitativeScore);
     }
 
     // ----- calculator: several employees at once ---------------------------------------------------------
@@ -414,8 +414,8 @@ public sealed class PerformanceScoreCalculatorTests
 
         Assert.Equal(3, scored.Count);
         // KH has no data for anyone, so it counts as 0 and every Sales score is half of the HDV score.
-        Assert.Equal(50m, scored[w.Staff1.Id].Groups.Single(g => g.Name == "Sales").Score);
-        Assert.Equal(20m, scored[w.Staff2.Id].Groups.Single(g => g.Name == "Sales").Score);
+        Assert.Equal(42.5m, scored[w.Staff1.Id].Groups.Single(g => g.Name == "Sales").Score);
+        Assert.Equal(17m, scored[w.Staff2.Id].Groups.Single(g => g.Name == "Sales").Score);
         Assert.Equal(0m, scored[w.Staff3.Id].Groups.Single(g => g.Name == "Sales").Score);
         Assert.Empty(scored[w.Staff1.Id].RiskEvents);
         Assert.Single(scored[w.Staff2.Id].RiskEvents);
@@ -560,7 +560,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         Assert.NotEqual(12.5m, form.Summary.TotalScore);
         var group = form.CriteriaGroups.Single(g => g.GroupName == "Sales");
-        Assert.Equal(50m, group.GroupScore); // HDV 100 and KH without data (0)
+        Assert.Equal(42.5m, group.GroupScore); // HDV 100 and KH without data (0)
     }
 
     // ----- saving the form ------------------------------------------------------------------------------------------

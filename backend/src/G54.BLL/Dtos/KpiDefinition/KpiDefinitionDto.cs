@@ -34,4 +34,7 @@ public sealed record KpiDefinitionDto(
     IReadOnlyList<KpiJobPositionDto>? JobPositions = null,
     KpiPeriodRefDto? EffectiveFrom = null,
     KpiPeriodRefDto? EffectiveTo = null,
-    DateTimeOffset? SubmittedAt = null);
+    DateTimeOffset? SubmittedAt = null,
+    bool AllowIncentive = false,
+    decimal? StandardPoints = null,
+    decimal PointsPerUnit = 1m);

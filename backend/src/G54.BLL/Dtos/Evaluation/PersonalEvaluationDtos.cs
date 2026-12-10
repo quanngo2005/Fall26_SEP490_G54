@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using G54.BLL.Dtos.EvaluationPeriod;
 
 namespace G54.BLL.Dtos.Evaluation;
 
@@ -11,8 +12,14 @@ public sealed record PersonalEvaluationCriteriaItemDto(
     decimal? WeightedScore,
     bool HasDrilldown,
     Guid? KpiDefinitionId = null,
+    decimal? BaselinePoints = null,
+    decimal? WeightedActualPoints = null,
+    bool IsBaselineMet = false,
+    bool IsIncentiveEligible = false,
     string TargetDisplay = "—",
-    string ActualDisplay = "—");
+    string ActualDisplay = "—",
+    decimal? CapPoints = null,
+    decimal? PreviousScore = null);
 
 public sealed record PersonalEvaluationCriteriaGroupDto(
     Guid EvaluationProfileItemId,
@@ -48,7 +55,8 @@ public sealed record PersonalEvaluationViewDto(
     EvaluationCriteriaSummaryDto? CriteriaSummary = null,
     EvaluationSlaSummaryDto? SlaSummary = null,
     int RiskCount = 0,
-    IReadOnlyList<EvaluationRiskEventDto>? RiskEvents = null);
+    IReadOnlyList<EvaluationRiskEventDto>? RiskEvents = null,
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null);
 
 public sealed record PersonalCriteriaLedgerItemDto(
     Guid Id,

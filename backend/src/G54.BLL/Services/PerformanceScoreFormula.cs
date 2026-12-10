@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.DAL.Entities;
 
 namespace G54.BLL.Services;
@@ -14,6 +15,8 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
 
     /// <summary>Achievement of a lower-is-better KPI whose actual is zero and that has no maximum.</summary>
     private const decimal ZeroActualPercent = 100m;
+
+    private static readonly decimal DefaultStandardPoints = new SystemParametersOptions().EvalStandardKpiPoints;
 
     public KpiScoreResult CalculateKpi(KpiScoreInput input)
     {
@@ -47,19 +50,22 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
             _ => rawPercent >= ZeroActualPercent,
         };
 
+        var standardPoints = input.StandardPoints ?? DefaultStandardPoints;
         if (input.AllowIncentive)
         {
+            // Transactions are points (raw x multiplier): the baseline is the target in points, the cap a share above
+            // it. The score is the capped points scaled so that reaching the baseline earns the standard points.
             var rawPoints = Math.Max(input.ActualValue, 0m);
             var baselinePoints = threshold.Value * input.BaseMultiplier;
             var capPoints = input.MaxAchievementPercent is { } maxPct
                 ? baselinePoints * maxPct / ZeroActualPercent
                 : (decimal?)null;
-            var componentScore = capPoints.HasValue ? Math.Min(rawPoints, capPoints.Value) : rawPoints;
+            var scoredPoints = capPoints.HasValue ? Math.Min(rawPoints, capPoints.Value) : rawPoints;
+            var componentScore = baselinePoints > 0m ? scoredPoints / baselinePoints * standardPoints : 0m;
             var isIncentiveEligible = isBaselineMet && capPoints.HasValue && rawPoints >= capPoints.Value;
-            return new KpiScoreResult(rawPercent, cappedPercent, componentScore, isBaselineMet, isIncentiveEligible, capPoints);
+            return new KpiScoreResult(rawPercent, cappedPercent, componentScore, isBaselineMet, isIncentiveEligible, capPoints, baselinePoints);
         }
 
-        var standardPoints = input.StandardPoints ?? ZeroActualPercent;
         var nonIncentiveScore = isBaselineMet
             ? standardPoints
             : Math.Min(standardPoints, Math.Max(0m, rawPercent / ZeroActualPercent * standardPoints));

@@ -143,16 +143,67 @@
   font-weight: 700;
 }
 
-.tone-good {
+.kpi-table td.tone-good {
   color: #047857;
 }
 
-.tone-warn {
+.kpi-table td.tone-warn {
   color: #92400e;
 }
 
-.tone-bad {
+.kpi-table td.tone-bad {
   color: #be123c;
+}
+
+.kpi-table tr.focus-kpi-row td.kpi-name {
+  font-weight: 700;
+  color: #dc2626;
+}
+
+.focus-kpi-star {
+  color: #dc2626;
+  margin-right: 4px;
+}
+
+.capped-hover {
+  position: relative;
+  margin-left: 4px;
+  font-weight: 700;
+  cursor: help;
+}
+
+.capped-popup {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  z-index: 5;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.capped-hover:hover .capped-popup,
+.capped-hover:focus .capped-popup {
+  display: block;
+}
+
+.score-delta {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #64748b;
+
+  &.delta-up {
+    color: #047857;
+  }
+
+  &.delta-down {
+    color: #be123c;
+  }
 }
 
 .tier-a {

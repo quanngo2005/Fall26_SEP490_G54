@@ -19,6 +19,7 @@ import {
   StatusBadgeComponent,
   UiSelectComponent,
   CompareSliderComponent,
+  KpiFocusComponent,
   ComparePeriodMode,
 } from '../../../shared/ui';
 import { findPreviousPeriod, findSameLastYearPeriod } from '../../../core/period-options';
@@ -76,6 +77,7 @@ function compositeSortKey(row: RankingBoardStaffRow, sort: CompositeSort): numbe
     StatusBadgeComponent,
     UiSelectComponent,
     CompareSliderComponent,
+    KpiFocusComponent,
     DepartmentRankingStaffTableComponent,
     DepartmentRankingTierTableComponent,
   ],
