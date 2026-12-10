@@ -10,7 +10,9 @@ describe('authInterceptor', () => {
   let client: HttpClient;
   let originalApiUrl: string;
 
-  const refreshedSession: AuthResponse = {
+  let refreshedSession: AuthResponse;
+
+  const createRefreshedSession = (): AuthResponse => ({
     accessToken: 'rotated-access-token',
     refreshToken: 'rotated-refresh-token',
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -22,9 +24,10 @@ describe('authInterceptor', () => {
       roles: ['Manager'],
       permissions: ['work.read'],
     },
-  };
+  });
 
   beforeEach(() => {
+    refreshedSession = createRefreshedSession();
     originalApiUrl = environment.apiUrl;
     environment.apiUrl = '';
     localStorage.clear();

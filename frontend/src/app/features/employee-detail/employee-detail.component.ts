@@ -1,7 +1,6 @@
-﻿import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   catchError,
@@ -21,8 +20,15 @@ import { DepartmentMember } from '../../core/department.models';
 import { EmployeeDetail, EmployeeStatus } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import {
+  canViewOrganization,
+  FULL_ACCESS_PERMISSION,
+  normalizePermission,
+} from '../../core/organization.guard';
 import { RouteStateService } from '../../core/route-state.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { MetricCardComponent, StatusBadgeComponent, UiSearchInputComponent } from '../../shared/ui';
+import type { StatusBadgeTone } from '../../shared/ui';
 import { displayNumber, initials } from '../../shared/ui/display';
 import { ChangePasswordDialogComponent } from './change-password-dialog.component';
 import { ChangePhoneDialogComponent } from './change-phone-dialog.component';
@@ -36,10 +42,12 @@ type Dialog = 'phone' | 'password';
 @Component({
   selector: 'app-employee-detail',
   imports: [
-    FormsModule,
     RouterLink,
     HeaderComponent,
     SidebarComponent,
+    MetricCardComponent,
+    StatusBadgeComponent,
+    UiSearchInputComponent,
     ChangePhoneDialogComponent,
     ChangePasswordDialogComponent,
   ],
@@ -49,6 +57,7 @@ type Dialog = 'phone' | 'password';
     '../../shared/ui/workspace-page.scss',
     '../../shared/ui/workspace-page.part2.scss',
     './employee-detail.component.scss',
+    './employee-detail.component.part2.scss',
   ],
 })
 export class EmployeeDetailComponent extends LocalizedComponent {
@@ -76,9 +85,56 @@ export class EmployeeDetailComponent extends LocalizedComponent {
   });
   /** On `/employee-detail/me` there is no list to go back to, so the back link is hidden. */
   protected readonly isOwnAddress = computed(() => this.employeeKey() === SELF_KEY);
+  /** Only users with `ORGANIZATION_READ` (or `FULL_ACCESS`) can open `/departments`. */
+  protected readonly canViewDepartment = computed(() =>
+    canViewOrganization(this.auth.currentUser()?.permissions),
+  );
+  /**
+   * Direct manager navigation requires `employee:read` scope that reaches the manager:
+   * `All`/`Branch` roles can open any manager in scope; `DEPT_MANAGER` can only open managers
+   * within their own department subtree (not their own manager in the parent branch).
+   */
+  protected readonly canViewManager = computed(() => {
+    const user = this.auth.currentUser();
+    if (!user) return false;
+    const perms = (user.permissions ?? []).map((permission) => normalizePermission(permission));
+    if (perms.includes(FULL_ACCESS_PERMISSION)) return true;
+    const roles = new Set((user.roles ?? []).map((role) => role.trim().toUpperCase()));
+    if (roles.has('SYSTEM_ADMIN') || roles.has('HR_OFFICER') || roles.has('BRANCH_MANAGER')) {
+      return true;
+    }
+    return roles.has('DEPT_MANAGER') && !this.isSelf();
+  });
   protected readonly dialog = signal<Dialog | null>(null);
   /** Confirmation of the last completed change, shown after its popup closed. */
   protected readonly notice = signal<string | null>(null);
+  /** Which contact field was most recently copied to the clipboard. */
+  protected readonly copiedField = signal<'email' | 'phone' | null>(null);
+  private copyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Localized system roles for the signed-in user when viewing their own record. */
+  protected readonly roleLabels = computed(() => {
+    if (!this.isSelf()) return [];
+    const roles = this.auth.currentUser()?.roles ?? [];
+    const labels = this.localization.employee;
+    return roles.map((role) => {
+      switch (role.trim().toUpperCase()) {
+        case 'EMPLOYEE':
+          return labels.roleEmployee;
+        case 'DEPT_MANAGER':
+          return labels.roleDeptManager;
+        case 'BRANCH_MANAGER':
+          return labels.roleBranchManager;
+        case 'HR_OFFICER':
+          return labels.roleHrOfficer;
+        case 'VERIFIER':
+          return labels.roleVerifier;
+        case 'SYSTEM_ADMIN':
+          return labels.roleSystemAdmin;
+        default:
+          return role;
+      }
+    });
+  });
   /** Roster row of the employee; null when the department roster has no data for them. */
   protected readonly roster = signal<DepartmentMember | null>(null);
   protected readonly candidates = signal<EmployeeDetail[]>([]);
@@ -127,6 +183,11 @@ export class EmployeeDetailComponent extends LocalizedComponent {
         this.notice.set(null);
         this.reload.next();
       });
+    this.destroyRef.onDestroy(() => {
+      if (this.copyTimer) {
+        clearTimeout(this.copyTimer);
+      }
+    });
   }
 
   protected refresh(): void {
@@ -191,6 +252,51 @@ export class EmployeeDetailComponent extends LocalizedComponent {
 
   protected isActive(status: EmployeeStatus | null): boolean {
     return status === 'ACTIVE';
+  }
+
+  protected statusTone(status: EmployeeStatus | null): StatusBadgeTone {
+    switch (status) {
+      case 'ACTIVE':
+        return 'success';
+      case 'ON_LEAVE':
+        return 'warning';
+      case 'TERMINATED':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
+  }
+
+  protected scoreToneClass(score: number | null | undefined): string {
+    if (score === null || score === undefined) return '';
+    if (score >= 80) return 'tone-good';
+    if (score >= 60) return 'tone-warn';
+    return 'tone-bad';
+  }
+
+  protected scoreBarPercent(score: number | null | undefined): number {
+    if (score === null || score === undefined || !Number.isFinite(score)) return 0;
+    return Math.max(0, Math.min(100, Math.round(score)));
+  }
+
+  protected copyText(field: 'email' | 'phone', value: string | null | undefined): void {
+    const trimmed = value?.trim();
+    if (!trimmed) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(trimmed).catch(() => undefined);
+    }
+    this.copiedField.set(field);
+    if (this.copyTimer) {
+      clearTimeout(this.copyTimer);
+    }
+    this.copyTimer = setTimeout(() => {
+      this.copiedField.set(null);
+      this.copyTimer = null;
+    }, 2000);
+  }
+
+  protected dismissNotice(): void {
+    this.notice.set(null);
   }
 
   private fetch(key: string): Observable<EmployeeDetail> {

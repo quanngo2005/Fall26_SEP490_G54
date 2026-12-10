@@ -224,9 +224,9 @@
                   <tr>
                     <th class="th-item">{{localization.evaluationForm.colKpiItem}}</th>
                     <th class="text-center">{{localization.evaluationForm.colWeight}}</th>
-                    <th class="text-center">{{localization.evaluationForm.colTarget}}</th>
-                    <th class="text-center">{{localization.evaluationForm.colActual}}</th>
-                    <th class="text-center">{{localization.evaluationForm.colAchievement}}</th>
+                    <th class="text-center">{{localization.evaluationForm.colActualTarget}}</th>
+                    <th class="text-center">{{localization.evaluationForm.colBaselinePoints}}</th>
+                    <th class="text-center">{{localization.evaluationForm.colActualPoints}}</th>
                     <th class="text-center">{{localization.evaluationForm.colScore}}</th>
                   </tr>
                 </thead>
@@ -238,10 +238,7 @@
                         {{group.weightPercent | appNumber: 2}}%
                       </td>
                       <td colspan="3"></td>
-                      <td
-                        class="text-center font-mono score-cell"
-                        [ngClass]="scoreToneClass(group.groupScore)"
-                      >
+                      <td class="text-center font-mono score-cell">
                         @if (group.groupScore !== null) {
                           {{group.groupScore | appNumber: 2}}
                         } @else {
@@ -251,43 +248,50 @@
                     </tr>
 
                     @for (item of group.kpiItems; track item.kpiDefinitionId) {
-                      <tr class="kpi-row">
-                        <td class="kpi-name">{{item.kpiName}}</td>
+                      <tr class="kpi-row" [class.focus-kpi-row]="isFocusKpi(item)">
+                        <td class="kpi-name">
+                          @if (isFocusKpi(item)) {
+                            <span class="focus-kpi-star" aria-hidden="true">★</span>
+                          }
+                          {{item.kpiName}}
+                        </td>
                         <td class="text-center font-mono">
                           {{item.weightPercent | appNumber: 2}}%
                         </td>
-                        <td class="text-center font-mono">
-                          @if (item.targetValue !== null) {
-                            {{item.targetValue | appNumber: 2}} {{item.unit}}
-                          } @else {
-                            <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
-                          }
+                        <td class="text-center font-mono" [ngClass]="kpiPointsToneClass(item)">
+                          {{kpiActualTarget(item)}}
                         </td>
                         <td class="text-center font-mono">
-                          @if (item.actualValue !== null) {
-                            {{item.actualValue | appNumber: 2}} {{item.unit}}
+                          @if (item.baselinePoints !== null) {
+                            {{item.baselinePoints | appNumber: 2}}
                           } @else {
                             <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                           }
                         </td>
-                        <td class="text-center">
-                          @if (item.achievementPercent !== null) {
-                            <span
-                              class="score-badge font-mono"
-                              [ngClass]="scoreToneClass(item.achievementPercent)"
-                            >
-                              {{item.achievementPercent | appNumber: 2}}%
-                            </span>
+                        <td class="text-center font-mono" [ngClass]="kpiCapToneClass(item)">
+                          @if (item.weightedActualPoints !== null) {
+                            {{cappedActualPoints(item) | appNumber: 2}}
+                            @if (kpiCapTitle(item); as capTitle) {
+                              <span class="capped-hover" tabindex="0">
+                                {{localization.evaluationForm.cappedLabel}}
+                                <span class="capped-popup" role="tooltip">{{capTitle}}</span>
+                              </span>
+                            }
                           } @else {
                             <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                           }
                         </td>
-                        <td
-                          class="text-center font-mono score-cell"
-                          [ngClass]="scoreToneClass(item.componentScore)"
-                        >
+                        <td class="text-center font-mono score-cell">
                           @if (item.componentScore !== null) {
                             {{item.componentScore | appNumber: 2}}
+                            @if (scoreDelta(item); as delta) {
+                              <span
+                                class="score-delta"
+                                [class.delta-up]="delta.value > 0"
+                                [class.delta-down]="delta.value < 0"
+                                >{{delta.text}}</span
+                              >
+                            }
                           } @else {
                             <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                           }
@@ -326,6 +330,11 @@
           </section>
 
           <aside class="side-column">
+            <app-kpi-focus
+              [title]="localization.evaluationForm.focusKpiTitle"
+              [kpis]="focusKpis()"
+            />
+
             <section class="side-card">
               <h2 class="side-card-title">{{localization.evaluationForm.commentCardTitle}}</h2>
               <label class="field-label" for="commentTextarea">

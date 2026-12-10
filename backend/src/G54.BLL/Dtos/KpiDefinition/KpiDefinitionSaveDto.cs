@@ -34,6 +34,16 @@ public sealed record KpiDefinitionSaveDto
     [Range(typeof(decimal), "0.0001", "9999.9999")]
     public decimal? MaxAchievementPercent { get; init; }
 
+    /// <summary>True when transactions beyond the baseline up to the cap earn points and can flag an incentive.</summary>
+    public bool AllowIncentive { get; init; }
+
+    /// <summary>Score of a KPI without incentive that reaches its baseline; empty = the system parameter evalStandardKpiPoints.</summary>
+    [Range(typeof(decimal), "0.0001", "999999.9999")]
+    public decimal? StandardPoints { get; init; }
+
+    [Range(typeof(decimal), "0.0001", "999999.9999")]
+    public decimal? PointsPerUnit { get; init; }
+
     /// <summary>UPPER_SNAKE: PROCESSOR (default), REFERRER.</summary>
     public string? CreditRole { get; init; }
 

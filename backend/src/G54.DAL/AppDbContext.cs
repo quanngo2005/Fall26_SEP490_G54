@@ -852,6 +852,7 @@ public partial class AppDbContext : DbContext
             {
                 table.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
                 table.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
+                table.HasCheckConstraint("ck_kpi_points_per_unit", "points_per_unit > 0");
             });
 
             entity.HasIndex(e => e.Code, "uq_kpi_definition_code").IsUnique();
@@ -871,6 +872,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.AllowIncentive)
                 .HasDefaultValue(false)
                 .HasColumnName("allow_incentive");
+            entity.Property(e => e.PointsPerUnit)
+                .HasPrecision(18, 4)
+                .HasDefaultValue(1m)
+                .HasColumnName("points_per_unit");
             entity.Property(e => e.StandardPoints)
                 .HasPrecision(10, 4)
                 .HasColumnName("standard_points");
@@ -2323,7 +2328,7 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(18, 4)
                 .HasColumnName("raw_value");
             entity.Property(e => e.MultiplierApplied)
-                .HasPrecision(6, 4)
+                .HasPrecision(18, 10)
                 .HasDefaultValue(1.0m)
                 .HasColumnName("multiplier_applied");
             entity.Property(e => e.VerifiedWorkResultId).HasColumnName("verified_work_result_id");

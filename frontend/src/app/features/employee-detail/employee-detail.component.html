@@ -2,21 +2,44 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
+    <main class="workspace-content employee-detail-page" [attr.aria-busy]="loading()">
       @if (loading() && (employee() || candidates().length)) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
-      <div class="page-toolbar">
+
+      <header class="page-toolbar">
         <div class="page-heading">
-          <p class="breadcrumb">{{localization.employee.breadcrumb}}</p>
+          <nav class="breadcrumb-trail" [attr.aria-label]="localization.employee.breadcrumbAria">
+            <a routerLink="/home" class="breadcrumb-link">{{localization.employee.breadcrumbHome}}</a>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
+            <span class="breadcrumb-current">
+              {{isOwnAddress()
+                  ? localization.employee.breadcrumbSelf
+                  : localization.employee.breadcrumb}}
+            </span>
+          </nav>
           <p class="eyebrow">{{localization.employee.eyebrow}}</p>
         </div>
         @if (employeeKey() && !isOwnAddress()) {
-          <a class="button button-secondary" routerLink="/employee-detail">
+          <a class="button button-secondary back-link" routerLink="/employee-detail">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
             {{localization.employee.backToList}}
           </a>
         }
-      </div>
+      </header>
+
       @if (loading() && !employee() && !candidates().length) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
@@ -32,106 +55,383 @@
           }
         </div>
       } @else if (employee(); as emp) {
-        <section class="hero surface-card">
-          <div class="hero-mark" aria-hidden="true">{{initials(emp.fullName)}}</div>
-          <div class="hero-copy">
-            <div class="title-line">
-              <h1>{{emp.fullName}}</h1>
-              <span class="status-badge" [class.is-muted]="!isActive(emp.status)">{{statusLabel(emp.status)}}</span>
+        <section class="profile-hero surface-card">
+          <div class="profile-hero-banner" aria-hidden="true"></div>
+          <div class="profile-hero-body">
+            <div class="profile-identity">
+              <div class="profile-avatar" aria-hidden="true">{{initials(emp.fullName)}}</div>
+              <div class="profile-copy">
+                <div class="title-line">
+                  <h1>{{emp.fullName}}</h1>
+                  <app-status-badge [tone]="statusTone(emp.status)">{{statusLabel(emp.status)}}</app-status-badge>
+                </div>
+                <div class="profile-meta">
+                  <span class="code-chip mono">{{emp.employeeCode}}</span>
+                  <span class="meta-dot" aria-hidden="true">·</span>
+                  <span class="meta-position">{{emp.jobPositionTitle}}</span>
+                  <span class="meta-dot" aria-hidden="true">·</span>
+                  @if (canViewDepartment()) {
+                    <a
+                      class="meta-dept-link"
+                      [routerLink]="['/departments']"
+                      [queryParams]="{ department: emp.departmentCode }"
+                      >{{emp.departmentName}}</a
+                    >
+                  } @else {
+                    <span class="meta-position">{{emp.departmentName}}</span>
+                  }
+                </div>
+              </div>
             </div>
-            <p>{{emp.employeeCode}} · {{emp.jobPositionTitle}}</p>
+
+            @if (isSelf()) {
+              <div class="hero-actions">
+                <button
+                  type="button"
+                  class="button button-secondary action-btn"
+                  aria-haspopup="dialog"
+                  (click)="openDialog('phone')"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+                    />
+                  </svg>
+                  {{localization.profile.changePhone}}
+                </button>
+                <button
+                  type="button"
+                  class="button button-primary action-btn"
+                  aria-haspopup="dialog"
+                  (click)="openDialog('password')"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  {{localization.profile.changePassword}}
+                </button>
+              </div>
+            }
           </div>
-          @if (isSelf()) {
-            <div class="hero-actions">
-              <button
-                type="button"
-                class="button button-secondary"
-                aria-haspopup="dialog"
-                (click)="openDialog('phone')"
+        </section>
+
+        @if (notice(); as message) {
+          <div class="page-notice" role="status">
+            <div class="page-notice-content">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
               >
-                {{localization.profile.changePhone}}
-              </button>
-              <button
-                type="button"
-                class="button button-primary"
-                aria-haspopup="dialog"
-                (click)="openDialog('password')"
-              >
-                {{localization.profile.changePassword}}
-              </button>
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+              <span>{{message}}</span>
             </div>
+            <button
+              type="button"
+              class="notice-dismiss"
+              [attr.aria-label]="localization.common.close"
+              (click)="dismissNotice()"
+            >
+              ×
+            </button>
+          </div>
+        }
+
+        <section
+          class="profile-metrics"
+          [class.is-compact]="!roster()"
+          [attr.aria-label]="localization.employee.metricsLabel"
+        >
+          <app-metric-card [label]="localization.employee.directReports">
+            <span class="metric-value">{{display(emp.directReportsCount)}}</span>
+            <p class="metric-caption">{{localization.employee.directReportsHint}}</p>
+          </app-metric-card>
+
+          @if (roster(); as rosterData) {
+            <app-metric-card [label]="localization.employee.openWorks">
+              <span class="metric-value">{{display(rosterData.openWorkCount)}}</span>
+              <p class="metric-caption">{{localization.employee.rosterNote}}</p>
+            </app-metric-card>
+
+            <app-metric-card [label]="localization.employee.performanceScore">
+              <span class="metric-value" [class]="scoreToneClass(rosterData.performanceScore)">
+                {{display(rosterData.performanceScore)}}
+              </span>
+              @if (
+                rosterData.performanceScore !== null && rosterData.performanceScore !== undefined
+              ) {
+                <div class="score-bar" aria-hidden="true">
+                  <span
+                    class="score-bar-fill"
+                    [class]="scoreToneClass(rosterData.performanceScore)"
+                    [style.width.%]="scoreBarPercent(rosterData.performanceScore)"
+                  ></span>
+                </div>
+              }
+              <p class="metric-caption">{{localization.employee.rosterNote}}</p>
+            </app-metric-card>
+          } @else if (roleLabels().length > 0) {
+            <app-metric-card [label]="localization.employee.systemRoles">
+              <div class="role-chip-list">
+                @for (roleLabel of roleLabels(); track roleLabel) {
+                  <span class="role-chip">{{roleLabel}}</span>
+                }
+              </div>
+              <p class="metric-caption">{{localization.employee.profileHint}}</p>
+            </app-metric-card>
           }
         </section>
-        @if (notice(); as message) {
-          <p class="page-notice" role="status">{{message}}</p>
-        }
-        <section class="metrics-grid" [attr.aria-label]="localization.employee.metricsLabel">
-          <article class="metric-card surface-card metric-navy">
-            <div class="metric-label">{{localization.employee.directReports}}</div>
-            <strong>{{display(emp.directReportsCount)}}</strong>
-            <span>{{localization.employee.directReportsHint}}</span>
-          </article>
-          <article class="metric-card surface-card metric-blue">
-            <div class="metric-label">{{localization.employee.openWorks}}</div>
-            <strong>{{display(roster()?.openWorkCount)}}</strong>
-            <span>{{localization.employee.rosterNote}}</span>
-          </article>
-          <article class="metric-card surface-card metric-green">
-            <div class="metric-label">{{localization.employee.performanceScore}}</div>
-            <strong>{{display(roster()?.performanceScore)}}</strong>
-            <span>{{localization.employee.rosterNote}}</span>
-          </article>
-        </section>
-        <section class="panel surface-card" aria-labelledby="profile-title">
-          <div class="panel-heading">
-            <div>
-              <h2 id="profile-title">{{localization.employee.profileTitle}}</h2>
-              <p>{{localization.employee.profileHint}}</p>
-            </div>
-          </div>
-          <dl class="detail-list">
-            <div>
-              <dt>{{localization.employee.department}}</dt>
-              <dd>
-                <a
-                  [routerLink]="['/departments']"
-                  [queryParams]="{ department: emp.departmentCode }"
-                  >{{emp.departmentCode}} · {{emp.departmentName}}</a
+
+        <div class="profile-grid">
+          <section class="panel surface-card detail-card" aria-labelledby="org-section-title">
+            <div class="card-head">
+              <div class="card-head-icon" aria-hidden="true">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
                 >
-              </dd>
+                  <path d="M3 21h18" />
+                  <path d="M5 21V7l8-4v18" />
+                  <path d="M19 21V11l-6-4" />
+                  <path d="M9 9v.01" />
+                  <path d="M9 12v.01" />
+                  <path d="M9 15v.01" />
+                  <path d="M9 18v.01" />
+                </svg>
+              </div>
+              <div class="card-head-copy">
+                <h2 id="org-section-title">{{localization.employee.orgSectionTitle}}</h2>
+                <p>{{localization.employee.profileHint}}</p>
+              </div>
             </div>
-            <div>
-              <dt>{{localization.employee.position}}</dt>
-              <dd>{{emp.jobPositionCode}} · {{emp.jobPositionTitle}}</dd>
+
+            <dl class="info-rows">
+              <div class="info-row">
+                <dt>{{localization.employee.department}}</dt>
+                <dd>
+                  @if (canViewDepartment()) {
+                    <a
+                      class="info-link"
+                      [routerLink]="['/departments']"
+                      [queryParams]="{ department: emp.departmentCode }"
+                    >
+                      {{emp.departmentName}}
+                    </a>
+                  } @else {
+                    <span>{{emp.departmentName}}</span>
+                  }
+                </dd>
+              </div>
+              <div class="info-row">
+                <dt>{{localization.employee.position}}</dt>
+                <dd>{{emp.jobPositionTitle}}</dd>
+              </div>
+              <div class="info-row">
+                <dt>{{localization.employee.manager}}</dt>
+                <dd>
+                  @if (emp.managerId) {
+                    @if (canViewManager()) {
+                      <a
+                        class="manager-pill"
+                        routerLink="/employee-detail/profile"
+                        [state]="{ employeeCode: emp.managerCode }"
+                      >
+                        <span class="mini-avatar" aria-hidden="true">{{initials(text(emp.managerName))}}</span>
+                        <span class="manager-copy">
+                          <strong>{{text(emp.managerName)}}</strong>
+                          <span class="mono manager-code">{{text(emp.managerCode)}}</span>
+                        </span>
+                        <svg
+                          class="manager-chevron"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m9 18 6-6-6-6" />
+                        </svg>
+                      </a>
+                    } @else {
+                      <span class="manager-pill is-static">
+                        <span class="mini-avatar" aria-hidden="true">{{initials(text(emp.managerName))}}</span>
+                        <span class="manager-copy">
+                          <strong>{{text(emp.managerName)}}</strong>
+                          <span class="mono manager-code">{{text(emp.managerCode)}}</span>
+                        </span>
+                      </span>
+                    }
+                  } @else {
+                    <span class="muted-value">{{localization.employee.notAvailable}}</span>
+                  }
+                </dd>
+              </div>
+              @if (roster() && roleLabels().length > 0) {
+                <div class="info-row">
+                  <dt>{{localization.employee.systemRoles}}</dt>
+                  <dd>
+                    <div class="role-chip-list is-end">
+                      @for (roleLabel of roleLabels(); track roleLabel) {
+                        <span class="role-chip">{{roleLabel}}</span>
+                      }
+                    </div>
+                  </dd>
+                </div>
+              }
+            </dl>
+          </section>
+
+          <section class="panel surface-card detail-card" aria-labelledby="contact-section-title">
+            <div class="card-head">
+              <div class="card-head-icon card-head-icon-soft" aria-hidden="true">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect width="20" height="16" x="2" y="4" rx="2" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+              </div>
+              <div class="card-head-copy">
+                <h2 id="contact-section-title">{{localization.employee.contactSectionTitle}}</h2>
+                <p>{{localization.employee.profileTitle}}</p>
+              </div>
             </div>
-            <div>
-              <dt>{{localization.employee.manager}}</dt>
-              <dd>
-                @if (emp.managerId) {
-                  <a
-                    routerLink="/employee-detail/profile"
-                    [state]="{ employeeCode: emp.managerCode }"
-                    >{{text(emp.managerCode)}} · {{text(emp.managerName)}}</a
+
+            <dl class="info-rows">
+              @if (emp.username) {
+                <div class="info-row">
+                  <dt>{{localization.employee.username}}</dt>
+                  <dd class="mono">{{emp.username}}</dd>
+                </div>
+              }
+              <div class="info-row">
+                <dt>{{localization.employee.email}}</dt>
+                <dd class="value-with-action">
+                  <a class="contact-link mono" [href]="'mailto:' + emp.email">{{emp.email}}</a>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    [attr.aria-label]="localization.employee.copyEmailAria"
+                    (click)="copyText('email', emp.email)"
                   >
-                } @else {
-                  {{localization.employee.notAvailable}}
-                }
-              </dd>
-            </div>
-            <div>
-              <dt>{{localization.employee.email}}</dt>
-              <dd>{{emp.email}}</dd>
-            </div>
-            <div>
-              <dt>{{localization.employee.phone}}</dt>
-              <dd>{{text(emp.phone)}}</dd>
-            </div>
-            <div>
-              <dt>{{localization.employee.lastSync}}</dt>
-              <dd class="mono">{{i18n.formatDate(emp.lastSyncAt, 'DD/MM/YYYY HH:mm')}}</dd>
-            </div>
-          </dl>
-        </section>
+                    @if (copiedField() === 'email') {
+                      <span class="copied-tag">{{localization.employee.copied}}</span>
+                    } @else {
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                      </svg>
+                    }
+                  </button>
+                </dd>
+              </div>
+              <div class="info-row">
+                <dt>{{localization.employee.phone}}</dt>
+                <dd class="value-with-action">
+                  @if (emp.phone) {
+                    <span class="mono">{{emp.phone}}</span>
+                    <button
+                      type="button"
+                      class="copy-btn"
+                      [attr.aria-label]="localization.employee.copyPhoneAria"
+                      (click)="copyText('phone', emp.phone)"
+                    >
+                      @if (copiedField() === 'phone') {
+                        <span class="copied-tag">{{localization.employee.copied}}</span>
+                      } @else {
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                          <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                        </svg>
+                      }
+                    </button>
+                  } @else if (isSelf()) {
+                    <button
+                      type="button"
+                      class="inline-action-link"
+                      aria-haspopup="dialog"
+                      (click)="openDialog('phone')"
+                    >
+                      {{localization.employee.addPhone}}
+                    </button>
+                  } @else {
+                    <span class="muted-value">{{localization.employee.notAvailable}}</span>
+                  }
+                </dd>
+              </div>
+              <div class="info-row">
+                <dt>{{localization.employee.lastSync}}</dt>
+                <dd class="mono">{{i18n.formatDate(emp.lastSyncAt, 'DD/MM/YYYY HH:mm')}}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+
         @if (isSelf()) {
           @if (dialog() === 'phone') {
             <app-change-phone-dialog
@@ -156,19 +456,21 @@
               <p>{{localization.employee.pickerHint}}</p>
             </div>
           </div>
-          <form class="filters" (ngSubmit)="search()">
-            <input
-              type="search"
-              class="input"
-              name="keyword"
-              [(ngModel)]="keyword"
+          <div class="filters" role="search">
+            <app-ui-search-input
+              class="picker-search"
+              [value]="keyword"
               [placeholder]="localization.employee.searchPlaceholder"
-              [attr.aria-label]="localization.employee.searchPlaceholder"
+              [ariaLabel]="localization.employee.searchPlaceholder"
+              [clearLabel]="localization.employee.clearSearch"
+              (valueChange)="keyword = $event"
+              (enterPressed)="search()"
+              (cleared)="search()"
             />
-            <button type="submit" class="button button-primary">
+            <button type="button" class="button button-primary" (click)="search()">
               {{localization.employee.search}}
             </button>
-          </form>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -184,17 +486,22 @@
                 @for (item of candidates(); track item.id) {
                   <tr>
                     <td>
-                      <strong>{{item.fullName}}</strong>
-                      <div class="subtext mono">{{item.employeeCode}}</div>
+                      <div class="candidate-cell">
+                        <span class="mini-avatar" aria-hidden="true">{{initials(item.fullName)}}</span>
+                        <div class="candidate-copy">
+                          <strong>{{item.fullName}}</strong>
+                          <div class="subtext mono">{{item.employeeCode}}</div>
+                        </div>
+                      </div>
                     </td>
                     <td>{{item.jobPositionTitle}}</td>
                     <td>{{item.departmentName}}</td>
                     <td>
-                      <span class="status-badge" [class.is-muted]="!isActive(item.status)">{{statusLabel(item.status)}}</span>
+                      <app-status-badge [tone]="statusTone(item.status)">{{statusLabel(item.status)}}</app-status-badge>
                     </td>
                     <td>
                       <a
-                        class="link"
+                        class="link view-link"
                         routerLink="/employee-detail/profile"
                         [state]="{ employeeCode: item.employeeCode }"
                         >{{localization.employee.view}}</a
@@ -209,7 +516,7 @@
               </tbody>
             </table>
           </div>
-          <p class="panel-footnote">
+          <p class="panel-footnote mono">
             {{localization.employee.resultCount}}: {{candidates().length}} /
             {{candidateTotal()}}
           </p>

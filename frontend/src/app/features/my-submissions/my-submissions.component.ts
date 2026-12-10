@@ -258,11 +258,11 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
   }
 
   protected onAppealed(): void {
-    const id = this.selectedId();
+    const appealedId = this.appealFor() ?? this.selectedId();
     this.appealFor.set(null);
     this.notice.set(this.localization.submissions.appealSent);
     this.reload.next();
-    if (id) this.loadDetail.next(id);
+    if (appealedId) this.loadDetail.next(appealedId);
   }
 
   protected badge(item: MySubmissionListItem): { tone: StatusBadgeTone; label: string } {
@@ -300,7 +300,7 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
           total: item.transactionCount,
         });
       default:
-        return item.status === 'APPROVED' ? text.none : text.waitingReviewer;
+        return text.none;
     }
   }
 

@@ -78,7 +78,7 @@ public sealed class PerformanceScoreCalculator(
             var kpi = leaf.Kpi!;
             var kpiProgress = progress.Where(row => row.KpiDefinitionId == kpi.Id).ToList();
             var targetRows = ResolveTargets(targets, subject, kpi.Id);
-            var baseMultiplier = baseMultipliers.GetValueOrDefault(kpi.Id, 1m);
+            var baseMultiplier = baseMultipliers.GetValueOrDefault(kpi.Id, kpi.PointsPerUnit);
             segmentsByKpi[kpi.Id] = ScoreKpi(leaf, kpi, targetRows, kpiProgress, period, baseMultiplier);
         }
 
@@ -231,7 +231,7 @@ public sealed class PerformanceScoreCalculator(
         var targetValue = segment is { } s ? Math.Round(s.Target.TargetValue * s.Fraction, 4, MidpointRounding.ToEven) : (decimal?)null;
         var resolvedActual = RoundScore(
             PerformanceScoreFormula.ResolveActual(kpi.AggregationType, kpi.Unit, actual?.Value, actual?.Denominator));
-        var standardPoints = kpi.StandardPoints ?? parameters?.Value.EvalStandardKpiPoints;
+        var standardPoints = kpi.StandardPoints ?? (parameters?.Value ?? new SystemParametersOptions()).EvalStandardKpiPoints;
         var score = actual is not null
             ? RoundScore(formula.CalculateKpi(new KpiScoreInput(
                 kpi.Id,
@@ -277,7 +277,8 @@ public sealed class PerformanceScoreCalculator(
             resolvedActual,
             score?.IsBaselineMet ?? false,
             score?.IsIncentiveEligible ?? false,
-            score?.CapPoints);
+            score?.CapPoints,
+            score?.BaselinePoints);
     }
 
     private async Task<Dictionary<Guid, decimal>> LoadBaseMultipliersAsync(
@@ -295,12 +296,12 @@ public sealed class PerformanceScoreCalculator(
                 && wtk.EffectiveFrom <= period.EndDate
                 && (wtk.EffectiveTo == null || wtk.EffectiveTo >= period.StartDate)
                 && wtk.Multiplier > 0m)
-            .Select(wtk => new { wtk.KpiDefinitionId, wtk.Multiplier })
+            .Select(wtk => new { wtk.KpiDefinitionId, wtk.KpiDefinition.PointsPerUnit, wtk.Multiplier, wtk.ValueSource })
             .ToListAsync(cancellationToken);
 
         return rows
             .GroupBy(r => r.KpiDefinitionId)
-            .ToDictionary(g => g.Key, g => g.Min(r => r.Multiplier));
+            .ToDictionary(g => g.Key, g => g.Min(r => PointMath.Effective(r.PointsPerUnit, r.Multiplier, r.ValueSource)));
     }
 
     // ----- Data (one query per table for all subjects) --------------------------------------
@@ -455,7 +456,8 @@ public sealed class PerformanceScoreCalculator(
         RoundScore(result.ComponentScore),
         result.IsBaselineMet,
         result.IsIncentiveEligible,
-        RoundScore(result.CapPoints));
+        RoundScore(result.CapPoints),
+        RoundScore(result.BaselinePoints));
 
     // ----- Private shapes -------------------------------------------------------------------
 

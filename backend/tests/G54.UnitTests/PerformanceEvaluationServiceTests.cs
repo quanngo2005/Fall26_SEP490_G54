@@ -29,8 +29,8 @@ public sealed class PerformanceEvaluationServiceTests
         await world.SaveAsync();
         // SUM (share 50) scores 40; AVG and RATIO have no data and count as 0, so the group is 40 x 50% = 20 and the
         // weighted score 20 x 70% = 14. The score comes only from the actual progress.
-        Assert.Equal(14m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
-        Assert.Equal(14m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
+        Assert.Equal(11.9m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
+        Assert.Equal(11.9m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
     }
 
     [Fact]
@@ -45,12 +45,12 @@ public sealed class PerformanceEvaluationServiceTests
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
         // SUM scores 40 (share 50); AVG and RATIO have no data and count as 0: group 20, total 20 x 70% = 14.
-        Assert.Equal(14m, dto.TotalScore);
+        Assert.Equal(11.9m, dto.TotalScore);
         Assert.Equal("CALCULATED", dto.Status);
         Assert.Equal(Now, dto.CalculatedAt);
         var group = Assert.Single(dto.Groups);
         Assert.Equal(70m, group.WeightPercent);
-        Assert.Equal(20m, group.ComponentScore);
+        Assert.Equal(17m, group.ComponentScore);
         var kpi = Assert.Single(group.Kpis);
         Assert.Equal(world.KpiSum.Id, kpi.KpiDefinitionId);
         Assert.Equal(target.Id, kpi.TargetAssignmentId);
@@ -60,7 +60,7 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Null(kpi.ActualDenominator);
         Assert.Equal(40m, kpi.AchievementPercentRaw);
         Assert.Equal(40m, kpi.AchievementPercentCapped);
-        Assert.Equal(40m, kpi.ComponentScore);
+        Assert.Equal(34.0m, kpi.ComponentScore);
 
         var row = await world.Db.PerformanceContributions.AsNoTracking().SingleAsync();
         Assert.Equal(kpi.ContributionId, row.Id);
@@ -68,13 +68,13 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Equal(50m, row.WeightSnapshot);
         Assert.Equal(40m, row.AchievementPercentRaw);
         Assert.Equal(40m, row.AchievementPercentCapped);
-        Assert.Equal(40m, row.ComponentScore);
+        Assert.Equal(34m, row.ComponentScore);
         Assert.Equal(world.Employee.Id, row.EmployeeId);
         Assert.Equal(world.Period.Id, row.EvaluationPeriodId);
         Assert.Null(row.RiskEventId);
 
         var stored = await world.Db.PerformanceEvaluations.AsNoTracking().SingleAsync();
-        Assert.Equal(14m, stored.TotalScore);
+        Assert.Equal(11.9m, stored.TotalScore);
         Assert.Equal(PerformanceEvaluationStatus.Calculated, stored.Status);
         Assert.Equal(Now, stored.CalculatedAt);
     }
@@ -222,7 +222,7 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Equal(30m, kpi.ActualValue);
         Assert.Equal(30m, kpi.AchievementPercentRaw);
         // SUM scores 30 (share 50); AVG and RATIO have no data and count as 0: group 15, times the root weight 70%.
-        Assert.Equal(10.5m, dto.TotalScore);
+        Assert.Equal(8.925m, dto.TotalScore);
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Equal(10m, kpi.ActualValue);
         Assert.Equal(valid.Value, kpi.WeightedActualValue);
         Assert.Equal(100m, kpi.AchievementPercentRaw);
-        Assert.Equal(15m, kpi.ComponentScore);
+        Assert.Equal(127.5m, kpi.ComponentScore);
         Assert.Equal(15m, (await world.Db.PerformanceContributions.AsNoTracking().SingleAsync()).WeightedActualValue);
     }
 
@@ -294,8 +294,8 @@ public sealed class PerformanceEvaluationServiceTests
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
         var group = Assert.Single(dto.Groups);
-        Assert.Equal(55m, group.ComponentScore);
-        Assert.Equal(38.5m, dto.TotalScore); // 55 x 70% root weight
+        Assert.Equal(46.75m, group.ComponentScore);
+        Assert.Equal(32.725m, dto.TotalScore); // 55 x 70% root weight
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class PerformanceEvaluationServiceTests
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
-        Assert.Equal(25m, Assert.Single(dto.Groups).ComponentScore);
+        Assert.Equal(21.25m, Assert.Single(dto.Groups).ComponentScore);
         Assert.Single(Assert.Single(dto.Groups).Kpis); // only the scored KPI has a detail row
     }
 
@@ -766,7 +766,7 @@ public sealed class PerformanceEvaluationServiceTests
             {
                 Id = Guid.NewGuid(),
                 Code = "2026-10",
-                Name = "Tháng 10/2026",
+                Name = "ThÃƒÂ¡ng 10/2026",
                 PeriodType = PeriodType.Month,
                 StartDate = PeriodStart,
                 EndDate = PeriodEnd,
@@ -783,7 +783,7 @@ public sealed class PerformanceEvaluationServiceTests
                 {
                     Id = Guid.NewGuid(),
                     Code = $"D{date:yyyy-MM-dd}",
-                    Name = $"Ngày {date:dd/MM/yyyy}",
+                    Name = $"NgÃƒÂ y {date:dd/MM/yyyy}",
                     PeriodType = PeriodType.Day,
                     ParentPeriodId = period.Id,
                     StartDate = date,

@@ -75,7 +75,7 @@ internal static class VerifiedResultRecorder
                     if (referrerTarget is not null)
                     {
                         PeriodLockGuard.EnsureWritable(referrerTarget.EvaluationPeriod);
-                        lines.Add(new ContributionLine(referrerTarget, handover.FromEmployeeId, referrerPoints, denominator, mapping.Multiplier));
+                        lines.Add(new ContributionLine(referrerTarget, handover.FromEmployeeId, referrerPoints, denominator, PointMath.Effective(mapping)));
                     }
                 }
 
@@ -85,7 +85,7 @@ internal static class VerifiedResultRecorder
 
                 // Progress is never added to a locked period. Reversal entries (BR-16) are not implemented yet.
                 PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-                lines.Add(new ContributionLine(target, processorId, processorValue, denominator, mapping.Multiplier));
+                lines.Add(new ContributionLine(target, processorId, processorValue, denominator, PointMath.Effective(mapping)));
             }
         }
 
@@ -203,14 +203,14 @@ internal static class VerifiedResultRecorder
                 else
                 {
                     PeriodLockGuard.EnsureWritable(referrerTarget.EvaluationPeriod);
-                    lines.Add(new ContributionLine(referrerTarget, referral.ReferrerEmployeeId, referrerPoints, denominator, mapping.Multiplier));
+                    lines.Add(new ContributionLine(referrerTarget, referral.ReferrerEmployeeId, referrerPoints, denominator, PointMath.Effective(mapping)));
                 }
             }
 
             var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken)
                 ?? throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
             PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-            lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, mapping.Multiplier));
+            lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, PointMath.Effective(mapping)));
         }
 
         if (lines.Count > 0)

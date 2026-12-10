@@ -197,6 +197,7 @@ describe('EvaluationFormComponent', () => {
   ) {
     api.form.and.returnValue(form instanceof HttpErrorResponse ? throwError(() => form) : of(form));
     api.departmentEmployees.and.returnValue(of(roster.map(rosterRow)));
+    api.getPeriodFocusKpis.and.returnValue(of({ periodId: 'period-1', focusKpis: [] }));
     fixture = TestBed.createComponent(EvaluationFormComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -210,6 +211,7 @@ describe('EvaluationFormComponent', () => {
       'form',
       'submit',
       'departmentEmployees',
+      'getPeriodFocusKpis',
       'periods',
       'exportEvaluationForm',
       'submitToBranch',
@@ -360,9 +362,9 @@ describe('EvaluationFormComponent', () => {
     expect(header).toEqual([
       labels.colKpiItem,
       labels.colWeight,
-      labels.colTarget,
-      labels.colActual,
-      labels.colAchievement,
+      labels.colActualTarget,
+      labels.colBaselinePoints,
+      labels.colActualPoints,
       labels.colScore,
     ]);
   });

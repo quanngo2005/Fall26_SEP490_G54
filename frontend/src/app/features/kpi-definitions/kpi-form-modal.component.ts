@@ -57,6 +57,9 @@ export interface KpiFormValues {
   fromPeriodId: string;
   toPeriodId: string;
   maxAchievementPercent: string;
+  allowIncentive: boolean;
+  standardPoints: string;
+  pointsPerUnit: string;
   baselineValue: string;
   formula: string;
   description: string;
@@ -247,6 +250,9 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
     required('fromPeriodId', v.fromPeriodId !== '');
     if (this.mode() === 'request') required('requestNote', v.requestNote.trim().length > 0);
 
+    if (this.isBadNumber(v.pointsPerUnit, false)) errors.pointsPerUnit = text.invalidNumber;
+    if (v.standardPoints.trim() !== '' && this.isBadNumber(v.standardPoints, false))
+      errors.standardPoints = text.invalidNumber;
     if (this.isBadNumber(v.maxAchievementPercent, false))
       errors.maxAchievementPercent = text.invalidNumber;
     if (this.isBadNumber(v.baselineValue, true)) errors.baselineValue = text.invalidNumber;
@@ -291,6 +297,9 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       aggregationType: v.aggregationType,
       direction: v.direction,
       maxAchievementPercent: number(v.maxAchievementPercent),
+      allowIncentive: v.allowIncentive,
+      pointsPerUnit: number(v.pointsPerUnit) ?? 1,
+      standardPoints: v.allowIncentive ? null : number(v.standardPoints),
       baselineValue: number(v.baselineValue),
       creditRole: v.creditRole,
       dataSource: v.dataSource,
@@ -316,6 +325,9 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       toPeriodId: kpi.effectiveTo?.id ?? '',
       maxAchievementPercent:
         kpi.maxAchievementPercent === null ? '' : String(kpi.maxAchievementPercent),
+      allowIncentive: kpi.allowIncentive ?? false,
+      pointsPerUnit: kpi.pointsPerUnit == null ? '1' : String(kpi.pointsPerUnit),
+      standardPoints: kpi.standardPoints == null ? '' : String(kpi.standardPoints),
       baselineValue: kpi.baselineValue === null ? '' : String(kpi.baselineValue),
       formula: kpi.formula ?? '',
       description: kpi.description ?? '',
@@ -337,6 +349,9 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       fromPeriodId: '',
       toPeriodId: '',
       maxAchievementPercent: '',
+      allowIncentive: false,
+      pointsPerUnit: '1',
+      standardPoints: '',
       baselineValue: '',
       formula: '',
       description: '',

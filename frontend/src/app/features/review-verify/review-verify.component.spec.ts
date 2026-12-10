@@ -48,9 +48,9 @@ const dossier: VerificationDossier = {
 
 type Internals = {
   selectDecision(decision: string): void;
-  setVerifiedValue(value: string): void;
-  feedback: { set(value: string): void };
-  deadline: { set(value: string): void };
+  decision(): string | null;
+  feedback: { (): string; set(value: string): void };
+  deadline: { (): string; set(value: string): void };
   openConfirm(): void;
   confirm(): void;
   confirmOpen(): boolean;
@@ -206,7 +206,6 @@ describe('ReviewVerifyComponent', () => {
     const post = http.expectOne(`${base}/decision`);
     expect(post.request.method).toBe('POST');
     expect(post.request.body.decision).toBe('REVISION_REQUIRED');
-    expect(post.request.body.verifiedValue).toBeNull();
     expect(post.request.body.feedback).toBe('Thiếu chữ ký trang 3 của hồ sơ.');
     expect(post.request.body.resubmitDeadline).toMatch(/^2999-01-01T.*Z$/);
     expect(post.request.body.checklistResults).toEqual([{ standardId: 'STD-01', isPassed: true }]);
@@ -224,6 +223,9 @@ describe('ReviewVerifyComponent', () => {
     });
     load(fixture, { ...dossier, status: 'UNDER_REVIEW' });
     expect(fixture.nativeElement.querySelector('.notice')?.textContent).toContain('Đã ghi nhận.');
+    expect(cmp.decision()).toBeNull();
+    expect(cmp.feedback()).toBe('');
+    expect(cmp.deadline()).toBe('');
   });
 
   it('maps the maker-checker error code to a localized message', () => {
@@ -231,7 +233,6 @@ describe('ReviewVerifyComponent', () => {
     load(fixture);
     const cmp = internals(fixture);
     cmp.selectDecision('APPROVED');
-    cmp.setVerifiedValue('15');
     cmp.openConfirm();
     cmp.confirm();
     http
@@ -256,7 +257,6 @@ describe('ReviewVerifyComponent', () => {
     load(fixture);
     const cmp = internals(fixture);
     cmp.selectDecision('APPROVED');
-    cmp.setVerifiedValue('15');
     cmp.openConfirm();
     cmp.confirm();
     http
@@ -273,6 +273,129 @@ describe('ReviewVerifyComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.notice.is-error')?.textContent).toContain(
       'has no active target',
+    );
+  });
+
+  it('maps KPI_ALREADY_CONTRIBUTED and PERIOD_LOCKED to localized messages', () => {
+    const fixture = open();
+    load(fixture);
+    const cmp = internals(fixture);
+    cmp.selectDecision('APPROVED');
+    cmp.openConfirm();
+    cmp.confirm();
+    http
+      .expectOne(`${base}/decision`)
+      .flush(
+        { success: false, status: 409, errorCode: 'KPI_ALREADY_CONTRIBUTED', message: 'x' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.notice.is-error')?.textContent).toContain(
+      'đã được ghi nhận kết quả KPI',
+    );
+
+    cmp.openConfirm();
+    cmp.confirm();
+    http
+      .expectOne(`${base}/decision`)
+      .flush(
+        { success: false, status: 409, errorCode: 'PERIOD_LOCKED', message: 'x' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.notice.is-error')?.textContent).toContain(
+      'đã bị khóa hoặc đóng',
+    );
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.notice.is-error')?.textContent).toContain(
+      'locked or closed',
+    );
+  });
+
+  it('strips internal METRICS_JSON comments from narrative and allows approving works without a KPI', () => {
+    const fixture = open();
+    load(fixture, {
+      ...dossier,
+      kpiItem: null,
+      narrative: 'Đã hoàn thành.\n\n<!-- METRICS_JSON: [{"KpiDefinitionId":"k1","Value":1}] -->',
+    });
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.narrative')?.textContent?.trim()).toBe('Đã hoàn thành.');
+    expect(root.textContent).not.toContain('METRICS_JSON');
+
+    const cmp = internals(fixture);
+    cmp.selectDecision('APPROVED');
+    cmp.openConfirm();
+    expect(cmp.confirmOpen()).toBeTrue();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(cmp.confirmOpen()).toBeFalse();
+  });
+
+  it('applies semantic badge classes in history and previews attached evidence files', () => {
+    const fixture = open();
+    http.expectOne(`${base}/dossier`).flush({
+      success: true,
+      status: 200,
+      data: {
+        ...dossier,
+        evidenceFiles: [
+          {
+            fileId: 'ev-1',
+            fileName: 'hop-dong.pdf',
+            fileSize: 1024,
+            mimeType: 'application/pdf',
+            previewUrl: '/evidence/ev-1/preview',
+            downloadUrl: '/evidence/ev-1/download',
+          },
+        ],
+      },
+    });
+    http.expectOne(`${base}/history`).flush({
+      success: true,
+      status: 200,
+      data: [
+        {
+          verificationId: 'v-rev',
+          resultSubmissionId: id,
+          roundNo: 1,
+          decision: 'REVISION_REQUIRED',
+          comment: 'Bổ sung',
+          verifierEmployeeId: 'e2',
+          verifierFullName: 'QA',
+          verifiedAt: '2026-10-06T09:15:00+00:00',
+        },
+        {
+          verificationId: 'v-rej',
+          resultSubmissionId: id,
+          roundNo: 2,
+          decision: 'REJECTED',
+          comment: 'Sai số liệu',
+          verifierEmployeeId: 'e2',
+          verifierFullName: 'QA',
+          verifiedAt: '2026-10-07T09:15:00+00:00',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const root: HTMLElement = fixture.nativeElement;
+    const badges = Array.from(
+      root.querySelectorAll('.verify-grid table:last-of-type .status-badge'),
+    );
+    expect(badges[0].classList.contains('is-warning')).toBeTrue();
+    expect(badges[1].classList.contains('is-danger')).toBeTrue();
+
+    const previewBtn = root.querySelector<HTMLButtonElement>('.file-preview-btn');
+    expect(previewBtn).not.toBeNull();
+    previewBtn?.click();
+    http
+      .expectOne(`${environment.apiUrl}/evidence/ev-1/preview`)
+      .flush(null, { status: 404, statusText: 'Not Found' });
+    fixture.detectChanges();
+    expect(root.querySelector('.field-error')?.textContent).toContain(
+      'Không thể mở tệp minh chứng',
     );
   });
 

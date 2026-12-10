@@ -154,9 +154,11 @@
                     <tr>
                       <th class="th-item">{{localization.evaluationForm.colKpiItem}}</th>
                       <th class="text-center">{{localization.evaluationForm.colWeight}}</th>
-                      <th class="text-center">{{localization.evaluationForm.colTarget}}</th>
-                      <th class="text-center">{{localization.evaluationForm.colActual}}</th>
-                      <th class="text-center">{{localization.evaluationForm.colAchievement}}</th>
+                      <th class="text-center">{{localization.evaluationForm.colActualTarget}}</th>
+                      <th class="text-center">
+                        {{localization.evaluationForm.colBaselinePoints}}
+                      </th>
+                      <th class="text-center">{{localization.evaluationForm.colActualPoints}}</th>
                       <th class="text-center">{{localization.evaluationForm.colScore}}</th>
                     </tr>
                   </thead>
@@ -169,10 +171,7 @@
                             {{group.weightPercent | appNumber: 2}}%
                           </td>
                           <td colspan="3"></td>
-                          <td
-                            class="text-center font-mono score-cell"
-                            [ngClass]="scoreToneClass(group.groupScore)"
-                          >
+                          <td class="text-center font-mono score-cell">
                             @if (group.groupScore !== null) {
                               {{group.groupScore | appNumber: 2}}
                             } @else {
@@ -182,8 +181,11 @@
                         </tr>
 
                         @for (crit of group.criteria; track crit.id) {
-                          <tr class="kpi-row">
+                          <tr class="kpi-row" [class.focus-kpi-row]="isFocusKpi(crit)">
                             <td class="kpi-name">
+                              @if (isFocusKpi(crit)) {
+                                <span class="focus-kpi-star" aria-hidden="true">★</span>
+                              }
                               @if (crit.hasDrilldown) {
                                 <button
                                   type="button"
@@ -200,26 +202,40 @@
                             <td class="text-center font-mono">
                               {{crit.weightPercent | appNumber: 2}}%
                             </td>
-                            <td class="text-center font-mono">{{formatTarget(crit)}}</td>
-                            <td class="text-center font-mono">{{formatActual(crit)}}</td>
-                            <td class="text-center">
-                              @if (crit.score !== null) {
-                                <span
-                                  class="score-badge font-mono"
-                                  [ngClass]="scoreToneClass(crit.score)"
-                                >
-                                  {{crit.score | appNumber: 2}}%
-                                </span>
+                            <td class="text-center font-mono" [ngClass]="critToneClass(crit)">
+                              {{crit.actualTargetDisplay}}
+                            </td>
+                            <td class="text-center font-mono">
+                              @if (crit.baselinePoints !== null) {
+                                {{crit.baselinePoints | appNumber: 2}}
                               } @else {
                                 <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                               }
                             </td>
-                            <td
-                              class="text-center font-mono score-cell"
-                              [ngClass]="scoreToneClass(crit.weightedScore)"
-                            >
+                            <td class="text-center font-mono" [ngClass]="critCapToneClass(crit)">
+                              @if (crit.weightedActualPoints !== null) {
+                                {{cappedCritPoints(crit) | appNumber: 2}}
+                                @if (critCapTitle(crit); as capTitle) {
+                                  <span class="capped-hover" tabindex="0">
+                                    {{localization.evaluationForm.cappedLabel}}
+                                    <span class="capped-popup" role="tooltip">{{capTitle}}</span>
+                                  </span>
+                                }
+                              } @else {
+                                <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
+                              }
+                            </td>
+                            <td class="text-center font-mono score-cell">
                               @if (crit.weightedScore !== null) {
                                 {{crit.weightedScore | appNumber: 2}}
+                                @if (scoreDelta(crit); as delta) {
+                                  <span
+                                    class="score-delta"
+                                    [class.delta-up]="delta.value > 0"
+                                    [class.delta-down]="delta.value < 0"
+                                    >{{delta.text}}</span
+                                  >
+                                }
                               } @else {
                                 <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                               }
@@ -247,23 +263,26 @@
                           <td class="text-center font-mono">
                             {{crit.weightPercent | appNumber: 2}}%
                           </td>
-                          <td class="text-center font-mono">{{formatTarget(crit)}}</td>
-                          <td class="text-center font-mono">{{formatActual(crit)}}</td>
-                          <td class="text-center">
-                            @if (crit.score !== null) {
-                              <span
-                                class="score-badge font-mono"
-                                [ngClass]="scoreToneClass(crit.score)"
-                              >
-                                {{crit.score | appNumber: 2}}%
-                              </span>
+                          <td class="text-center font-mono" [ngClass]="critToneClass(crit)">
+                            {{crit.actualTargetDisplay}}
+                          </td>
+                          <td class="text-center font-mono">
+                            @if (crit.baselinePoints !== null) {
+                              {{crit.baselinePoints | appNumber: 2}}
+                            } @else {
+                              <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
+                            }
+                          </td>
+                          <td class="text-center font-mono">
+                            @if (crit.weightedActualPoints !== null) {
+                              {{crit.weightedActualPoints | appNumber: 2}}
                             } @else {
                               <span class="text-muted">{{localization.evaluations.emptyValue}}</span>
                             }
                           </td>
                           <td
                             class="text-center font-mono score-cell"
-                            [ngClass]="scoreToneClass(crit.weightedScore)"
+                            [ngClass]="critToneClass(crit)"
                           >
                             @if (crit.weightedScore !== null) {
                               {{crit.weightedScore | appNumber: 2}}
@@ -311,6 +330,11 @@
             </section>
 
             <aside class="side-column">
+              <app-kpi-focus
+                [title]="localization.evaluationForm.focusKpiTitle"
+                [kpis]="focusKpis()"
+              />
+
               <app-metric-card [label]="localization.myEvaluation.cardRanking">
                 <span class="metric-value font-mono">{{departmentRankingValue()}}</span>
                 @if (departmentRankingDetail(); as detail) {
