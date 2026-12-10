@@ -198,7 +198,7 @@
             </div>
 
             <h3 class="section-title">{{localization.review.narrative}}</h3>
-            <p class="narrative">{{d.narrative ?? localization.review.notAvailable}}</p>
+            <p class="narrative">{{narrativeText(d.narrative)}}</p>
 
             <h3 class="section-title">
               {{localization.review.attachments}} ({{d.evidenceFiles.length}})
@@ -206,17 +206,28 @@
             <ul class="file-list">
               @for (file of d.evidenceFiles; track file.fileId) {
                 <li>
-                  <strong>{{file.fileName}}</strong>
-                  <span class="muted mono"
-                    >{{file.mimeType ?? localization.review.notAvailable}} ·
-                    {{size(file.fileSize)}}</span
+                  <div class="file-meta">
+                    <strong>{{file.fileName}}</strong>
+                    <span class="muted mono"
+                      >{{file.mimeType ?? localization.review.notAvailable}} ·
+                      {{size(file.fileSize)}}</span
+                    >
+                  </div>
+                  <button
+                    type="button"
+                    class="button button-secondary file-preview-btn"
+                    (click)="openEvidence(file)"
                   >
+                    {{localization.review.previewFile}}
+                  </button>
                 </li>
               } @empty {
                 <li class="muted">{{localization.review.noFiles}}</li>
               }
             </ul>
-            <p class="panel-footnote">{{localization.review.previewUnavailable}}</p>
+            @if (previewFailed()) {
+              <p class="field-error" role="alert">{{localization.review.previewFailed}}</p>
+            }
 
             <h3 class="section-title">{{localization.review.historyTitle}}</h3>
             <div class="table-wrap">
@@ -234,7 +245,13 @@
                     <tr>
                       <td class="mono">{{item.roundNo}}</td>
                       <td>
-                        <span class="status-badge" [class.is-muted]="item.decision === 'PENDING'">{{decisionLabel(item.decision)}}</span>
+                        <span
+                          class="status-badge"
+                          [class.is-warning]="item.decision === 'REVISION_REQUIRED'"
+                          [class.is-danger]="item.decision === 'REJECTED'"
+                          [class.is-muted]="item.decision === 'PENDING'"
+                          >{{decisionLabel(item.decision)}}</span
+                        >
                         @if (item.comment) {
                           <div class="muted">{{item.comment}}</div>
                         }
@@ -323,31 +340,6 @@
                   }
                 </fieldset>
 
-                @if (decision() === 'APPROVED') {
-                  <div class="field">
-                    <label for="verified-value">
-                      {{localization.review.verifiedValue}}
-                      @if (d.kpiItem; as item) {
-                        <span class="muted">({{item.unit}})</span>
-                      }
-                    </label>
-                    <input
-                      id="verified-value"
-                      class="input mono"
-                      type="number"
-                      min="0"
-                      step="any"
-                      name="verifiedValue"
-                      [value]="verifiedValue() ?? ''"
-                      (input)="setVerifiedValue($any($event.target).value)"
-                    />
-                    <p class="hint">{{localization.review.verifiedNote}}</p>
-                    @if (showValidation() && !valueValid()) {
-                      <p class="field-error" role="alert">{{localization.review.valueError}}</p>
-                    }
-                  </div>
-                }
-
                 @if (decision()) {
                   <div class="field">
                     <label for="feedback">
@@ -412,7 +404,6 @@
       animate.leave="g54-leave-fade"
       class="modal-backdrop"
       (click)="closeConfirm()"
-      (keydown.escape)="closeConfirm()"
       role="presentation"
     >
       <div
@@ -423,7 +414,7 @@
         aria-labelledby="confirm-title"
         tabindex="-1"
         (click)="$event.stopPropagation()"
-        (keydown)="$event.stopPropagation()"
+        (keydown.escape)="closeConfirm()"
       >
         <div class="modal-header">
           <h2 id="confirm-title">{{localization.review.confirmTitle}}</h2>
@@ -446,12 +437,6 @@
               <dt>{{localization.review.decisionLabel}}</dt>
               <dd>{{decisionLabel(decision() ?? '')}}</dd>
             </div>
-            @if (decision() === 'APPROVED') {
-              <div>
-                <dt>{{localization.review.recognizedOutput}}</dt>
-                <dd class="mono">{{display(verifiedValue())}} {{dossier()?.kpiItem?.unit}}</dd>
-              </div>
-            }
             @if (decision() === 'REVISION_REQUIRED') {
               <div>
                 <dt>{{localization.review.deadlineLabel}}</dt>

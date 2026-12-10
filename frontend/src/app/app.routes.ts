@@ -303,7 +303,7 @@ export const routes: Routes = [
   },
   {
     path: 'review-verify',
-    canActivate: [authGuard],
+    canActivate: [authGuard, permissionGuard('VERIFICATION_DECIDE')],
     title: 'Thẩm định kết quả công việc',
     loadComponent: () =>
       import('./features/review-verify/review-verify.component').then(
