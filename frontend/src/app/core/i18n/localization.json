@@ -100,7 +100,6 @@
         "employee": "Cá nhân",
         "departmentManager": "Phòng ban",
         "branchManager": "Chi nhánh",
-        "hr": "Toàn tổ chức",
         "qa": "Toàn tổ chức",
         "admin": "Hệ thống"
       },
@@ -108,7 +107,6 @@
         "employee": "Cán bộ",
         "departmentManager": "Trưởng phòng",
         "branchManager": "Giám đốc chi nhánh",
-        "hr": "Nhân sự",
         "qa": "Đảm bảo chất lượng",
         "admin": "Quản trị hệ thống"
       },
@@ -299,7 +297,6 @@
         "roleEmployee": "Nhân viên",
         "roleDeptManager": "Trưởng phòng",
         "roleBranchManager": "Giám đốc chi nhánh",
-        "roleHrOfficer": "Cán bộ nhân sự",
         "roleVerifier": "Kiểm soát chất lượng",
         "roleSystemAdmin": "Quản trị hệ thống",
         "department": "Phòng ban",
@@ -6681,7 +6678,6 @@
         "employee": "Personal",
         "departmentManager": "Department",
         "branchManager": "Branch",
-        "hr": "Organization-wide",
         "qa": "Organization-wide",
         "admin": "System"
       },
@@ -6689,7 +6685,6 @@
         "employee": "Employee",
         "departmentManager": "Department Manager",
         "branchManager": "Branch Manager",
-        "hr": "HR",
         "qa": "QA",
         "admin": "System Admin"
       },
@@ -6880,7 +6875,6 @@
         "roleEmployee": "Employee",
         "roleDeptManager": "Department manager",
         "roleBranchManager": "Branch manager",
-        "roleHrOfficer": "HR officer",
         "roleVerifier": "Quality verifier",
         "roleSystemAdmin": "System administrator",
         "department": "Department",

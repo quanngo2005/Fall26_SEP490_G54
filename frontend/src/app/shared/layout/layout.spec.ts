@@ -68,7 +68,6 @@ describe('Shared workspace layout', () => {
     ['EMPLOYEE', 'myWork'],
     ['DEPT_MANAGER', 'teamWork'],
     ['BRANCH_MANAGER', 'organization'],
-    ['HR_OFFICER', 'employeeData'],
     ['VERIFIER', 'verificationQueue'],
     ['SYSTEM_ADMIN', 'accounts'],
   ] as const) {
@@ -87,6 +86,7 @@ describe('Shared workspace layout', () => {
     'QA',
     'HR',
     'HR_MANAGER',
+    'HR_OFFICER',
     'DEPARTMENT_MANAGER',
     'COMPLIANCE',
   ]) {
@@ -169,14 +169,7 @@ describe('Shared workspace layout', () => {
     sidebar.destroy();
   });
   it('switches all role menus, expanded children, footer and accessibility text in both directions', () => {
-    signIn([
-      'EMPLOYEE',
-      'DEPT_MANAGER',
-      'BRANCH_MANAGER',
-      'HR_OFFICER',
-      'VERIFIER',
-      'SYSTEM_ADMIN',
-    ]);
+    signIn(['EMPLOYEE', 'DEPT_MANAGER', 'BRANCH_MANAGER', 'VERIFIER', 'SYSTEM_ADMIN']);
     const i18n = TestBed.inject(I18nService);
     const navigation = TestBed.inject(NavigationService);
     navigation.toggleGroup('organization');
