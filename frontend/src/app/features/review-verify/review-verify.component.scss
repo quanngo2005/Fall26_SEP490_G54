@@ -44,13 +44,25 @@
 .file-list li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   border: 1px solid #e2e8f0;
   border-radius: 4px;
   padding: 8px 12px;
   font-size: 13px;
+}
+.file-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.file-meta strong {
+  overflow-wrap: anywhere;
+}
+.file-preview-btn {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 .decision-form {
   display: grid;

@@ -52,6 +52,14 @@ export class VerificationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** Evidence files require the bearer token, so they are fetched as a blob instead of linked directly. */
+  evidence(evidenceId: string): Observable<Blob> {
+    return this.http.get(
+      `${environment.apiUrl}/evidence/${encodeURIComponent(evidenceId)}/preview`,
+      { responseType: 'blob' },
+    );
+  }
+
   private unwrap<T>(response: ApiResponse<T>): T {
     if (!response.success || response.data == null)
       throw new Error('Invalid verification response');

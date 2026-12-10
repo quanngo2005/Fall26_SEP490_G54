@@ -77,8 +77,6 @@ export interface AuditChecklistResult {
 
 export interface VerificationDecisionPayload {
   decision: DecisionType;
-  /** Only meaningful for APPROVED; null otherwise. */
-  verifiedValue: number | null;
   feedback: string | null;
   /** ISO 8601 with offset; required for REVISION_REQUIRED and must be in the future. */
   resubmitDeadline: string | null;
