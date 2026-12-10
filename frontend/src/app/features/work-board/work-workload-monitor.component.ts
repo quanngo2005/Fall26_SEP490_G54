@@ -30,6 +30,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { FULL_ACCESS_PERMISSION, normalizePermission } from '../../core/organization.guard';
 import { WorkListItem, WorkStatus } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { SelectOption, UiSelectComponent } from '../../shared/ui';
 import { businessClock, dateOnly, daysOverdue } from './work-board.utils';
 
 export type MonitorPeriod = 'all' | 'week' | 'month' | 'quarter';
@@ -139,7 +140,7 @@ export function isMonitorWorkOverdue(
 @Component({
   selector: 'app-work-workload-monitor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, UiSelectComponent],
   templateUrl: './work-workload-monitor.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -185,6 +186,22 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     { value: 'quarter', key: 'work.monitor.periodQuarter' },
   ];
 
+  protected readonly departmentSelectOptions = computed<SelectOption<string>[]>(() =>
+    this.departments().map((dept) => ({ value: dept.id, label: dept.name })),
+  );
+
+  protected readonly periodSelectOptions = computed<SelectOption<MonitorPeriod>[]>(() => {
+    this.i18n.currentLanguage();
+    return this.periodOptions.map((opt) => ({
+      value: opt.value,
+      label: this.i18n.translate(opt.key),
+    }));
+  });
+
+  protected readonly singleDepartmentName = computed(() =>
+    this.departments().length === 1 ? this.departments()[0].name : null,
+  );
+
   protected readonly today = computed(() => businessClock(this.now()).date);
 
   protected readonly activeWorks = computed(() => {
@@ -200,6 +217,7 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     const today = this.today();
     const total = items.length;
     const inProgress = items.filter((item) => IN_PROGRESS_GROUP.has(item.status)).length;
+    const inProgressPercent = total > 0 ? Math.round((inProgress / total) * 100) : 0;
     const completed = items.filter((item) => COMPLETED_GROUP.has(item.status)).length;
     const completedPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
     const overdue = items.filter((item) => isMonitorWorkOverdue(item, today)).length;
@@ -212,6 +230,7 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
       total,
       employeeCount,
       inProgress,
+      inProgressPercent,
       completed,
       completedPercent,
       overdue,
@@ -321,6 +340,11 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     });
   });
 
+  protected readonly visibleEmployeeLoads = computed((): EmployeeLoadRow[] => {
+    const rows = this.employeeLoads();
+    return this.overdueFilterOnly() ? rows.filter((row) => row.overdueCount > 0) : rows;
+  });
+
   protected readonly overdueAlerts = computed((): OverdueAlertRow[] => {
     const today = this.today();
     return this.activeWorks()
@@ -396,12 +420,17 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
   }
 
   protected toggleOverdueFilter(): void {
+    if (this.summary().overdue === 0 && !this.overdueFilterOnly()) return;
     this.overdueFilterOnly.update((current) => !current);
     if (this.overdueFilterOnly()) {
       document
         .getElementById('monitor-overdue-alerts')
         ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+  }
+
+  protected clearOverdueFilter(): void {
+    this.overdueFilterOnly.set(false);
   }
 
   protected retry(): void {

@@ -1,6 +1,7 @@
 /* Employee Workload Table */
 .load-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 360px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
 }
@@ -11,6 +12,9 @@
   font-size: 13px;
 
   thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     background: #f8fafc;
     color: #64748b;
     font-size: 11px;
@@ -54,15 +58,30 @@
 }
 
 .cell-load {
-  min-width: 96px;
+  min-width: 132px;
+}
+
+.load-cell-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .load-track {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 64px;
   height: 10px;
   background: #f1f5f9;
   border-radius: 999px;
   overflow: hidden;
+}
+
+.load-pct {
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
 }
 
 .load-fill {
@@ -89,6 +108,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 .alert-row {
@@ -107,24 +128,30 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px 12px;
   min-width: 0;
+  flex: 1 1 260px;
 }
 
 .alert-work {
   color: #0f172a;
   font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .alert-meta {
   color: #64748b;
   font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .alert-action {
   min-height: 32px;
   padding: 0 12px;
   font-size: 13px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 1080px) {
@@ -143,6 +170,16 @@
   }
 
   .funnel-row {
-    grid-template-columns: 96px minmax(0, 1fr) 68px;
+    grid-template-columns: minmax(84px, 96px) minmax(0, 1fr) minmax(72px, auto);
+    gap: 8px;
+  }
+
+  .alert-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .alert-action {
+    align-self: flex-start;
   }
 }
