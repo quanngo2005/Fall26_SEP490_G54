@@ -604,14 +604,16 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^3]);
         Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^4]);
         Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^5]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^6]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^7]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^8]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^9]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^10]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^11]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^12]);
-        var migrations = allMigrations[..^12];
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^6]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^7]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^8]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^9]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^10]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^11]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^12]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^13]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^14]);
+        var migrations = allMigrations[..^14];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);
