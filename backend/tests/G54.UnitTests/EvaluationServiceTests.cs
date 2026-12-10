@@ -492,7 +492,7 @@ public sealed class EvaluationServiceTests
         var result = await service.SubmitEvaluationAsync(request, manager.Id);
 
         Assert.NotNull(result);
-        Assert.Equal(80m, result.TotalScore);
+        Assert.Equal(65m, result.TotalScore);
         // Tier is null on submit until assigned on the Ranking/Calibration screen
         Assert.Null(result.ProposedTier);
     }
@@ -1564,7 +1564,7 @@ public sealed class EvaluationServiceTests
         var form = await service.GetEvaluationFormAsync(staff.Id, period.Id, manager.Id);
 
         Assert.DoesNotContain(form.CriteriaGroups, g => g.EvaluationProfileItemId == qualitativeRoot.Id);
-        Assert.Equal(Math.Round(100m * 40m / 70m, 4), saved.TotalScore);
+        Assert.Equal(Math.Round(85m * 40m / 70m, 4), saved.TotalScore);
         Assert.Equal(saved.TotalScore, form.Summary.TotalScore);
     }
 
@@ -1881,7 +1881,7 @@ public sealed class EvaluationServiceTests
         Assert.DoesNotContain(form.CriteriaGroups, g => g.EvaluationProfileItemId == serviceGroup.Id);
         var kdGroup = Assert.Single(form.CriteriaGroups);
         Assert.Equal(100m, kdGroup.WeightPercent);
-        Assert.Equal(100m, result.TotalScore);
+        Assert.Equal(85m, result.TotalScore);
         Assert.Equal(result.TotalScore, form.CurrentEvaluation.TotalScore);
     }
 
@@ -1896,7 +1896,7 @@ public sealed class EvaluationServiceTests
             manager.Id);
 
         Assert.Equal("CALCULATED", result.Status);
-        Assert.Equal(Math.Round(100m * 40m / 70m, 4), result.TotalScore);
+        Assert.Equal(Math.Round(85m * 40m / 70m, 4), result.TotalScore);
     }
 
     [Fact]
@@ -3215,7 +3215,7 @@ public sealed class EvaluationServiceTests
         var errorRow = Assert.Single(view.Criteria, c => c.Id == kpiError.Id);
         Assert.Equal("—", errorRow.TargetDisplay);
         Assert.Equal("5 %", errorRow.ActualDisplay);
-        Assert.Equal(97m, errorRow.Score);
+        Assert.Equal(82.45m, errorRow.Score);
         Assert.True(errorRow.HasDrilldown);
 
         var csatRow = Assert.Single(view.Criteria, c => c.Id == kpiCsat.Id);

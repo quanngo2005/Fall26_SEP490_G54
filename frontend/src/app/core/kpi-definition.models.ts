@@ -53,6 +53,9 @@ export interface KpiDefinition {
   aggregationType: KpiAggregationType;
   direction: KpiDirection;
   maxAchievementPercent: number | null;
+  allowIncentive?: boolean;
+  standardPoints?: number | null;
+  pointsPerUnit?: number | null;
   status: KpiStatus;
   updatedAt: string;
   rejectReason: string | null;
@@ -97,6 +100,9 @@ export interface KpiDefinitionSavePayload {
   aggregationType: KpiAggregationType;
   direction: KpiDirection;
   maxAchievementPercent: number | null;
+  allowIncentive?: boolean;
+  standardPoints?: number | null;
+  pointsPerUnit?: number | null;
   creditRole?: KpiCreditRole;
   dataSource?: KpiDataSource;
   productName?: string | null;

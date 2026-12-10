@@ -288,6 +288,43 @@
           }
         </div>
         <div class="field">
+          <label class="label" for="kpi-incentive">
+            <input
+              id="kpi-incentive"
+              name="allowIncentive"
+              type="checkbox"
+              [(ngModel)]="values.allowIncentive"
+            />
+            {{t.fieldAllowIncentive}}
+          </label>
+          <span class="hint">{{t.allowIncentiveHint}}</span>
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-points-per-unit">{{t.fieldPointsPerUnit}}</label>
+          <input
+            id="kpi-points-per-unit"
+            name="pointsPerUnit"
+            class="input"
+            inputmode="decimal"
+            [class.is-invalid]="e.pointsPerUnit"
+            [(ngModel)]="values.pointsPerUnit"
+          />
+          <span class="hint">{{t.pointsPerUnitHint}}</span>
+        </div>
+        @if (!values.allowIncentive) {
+          <div class="field">
+            <label class="label" for="kpi-standard-points">{{t.fieldStandardPoints}}</label>
+            <input
+              id="kpi-standard-points"
+              name="standardPoints"
+              class="input"
+              inputmode="decimal"
+              [(ngModel)]="values.standardPoints"
+            />
+            <span class="hint">{{t.standardPointsHint}}</span>
+          </div>
+        }
+        <div class="field">
           <label class="label" for="kpi-baseline">{{t.fieldBaseline}}</label>
           <input
             id="kpi-baseline"

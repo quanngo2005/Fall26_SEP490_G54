@@ -285,7 +285,7 @@ public sealed class MyDashboardService(
                 act?.SumDenominator > 0 ? act.SumDenominator : null);
 
             var result = formula.CalculateKpi(kpiInput);
-            totalScore += result.ComponentScore ?? 0m;
+            totalScore += result.AchievementPercentCapped ?? 0m;
         }
 
         return Math.Round(totalScore / scoredTargets.Count, 2, MidpointRounding.AwayFromZero);

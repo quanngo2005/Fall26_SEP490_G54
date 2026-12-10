@@ -150,7 +150,9 @@ public sealed partial class EvaluationService(
                     kpi.ComponentScore,
                     kpi.IsBaselineMet,
                     kpi.IsIncentiveEligible,
-                    kpi.CapPoints))
+                    kpi.CapPoints,
+                    kpi.BaselinePoints,
+                    kpi.WeightedActualValue))
                 .ToList();
 
             var normalizedGroupWeight = totalQuantitativeWeight > 0m
@@ -242,6 +244,18 @@ public sealed partial class EvaluationService(
         var previousPeriod = await LoadPreviousPeriodSummaryAsync(
             employeeId, comparePeriod, totalScore, downgradeConfiguration, cancellationToken);
 
+        var previousKpiScores = await LoadComparisonKpiScoresAsync(employee, comparePeriod, cancellationToken);
+        if (previousKpiScores.Count > 0)
+        {
+            criteriaGroups = criteriaGroups
+                .Select(g => g with
+                {
+                    KpiItems = g.KpiItems
+                        .Select(k => k with { PreviousComponentScore = previousKpiScores.GetValueOrDefault(k.KpiDefinitionId) })
+                        .ToList(),
+                })
+                .ToList();
+        }
         var kpiMetThreshold = Params.EvalKpiMetThresholdPercent;
         var kpiNearThreshold = Params.EvalKpiNearThresholdPercent;
         var allKpis = criteriaGroups.SelectMany(g => g.KpiItems).ToList();
@@ -299,6 +313,39 @@ public sealed partial class EvaluationService(
     /// of the compare period are not recalculated (the tier is recalculated only when none was stored), so the gap may mix
     /// two scoring formulas.
     /// </summary>
+    /// <summary>The KPI scores of the employee in the compared period, by KPI; empty when that period cannot be scored.</summary>
+    private async Task<Dictionary<Guid, decimal?>> LoadComparisonKpiScoresAsync(
+        Employee employee,
+        EvaluationPeriod? comparePeriod,
+        CancellationToken cancellationToken)
+    {
+        var scores = new Dictionary<Guid, decimal?>();
+        if (comparePeriod is null)
+        {
+            return scores;
+        }
+
+        var profile = await FindProfileAsync(employee.JobPositionId, comparePeriod, cancellationToken);
+        if (profile is null)
+        {
+            return scores;
+        }
+
+        var scored = await calculator.CalculateAsync(
+            [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+            comparePeriod,
+            cancellationToken);
+        if (scored.TryGetValue(employee.Id, out var result))
+        {
+            foreach (var kpi in result.Groups.SelectMany(g => g.Kpis))
+            {
+                scores[kpi.KpiDefinitionId] = kpi.ComponentScore;
+            }
+        }
+
+        return scores;
+    }
+
     private async Task<PreviousPeriodSummaryDto?> LoadPreviousPeriodSummaryAsync(
         Guid employeeId,
         EvaluationPeriod? comparePeriod,
@@ -2997,6 +3044,7 @@ public sealed partial class EvaluationService(
         }
 
         // Criteria mapping
+        var previousKpiScores = await LoadComparisonKpiScoresAsync(employee, previousPeriod, cancellationToken);
         var criteria = new List<PersonalEvaluationCriteriaItemDto>();
         var criteriaGroups = new List<PersonalEvaluationCriteriaGroupDto>();
         if (scored is not null)
@@ -3054,8 +3102,16 @@ public sealed partial class EvaluationService(
                             weightedScore,
                             HasDrilldown: kpi.ActualValue.HasValue,
                             KpiDefinitionId: kpi.KpiDefinitionId,
+                            BaselinePoints: kpi.BaselinePoints,
+                            WeightedActualPoints: kpi.WeightedActualValue,
+                            IsBaselineMet: kpi.IsBaselineMet,
+                            IsIncentiveEligible: kpi.IsIncentiveEligible,
                             TargetDisplay: targetDisplay,
-                            ActualDisplay: actualDisplay);
+                            ActualDisplay: actualDisplay,
+                            CapPoints: kpi.CapPoints,
+                            PreviousScore: previousKpiScores.GetValueOrDefault(kpi.KpiDefinitionId) is { } previousKpiScore
+                                ? Math.Round(previousKpiScore * effectiveWeight / 100m, 1)
+                                : null);
                         criteria.Add(item);
                         groupCriteria.Add(item);
                     }
@@ -3168,7 +3224,8 @@ public sealed partial class EvaluationService(
             CriteriaSummary: criteriaSummary,
             SlaSummary: slaSummary,
             RiskCount: riskCount,
-            RiskEvents: riskDtos);
+            RiskEvents: riskDtos,
+            FocusKpis: await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken));
     }
 
     private string ResolveFinalTierCode(PerformanceEvaluation pe)

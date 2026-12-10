@@ -32,3 +32,8 @@ INSERT INTO evaluation_period (id, code, name, period_type, parent_period_id, st
  ('5eed0000-0000-0000-000f-000000000012', '2026-08', 'Tháng 08/2026',    'MONTH',     '5eed0000-0000-0000-000f-00000000000a', '2026-08-01', '2026-08-31', 'OPEN'),
  ('5eed0000-0000-0000-000f-000000000013', '2026-09', 'Tháng 09/2026',    'MONTH',     '5eed0000-0000-0000-000f-00000000000a', '2026-09-01', '2026-09-30', 'OPEN')
 ON CONFLICT DO NOTHING;
+
+-- Focus KPIs (KPI trọng tâm kỳ): the quarters carry five headline KPIs, ranked and counted on the ranking board.
+UPDATE evaluation_period
+SET focus_kpi_ids = '["5eed0000-0000-0000-0005-000000000101","5eed0000-0000-0000-0005-000000000106","5eed0000-0000-0000-0005-00000000010a","5eed0000-0000-0000-0005-000000000108","5eed0000-0000-0000-0005-000000000110"]'::json
+WHERE code IN ('2026-Q1', '2026-Q2', '2026-Q3') AND focus_kpi_ids IS NULL;
