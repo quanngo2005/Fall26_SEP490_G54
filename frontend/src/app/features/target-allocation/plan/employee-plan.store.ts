@@ -1,0 +1,849 @@
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { concat, last, Observable, of, switchMap, tap } from 'rxjs';
+import { ApiResponse } from '../../../core/api-response.model';
+import {
+  EmployeeAdjustRow,
+  EmployeePlan,
+  EmployeePlanCell,
+  EmployeePlanCellInput,
+  EmployeePlanDraftItem,
+  EmployeePlanKpi,
+  EmployeePlanQuarterInput,
+  EmployeePlanSnapshot,
+  EmployeePlanSource,
+} from '../../../core/employee-plan.models';
+import { EmployeePlanService } from '../../../core/employee-plan.service';
+import { I18nService } from '../../../core/i18n/i18n.service';
+import { PlanHistory, PlanValue } from '../../../core/target-plan.models';
+import {
+  DeptMethod,
+  distribute,
+  splitDepartments,
+  stepOf,
+} from '../../target-setup/plan/plan-engine';
+import {
+  evaluate,
+  fromInput,
+  isFormula,
+  MoneyUnit,
+  scaleOf,
+  toInput,
+} from '../../target-setup/plan/plan-number';
+
+export type BalanceMethod = 'KEEP_OWN' | 'PROPORTIONAL' | 'PREV_ACTUAL';
+
+/** Quarter suggestion: the department's quarter shape (BM), the employee's last-year actual shape, or 4 equal parts. */
+export type EmployeeQuarterMethod = 'DEPT_SHAPE' | 'SEASON_PREV' | 'EVEN';
+/** Employee split methods offered to the DM (a subset of the department engines). */
+export type EmployeeMethod = Extract<DeptMethod, 'MOMENTUM_FLOOR' | 'PREV_ACTUAL' | 'PREV_TARGET'>;
+export const EMPLOYEE_METHODS: readonly EmployeeMethod[] = [
+  'MOMENTUM_FLOOR',
+  'PREV_ACTUAL',
+  'PREV_TARGET',
+];
+export const EMPLOYEE_QUARTER_METHODS: readonly EmployeeQuarterMethod[] = [
+  'DEPT_SHAPE',
+  'SEASON_PREV',
+  'EVEN',
+];
+
+export interface EmployeePlanPrefs {
+  employeeMethod: EmployeeMethod;
+  quarterMethod: EmployeeQuarterMethod;
+  money: MoneyUnit;
+  moneyStep: number;
+}
+
+const PREFS_KEY = 'bpms_employee_plan_prefs';
+const DEFAULT_PREFS: EmployeePlanPrefs = {
+  employeeMethod: 'MOMENTUM_FLOOR',
+  quarterMethod: 'DEPT_SHAPE',
+  money: 'trieu',
+  moneyStep: 1e7,
+};
+const EMPTY: PlanValue = { value: null, source: null };
+
+/** Picks the (KPI, employee) cells a bulk action applies to. */
+export type CellMatch = (kpi: EmployeePlanKpi, employeeId: string) => boolean;
+
+interface UndoEntry {
+  label: string;
+  cells: EmployeePlanCellInput[];
+  quarters: EmployeePlanQuarterInput[];
+}
+
+const sumOf = (values: readonly (number | null)[]): number =>
+  values.reduce<number>((s, v) => s + (v ?? 0), 0);
+
+/**
+ * State of the DM allocation page: the employee plan of one department and year, the toolbar settings, completion
+ * counts and every write. Before publishing each write is one request (a flexible draft: totals may be short or over).
+ * After publishing the edits stay on screen until "send again", which adjusts each changed KPI with a reason.
+ */
+@Injectable()
+export class EmployeePlanStore {
+  private readonly api = inject(EmployeePlanService);
+  private readonly i18n = inject(I18nService);
+
+  readonly departmentId = signal<string | null>(null);
+  readonly plan = signal<EmployeePlan | null>(null);
+  readonly saving = signal(false);
+  readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  readonly prefs = signal<EmployeePlanPrefs>(this.readPrefs());
+  /** Bumped after every change so the grids re-read their cells. */
+  readonly version = signal(0);
+  readonly canUndo = signal(false);
+  private readonly undoStack: UndoEntry[] = [];
+
+  readonly drafts = signal<EmployeePlanDraftItem[]>([]);
+  readonly activeDraftId = signal<string | null>(null);
+  /** KPIs changed on screen after sending, not sent again yet. */
+  readonly dirty = signal<ReadonlySet<string>>(new Set());
+
+  readonly year = computed(() => this.plan()?.year ?? 0);
+  readonly prevYear = computed(() => this.year() - 1);
+  readonly kpis = computed(() => this.plan()?.kpis ?? []);
+  readonly employees = computed(() => this.plan()?.employees ?? []);
+  readonly isSent = computed(() => this.plan()?.status === 'SENT');
+  /** Numbers can be typed once the BM has published the department numbers. */
+  readonly editable = computed(() => this.plan()?.departmentStatus === 'ACTIVE');
+
+  // ---------------------------------------------------------------- reading helpers
+
+  employeeName(id: string): string {
+    return this.employees().find((e) => e.id === id)?.name ?? id;
+  }
+
+  isSum(kpi: EmployeePlanKpi): boolean {
+    return kpi.aggregationType === 'SUM';
+  }
+
+  cell(kpi: EmployeePlanKpi, employeeId: string): EmployeePlanCell | undefined {
+    return kpi.employees.find((e) => e.employeeId === employeeId);
+  }
+
+  yearOf(kpi: EmployeePlanKpi, employeeId: string): number | null {
+    return this.cell(kpi, employeeId)?.year.value ?? null;
+  }
+
+  historyOf(kpi: EmployeePlanKpi, employeeId: string | null): PlanHistory[] {
+    return employeeId === null ? kpi.history : (this.cell(kpi, employeeId)?.history ?? []);
+  }
+
+  /** KPIs an employee carries (eligible for). */
+  kpisOf(employeeId: string): EmployeePlanKpi[] {
+    return this.kpis().filter((k) => k.employees.some((e) => e.employeeId === employeeId));
+  }
+
+  /** Employees with no number: they are not assigned the KPI (not an error). */
+  missing(kpi: EmployeePlanKpi): string[] {
+    return kpi.employees.filter((e) => e.year.value === null).map((e) => e.employeeId);
+  }
+
+  /**
+   * Employees assigned the KPI: a number, and not 0 on a SUM KPI where more is better. Empty or that 0 means
+   * "not assigned"; nothing is published for them (the backend drops those rows). On a lower-is-better KPI (risk
+   * events, complaints) 0 is a real target.
+   */
+  assigned(kpi: EmployeePlanKpi): EmployeePlanCell[] {
+    return kpi.employees.filter(
+      (e) => e.year.value !== null && (e.year.value !== 0 || !zeroIsNone(kpi)),
+    );
+  }
+
+  total(kpi: EmployeePlanKpi): number | null {
+    const set = kpi.employees.filter((e) => e.year.value !== null);
+    return set.length ? sumOf(set.map((e) => e.year.value)) : null;
+  }
+
+  /** Employee total of a SUM KPI against the department number: below 0 short, above 0 over, null nothing typed. */
+  gap(kpi: EmployeePlanKpi): number | null {
+    const total = this.total(kpi);
+    return !this.isSum(kpi) || total === null ? null : total - kpi.department.year;
+  }
+
+  /** Year step done: someone is assigned and, for a SUM KPI, the assigned numbers add up to the department. */
+  yearDone(kpi: EmployeePlanKpi): boolean {
+    const n = this.assigned(kpi).length;
+    if (!this.isSum(kpi)) {
+      return n > 0;
+    }
+    return (this.gap(kpi) ?? -kpi.department.year) === 0 && (n > 0 || kpi.department.year === 0);
+  }
+
+  /** An employee's 4 quarters match their year (SUM adds up, others equal it). */
+  quarterRowDone(kpi: EmployeePlanKpi, employeeId: string): boolean {
+    const c = this.cell(kpi, employeeId);
+    const year = c?.year.value ?? null;
+    const q = c?.quarters.map((v) => v.value) ?? [];
+    if (year === null || q.length !== 4 || q.some((v) => v === null)) {
+      return false;
+    }
+    return this.isSum(kpi) ? sumOf(q) === year : q.every((v) => v === year);
+  }
+
+  quarterDone(kpi: EmployeePlanKpi): boolean {
+    return (
+      this.yearDone(kpi) && this.assigned(kpi).every((e) => this.quarterRowDone(kpi, e.employeeId))
+    );
+  }
+
+  /** Employees of a SUM KPI against each department quarter (warning only; publishing checks the rows). */
+  quarterColumnGaps(kpi: EmployeePlanKpi): (number | null)[] {
+    return [0, 1, 2, 3].map((i) => {
+      const values = kpi.employees.map((e) => e.quarters[i]?.value ?? null);
+      return !this.isSum(kpi) || values.every((v) => v === null)
+        ? null
+        : sumOf(values) - (kpi.department.quarters[i] ?? 0);
+    });
+  }
+
+  readonly counts = computed(() => {
+    this.version();
+    const kpis = this.kpis();
+    return {
+      kpis: kpis.length,
+      yearDone: kpis.filter((k) => this.yearDone(k)).length,
+      off: kpis.filter((k) => (this.gap(k) ?? 0) !== 0).length,
+      missingCells: kpis.reduce((n, k) => n + k.employees.length - this.assigned(k).length, 0),
+      quarterDone: kpis.filter((k) => this.quarterDone(k)).length,
+      quarterOpen: kpis.reduce(
+        (n, k) => n + this.assigned(k).filter((e) => !this.quarterRowDone(k, e.employeeId)).length,
+        0,
+      ),
+      suggestedYear: this.suggestedCount(false),
+      suggestedQuarter: this.suggestedCount(true),
+    };
+  });
+
+  /** KPIs whose department number was changed by the BM and no longer matches the employee total. */
+  readonly changedKpis = computed(() =>
+    this.kpis().filter(
+      (k) => k.department.previousValue !== null && this.isSum(k) && (this.gap(k) ?? 0) !== 0,
+    ),
+  );
+
+  private suggestedCount(quarters: boolean): number {
+    return this.kpis().reduce(
+      (n, k) =>
+        n +
+        k.employees.reduce(
+          (m, e) =>
+            m +
+            (quarters
+              ? e.quarters.filter((q) => q.source === 'SUGGESTED').length
+              : e.year.source === 'SUGGESTED'
+                ? 1
+                : 0),
+          0,
+        ),
+      0,
+    );
+  }
+
+  // ---------------------------------------------------------------- numbers
+
+  format(value: number | null, unit: string): string {
+    return toInput(value, unit, this.prefs().money);
+  }
+
+  unitLabel(unit: string): string {
+    const money = this.i18n.localization.targetPlan.money;
+    return /VND|đồng/i.test(unit) ? money[this.prefs().money] : unit;
+  }
+
+  /** Typed text: a number in the chosen unit, or a formula over the employee's row (`=TT26*1,1`, `=PB*30%`, `+10%`). */
+  read(
+    text: string,
+    kpi: EmployeePlanKpi,
+    employeeId: string | null,
+    extra: Record<string, number | null> = {},
+  ): { value: number | null } | { error: string } {
+    const t = this.i18n.localization.targetPlan.formula;
+    if (isFormula(text)) {
+      const history = this.historyOf(kpi, employeeId);
+      const prev = history.find((h) => h.year === this.prevYear());
+      const yy = `${this.prevYear() % 100}`;
+      const vars: Record<string, number | null> = {
+        TT26: prev?.actual ?? null,
+        MT26: prev?.target ?? null,
+        [`TT${yy}`]: prev?.actual ?? null,
+        [`MT${yy}`]: prev?.target ?? null,
+        PB: kpi.department.year,
+        ...extra,
+      };
+      const result = evaluate(text, vars, scaleOf(kpi.unit, this.prefs().money));
+      return 'error' in result
+        ? { error: t[result.error].replace('{name}', result.name ?? '') }
+        : result;
+    }
+    const value = fromInput(text, kpi.unit, this.prefs().money);
+    return value === undefined ? { error: t.invalid } : { value };
+  }
+
+  // ---------------------------------------------------------------- loading and writes
+
+  load(departmentId: string, year: number): Observable<EmployeePlan> {
+    this.departmentId.set(departmentId);
+    return this.api.get(departmentId, year).pipe(tap((plan) => this.setPlan(plan)));
+  }
+
+  setPlan(plan: EmployeePlan): void {
+    this.plan.set(plan);
+    this.dirty.set(new Set());
+    this.version.update((v) => v + 1);
+  }
+
+  /** Saves year numbers; `label` makes a bulk write undoable from the toolbar. */
+  saveCells(cells: EmployeePlanCellInput[], label?: string): void {
+    if (!cells.length) {
+      return;
+    }
+    if (label) {
+      this.remember(label, cells, []);
+    }
+    if (this.isSent()) {
+      this.applyLocal(cells, []);
+      return;
+    }
+    this.run(this.api.saveCells(this.departmentId()!, this.year(), cells));
+  }
+
+  saveQuarters(rows: EmployeePlanQuarterInput[], label?: string): void {
+    if (!rows.length) {
+      return;
+    }
+    if (label) {
+      this.remember(label, [], rows);
+    }
+    if (this.isSent()) {
+      this.applyLocal([], rows);
+      return;
+    }
+    this.run(this.api.saveQuarters(this.departmentId()!, this.year(), rows));
+  }
+
+  undo(): void {
+    const entry = this.undoStack.pop();
+    this.canUndo.set(this.undoStack.length > 0);
+    if (!entry) {
+      return;
+    }
+    if (this.isSent()) {
+      this.applyLocal(entry.cells, entry.quarters);
+    } else {
+      const cells$ = entry.cells.length
+        ? this.api.saveCells(this.departmentId()!, this.year(), entry.cells)
+        : of(this.plan()!);
+      this.run(
+        cells$.pipe(
+          switchMap((plan) =>
+            entry.quarters.length
+              ? this.api.saveQuarters(this.departmentId()!, this.year(), entry.quarters)
+              : of(plan),
+          ),
+        ),
+      );
+    }
+    this.notify('ok', this.i18n.localization.targetPlan.undone.replace('{label}', entry.label));
+  }
+
+  /** After sending: the change stays on screen and marks its KPI for "send again". */
+  private applyLocal(cells: EmployeePlanCellInput[], rows: EmployeePlanQuarterInput[]): void {
+    const plan = this.plan()!;
+    const touched = new Set([...cells.map((c) => c.kpiId), ...rows.map((r) => r.kpiId)]);
+    const kpis = plan.kpis.map((k) => {
+      if (!touched.has(k.kpiId)) {
+        return k;
+      }
+      const employees = k.employees.map((e) => {
+        let next = e;
+        for (const c of cells.filter((x) => x.kpiId === k.kpiId && x.employeeId === e.employeeId)) {
+          const year: PlanValue = {
+            value: c.value,
+            source: c.value === null ? null : (c.source ?? 'USER'),
+          };
+          // an average / ratio KPI keeps the year value in every quarter
+          next = {
+            ...next,
+            year,
+            quarters: this.isSum(k) ? next.quarters : [0, 1, 2, 3].map(() => year),
+          };
+        }
+        for (const r of rows.filter((x) => x.kpiId === k.kpiId && x.employeeId === e.employeeId)) {
+          next = {
+            ...next,
+            quarters: r.quarters.map((v, i) => ({
+              value: v,
+              source: v === null ? null : (r.sources?.[i] ?? 'USER'),
+            })),
+          };
+        }
+        return next;
+      });
+      return { ...k, employees };
+    });
+    this.plan.set({ ...plan, kpis });
+    this.dirty.update((set) => new Set([...set, ...touched]));
+    this.version.update((v) => v + 1);
+  }
+
+  private remember(
+    label: string,
+    cells: EmployeePlanCellInput[],
+    rows: EmployeePlanQuarterInput[],
+  ): void {
+    const kpi = (id: string) => this.kpis().find((k) => k.kpiId === id);
+    this.undoStack.push({
+      label,
+      cells: cells.map((c) => {
+        const old =
+          kpi(c.kpiId)?.employees.find((e) => e.employeeId === c.employeeId)?.year ?? EMPTY;
+        return { ...c, value: old.value, source: old.source as EmployeePlanSource | null };
+      }),
+      quarters: rows.map((r) => {
+        const old =
+          kpi(r.kpiId)?.employees.find((e) => e.employeeId === r.employeeId)?.quarters ?? [];
+        return {
+          ...r,
+          quarters: [0, 1, 2, 3].map((i) => old[i]?.value ?? null),
+          sources: [0, 1, 2, 3].map((i) => (old[i]?.source ?? null) as EmployeePlanSource | null),
+        };
+      }),
+    });
+    this.canUndo.set(true);
+  }
+
+  private run(request: Observable<EmployeePlan>): void {
+    this.saving.set(true);
+    request.subscribe({
+      next: (plan) => {
+        this.saving.set(false);
+        this.setPlan(plan);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.set(false);
+        this.notifyError(error);
+        this.version.update((v) => v + 1);
+      },
+    });
+  }
+
+  notify(kind: 'ok' | 'error', text: string): void {
+    this.message.set({ kind, text });
+  }
+
+  notifyError(error: HttpErrorResponse): void {
+    const body = error.error as ApiResponse<unknown> | undefined;
+    const details = body?.errors?.length ? ` ${body.errors.join(' ')}` : '';
+    this.notify('error', (body?.message ?? this.i18n.localization.targetPlan.saveFailed) + details);
+  }
+
+  // ---------------------------------------------------------------- suggestions
+
+  /**
+   * Suggestion for the year cells of a KPI. AVG / RATIO: each empty cell per employee. SUM: the suggestion always lands
+   * on the department number (the BM quota): numbers the DM typed stay, empty and suggested cells take what is left,
+   * also when the KPI is already short or over.
+   */
+  splitChanges(kpi: EmployeePlanKpi): EmployeePlanCellInput[] {
+    if (this.isSum(kpi)) {
+      const none = this.assigned(kpi).length === 0 && kpi.department.year !== 0;
+      return none || this.gap(kpi) ? (this.balanceChanges(kpi, 'KEEP_OWN') ?? []) : [];
+    }
+    const empty = kpi.employees.filter((e) => e.year.value === null);
+    if (!empty.length) {
+      return [];
+    }
+    const prev = this.prevYear();
+    const sug = (employeeId: string, value: number): EmployeePlanCellInput => ({
+      kpiId: kpi.kpiId,
+      employeeId,
+      value,
+      source: 'SUGGESTED',
+    });
+    // the department number, or the employee's own last-year actual when that is already better
+    return empty.map((e) => {
+      const actual = e.history.find((h) => h.year === prev)?.actual ?? null;
+      const own =
+        actual === null
+          ? kpi.department.year
+          : kpi.direction === 'LOWER_BETTER'
+            ? Math.min(kpi.department.year, actual)
+            : Math.max(kpi.department.year, actual);
+      return sug(e.employeeId, own);
+    });
+  }
+
+  /**
+   * Cells that bring a SUM KPI to exactly the department number, largest remainder on the money / unit step.
+   * KEEP_OWN keeps the numbers the DM typed and splits the rest; PROPORTIONAL scales everyone by their current number;
+   * PREV_ACTUAL re-splits by last year's actual. Null when it cannot (the kept numbers alone exceed the department).
+   */
+  balanceChanges(kpi: EmployeePlanKpi, method: BalanceMethod): EmployeePlanCellInput[] | null {
+    if (!this.isSum(kpi)) {
+      return [];
+    }
+    // only the employees already assigned take part; with nobody assigned yet, every eligible employee does
+    const pool = this.assigned(kpi).length ? this.assigned(kpi) : kpi.employees;
+    const fixed =
+      method === 'KEEP_OWN'
+        ? pool.filter((e) => e.year.source !== 'SUGGESTED' && e.year.value !== null)
+        : [];
+    const free = pool.filter((e) => !fixed.includes(e));
+    const left = kpi.department.year - fixed.reduce((s, e) => s + (e.year.value ?? 0), 0);
+    if (left < 0 || (!free.length && left !== 0)) {
+      return null;
+    }
+    const step = stepOf(kpi.unit, this.prefs().moneyStep);
+    const current = free.map((e) => e.year.value ?? 0);
+    const parts =
+      method !== 'PREV_ACTUAL' && current.length && current.every((v) => v > 0)
+        ? distribute(left, current, step)
+        : splitDepartments(
+            left,
+            free.map((e) => ({ departmentId: e.employeeId, headcount: 1, history: e.history })),
+            method === 'PREV_ACTUAL' ? 'PREV_ACTUAL' : this.prefs().employeeMethod,
+            this.prevYear(),
+            step,
+          );
+    // a floor method can land above the quota (each floor rounded up); scale back so the total is exact
+    const sum = parts.reduce((t, v) => t + v, 0);
+    const exact =
+      Math.abs(sum - left) < 1e-6
+        ? parts
+        : distribute(left, sum > 0 ? parts : free.map(() => 1), step);
+    return free
+      .map((e, i) => ({
+        kpiId: kpi.kpiId,
+        employeeId: e.employeeId,
+        value: exact[i],
+        source: 'SUGGESTED' as const,
+      }))
+      .filter((c, i) => c.value !== free[i].year.value);
+  }
+
+  /** Applies {@link balanceChanges}; the number of changed cells, or null when the KPI cannot be balanced that way. */
+  balance(kpi: EmployeePlanKpi, method: BalanceMethod): number | null {
+    const cells = this.balanceChanges(kpi, method);
+    if (cells === null) {
+      return null;
+    }
+    const label = this.i18n.localization.employeePlan.balance.applied;
+    this.saveCells(cells, label);
+    // the 4 quarters of each changed employee follow the new year number (same quarter method as "suggest")
+    const p = this.prefs();
+    const step = stepOf(kpi.unit, p.moneyStep);
+    const quarters = cells.flatMap((c) => {
+      const e = kpi.employees.find((x) => x.employeeId === c.employeeId);
+      if (!e || c.value === null || e.quarters.every((q) => q.value === null)) {
+        return [];
+      }
+      const shape = this.quarterShape(kpi, e, p.quarterMethod);
+      return [
+        {
+          kpiId: kpi.kpiId,
+          employeeId: c.employeeId,
+          quarters: distribute(c.value, shape.some((w) => w > 0) ? shape : [1, 1, 1, 1], step),
+          sources: ['SUGGESTED', 'SUGGESTED', 'SUGGESTED', 'SUGGESTED'] as EmployeePlanSource[],
+        },
+      ];
+    });
+    if (quarters.length) {
+      this.saveQuarters(quarters, label);
+    }
+    return cells.length;
+  }
+
+  fillEmptyYear(only?: EmployeePlanKpi): number {
+    const cells = (only ? [only] : this.kpis()).flatMap((k) => this.splitChanges(k));
+    this.saveCells(cells, this.i18n.localization.targetPlan.fillEmpty);
+    return cells.length;
+  }
+
+  /** Clears the suggested year numbers the match keeps (all by default). */
+  clearSuggestedYear(match: CellMatch = () => true): number {
+    const cells = this.kpis().flatMap((k) =>
+      k.employees
+        .filter((e) => e.year.source === 'SUGGESTED' && match(k, e.employeeId))
+        .map((e) => ({ kpiId: k.kpiId, employeeId: e.employeeId, value: null, source: null })),
+    );
+    this.saveCells(cells, this.i18n.localization.targetPlan.clearSuggested);
+    return cells.length;
+  }
+
+  /** The BM changed the department number: re-split it over the employees in their current proportions. */
+  splitDifference(kpi: EmployeePlanKpi): number {
+    const set = kpi.employees.filter((e) => e.year.value !== null);
+    if (!set.length) {
+      return 0;
+    }
+    const parts = distribute(
+      kpi.department.year,
+      set.map((e) => e.year.value ?? 0),
+      stepOf(kpi.unit, this.prefs().moneyStep),
+    );
+    const cells = set.map((e, i) => ({
+      kpiId: kpi.kpiId,
+      employeeId: e.employeeId,
+      value: parts[i],
+      source: 'SUGGESTED' as const,
+    }));
+    this.saveCells(cells, this.i18n.localization.employeePlan.bmChange.split);
+    return cells.length;
+  }
+
+  /** Empty quarters of SUM rows with a year: what the typed quarters leave, in the proportions of the method. */
+  fillEmptyQuarters(match: CellMatch = () => true): number {
+    const rows: EmployeePlanQuarterInput[] = [];
+    const p = this.prefs();
+    for (const k of this.kpis().filter((x) => this.isSum(x))) {
+      const step = stepOf(k.unit, p.moneyStep);
+      for (const e of k.employees.filter((x) => match(k, x.employeeId))) {
+        const year = e.year.value;
+        const open = e.quarters.map((q, i) => (q.value === null ? i : -1)).filter((i) => i >= 0);
+        if (year === null || !open.length) {
+          continue;
+        }
+        const shape = this.quarterShape(k, e, p.quarterMethod);
+        const weights = open.map((i) => shape[i]);
+        const left = Math.max(0, year - sumOf(e.quarters.map((q) => q.value)));
+        const shares = distribute(
+          left,
+          weights.some((w) => w > 0) ? weights : open.map(() => 1),
+          step,
+        );
+        const values = e.quarters.map((q) => q.value);
+        open.forEach((i, j) => (values[i] = shares[j]));
+        rows.push({
+          kpiId: k.kpiId,
+          employeeId: e.employeeId,
+          quarters: values,
+          sources: e.quarters.map((q) =>
+            q.value === null ? 'SUGGESTED' : ((q.source ?? 'USER') as EmployeePlanSource),
+          ),
+        });
+      }
+    }
+    this.saveQuarters(rows, this.i18n.localization.targetPlan.fillEmpty);
+    return rows.length;
+  }
+
+  private quarterShape(
+    kpi: EmployeePlanKpi,
+    cell: EmployeePlanCell,
+    method: EmployeeQuarterMethod,
+  ): number[] {
+    if (method === 'DEPT_SHAPE' && kpi.department.quarters.some((q) => q > 0)) {
+      return kpi.department.quarters;
+    }
+    const last = cell.history.find((h) => h.year === this.prevYear())?.actualQuarters ?? [];
+    if (method === 'SEASON_PREV' && last.length === 4 && sumOf(last) > 0) {
+      return last.map((v) => v ?? 0);
+    }
+    return [1, 1, 1, 1];
+  }
+
+  /** Clears suggested quarters (`all = false`) or every quarter (`all = true`) of the SUM rows the match keeps. */
+  clearQuarters(match: CellMatch, all: boolean, label: string): number {
+    const rows: EmployeePlanQuarterInput[] = [];
+    for (const k of this.kpis().filter((x) => this.isSum(x))) {
+      for (const e of k.employees.filter((x) => match(k, x.employeeId))) {
+        const drop = (q: PlanValue) => q.value !== null && (all || q.source === 'SUGGESTED');
+        if (e.quarters.some(drop)) {
+          rows.push({
+            kpiId: k.kpiId,
+            employeeId: e.employeeId,
+            quarters: e.quarters.map((q) => (drop(q) ? null : q.value)),
+            sources: e.quarters.map((q) =>
+              drop(q) ? null : (q.source as EmployeePlanSource | null),
+            ),
+          });
+        }
+      }
+    }
+    this.saveQuarters(rows, label);
+    return rows.length;
+  }
+
+  // ---------------------------------------------------------------- saved versions
+
+  loadDrafts(): void {
+    const departmentId = this.departmentId();
+    if (!departmentId || !this.year()) {
+      return;
+    }
+    this.api.listDrafts(departmentId, this.year()).subscribe({
+      next: (drafts) => this.drafts.set(drafts),
+      error: (error: HttpErrorResponse) => this.notifyError(error),
+    });
+  }
+
+  snapshot(): EmployeePlanSnapshot {
+    const cells: EmployeePlanCellInput[] = [];
+    const quarters: EmployeePlanQuarterInput[] = [];
+    for (const k of this.kpis()) {
+      for (const e of k.employees) {
+        cells.push({
+          kpiId: k.kpiId,
+          employeeId: e.employeeId,
+          value: e.year.value,
+          source: e.year.source as EmployeePlanSource | null,
+        });
+        if (this.isSum(k)) {
+          quarters.push({
+            kpiId: k.kpiId,
+            employeeId: e.employeeId,
+            quarters: e.quarters.map((q) => q.value),
+            sources: e.quarters.map((q) => q.source as EmployeePlanSource | null),
+          });
+        }
+      }
+    }
+    return { version: 1, cells, quarters };
+  }
+
+  saveVersion(overwrite: boolean): void {
+    const departmentId = this.departmentId();
+    const openId = this.activeDraftId();
+    if (!departmentId || !this.year()) {
+      return;
+    }
+    const payload = JSON.stringify(this.snapshot());
+    const request =
+      overwrite && openId
+        ? this.api.updateDraft(openId, { payload })
+        : this.api.createDraft(departmentId, this.year(), null, payload);
+    this.saving.set(true);
+    request.subscribe({
+      next: (draft) => {
+        this.saving.set(false);
+        this.activeDraftId.set(draft.id);
+        this.loadDrafts();
+        this.notify(
+          'ok',
+          this.i18n.localization.targetPlan.versions.saved.replace('{name}', draft.name),
+        );
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.set(false);
+        this.notifyError(error);
+      },
+    });
+  }
+
+  /** Puts a saved version on screen: the year numbers first, then the quarters that differ. */
+  openVersion(draftId: string): void {
+    this.saving.set(true);
+    this.api
+      .getDraft(draftId)
+      .pipe(
+        switchMap((draft) => {
+          this.activeDraftId.set(draft.id);
+          return this.restore(JSON.parse(draft.payload) as Partial<EmployeePlanSnapshot>);
+        }),
+      )
+      .subscribe({
+        next: (plan) => {
+          this.saving.set(false);
+          this.setPlan(plan);
+          this.notify('ok', this.i18n.localization.targetPlan.versions.opened);
+        },
+        error: (error: HttpErrorResponse) => {
+          this.saving.set(false);
+          this.notifyError(error);
+        },
+      });
+  }
+
+  private restore(snapshot: Partial<EmployeePlanSnapshot>): Observable<EmployeePlan> {
+    const current = this.snapshot();
+    const key = (k: string, e: string) => `${k}|${e}`;
+    const before = new Map(current.cells.map((c) => [key(c.kpiId, c.employeeId), c]));
+    const inPlan = new Set(before.keys());
+    const cells = (snapshot.cells ?? []).filter((c) => {
+      const old = before.get(key(c.kpiId, c.employeeId));
+      return old && (old.value !== c.value || old.source !== c.source);
+    });
+    const quarterBefore = new Map(
+      current.quarters.map((r) => [key(r.kpiId, r.employeeId), JSON.stringify(r.quarters)]),
+    );
+    const quarters = (snapshot.quarters ?? []).filter(
+      (r) =>
+        inPlan.has(key(r.kpiId, r.employeeId)) &&
+        quarterBefore.get(key(r.kpiId, r.employeeId)) !== JSON.stringify(r.quarters),
+    );
+    const departmentId = this.departmentId()!;
+    const year = this.year();
+    const cells$ = cells.length ? this.api.saveCells(departmentId, year, cells) : of(this.plan()!);
+    return cells$.pipe(
+      switchMap((plan) =>
+        quarters.length ? this.api.saveQuarters(departmentId, year, quarters) : of(plan),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- publish and send again
+
+  publish(): Observable<EmployeePlan> {
+    const anchor = this.plan()?.anchorDeptYearId;
+    return this.api
+      .publish(anchor!)
+      .pipe(switchMap(() => this.load(this.departmentId()!, this.year())));
+  }
+
+  /** Sends the KPIs changed after publishing, one adjustment per KPI with the same reason, then reloads. */
+  sendAgain(reason: string): Observable<EmployeePlan> {
+    const changed = this.kpis().filter((k) => this.dirty().has(k.kpiId));
+    const requests = changed.map((k) => this.api.adjust(k.deptYearId, this.adjustRows(k), reason));
+    return concat(...requests, of(undefined)).pipe(
+      last(),
+      switchMap(() => this.load(this.departmentId()!, this.year())),
+    );
+  }
+
+  private adjustRows(kpi: EmployeePlanKpi): EmployeeAdjustRow[] {
+    return kpi.employees
+      .filter((e) => e.year.value !== null)
+      .map((e) => {
+        const q = e.quarters.map((v) => v.value ?? 0);
+        return {
+          employeeId: e.employeeId,
+          year: e.year.value!,
+          q1: q[0],
+          q2: q[1],
+          q3: q[2],
+          q4: q[3],
+        };
+      });
+  }
+
+  // ---------------------------------------------------------------- prefs
+
+  setPrefs(patch: Partial<EmployeePlanPrefs>): void {
+    this.prefs.update((p) => ({ ...p, ...patch }));
+    this.version.update((v) => v + 1);
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs()));
+    } catch {
+      // private mode: keep the settings for this page only
+    }
+  }
+
+  private readPrefs(): EmployeePlanPrefs {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      return raw
+        ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<EmployeePlanPrefs>) }
+        : DEFAULT_PREFS;
+    } catch {
+      return DEFAULT_PREFS;
+    }
+  }
+}
+
+/** 0 means "not assigned" only on an additive KPI where more is better. */
+export function zeroIsNone(kpi: { aggregationType: string; direction: string }): boolean {
+  return kpi.aggregationType === 'SUM' && kpi.direction === 'HIGHER_BETTER';
+}

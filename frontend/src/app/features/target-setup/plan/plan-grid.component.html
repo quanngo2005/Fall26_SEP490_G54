@@ -53,7 +53,10 @@
               </td>
             </tr>
           } @else {
-            <tr [class.picked]="item.row.id === pickedRow()">
+            <tr
+              [class.picked]="item.row.id === pickedRow()"
+              [class]="item.row.kind ? 'row-total row-' + item.row.kind : ''"
+            >
               @for (col of columns(); track col.key; let c = $index) {
                 @let x = cellOf(item.row, col);
                 <td

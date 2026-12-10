@@ -16,7 +16,12 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { BarGroup, PlanBarsComponent, PlanQuarterChartComponent } from './plan-charts.component';
+import {
+  BarGroup,
+  niceStep,
+  PlanBarsComponent,
+  PlanQuarterChartComponent,
+} from './plan-charts.component';
 import {
   GridCell,
   GridChange,
@@ -424,10 +429,9 @@ describe('PlanQuarterSummaryComponent', () => {
       [27, 24, 25],
       [30, 33, 30],
     ]);
-    expect(bars.map((b) => b.note)).toEqual(['+2 điểm', '0 điểm', '+1 điểm', '−3 điểm']);
-    expect(bars.map((b) => b.noteTone)).toEqual(['up', 'muted', 'up', 'down']);
+    expect(bars.every((b) => b.note === undefined)).toBeTrue();
     expect(fixture.nativeElement.querySelector('.shift')?.textContent).toContain(
-      'Q4 kế hoạch 30%, thực tế 2026 là 33% (−3 điểm)',
+      'Q4 kế hoạch 30%, thực tế 2026 là 33%',
     );
   });
 
@@ -440,6 +444,12 @@ describe('PlanQuarterSummaryComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chưa có số liệu');
     expect(fixture.nativeElement.querySelector('.shift')).toBeNull();
+  });
+
+  it('uses round y-axis steps', () => {
+    expect(niceStep(8.8 / 3)).toBe(5);
+    expect(niceStep(2.2)).toBe(2.5);
+    expect(niceStep(1700)).toBe(2000);
   });
 
   it('splits shares by largest remainder so they add up to 100', () => {
@@ -457,7 +467,9 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const cards = fixture.nativeElement.querySelectorAll('article.card');
     expect(cards.length).toBe(2);
     expect(cards[0].textContent).toContain('KH_MOI');
-    expect(cards[0].querySelector('.rdot')?.textContent.trim()).toBe('1');
+    // one department left empty is not assigned the KPI: no "missing" badge, the count reads "assigned"
+    expect(cards[0].querySelector('.rdot')).toBeNull();
+    expect(cards[0].textContent).toContain('phòng được giao');
 
     fixture.componentInstance.openFirstPending();
     fixture.detectChanges();
@@ -488,30 +500,6 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
       { kpiId: 'k1', departmentId: 'd2', value: null, source: null },
     ]);
-  });
-
-  it('drops a KPI made in the draft without a request when its remove button is clicked', () => {
-    const plan = samplePlan({ d1: 700, d2: 300 });
-    const api = planApi(plan);
-    const store = storeWith(plan, api);
-    store.addTempKpi({
-      code: 'KPI_NHAP',
-      name: 'KPI nháp',
-      unit: 'khách',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_BETTER',
-      groupName: 'Nhóm nháp',
-    });
-    const fixture = TestBed.createComponent(PlanYearComponent);
-    fixture.detectChanges();
-    const remove = [...fixture.nativeElement.querySelectorAll('.icon-btn')].find(
-      (b: HTMLButtonElement) => b.getAttribute('aria-label')?.includes('KPI_NHAP'),
-    ) as HTMLButtonElement;
-
-    remove.click();
-
-    expect(api.updateKpis).not.toHaveBeenCalled();
-    expect(store.kpis().map((k) => k.code)).not.toContain('KPI_NHAP');
   });
 
   it('unpicks a row clicked again, so the button clears the whole KPI again', () => {
@@ -723,28 +711,6 @@ describe('TargetPlanPageComponent', () => {
       [],
       jasmine.objectContaining({ queryParams: {}, replaceUrl: true }),
     );
-  });
-
-  it('refuses to publish while the plan holds KPIs made in the draft', () => {
-    const { fixture } = render(samplePlan());
-    fixture.debugElement.injector.get(TargetPlanStore).addTempKpi({
-      code: 'KPI_NHAP',
-      name: 'KPI nháp',
-      unit: 'khách',
-      aggregationType: 'SUM',
-      direction: 'HIGHER_BETTER',
-      groupName: 'Nhóm nháp',
-    });
-    const page = fixture.componentInstance as unknown as {
-      askPublish(): void;
-      publishError(): string | null;
-      confirmingPublish(): boolean;
-    };
-
-    page.askPublish();
-
-    expect(page.publishError()).toContain('KPI_NHAP');
-    expect(page.confirmingPublish()).toBeFalse();
   });
 
   it('saves the plan on screen as a new version from the header', () => {

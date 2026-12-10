@@ -155,7 +155,7 @@
               <span>{{localization.targetPlan.tiles.done}}</span
               ><b>{{counts().yearDone}}/{{counts().kpis}}</b>
             </div>
-            <div class="tile" data-tone="err">
+            <div class="tile" data-tone="info">
               <span>{{localization.targetPlan.tiles.missing}}</span
               ><b>{{counts().missingCells}}</b>
             </div>
@@ -497,9 +497,7 @@
         <app-plan-add-kpi-modal
           [year]="plan.year"
           [catalog]="plan.catalog"
-          [planCodes]="planCodes()"
           (addCatalog)="onAddCatalog($event)"
-          (addTemp)="onAddTemp($event)"
           (closed)="showAddKpi.set(false)"
         />
       }

@@ -33,6 +33,13 @@ public sealed partial class TargetSetupService(
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
 
+    /// <summary>
+    /// A department or employee row with 0 on a SUM KPI where more is better is not assigned that KPI. On a
+    /// lower-is-better KPI (risk events, complaints) 0 is a real target and stays.
+    /// </summary>
+    private static bool IsUnassigned(TargetAssignment row, KpiDefinition kpi) =>
+        row.TargetValue == 0 && kpi.AggregationType == KpiAggregationType.Sum && kpi.Direction == KpiDirection.HigherBetter;
+
     /// <summary>All 4 quarters are present and match the year: their sum for SUM KPIs, each value otherwise.</summary>
     private static bool QuartersMatch(KpiAggregationType aggregation, decimal yearValue, List<decimal> quarters) =>
         quarters.Count == 4 && (IsPeriodAdditive(aggregation) ? quarters.Sum() == yearValue : quarters.All(q => q == yearValue));
@@ -1631,13 +1638,17 @@ public sealed partial class TargetSetupService(
 
             bool allocationComplete = true;
 
-            // Check all eligible departments
+            // Check the departments that are assigned the KPI: no number (or 0 on a SUM KPI) means not assigned
+            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && kpiRow.TargetValue != 0)
+            {
+                allocationComplete = false;
+            }
+
             foreach (var deptId in eligibleDepts)
             {
-                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear))
+                if (!kpiDeptYearByDeptId.TryGetValue(deptId, out var deptYear) || IsUnassigned(deptYear, kpiRow.KpiDefinition))
                 {
-                    allocationComplete = false;
-                    break;
+                    continue;
                 }
 
                 // Check dept-year's quarters match its value
@@ -1797,8 +1808,6 @@ public sealed partial class TargetSetupService(
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
-            var now = DateTimeOffset.UtcNow;
-
             // Load all tracked branch-year rows and their children
             var branchYearRowsTracked = await uow.TargetAssignments.Query(false)
                 .Include(t => t.KpiDefinition)
@@ -1838,6 +1847,10 @@ public sealed partial class TargetSetupService(
                     && deptYearIds.Contains(t.ParentAssignmentId.Value))
                 .ToListAsync(ct);
 
+            // Taken after the fixed quarter rows above are created: approved_at must not be before created_at
+            // (ck_target_assignment_approved_by_time).
+            var now = DateTimeOffset.UtcNow;
+
             // Set all to Active and ApprovedAt
             foreach (var row in branchYearRowsTracked)
             {
@@ -1851,13 +1864,22 @@ public sealed partial class TargetSetupService(
                 row.ApprovedAt = now;
             }
 
-            foreach (var row in orgChildren)
+            // A department with 0 on a SUM KPI is not assigned it: its rows are dropped instead of published
+            var kpiOf = branchYearRowsTracked.ToDictionary(r => r.Id, r => r.KpiDefinition);
+            var unassignedDeptYears = orgChildren
+                .Where(r => IsUnassigned(r, kpiOf[r.ParentAssignmentId!.Value]))
+                .Select(r => r.Id)
+                .ToHashSet();
+            uow.TargetAssignments.RemoveRange(periodGrandchildren.Where(r => unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)));
+            uow.TargetAssignments.RemoveRange(orgChildren.Where(r => unassignedDeptYears.Contains(r.Id)));
+
+            foreach (var row in orgChildren.Where(r => !unassignedDeptYears.Contains(r.Id)))
             {
                 row.Status = TargetAssignmentStatus.Active;
                 row.ApprovedAt = now;
             }
 
-            foreach (var row in periodGrandchildren)
+            foreach (var row in periodGrandchildren.Where(r => !unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)))
             {
                 row.Status = TargetAssignmentStatus.Active;
                 row.ApprovedAt = now;
@@ -2077,70 +2099,9 @@ public sealed partial class TargetSetupService(
     /// Splits a department subtree's active employees by KPI eligibility through job-position links.
     /// Positions without KPI links fall back to work-type links.
     /// </summary>
-    private async Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
-        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
-    {
-        var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
-        var subtree = hierarchy.Subtree(departmentId);
-        var employees = await uow.Employees.Query(false)
-            .AsNoTracking()
-            .Include(e => e.JobPosition)
-            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
-            .OrderBy(e => e.EmployeeCode)
-            .ToListAsync(cancellationToken);
-
-        if (employees.Count == 0)
-        {
-            return (new List<Employee>(), new List<Employee>(), null);
-        }
-
-        var jobPositionIds = employees.Select(e => e.JobPositionId).Distinct().ToList();
-
-        var positionLinks = await uow.JobPositions.Query(false)
-            .AsNoTracking()
-            .Where(p => jobPositionIds.Contains(p.Id) && p.KpiDefinitions.Any())
-            .Select(p => new { p.Id, IsEligible = p.KpiDefinitions.Any(k => k.Id == kpiId) })
-            .ToListAsync(cancellationToken);
-
-        var eligibleJobPositionIds = positionLinks.Where(p => p.IsEligible).Select(p => p.Id).ToHashSet();
-        var positionsWithKpiLinks = positionLinks.Select(p => p.Id).ToHashSet();
-
-        var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
-        if (positionsWithoutKpiLinks.Count > 0)
-        {
-            var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
-                .AsNoTracking()
-                .Where(wk => wk.KpiDefinitionId == kpiId
-                    && wk.EffectiveFrom <= asOf
-                    && (wk.EffectiveTo == null || wk.EffectiveTo >= asOf))
-                .Select(wk => wk.WorkTypeId)
-                .ToListAsync(cancellationToken);
-
-            if (workTypeKpiLinks.Count > 0)
-            {
-                var matchingJobPositions = await uow.JobPositionWorkTypes.Query(false)
-                    .AsNoTracking()
-                    .Where(jpwt => positionsWithoutKpiLinks.Contains(jpwt.JobPositionId) && workTypeKpiLinks.Contains(jpwt.WorkTypeId))
-                    .Select(jpwt => jpwt.JobPositionId)
-                    .ToListAsync(cancellationToken);
-
-                foreach (var jp in matchingJobPositions)
-                {
-                    eligibleJobPositionIds.Add(jp);
-                }
-            }
-        }
-
-        var eligible = employees.Where(e => eligibleJobPositionIds.Contains(e.JobPositionId)).ToList();
-        var ineligible = employees.Where(e => !eligibleJobPositionIds.Contains(e.JobPositionId)).ToList();
-        var mostCommonJobPositionName = eligible
-            .GroupBy(e => e.JobPosition.Title)
-            .OrderByDescending(g => g.Count())
-            .Select(g => g.Key)
-            .FirstOrDefault();
-
-        return (eligible, ineligible, mostCommonJobPositionName);
-    }
+    private Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
+        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken) =>
+        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, asOf, cancellationToken);
 
     public async Task<EmployeeAllocationDto> GetEmployeeAllocationAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {
@@ -2652,6 +2613,7 @@ public sealed partial class TargetSetupService(
         var blockers = new List<string>();
         var allEmployeeYearRows = new List<TargetAssignment>();
         var allEmployeeQuarterRows = new List<TargetAssignment>();
+        var unassignedRows = new List<TargetAssignment>();
 
         foreach (var row in deptYearRows)
         {
@@ -2671,11 +2633,14 @@ public sealed partial class TargetSetupService(
                 continue;
             }
 
-            var coveredIds = employeeYearRows.Select(r => r.EmployeeId!.Value).ToHashSet();
-            var missing = eligibleIds.Except(coveredIds).Any();
+            // An employee without a number (or with 0 on an additive KPI) is not assigned this KPI: no target row is
+            // published for them. Only the assigned employees must add up to the department number.
+            var additive = row.KpiDefinition.AggregationType == KpiAggregationType.Sum;
+            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)).ToList();
+            employeeYearRows = employeeYearRows.Except(zeroRows).ToList();
             var sum = employeeYearRows.Sum(r => r.TargetValue);
 
-            if (missing || sum != row.TargetValue)
+            if (employeeYearRows.Count == 0 && row.TargetValue != 0 || additive && sum != row.TargetValue)
             {
                 blockers.Add($"{row.KpiDefinition.Name}: chưa giao đủ chỉ tiêu nhân viên (tổng {sum}/{row.TargetValue}).");
                 continue;
@@ -2707,6 +2672,14 @@ public sealed partial class TargetSetupService(
 
             allEmployeeYearRows.AddRange(employeeYearRows);
             allEmployeeQuarterRows.AddRange(employeeQuarterRows);
+            if (zeroRows.Count > 0)
+            {
+                var zeroIds = zeroRows.Select(r => r.Id).ToHashSet();
+                unassignedRows.AddRange(await uow.TargetAssignments.Query(false)
+                    .Where(t => t.ParentAssignmentId != null && zeroIds.Contains(t.ParentAssignmentId.Value))
+                    .ToListAsync(cancellationToken));
+                unassignedRows.AddRange(zeroRows);
+            }
         }
 
         if (blockers.Count > 0)
@@ -2717,6 +2690,9 @@ public sealed partial class TargetSetupService(
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTimeOffset.UtcNow;
+
+            // children (quarters) are listed before their 0 year row
+            uow.TargetAssignments.RemoveRange(unassignedRows);
 
             foreach (var row in allEmployeeYearRows)
             {

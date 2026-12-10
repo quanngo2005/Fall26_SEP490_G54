@@ -1,0 +1,328 @@
+using System.Globalization;
+using System.Text.Json;
+using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Common.Validation;
+using G54.BLL.Dtos.TargetAllocation;
+using G54.DAL.Entities;
+using G54.DAL.Uow;
+using Microsoft.EntityFrameworkCore;
+
+namespace G54.BLL.Services;
+
+/// <summary>
+/// Period detail and mid-year reallocation of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Period detail and
+/// mid-year reallocation"): the DM views the year, a quarter or a month with the employees' targets and actuals, and
+/// moves numbers between employees of a period that has not ended. Department totals and ended periods never change.
+/// </summary>
+public sealed partial class EmployeePeriodService(
+    IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier) : IEmployeePeriodService
+{
+    private const int MaxReasonLength = 500;
+
+    public async Task<EmployeePeriodDto> GetAsync(Guid departmentId, int year, string period, Guid userId, CancellationToken cancellationToken)
+    {
+        var scope = PeriodScope.Parse(period);
+        var model = await LoadAsync(departmentId, year, userId, false, cancellationToken);
+        return Build(model, scope);
+    }
+
+    // ---------------------------------------------------------------- read
+
+    private static EmployeePeriodDto Build(PeriodModel m, PeriodScope scope)
+    {
+        var (start, end, name) = m.Range(scope);
+        var state = StateOf(start, end, m.Today);
+        var (editable, lockedReason) = EditableState(m, scope, state);
+        var children = scope.Kind switch
+        {
+            PeriodKind.Year => m.Quarters.Select((q, i) => Info(PeriodScope.Quarter(i), m)).ToList(),
+            PeriodKind.Quarter => Enumerable.Range(scope.Index * 3, 3).Select(j => Info(PeriodScope.Month(j), m)).ToList(),
+            _ => [],
+        };
+
+        var kpis = new List<EmployeePeriodKpiDto>();
+        foreach (var deptYear in m.DeptYears)
+        {
+            var kpi = deptYear.KpiDefinition;
+            var additive = kpi.AggregationType == KpiAggregationType.Sum;
+            var employeeIds = m.EmployeesOf(kpi.Id);
+            var cells = employeeIds.Select(e =>
+            {
+                var target = m.Target(kpi, e, scope, out var derived);
+                var actual = m.Actual(kpi, e, start, end);
+                return new EmployeePeriodCellDto(
+                    e, target, actual, Expected(target, additive, start, end, m.Today), derived, Series(m, kpi, e, scope));
+            }).ToList();
+            var sent = employeeIds.Select(e => m.EmpYear(kpi.Id, e)).Where(r => r is not null).ToList();
+            var kpiEditable = editable && sent.Count > 0 && sent.All(r => r!.Status == TargetAssignmentStatus.Active)
+                && (additive || scope.Kind == PeriodKind.Year);
+            var deptSeries = Combine(cells.Select(c => c.Series).ToList(), additive);
+            var deptChildren = scope.Kind switch
+            {
+                PeriodKind.Year => Enumerable.Range(0, 4).Select(i => Point(m, kpi, employeeIds, PeriodScope.Quarter(i), additive)).ToList(),
+                PeriodKind.Quarter => Enumerable.Range(scope.Index * 3, 3).Select(j => Point(m, kpi, employeeIds, PeriodScope.Month(j), additive)).ToList(),
+                _ => [],
+            };
+            kpis.Add(new EmployeePeriodKpiDto(
+                kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
+                kpi.KpiGroup.Name, kpiEditable,
+                Aggregate(cells.Select(c => c.Target), additive),
+                Aggregate(cells.Select(c => c.Actual), additive),
+                Aggregate(cells.Select(c => c.Expected), additive),
+                m.DepartmentTarget(deptYear, scope),
+                deptChildren, deptSeries, cells));
+        }
+
+        var employees = m.Employees
+            .Select(e => new EmployeePeriodEmployeeDto(
+                e.Id, e.EmployeeCode, e.FullName, e.JobPosition?.Title,
+                e.DepartmentId == m.Department.Id ? null : e.Department?.Name))
+            .ToList();
+        return new EmployeePeriodDto(
+            m.Department.Id, m.Department.Name, m.Year, m.Today, new EmployeePeriodInfoDto(scope.Code, name, start, end, state),
+            children, editable, lockedReason, employees, kpis);
+    }
+
+    private static EmployeePeriodInfoDto Info(PeriodScope scope, PeriodModel m)
+    {
+        var (start, end, name) = m.Range(scope);
+        return new EmployeePeriodInfoDto(scope.Code, name, start, end, StateOf(start, end, m.Today));
+    }
+
+    private static EmployeePeriodPointDto Point(PeriodModel m, KpiDefinition kpi, IReadOnlyList<Guid> employees, PeriodScope scope, bool additive)
+    {
+        var (start, end, _) = m.Range(scope);
+        return new EmployeePeriodPointDto(
+            scope.Code,
+            Aggregate(employees.Select(e => m.Target(kpi, e, scope, out _)), additive),
+            Aggregate(employees.Select(e => m.Actual(kpi, e, start, end)), additive));
+    }
+
+    /// <summary>Months of a year or quarter; weeks (days 1-7, 8-14, ...) of a month, the month target prorated by days.</summary>
+    private static List<EmployeePeriodPointDto> Series(PeriodModel m, KpiDefinition kpi, Guid employee, PeriodScope scope)
+    {
+        if (scope.Kind != PeriodKind.Month)
+        {
+            var months = scope.Kind == PeriodKind.Year ? Enumerable.Range(0, 12) : Enumerable.Range(scope.Index * 3, 3);
+            return months.Select(j =>
+            {
+                var (start, end, _) = m.Range(PeriodScope.Month(j));
+                return new EmployeePeriodPointDto($"T{j + 1}", m.Target(kpi, employee, PeriodScope.Month(j), out _), m.Actual(kpi, employee, start, end));
+            }).ToList();
+        }
+
+        var (monthStart, monthEnd, _) = m.Range(scope);
+        var monthTarget = m.Target(kpi, employee, scope, out _);
+        var days = monthEnd.DayNumber - monthStart.DayNumber + 1;
+        var points = new List<EmployeePeriodPointDto>();
+        for (var first = 1; first <= days; first += 7)
+        {
+            var last = Math.Min(days, first + 6);
+            var weekStart = monthStart.AddDays(first - 1);
+            var weekEnd = monthStart.AddDays(last - 1);
+            decimal? target = monthTarget is null
+                ? null
+                : kpi.AggregationType == KpiAggregationType.Sum
+                    ? Math.Round(monthTarget.Value * (last - first + 1) / days, 4)
+                    : monthTarget;
+            points.Add(new EmployeePeriodPointDto($"{first}-{last}", target, m.Actual(kpi, employee, weekStart, weekEnd)));
+        }
+
+        return points;
+    }
+
+    private static List<EmployeePeriodPointDto> Combine(List<IReadOnlyList<EmployeePeriodPointDto>> series, bool additive)
+    {
+        if (series.Count == 0)
+        {
+            return [];
+        }
+
+        return series[0].Select((p, i) => new EmployeePeriodPointDto(
+            p.Label,
+            Aggregate(series.Select(s => s[i].Target), additive),
+            Aggregate(series.Select(s => s[i].Actual), additive))).ToList();
+    }
+
+    private static decimal? Aggregate(IEnumerable<decimal?> values, bool additive)
+    {
+        var present = values.Where(v => v is not null).Select(v => v!.Value).ToList();
+        if (present.Count == 0)
+        {
+            return null;
+        }
+
+        return additive ? present.Sum() : Math.Round(present.Average(), 4);
+    }
+
+    /// <summary>What the target asks for by today: all of it once ended, none before the start, the elapsed share between.</summary>
+    private static decimal? Expected(decimal? target, bool additive, DateOnly start, DateOnly end, DateOnly today)
+    {
+        if (target is null || !additive)
+        {
+            return target;
+        }
+
+        if (today > end)
+        {
+            return target;
+        }
+
+        if (today < start)
+        {
+            return 0m;
+        }
+
+        var elapsed = today.DayNumber - start.DayNumber + 1;
+        var total = end.DayNumber - start.DayNumber + 1;
+        return Math.Round(target.Value * elapsed / total, 4);
+    }
+
+    private static string StateOf(DateOnly start, DateOnly end, DateOnly today) =>
+        end < today ? "ENDED" : start > today ? "UPCOMING" : "CURRENT";
+
+    private static (bool Editable, string? Reason) EditableState(PeriodModel m, PeriodScope scope, string state)
+    {
+        if (state == "ENDED")
+        {
+            return (false, "Kỳ đã kết thúc: chỉ xem.");
+        }
+
+        if (m.PeriodOf(scope).Status != PeriodStatus.Open)
+        {
+            return (false, "Kỳ đã khoá.");
+        }
+
+        return m.Sent ? (true, null) : (false, "Năm chưa gửi nhân viên: sửa ở trang giao chỉ tiêu.");
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    private async Task<PeriodModel> LoadAsync(Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct)
+    {
+        var department = await uow.Departments.Query(false)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == departmentId && d.LevelType == DepartmentLevelType.Department, ct)
+            ?? throw new NotFoundException("Không tìm thấy phòng.");
+        await DepartmentAccessGuard.EnsureDepartmentAccessAsync(uow, permissions, userId, departmentId, ct);
+        var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, ct)
+            ?? throw new NotFoundException($"Chưa có kỳ năm {year}.");
+        var quarters = (await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, ct))
+            .OrderBy(p => p.StartDate).ToList();
+        var months = (await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Month, yearPeriod.StartDate, yearPeriod.EndDate, ct))
+            .OrderBy(p => p.StartDate).ToList();
+        if (quarters.Count != 4 || months.Count != 12)
+        {
+            throw new ConflictException($"Năm {year} chưa có đủ kỳ quý và tháng.", ErrorCodes.TargetPeriodNotOpen);
+        }
+
+        var query = uow.TargetAssignments.Query(false);
+        if (!tracked)
+        {
+            query = query.AsNoTracking();
+        }
+
+        var deptYears = (await query
+            .Include(t => t.KpiDefinition).ThenInclude(k => k.KpiGroup)
+            .Where(t => t.DepartmentId == departmentId
+                && t.EvaluationPeriodId == yearPeriod.Id
+                && t.SplitDimension == TargetSplitDimension.Org
+                && t.EmployeeId == null
+                && t.ParentAssignmentId != null
+                && t.Status != TargetAssignmentStatus.Superseded)
+            .ToListAsync(ct))
+            .OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code).ToList();
+
+        var subtree = (await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), ct)).Subtree(departmentId);
+        var employees = await uow.Employees.Query(false)
+            .AsNoTracking()
+            .Include(e => e.JobPosition)
+            .Include(e => e.Department)
+            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .OrderBy(e => e.EmployeeCode)
+            .ToListAsync(ct);
+        var employeeIds = employees.Select(e => e.Id).ToList();
+        var kpiIds = deptYears.Select(r => r.KpiDefinitionId).Distinct().ToList();
+        var periodIds = quarters.Concat(months).Select(p => p.Id).Append(yearPeriod.Id).ToList();
+        var rows = await query
+            .Where(t => kpiIds.Contains(t.KpiDefinitionId)
+                && periodIds.Contains(t.EvaluationPeriodId)
+                && t.Status != TargetAssignmentStatus.Superseded
+                && ((t.EmployeeId != null && employeeIds.Contains(t.EmployeeId.Value))
+                    || (t.EmployeeId == null && t.DepartmentId != null && subtree.Contains(t.DepartmentId.Value))))
+            .ToListAsync(ct);
+
+        var eligible = new Dictionary<Guid, HashSet<Guid>>();
+        foreach (var kpiId in kpiIds)
+        {
+            var list = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod.StartDate, ct)).Eligible;
+            eligible[kpiId] = list.Select(e => e.Id).ToHashSet();
+        }
+
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var actualFrom = yearPeriod.StartDate;
+        var actualTo = today < yearPeriod.EndDate ? today : yearPeriod.EndDate;
+        var actuals = await uow.ActualProgresses.Query(false)
+            .AsNoTracking()
+            .Where(a => a.Status == ActualProgressStatus.Valid
+                && a.ProgressDate >= actualFrom && a.ProgressDate <= actualTo
+                && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId)
+                && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value))
+            .Select(a => new ActualPoint(a.TargetAssignment.KpiDefinitionId, a.TargetAssignment.EmployeeId!.Value, a.ProgressDate, a.Value))
+            .ToListAsync(ct);
+
+        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today);
+    }
+
+    /// <summary>A period of the request: YEAR, Q1..Q4 or M1..M12 (400 otherwise).</summary>
+    private readonly record struct PeriodScope(PeriodKind Kind, int Index)
+    {
+        public string Code => Kind switch
+        {
+            PeriodKind.Year => "YEAR",
+            PeriodKind.Quarter => $"Q{Index + 1}",
+            _ => $"M{Index + 1}",
+        };
+
+        public static PeriodScope Quarter(int index) => new(PeriodKind.Quarter, index);
+
+        public static PeriodScope Month(int index) => new(PeriodKind.Month, index);
+
+        public static PeriodScope Parse(string? code)
+        {
+            var value = (code ?? string.Empty).Trim().ToUpperInvariant();
+            if (value == "YEAR")
+            {
+                return new PeriodScope(PeriodKind.Year, 0);
+            }
+
+            if (value.Length >= 2 && int.TryParse(value[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var n))
+            {
+                if (value[0] == 'Q' && n is >= 1 and <= 4)
+                {
+                    return Quarter(n - 1);
+                }
+
+                if (value[0] == 'M' && n is >= 1 and <= 12)
+                {
+                    return Month(n - 1);
+                }
+            }
+
+            throw new ValidationException("Kỳ không hợp lệ: dùng YEAR, Q1..Q4 hoặc M1..M12.");
+        }
+    }
+
+    private enum PeriodKind
+    {
+        Year,
+        Quarter,
+        Month,
+    }
+
+    private sealed record ActualPoint(Guid KpiId, Guid EmployeeId, DateOnly Date, decimal Value);
+
+    private static string AuditJson(object value) => JsonSerializer.Serialize(value);
+}
