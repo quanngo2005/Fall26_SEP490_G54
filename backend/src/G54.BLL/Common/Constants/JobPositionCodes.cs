@@ -24,9 +24,6 @@ public static class JobPositionCodes
     /// <summary>Kiểm soát chất lượng (QA / verifier).</summary>
     public const string Qa = "QA";
 
-    /// <summary>Chuyên viên nhân sự (HR officer).</summary>
-    public const string HrOfficer = "HR_OFFICER";
-
     /// <summary>Quản trị hệ thống (system admin).</summary>
     public const string SysAdmin = "SYS_ADMIN";
 }

@@ -29,12 +29,12 @@ public sealed class EmployeeImportServiceTests
             .Options;
         var db = new AppDbContext(options);
 
-        foreach (var code in new[] { "SALES", "SALES_MANAGER", "PGD_DIRECTOR", "BRANCH_MANAGER", "QA", "HR_OFFICER", "SYS_ADMIN" })
+        foreach (var code in new[] { "SALES", "SALES_MANAGER", "PGD_DIRECTOR", "BRANCH_MANAGER", "QA", "SYS_ADMIN" })
         {
             db.JobPositions.Add(new JobPosition { Id = Guid.NewGuid(), Code = code, Title = code, Status = RecordStatus.Active });
         }
 
-        foreach (var code in new[] { "EMPLOYEE", "DEPT_MANAGER", "BRANCH_MANAGER", "VERIFIER", "HR_OFFICER", "SYSTEM_ADMIN" })
+        foreach (var code in new[] { "EMPLOYEE", "DEPT_MANAGER", "BRANCH_MANAGER", "VERIFIER", "SYSTEM_ADMIN" })
         {
             db.Roles.Add(new Role { Id = Guid.NewGuid(), Code = code, Name = code, Status = RecordStatus.Active });
         }

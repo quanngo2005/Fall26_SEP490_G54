@@ -58,7 +58,7 @@ internal static class EmployeeOrgSampleWorkbook
             Valid("NV011", "SALES_MANAGER", "NV020", dept: T2, deptName: T2Name),
             Valid("NV020", "BRANCH_MANAGER", null, dept: "BGD-T", deptName: "Ban Giám đốc T"),
             Valid("NV016", "QA", "NV020", dept: "KSNB-T", deptName: "Phòng Kiểm soát T"),
-            Valid("NV017", "HR_OFFICER", "NV020", dept: "HCNS-T", deptName: "Phòng Nhân sự T"),
+            Valid("NV017", "QA", "NV020", dept: "KSNB-T", deptName: "Phòng Kiểm soát T"),
             Valid("NV018", "SYS_ADMIN", "NV020", dept: "HCNS-T", deptName: "Phòng Nhân sự T"),
             // row 19 - invalid: bad email format.
             new("NV007", NameOf("NV007"), "nv007.example.test", "SALES_OFFICER", "NV010", "ACTIVE", Note: "LỖI: email sai định dạng"),
