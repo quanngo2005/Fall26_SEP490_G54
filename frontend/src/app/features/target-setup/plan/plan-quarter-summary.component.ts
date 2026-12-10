@@ -144,15 +144,11 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
     const lastShares = shares(lastQuarters);
     const shift = (q: number) =>
       planShares[q] === null || lastShares[q] === null ? null : planShares[q]! - lastShares[q]!;
-    const shareBars: BarGroup[] = [0, 1, 2, 3].map((q) => {
-      const d = shift(q);
-      return {
-        label: `Q${q + 1}`,
-        values: [before[q], lastShares[q], planShares[q]],
-        note: d === null ? '—' : t.points.replace('{n}', d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0'),
-        noteTone: d === null || d === 0 ? 'muted' : d > 0 ? 'up' : 'down',
-      };
-    });
+    // the bars carry their own % labels: no extra note text beside them
+    const shareBars: BarGroup[] = [0, 1, 2, 3].map((q) => ({
+      label: `Q${q + 1}`,
+      values: [before[q], lastShares[q], planShares[q]],
+    }));
     // the quarter whose share moved most against last year, when it moved by 2 points or more
     const moved = [0, 1, 2, 3]
       .map((q) => ({ q, d: shift(q) }))
@@ -175,7 +171,6 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
             .replace('{plan}', `${planShares[moved.q]}%`)
             .replace('{year}', `${year - 1}`)
             .replace('{actual}', `${lastShares[moved.q]}%`)
-            .replace('{n}', moved.d > 0 ? `+${moved.d}` : `−${-moved.d}`)
         : null,
     };
   });

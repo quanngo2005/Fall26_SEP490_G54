@@ -1,17 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
-import {
-  PlanAggregation,
-  PlanCatalogKpi,
-  PlanDirection,
-  TempKpiDefinition,
-} from '../../../core/target-plan.models';
-
-const KPI_CODE = /^[A-Z][A-Z0-9_]*$/;
+import { PlanCatalogKpi } from '../../../core/target-plan.models';
 
 /**
- * Add KPI dialog with two sides: pick catalogue KPIs (left), or define a KPI for this draft only (right). A KPI
- * defined here is not written to the catalogue; it is saved with the draft versions until the year is published.
+ * Add KPI dialog: pick catalogue KPIs that are not in the plan yet and add them to the plan.
  */
 @Component({
   selector: 'app-plan-add-kpi-modal',
@@ -82,82 +74,6 @@ const KPI_CODE = /^[A-Z][A-Z0-9_]*$/;
           </button>
         </footer>
       </section>
-
-      <section class="side">
-        <h3>{{text.createTitle}}</h3>
-        <p class="note">{{text.createNote}}</p>
-
-        <label class="field">
-          <span>{{text.code}} *</span>
-          <input
-            class="input"
-            [value]="code()"
-            [attr.aria-invalid]="!!codeError()"
-            [attr.aria-describedby]="'kpi-code-hint'"
-            (input)="code.set($any($event.target).value.trim().toUpperCase())"
-          />
-          <small id="kpi-code-hint" [class.bad]="!!codeError()">
-            {{codeError() ?? text.codeHint}}
-          </small>
-        </label>
-
-        <label class="field">
-          <span>{{text.name}} *</span>
-          <input class="input" [value]="name()" (input)="name.set($any($event.target).value)" />
-          @if (touched() && nameError()) {
-            <small class="bad">{{nameError()}}</small>
-          }
-        </label>
-
-        <div class="two">
-          <label class="field">
-            <span>{{text.unit}}</span>
-            <input class="input" [value]="unit()" (input)="unit.set($any($event.target).value)" />
-          </label>
-          <label class="field">
-            <span>{{text.group}}</span>
-            <input class="input" [value]="group()" (input)="group.set($any($event.target).value)" />
-          </label>
-        </div>
-
-        <label class="field">
-          <span>{{text.aggregation}}</span>
-          <select class="select" (change)="aggregation.set($any($event.target).value)">
-            <option value="SUM" [selected]="aggregation() === 'SUM'">{{text.aggSum}}</option>
-            <option value="AVG" [selected]="aggregation() === 'AVG'">{{text.aggAverage}}</option>
-            <option value="RATIO" [selected]="aggregation() === 'RATIO'">
-              {{text.aggRatio}}
-            </option>
-            <option value="NO_AGGREGATION" [selected]="aggregation() === 'NO_AGGREGATION'">
-              {{text.aggNone}}
-            </option>
-          </select>
-        </label>
-
-        <label class="field">
-          <span>{{text.direction}}</span>
-          <select class="select" (change)="direction.set($any($event.target).value)">
-            <option value="HIGHER_BETTER" [selected]="direction() === 'HIGHER_BETTER'">
-              {{text.higher}}
-            </option>
-            <option value="LOWER_BETTER" [selected]="direction() === 'LOWER_BETTER'">
-              {{text.lower}}
-            </option>
-          </select>
-        </label>
-
-        <footer class="foot">
-          <span></span>
-          <button
-            type="button"
-            class="button button-primary"
-            [disabled]="!canCreate()"
-            (click)="create()"
-          >
-            {{text.createAction}}
-          </button>
-        </footer>
-      </section>
     </div>
   </div>
 </div>
@@ -168,22 +84,12 @@ export class PlanAddKpiModalComponent extends LocalizedComponent {
   readonly year = input.required<number>();
   /** ACTIVE catalogue KPIs that are not in the plan yet. */
   readonly catalog = input.required<PlanCatalogKpi[]>();
-  /** Codes already on the plan (catalogue and draft KPIs): a new KPI cannot reuse them. */
-  readonly planCodes = input.required<string[]>();
 
   readonly addCatalog = output<string[]>();
-  readonly addTemp = output<TempKpiDefinition>();
   readonly closed = output<void>();
 
   protected readonly search = signal('');
   protected readonly picked = signal<string[]>([]);
-  protected readonly code = signal('');
-  protected readonly name = signal('');
-  protected readonly unit = signal('');
-  protected readonly group = signal('');
-  protected readonly aggregation = signal<PlanAggregation>('SUM');
-  protected readonly direction = signal<PlanDirection>('HIGHER_BETTER');
-  protected readonly touched = signal(false);
 
   protected readonly filtered = computed(() => {
     const query = this.search().trim().toLowerCase();
@@ -191,26 +97,6 @@ export class PlanAddKpiModalComponent extends LocalizedComponent {
       (k) => !query || `${k.code} ${k.name}`.toLowerCase().includes(query),
     );
   });
-
-  protected readonly codeError = computed<string | null>(() => {
-    const code = this.code();
-    if (!code) {
-      return null;
-    }
-    if (!KPI_CODE.test(code)) {
-      return this.localization.targetPlan.kpiModal.codeInvalid;
-    }
-    const taken = this.catalog().some((k) => k.code === code) || this.planCodes().includes(code);
-    return taken ? this.localization.targetPlan.kpiModal.codeTaken : null;
-  });
-
-  protected readonly nameError = computed(() =>
-    this.name().trim() ? null : this.localization.targetPlan.kpiModal.nameRequired,
-  );
-
-  protected readonly canCreate = computed(
-    () => !!this.code() && !this.codeError() && !this.nameError(),
-  );
 
   protected isPicked(kpiId: string): boolean {
     return this.picked().includes(kpiId);
@@ -226,20 +112,5 @@ export class PlanAddKpiModalComponent extends LocalizedComponent {
     if (this.picked().length) {
       this.addCatalog.emit(this.picked());
     }
-  }
-
-  protected create(): void {
-    this.touched.set(true);
-    if (!this.canCreate()) {
-      return;
-    }
-    this.addTemp.emit({
-      code: this.code(),
-      name: this.name().trim(),
-      unit: this.unit().trim(),
-      aggregationType: this.aggregation(),
-      direction: this.direction(),
-      groupName: this.group().trim() || this.code(),
-    });
   }
 }

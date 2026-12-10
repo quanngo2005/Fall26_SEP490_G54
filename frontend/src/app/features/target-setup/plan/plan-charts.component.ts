@@ -253,7 +253,11 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
     const format = this.format();
     const t = this.localization.targetPlan.chart;
     const values = [...target, ...actual, ...plan].filter((v): v is number => v !== null);
-    const max = Math.max(1, ...values) * 1.1;
+    // round axis steps (1, 2, 2.5 or 5 × 10^n) so the y labels read 0 / 3 / 6 / 9, never 2,9333
+    const top = Math.max(1, ...values) * 1.05;
+    const step = niceStep(top / 3);
+    const lines = Math.ceil(top / step);
+    const max = step * lines;
     const y = (v: number) => PLOT_BOTTOM - (v / max) * (PLOT_BOTTOM - PLOT_TOP);
     const years = [...this.years(), this.planYear()];
     const name = (i: number) => `Q${(i % 4) + 1}/${years[Math.floor(i / 4)]}`;
@@ -270,7 +274,7 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
     return {
       planX: (qx(7) + qx(8)) / 2,
       dividers: [(qx(3) + qx(4)) / 2, (qx(7) + qx(8)) / 2],
-      grid: [0, 1, 2, 3].map((k) => ({ y: y((max * k) / 3), text: tick((max * k) / 3) })),
+      grid: Array.from({ length: lines + 1 }, (_, k) => ({ y: y(step * k), text: tick(step * k) })),
       target: runs(target, 0, y),
       // the dashed plan line starts from the last past target so the two read as one line
       plan: runs([target[7] ?? null, ...plan], 7, y).filter((p) => p.includes(' ')),
@@ -295,4 +299,10 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
       years: years.map((yr, k) => ({ x: (qx(4 * k) + qx(4 * k + 3)) / 2, text: `${yr}` })),
     };
   });
+}
+
+/** Smallest of 1, 2, 2.5, 5 × 10^n that is at least `raw`. */
+export function niceStep(raw: number): number {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 2, 2.5, 5, 10].find((m) => m * power >= raw) ?? 10) * power;
 }

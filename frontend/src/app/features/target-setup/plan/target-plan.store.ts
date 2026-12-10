@@ -10,8 +10,6 @@ import {
   PlanQuarterInput,
   PlanSnapshot,
   PlanValueSource,
-  TEMP_KPI_PREFIX,
-  TempKpiDefinition,
   TargetPlanDraftItem,
   YearPlan,
 } from '../../../core/target-plan.models';
@@ -57,43 +55,12 @@ export type Scope = string | null;
 /** Picks the quarter rows (KPI, department or branch) a bulk action applies to. */
 export type QuarterMatch = (kpi: PlanKpi, scope: Scope) => boolean;
 
-const NO_VALUE = { value: null, source: null };
-
-/** A KPI made in the draft, with empty numbers for the branch and every department. */
-function newTempKpi(definition: TempKpiDefinition, departments: PlanDepartment[]): PlanKpi {
-  return {
-    kpiId: TEMP_KPI_PREFIX + definition.code,
-    code: definition.code,
-    name: definition.name,
-    unit: definition.unit,
-    aggregationType: definition.aggregationType,
-    direction: definition.direction,
-    groupCode: 'TEMP',
-    groupName: definition.groupName,
-    branchYearId: '',
-    status: 'DRAFT',
-    year: NO_VALUE,
-    quarters: [0, 1, 2, 3].map(() => NO_VALUE),
-    history: [],
-    departments: departments.map((d) => ({
-      departmentId: d.id,
-      eligible: true,
-      headcount: 0,
-      deptYearId: null,
-      year: NO_VALUE,
-      quarters: [0, 1, 2, 3].map(() => NO_VALUE),
-      history: [],
-    })),
-  };
-}
-
 /** A version saved without a plan (an empty start) has no lists: they read as empty. */
 function parseSnapshot(payload: string): PlanSnapshot {
   const parsed = JSON.parse(payload) as Partial<PlanSnapshot>;
   return {
     version: 1,
     kpiIds: parsed.kpiIds ?? [],
-    tempKpis: parsed.tempKpis ?? [],
     cells: parsed.cells ?? [],
     quarters: parsed.quarters ?? [],
   };
@@ -125,8 +92,6 @@ export class TargetPlanStore {
   private readonly undoStack: UndoEntry[] = [];
   readonly canUndo = signal(false);
 
-  /** KPIs made in this draft: they sit on the plan next to the catalogue KPIs and are saved in the versions. */
-  readonly tempKpis = signal<PlanKpi[]>([]);
   /** Saved versions of this year, newest first, and the one on screen (null: unsaved work). */
   readonly drafts = signal<TargetPlanDraftItem[]>([]);
   readonly activeDraftId = signal<string | null>(null);
@@ -152,6 +117,17 @@ export class TargetPlanStore {
     return kpi.aggregationType === 'SUM';
   }
 
+  /** Departments assigned the KPI: a number, and for a SUM KPI not 0 (empty or 0 means not assigned). */
+  assignedDepts(kpi: PlanKpi) {
+    // 0 is a real target on a lower-is-better KPI (risk events, complaints)
+    return this.deptCells(kpi).filter(
+      (d) =>
+        d.year.value !== null &&
+        (d.year.value !== 0 || !this.isSum(kpi) || kpi.direction !== 'HIGHER_BETTER'),
+    );
+  }
+
+  /** Departments with no number: not assigned the KPI (not an error). */
   missingDepts(kpi: PlanKpi): string[] {
     return this.deptCells(kpi)
       .filter((d) => d.year.value === null)
@@ -167,12 +143,13 @@ export class TargetPlanStore {
     return cells.reduce((s, d) => s + (d.year.value ?? 0), 0) - kpi.year.value;
   }
 
-  /** Year step done: branch number set, every department set, SUM totals equal (D2). */
+  /** Year step done: branch number set, someone assigned (when departments work on it), SUM totals equal (D2). */
   yearDone(kpi: PlanKpi): boolean {
+    const cells = this.deptCells(kpi);
     return (
       kpi.year.value !== null &&
-      this.missingDepts(kpi).length === 0 &&
-      (this.deptGap(kpi) ?? 0) === 0
+      (!cells.length || this.assignedDepts(kpi).length > 0 || kpi.year.value === 0) &&
+      (this.deptGap(kpi) ?? (cells.length && this.isSum(kpi) ? -kpi.year.value : 0)) === 0
     );
   }
 
@@ -181,8 +158,7 @@ export class TargetPlanStore {
     if (!this.isSum(kpi)) {
       return [];
     }
-    const cells = this.deptCells(kpi);
-    return cells.length ? cells.map((d) => d.departmentId) : [null];
+    return this.deptCells(kpi).length ? this.assignedDepts(kpi).map((d) => d.departmentId) : [null];
   }
 
   yearOf(kpi: PlanKpi, scope: Scope): number | null {
@@ -226,7 +202,10 @@ export class TargetPlanStore {
       kpis: kpis.length,
       branchSet: kpis.filter((k) => k.year.value !== null).length,
       yearDone: kpis.filter((k) => this.yearDone(k)).length,
-      missingCells: kpis.reduce((n, k) => n + this.missingDepts(k).length, 0),
+      missingCells: kpis.reduce(
+        (n, k) => n + this.deptCells(k).length - this.assignedDepts(k).length,
+        0,
+      ),
       suggested: this.suggestedCells().length,
       quarterRows: sums.reduce((n, k) => n + this.quarterScopes(k).length, 0),
       quarterOpen: sums.reduce((n, k) => n + this.openQuarterScopes(k).length, 0),
@@ -302,35 +281,9 @@ export class TargetPlanStore {
     return this.api.get(branchId, year);
   }
 
-  /** Replaces the plan from the server and keeps the KPIs made in this draft on it. */
   setPlan(plan: YearPlan): void {
-    this.plan.set({
-      ...plan,
-      kpis: [...plan.kpis.filter((k) => !this.isTempKpi(k)), ...this.tempKpis()],
-    });
+    this.plan.set(plan);
     this.version.update((v) => v + 1);
-  }
-
-  isTempKpi(kpi: PlanKpi): boolean {
-    return kpi.kpiId.startsWith(TEMP_KPI_PREFIX);
-  }
-
-  /** Adds a KPI made in this draft (no catalogue entry, no request): its numbers stay local until publish. */
-  addTempKpi(definition: TempKpiDefinition): void {
-    const plan = this.plan();
-    if (!plan) {
-      return;
-    }
-    this.tempKpis.update((list) => [...list, newTempKpi(definition, plan.departments)]);
-    this.setPlan(plan);
-  }
-
-  removeTempKpi(code: string): void {
-    const plan = this.plan();
-    this.tempKpis.update((list) => list.filter((k) => k.code !== code));
-    if (plan) {
-      this.setPlan(plan);
-    }
   }
 
   updateKpis(add: string[], remove: string[]): void {
@@ -339,29 +292,23 @@ export class TargetPlanStore {
 
   /** Saves year cells; `label` makes the write undoable from the toolbar (bulk actions). */
   saveCells(cells: PlanCellInput[], label?: string): void {
-    const temp = cells.filter((c) => c.kpiId.startsWith(TEMP_KPI_PREFIX));
-    const real = cells.filter((c) => !c.kpiId.startsWith(TEMP_KPI_PREFIX));
-    this.applyTemp(temp, []);
-    if (!real.length) {
+    if (!cells.length) {
       return;
     }
     if (label) {
-      this.remember(label, real, []);
+      this.remember(label, cells, []);
     }
-    this.run(this.api.saveCells(this.branchId()!, this.year(), real));
+    this.run(this.api.saveCells(this.branchId()!, this.year(), cells));
   }
 
   saveQuarters(rows: PlanQuarterInput[], label?: string): void {
-    const temp = rows.filter((r) => r.kpiId.startsWith(TEMP_KPI_PREFIX));
-    const real = rows.filter((r) => !r.kpiId.startsWith(TEMP_KPI_PREFIX));
-    this.applyTemp([], temp);
-    if (!real.length) {
+    if (!rows.length) {
       return;
     }
     if (label) {
-      this.remember(label, [], real);
+      this.remember(label, [], rows);
     }
-    this.run(this.api.saveQuarters(this.branchId()!, this.year(), real));
+    this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
   }
 
   // ---------------------------------------------------------------- saved versions
@@ -410,15 +357,7 @@ export class TargetPlanStore {
     }
     return {
       version: 1,
-      kpiIds: kpis.filter((k) => !this.isTempKpi(k)).map((k) => k.kpiId),
-      tempKpis: this.tempKpis().map((k) => ({
-        code: k.code,
-        name: k.name,
-        unit: k.unit,
-        aggregationType: k.aggregationType,
-        direction: k.direction,
-        groupName: k.groupName,
-      })),
+      kpiIds: kpis.map((k) => k.kpiId),
       cells,
       quarters,
     };
@@ -500,24 +439,17 @@ export class TargetPlanStore {
 
   /**
    * Makes the plan equal to `snapshot`: KPIs added or removed first, then the year numbers and quarters that differ.
-   * KPIs made in the draft are rebuilt from their definitions and their numbers are kept locally.
    */
   private restore(snapshot: PlanSnapshot): Observable<YearPlan> {
     const plan = this.plan()!;
     const current = this.snapshot();
-    const departments = plan.departments;
-    this.tempKpis.set(snapshot.tempKpis.map((def) => newTempKpi(def, departments)));
-    this.setPlan(plan);
 
-    const onScreen = plan.kpis.filter((k) => !this.isTempKpi(k)).map((k) => k.kpiId);
+    const onScreen = plan.kpis.map((k) => k.kpiId);
     const add = snapshot.kpiIds.filter((id) => !onScreen.includes(id));
     const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id));
     const cellKey = (c: PlanCellInput) => `${c.kpiId}|${c.departmentId ?? ''}`;
     const before = new Map(current.cells.map((c) => [cellKey(c), c]));
     const cells = snapshot.cells.filter((c) => {
-      if (c.kpiId.startsWith(TEMP_KPI_PREFIX)) {
-        return false;
-      }
       const old = before.get(cellKey(c));
       return !old || old.value !== c.value || old.source !== c.source;
     });
@@ -526,9 +458,7 @@ export class TargetPlanStore {
       current.quarters.map((r) => [quarterKey(r), JSON.stringify(r.quarters)]),
     );
     const quarters = snapshot.quarters.filter(
-      (r) =>
-        !r.kpiId.startsWith(TEMP_KPI_PREFIX) &&
-        quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
+      (r) => quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
     );
     const branchId = this.branchId()!;
     const year = this.year();
@@ -544,55 +474,8 @@ export class TargetPlanStore {
       switchMap(() =>
         quarters.length ? this.api.saveQuarters(branchId, year, quarters) : of(this.plan()!),
       ),
-      tap((p) => {
-        this.setPlan(p);
-        this.applyTemp(
-          snapshot.cells.filter((c) => c.kpiId.startsWith(TEMP_KPI_PREFIX)),
-          snapshot.quarters.filter((r) => r.kpiId.startsWith(TEMP_KPI_PREFIX)),
-        );
-      }),
+      tap((p) => this.setPlan(p)),
     );
-  }
-
-  /** Writes the numbers of KPIs made in this draft into their local copies. */
-  private applyTemp(cells: PlanCellInput[], rows: PlanQuarterInput[]): void {
-    if (!cells.length && !rows.length) {
-      return;
-    }
-    this.tempKpis.update((list) =>
-      list.map((kpi) => {
-        let next = kpi;
-        for (const c of cells.filter((x) => x.kpiId === kpi.kpiId)) {
-          const value = { value: c.value, source: c.value === null ? null : c.source };
-          next =
-            c.departmentId === null
-              ? { ...next, year: value }
-              : {
-                  ...next,
-                  departments: next.departments.map((d) =>
-                    d.departmentId === c.departmentId ? { ...d, year: value } : d,
-                  ),
-                };
-        }
-        for (const r of rows.filter((x) => x.kpiId === kpi.kpiId)) {
-          const values = r.quarters.map((v, i) => ({
-            value: v,
-            source: v === null ? null : (r.sources?.[i] ?? 'USER'),
-          }));
-          next =
-            r.departmentId === null
-              ? { ...next, quarters: values }
-              : {
-                  ...next,
-                  departments: next.departments.map((d) =>
-                    d.departmentId === r.departmentId ? { ...d, quarters: values } : d,
-                  ),
-                };
-        }
-        return next;
-      }),
-    );
-    this.setPlan(this.plan()!);
   }
 
   private notifyError(error: HttpErrorResponse): void {

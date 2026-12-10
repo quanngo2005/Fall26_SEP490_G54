@@ -26,6 +26,8 @@ export interface GridColumn {
 export interface GridRow {
   id: string;
   band?: string;
+  /** Total rows are bold; `first` draws the rule above them; `bad` colours a gap row red. */
+  kind?: 'first' | 'total' | 'bad';
 }
 
 export type CellTone = 'user' | 'sug' | 'imp' | 'empty' | 'na' | 'ro';

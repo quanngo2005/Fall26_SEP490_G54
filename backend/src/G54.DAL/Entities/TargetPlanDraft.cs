@@ -2,8 +2,8 @@ namespace G54.DAL.Entities;
 
 /// <summary>
 /// A saved version of a branch's year plan (SCR-STRAT-04 draft). <see cref="Payload"/> is the plan as the BM left it:
-/// KPIs, branch and department numbers, quarters and temporary KPI definitions. An empty payload is a plan started
-/// with no KPI; its existence makes the year count as started even before any KPI is picked.
+/// KPIs, branch and department numbers and quarters. An empty payload is a plan started with no KPI; its existence
+/// makes the year count as started even before any KPI is picked.
 /// </summary>
 public sealed class TargetPlanDraft : BaseEntity
 {
