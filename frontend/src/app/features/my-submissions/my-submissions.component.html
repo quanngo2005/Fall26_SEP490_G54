@@ -75,7 +75,11 @@
                 <table class="ui-table">
                   <thead>
                     <tr>
-                      <th scope="col">{{localization.submissions.columns.work}}</th>
+                      <th scope="col">{{localization.submissions.columns.workCode}}</th>
+                      <th scope="col">{{localization.submissions.columns.workTitle}}</th>
+                      @if (!selectedItem()) {
+                        <th scope="col">{{localization.submissions.columns.cif}}</th>
+                      }
                       <th scope="col">{{localization.submissions.columns.version}}</th>
                       @if (!selectedItem()) {
                         <th scope="col">{{localization.submissions.columns.transaction}}</th>
@@ -99,6 +103,12 @@
                         (keydown.enter)="select(item)"
                       >
                         <td class="col-code">{{item.workCode}}</td>
+                        <td class="col-title">{{item.workTitle}}</td>
+                        @if (!selectedItem()) {
+                          <td class="col-mono">
+                            {{item.customerCif || localization.submissions.reconcile.none}}
+                          </td>
+                        }
                         <td class="col-mono">v{{item.submissionNo}}</td>
                         @if (!selectedItem()) {
                           <td class="col-mono">{{transactionText(item)}}</td>
@@ -116,7 +126,7 @@
                       </tr>
                     } @empty {
                       <tr>
-                        <td [attr.colspan]="selectedItem() ? 4 : 6" class="ui-empty-cell">
+                        <td [attr.colspan]="selectedItem() ? 5 : 8" class="ui-empty-cell">
                           {{loading()
                               ? localization.submissions.loading
                               : localization.submissions.empty}}

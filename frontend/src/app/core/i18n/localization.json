@@ -1212,7 +1212,7 @@
         "periodSummary": "Kỳ {period} · {count} bài nộp",
         "periodSummaryAll": "Tất cả kỳ · {count} bài nộp",
         "allPeriods": "Tất cả kỳ",
-        "searchPlaceholder": "Mã việc hoặc mã giao dịch",
+        "searchPlaceholder": "Mã việc, tên việc, CIF hoặc mã giao dịch",
         "filterMatch": "Lọc theo đối soát",
         "filterPeriod": "Lọc theo kỳ",
         "matchFilter": {
@@ -1223,7 +1223,9 @@
           "NONE": "Chưa có mã giao dịch"
         },
         "columns": {
-          "work": "Mã việc",
+          "workCode": "Mã việc",
+          "workTitle": "Tên việc",
+          "cif": "CIF",
           "version": "Phiên bản",
           "transaction": "Mã giao dịch",
           "submittedAt": "Thời điểm nộp",
@@ -1264,10 +1266,12 @@
           "submittedOn": "Nộp lúc {time}",
           "close": "Đóng chi tiết",
           "sectionSubmission": "Bài nộp",
-          "work": "Công việc",
+          "work": "Tên việc",
+          "workCode": "Mã việc",
+          "cif": "CIF",
           "workType": "Loại việc",
           "noWorkType": "Ngoài loại việc",
-          "transactionCount": "Số mã giao dịch",
+          "transactionCount": "Số giao dịch",
           "evidence": "Minh chứng",
           "noEvidence": "Chưa có minh chứng.",
           "preview": "Xem",
@@ -1303,6 +1307,7 @@
           "TRANSACTION_CODE": "Mã giao dịch",
           "EMPLOYEE": "Nhân viên",
           "PRODUCT": "Sản phẩm",
+          "CUSTOMER": "CIF",
           "AMOUNT": "Số tiền"
         },
         "reason": {
@@ -9971,11 +9976,6 @@
         "filterDepartment": "Filter by department",
         "filterPeriod": "Filter by period",
         "colCode": "Code",
-        "colKind": "Type",
-        "colWork": "Work code",
-        "colEmployee": "Employee",
-        "colSource": "Source",
-        "colCreated": "Created",
         "colDue": "Due",
         "colStatus": "Status",
         "status": {
@@ -10260,7 +10260,7 @@
         "periodSummary": "Period {period} · {count} submissions",
         "periodSummaryAll": "All periods · {count} submissions",
         "allPeriods": "All periods",
-        "searchPlaceholder": "Work code or transaction code",
+        "searchPlaceholder": "Work code, title, CIF or transaction code",
         "filterMatch": "Filter by reconciliation",
         "filterPeriod": "Filter by period",
         "matchFilter": {
@@ -10271,7 +10271,9 @@
           "NONE": "No transaction code"
         },
         "columns": {
-          "work": "Work",
+          "workCode": "Work code",
+          "workTitle": "Work title",
+          "cif": "CIF",
           "version": "Version",
           "transaction": "Transaction",
           "submittedAt": "Submitted at",
@@ -10312,10 +10314,12 @@
           "submittedOn": "Submitted at {time}",
           "close": "Close details",
           "sectionSubmission": "Submission",
-          "work": "Work",
+          "work": "Work title",
+          "workCode": "Work code",
+          "cif": "CIF",
           "workType": "Work type",
           "noWorkType": "No work type",
-          "transactionCount": "Transaction codes",
+          "transactionCount": "Transactions",
           "evidence": "Evidence",
           "noEvidence": "No evidence attached.",
           "preview": "View",
@@ -10351,6 +10355,7 @@
           "TRANSACTION_CODE": "Transaction code",
           "EMPLOYEE": "Employee",
           "PRODUCT": "Product",
+          "CUSTOMER": "CIF",
           "AMOUNT": "Amount"
         },
         "reason": {

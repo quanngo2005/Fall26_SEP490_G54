@@ -8,7 +8,7 @@ export type SubmissionStatusCode =
 
 export type AppealWindowState = 'NOT_APPLICABLE' | 'AVAILABLE' | 'EXPIRED' | 'IN_PROGRESS';
 
-export type CheckedField = 'TRANSACTION_CODE' | 'EMPLOYEE' | 'PRODUCT' | 'AMOUNT';
+export type CheckedField = 'TRANSACTION_CODE' | 'EMPLOYEE' | 'PRODUCT' | 'CUSTOMER' | 'AMOUNT';
 
 export interface MySubmissionFilter {
   matchStatus?: MatchStatus;
@@ -26,6 +26,7 @@ export interface MySubmissionListItem {
   workCode: string;
   workTitle: string;
   workTypeName: string | null;
+  customerCif: string | null;
   submittedAt: string;
   status: SubmissionStatusCode;
   matchStatus: MatchStatus;
@@ -73,6 +74,7 @@ export interface MySubmissionDetail {
   workCode: string;
   workTitle: string;
   workTypeName: string | null;
+  customerCif: string | null;
   submittedAt: string;
   status: SubmissionStatusCode;
   matchStatus: MatchStatus;
