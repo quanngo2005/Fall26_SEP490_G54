@@ -1,29 +1,135 @@
-.hero-mark {
-  border-radius: 50%;
-}
-.filters {
+.employee-detail-page {
   display: flex;
-  align-items: stretch;
-  gap: 8px;
-  margin-bottom: 16px;
+  flex-direction: column;
+  gap: 16px;
 }
-.filters .input {
-  flex: 1;
-  min-width: 160px;
+
+.page-toolbar {
+  margin-bottom: 0;
 }
-.subtext {
-  margin-top: 2px;
-  color: #94a3b8;
-  font-size: 11px;
+
+.breadcrumb-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #64748b;
+  font-size: 13px;
 }
-a.button {
+
+.breadcrumb-link {
+  color: #64748b;
+}
+
+.breadcrumb-link:hover {
+  color: #002b49;
+}
+
+.breadcrumb-sep {
+  color: #cbd5e1;
+}
+
+.breadcrumb-current {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.back-link,
+.action-btn {
+  gap: 6px;
   text-decoration: none;
 }
-@media (max-width: 620px) {
-  .filters {
-    flex-direction: column;
-  }
+
+.profile-hero {
+  overflow: hidden;
 }
+
+.profile-hero-banner {
+  height: 6px;
+  background: linear-gradient(90deg, #002b49 0%, #1d4ed8 72%, #e30613 100%);
+  height: 5px;
+  background: linear-gradient(90deg, #002b49 0%, #1e3a5f 100%);
+}
+
+.profile-hero-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 20px;
+  padding: 20px 24px;
+}
+
+.profile-identity {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.profile-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #002b49 0%, #1e3a5f 100%);
+  box-shadow: 0 4px 10px rgb(0 43 73 / 16%);
+  color: #fff;
+  font:
+    700 20px/1 'Nunito Sans',
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.profile-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-copy h1 {
+  margin: 0;
+}
+
+.profile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+  color: #475569;
+  font-size: 13.5px;
+}
+
+.meta-dot {
+  color: #cbd5e1;
+}
+
+.meta-position {
+  color: #334155;
+  font-weight: 500;
+}
+
+.meta-dept-link {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.code-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .hero-actions {
   display: flex;
   flex: none;
@@ -31,23 +137,111 @@ a.button {
   justify-content: flex-end;
   gap: 8px;
 }
+
 .page-notice {
-  margin: 16px 0 0;
-  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
   border: 1px solid #a7f3d0;
-  border-radius: 4px;
+  border-radius: 8px;
   background: #ecfdf5;
   color: #047857;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
 }
-@media (max-width: 760px) {
-  .hero {
-    flex-wrap: wrap;
-  }
-  .hero-actions {
-    width: 100%;
-  }
-  .hero-actions .button {
-    flex: 1;
-  }
+
+.page-notice-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.notice-dismiss {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.notice-dismiss:hover {
+  background: rgb(4 120 87 / 10%);
+}
+
+.profile-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.profile-metrics.is-compact {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.score-bar {
+  width: 100%;
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.score-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #002b49;
+}
+
+.score-bar-fill.tone-good {
+  background: #059669;
+}
+
+.score-bar-fill.tone-warn {
+  background: #d97706;
+}
+
+.score-bar-fill.tone-bad {
+  background: #e11d48;
+}
+
+.role-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.role-chip-list.is-end {
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #002b49;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.metric-caption {
+  width: 100%;
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+  line-height: 1.4;
 }
