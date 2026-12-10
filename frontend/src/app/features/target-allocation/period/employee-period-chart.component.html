@@ -1,0 +1,92 @@
+@let m = model();
+@let l = layout();
+<figure class="chart">
+  <figcaption>
+    <span class="title">
+      <b>{{m.title}}</b>
+      <small>{{m.sub}}</small>
+    </span>
+    <span class="legend">
+      <span><i class="target"></i>{{m.legend.target}}</span>
+      <span><i class="actual"></i>{{m.legend.actual}}</span>
+      <span><i class="future"></i>{{m.legend.future}}</span>
+      <small>{{m.hint}}</small>
+    </span>
+  </figcaption>
+  <svg [attr.viewBox]="'0 0 ' + w + ' ' + h" role="img" [attr.aria-label]="m.aria">
+    @for (b of l.bars; track b.label) {
+      @if (b.current) {
+        <rect
+          [attr.x]="b.slotX"
+          y="4"
+          [attr.width]="b.slotW"
+          [attr.height]="h - 6"
+          rx="6"
+          class="current"
+        />
+      }
+    }
+    <line x1="0" [attr.x2]="w" [attr.y1]="base" [attr.y2]="base" class="axis" />
+    @for (b of l.bars; track b.label) {
+      <rect
+        [attr.x]="b.tx"
+        [attr.y]="b.ty"
+        [attr.width]="b.w"
+        [attr.height]="b.th"
+        rx="3"
+        class="target"
+        [class.future]="b.future"
+      />
+      <text [attr.x]="b.tx + b.w / 2" [attr.y]="b.ty - 5" text-anchor="middle" class="value">
+        {{b.targetText}}
+      </text>
+      @if (b.actual !== null) {
+        <rect
+          [attr.x]="b.ax"
+          [attr.y]="b.ay"
+          [attr.width]="b.w"
+          [attr.height]="b.ah"
+          rx="3"
+          class="actual"
+        />
+        <text
+          [attr.x]="b.ax + b.w / 2"
+          [attr.y]="b.ay - 5"
+          text-anchor="middle"
+          class="value actual-value"
+        >
+          {{b.actualText}}
+        </text>
+      }
+      <text
+        [attr.x]="b.x"
+        [attr.y]="base + 18"
+        text-anchor="middle"
+        class="tick"
+        [class.on]="b.current"
+      >
+        {{b.label}}
+      </text>
+      <text
+        [attr.x]="b.x"
+        [attr.y]="base + 36"
+        text-anchor="middle"
+        class="pct"
+        [attr.data-tone]="b.tone"
+      >
+        {{b.pctText}}
+      </text>
+    }
+    @if (l.todayX !== null) {
+      <line [attr.x1]="l.todayX" [attr.x2]="l.todayX" y1="20" [attr.y2]="base" class="today" />
+      <text
+        [attr.x]="l.todayX > w - 90 ? l.todayX - 4 : l.todayX + 4"
+        [attr.text-anchor]="l.todayX > w - 90 ? 'end' : 'start'"
+        y="16"
+        class="today-label"
+      >
+        {{m.todayLabel}}
+      </text>
+    }
+  </svg>
+</figure>

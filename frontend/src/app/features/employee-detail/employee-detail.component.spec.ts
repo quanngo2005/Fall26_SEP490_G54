@@ -225,6 +225,11 @@ describe('EmployeeDetailComponent', () => {
       .map((el) => el.injector.get(RouterLink).state);
 
   it('links to the manager and the department without any id in the URL', async () => {
+    auth.currentUser.set({
+      ...auth.currentUser()!,
+      roles: ['BRANCH_MANAGER'],
+      permissions: ['ORGANIZATION_READ'],
+    });
     openEmployee('NV004');
     employees.byCode.and.returnValue(of(withManager));
     const fixture = await render();
@@ -236,6 +241,19 @@ describe('EmployeeDetailComponent', () => {
     expect(hrefs).toContain('/departments?department=CN-HN-KD1');
     expect(hrefs.filter((href) => href.includes('NV002'))).toEqual([]);
     expect(hrefs.filter((href) => guid.test(href))).toEqual([]);
+  });
+
+  it('renders the manager and department as static badges when the signed-in user lacks scope to open them', async () => {
+    openOwnRecord();
+    employees.me.and.returnValue(of(withManager));
+    const fixture = await render();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(employeeLinks(fixture)).toEqual([]);
+    expect(root.querySelector('span.manager-pill.is-static')?.textContent).toContain(
+      'Trần Thị Bình',
+    );
+    expect(root.querySelector('a[href*="/departments"]')).toBeNull();
   });
 
   it('links each picker row by employee code in the navigation state, never in the URL', async () => {
@@ -409,5 +427,82 @@ describe('EmployeeDetailComponent', () => {
 
     expect(root.querySelector('[role="dialog"]')).toBeNull();
     expect(actions(root)).toBeNull();
+  });
+
+  it('dismisses the confirmation notice and applies semantic status and score tones', async () => {
+    openOwnRecord();
+    employees.me.and.returnValue(of({ ...withManager, status: 'ON_LEAVE' }));
+    departments.members.and.returnValue(
+      of({
+        items: [
+          {
+            id: employee.id,
+            employeeCode: 'NV004',
+            fullName: employee.fullName,
+            departmentId: employee.departmentId,
+            departmentName: employee.departmentName,
+            jobPositionId: employee.jobPositionId,
+            jobPositionTitle: employee.jobPositionTitle,
+            status: 'ON_LEAVE',
+            openWorkCount: 3,
+            performanceScore: 86,
+          },
+        ],
+        totalCount: 1,
+        page: 1,
+        pageSize: 10,
+      }),
+    );
+    profiles.updatePhone.and.returnValue(of({ phone: '0987654321' }));
+
+    const fixture = await render();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('app-status-badge .tone-warning')).not.toBeNull();
+    expect(root.querySelector('.metric-value.tone-good')).not.toBeNull();
+
+    root.querySelector<HTMLButtonElement>('.hero-actions button')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const input = root.querySelector<HTMLInputElement>('#profile-phone')!;
+    input.value = '0987654321';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.modal-footer button[type="submit"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.querySelector('.page-notice')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('.notice-dismiss')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.page-notice')).toBeNull();
+  });
+
+  it('shows system role chips, inline add-phone trigger, and copy feedback on /employee-detail/me', async () => {
+    auth.currentUser.set({
+      ...auth.currentUser()!,
+      roles: ['VERIFIER'],
+    });
+    openOwnRecord();
+    employees.me.and.returnValue(of({ ...employee, username: 'verifier.hn', phone: null }));
+    const fixture = await render();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect(root.querySelector('.breadcrumb-current')?.textContent?.trim()).toBe('Hồ sơ của tôi');
+    expect(root.querySelector('.role-chip')?.textContent?.trim()).toBe('Kiểm soát chất lượng');
+    expect(root.textContent).toContain('verifier.hn');
+
+    const copyBtn = root.querySelector<HTMLButtonElement>('.copy-btn')!;
+    copyBtn.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.copied-tag')?.textContent?.trim()).toBe('Đã sao chép');
+
+    root.querySelector<HTMLButtonElement>('.inline-action-link')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe(
+      'phone-title',
+    );
   });
 });

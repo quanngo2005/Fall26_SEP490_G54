@@ -56,7 +56,6 @@ describe('VerificationService', () => {
   it('posts the decision payload unchanged', () => {
     const payload: VerificationDecisionPayload = {
       decision: 'APPROVED',
-      verifiedValue: 42,
       feedback: null,
       resubmitDeadline: null,
       checklistResults: [{ standardId: 'c1', isPassed: true }],
@@ -88,5 +87,16 @@ describe('VerificationService', () => {
     service.history('x').subscribe({ error: () => failures++ });
     http.expectOne(`${base}/x/history`).flush({ success: true, status: 200, data: null });
     expect(failures).toBe(2);
+  });
+
+  it('fetches an evidence preview blob with encoded id', () => {
+    let received: Blob | undefined;
+    service.evidence('ev 1').subscribe((blob) => (received = blob));
+    const request = http.expectOne(`${environment.apiUrl}/evidence/ev%201/preview`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.responseType).toBe('blob');
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    request.flush(blob);
+    expect(received).toBe(blob);
   });
 });

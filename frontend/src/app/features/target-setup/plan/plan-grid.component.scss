@@ -213,3 +213,13 @@ tr.picked > td:first-child {
   background: #f7f9fb;
   font: 600 11.5px var(--font-mono, Consolas, monospace);
 }
+tr.row-total td {
+  background: #f7f9fb;
+  font-weight: 700;
+}
+.row-first td {
+  border-top: 2px solid #191c1e;
+}
+.row-bad td {
+  color: #b3261e;
+}

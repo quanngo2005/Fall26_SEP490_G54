@@ -20,6 +20,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   ControlStandard,
   DecisionType,
+  EvidenceItem,
   VerificationDecisionPayload,
   VerificationDecisionResult,
   VerificationDossier,
@@ -29,9 +30,11 @@ import {
 import { VerificationService } from '../../core/verification.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { displayBytes, displayNumber, initials } from '../../shared/ui/display';
+import { openBlob } from '../appeals/appeal-display';
 
 const MIN_FEEDBACK_LENGTH = 10;
 const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
+const METRICS_COMMENT_PATTERN = /\s*<!--\s*METRICS_JSON:[\s\S]*?-->\s*/g;
 
 @Component({
   selector: 'app-review-verify',
@@ -45,6 +48,9 @@ const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
     '../../shared/ui/modal.scss',
     './review-verify.component.scss',
   ],
+  host: {
+    '(document:keydown.escape)': 'closeConfirm()',
+  },
 })
 export class ReviewVerifyComponent extends LocalizedComponent {
   private readonly api = inject(VerificationService);
@@ -67,13 +73,13 @@ export class ReviewVerifyComponent extends LocalizedComponent {
   protected readonly notFound = signal(false);
 
   protected readonly decision = signal<DecisionType | null>(null);
-  protected readonly verifiedValue = signal<number | null>(null);
   protected readonly feedback = signal('');
   protected readonly deadline = signal('');
   protected readonly confirmOpen = signal(false);
   protected readonly submitting = signal(false);
   protected readonly result = signal<VerificationDecisionResult | null>(null);
   protected readonly errorKey = signal<string | null>(null);
+  protected readonly previewFailed = signal(false);
   protected readonly showValidation = signal(false);
 
   protected readonly canDecide = computed(() => {
@@ -91,14 +97,8 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     const time = new Date(this.deadline()).getTime();
     return Number.isFinite(time) && time > Date.now();
   });
-  protected readonly valueValid = computed(() => {
-    if (this.decision() !== 'APPROVED') return true;
-    const value = this.verifiedValue();
-    return value !== null && value >= 0;
-  });
   protected readonly formValid = computed(
-    () =>
-      this.decision() !== null && this.feedbackValid() && this.deadlineValid() && this.valueValid(),
+    () => this.decision() !== null && this.feedbackValid() && this.deadlineValid(),
   );
 
   constructor() {
@@ -141,11 +141,11 @@ export class ReviewVerifyComponent extends LocalizedComponent {
         this.queue.set(null);
         this.queuePage.set(1);
         this.decision.set(null);
-        this.verifiedValue.set(null);
         this.feedback.set('');
         this.deadline.set('');
         this.confirmOpen.set(false);
         this.errorKey.set(null);
+        this.previewFailed.set(false);
         this.showValidation.set(false);
         this.reload.next();
       });
@@ -173,9 +173,20 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     this.errorKey.set(null);
   }
 
-  protected setVerifiedValue(raw: string | number | null): void {
-    const value = raw === '' || raw === null ? null : Number(raw);
-    this.verifiedValue.set(value !== null && Number.isFinite(value) ? value : null);
+  protected openEvidence(file: EvidenceItem): void {
+    this.previewFailed.set(false);
+    this.api
+      .evidence(file.fileId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => openBlob(blob),
+        error: () => this.previewFailed.set(true),
+      });
+  }
+
+  protected narrativeText(raw: string | null): string {
+    const cleaned = raw?.replace(METRICS_COMMENT_PATTERN, '').trim() ?? '';
+    return cleaned.length > 0 ? cleaned : this.localization.review.notAvailable;
   }
 
   protected openConfirm(): void {
@@ -195,7 +206,6 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     if (!id || !decision || !this.formValid() || this.submitting()) return;
     const payload: VerificationDecisionPayload = {
       decision,
-      verifiedValue: decision === 'APPROVED' ? this.verifiedValue() : null,
       feedback: this.feedback().trim() || null,
       resubmitDeadline:
         decision === 'REVISION_REQUIRED' ? new Date(this.deadline()).toISOString() : null,
@@ -216,6 +226,9 @@ export class ReviewVerifyComponent extends LocalizedComponent {
           if (this.submissionId() !== id) return;
           this.confirmOpen.set(false);
           this.result.set(result);
+          this.decision.set(null);
+          this.feedback.set('');
+          this.deadline.set('');
           this.showValidation.set(false);
           this.reload.next();
         },
@@ -288,9 +301,6 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     this.dossier.set(dossier);
     this.history.set(history);
     this.standards.set(dossier.controlStandards.map((standard) => ({ ...standard })));
-    if (this.verifiedValue() === null) {
-      this.verifiedValue.set(dossier.kpiItem?.declaredValue ?? null);
-    }
   }
 
   /** Branches on the stable HTTP status / errorCode, never on the message text. */
@@ -311,6 +321,10 @@ export class ReviewVerifyComponent extends LocalizedComponent {
         return 'review.invalidStateError';
       case 'KPI_TARGET_NOT_ASSIGNED':
         return 'review.targetNotAssignedError';
+      case 'KPI_ALREADY_CONTRIBUTED':
+        return 'review.alreadyContributedError';
+      case 'PERIOD_LOCKED':
+        return 'review.periodLockedError';
       case 'VALIDATION_ERROR':
         return 'review.validationError';
       case 'NOT_FOUND':

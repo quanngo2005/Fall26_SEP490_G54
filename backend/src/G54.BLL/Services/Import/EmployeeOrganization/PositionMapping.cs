@@ -15,7 +15,6 @@ public static class PositionMapping
         ["PGD_DIRECTOR"] = (JobPositionCodes.PgdDirector, RoleCodes.DeptManager),
         ["BRANCH_MANAGER"] = (JobPositionCodes.BranchManager, RoleCodes.BranchManager),
         ["QA"] = (JobPositionCodes.Qa, RoleCodes.Verifier),
-        ["HR_OFFICER"] = (JobPositionCodes.HrOfficer, RoleCodes.HrOfficer),
         ["SYS_ADMIN"] = (JobPositionCodes.SysAdmin, RoleCodes.SystemAdmin),
     };
 

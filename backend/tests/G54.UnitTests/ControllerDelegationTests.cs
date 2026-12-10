@@ -36,6 +36,19 @@ public sealed class ControllerDelegationTests
     }
 
     [Fact]
+    public async Task EmployeePlanController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new EmployeePlanController(Stub<IEmployeePlanService>(out var plans), Stub<IEmployeePeriodService>(out var periods));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(12, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.Equal(10, plans.Calls.Count);
+        Assert.Equal(2, periods.Calls.Count);
+    }
+
+    [Fact]
     public async Task TargetAssignmentController_RejectsMissingOrNonXlsxFiles()
     {
         var controller = Prepare(new TargetAssignmentController(

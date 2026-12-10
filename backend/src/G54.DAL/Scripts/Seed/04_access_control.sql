@@ -1,13 +1,12 @@
 -- ---------------------------------------------------------------------------
--- Access control: six roles only (EMPLOYEE, DEPT_MANAGER, BRANCH_MANAGER, HR_OFFICER, VERIFIER, SYSTEM_ADMIN)
+-- Access control: five roles only (EMPLOYEE, DEPT_MANAGER, BRANCH_MANAGER, VERIFIER, SYSTEM_ADMIN)
 -- ---------------------------------------------------------------------------
 INSERT INTO role (id, code, name, description) VALUES
  ('5eed0000-0000-0000-0008-000000000003', 'VERIFIER', 'Người duyệt',   'Thẩm định kết quả công việc'),
  ('5eed0000-0000-0000-0008-000000000004', 'EMPLOYEE', 'Nhân viên',     'Thực hiện và nộp kết quả công việc'),
  ('5eed0000-0000-0000-0008-000000000005', 'SYSTEM_ADMIN',   'System Administrator', 'Quản trị hệ thống'),
  ('5eed0000-0000-0000-0008-000000000006', 'BRANCH_MANAGER', 'Giám đốc chi nhánh',   'Quản lý chi nhánh và các phòng ban trực thuộc'),
- ('5eed0000-0000-0000-0008-000000000007', 'DEPT_MANAGER',   'Trưởng phòng',         'Quản lý phòng ban của mình'),
- ('5eed0000-0000-0000-0008-000000000009', 'HR_OFFICER',     'Chuyên viên nhân sự',  'Quản lý hồ sơ nhân sự và tổ chức')
+ ('5eed0000-0000-0000-0008-000000000007', 'DEPT_MANAGER',   'Trưởng phòng',         'Quản lý phòng ban của mình')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO permission (id, code, name, resource, action) VALUES
@@ -72,7 +71,7 @@ ON CONFLICT DO NOTHING;
 -- Standard permission matrix (docs/api/ROLE_PERMISSION_MATRIX_CONTRACT.md "Standard matrix").
 -- One row per role and permission, scopes Own / Dept / Branch / All only. SYSTEM_ADMIN holds every permission at All
 -- except the ones the business keeps out of its hands (DatabaseSeeder.SystemAdminExcludedPermissions).
--- Grants of the six roles that are not in this matrix, or have another scope, are removed, so every database ends up
+-- Grants of the five roles that are not in this matrix, or have another scope, are removed, so every database ends up
 -- with the same matrix. The migration StandardizeRolePermissionMatrix applies the same matrix to existing databases.
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE standard_role_permission ON COMMIT DROP AS
@@ -120,10 +119,6 @@ FROM (VALUES
     ('BRANCH_MANAGER', 'EVALUATION_PROFILE_APPROVE', 'All'), ('BRANCH_MANAGER', 'WORK_TYPE_APPROVE', 'All'),
     ('BRANCH_MANAGER', 'EVALUATION_FINALIZE', 'Branch'),
 
-    -- HR Officer: read-only employees, organization and evaluation results.
-    ('HR_OFFICER', 'EMPLOYEE_READ', 'All'), ('HR_OFFICER', 'ORGANIZATION_READ', 'All'), ('HR_OFFICER', 'EVALUATION_READ', 'All'),
-    ('HR_OFFICER', 'NOTIFICATION_READ', 'Own'),
-
     -- QA / Inspector: quality control, risk events, reconciliation, AI call triage, imports.
     ('VERIFIER', 'SUBMISSION_READ', 'Dept'), ('VERIFIER', 'VERIFICATION_DECIDE', 'Dept'),
     ('VERIFIER', 'KPI_READ', 'All'), ('VERIFIER', 'EVALUATION_READ', 'Own'), ('VERIFIER', 'NOTIFICATION_READ', 'Own'),
@@ -144,7 +139,7 @@ WHERE p.code NOT IN ('FULL_ACCESS', 'DEPARTMENT_MANAGE', 'EMPLOYEE_MANAGE', 'JOB
 DELETE FROM role_permission rp
 USING role r, permission p
 WHERE rp.role_id = r.id AND rp.permission_id = p.id
-  AND r.code IN ('EMPLOYEE', 'DEPT_MANAGER', 'BRANCH_MANAGER', 'HR_OFFICER', 'VERIFIER', 'SYSTEM_ADMIN')
+  AND r.code IN ('EMPLOYEE', 'DEPT_MANAGER', 'BRANCH_MANAGER', 'VERIFIER', 'SYSTEM_ADMIN')
   AND NOT EXISTS (
       SELECT 1 FROM standard_role_permission s
       WHERE s.role_code = r.code AND s.permission_code = p.code AND s.scope = rp.scope);

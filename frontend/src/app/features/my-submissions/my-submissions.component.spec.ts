@@ -26,6 +26,7 @@ const item = (over: Partial<MySubmissionListItem> = {}): MySubmissionListItem =>
   workCode: 'WK-1018',
   workTitle: 'Mở tiền gửi',
   workTypeName: 'Tiền gửi',
+  customerCif: 'CIF-001234',
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'SUBMITTED',
   matchStatus: 'NOT_MATCHED',
@@ -44,6 +45,7 @@ const detail = (over: Partial<MySubmissionDetail> = {}): MySubmissionDetail => (
   workCode: 'WK-1018',
   workTitle: 'Mở tiền gửi',
   workTypeName: 'Tiền gửi',
+  customerCif: 'CIF-001234',
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'SUBMITTED',
   matchStatus: 'NOT_MATCHED',
@@ -56,6 +58,7 @@ const detail = (over: Partial<MySubmissionDetail> = {}): MySubmissionDetail => (
       fields: [
         { field: 'TRANSACTION_CODE', declared: 'TXN-77001', imported: 'TXN-77001', matched: true },
         { field: 'PRODUCT', declared: 'DEPOSIT', imported: 'CREDIT_CARD', matched: false },
+        { field: 'CUSTOMER', declared: 'CIF-001234', imported: 'CIF-001234', matched: true },
         { field: 'AMOUNT', declared: null, imported: '95000000', matched: null },
       ],
     },
@@ -188,11 +191,43 @@ describe('MySubmissionsComponent', () => {
     expect(text).toContain('Lịch sử nộp kết quả');
     expect(text).toContain('Kỳ 2026-10 · 1 bài nộp');
     expect(text).toContain('WK-1018');
+    expect(text).toContain('Mở tiền gửi');
+    expect(text).toContain('CIF-001234');
     expect(text).toContain('v2');
     expect(text).toContain('TXN-77001 +1');
     expect(text).toContain('Không khớp');
     expect(text).toContain('1/2 mã khớp');
     expect(text).not.toContain('MSG17');
+
+    const headers = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('thead th'),
+    ).map((th) => th.textContent?.trim());
+    expect(headers.slice(0, 3)).toEqual(['Mã việc', 'Tên việc', 'CIF']);
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    const enHeaders = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('thead th'),
+    ).map((th) => th.textContent?.trim());
+    expect(enHeaders.slice(0, 3)).toEqual(['Work code', 'Work title', 'CIF']);
+  });
+
+  it('shows a dash in reconciliation column when a submission has no transaction codes', () => {
+    const fixture = open([
+      item({
+        matchStatus: 'NONE',
+        transactionCount: 0,
+        matchedTransactionCount: 0,
+        firstTransactionCode: null,
+        customerCif: null,
+      }),
+    ]);
+    const cells = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('tbody td'),
+    ).map((td) => td.textContent?.trim());
+    expect(cells[2]).toBe('—');
+    expect(cells[6]).toBe('Chờ quản lý duyệt');
+    expect(cells[7]).toBe('—');
   });
 
   it('says "all periods" instead of repeating the word period when no period is chosen', () => {
@@ -259,6 +294,8 @@ describe('MySubmissionsComponent', () => {
     select(fixture, detail());
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector('.appeal-drawer')?.textContent).toContain('WK-1018 · Phiên bản 2');
+    expect(root.querySelector('.appeal-drawer')?.textContent).toContain('Số giao dịch');
+    expect(root.querySelector('.appeal-drawer')?.textContent).toContain('CIF-001234');
     expect(root.textContent).toContain('Sản phẩm của giao dịch không đúng với loại việc.');
     expect(root.querySelectorAll('.compare-table tr.mismatch').length).toBe(1);
     expect(root.querySelector('.mark.bad')?.getAttribute('aria-label')).toBe('Không khớp');

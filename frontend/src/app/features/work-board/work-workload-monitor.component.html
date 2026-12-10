@@ -1,32 +1,29 @@
 <section class="monitor-wrap" [attr.aria-busy]="loading()">
   <div class="monitor-toolbar">
-    <h2 class="monitor-section-title">{{localization.work.monitor.sectionTitle}}</h2>
+    <div class="monitor-heading">
+      <h2 class="monitor-section-title">{{localization.work.monitor.sectionTitle}}</h2>
+      @if (singleDepartmentName(); as deptName) {
+        <span class="dept-pill">{{deptName}}</span>
+      }
+    </div>
     <div class="monitor-controls">
-      @if (departments().length > 0) {
-        <select
+      @if (departments().length > 1) {
+        <app-ui-select
           id="monitor-department-select"
-          class="select monitor-select"
-          [ngModel]="selectedDepartmentId()"
-          (ngModelChange)="onDepartmentChange($event)"
-          [attr.aria-label]="localization.work.monitor.departmentLabel"
-        >
-          @for (dept of departments(); track dept.id) {
-            <option [value]="dept.id">{{dept.name}}</option>
-          }
-        </select>
+          [options]="departmentSelectOptions()"
+          [value]="selectedDepartmentId()"
+          [ariaLabel]="localization.work.monitor.departmentLabel"
+          (valueChange)="onDepartmentChange($event)"
+        />
       }
 
-      <select
+      <app-ui-select
         id="monitor-period-select"
-        class="select monitor-select"
-        [ngModel]="period()"
-        (ngModelChange)="onPeriodChange($event)"
-        [attr.aria-label]="localization.work.monitor.periodLabel"
-      >
-        @for (opt of periodOptions; track opt.value) {
-          <option [value]="opt.value">{{i18n.translate(opt.key)}}</option>
-        }
-      </select>
+        [options]="periodSelectOptions()"
+        [value]="period()"
+        [ariaLabel]="localization.work.monitor.periodLabel"
+        (valueChange)="onPeriodChange($event)"
+      />
 
       <button
         type="button"
@@ -70,7 +67,7 @@
           <strong id="monitor-kpi-in-progress" class="kpi-value num">
             {{summary().inProgress}}
           </strong>
-          <span class="tag tag-teal">{{localization.work.monitor.kpiInProgressTag}}</span>
+          <span class="tag tag-teal num">{{summary().inProgressPercent}}%</span>
         </div>
       </article>
 
@@ -88,17 +85,24 @@
         class="kpi-card kpi-card-action"
         [class.is-danger]="summary().overdue > 0"
         [class.is-active]="overdueFilterOnly()"
+        [disabled]="summary().overdue === 0 && !overdueFilterOnly()"
         [attr.aria-pressed]="overdueFilterOnly()"
         (click)="toggleOverdueFilter()"
       >
         <span class="kpi-label">{{localization.work.monitor.kpiOverdue}}</span>
         <span class="kpi-body">
-          <strong class="kpi-value kpi-value-danger num">{{summary().overdue}}</strong>
-          <span class="tag tag-danger">
-            {{overdueFilterOnly()
-                ? localization.work.monitor.kpiOverdueActive
-                : localization.work.monitor.kpiOverdueHint}}
-          </span>
+          <strong class="kpi-value num" [class.kpi-value-danger]="summary().overdue > 0">
+            {{summary().overdue}}
+          </strong>
+          @if (summary().overdue === 0) {
+            <span class="tag tag-success">{{localization.work.monitor.kpiOverdueNone}}</span>
+          } @else {
+            <span class="tag tag-danger">
+              {{overdueFilterOnly()
+                  ? localization.work.monitor.kpiOverdueActive
+                  : localization.work.monitor.kpiOverdueHint}}
+            </span>
+          }
         </span>
       </button>
     </section>
@@ -136,11 +140,29 @@
       <section class="monitor-panel" [attr.aria-label]="localization.work.monitor.workloadTitle">
         <header class="panel-head">
           <h3>{{localization.work.monitor.workloadTitle}}</h3>
-          <span class="panel-meta">{{localization.work.monitor.workloadSortNote}}</span>
+          <div class="panel-head-meta">
+            @if (overdueFilterOnly()) {
+              <span class="tag tag-danger">{{localization.work.monitor.workloadOverdueFiltered}}</span>
+              <button
+                type="button"
+                id="monitor-clear-overdue-filter"
+                class="link-btn"
+                (click)="clearOverdueFilter()"
+              >
+                {{localization.work.monitor.clearFilter}}
+              </button>
+            } @else {
+              <span class="panel-meta">{{localization.work.monitor.workloadSortNote}}</span>
+            }
+          </div>
         </header>
 
-        @if (employeeLoads().length === 0) {
-          <p class="panel-empty">{{localization.work.monitor.workloadEmpty}}</p>
+        @if (visibleEmployeeLoads().length === 0) {
+          <p class="panel-empty">
+            {{overdueFilterOnly()
+                ? localization.work.monitor.overdueEmpty
+                : localization.work.monitor.workloadEmpty}}
+          </p>
         } @else {
           <div class="load-table-wrap">
             <table class="load-table">
@@ -154,7 +176,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (row of employeeLoads(); track row.employeeId) {
+                @for (row of visibleEmployeeLoads(); track row.employeeId) {
                   <tr class="load-row">
                     <td class="cell-employee">{{row.fullName}}</td>
                     <td class="cell-position">{{row.jobPositionTitle}}</td>
@@ -163,12 +185,15 @@
                       {{row.overdueCount}}
                     </td>
                     <td class="cell-load">
-                      <div class="load-track" aria-hidden="true">
-                        <div
-                          class="load-fill"
-                          [class.is-high]="row.isHighLoad"
-                          [style.width.%]="row.loadPercent"
-                        ></div>
+                      <div class="load-cell-inner">
+                        <div class="load-track" aria-hidden="true">
+                          <div
+                            class="load-fill"
+                            [class.is-high]="row.isHighLoad"
+                            [style.width.%]="row.loadPercent"
+                          ></div>
+                        </div>
+                        <span class="load-pct num">{{row.loadPercent}}%</span>
                       </div>
                     </td>
                   </tr>
@@ -188,7 +213,11 @@
     >
       <header class="panel-head">
         <h3>{{localization.work.monitor.overdueTitle}}</h3>
-        <span class="tag tag-danger num">
+        <span
+          class="tag num"
+          [class.tag-danger]="overdueAlerts().length > 0"
+          [class.tag-success]="overdueAlerts().length === 0"
+        >
           {{i18n.translate('work.monitor.overdueCount', { count: overdueAlerts().length })}}
         </span>
       </header>

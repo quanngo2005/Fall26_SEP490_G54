@@ -21,7 +21,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             ('SALES', 'EMPLOYEE'),
             ('SALES_MANAGER', 'DEPT_MANAGER'),
             ('PGD_DIRECTOR', 'DEPT_MANAGER'),
-            ('BRANCH_MANAGER', 'BRANCH_MANAGER'), ('QA', 'VERIFIER'), ('HR_OFFICER', 'HR_OFFICER'), ('SYS_ADMIN', 'SYSTEM_ADMIN')
+            ('BRANCH_MANAGER', 'BRANCH_MANAGER'), ('QA', 'VERIFIER'), ('SYS_ADMIN', 'SYSTEM_ADMIN')
         ),
         demo AS (
             SELECT e.employee_code, pr.role_code

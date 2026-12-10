@@ -1,0 +1,58 @@
+/* Banners of the DM allocation page (BM changed a number, already sent); the rest comes from the BM plan page. */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  font-size: 13px;
+  > * {
+    min-width: 0;
+  }
+  &[data-tone='warn'] {
+    background: #fff6e5;
+    border-color: #f0c36d;
+  }
+  &[data-tone='info'] {
+    background: #eef5fd;
+    border-color: #b5d4f4;
+  }
+  .grow {
+    flex: 1;
+  }
+}
+/* Steps as underlined tabs (clean review design). */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  border-bottom: 1px solid #e0e3e5;
+}
+.step {
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  i {
+    width: auto;
+    height: auto;
+    background: none;
+    color: inherit;
+  }
+  &.is-done i {
+    background: none;
+    color: #0b7a2a;
+  }
+  &.is-current {
+    border-color: #001629;
+    background: none;
+    i {
+      background: none;
+    }
+  }
+}

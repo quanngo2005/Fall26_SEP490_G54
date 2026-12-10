@@ -62,7 +62,8 @@ public sealed class SidebarConfigurationServiceTests
     {
         Assert.DoesNotContain("reportsComplaints", SidebarCatalog.ItemIds);
         Assert.All(SidebarCatalog.Defaults.Values, ids => Assert.DoesNotContain("reportsComplaints", ids));
-        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "hr", "qa" })
+        Assert.DoesNotContain("hr", SidebarCatalog.Defaults.Keys);
+        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "qa" })
         {
             Assert.Contains("appeals", SidebarCatalog.Defaults[role]);
         }
@@ -174,7 +175,7 @@ public sealed class SidebarConfigurationServiceTests
         {
             Assert.Contains("businessObjectives", SidebarCatalog.Defaults[role]);
         }
-        foreach (var role in new[] { "employee", "hr", "qa" })
+        foreach (var role in new[] { "employee", "qa" })
         {
             Assert.DoesNotContain("businessObjectives", SidebarCatalog.Defaults[role]);
         }

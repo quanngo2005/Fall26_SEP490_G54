@@ -118,7 +118,6 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         "NV020=EMPLOYEE",
         "NV021=EMPLOYEE",
         "NV022=VERIFIER",
-        "NV023=HR_OFFICER",
         "NV024=EMPLOYEE",
         "NV025=EMPLOYEE",
         "NV026=EMPLOYEE",
@@ -192,10 +191,12 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
-    public async Task OnlyTheSixRolesExistAndEveryOneIsUsableOnItsOwn()
+    public async Task OnlyTheFiveRolesExistAndEveryOneIsUsableOnItsOwn()
     {
         var roles = await QueryAsync("SELECT code FROM role ORDER BY code");
-        Assert.Equal(["BRANCH_MANAGER", "DEPT_MANAGER", "EMPLOYEE", "HR_OFFICER", "SYSTEM_ADMIN", "VERIFIER"], roles);
+        Assert.Equal(["BRANCH_MANAGER", "DEPT_MANAGER", "EMPLOYEE", "SYSTEM_ADMIN", "VERIFIER"], roles);
+        Assert.Empty(await QueryAsync("SELECT role FROM sidebar_configurations WHERE role = 'hr'"));
+        Assert.Empty(await QueryAsync("SELECT code FROM job_position WHERE code = 'HR_OFFICER' AND status <> 'INACTIVE'"));
         Assert.Contains("TRANSACTION_IMPORT_MANAGE=All", await GrantsAsync("DEPT_MANAGER"));
         Assert.Contains("WORK_READ=Dept", await GrantsAsync("DEPT_MANAGER"));
     }
@@ -270,13 +271,13 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var positions = await QueryAsync("""
             SELECT e.employee_code || '=' || jp.code
             FROM employee e JOIN job_position jp ON jp.id = e.job_position_id
-            WHERE e.employee_code IN ('NV001', 'NV002', 'NV003', 'NV004', 'NV008', 'NV011', 'NV013', 'NV014', 'NV015', 'NV018', 'NV020', 'NV022', 'NV023', 'NV024')
+            WHERE e.employee_code IN ('NV001', 'NV002', 'NV003', 'NV004', 'NV008', 'NV011', 'NV013', 'NV014', 'NV015', 'NV018', 'NV020', 'NV022', 'NV024')
             ORDER BY e.employee_code
             """);
         Assert.Equal([
             "NV001=BRANCH_MANAGER", "NV002=SALES", "NV003=SALES", "NV004=SALES", "NV008=SALES",
             "NV011=SALES_MANAGER", "NV013=SYS_ADMIN", "NV014=QA", "NV015=PGD_DIRECTOR", "NV018=PGD_DIRECTOR",
-            "NV020=SALES", "NV022=QA", "NV023=HR_OFFICER", "NV024=SALES",
+            "NV020=SALES", "NV022=QA", "NV024=SALES",
         ], positions);
 
         var mismatches = await QueryAsync("""
@@ -291,7 +292,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
                   WHEN 'SALES' THEN 'EMPLOYEE'
                   WHEN 'SALES_MANAGER' THEN 'DEPT_MANAGER'
                   WHEN 'BRANCH_MANAGER' THEN 'BRANCH_MANAGER' WHEN 'QA' THEN 'VERIFIER'
-                  WHEN 'HR_OFFICER' THEN 'HR_OFFICER' WHEN 'SYS_ADMIN' THEN 'SYSTEM_ADMIN' END
+                  WHEN 'SYS_ADMIN' THEN 'SYSTEM_ADMIN' END
             """);
         Assert.Empty(mismatches);
     }
@@ -353,7 +354,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             """);
 
         Assert.Equal(
-            ["BRANCH_MANAGER=Branch", "DEPT_MANAGER=Dept", "HR_OFFICER=All", "SYSTEM_ADMIN=All"],
+            ["BRANCH_MANAGER=Branch", "DEPT_MANAGER=Dept", "SYSTEM_ADMIN=All"],
             holders);
     }
 
@@ -470,7 +471,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             INSERT INTO user_role (account_id, role_id)
             SELECT a.id, r.id FROM account a
             JOIN employee e ON e.id = a.employee_id AND e.employee_code = 'NV002'
-            JOIN role r ON r.code IN ('HR_OFFICER', 'VERIFIER')
+            JOIN role r ON r.code IN ('BRANCH_MANAGER', 'VERIFIER')
             ON CONFLICT DO NOTHING
             """);
         Assert.Equal(["3"], await QueryAsync("""
@@ -491,7 +492,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             WHERE e.employee_code LIKE 'NV%' ORDER BY e.employee_code
             """);
         Assert.Equal(ExpectedAccountRoles, roles);
-        Assert.Equal(["35"], await QueryAsync("SELECT count(*)::text FROM account a JOIN employee e ON e.id = a.employee_id WHERE e.employee_code LIKE 'NV%'"));
+        Assert.Equal(["34"], await QueryAsync("SELECT count(*)::text FROM account a JOIN employee e ON e.id = a.employee_id WHERE e.employee_code LIKE 'NV%'"));
     }
 
     [PostgresFact]
@@ -599,10 +600,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
         Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^1]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^2]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^3]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^4]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^5]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^2]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^3]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^4]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^5]);
         Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^6]);
         Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^7]);
         Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^8]);

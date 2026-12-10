@@ -3,7 +3,6 @@ INSERT INTO job_position (id, code, title, description) VALUES
  ('5eed0000-0000-0000-0006-000000000001', 'SALES',  'RM Khách hàng cá nhân', 'Bán hàng, phát triển khách hàng'),
  ('5eed0000-0000-0000-0006-000000000004', 'BRANCH_MANAGER', 'Giám đốc chi nhánh',    'Quản lý chi nhánh'),
  ('5eed0000-0000-0000-0006-000000000005', 'QA',              'Kiểm soát chất lượng', 'Kiểm soát chất lượng dịch vụ'),
- ('5eed0000-0000-0000-0006-000000000006', 'HR_OFFICER',      'Chuyên viên nhân sự',  'Quản lý nhân sự'),
  ('5eed0000-0000-0000-0006-000000000007', 'SYS_ADMIN',       'Quản trị hệ thống',    'Quản trị hệ thống'),
  ('5eed0000-0000-0000-0006-000000000009', 'SALES_MANAGER',  'Trưởng bộ phận Kinh doanh', 'Quản lý phòng kinh doanh và chạy KPI cá nhân'),
  ('5eed0000-0000-0000-0006-00000000000a', 'PGD_DIRECTOR', 'Giám đốc PGD', 'Quản lý phòng giao dịch')
@@ -95,7 +94,6 @@ SELECT e.id::uuid, e.code, e.full_name, e.email, e.phone, e.department_id::uuid,
 FROM (VALUES
  ('5eed0000-0000-0000-0007-000000000001', 'NV001', 'Nguyễn Văn An', 'bm.hanoi@bpms.com', '0901000001', '5eed0000-0000-0000-0001-000000000001', 'BRANCH_MANAGER', NULL),
  ('5eed0000-0000-0000-0007-00000000000d', 'NV013', 'Demo System Admin', 'sysadmin@bpms.com', '0901000013', '5eed0000-0000-0000-0001-000000000001', 'SYS_ADMIN', NULL),
- ('5eed0000-0000-0000-0007-000000000017', 'NV023', 'Demo HR', 'hr@bpms.com', '0901000023', '5eed0000-0000-0000-0001-000000000001', 'HR_OFFICER', NULL),
  ('5eed0000-0000-0000-0007-00000000000e', 'NV014', 'Demo Verifier', 'verifier@bpms.com', '0901000014', '5eed0000-0000-0000-0001-000000000001', 'QA', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-000000000016', 'NV022', 'Demo QA', 'qa@bpms.com', '0901000022', '5eed0000-0000-0000-0001-000000000001', 'QA', '5eed0000-0000-0000-0007-000000000001'),
  ('5eed0000-0000-0000-0007-00000000000b', 'NV011', 'Demo Manager', 'manager@bpms.com', '0901000011', '5eed0000-0000-0000-0001-000000000002', 'SALES_MANAGER', '5eed0000-0000-0000-0007-000000000001'),

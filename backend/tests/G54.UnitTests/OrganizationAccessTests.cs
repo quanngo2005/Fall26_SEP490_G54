@@ -36,7 +36,7 @@ public sealed class OrganizationAccessTests : IAsyncLifetime
     private const string Audience = "g54-tests";
     private const string Key = "test-signing-key-test-signing-key-0123456789";
     private static readonly Guid PositionId = Guid.Parse("5eed0000-0000-0000-0006-000000000001");
-    private static readonly string[] ExpectedPermissionGrantedRoles = ["SYSTEM_ADMIN", "BRANCH_MANAGER", "DEPT_MANAGER", "HR_OFFICER"];
+    private static readonly string[] ExpectedPermissionGrantedRoles = ["SYSTEM_ADMIN", "BRANCH_MANAGER", "DEPT_MANAGER"];
     private static readonly string[] CoveredRoutes =
     [
         "/departments",
@@ -52,7 +52,6 @@ public sealed class OrganizationAccessTests : IAsyncLifetime
         ["SYSTEM_ADMIN"] = "All",
         ["BRANCH_MANAGER"] = "Branch",
         ["DEPT_MANAGER"] = "Dept",
-        ["HR_OFFICER"] = "All",
     };
 
     private IHost _host = null!;
@@ -129,14 +128,14 @@ public sealed class OrganizationAccessTests : IAsyncLifetime
         "SYSTEM_ADMIN",
         "BRANCH_MANAGER",
         "DEPT_MANAGER",
-        "HR_OFFICER",
     };
 
     public static TheoryData<string> BlockedRoles => new()
     {
         "EMPLOYEE",
         "VERIFIER",
-        // Removed role aliases must not open anything any more.
+        // Removed role and aliases must not open anything any more.
+        "HR_OFFICER",
         "ADMIN",
         "MANAGER",
         "HR",
