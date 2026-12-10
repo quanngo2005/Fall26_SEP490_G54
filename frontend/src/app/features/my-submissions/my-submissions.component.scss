@@ -2,6 +2,12 @@
   display: block;
 }
 
+.col-title {
+  min-width: 180px;
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
+
 /* The drawer host fills the docked panel that sits below the 56px header. */
 .drawer > app-my-submission-drawer {
   display: flex;

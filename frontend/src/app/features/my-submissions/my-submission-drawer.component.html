@@ -33,9 +33,19 @@
       <section class="drawer-section">
         <h3 class="section-label">{{localization.submissions.drawer.sectionSubmission}}</h3>
         <div class="target-grid">
-          <div class="grid-item">
+          <div class="grid-item grid-item-full">
             <span class="field-label">{{localization.submissions.drawer.work}}</span>
             <span class="field-value">{{d.workTitle}}</span>
+          </div>
+          <div class="grid-item">
+            <span class="field-label">{{localization.submissions.drawer.workCode}}</span>
+            <span class="field-value font-code">{{d.workCode}}</span>
+          </div>
+          <div class="grid-item">
+            <span class="field-label">{{localization.submissions.drawer.cif}}</span>
+            <span class="field-value font-code">
+              {{d.customerCif || localization.submissions.drawer.notCompared}}
+            </span>
           </div>
           <div class="grid-item">
             <span class="field-label">{{localization.submissions.drawer.workType}}</span>
@@ -146,7 +156,14 @@
                 [attr.aria-current]="v.submissionId === d.submissionId ? 'true' : null"
                 (click)="selectVersion.emit(v.submissionId)"
               >
-                <strong>{{i18n.translate('submissions.drawer.versionLine', { no: v.submissionNo })}}</strong>
+                <strong>
+                  {{i18n.translate('submissions.drawer.versionLine', { no: v.submissionNo })}}
+                  @if (v.submissionId === d.submissionId) {
+                    <span class="current-tag">
+                      {{localization.submissions.drawer.currentVersion}}
+                    </span>
+                  }
+                </strong>
                 <span>{{v.submittedAt | appDate: 'DD/MM/YYYY HH:mm'}}</span>
                 @let vb = versionBadge(v);
                 <span class="status-badge" [class]="'tone-' + vb.tone">{{vb.label}}</span>

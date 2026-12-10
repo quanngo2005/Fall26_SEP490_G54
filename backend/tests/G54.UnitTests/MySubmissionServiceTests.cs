@@ -98,7 +98,12 @@ public sealed class MySubmissionServiceTests
         return new Scenario { Context = context, Me = me, Other = other };
     }
 
-    private static Work AddWork(Scenario s, Person assignee, string code, string? productCode = "DEPOSIT")
+    private static Work AddWork(
+        Scenario s,
+        Person assignee,
+        string code,
+        string? productCode = "DEPOSIT",
+        string? customerCif = null)
     {
         WorkType? type = null;
         if (productCode is not null)
@@ -119,6 +124,7 @@ public sealed class MySubmissionServiceTests
             Id = Guid.NewGuid(),
             Code = code,
             Title = $"Công việc {code}",
+            CustomerCif = customerCif,
             AssigneeEmployeeId = assignee.Employee.Id,
             CreatedBy = assignee.Employee.Id,
             WorkTypeId = type?.Id,
@@ -173,25 +179,31 @@ public sealed class MySubmissionServiceTests
         return transaction;
     }
 
-    private static ImportedTransaction NewImport(Person employee, string code, string product, decimal amount) => new()
-    {
-        Id = Guid.NewGuid(),
-        ImportBatchId = Guid.NewGuid(),
-        TransactionCode = code,
-        EmployeeId = employee.Employee.Id,
-        Employee = employee.Employee,
-        ProductCode = product,
-        TransactionDate = DateOnly.FromDateTime(Now.UtcDateTime),
-        Amount = amount,
-    };
+    private static ImportedTransaction NewImport(
+        Person employee,
+        string code,
+        string product,
+        decimal amount,
+        string? customerCode = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            ImportBatchId = Guid.NewGuid(),
+            TransactionCode = code,
+            CustomerCode = customerCode,
+            EmployeeId = employee.Employee.Id,
+            Employee = employee.Employee,
+            ProductCode = product,
+            TransactionDate = DateOnly.FromDateTime(Now.UtcDateTime),
+            Amount = amount,
+        };
 
     [Fact]
     public async Task GetMine_ReturnsOnlyOwnLatestVersionPerWorkNewestFirst()
     {
         using var context = CreateContext();
         var s = await SeedAsync(context);
-        var workA = AddWork(s, s.Me, "WK-A");
-        var workB = AddWork(s, s.Me, "WK-B");
+        var workA = AddWork(s, s.Me, "WK-A", customerCif: "CIF-1001");
+        var workB = AddWork(s, s.Me, "WK-B", customerCif: "CIF-2002");
         var workC = AddWork(s, s.Other, "WK-C");
         AddSubmission(s, workA, s.Me, 1, SubmissionStatus.Rejected, TimeSpan.FromHours(-30));
         var latestA = AddSubmission(s, workA, s.Me, 2, after: TimeSpan.FromHours(-2));
@@ -205,7 +217,9 @@ public sealed class MySubmissionServiceTests
         Assert.Equal(2, result.TotalCount);
         Assert.Equal([latestB.Id, latestA.Id], result.Items.Select(i => i.SubmissionId));
         Assert.Equal("#SUB-WK-B-V1", result.Items[0].SubmissionCode);
+        Assert.Equal("CIF-2002", result.Items[0].CustomerCif);
         Assert.Equal(2, result.Items[1].SubmissionNo);
+        Assert.Equal("CIF-1001", result.Items[1].CustomerCif);
         Assert.Equal("SUBMITTED", result.Items[0].Status);
         Assert.Equal(20, result.PageSize);
     }
@@ -334,12 +348,12 @@ public sealed class MySubmissionServiceTests
     {
         using var context = CreateContext();
         var s = await SeedAsync(context);
-        var work = AddWork(s, s.Me, "WK-1018", "DEPOSIT");
+        var work = AddWork(s, s.Me, "WK-1018", "DEPOSIT", customerCif: "CIF-001234");
         AddSubmission(s, work, s.Me, 1, SubmissionStatus.Rejected, TimeSpan.FromHours(-20));
         var submission = AddSubmission(s, work, s.Me, 2);
         // Like the real reconcile, a rejected code is NOT linked to its imported row: it is found by the code.
-        context.ImportedTransactions.Add(NewImport(s.Me, "TXN-77001", "credit_card", 95_000_000m));
-        context.ImportedTransactions.Add(NewImport(s.Other, "TXN-77003", "DEPOSIT", 1m));
+        context.ImportedTransactions.Add(NewImport(s.Me, "TXN-77001", "credit_card", 95_000_000m, "cif-001234"));
+        context.ImportedTransactions.Add(NewImport(s.Other, "TXN-77003", "DEPOSIT", 1m, "CIF-999999"));
         AddTransaction(s, work, "TXN-77001", WorkTransactionStatus.NotMatched);
         AddTransaction(s, work, "TXN-77002", WorkTransactionStatus.InReview);
         AddTransaction(s, work, "TXN-77003", WorkTransactionStatus.NotMatched);
@@ -348,6 +362,7 @@ public sealed class MySubmissionServiceTests
         var detail = await CreateService(context).GetDetailAsync(submission.Id, s.Me.Account.Id);
 
         Assert.Equal("#SUB-WK-1018-V2", detail.SubmissionCode);
+        Assert.Equal("CIF-001234", detail.CustomerCif);
         Assert.Equal("NOT_MATCHED", detail.MatchStatus);
         Assert.Equal(["TXN-77001", "TXN-77002", "TXN-77003"], detail.Transactions.Select(t => t.TransactionCode));
 
@@ -357,17 +372,22 @@ public sealed class MySubmissionServiceTests
         Assert.False(fields[MySubmissionField.Product].Matched);
         Assert.Equal("DEPOSIT", fields[MySubmissionField.Product].Declared);
         Assert.Equal("credit_card", fields[MySubmissionField.Product].Imported);
+        Assert.True(fields[MySubmissionField.Customer].Matched);
+        Assert.Equal("CIF-001234", fields[MySubmissionField.Customer].Declared);
+        Assert.Equal("cif-001234", fields[MySubmissionField.Customer].Imported);
         Assert.Equal("95000000", fields[MySubmissionField.Amount].Imported);
         Assert.Null(fields[MySubmissionField.Amount].Matched);
 
         // Not in any import yet: nothing to compare.
         Assert.All(detail.Transactions[1].Fields, f => Assert.Null(f.Matched));
 
-        // Imported for another employee: the employee row is the one that differs (the product matches).
+        // Imported for another employee and customer: both rows flag as mismatched (the product matches).
         var other = detail.Transactions[2].Fields.ToDictionary(f => f.Field);
         Assert.False(other[MySubmissionField.Employee].Matched);
         Assert.Equal("NV-0999", other[MySubmissionField.Employee].Imported);
         Assert.True(other[MySubmissionField.Product].Matched);
+        Assert.False(other[MySubmissionField.Customer].Matched);
+        Assert.Equal("CIF-999999", other[MySubmissionField.Customer].Imported);
         Assert.Equal([2, 1], detail.Versions.Select(v => v.SubmissionNo));
     }
 
