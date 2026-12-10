@@ -73,7 +73,6 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 KpiDefinitionId = kpi.Id,
                 IsRequired = true,
                 Multiplier = 1m,
-                ValueSource = KpiValueSource.Count,
                 // Effective only from the transaction's year (after today): the DB trigger must check the mapping on the
                 // progress (transaction) date like VerifiedResultRecorder, not on the verification date.
                 EffectiveFrom = new DateOnly(year, 1, 1),
@@ -378,7 +377,6 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 IsRequired = old.IsRequired,
                 EffectiveFrom = boundary,
                 Multiplier = 2m,
-                ValueSource = old.ValueSource,
             });
             await db.SaveChangesAsync();
         });

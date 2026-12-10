@@ -86,6 +86,12 @@ Added to `KpiDefinition` (response) and `KpiDefinitionSave` (request). All are o
 | `jobPositionIds` | GUID[] | `jobPositions: { id, code, title }[]` | Each must exist and be `ACTIVE`; replaces the whole set (omitted = none). Removing a position returns 409 `KPI_POSITION_IN_USE` if a `DRAFT`, `ACTIVE`, or `PENDING_APPROVAL` evaluation profile for that position contains the KPI. |
 | `effectiveFromPeriodId` / `effectiveToPeriodId` | GUID, nullable | `effectiveFrom` / `effectiveTo`: `{ id, code, name, startDate, endDate }` or `null` | Quarter periods only. `null` from = always applied, `null` to = no end. To needs From and must not be before it. A locked or closed period cannot be chosen (400, `(MSG27)`), except one the KPI already uses |
 | — | — | `submittedAt` | When the KPI was sent for approval |
+| `conversionBasis` | `COUNT` or `AMOUNT` | same | What a transaction credits: 1 per transaction (`COUNT`) or its imported amount in VND (`AMOUNT`). Default `COUNT`; omitted on update = keep. Set on the KPI, not on a work type mapping |
+| `unitSize` | number `0.0001..99999999999999.9999` | same | How many transactions (`COUNT`) or VND (`AMOUNT`) earn `pointsPerUnit`. Default 1; omitted on update = keep. Example: `AMOUNT` + `unitSize` 1000000 + `pointsPerUnit` 1 = 1 point per million VND; `COUNT` + 1 + 30 = 30 points per card |
+| `pointsPerUnit` | number `0.0001..999999.9999` | same | Points earned for each `unitSize`. Default 1; omitted on update = keep |
+
+Points of a credited value = `value / unitSize × pointsPerUnit × work-type multiplier`. The 1,000,000 VND rule is no
+longer fixed in code: it is `unitSize` of each KPI.
 
 `PUT` replaces every catalog field except `creditRole` and `dataSource` (see above).
 `GET /kpi-definitions?effectiveAtPeriodId=` keeps the KPIs in force in that period: its start lies between the start of the KPI's

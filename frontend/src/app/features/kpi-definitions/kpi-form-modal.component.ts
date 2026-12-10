@@ -28,7 +28,9 @@ import { JobPositionSummary } from '../../core/job-position.models';
 import {
   KPI_AGGREGATIONS,
   KPI_CREDIT_ROLES,
+  KPI_CONVERSION_BASES,
   KPI_DATA_SOURCES,
+  type KpiConversionBasis,
   KPI_DIRECTIONS,
   KpiAggregationType,
   KpiCreditRole,
@@ -58,8 +60,9 @@ export interface KpiFormValues {
   toPeriodId: string;
   maxAchievementPercent: string;
   allowIncentive: boolean;
-  standardPoints: string;
   pointsPerUnit: string;
+  conversionBasis: KpiConversionBasis;
+  unitSize: string;
   baselineValue: string;
   formula: string;
   description: string;
@@ -77,6 +80,20 @@ export interface KpiFormResult {
 }
 
 const MAX_NOTE_LENGTH = 500;
+/** The cap is typed as the percent above the baseline (100%): 5..10 is stored as 105..110. */
+const MIN_CAP_OVER = 5;
+const MAX_CAP_OVER = 10;
+const BASELINE_PERCENT = 100;
+
+/** "1000000" -> "1.000.000": keeps digits only and groups them by thousands with dots. */
+function formatThousands(value: string): string {
+  const digits = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function parseThousands(value: string): string {
+  return value.replace(/\./g, '');
+}
 const CODE_DEBOUNCE_MS = 300;
 
 /** SCR-STRAT-02-M1: create, edit or request a KPI. */
@@ -117,6 +134,9 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
   protected readonly aggregations = KPI_AGGREGATIONS;
   protected readonly creditRoles = KPI_CREDIT_ROLES;
   protected readonly dataSources = KPI_DATA_SOURCES;
+  protected readonly conversionBases = KPI_CONVERSION_BASES;
+  protected readonly minCap = MIN_CAP_OVER;
+  protected readonly maxCap = MAX_CAP_OVER;
   protected readonly maxNote = MAX_NOTE_LENGTH;
   protected readonly directionKey = DIRECTION_KEYS;
   protected readonly aggregationKey = AGGREGATION_KEYS;
@@ -173,6 +193,17 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
 
   protected periodLabel(period: EvaluationPeriodOption): string {
     return periodShort({ code: period.code });
+  }
+
+  /** Choosing how the value is counted pre-fills the usual conversion: 1 unit = 1 point, or 1.000.000 VND = 1 point. */
+  protected setBasis(basis: KpiConversionBasis): void {
+    this.values.conversionBasis = basis;
+    this.values.unitSize = formatThousands(basis === 'AMOUNT' ? '1000000' : '1');
+    this.values.pointsPerUnit = '1';
+  }
+
+  protected setUnitSize(value: string): void {
+    this.values.unitSize = formatThousands(value);
   }
 
   protected toggleSelect(list: string[], id: string): string[] {
@@ -251,11 +282,10 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
     if (this.mode() === 'request') required('requestNote', v.requestNote.trim().length > 0);
 
     if (this.isBadNumber(v.pointsPerUnit, false)) errors.pointsPerUnit = text.invalidNumber;
-    if (v.standardPoints.trim() !== '' && this.isBadNumber(v.standardPoints, false))
-      errors.standardPoints = text.invalidNumber;
-    if (this.isBadNumber(v.maxAchievementPercent, false))
-      errors.maxAchievementPercent = text.invalidNumber;
-    if (this.isBadNumber(v.baselineValue, true)) errors.baselineValue = text.invalidNumber;
+    if (this.isBadNumber(parseThousands(v.unitSize), false)) errors.unitSize = text.invalidNumber;
+    const cap = String(v.maxAchievementPercent ?? '').trim();
+    if (cap !== '' && !(Number(cap) >= MIN_CAP_OVER && Number(cap) <= MAX_CAP_OVER))
+      errors.maxAchievementPercent = text.invalidCap;
 
     const from = this.period(v.fromPeriodId);
     const to = this.period(v.toPeriodId);
@@ -296,10 +326,15 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       unit: v.unit.trim(),
       aggregationType: v.aggregationType,
       direction: v.direction,
-      maxAchievementPercent: number(v.maxAchievementPercent),
+      maxAchievementPercent:
+        String(v.maxAchievementPercent ?? '').trim() === ''
+          ? null
+          : BASELINE_PERCENT + Number(v.maxAchievementPercent),
       allowIncentive: v.allowIncentive,
       pointsPerUnit: number(v.pointsPerUnit) ?? 1,
-      standardPoints: v.allowIncentive ? null : number(v.standardPoints),
+      conversionBasis: v.conversionBasis,
+      unitSize: number(parseThousands(v.unitSize)) ?? 1,
+      standardPoints: null,
       baselineValue: number(v.baselineValue),
       creditRole: v.creditRole,
       dataSource: v.dataSource,
@@ -324,10 +359,13 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       fromPeriodId: kpi.effectiveFrom?.id ?? '',
       toPeriodId: kpi.effectiveTo?.id ?? '',
       maxAchievementPercent:
-        kpi.maxAchievementPercent === null ? '' : String(kpi.maxAchievementPercent),
+        kpi.maxAchievementPercent === null
+          ? ''
+          : String(kpi.maxAchievementPercent - BASELINE_PERCENT),
       allowIncentive: kpi.allowIncentive ?? false,
       pointsPerUnit: kpi.pointsPerUnit == null ? '1' : String(kpi.pointsPerUnit),
-      standardPoints: kpi.standardPoints == null ? '' : String(kpi.standardPoints),
+      conversionBasis: kpi.conversionBasis ?? 'COUNT',
+      unitSize: formatThousands(kpi.unitSize == null ? '1' : String(kpi.unitSize)),
       baselineValue: kpi.baselineValue === null ? '' : String(kpi.baselineValue),
       formula: kpi.formula ?? '',
       description: kpi.description ?? '',
@@ -348,10 +386,11 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
       aggregationType: 'SUM',
       fromPeriodId: '',
       toPeriodId: '',
-      maxAchievementPercent: '',
+      maxAchievementPercent: String(MIN_CAP_OVER),
       allowIncentive: false,
       pointsPerUnit: '1',
-      standardPoints: '',
+      conversionBasis: 'COUNT',
+      unitSize: '1',
       baselineValue: '',
       formula: '',
       description: '',

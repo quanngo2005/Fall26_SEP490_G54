@@ -35,7 +35,7 @@ public sealed class SystemParametersOptions
     public decimal UnitPenaltyMultiplier { get; set; } = 0.8m;
     public decimal EvalKpiMetThresholdPercent { get; set; } = 100m;
     public decimal EvalKpiNearThresholdPercent { get; set; } = 85m;
-    public decimal EvalStandardKpiPoints { get; set; } = 85m;
+    public decimal EvalStandardKpiPoints { get; set; } = 100m;
     public int EvalCommentMaxLength { get; set; } = 1000;
 
     // Group 4: Quota & Ranking Distribution (QUOTA_RANKING)

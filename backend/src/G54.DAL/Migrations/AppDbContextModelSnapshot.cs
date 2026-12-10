@@ -1776,6 +1776,14 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("code");
 
+                    b.Property<string>("ConversionBasis")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("COUNT")
+                        .HasColumnName("conversion_basis");
+
                     b.Property<string>("CreditRole")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1876,6 +1884,13 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("unit");
 
+                    b.Property<decimal>("UnitSize")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasDefaultValue(1m)
+                        .HasColumnName("unit_size");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1903,11 +1918,15 @@ namespace G54.DAL.Migrations
 
                     b.ToTable("kpi_definition", null, t =>
                         {
+                            t.HasCheckConstraint("ck_kpi_conversion_basis", "conversion_basis IN ('COUNT', 'AMOUNT')");
+
                             t.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
 
                             t.HasCheckConstraint("ck_kpi_points_per_unit", "points_per_unit > 0");
 
                             t.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
+
+                            t.HasCheckConstraint("ck_kpi_unit_size", "unit_size > 0");
                         });
                 });
 
@@ -4421,14 +4440,6 @@ namespace G54.DAL.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
-
-                    b.Property<string>("ValueSource")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
-                        .HasDefaultValue("COUNT")
-                        .HasColumnName("value_source");
 
                     b.Property<Guid>("WorkTypeId")
                         .HasColumnType("uuid")

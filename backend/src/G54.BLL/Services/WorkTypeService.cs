@@ -367,7 +367,6 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
                     KpiDefinitionId = old.KpiDefinitionId,
                     IsRequired = item.IsRequired,
                     Multiplier = multiplier,
-                    ValueSource = old.ValueSource,
                     EffectiveFrom = today,
                     EffectiveTo = item.EffectiveTo,
                     UpdatedAt = now,

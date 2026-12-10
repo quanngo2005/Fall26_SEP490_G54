@@ -258,7 +258,7 @@ describe('KpiDefinitionsComponent', () => {
       expect(text(first)).toContain('Xử lý');
       expect(text(first)).toContain('Transaction');
       expect(text(first)).toContain('(VND)');
-      expect(text(first)).toContain('Q1/2026 → không hạn');
+      expect(text(first)).toContain('Q1/2026 → vô thời hạn');
       expect(text(root(fixture).querySelectorAll('.kpi-row')[2])).toContain('150%');
     });
 
@@ -268,9 +268,9 @@ describe('KpiDefinitionsComponent', () => {
       expect(Array.from(root(fixture).querySelectorAll('.tab')).map((tab) => text(tab))).toEqual([
         'Tất cả 24',
         'Chờ duyệt 2',
-        'Active 18',
-        'Draft 1',
-        'Inactive 3',
+        'Đang hoạt động 18',
+        'Nháp 1',
+        'Ngừng hoạt động 3',
       ]);
       expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Chờ duyệt 2');
     });

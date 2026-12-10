@@ -37,4 +37,6 @@ public sealed record KpiDefinitionDto(
     DateTimeOffset? SubmittedAt = null,
     bool AllowIncentive = false,
     decimal? StandardPoints = null,
-    decimal PointsPerUnit = 1m);
+    decimal PointsPerUnit = 1m,
+    string ConversionBasis = "COUNT",
+    decimal UnitSize = 1m);

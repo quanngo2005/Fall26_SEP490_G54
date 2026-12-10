@@ -227,6 +227,94 @@
     </div>
     <p class="hint">{{t.measureHint}}</p>
 
+    <h3 class="section">{{t.sectionConversion}}</h3>
+    <div class="row-three">
+      <div class="field">
+        <label class="label" for="kpi-conversion-basis">{{t.fieldConversionBasis}}</label>
+        <select
+          id="kpi-conversion-basis"
+          name="conversionBasis"
+          class="select"
+          [ngModel]="values.conversionBasis"
+          (ngModelChange)="setBasis($event)"
+        >
+          @for (basis of conversionBases; track basis) {
+            <option [value]="basis">
+              {{basis === 'AMOUNT' ? t.conversionAmountLabel : t.conversionCountLabel}}
+            </option>
+          }
+        </select>
+        <span class="hint">{{t.conversionBasisHint}}</span>
+      </div>
+      <div class="field">
+        <label class="label" for="kpi-ceiling">{{t.fieldCeiling}}</label>
+        <input
+          id="kpi-ceiling"
+          name="ceiling"
+          class="input"
+          type="number"
+          step="1"
+          [min]="minCap"
+          [max]="maxCap"
+          [class.is-invalid]="e.maxAchievementPercent"
+          [(ngModel)]="values.maxAchievementPercent"
+        />
+        @if (e.maxAchievementPercent) {
+          <span class="field-error" role="alert">{{e.maxAchievementPercent}}</span>
+        } @else {
+          <span class="hint">{{t.ceilingHint}}</span>
+        }
+      </div>
+      <div class="field">
+        <label class="label" for="kpi-incentive">
+          <input
+            id="kpi-incentive"
+            name="allowIncentive"
+            type="checkbox"
+            [(ngModel)]="values.allowIncentive"
+          />
+          {{t.fieldAllowIncentive}}
+        </label>
+        <span class="hint">{{t.allowIncentiveHint}}</span>
+      </div>
+    </div>
+    <div class="equation">
+      <div class="field">
+        <label class="label" for="kpi-unit-size">{{t.fieldConversionUnit}}</label>
+        <div class="unit-input">
+          <input
+            id="kpi-unit-size"
+            name="unitSize"
+            class="input"
+            inputmode="numeric"
+            [class.is-invalid]="e.unitSize"
+            [ngModel]="values.unitSize"
+            (ngModelChange)="setUnitSize($event)"
+          />
+          <span class="unit-name">{{values.unit}}</span>
+        </div>
+        @if (e.unitSize) {
+          <span class="field-error" role="alert">{{e.unitSize}}</span>
+        }
+      </div>
+      <span class="sign" aria-hidden="true">=</span>
+      <div class="field">
+        <label class="label" for="kpi-points-per-unit">{{t.fieldPointsPerUnit}}</label>
+        <input
+          id="kpi-points-per-unit"
+          name="pointsPerUnit"
+          class="input"
+          inputmode="decimal"
+          [class.is-invalid]="e.pointsPerUnit"
+          [(ngModel)]="values.pointsPerUnit"
+        />
+        @if (e.pointsPerUnit) {
+          <span class="field-error" role="alert">{{e.pointsPerUnit}}</span>
+        }
+      </div>
+    </div>
+    <p class="hint">{{t.pointsPerUnitHint}}</p>
+
     <h3 class="section">{{t.sectionValidity}}</h3>
     <div class="row">
       <div class="field">
@@ -267,101 +355,6 @@
       </div>
     </div>
     <p class="hint">{{t.periodRuleHint}}</p>
-
-    <details class="more">
-      <summary>{{t.moreFields}}</summary>
-      <div class="row">
-        <div class="field">
-          <label class="label" for="kpi-ceiling">{{t.fieldCeiling}}</label>
-          <input
-            id="kpi-ceiling"
-            name="ceiling"
-            class="input"
-            inputmode="decimal"
-            [class.is-invalid]="e.maxAchievementPercent"
-            [(ngModel)]="values.maxAchievementPercent"
-          />
-          @if (e.maxAchievementPercent) {
-            <span class="field-error" role="alert">{{e.maxAchievementPercent}}</span>
-          } @else {
-            <span class="hint">{{t.ceilingHint}}</span>
-          }
-        </div>
-        <div class="field">
-          <label class="label" for="kpi-incentive">
-            <input
-              id="kpi-incentive"
-              name="allowIncentive"
-              type="checkbox"
-              [(ngModel)]="values.allowIncentive"
-            />
-            {{t.fieldAllowIncentive}}
-          </label>
-          <span class="hint">{{t.allowIncentiveHint}}</span>
-        </div>
-        <div class="field">
-          <label class="label" for="kpi-points-per-unit">{{t.fieldPointsPerUnit}}</label>
-          <input
-            id="kpi-points-per-unit"
-            name="pointsPerUnit"
-            class="input"
-            inputmode="decimal"
-            [class.is-invalid]="e.pointsPerUnit"
-            [(ngModel)]="values.pointsPerUnit"
-          />
-          <span class="hint">{{t.pointsPerUnitHint}}</span>
-        </div>
-        @if (!values.allowIncentive) {
-          <div class="field">
-            <label class="label" for="kpi-standard-points">{{t.fieldStandardPoints}}</label>
-            <input
-              id="kpi-standard-points"
-              name="standardPoints"
-              class="input"
-              inputmode="decimal"
-              [(ngModel)]="values.standardPoints"
-            />
-            <span class="hint">{{t.standardPointsHint}}</span>
-          </div>
-        }
-        <div class="field">
-          <label class="label" for="kpi-baseline">{{t.fieldBaseline}}</label>
-          <input
-            id="kpi-baseline"
-            name="baseline"
-            class="input"
-            inputmode="decimal"
-            [class.is-invalid]="e.baselineValue"
-            [(ngModel)]="values.baselineValue"
-          />
-          @if (e.baselineValue) {
-            <span class="field-error" role="alert">{{e.baselineValue}}</span>
-          }
-        </div>
-      </div>
-      <div class="field">
-        <label class="label" for="kpi-formula">{{t.fieldFormula}}</label>
-        <textarea
-          id="kpi-formula"
-          name="formula"
-          class="input"
-          rows="2"
-          maxlength="1000"
-          [(ngModel)]="values.formula"
-        ></textarea>
-      </div>
-      <div class="field">
-        <label class="label" for="kpi-description">{{t.fieldDescription}}</label>
-        <textarea
-          id="kpi-description"
-          name="description"
-          class="input"
-          rows="2"
-          maxlength="2000"
-          [(ngModel)]="values.description"
-        ></textarea>
-      </div>
-    </details>
 
     @if (mode() === 'request') {
       <div class="field">

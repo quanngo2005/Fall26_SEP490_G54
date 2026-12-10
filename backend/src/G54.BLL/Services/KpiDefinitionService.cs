@@ -66,7 +66,9 @@ public sealed partial class KpiDefinitionService(
         kpi.SubmittedAt,
         kpi.AllowIncentive,
         kpi.StandardPoints,
-        kpi.PointsPerUnit);
+        kpi.PointsPerUnit,
+        kpi.ConversionBasis,
+        kpi.UnitSize);
 
     public async Task<PagedResult<KpiDefinitionDto>> GetKpisAsync(
         KpiFilterDto filter,
@@ -222,6 +224,18 @@ public sealed partial class KpiDefinitionService(
             }
         }
 
+        var conversionBasis = ParseConversionBasis(dto.ConversionBasis) ?? kpi.ConversionBasis;
+        var unitSize = dto.UnitSize ?? kpi.UnitSize;
+        var pointsPerUnit = dto.PointsPerUnit ?? kpi.PointsPerUnit;
+        var conversionChanged = conversionBasis != kpi.ConversionBasis
+            || unitSize != kpi.UnitSize
+            || pointsPerUnit != kpi.PointsPerUnit;
+        if (conversionChanged && await db.WorkResultItems.AsNoTracking()
+                .AnyAsync(item => item.ActualProgress.TargetAssignment.KpiDefinitionId == id, cancellationToken))
+        {
+            throw new ConflictException("KPI đã có kết quả ghi nhận nên không thể đổi cách quy đổi điểm.");
+        }
+
         kpi.KpiGroupId = dto.KpiGroupId;
         kpi.Code = code;
         kpi.Name = dto.Name.Trim();
@@ -233,7 +247,9 @@ public sealed partial class KpiDefinitionService(
         kpi.MaxAchievementPercent = dto.MaxAchievementPercent;
         kpi.AllowIncentive = dto.AllowIncentive;
         kpi.StandardPoints = dto.StandardPoints;
-        kpi.PointsPerUnit = dto.PointsPerUnit ?? kpi.PointsPerUnit;
+        kpi.PointsPerUnit = pointsPerUnit;
+        kpi.ConversionBasis = conversionBasis;
+        kpi.UnitSize = unitSize;
         ApplyCatalog(kpi, dto, catalog);
         kpi.UpdatedAt = time.GetUtcNow();
 
@@ -406,6 +422,8 @@ public sealed partial class KpiDefinitionService(
             AllowIncentive = dto.AllowIncentive,
             StandardPoints = dto.StandardPoints,
             PointsPerUnit = dto.PointsPerUnit ?? 1m,
+            ConversionBasis = ParseConversionBasis(dto.ConversionBasis) ?? KpiValueSource.Count,
+            UnitSize = dto.UnitSize ?? 1m,
             Status = KpiStatus.Draft,
             RequestedBy = requestedBy,
             RequestNote = requestNote,
@@ -509,12 +527,26 @@ public sealed partial class KpiDefinitionService(
         var aggregationType = EnumApiFormat.ParseRequiredEnum<KpiAggregationType>(dto.AggregationType, "aggregationType");
         var direction = EnumApiFormat.ParseRequiredEnum<KpiDirection>(dto.Direction, "direction");
 
-        if (dto.MaxAchievementPercent is <= 0)
+        if (dto.MaxAchievementPercent is not null and (< 105m or > 110m))
         {
-            throw new ValidationException("Mức trần phần trăm hoàn thành phải lớn hơn 0.");
+            throw new ValidationException("Mức trần phải từ 105% đến 110% chỉ tiêu (vượt từ 5% đến 10%).");
         }
 
         return (aggregationType, direction);
+    }
+
+    /// <summary>The API value (COUNT / AMOUNT) as stored, or null when omitted.</summary>
+    private static string? ParseConversionBasis(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var basis = value.Trim().ToUpperInvariant();
+        return basis is KpiValueSource.Count or KpiValueSource.Amount
+            ? basis
+            : throw new ValidationException("Cách quy đổi điểm (conversionBasis) phải là COUNT hoặc AMOUNT.");
     }
 
     private static string? NormalizeOptional(string? value) =>

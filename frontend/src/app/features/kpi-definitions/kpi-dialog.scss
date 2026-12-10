@@ -54,6 +54,52 @@
   gap: 8px;
 }
 
+.row-three {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+
+  .field {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+}
+
+.equation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+
+  .field {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .sign {
+    padding-top: 30px;
+    color: #475569;
+    font-weight: 700;
+  }
+}
+
+.unit-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .unit-name {
+    flex: none;
+    color: #475569;
+    font-size: 13px;
+  }
+}
+
 .hint-line {
   display: flex;
   flex-wrap: wrap;
