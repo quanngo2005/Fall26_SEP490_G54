@@ -23,7 +23,6 @@ import {
   HandoverStatus,
 } from '../../core/handover.models';
 import { HandoverService } from '../../core/handover.service';
-import { CompactNumberPipe } from '../../shared/pipes';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   SelectOption,
@@ -45,7 +44,6 @@ const SEARCH_DEBOUNCE_MS = 300;
   selector: 'app-handover-list',
   standalone: true,
   imports: [
-    CompactNumberPipe,
     DatePipe,
     FormsModule,
     StatusBadgeComponent,

@@ -2,7 +2,6 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { Component, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, forkJoin, map, of, switchMap, tap } from 'rxjs';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinition, KpiHistoryEntry, KpiUsage } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
@@ -99,9 +98,8 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
 
   protected conversionText(): string {
     const { unitSize, pointsPerUnit, unit } = this.kpi();
-    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
     return this.i18n.translate('kpiCatalog.conversionSummary', {
-      unitSize: formatCompactNumber(unitSize ?? 1, { language }),
+      unitSize: unitSize ?? 1,
       unit,
       points: pointsPerUnit ?? 1,
     });

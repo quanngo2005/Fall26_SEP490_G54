@@ -4,7 +4,6 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { CampaignStatus, CampaignSummary } from '../../core/campaign.models';
 import { AppDatePipe } from '../../shared/pipes';
 import { StatusBadgeComponent, StatusBadgeTone } from '../../shared/ui';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { formatValue } from './performance-display';
 
 /**
@@ -135,10 +134,10 @@ export class PerfCampaignPaceComponent extends LocalizedComponent {
 
   /** "KPI · actual / target unit" when the API resolved the campaign's KPI, otherwise the work counts. */
   protected subtitle(campaign: CampaignSummary): string {
-    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
+    const locale = this.i18n.currentLanguage();
     if (campaign.kpiName && campaign.targetValue != null) {
-      const actual = formatCompactNumber(campaign.actualValue, { language, maxDecimals: 1 });
-      const target = formatCompactNumber(campaign.targetValue, { language, maxDecimals: 1 });
+      const actual = formatValue(locale, campaign.actualValue);
+      const target = formatValue(locale, campaign.targetValue);
       return `${campaign.kpiName} · ${actual} / ${target} ${campaign.targetUnit ?? ''}`.trim();
     }
     return `${campaign.completedWorksCount}/${campaign.generatedWorksCount} ${this.localization.departmentPerformance.worksUnit}`;

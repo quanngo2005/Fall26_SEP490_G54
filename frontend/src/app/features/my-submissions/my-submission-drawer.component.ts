@@ -1,7 +1,6 @@
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   CheckedField,
@@ -99,11 +98,7 @@ export class MySubmissionDrawerComponent extends LocalizedComponent {
 
   protected value(field: MySubmissionFieldCheck, value: string | null): string {
     if (value === null || value === '') return this.localization.submissions.drawer.notCompared;
-    return field.field === 'AMOUNT'
-      ? formatCompactNumber(value, {
-          language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-        })
-      : value;
+    return field.field === 'AMOUNT' ? this.i18n.formatNumber(value) : value;
   }
 
   protected hasImport(fields: readonly MySubmissionFieldCheck[]): boolean {

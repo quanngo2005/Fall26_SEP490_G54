@@ -15,7 +15,6 @@ import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { EvaluationService } from '../../core/evaluation.service';
 import type { FocusKpiSummary } from '../../core/evaluation.models';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
@@ -524,16 +523,11 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     return key ? this.i18n.translate(`myEvaluation.${key}`) : clean;
   }
 
-  formatActualTarget(display?: string | null): string {
-    const safeDisplay = display ?? '';
-    const translated = UNIT_KEY_MAP.reduce(
+  formatActualTarget(display: string): string {
+    return UNIT_KEY_MAP.reduce(
       (acc, [pattern, key]) =>
         acc.replace(pattern, () => this.i18n.translate(`myEvaluation.${key}`)),
-      safeDisplay,
-    );
-    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
-    return translated.replace(/(?<![.,\d])\d+(?:\.\d+)?(?![.,\d])/g, (raw) =>
-      formatCompactNumber(Number(raw), { language, maxDecimals: 1 }),
+      display,
     );
   }
 

@@ -99,19 +99,21 @@
       </div>
     </div>
     <div class="row">
-      <fieldset class="field choice">
+      <fieldset class="field choice-list">
         <legend class="label">{{t.fieldPositions}} *</legend>
-        @for (position of positions(); track position.id) {
-          <label>
-            <input
-              type="checkbox"
-              [name]="'position-' + position.id"
-              [checked]="values.positionIds.includes(position.id)"
-              (change)="values.positionIds = toggleSelect(values.positionIds, position.id)"
-            />
-            {{position.title}}
-          </label>
-        }
+        <div class="position-list" [class.is-invalid]="e.positionIds">
+          @for (position of positions(); track position.id) {
+            <label class="position-option">
+              <input
+                type="checkbox"
+                [name]="'position-' + position.id"
+                [checked]="values.positionIds.includes(position.id)"
+                (change)="values.positionIds = toggleSelect(values.positionIds, position.id)"
+              />
+              <span>{{position.title}}</span>
+            </label>
+          }
+        </div>
         @if (e.positionIds) {
           <span class="field-error" role="alert">{{e.positionIds}}</span>
         }

@@ -130,11 +130,11 @@ describe('performance dashboard cards', () => {
     });
     expect(text(fixture)).toContain('Group One');
     expect(text(fixture)).toContain('Role X 60%');
-    expect(text(fixture)).toContain('≤ 1 %');
-    expect(text(fixture)).toContain('20 u');
+    expect(text(fixture)).toContain('≤ 1.0 %');
+    expect(text(fixture)).toContain('20.0 u');
     expect(text(fixture)).toContain('± Period Before');
     expect(text(fixture)).toContain('70%');
-    expect(text(fixture)).toContain('Short 30 u');
+    expect(text(fixture)).toContain('Short 30.0 u');
     expect(text(fixture)).toContain('111%');
     expect(text(fixture)).toContain('Over 0.1 %');
     expect(fixture.nativeElement.querySelectorAll('.achievement strong.down').length).toBe(1);
@@ -334,7 +334,7 @@ describe('performance dashboard cards', () => {
     } as CampaignSummary;
     const fixture = render(PerfCampaignPaceComponent, { campaigns: [campaign] });
     const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Indicator One · 7 / 40 u');
+    expect(text(fixture)).toContain('Indicator One · 7.0 / 40.0 u');
     expect(text(fixture)).toContain('01/10/2026');
     expect(text(fixture)).toContain('31/12/2026');
     expect(text(fixture)).toContain('25%');

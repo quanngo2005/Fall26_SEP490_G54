@@ -12,7 +12,7 @@ import {
 import { ImportHistoryService } from '../../core/import-history.service';
 import { ServiceRatingImportService } from '../../core/service-rating-import.service';
 import { PagedResult } from '../../core/paged-result.model';
-import { AppDatePipe, AppNumberPipe, CompactNumberPipe } from '../../shared/pipes';
+import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
 import { TablePaginationComponent } from '../../shared/ui';
 import { saveFile } from '../performance-dashboard/performance-page';
 import { importErrorsCsv } from './import-errors-csv';
@@ -75,7 +75,7 @@ class PagedTable<T> {
  */
 @Component({
   selector: 'app-import-batch-drawer',
-  imports: [AppDatePipe, AppNumberPipe, CompactNumberPipe, TablePaginationComponent],
+  imports: [AppDatePipe, AppNumberPipe, TablePaginationComponent],
   templateUrl: './import-batch-drawer.component.html',
   styleUrls: ['../../shared/ui/ui-controls.scss', './import-batch-drawer.component.scss'],
 })

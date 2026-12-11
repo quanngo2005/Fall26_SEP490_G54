@@ -248,7 +248,7 @@
           @if (detail.targetValue !== null) {
             <div>
               <dt>{{localization.work.handoverList.targetValue}}</dt>
-              <dd>{{detail.targetValue | compactNumber}}</dd>
+              <dd>{{i18n.formatNumber(detail.targetValue, 0)}}</dd>
             </div>
           }
           <div>

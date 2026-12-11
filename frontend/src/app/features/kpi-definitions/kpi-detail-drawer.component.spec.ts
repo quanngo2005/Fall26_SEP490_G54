@@ -165,7 +165,7 @@ describe('KpiDetailDrawerComponent', () => {
     );
 
     expect(text(element.querySelector('.facts'))).toContain('Quy đổi điểm');
-    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1 triệu VND = 2 điểm');
+    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1000000 VND = 2 điểm');
   });
 
   it('falls back to every 1 unit = 1 point when the KPI has no conversion', async () => {

@@ -1,7 +1,6 @@
 import { Component, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RankingBoardStaffRow, RankingTierCode } from '../../../../core/evaluation.models';
-import { formatCompactNumber } from '../../../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../../../core/i18n/localized.component';
 import { StatusBadgeComponent } from '../../../../shared/ui';
 
@@ -52,8 +51,7 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   }
 
   formatNumber(value: number, maxDecimals?: number): string {
-    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
-    return formatCompactNumber(value, { language, maxDecimals: maxDecimals ?? 1 });
+    return this.i18n.formatNumber(value, maxDecimals);
   }
 
   onTierSelected(row: RankingBoardStaffRow, event: Event): void {

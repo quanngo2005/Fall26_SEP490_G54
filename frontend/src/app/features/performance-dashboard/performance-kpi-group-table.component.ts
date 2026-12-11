@@ -1,7 +1,6 @@
 import { Component, input } from '@angular/core';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { DepartmentGroupKpi, DepartmentKpiGroup } from '../../core/department.models';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { formatSigned, formatValue, NOT_AVAILABLE, toneOf } from './performance-display';
 
 /**
@@ -21,9 +20,8 @@ export class PerfKpiGroupTableComponent extends LocalizedComponent {
   readonly showCampaign = input(false);
 
   protected value(value: number | null, unit: string, decimals = 1): string {
-    if (value == null) return NOT_AVAILABLE;
-    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
-    return formatCompactNumber(value, { language, unit, maxDecimals: decimals });
+    const text = formatValue(this.i18n.currentLanguage(), value, decimals);
+    return value == null || !unit ? text : `${text} ${unit}`;
   }
 
   protected target(kpi: DepartmentGroupKpi): string {

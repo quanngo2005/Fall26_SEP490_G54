@@ -3267,7 +3267,7 @@
         }
       },
       "kpiCatalog": {
-        "fieldAllowIncentive": "Cho phép thưởng vượt chỉ tiêu",
+        "fieldAllowIncentive": "Thưởng chỉ tiêu",
         "allowIncentiveHint": "Đánh dấu cân nhắc nâng hạng khi đạt mức trần.",
         "fieldStandardPoints": "Điểm khi đạt ngưỡng",
         "standardPointsHint": "Dùng cho KPI chất lượng hoặc tỷ lệ: đạt ngưỡng thì được số điểm này. Để trống sẽ dùng tham số hệ thống.",

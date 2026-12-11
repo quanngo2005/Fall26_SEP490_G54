@@ -125,7 +125,7 @@ describe('ReconciliationListComponent', () => {
     expect(body).toContain('NV0231 · N.M.Anh');
     expect(body).toContain('GD-20261021-0174');
     expect(body).toContain('CIF0012345');
-    expect(body).toContain('50 triệu');
+    expect(body).toContain('50.000.000');
     expect(body).toContain('Không khớp');
     expect(body).toContain('Sai nhân viên');
     expect(body).not.toContain('Refer ID');

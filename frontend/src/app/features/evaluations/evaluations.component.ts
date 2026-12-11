@@ -28,7 +28,6 @@ import {
 } from '../../core/evaluation.models';
 import { DepartmentYearlyTrend } from '../../core/department.models';
 import { EvaluationService } from '../../core/evaluation.service';
-import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { RouteStateService } from '../../core/route-state.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -915,17 +914,9 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
         actualY: base - actualHeight,
         targetHeight,
         actualHeight,
-        targetLabel: formatCompactNumber(kpi.targetValue, {
-          language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-          maxDecimals: 1,
-        }),
+        targetLabel: this.i18n.formatNumber(kpi.targetValue, 1),
         actualLabel:
-          kpi.actualValue === null
-            ? this.emptyValue
-            : formatCompactNumber(kpi.actualValue, {
-                language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-                maxDecimals: 1,
-              }),
+          kpi.actualValue === null ? this.emptyValue : this.i18n.formatNumber(kpi.actualValue, 1),
         targetText: this.targetText(kpi),
         actualText: this.actualText(kpi.actualValue, kpi.unit),
         met: (kpi.achievementPercent ?? 0) >= 100,
@@ -1291,20 +1282,12 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   }
 
   targetText(kpi: DepartmentEvaluationGroupKpi): string {
-    return formatCompactNumber(kpi.targetValue, {
-      language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-      unit: kpi.unit,
-      maxDecimals: 1,
-    });
+    return `${this.i18n.formatNumber(kpi.targetValue, 1)} ${kpi.unit}`.trim();
   }
 
   actualText(value: number | null, unit: string): string {
     if (value === null) return this.emptyValue;
-    return formatCompactNumber(value, {
-      language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-      unit,
-      maxDecimals: 1,
-    });
+    return `${this.i18n.formatNumber(value, 1)} ${unit}`.trim();
   }
 
   actualChange(kpi: DepartmentEvaluationGroupKpi): number | null {
@@ -1362,11 +1345,7 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     if (row.achievementPercent === null) return this.emptyValue;
     if (row.achievementPercent === 100) return dict.rateMet;
     const gap = (row.actualValue ?? 0) - row.targetValue;
-    const value = formatCompactNumber(Math.abs(gap), {
-      language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
-      unit: row.unit,
-      maxDecimals: 1,
-    });
+    const value = `${this.i18n.formatNumber(Math.abs(gap), 1)} ${row.unit}`.trim();
     if (row.achievementPercent < 100) {
       return this.i18n.translate('evaluations.dashboard.rateBelow', { value });
     }
