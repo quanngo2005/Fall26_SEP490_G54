@@ -80,7 +80,7 @@ describe('KpiDecisionModalComponent', () => {
 
     submit();
     expect(api.reject).not.toHaveBeenCalled();
-    expect(text(element.querySelector('.field-error'))).toBe('Trường * là bắt buộc. (MSG02)');
+    expect(text(element.querySelector('.field-error'))).toBe('Vui lòng nhập lý do từ chối.');
 
     const reason = element.querySelector<HTMLTextAreaElement>('#kpi-decision-reason')!;
     reason.value = '  Thiếu công thức  ';

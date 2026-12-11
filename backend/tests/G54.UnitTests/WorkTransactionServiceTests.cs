@@ -69,6 +69,8 @@ public sealed class WorkTransactionServiceTests
                     Name = "K",
                     Unit = "u",
                     AggregationType = aggregation,
+                    ConversionBasis = source,
+                    UnitSize = source == KpiValueSource.Amount ? 1_000_000m : 1m,
                     Direction = KpiDirection.HigherBetter,
                     Status = KpiStatus.Active,
                     UpdatedAt = Now,
@@ -94,7 +96,6 @@ public sealed class WorkTransactionServiceTests
                     KpiDefinitionId = kpi.Id,
                     IsRequired = true,
                     Multiplier = 1.5m,
-                    ValueSource = source,
                     EffectiveFrom = new DateOnly(2026, 1, 1),
                     UpdatedAt = Now,
                 });

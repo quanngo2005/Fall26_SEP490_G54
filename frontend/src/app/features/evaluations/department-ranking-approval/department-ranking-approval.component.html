@@ -923,7 +923,7 @@
                   </p>
                 } @else {
                   <ul class="branch-message-list">
-                    @for (warn of branchFinalizeWarnings(); track warn) {
+                    @for (warn of branchFinalizeWarnings(); track $index) {
                       <li class="branch-message-item">{{warn}}</li>
                     }
                   </ul>
@@ -970,7 +970,7 @@
                   <div class="warning-body">
                     <strong>Vượt giới hạn chỉ tiêu cho phép:</strong>
                     <ul>
-                      @for (err of deptQuotaTierExceededErrors(); track err) {
+                      @for (err of deptQuotaTierExceededErrors(); track $index) {
                         <li>{{err}}</li>
                       }
                     </ul>

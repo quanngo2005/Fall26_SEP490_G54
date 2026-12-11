@@ -83,6 +83,24 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
     );
   }
 
+  incentiveCount(row: RankingBoardStaffRow): number {
+    return (
+      row.incentiveKpiCount ??
+      row.criteria.filter((criterion) => criterion.isIncentiveEligible).length
+    );
+  }
+
+  incentiveCriteria(row: RankingBoardStaffRow) {
+    return row.criteria.filter((criterion) => criterion.isIncentiveEligible);
+  }
+
+  incentiveTitleText(row: RankingBoardStaffRow): string {
+    return this.localization.evaluations.departmentRanking.hoverIncentiveTitle.replace(
+      '{count}',
+      String(this.incentiveCount(row)),
+    );
+  }
+
   placePopup(event: MouseEvent, popup: HTMLElement): void {
     const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
     popup.style.top = `${anchor.bottom + 6}px`;

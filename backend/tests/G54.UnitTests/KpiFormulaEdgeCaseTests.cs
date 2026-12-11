@@ -51,7 +51,7 @@ public sealed class KpiFormulaEdgeCaseTests
 
         Assert.Equal(MaxStoredPercent, result.AchievementPercentRaw);
         Assert.Equal(150m, result.AchievementPercentCapped);
-        Assert.Equal(127.5m, result.ComponentScore); // cap / baseline x 85 standard points
+        Assert.Equal(150m, result.ComponentScore); // cap / baseline x 100 standard points
     }
 
     // ----- Cap boundary ---------------------------------------------------------------------
@@ -68,7 +68,7 @@ public sealed class KpiFormulaEdgeCaseTests
 
         Assert.Equal(achievement, result.AchievementPercentRaw);
         Assert.Equal(expectedCapped, result.AchievementPercentCapped);
-        Assert.Equal(expectedCapped / 100m * 85m, result.ComponentScore); // scaled so the baseline earns 85
+        Assert.Equal(expectedCapped / 100m * 100m, result.ComponentScore); // scaled so the baseline earns 100
     }
 
     // ----- Direction edge cases -------------------------------------------------------------

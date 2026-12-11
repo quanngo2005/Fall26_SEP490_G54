@@ -371,7 +371,7 @@
                 <div class="changes-box" role="status">
                   <h3 class="section-title">{{t.changesHeading}}</h3>
                   <ul class="changes-list">
-                    @for (change of changeDescriptions(); track change) {
+                    @for (change of changeDescriptions(); track $index) {
                       <li>{{change}}</li>
                     }
                   </ul>

@@ -108,7 +108,6 @@ public sealed class WorkTypeMultiplierRequestService(AppDbContext db, IPermissio
                     WorkTypeId = mapping.WorkTypeId,
                     KpiDefinitionId = mapping.KpiDefinitionId,
                     IsRequired = mapping.IsRequired,
-                    ValueSource = mapping.ValueSource,
                     Multiplier = request.ProposedMultiplier,
                     EffectiveFrom = start,
                     EffectiveTo = originalEnd,

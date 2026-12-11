@@ -19,7 +19,10 @@ export const KPI_STATUSES = [
 /** Whose work earns the KPI: who handled the transaction, or who is named in its Refer ID column. */
 export const KPI_CREDIT_ROLES = ['PROCESSOR', 'REFERRER'] as const;
 export const KPI_DATA_SOURCES = ['TRANSACTION', 'SERVICE_RATING'] as const;
+/** What a transaction credits to the KPI: 1 per transaction, or its amount in VND. */
+export const KPI_CONVERSION_BASES = ['COUNT', 'AMOUNT'] as const;
 
+export type KpiConversionBasis = (typeof KPI_CONVERSION_BASES)[number];
 export type KpiDirection = (typeof KPI_DIRECTIONS)[number];
 export type KpiAggregationType = (typeof KPI_AGGREGATIONS)[number];
 export type KpiStatus = (typeof KPI_STATUSES)[number];
@@ -56,6 +59,8 @@ export interface KpiDefinition {
   allowIncentive?: boolean;
   standardPoints?: number | null;
   pointsPerUnit?: number | null;
+  conversionBasis?: KpiConversionBasis;
+  unitSize?: number | null;
   status: KpiStatus;
   updatedAt: string;
   rejectReason: string | null;
@@ -103,6 +108,8 @@ export interface KpiDefinitionSavePayload {
   allowIncentive?: boolean;
   standardPoints?: number | null;
   pointsPerUnit?: number | null;
+  conversionBasis?: KpiConversionBasis;
+  unitSize?: number | null;
   creditRole?: KpiCreditRole;
   dataSource?: KpiDataSource;
   productName?: string | null;
