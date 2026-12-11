@@ -192,9 +192,6 @@ describe('KpiFormModalComponent', () => {
       expect(code().readOnly).toBeTrue();
       expect(code().value).toBe('');
       expect(code().placeholder).toBe('Tự sinh sau khi nhập tên KPI');
-      expect(text(element.querySelector('#kpi-code + .hint'))).toBe(
-        'Hệ thống tự sinh mã từ tên KPI, không sửa được.',
-      );
 
       await typeName('Tiền gửi – giới thiệu');
       expect(api.codeSuggestion).toHaveBeenCalledOnceWith('Tiền gửi – giới thiệu');

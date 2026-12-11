@@ -63,6 +63,12 @@
     flex: 1 1 180px;
     min-width: 0;
   }
+
+  .field-checkbox {
+    display: flex;
+    align-items: center;
+    padding-top: 18px;
+  }
 }
 
 .equation {
