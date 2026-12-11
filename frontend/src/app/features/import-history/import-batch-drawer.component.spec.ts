@@ -147,7 +147,7 @@ describe('ImportBatchDrawerComponent', () => {
     fixture.detectChanges();
     const first = http.expectOne((r) => r.url === `${url}/b1/transactions`);
     expect(first.request.params.get('page')).toBe('1');
-    first.flush(paged([transaction], 30));
+    first.flush(paged([transaction, { ...transaction, id: 't2', amount: 2_500_000_000 }], 30));
     fixture.detectChanges();
 
     const body = text(fixture);
@@ -157,6 +157,8 @@ describe('ImportBatchDrawerComponent', () => {
     expect(body).toContain('KH10001');
     expect(body).toContain('TD_CLASSIC');
     expect(body).toContain('NV002');
+    expect(body).toContain('15.000.000');
+    expect(body).toContain('2,5 tỷ');
 
     pageButton(fixture, '2').click();
     expect(

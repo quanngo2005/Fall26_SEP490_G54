@@ -211,4 +211,17 @@ export class I18nService {
 
     return isNegative ? `-${formattedNumber}` : formattedNumber;
   }
+
+  formatBillion(value: number | null | undefined, maxDecimals = 2): string {
+    if (value == null || !Number.isFinite(value)) {
+      return '0';
+    }
+
+    if (Math.abs(value) < 1_000_000_000) {
+      return this.formatNumber(value);
+    }
+
+    const rounded = Number((value / 1_000_000_000).toFixed(maxDecimals));
+    return `${this.formatNumber(rounded)} ${this.localization.common.billion}`;
+  }
 }

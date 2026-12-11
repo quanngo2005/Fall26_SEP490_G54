@@ -25,6 +25,7 @@ const campaign = {
     { workTypeId: 'w1', code: 'WT-S01', name: 'Bán thẻ', targetUnit: 'tài khoản' },
     { workTypeId: 'w2', code: 'WT-S02', name: 'Gặp gỡ', targetUnit: 'tỷ VND' },
     { workTypeId: 'w3', code: 'WT-S03', name: 'Hỗ trợ', targetUnit: null },
+    { workTypeId: 'w4', code: 'WT-S04', name: 'Huy động', targetUnit: 'vnđ' },
   ],
   participants: [participant('e1', 'Phạm Thu Hà', 9), participant('e2', 'Trịnh Thu Trang', 4)],
 } as unknown as CampaignDetail;
@@ -196,6 +197,21 @@ describe('CampaignBatchModalComponent', () => {
     expect(footer).toContain('Mức mong muốn:');
     expect(footer).toContain('600 tài khoản');
     expect(footer).toContain('bình quân 300 tài khoản/người');
+  });
+
+  it('formats the expected result in billions for a VNĐ work type', async () => {
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    const select = root.querySelector<HTMLSelectElement>('#batch-work-type')!;
+    select.value = 'w4';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    await setValue(fixture, '#batch-target', '2500000000');
+    fixture.detectChanges();
+
+    const footer = root.querySelector('.modal-footer')?.textContent?.replace(/\s+/g, ' ');
+    expect(footer).toContain('2,5 tỷ vnđ');
   });
 
   it('sends the expected result with the generated works', async () => {
