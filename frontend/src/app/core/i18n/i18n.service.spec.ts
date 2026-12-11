@@ -111,12 +111,19 @@ describe('I18nService', () => {
   });
 
   describe('formatBillion', () => {
-    it('rounds billions and drops trailing decimal zeros', () => {
+    it('shortens billions that fit the decimals without losing a digit', () => {
       expect(service.formatBillion(1_000_000_000)).toBe('1 tỷ');
       expect(service.formatBillion(2_500_000_000)).toBe('2,5 tỷ');
-      expect(service.formatBillion(1_234_567_890)).toBe('1,23 tỷ');
-      expect(service.formatBillion(-3_456_000_000)).toBe('-3,46 tỷ');
-      expect(service.formatBillion(1_234_567_890, 3)).toBe('1,235 tỷ');
+      expect(service.formatBillion(1_230_000_000)).toBe('1,23 tỷ');
+      expect(service.formatBillion(-3_450_000_000)).toBe('-3,45 tỷ');
+      expect(service.formatBillion(1_234_000_000, 3)).toBe('1,234 tỷ');
+    });
+
+    it('keeps the full number when shortening would drop non-zero digits', () => {
+      expect(service.formatBillion(1_234_567_890)).toBe('1.234.567.890');
+      expect(service.formatBillion(-3_456_000_000)).toBe('-3.456.000.000');
+      expect(service.formatBillion(8_999_666_668)).toBe('8.999.666.668');
+      expect(service.formatBillion(1_234_500_000, 3)).toBe('1.234.500.000');
     });
 
     it('keeps the full number below a billion', () => {

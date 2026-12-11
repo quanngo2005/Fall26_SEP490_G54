@@ -217,11 +217,12 @@ export class I18nService {
       return '0';
     }
 
-    if (Math.abs(value) < 1_000_000_000) {
+    // Only shorten when no digit is lost; otherwise the full number is shown.
+    const exact = Number.isInteger(value / 10 ** (9 - maxDecimals));
+    if (Math.abs(value) < 1_000_000_000 || !exact) {
       return this.formatNumber(value);
     }
 
-    const rounded = Number((value / 1_000_000_000).toFixed(maxDecimals));
-    return `${this.formatNumber(rounded)} ${this.localization.common.billion}`;
+    return `${this.formatNumber(value / 1_000_000_000)} ${this.localization.common.billion}`;
   }
 }
