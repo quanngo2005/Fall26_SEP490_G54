@@ -286,8 +286,11 @@
                   </tr>
                   @if (hasExpandedKpiGroup()) {
                     @for (row of group.kpis; track row.kpiDefinitionId) {
-                      <tr class="item-row">
+                      <tr class="item-row" [class.focus-kpi-row]="isFocusKpi(row)">
                         <td class="td-label">
+                          @if (isFocusKpi(row)) {
+                            <span class="focus-kpi-star" aria-hidden="true">★</span>
+                          }
                           {{row.name}}
                         </td>
                         <td class="text-center font-mono muted">{{weightText(row.weight)}}</td>
@@ -363,123 +366,103 @@
           </div>
         </article>
 
-        <!-- Phải: Vận hành công việc & Xu hướng điểm 6 kỳ -->
+        <!-- Phải: Biểu đồ hiệu suất phòng, KPI trọng tâm & biểu đồ KPI -->
         <article class="panel panel-ops" id="section-ops">
           <div class="trend-section">
-            <div class="trend-head">
-              <h3 class="trend-title font-heading">
-                {{localization.evaluations.dashboard.trendTitle}}
-              </h3>
-            </div>
-            <div class="trend-chart-wrap">
-              <svg
-                class="trend-bar-svg"
-                [attr.viewBox]="'0 0 ' + trendWidth + ' ' + trendHeight"
-                role="img"
-                [attr.aria-label]="localization.evaluations.dashboard.trendTitle"
-              >
-                @for (tick of trendTicks(); track tick.value) {
-                  <line
-                    class="chart-grid"
-                    [attr.x1]="trendLeft"
-                    [attr.x2]="trendWidth - 8"
-                    [attr.y1]="tick.y"
-                    [attr.y2]="tick.y"
-                  />
-                  <text class="chart-tick" [attr.x]="trendLeft - 6" [attr.y]="tick.y + 3">
-                    {{tick.label}}
-                  </text>
-                }
-                @for (bar of trendBars(); track bar.periodId) {
-                  <g [class.is-current]="bar.isCurrent">
-                    @if (bar.average !== null) {
-                      <rect
-                        class="trend-bar"
-                        [attr.x]="bar.x"
-                        [attr.y]="bar.y"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.height"
-                        rx="4"
-                      />
-                      <text class="chart-val" [attr.x]="bar.center" [attr.y]="bar.y - 5">
-                        {{bar.valueLabel}}
-                      </text>
-                    }
-                    <text class="chart-label" [attr.x]="bar.center" [attr.y]="trendHeight - 16">
-                      {{bar.nameHead}}
-                    </text>
-                    <text
-                      class="chart-label chart-label-sub"
-                      [attr.x]="bar.center"
-                      [attr.y]="trendHeight - 4"
-                    >
-                      {{bar.nameTail}}
-                    </text>
-                  </g>
-                }
-              </svg>
-            </div>
+            <app-perf-branch-line-chart
+              class="dept-perf-line-chart"
+              [trend]="yearlyTrend()"
+              [title]="localization.evaluations.dashboard.trendTitle"
+            />
             @if (hasExpandedKpiGroup()) {
-              <div class="kpi-chart-wrap">
-                <h4 class="kpi-chart-title font-heading">
-                  {{localization.evaluations.dashboard.kpiChartTitle}}
-                </h4>
-                <svg
-                  class="kpi-chart-svg"
-                  [attr.viewBox]="'0 0 ' + kpiChartWidth() + ' ' + kpiChartHeight"
-                  [attr.width]="kpiChartWidth()"
-                  [style.width.px]="kpiChartWidth()"
-                  role="img"
-                  [attr.aria-label]="localization.evaluations.dashboard.kpiChartTitle"
-                >
-                  @for (bar of kpiChartBars(); track bar.kpiDefinitionId) {
-                    <g
-                      class="kpi-bar-group"
-                      (mouseenter)="showKpiTip($event, bar)"
-                      (mouseleave)="hideKpiTip()"
+              <app-kpi-focus
+                class="dashboard-focus-kpi"
+                [title]="localization.evaluationForm.focusKpiTitle"
+                [kpis]="focusKpis()"
+              />
+              <!-- Tỷ lệ KPI đạt kế hoạch theo năm (12 tháng) -->
+              <app-perf-branch-line-chart
+                class="dept-kpi-rate-line-chart"
+                [trend]="yearlyKpiRateTrend()"
+                [title]="localization.evaluations.dashboard.kpiRateChartTitle"
+                unit="%"
+              />
+
+              <!-- Biểu đồ tiêu chí phòng -->
+              <div class="kpi-chart-box kpi-chart-wrap">
+                <div class="kpi-chart-head">
+                  <h4 class="kpi-chart-title font-heading">
+                    {{localization.evaluations.dashboard.kpiChartTitle}}
+                  </h4>
+                  <div class="kpi-chart-legend">
+                    <span
+                      ><i class="kpi-swatch kpi-bar-target"></i
+                      >{{localization.evaluations.dashboard.colTargetValue}}</span
                     >
-                      <rect
-                        class="kpi-bar-hit"
-                        [attr.x]="bar.x - 4"
-                        [attr.y]="0"
-                        [attr.width]="bar.width * 2 + 12"
-                        [attr.height]="kpiChartBase"
-                      />
-                      <rect
-                        class="kpi-bar-target"
-                        [attr.x]="bar.x"
-                        [attr.y]="bar.targetY"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.targetHeight"
-                        rx="3"
-                      />
-                      <rect
-                        [ngClass]="bar.met ? 'kpi-bar-met' : 'kpi-bar-unmet'"
-                        [attr.x]="bar.center + 2"
-                        [attr.y]="bar.actualY"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.actualHeight"
-                        rx="3"
-                      />
-                      <text class="chart-label" [attr.x]="bar.center" [attr.y]="kpiChartBase + 16">
-                        {{bar.name}}
-                      </text>
-                    </g>
-                  }
-                </svg>
-                <div class="kpi-chart-legend">
-                  <span
-                    ><i class="kpi-swatch kpi-bar-target"></i
-                    >{{localization.evaluations.dashboard.colTargetValue}}</span
+                    <span
+                      ><i class="kpi-swatch kpi-bar-met"></i
+                      >{{localization.evaluations.dashboard.kpiChartLegendMet}}</span
+                    >
+                    <span
+                      ><i class="kpi-swatch kpi-bar-unmet"></i
+                      >{{localization.evaluations.dashboard.kpiChartLegendUnmet}}</span
+                    >
+                  </div>
+                </div>
+                <div class="kpi-chart-scroll">
+                  <svg
+                    class="kpi-chart-svg"
+                    [attr.viewBox]="'0 0 ' + kpiChartWidth() + ' ' + kpiChartHeight"
+                    [attr.width]="kpiChartWidth()"
+                    [style.width.px]="kpiChartWidth()"
+                    role="img"
+                    [attr.aria-label]="localization.evaluations.dashboard.kpiChartTitle"
                   >
-                  <span
-                    ><i class="kpi-swatch kpi-bar-met"></i
-                    >{{localization.evaluations.dashboard.kpiChartLegendMet}}</span
-                  >
-                  <span
-                    ><i class="kpi-swatch kpi-bar-unmet"></i
-                    >{{localization.evaluations.dashboard.kpiChartLegendUnmet}}</span
-                  >
+                    @for (bar of kpiChartBars(); track bar.kpiDefinitionId) {
+                      <g
+                        class="kpi-bar-group"
+                        (mouseenter)="showKpiTip($event, bar)"
+                        (mouseleave)="hideKpiTip()"
+                      >
+                        <title>{{bar.name}}</title>
+                        <rect
+                          class="kpi-bar-hit"
+                          [attr.x]="bar.x - 6"
+                          [attr.y]="0"
+                          [attr.width]="bar.width * 2 + 16"
+                          [attr.height]="kpiChartBase"
+                        />
+                        <rect
+                          class="kpi-bar-target"
+                          [attr.x]="bar.x"
+                          [attr.y]="bar.targetY"
+                          [attr.width]="bar.width"
+                          [attr.height]="bar.targetHeight"
+                          rx="3"
+                        />
+                        <rect
+                          [ngClass]="bar.met ? 'kpi-bar-met' : 'kpi-bar-unmet'"
+                          [attr.x]="bar.center + 2"
+                          [attr.y]="bar.actualY"
+                          [attr.width]="bar.width"
+                          [attr.height]="bar.actualHeight"
+                          rx="3"
+                        />
+                        <text
+                          class="chart-label kpi-axis-label"
+                          [class.is-focus-kpi]="bar.isFocus"
+                          [attr.x]="bar.center"
+                          [attr.y]="kpiChartBase + 16"
+                        >
+                          @for (line of bar.nameLines; track $index) {
+                            <tspan [attr.x]="bar.center" [attr.dy]="$index === 0 ? 0 : 14">
+                              {{line}}
+                            </tspan>
+                          }
+                        </text>
+                      </g>
+                    }
+                  </svg>
                 </div>
                 <div
                   #kpiTip
@@ -488,7 +471,12 @@
                   role="tooltip"
                 >
                   @if (hoveredKpiBar(); as bar) {
-                    <div class="popup-title">{{bar.name}}</div>
+                    <div class="popup-title" [class.popup-focus]="bar.isFocus">
+                      @if (bar.isFocus) {
+                        <span class="focus-kpi-star" aria-hidden="true">★</span>
+                      }
+                      {{bar.name}}
+                    </div>
                     <table class="popup-table">
                       <tbody>
                         <tr>
@@ -613,10 +601,15 @@
               @for (tier of tierItems(); track tier.tierCode) {
                 <span class="tier-mini-chip">
                   <i [class]="'tier-dot ' + staffBarClass(tier.tierCode)" aria-hidden="true"></i>
-                  <b>{{tier.tierCode}}</b>
-                  <small class="font-mono"
-                    >({{tierShortRangeText(tier)}} · {{tier.count}})</small
-                  >
+                  <b>{{tier.tierCode}}:</b>
+                  <span class="font-mono">{{tier.count}}</span>
+                </span>
+              }
+              @if (unrankedStaffCount() > 0) {
+                <span class="tier-mini-chip tier-mini-chip-unranked">
+                  <i class="tier-dot staff-bar-none" aria-hidden="true"></i>
+                  <b>{{localization.evaluations.dashboard.tierUnrankedLabel}}:</b>
+                  <span class="font-mono">{{unrankedStaffCount()}}</span>
                 </span>
               }
             </div>

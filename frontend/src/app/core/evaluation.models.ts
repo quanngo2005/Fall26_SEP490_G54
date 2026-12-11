@@ -1,4 +1,5 @@
 /** Mirrors G54.BLL.Dtos.Evaluation. See docs/api/EVALUATION_CONTRACT.md. */
+import type { DepartmentYearlyTrend } from './department.models';
 
 export type EvaluationPeriodStatus = 'OPEN' | 'IN_REVIEW' | 'LOCKED' | 'CLOSED';
 
@@ -310,6 +311,7 @@ export interface RankingBoardCriterion {
   targetValue: number;
   unit: string;
   isAchieved: boolean;
+  isIncentiveEligible?: boolean;
 }
 
 export interface RankingBoardRiskEvent {
@@ -341,6 +343,7 @@ export interface RankingBoardStaffRow {
   focusKpisTotal?: number;
   maxAllowedTier?: RankingTierCode | null;
   focusKpiDetails?: RankingBoardCriterion[];
+  incentiveKpiCount?: number;
 }
 
 export interface FocusKpiSummary {
@@ -667,6 +670,8 @@ export interface DepartmentEvaluationPerformance {
   appealCount: number;
   kpiGroups: DepartmentEvaluationKpiGroup[];
   trend: DepartmentEvaluationTrendPoint[];
+  yearlyTrend?: DepartmentYearlyTrend | null;
+  yearlyKpiRateTrend?: DepartmentYearlyTrend | null;
 }
 
 export interface DepartmentEvaluationOperations {
@@ -760,4 +765,5 @@ export interface DepartmentEvaluationDashboard {
   staffRows: DepartmentEvaluationStaffRow[];
   generatedAt: string;
   availableDepartments?: DepartmentEvaluationSelectOption[];
+  focusKpis?: FocusKpiSummary[];
 }

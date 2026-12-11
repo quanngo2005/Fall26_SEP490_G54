@@ -108,7 +108,7 @@ public sealed class EvaluationPeriodsController(IEvaluationPeriodService service
     }
 
     [HttpGet("{id:guid}/focus-kpis")]
-    [HasPermission("evaluation", "read", PermissionScopes.Branch)]
+    [HasPermission("evaluation", "read", PermissionScopes.Own)]
     [ProducesResponseType<ApiResponse<PeriodFocusKpisDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<PeriodFocusKpisDto>>> GetFocusKpis(Guid id, CancellationToken cancellationToken)

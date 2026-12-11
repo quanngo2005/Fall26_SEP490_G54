@@ -13,17 +13,60 @@
   gap: 8px;
 }
 
-.kpi-chart-wrap {
+.trend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+}
+
+.kpi-chart-box {
+  padding: 14px 16px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.kpi-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.kpi-chart-scroll {
   overflow-x: auto;
-  margin-top: 24px;
-  margin-bottom: 8px;
-  width: fit-content;
-  max-width: 100%;
   padding-bottom: 6px;
 }
 
 .kpi-chart-title {
-  margin: 0 0 6px;
+  margin: 0;
   font:
     600 15px 'Nunito Sans',
     sans-serif;
@@ -35,6 +78,37 @@
   flex-shrink: 0;
   max-width: none;
   height: auto;
+}
+
+.kpi-rate-target-line {
+  stroke: #94a3b8;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.kpi-rate-bar-compare {
+  fill: #94a3b8;
+}
+
+.kpi-swatch.kpi-rate-bar-compare {
+  background: #94a3b8;
+}
+
+.kpi-axis-label {
+  font-size: 10.5px;
+}
+
+.kpi-axis-label.is-focus-kpi {
+  fill: #dc2626;
+  font-weight: 700;
+}
+
+.chart-val-muted {
+  fill: #64748b;
+}
+
+.popup-focus {
+  color: #dc2626;
 }
 
 .kpi-bar-target {
@@ -108,8 +182,8 @@
 
 .kpi-chart-legend {
   display: flex;
-  gap: 16px;
-  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: 14px;
   font-size: 12px;
   color: #475569;
 }

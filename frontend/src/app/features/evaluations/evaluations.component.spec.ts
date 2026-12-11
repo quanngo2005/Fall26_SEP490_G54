@@ -139,6 +139,22 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
       { periodId: 'period-10', periodCode: '10', periodName: 'Tháng 10/2026', average: 89.3 },
       { periodId: 'period-11', periodCode: '11', periodName: 'Tháng 11/2026', average: 90.3 },
     ],
+    yearlyTrend: {
+      currentYear: 2026,
+      previousYear: 2025,
+      months: [
+        { month: 10, currentYearAverage: 89.3, previousYearAverage: 84.1 },
+        { month: 11, currentYearAverage: 90.3, previousYearAverage: 85.4 },
+      ],
+    },
+    yearlyKpiRateTrend: {
+      currentYear: 2026,
+      previousYear: 2025,
+      months: [
+        { month: 10, currentYearAverage: 66.7, previousYearAverage: 50.0 },
+        { month: 11, currentYearAverage: 50.0, previousYearAverage: 75.0 },
+      ],
+    },
   },
   operations: {
     onTimeCompletedCount: 142,
@@ -288,6 +304,7 @@ const MOCK_DASHBOARD: DepartmentEvaluationDashboard = {
     },
   ],
   generatedAt: '2026-11-16T08:00:00Z',
+  focusKpis: [{ id: 'kpi-2', code: 'KPI-02', name: 'Doanh số giải ngân cho vay', unit: 'tỷ' }],
 };
 
 describe('EvaluationsComponent', () => {
@@ -333,10 +350,12 @@ describe('EvaluationsComponent', () => {
     return (fixture.nativeElement as HTMLElement).textContent ?? '';
   }
 
-  it('loads department dashboard data and renders 5 ranking tiers A1..C in the chart legend', () => {
+  it('loads department dashboard data and renders ranking tier counts and unranked chip in the chart legend', () => {
     expect(component.departmentScore()).toBe(90.3);
     expect(component.tierItems().map((t) => t.tierCode)).toEqual(['A1', 'A2', 'A3', 'B', 'C']);
-    expect(fixture.nativeElement.querySelectorAll('.tier-mini-chip').length).toBe(5);
+    expect(fixture.nativeElement.querySelectorAll('.tier-mini-chip').length).toBe(6);
+    expect(text()).toContain('A1:');
+    expect(text()).not.toContain('≥95đ');
     expect(fixture.nativeElement.querySelector('.status-badge-open')).toBeNull();
   });
 
@@ -366,16 +385,27 @@ describe('EvaluationsComponent', () => {
     ]);
   });
 
-  it('renders 6-period trend bar chart, staff performance column chart, task distribution chart, and diverging bars', () => {
-    expect(component.trendBars().length).toBe(2);
-    expect(fixture.nativeElement.querySelectorAll('.trend-bar').length).toBe(2);
+  it('renders department performance line chart, attainment rate chart when expanded, focus KPIs, staff performance column chart, and task distribution chart', () => {
+    expect(
+      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-perf-line-chart'),
+    ).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-kpi-focus')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-kpi-rate-line-chart'),
+    ).toBeNull();
     expect(component.staffChartBars().length).toBe(2);
     expect(fixture.nativeElement.querySelectorAll('.staff-col-bar').length).toBe(2);
     expect(component.taskDistributionSegments().length).toBe(3);
     expect(fixture.nativeElement.querySelectorAll('.task-bar-row').length).toBe(3);
     component.toggleAllKpiGroups();
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-kpi-focus')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('app-perf-branch-line-chart.dept-kpi-rate-line-chart'),
+    ).toBeTruthy();
+    expect(component.kpiChartBars().length).toBe(2);
     expect(fixture.nativeElement.querySelectorAll('.item-row').length).toBe(2);
+    expect(fixture.nativeElement.querySelectorAll('.focus-kpi-row').length).toBe(1);
     expect(fixture.nativeElement.querySelectorAll('.total-row').length).toBe(1);
 
     component.setTaskViewMode('staff');

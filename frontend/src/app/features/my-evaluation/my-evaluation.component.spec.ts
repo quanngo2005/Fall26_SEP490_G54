@@ -307,7 +307,7 @@ describe('MyEvaluationComponent', () => {
 
     const badgeEl = fixture.debugElement.query(By.css('app-status-badge .badge'));
     expect(badgeEl).toBeTruthy();
-    expect(badgeEl.nativeElement.textContent).toContain('Published');
+    expect(badgeEl.nativeElement.textContent).toContain('Đã công bố');
   });
 
   it('renders 5 summary metric cards with initial Q2 values matching /form plus peer ranking in side column', () => {

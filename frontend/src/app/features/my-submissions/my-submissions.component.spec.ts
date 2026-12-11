@@ -302,7 +302,7 @@ describe('MySubmissionsComponent', () => {
     expect(root.querySelector('.mark.ok')?.getAttribute('aria-label')).toBe('Khớp');
     // A code with no import yet has nothing to compare.
     expect(root.textContent).toContain('Chưa có dữ liệu nhập về để so khớp.');
-    expect(root.textContent).toContain('95.000.000');
+    expect(root.textContent).toContain('95 triệu');
     expect(root.textContent).not.toContain('BR-31');
   });
 

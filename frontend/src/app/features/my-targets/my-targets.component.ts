@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, Observable, of, tap, throwError } from 'rxjs';
 import { EmployeeDetail } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
+import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -443,18 +444,11 @@ export class MyTargetsComponent extends LocalizedComponent {
     return changedYearCell(kpi);
   }
 
-  /** VND amounts scale to triệu / tỷ (D15); every other unit keeps the plain grouped number. */
-  protected number(value: number | null, unit?: string): string {
-    if (value === null) return '—';
-    if (unit?.toUpperCase() === 'VND') {
-      const vi = this.i18n.currentLanguage() === 'vi';
-      const abs = Math.abs(value);
-      if (abs >= 1_000_000_000)
-        return `${this.i18n.formatNumber(value / 1_000_000_000, 2)} ${vi ? 'tỷ' : 'bn'}`;
-      if (abs >= 1_000_000)
-        return `${this.i18n.formatNumber(value / 1_000_000, 2)} ${vi ? 'tr' : 'm'}`;
-    }
-    return this.i18n.formatNumber(value, 0);
+  /** Formats target/actual numbers compactly from millions upward (tỷ / triệu) and groups smaller numbers. */
+  protected number(value: number | null, _unit?: string): string {
+    void _unit;
+    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
+    return formatCompactNumber(value, { language, maxDecimals: 0 });
   }
 
   protected percent(value: number | null): string {

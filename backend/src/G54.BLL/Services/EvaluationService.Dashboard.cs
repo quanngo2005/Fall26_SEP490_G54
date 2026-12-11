@@ -3,6 +3,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Workflow;
+using G54.BLL.Dtos.Department;
 using G54.BLL.Dtos.Evaluation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -207,7 +208,6 @@ public sealed partial class EvaluationService
             kvp => kvp.Key,
             kvp => EvaluationProfileTree.Build(kvp.Value.EvaluationProfileItems));
 
-        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
         var openAppealSet = (await LoadOpenAppealEmployeesAsync(employeeIds, period, cancellationToken)).ToHashSet();
 
         var subjects = activeEmployees
@@ -254,7 +254,6 @@ public sealed partial class EvaluationService
             evalDict.TryGetValue(emp.Id, out var pe);
             var scored = pe is null ? null : scoredMap.GetValueOrDefault(emp.Id);
             previousScoredMap.TryGetValue(emp.Id, out var previousScored);
-            risksByEmployee.TryGetValue(emp.Id, out var empRisks);
 
             var (_, coachingPlan, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
             var hasOpenDispute = pe?.IsDisputedPending() == true || openAppealSet.Contains(emp.Id);
@@ -262,10 +261,8 @@ public sealed partial class EvaluationService
             var rawTotalScore = keepsStored ? pe!.TotalScore : scored?.TotalScore;
             var totalScore = RoundDashboardOrNull(rawTotalScore);
 
-            var proposedTier = rawTotalScore.HasValue
-                ? TierDeterminer.DetermineTier(rawTotalScore.Value, empRisks, downgradeConfig)
-                : null;
-            var tierCode = calibData?.CalibratedTier ?? proposedTier;
+            var isFinal = pe is not null && pe.Status == PerformanceEvaluationStatus.Final;
+            var tierCode = isFinal && !hasOpenDispute ? ResolveFinalTierCode(pe!) : null;
             var isPip = calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D");
 
             string rowStatus;
@@ -296,10 +293,11 @@ public sealed partial class EvaluationService
                 {
                     evaluatedCount++;
                 }
-                if (!string.IsNullOrWhiteSpace(tierCode))
-                {
-                    rankableTiers.Add(tierCode);
-                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(tierCode))
+            {
+                rankableTiers.Add(tierCode);
             }
 
             decimal? prevScore = previousScores.TryGetValue(emp.Id, out var ps) ? RoundDashboard(ps) : null;
@@ -358,6 +356,14 @@ public sealed partial class EvaluationService
             staffRows,
             cancellationToken);
         var trend = await BuildDashboardTrendAsync(period, selectablePeriods, employeeIds, average, cancellationToken);
+        var yearlyTrend = await BuildDashboardYearlyTrendAsync(period, selectablePeriods, employeeIds, average, cancellationToken);
+        var yearlyKpiRateTrend = await BuildDashboardYearlyKpiRateTrendAsync(
+            departmentIdToUse,
+            subtree,
+            period,
+            selectablePeriods,
+            cancellationToken);
+        var focusKpis = await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
 
         var performance = new DepartmentEvaluationPerformanceDto(
             average,
@@ -369,7 +375,9 @@ public sealed partial class EvaluationService
             pipCount,
             appealCount,
             kpiGroups,
-            trend);
+            trend,
+            yearlyTrend,
+            yearlyKpiRateTrend);
 
         var tierItems = BuildDashboardTierItems(downgradeConfig.Tiers, rankableTiers);
         var actionAlerts = BuildDashboardActionAlerts(staffRows);
@@ -390,7 +398,8 @@ public sealed partial class EvaluationService
             profileGroups,
             staffRows,
             timeProvider.GetUtcNow(),
-            availableDepartments);
+            availableDepartments,
+            focusKpis);
     }
 
     public async Task<DepartmentEvaluationDashboardExportDto> ExportDepartmentEvaluationDashboardAsync(
@@ -1102,6 +1111,105 @@ public sealed partial class EvaluationService
                 p.Name,
                 p.Id == period.Id ? currentAverage : MeanDashboard(byPeriod[p.Id])))
             .ToList();
+    }
+
+    private async Task<DepartmentYearlyTrendDto> BuildDashboardYearlyTrendAsync(
+        EvaluationPeriod period,
+        List<EvaluationPeriod> selectable,
+        List<Guid> employeeIds,
+        decimal? currentAverage,
+        CancellationToken cancellationToken)
+    {
+        var currentYear = period.StartDate.Year;
+        var previousYear = currentYear - 1;
+
+        var monthlyPeriods = selectable
+            .Where(p => p.PeriodType == PeriodType.Month
+                && (p.StartDate.Year == currentYear || p.StartDate.Year == previousYear))
+            .ToList();
+
+        ILookup<Guid, decimal> byPeriod = Enumerable.Empty<decimal>().ToLookup(_ => Guid.Empty);
+        if (monthlyPeriods.Count > 0 && employeeIds.Count > 0)
+        {
+            var periodIds = monthlyPeriods.Select(p => p.Id).ToList();
+            var scores = await db.PerformanceEvaluations
+                .AsNoTracking()
+                .Where(pe => periodIds.Contains(pe.EvaluationPeriodId) && employeeIds.Contains(pe.EmployeeId))
+                .Where(pe => pe.TotalScore != null && pe.Status != PerformanceEvaluationStatus.Draft)
+                .Select(pe => new { pe.EvaluationPeriodId, Score = pe.TotalScore!.Value })
+                .ToListAsync(cancellationToken);
+            byPeriod = scores.ToLookup(s => s.EvaluationPeriodId, s => s.Score);
+        }
+
+        var byYearMonth = monthlyPeriods.ToLookup(p => (p.StartDate.Year, p.StartDate.Month));
+        var months = Enumerable.Range(1, 12)
+            .Select(month =>
+            {
+                var currentMonthPeriods = byYearMonth[(currentYear, month)].ToList();
+                var currentVal = period.PeriodType == PeriodType.Month
+                    && period.StartDate.Year == currentYear
+                    && period.StartDate.Month == month
+                    ? currentAverage
+                    : MeanDashboard(currentMonthPeriods.SelectMany(p => byPeriod[p.Id]));
+                var previousVal = MeanDashboard(byYearMonth[(previousYear, month)].SelectMany(p => byPeriod[p.Id]));
+                return new DepartmentYearlyTrendMonthDto(month, currentVal, previousVal);
+            })
+            .ToList();
+
+        return new DepartmentYearlyTrendDto(currentYear, previousYear, months);
+    }
+
+    private async Task<DepartmentYearlyTrendDto> BuildDashboardYearlyKpiRateTrendAsync(
+        Guid departmentId,
+        List<Guid> subtree,
+        EvaluationPeriod period,
+        List<EvaluationPeriod> selectable,
+        CancellationToken cancellationToken)
+    {
+        var currentYear = period.StartDate.Year;
+        var previousYear = currentYear - 1;
+
+        var monthlyPeriods = selectable
+            .Where(p => p.PeriodType == PeriodType.Month
+                && (p.StartDate.Year == currentYear || p.StartDate.Year == previousYear))
+            .ToList();
+
+        var rateByPeriodId = new Dictionary<Guid, decimal?>();
+        foreach (var mp in monthlyPeriods)
+        {
+            var rows = await LoadDashboardKpiRowsAsync(departmentId, subtree, mp, cancellationToken);
+            if (rows.Count == 0)
+            {
+                rateByPeriodId[mp.Id] = null;
+                continue;
+            }
+
+            var metCount = rows.Count(r => (r.AchievementPercent ?? 0m) >= 100m);
+            rateByPeriodId[mp.Id] = Math.Round(metCount * 100m / rows.Count, 1, MidpointRounding.AwayFromZero);
+        }
+
+        var byYearMonth = monthlyPeriods.ToLookup(p => (p.StartDate.Year, p.StartDate.Month));
+        var months = Enumerable.Range(1, 12)
+            .Select(month =>
+            {
+                var currentRates = byYearMonth[(currentYear, month)]
+                    .Select(p => rateByPeriodId.GetValueOrDefault(p.Id))
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .ToList();
+                var previousRates = byYearMonth[(previousYear, month)]
+                    .Select(p => rateByPeriodId.GetValueOrDefault(p.Id))
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .ToList();
+                return new DepartmentYearlyTrendMonthDto(
+                    month,
+                    MeanDashboard(currentRates),
+                    MeanDashboard(previousRates));
+            })
+            .ToList();
+
+        return new DepartmentYearlyTrendDto(currentYear, previousYear, months);
     }
 
     private static List<DepartmentEvaluationTierItemDto> BuildDashboardTierItems(

@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RankingBoardStaffRow, RankingTierCode } from '../../../../core/evaluation.models';
+import { formatCompactNumber } from '../../../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../../../core/i18n/localized.component';
 import { StatusBadgeComponent } from '../../../../shared/ui';
 
@@ -51,7 +52,8 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   }
 
   formatNumber(value: number, maxDecimals?: number): string {
-    return this.i18n.formatNumber(value, maxDecimals);
+    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
+    return formatCompactNumber(value, { language, maxDecimals: maxDecimals ?? 1 });
   }
 
   onTierSelected(row: RankingBoardStaffRow, event: Event): void {
@@ -80,6 +82,24 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
     return this.localization.evaluations.departmentRanking.hoverRiskTitle.replace(
       '{count}',
       String(row.riskEvents.length),
+    );
+  }
+
+  incentiveCount(row: RankingBoardStaffRow): number {
+    return (
+      row.incentiveKpiCount ??
+      row.criteria.filter((criterion) => criterion.isIncentiveEligible).length
+    );
+  }
+
+  incentiveCriteria(row: RankingBoardStaffRow) {
+    return row.criteria.filter((criterion) => criterion.isIncentiveEligible);
+  }
+
+  incentiveTitleText(row: RankingBoardStaffRow): string {
+    return this.localization.evaluations.departmentRanking.hoverIncentiveTitle.replace(
+      '{count}',
+      String(this.incentiveCount(row)),
     );
   }
 

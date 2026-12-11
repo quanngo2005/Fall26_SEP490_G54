@@ -203,7 +203,7 @@
                               {{crit.weightPercent | appNumber: 2}}%
                             </td>
                             <td class="text-center font-mono" [ngClass]="critToneClass(crit)">
-                              {{crit.actualTargetDisplay}}
+                              {{formatActualTarget(crit.actualTargetDisplay)}}
                             </td>
                             <td class="text-center font-mono">
                               @if (crit.baselinePoints !== null) {

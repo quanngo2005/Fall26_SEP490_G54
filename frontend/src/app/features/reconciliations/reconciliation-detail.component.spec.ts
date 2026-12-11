@@ -215,7 +215,7 @@ describe('ReconciliationDetailComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('.kind-match').length).toBe(3);
     // The amount is never declared by the employee: it is shown as taken from the file, never as a "match".
     expect(body).toContain('Lấy theo file giao dịch');
-    expect(body).toContain('95.000.000 VND');
+    expect(body).toContain('95 triệu VND');
     expect(body).toContain('Không có bàn giao');
     expect(body).toContain('Để trống');
     expect(body).not.toContain('Refer ID');

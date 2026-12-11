@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { finalize, Observable, Subscription } from 'rxjs';
+import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { EvaluationFormTargetService } from '../../core/evaluation-form-target.service';
 import { EvaluationService } from '../../core/evaluation.service';
@@ -339,8 +340,15 @@ export class EvaluationFormComponent extends LocalizedComponent {
   /** Actual / target in the KPI's own unit, e.g. "22 / 20 account". */
   kpiActualTarget(item: EvaluationKpiItem): string {
     const empty = this.localization.evaluations.emptyValue;
-    const actual = item.actualValue === null ? empty : String(item.actualValue);
-    const target = item.targetValue === null ? empty : String(item.targetValue);
+    const language = this.i18n.currentLanguage() === 'en' ? 'en' : 'vi';
+    const actual =
+      item.actualValue === null
+        ? empty
+        : formatCompactNumber(item.actualValue, { language, maxDecimals: 1 });
+    const target =
+      item.targetValue === null
+        ? empty
+        : formatCompactNumber(item.targetValue, { language, maxDecimals: 1 });
     return `${actual} / ${target} ${item.unit}`.trim();
   }
 

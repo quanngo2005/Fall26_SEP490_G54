@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, switchMap, tap } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { RouteStateService } from '../../core/route-state.service';
+import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   ReconciliationDetail,
@@ -149,7 +150,10 @@ export class ReconciliationDetailComponent extends LocalizedComponent {
     const text = this.localization.reconciliation.detail;
     if (!hasImport) return text.notInFile;
     if (field.field === 'AMOUNT' && field.imported !== null) {
-      return `${this.i18n.formatNumber(Number(field.imported))} VND`;
+      return formatCompactNumber(Number(field.imported), {
+        language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
+        unit: 'VND',
+      });
     }
     return field.imported ?? text.emptyInFile;
   }

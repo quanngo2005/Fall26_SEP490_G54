@@ -28,6 +28,7 @@ import {
 import { ReconciliationService } from '../../core/reconciliation.service';
 import { canManageTransactionImport } from '../../core/transaction-import.guard';
 import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
+import { formatCompactNumber } from '../../shared/utils/number-format.util';
 import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
 import {
   SelectOption,
@@ -357,7 +358,9 @@ export class ReconciliationListComponent extends LocalizedComponent implements O
   protected amountText(amount: number | null): string {
     return amount === null
       ? this.localization.reconciliation.noValue
-      : this.i18n.formatNumber(amount);
+      : formatCompactNumber(amount, {
+          language: this.i18n.currentLanguage() === 'en' ? 'en' : 'vi',
+        });
   }
 
   protected showingText(): string {
