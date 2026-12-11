@@ -108,20 +108,19 @@
   gap: 8px;
 }
 
-.row-three {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-
-  .field {
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-
-  .field-checkbox {
-    display: flex;
+.field-checkbox {
+  .label {
+    display: inline-flex;
     align-items: center;
-    padding-top: 18px;
+    gap: 8px;
+    width: fit-content;
+    cursor: pointer;
+
+    input[type='checkbox'] {
+      flex: none;
+      margin: 0;
+      cursor: pointer;
+    }
   }
 }
 

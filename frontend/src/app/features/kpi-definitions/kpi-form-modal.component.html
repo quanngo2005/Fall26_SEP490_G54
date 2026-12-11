@@ -223,7 +223,18 @@
     </div>
 
     <h3 class="section">{{t.sectionConversion}}</h3>
-    <div class="row-three">
+    <div class="field field-checkbox">
+      <label class="label" for="kpi-incentive">
+        <input
+          id="kpi-incentive"
+          name="allowIncentive"
+          type="checkbox"
+          [(ngModel)]="values.allowIncentive"
+        />
+        {{t.fieldAllowIncentive}}
+      </label>
+    </div>
+    <div class="row">
       <div class="field">
         <label class="label" for="kpi-conversion-basis">{{t.fieldConversionBasis}}</label>
         <select
@@ -256,17 +267,6 @@
         @if (e.maxAchievementPercent) {
           <span class="field-error" role="alert">{{e.maxAchievementPercent}}</span>
         }
-      </div>
-      <div class="field field-checkbox">
-        <label class="label" for="kpi-incentive">
-          <input
-            id="kpi-incentive"
-            name="allowIncentive"
-            type="checkbox"
-            [(ngModel)]="values.allowIncentive"
-          />
-          {{t.fieldAllowIncentive}}
-        </label>
       </div>
     </div>
     <div class="equation">
