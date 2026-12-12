@@ -26,12 +26,8 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         }
 
         _database = $"g54_demoseed_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        // Migrated and seeded like the DbMigrator in Development: migrations first, then the development seed with demo accounts.
+        await TestSeedTemplate.CloneAsync(_database);
 
         ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
@@ -46,12 +42,6 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
             .UseInternalServiceProvider(provider)
             .Options);
         Provider = services.BuildServiceProvider();
-
-        await using var scope = Provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
-        // Same order as the DbMigrator in Development: migrations first, then the development seed with demo accounts.
-        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
     }
 
     /// <summary>
