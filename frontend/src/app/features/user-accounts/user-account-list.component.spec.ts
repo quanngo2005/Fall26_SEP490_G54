@@ -73,8 +73,11 @@ describe('UserAccountListComponent', () => {
     return fixture;
   }
 
-  it('renders rows without per-row action buttons', () => {
+  it('renders 5 columns without Department or duplicate Position/Role column and without per-row action buttons', () => {
     const el: HTMLElement = setup().nativeElement;
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['Username', 'Mã NV', 'Họ tên', 'Vị trí', 'Trạng thái']);
+    expect(el.querySelectorAll('.ui-filter-bar app-ui-select').length).toBe(2);
     const rows = el.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('nva.teller');

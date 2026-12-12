@@ -30,6 +30,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
     private Account _outsider = null!;
     private Role _staffRole = null!;
     private Department _otherDepartment = null!;
+    private JobPosition _jobPosition = null!;
     private Employee _eligibleEmployee = null!;
     private Employee _secondEligibleEmployee = null!;
 
@@ -401,7 +402,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userAccess);
         var changedPwd = await ExchangeAsync("GB-912-11-CHANGE", HttpMethod.Post, "/me/password", new
         {
-            currentPassword = resetTempPwd,
+            currentPassword = (string?)null,
             newPassword = "NewSecurePassword2026!",
             refreshToken = userRefresh,
         }, authNote: "Bearer token của tài khoản vừa đăng nhập bằng mật khẩu tạm");
@@ -420,6 +421,122 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
                 capturePath,
                 JsonSerializer.Serialize(captures, IndentedJson));
         }
+    }
+
+    [Fact]
+    public async Task CreateAccountManually_PersistsEmployeeAndAccountAndEnforcesUniqueness()
+    {
+        Authenticate(_admin);
+
+        using var createdResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.created",
+            roleId = _staffRole.Id,
+            mustChangePassword = false,
+            initialPassword = "ManualPassword2026!",
+            fullName = "Manual Created User",
+            email = "manual.created@example.test",
+            departmentId = _otherDepartment.Id,
+        });
+        var createdBody = await CheckAsync(createdResp, HttpStatusCode.Created);
+        Assert.Equal("ManualPassword2026!", createdBody.GetProperty("data").GetProperty("temporaryPassword").GetString());
+        var generatedCode = createdBody.GetProperty("data").GetProperty("account").GetProperty("employeeCode").GetString()!;
+        Assert.StartsWith("NV", generatedCode);
+
+        // Duplicate employee code -> 409 EMPLOYEE_CODE_EXISTS
+        using var dupCodeResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.dupcode",
+            roleId = _staffRole.Id,
+            employeeCode = generatedCode.ToLowerInvariant(),
+            fullName = "Dup Code",
+            email = "manual.dupcode@example.test",
+            departmentId = _otherDepartment.Id,
+            jobPositionId = _jobPosition.Id,
+        });
+        await CheckAsync(dupCodeResp, HttpStatusCode.Conflict, "EMPLOYEE_CODE_EXISTS");
+
+        // Duplicate email -> 409 EMAIL_EXISTS
+        using var dupEmailResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.dupemail",
+            roleId = _staffRole.Id,
+            employeeCode = "MAN002",
+            fullName = "Dup Email",
+            email = "MANUAL.CREATED@EXAMPLE.TEST",
+            departmentId = _otherDepartment.Id,
+            jobPositionId = _jobPosition.Id,
+        });
+        await CheckAsync(dupEmailResp, HttpStatusCode.Conflict, "EMAIL_EXISTS");
+
+        // Invalid email -> 400 VALIDATION_ERROR
+        using var badEmailResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.bademail",
+            roleId = _staffRole.Id,
+            employeeCode = "MAN003",
+            fullName = "Bad Email",
+            email = "not-an-email",
+            departmentId = _otherDepartment.Id,
+            jobPositionId = _jobPosition.Id,
+        });
+        await CheckAsync(badEmailResp, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+
+        // Unknown department -> 404 NOT_FOUND
+        using var badDeptResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.baddept",
+            roleId = _staffRole.Id,
+            employeeCode = "MAN004",
+            fullName = "Bad Dept",
+            email = "manual.baddept@example.test",
+            departmentId = Guid.NewGuid(),
+            jobPositionId = _jobPosition.Id,
+        });
+        await CheckAsync(badDeptResp, HttpStatusCode.NotFound, "NOT_FOUND");
+
+        // Unknown job position -> 404 NOT_FOUND
+        using var badPosResp = await _client.PostAsJsonAsync("/user-accounts", new
+        {
+            username = "manual.badpos",
+            roleId = _staffRole.Id,
+            employeeCode = "MAN005",
+            fullName = "Bad Pos",
+            email = "manual.badpos@example.test",
+            departmentId = _otherDepartment.Id,
+            jobPositionId = Guid.NewGuid(),
+        });
+        await CheckAsync(badPosResp, HttpStatusCode.NotFound, "NOT_FOUND");
+
+        // Login with custom initial password succeeds with mustChangePassword = false
+        _client.DefaultRequestHeaders.Authorization = null;
+        using var loginResp = await _client.PostAsJsonAsync("/auth/login", new
+        {
+            email = "manual.created@example.test",
+            password = "ManualPassword2026!",
+            rememberMe = false,
+        });
+        var loginText = await loginResp.Content.ReadAsStringAsync();
+        Assert.True(loginResp.StatusCode == HttpStatusCode.OK, loginText);
+        using var loginDoc = JsonDocument.Parse(loginText);
+        Assert.False(loginDoc.RootElement.GetProperty("user").GetProperty("mustChangePassword").GetBoolean());
+
+        // Check availability endpoint: suggests free email from Vietnamese name and detects conflicts across DB
+        Authenticate(_admin);
+        using var nameResp = await _client.GetAsync("/user-accounts/check-availability?fullName=" + Uri.EscapeDataString("Trương Duy Mạnh"));
+        var nameBody = await CheckAsync(nameResp, HttpStatusCode.OK);
+        Assert.True(nameBody.GetProperty("data").GetProperty("available").GetBoolean());
+        Assert.Equal("manh.truong@bpms.com", nameBody.GetProperty("data").GetProperty("suggestedEmail").GetString());
+
+        using var twoWordResp = await _client.GetAsync("/user-accounts/check-availability?fullName=" + Uri.EscapeDataString("Hoàng Anh"));
+        var twoWordBody = await CheckAsync(twoWordResp, HttpStatusCode.OK);
+        Assert.Equal("anh.hoang@bpms.com", twoWordBody.GetProperty("data").GetProperty("suggestedEmail").GetString());
+
+        // Existing email returns available=false and bumped suggestion
+        using var takenResp = await _client.GetAsync("/user-accounts/check-availability?email=" + Uri.EscapeDataString("manual.created@example.test"));
+        var takenBody = await CheckAsync(takenResp, HttpStatusCode.OK);
+        Assert.False(takenBody.GetProperty("data").GetProperty("available").GetBoolean());
+        Assert.Equal("manual.created1@example.test", takenBody.GetProperty("data").GetProperty("suggestedEmail").GetString());
     }
 
     private async Task<List<string?>> CodesAsync(string path)
@@ -478,12 +595,12 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         var now = DateTimeOffset.UtcNow;
         var department = new Department { Id = Guid.NewGuid(), Code = "D", Name = "Department", LevelType = DepartmentLevelType.Department };
         _otherDepartment = new Department { Id = Guid.NewGuid(), Code = "D2", Name = "Other", LevelType = DepartmentLevelType.Department };
-        var job = new JobPosition { Id = Guid.NewGuid(), Code = "J", Title = "Job" };
+        _jobPosition = new JobPosition { Id = Guid.NewGuid(), Code = "J", Title = "Job" };
         db.Departments.AddRange(department, _otherDepartment);
-        db.JobPositions.Add(job);
-        _admin = Person("ADMIN1", department.Id, job.Id, now);
-        _outsider = Person("OUTSIDE", department.Id, job.Id, now);
-        var staff = Person("STAFF1", _otherDepartment.Id, job.Id, now);
+        db.JobPositions.Add(_jobPosition);
+        _admin = Person("ADMIN1", department.Id, _jobPosition.Id, now);
+        _outsider = Person("OUTSIDE", department.Id, _jobPosition.Id, now);
+        var staff = Person("STAFF1", _otherDepartment.Id, _jobPosition.Id, now);
         staff.IsLocked = true;
         db.Accounts.AddRange(_admin, _outsider, staff);
         var adminRole = db.Roles.SingleOrDefault(role => role.Code == "SYSTEM_ADMIN")
@@ -504,7 +621,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
             FullName = "Phạm Minh Khoa",
             Email = "khoa.pham@example.test",
             DepartmentId = _otherDepartment.Id,
-            JobPositionId = job.Id,
+            JobPositionId = _jobPosition.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = now,
             UpdatedAt = now,
@@ -516,7 +633,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
             FullName = "Lê Thu Trang",
             Email = "trang.le@example.test",
             DepartmentId = _otherDepartment.Id,
-            JobPositionId = job.Id,
+            JobPositionId = _jobPosition.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = now,
             UpdatedAt = now,

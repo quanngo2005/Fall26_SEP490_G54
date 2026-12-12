@@ -345,7 +345,7 @@ public sealed class AdminAccountServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TheRoleOfAnAccountMustBeTheRoleOfItsJobPosition()
+    public async Task AdminCanManuallyAssignAnyActiveRoleOnUpdate()
     {
         var service = await SeedAsync();
         var salesHead = new JobPosition
@@ -372,22 +372,42 @@ public sealed class AdminAccountServiceTests : IDisposable
             LastSyncAt = Now,
             UpdatedAt = Now,
         };
-        _db.AddRange(salesHead, deptManager, head);
-        await _db.SaveChangesAsync();
-
-        var wrongCreate = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.CreateAccountAsync(new CreateUserAccountRequestDto(head.Id, "head", _admin.Id)));
-        Assert.Equal(ErrorCodes.RolePositionMismatch, wrongCreate.ErrorCode);
-
         var account = new Account { Id = Guid.NewGuid(), EmployeeId = head.Id, Username = "head", PasswordHash = "h", LastSyncAt = Now, UpdatedAt = Now };
-        _db.Accounts.Add(account);
+        _db.AddRange(salesHead, deptManager, head, account);
         await _db.SaveChangesAsync();
 
-        var wrongUpdate = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(_admin.Id)));
-        Assert.Equal(ErrorCodes.RolePositionMismatch, wrongUpdate.ErrorCode);
+        var assignedAdmin = await service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(_admin.Id));
+        Assert.Equal(_admin.Id, assignedAdmin.RoleId);
 
         var updated = await service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(deptManager.Id));
         Assert.Equal(deptManager.Id, updated.RoleId);
+    }
+
+    [Fact]
+    public async Task CreateAccount_RejectsInvalidInitialPasswordAndUnknownRole()
+    {
+        var service = await SeedAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.CreateAccountAsync(new CreateUserAccountRequestDto(
+            EmployeeId: null,
+            Username: "short.pwd",
+            RoleId: _admin.Id,
+            MustChangePassword: true,
+            InitialPassword: "1234567",
+            EmployeeCode: "NV901",
+            FullName: "Short Password",
+            Email: "short.pwd@x.local",
+            DepartmentId: _dept.Id,
+            JobPositionId: _position.Id)));
+
+        await Assert.ThrowsAsync<NotFoundException>(() => service.CreateAccountAsync(new CreateUserAccountRequestDto(
+            EmployeeId: null,
+            Username: "unknown.role",
+            RoleId: Guid.NewGuid(),
+            EmployeeCode: "NV902",
+            FullName: "Unknown Role",
+            Email: "unknown.role@x.local",
+            DepartmentId: _dept.Id,
+            JobPositionId: _position.Id)));
     }
 }

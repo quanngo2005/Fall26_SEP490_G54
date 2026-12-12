@@ -80,36 +80,56 @@ describe('ChangePasswordDialogComponent', () => {
   it('enables Change password only when every rule and the confirmation are satisfied', async () => {
     await open();
 
-    await fill('Current-Password-1', 'short1A');
+    await fill('Current-Password-1', 'Short1!');
     expect(submit().disabled).toBeTrue();
 
-    await fill('Current-Password-1', 'Brand-New-Password-2', 'Different-Password-2');
+    await fill('Current-Password-1', 'Abcdefg!', 'Different!1');
     expect(submit().disabled).toBeTrue();
     expect(root.textContent).toContain('Mật khẩu nhập lại không khớp');
 
-    await fill('Current-Password-1', 'Brand-New-Password-2');
+    await fill('Current-Password-1', 'Abcdefg!');
     expect(submit().disabled).toBeFalse();
   });
 
-  it('rejects a new password equal to the current one, without digits, or containing the email name', async () => {
+  it('rejects a new password equal to the current one, without uppercase, or without a special character', async () => {
     await open();
 
     await fill('Same-Password-1234', 'Same-Password-1234');
     expect(submit().disabled).toBeTrue();
 
-    await fill('Current-Password-1', 'onlyletterspassword');
+    await fill('Current-Password-1', 'lowercase!only');
     expect(submit().disabled).toBeTrue();
 
-    await fill('Current-Password-1', 'xx-CHAU.LE-secret-99');
+    await fill('Current-Password-1', 'NoSpecialChar1');
     expect(submit().disabled).toBeTrue();
   });
 
-  it('does not reject a password for a very short email name', async () => {
-    await open('a@x.test');
+  it('in forced mode hides current password, focuses new password, and submits with null currentPassword', async () => {
+    auth.changePassword.and.returnValue(of(session));
+    opener.focus();
+    fixture = TestBed.createComponent(ChangePasswordDialogComponent);
+    fixture.componentRef.setInput('forced', true);
+    fixture.componentRef.setInput('email', 'chau.le@progest.local');
+    changed = jasmine.createSpy('changed');
+    fixture.componentInstance.changed.subscribe(changed);
+    root = fixture.nativeElement;
+    await settle();
 
-    await fill('Current-Password-1', 'Aa-correct-horse-9-battery');
+    expect(root.querySelector('#current-password')).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector('#new-password'));
+    expect(root.querySelectorAll('.rules li').length).toBe(3);
 
+    await type('#new-password', 'Abcdefg!');
+    await type('#confirm-password', 'Abcdefg!');
     expect(submit().disabled).toBeFalse();
+
+    submit().click();
+    await settle();
+    expect(auth.changePassword).toHaveBeenCalledOnceWith({
+      currentPassword: null,
+      newPassword: 'Abcdefg!',
+    });
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('marks each rule as met or not met for assistive technology', async () => {

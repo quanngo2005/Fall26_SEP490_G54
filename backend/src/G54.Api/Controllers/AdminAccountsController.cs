@@ -52,6 +52,17 @@ public sealed class AdminAccountsController(IAdminAccountService service) : Cont
         return Ok(ApiResponse.Ok(employees, traceId: HttpContext.TraceIdentifier));
     }
 
+    [HttpGet("user-accounts/check-availability")]
+    [ProducesResponseType<ApiResponse<AccountAvailabilityDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<AccountAvailabilityDto>>> CheckAvailability(
+        [FromQuery] string? email,
+        [FromQuery] string? fullName,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.CheckAvailabilityAsync(email, fullName, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpGet("user-accounts/{id:guid}")]
     [ProducesResponseType<ApiResponse<UserAccountDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]

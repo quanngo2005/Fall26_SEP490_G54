@@ -58,10 +58,16 @@ export interface EligibleEmployee {
 }
 
 export interface CreateUserAccountPayload {
-  employeeId: string;
+  employeeId?: string | null;
   username: string;
   roleId: string;
   mustChangePassword: boolean;
+  initialPassword?: string | null;
+  employeeCode?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  departmentId?: string | null;
+  jobPositionId?: string | null;
 }
 
 export interface CreateUserAccountResult {
@@ -75,4 +81,9 @@ export interface UpdateUserAccountPayload {
 
 export interface ResetUserPasswordResult {
   temporaryPassword: string;
+}
+
+export interface AccountAvailability {
+  available: boolean;
+  suggestedEmail: string | null;
 }

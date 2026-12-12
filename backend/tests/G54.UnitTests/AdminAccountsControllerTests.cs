@@ -44,6 +44,9 @@ public sealed class AdminAccountsControllerTests
         var eligible = Assert.IsType<OkObjectResult>((await controller.GetEligibleEmployees(CancellationToken.None)).Result);
         Assert.Single(Assert.IsType<ApiResponse<IReadOnlyList<EligibleEmployeeDto>>>(eligible.Value).Data!);
 
+        var avail = Assert.IsType<OkObjectResult>((await controller.CheckAvailability("a@bpms.com", null, CancellationToken.None)).Result);
+        Assert.True(Assert.IsType<ApiResponse<AccountAvailabilityDto>>(avail.Value).Data!.Available);
+
         var detail = Assert.IsType<OkObjectResult>((await controller.GetAccountDetail(TargetId, CancellationToken.None)).Result);
         Assert.Equal(TargetId, Assert.IsType<ApiResponse<UserAccountDetailDto>>(detail.Value).Data!.Id);
 
@@ -107,6 +110,9 @@ public sealed class AdminAccountsControllerTests
         public Task<IReadOnlyList<EligibleEmployeeDto>> GetEligibleEmployeesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<EligibleEmployeeDto>>(
                 [new EligibleEmployeeDto(Guid.NewGuid(), "NV02", "Eligible", "D01", "Department 1", "Teller", "e@x.local", "HRM Sync", null, "eligible")]);
+
+        public Task<AccountAvailabilityDto> CheckAvailabilityAsync(string? email, string? fullName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new AccountAvailabilityDto(true, email ?? "user@bpms.com"));
 
         public Task<UserAccountDetailDto> GetAccountDetailAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(SampleDetail());

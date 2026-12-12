@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
@@ -18,6 +20,14 @@ public sealed partial class AdminAccountService(
 {
     [GeneratedRegex("^[a-z0-9._@-]{3,50}$", RegexOptions.Compiled)]
     private static partial Regex UsernameRegex();
+
+    [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled)]
+    private static partial Regex EmailRegex();
+
+    [GeneratedRegex(@"\d+$", RegexOptions.Compiled)]
+    private static partial Regex TrailingDigitsRegex();
+
+    private const string DefaultEmailDomain = "@bpms.com";
 
     public async Task<IReadOnlyList<RoleSummaryDto>> GetRolesAsync(CancellationToken cancellationToken = default)
     {
@@ -163,6 +173,132 @@ public sealed partial class AdminAccountService(
         }).ToList();
     }
 
+    public async Task<AccountAvailabilityDto> CheckAvailabilityAsync(
+        string? email,
+        string? fullName,
+        CancellationToken cancellationToken = default)
+    {
+        var rawEmail = (email ?? string.Empty).Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(rawEmail))
+        {
+            var normalized = rawEmail.Contains('@', StringComparison.Ordinal)
+                ? rawEmail
+                : $"{rawEmail}{DefaultEmailDomain}";
+            var atIndex = normalized.IndexOf('@', StringComparison.Ordinal);
+            var localPart = atIndex > 0 ? normalized[..atIndex] : normalized;
+            var domain = atIndex > 0 ? normalized[atIndex..] : DefaultEmailDomain;
+            var stem = TrailingDigitsRegex().Replace(localPart, string.Empty);
+            if (string.IsNullOrWhiteSpace(stem))
+            {
+                stem = localPart;
+            }
+
+            var taken = await LoadTakenIdentifiersAsync(stem, domain, cancellationToken);
+            var available = !taken.Contains(normalized) && !taken.Contains(localPart);
+            var suggested = available ? normalized : PickNextAvailableEmail(stem, domain, taken);
+            return new AccountAvailabilityDto(available, suggested);
+        }
+
+        var baseLocal = BaseEmailLocalPartFromName(fullName ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(baseLocal))
+        {
+            return new AccountAvailabilityDto(false, null);
+        }
+
+        var takenForName = await LoadTakenIdentifiersAsync(baseLocal, DefaultEmailDomain, cancellationToken);
+        var suggestedForName = PickNextAvailableEmail(baseLocal, DefaultEmailDomain, takenForName);
+        return new AccountAvailabilityDto(true, suggestedForName);
+    }
+
+    private async Task<HashSet<string>> LoadTakenIdentifiersAsync(
+        string stem,
+        string domain,
+        CancellationToken cancellationToken)
+    {
+        var prefixPattern = LikePattern.Exact(stem) + "%";
+        var usernames = await dbContext.Accounts
+            .AsNoTracking()
+            .Where(a => EF.Functions.ILike(a.Username, prefixPattern, LikePattern.Escape))
+            .Select(a => a.Username)
+            .ToListAsync(cancellationToken);
+
+        var emails = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => EF.Functions.ILike(e.Email, prefixPattern, LikePattern.Escape))
+            .Select(e => e.Email)
+            .ToListAsync(cancellationToken);
+
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in usernames.Concat(emails))
+        {
+            var lower = item.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(lower))
+            {
+                continue;
+            }
+
+            taken.Add(lower);
+            if (lower.EndsWith(domain, StringComparison.OrdinalIgnoreCase))
+            {
+                taken.Add(lower[..^domain.Length]);
+            }
+        }
+
+        return taken;
+    }
+
+    private static string PickNextAvailableEmail(string stem, string domain, HashSet<string> taken)
+    {
+        var first = $"{stem}{domain}";
+        if (!taken.Contains(first) && !taken.Contains(stem))
+        {
+            return first;
+        }
+
+        var suffix = 1;
+        while (true)
+        {
+            var local = $"{stem}{suffix}";
+            var candidate = $"{local}{domain}";
+            if (!taken.Contains(candidate) && !taken.Contains(local))
+            {
+                return candidate;
+            }
+
+            suffix++;
+        }
+    }
+
+    private static string BaseEmailLocalPartFromName(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+        {
+            return string.Empty;
+        }
+
+        var replaced = fullName.Replace('đ', 'd').Replace('Đ', 'd');
+        var decomposed = replaced.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (var c in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            var lower = char.ToLowerInvariant(c);
+            sb.Append((lower is >= 'a' and <= 'z') || (lower is >= '0' and <= '9') ? lower : ' ');
+        }
+
+        var words = sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length switch
+        {
+            0 => string.Empty,
+            1 => words[0],
+            _ => $"{words[^1]}.{words[0]}",
+        };
+    }
+
     public async Task<UserAccountDetailDto> GetAccountDetailAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var account = await dbContext.Accounts
@@ -258,33 +394,19 @@ public sealed partial class AdminAccountService(
         var username = (request.Username ?? string.Empty).Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(username) || !UsernameRegex().IsMatch(username))
         {
-            throw new ValidationException("Tên đăng nhập phải từ 3–50 ký tự chữ thường, số hoặc dấu chấm, gạch ngang, gạch dưới.");
+            throw new ValidationException("Tên đăng nhập phải từ 3–50 ký tự chữ thường, số hoặc dấu chấm, @, gạch ngang, gạch dưới.");
         }
 
-        var employee = await dbContext.Employees
-            .Include(candidate => candidate.Account)
-            .SingleOrDefaultAsync(candidate => candidate.Id == request.EmployeeId, cancellationToken)
-            ?? throw new NotFoundException("Nhân sự", request.EmployeeId);
-
-        if (employee.Status == EmployeeStatus.Terminated)
+        string? manualPassword = string.IsNullOrEmpty(request.InitialPassword) ? null : request.InitialPassword;
+        if (manualPassword is not null && (manualPassword.Length < 8 || manualPassword.Length > 100))
         {
-            throw new ValidationException("Không thể tạo tài khoản cho nhân sự đã nghỉ việc.");
+            throw new ValidationException("Mật khẩu ban đầu phải từ 8 đến 100 ký tự.");
         }
 
-        if (employee.Account is not null)
-        {
-            throw new ConflictException(ErrorCodes.GetDefaultMessage(ErrorCodes.AccountExists), ErrorCodes.AccountExists);
-        }
-
-        var roleExists = await dbContext.Roles
+        var role = await dbContext.Roles
             .AsNoTracking()
-            .AnyAsync(role => role.Id == request.RoleId && role.Status == RecordStatus.Active, cancellationToken);
-        if (!roleExists)
-        {
-            throw new NotFoundException("Vai trò", request.RoleId);
-        }
-
-        await EnsureRoleMatchesPositionAsync(employee.Id, request.RoleId, cancellationToken);
+            .SingleOrDefaultAsync(r => r.Id == request.RoleId && r.Status == RecordStatus.Active, cancellationToken)
+            ?? throw new NotFoundException("Vai trò", request.RoleId);
 
         var exactPattern = LikePattern.Exact(username);
         var usernameTaken = await dbContext.Accounts
@@ -296,7 +418,9 @@ public sealed partial class AdminAccountService(
         }
 
         var now = DateTimeOffset.UtcNow;
-        var temporaryPassword = TemporaryPassword.Generate();
+        var employee = await ResolveOrCreateEmployeeForAccountAsync(request, role.Code, now, cancellationToken);
+
+        var temporaryPassword = manualPassword ?? TemporaryPassword.Generate();
         var account = new Account
         {
             Id = Guid.NewGuid(),
@@ -330,6 +454,162 @@ public sealed partial class AdminAccountService(
         return new CreateUserAccountResultDto(detail, temporaryPassword);
     }
 
+    private async Task<Employee> ResolveOrCreateEmployeeForAccountAsync(
+        CreateUserAccountRequestDto request,
+        string roleCode,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (request.EmployeeId is { } employeeId && employeeId != Guid.Empty)
+        {
+            var existing = await dbContext.Employees
+                .Include(candidate => candidate.Account)
+                .SingleOrDefaultAsync(candidate => candidate.Id == employeeId, cancellationToken)
+                ?? throw new NotFoundException("Nhân sự", employeeId);
+
+            if (existing.Status == EmployeeStatus.Terminated)
+            {
+                throw new ValidationException("Không thể tạo tài khoản cho nhân sự đã nghỉ việc.");
+            }
+
+            if (existing.Account is not null)
+            {
+                throw new ConflictException(ErrorCodes.GetDefaultMessage(ErrorCodes.AccountExists), ErrorCodes.AccountExists);
+            }
+
+            return existing;
+        }
+
+        var employeeCode = (request.EmployeeCode ?? string.Empty).Trim();
+        var fullName = (request.FullName ?? string.Empty).Trim();
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+
+        if (employeeCode.Length > 50)
+        {
+            throw new ValidationException("Mã nhân viên tối đa 50 ký tự.");
+        }
+
+        if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 200)
+        {
+            throw new ValidationException("Họ tên nhân sự là bắt buộc và tối đa 200 ký tự.");
+        }
+
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 255 || !EmailRegex().IsMatch(email))
+        {
+            throw new ValidationException("Email nhân sự không hợp lệ.");
+        }
+
+        if (request.DepartmentId is not { } departmentId || departmentId == Guid.Empty)
+        {
+            throw new ValidationException("Phòng ban là bắt buộc khi tạo tài khoản thủ công.");
+        }
+
+        var departmentExists = await dbContext.Departments
+            .AsNoTracking()
+            .AnyAsync(dept => dept.Id == departmentId && dept.Status == RecordStatus.Active, cancellationToken);
+        if (!departmentExists)
+        {
+            throw new NotFoundException("Phòng ban", departmentId);
+        }
+
+        Guid jobPositionId;
+        if (request.JobPositionId is { } explicitPositionId && explicitPositionId != Guid.Empty)
+        {
+            var positionExists = await dbContext.JobPositions
+                .AsNoTracking()
+                .AnyAsync(pos => pos.Id == explicitPositionId && pos.Status == RecordStatus.Active, cancellationToken);
+            if (!positionExists)
+            {
+                throw new NotFoundException("Vị trí công việc", explicitPositionId);
+            }
+
+            jobPositionId = explicitPositionId;
+        }
+        else
+        {
+            var defaultPosCode = PositionMapping.DefaultJobPositionCodeForRole(roleCode);
+            var resolvedPositionId = defaultPosCode is not null
+                ? await dbContext.JobPositions
+                    .AsNoTracking()
+                    .Where(pos => pos.Status == RecordStatus.Active && pos.Code == defaultPosCode)
+                    .Select(pos => (Guid?)pos.Id)
+                    .FirstOrDefaultAsync(cancellationToken)
+                : null;
+            resolvedPositionId ??= await dbContext.JobPositions
+                .AsNoTracking()
+                .Where(pos => pos.Status == RecordStatus.Active)
+                .OrderBy(pos => pos.Code)
+                .Select(pos => (Guid?)pos.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            jobPositionId = resolvedPositionId
+                ?? throw new ValidationException("Chưa có vị trí công việc hoạt động để tạo hồ sơ nhân sự.");
+        }
+
+        if (string.IsNullOrWhiteSpace(employeeCode))
+        {
+            employeeCode = await GenerateNextEmployeeCodeAsync(cancellationToken);
+        }
+        else
+        {
+            var codePattern = LikePattern.Exact(employeeCode);
+            if (await dbContext.Employees.AsNoTracking().AnyAsync(e => EF.Functions.ILike(e.EmployeeCode, codePattern, LikePattern.Escape), cancellationToken))
+            {
+                throw new ConflictException(ErrorCodes.GetDefaultMessage(ErrorCodes.EmployeeCodeExists), ErrorCodes.EmployeeCodeExists);
+            }
+        }
+
+        var emailPattern = LikePattern.Exact(email);
+        if (await dbContext.Employees.AsNoTracking().AnyAsync(e => EF.Functions.ILike(e.Email, emailPattern, LikePattern.Escape), cancellationToken))
+        {
+            throw new ConflictException(ErrorCodes.GetDefaultMessage(ErrorCodes.EmailExists), ErrorCodes.EmailExists);
+        }
+
+        var created = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = employeeCode,
+            FullName = fullName,
+            Email = email,
+            DepartmentId = departmentId,
+            JobPositionId = jobPositionId,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = now,
+            UpdatedAt = now,
+        };
+        dbContext.Employees.Add(created);
+        return created;
+    }
+
+    private async Task<string> GenerateNextEmployeeCodeAsync(CancellationToken cancellationToken)
+    {
+        var existingCodes = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => EF.Functions.ILike(e.EmployeeCode, "NV%", LikePattern.Escape))
+            .Select(e => e.EmployeeCode)
+            .ToListAsync(cancellationToken);
+
+        var max = 0;
+        var used = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
+        foreach (var code in existingCodes)
+        {
+            if (code.Length > 2 && int.TryParse(code[2..], out var number) && number > max)
+            {
+                max = number;
+            }
+        }
+
+        var next = max + 1;
+        string candidate;
+        do
+        {
+            candidate = $"NV{next:D3}";
+            next++;
+        }
+        while (used.Contains(candidate));
+
+        return candidate;
+    }
+
     public async Task<UserAccountDetailDto> UpdateAccountAsync(
         Guid id,
         UpdateUserAccountRequestDto request,
@@ -356,8 +636,6 @@ public sealed partial class AdminAccountService(
             throw new NotFoundException("Vai trò", request.RoleId);
         }
 
-        await EnsureRoleMatchesPositionAsync(account.EmployeeId, request.RoleId, cancellationToken);
-
         var currentRoles = account.UserRoles.ToList();
         if (currentRoles.Count != 1 || currentRoles[0].RoleId != request.RoleId)
         {
@@ -373,34 +651,6 @@ public sealed partial class AdminAccountService(
         }
 
         return await GetAccountDetailAsync(account.Id, cancellationToken);
-    }
-
-    /// <summary>
-    /// The role of an account follows the employee's job position (<see cref="PositionMapping"/>). A position with no mapping
-    /// (e.g. one created outside the import template) accepts any active role.
-    /// </summary>
-    private async Task EnsureRoleMatchesPositionAsync(Guid employeeId, Guid roleId, CancellationToken cancellationToken)
-    {
-        var positionCode = await dbContext.Employees
-            .AsNoTracking()
-            .Where(employee => employee.Id == employeeId)
-            .Select(employee => employee.JobPosition.Code)
-            .SingleAsync(cancellationToken);
-        var expectedRoleCode = PositionMapping.RoleCodeFor(positionCode);
-        if (expectedRoleCode is null)
-        {
-            return;
-        }
-
-        var roleCode = await dbContext.Roles
-            .AsNoTracking()
-            .Where(role => role.Id == roleId)
-            .Select(role => role.Code)
-            .SingleAsync(cancellationToken);
-        if (!string.Equals(roleCode, expectedRoleCode, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessRuleException(ErrorCodes.RolePositionMismatch);
-        }
     }
 
     public async Task<ResetUserPasswordResultDto> ResetPasswordAsync(

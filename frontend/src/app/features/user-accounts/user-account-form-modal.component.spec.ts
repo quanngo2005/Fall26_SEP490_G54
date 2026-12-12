@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { environment } from '../../../environments/environment';
@@ -10,6 +10,7 @@ const roles = [
   { id: 'r1', code: 'TELLER', name: 'Teller', isSystem: true },
   { id: 'r2', code: 'SALES', name: 'Sales Officer', isSystem: true },
 ];
+const departments = [{ id: 'd1', code: 'PGD-01', name: 'Phòng Giao dịch 1' }];
 const url = `${environment.apiUrl}/user-accounts`;
 
 describe('UserAccountFormModalComponent', () => {
@@ -30,6 +31,7 @@ describe('UserAccountFormModalComponent', () => {
     const fixture = TestBed.createComponent(UserAccountFormModalComponent);
     fixture.componentRef.setInput('account', account);
     fixture.componentRef.setInput('roles', roles);
+    fixture.componentRef.setInput('departments', departments);
     fixture.detectChanges();
     return fixture;
   }
@@ -84,9 +86,15 @@ describe('UserAccountFormModalComponent', () => {
       username: 'vtg.so',
       roleId: 'r2',
       mustChangePassword: true,
+      initialPassword: null,
     });
-    req.flush({ success: true, status: 201, data: { account: {}, temporaryPassword: 'Tmp#1' } });
+    req.flush({
+      success: true,
+      status: 201,
+      data: { account: { username: 'vtg.so' }, temporaryPassword: 'Tmp#1' },
+    });
     fixture.detectChanges();
+    expect((el.querySelector('#created-username') as HTMLInputElement).value).toBe('vtg.so');
     expect((el.querySelector('#temp-password') as HTMLInputElement).value).toBe('Tmp#1');
 
     let closed = false;
@@ -135,7 +143,7 @@ describe('UserAccountFormModalComponent', () => {
     ).toContain('Username đã tồn tại');
   });
 
-  it('warns when the edited role differs from the position suggestion and PUTs the new role', async () => {
+  it('updates the edited role directly via PUT without position mismatch warning', async () => {
     const account = {
       id: 'a1',
       username: 'nva.teller',
@@ -149,13 +157,199 @@ describe('UserAccountFormModalComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector('.callout.is-warning')).toBeNull();
     await chooseOption(fixture, '#account-role', 'Sales Officer');
-    expect(el.querySelector('.callout.is-warning')?.textContent).toContain('Sales Officer');
+    expect(el.querySelector('.callout.is-warning')).toBeNull();
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     const req = http.expectOne(`${url}/a1`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ roleId: 'r2' });
     req.flush({ success: true, status: 200, data: { ...account, roleId: 'r2' } });
   });
+
+  it('auto-switches to manual mode when no eligible employees exist and submits manual account with custom password and role', async () => {
+    const fixture = create(null);
+    http.expectOne(`${url}/eligible-employees`).flush({
+      success: true,
+      status: 200,
+      data: [],
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('#account-mode-manual')?.classList.contains('is-active')).toBe(true);
+    expect(el.querySelector('.modal-subtitle')?.textContent).not.toContain('SCR-ADM');
+
+    const setInput = (selector: string, value: string) => {
+      const input = el.querySelector(selector) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    expect(el.querySelector('#manual-emp-code')).toBeNull();
+    expect(el.querySelector('#account-username')).toBeNull();
+    setInput('#manual-full-name', 'Lê Thủ Công');
+    setInput('#manual-email', 'thucong');
+    expect(el.querySelector('.input-suffix')?.textContent?.trim()).toBe('@bpms.com');
+    await chooseOption(fixture, '#manual-department', 'Phòng Giao dịch 1');
+    http
+      .match((r) => r.url === `${url}/check-availability`)
+      .forEach((r) =>
+        r.flush({
+          success: true,
+          status: 200,
+          data: { available: true, suggestedEmail: 'thucong@bpms.com' },
+        }),
+      );
+    expect(el.querySelector('#manual-position')).toBeNull();
+    await chooseOption(fixture, '#account-role', 'Sales Officer');
+    setInput('#account-initial-password', 'SecretPass#2026');
+
+    const checkbox = el.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(checkbox.disabled).toBe(false);
+    checkbox.click();
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const req = http.expectOne(url);
+    expect(req.request.body).toEqual({
+      employeeId: null,
+      username: 'thucong@bpms.com',
+      roleId: 'r2',
+      mustChangePassword: false,
+      initialPassword: 'SecretPass#2026',
+      fullName: 'Lê Thủ Công',
+      email: 'thucong@bpms.com',
+      departmentId: 'd1',
+    });
+    req.flush({
+      success: true,
+      status: 201,
+      data: { account: { username: 'thucong@bpms.com' }, temporaryPassword: 'SecretPass#2026' },
+    });
+    fixture.detectChanges();
+    expect((el.querySelector('#created-username') as HTMLInputElement).value).toBe(
+      'thucong@bpms.com',
+    );
+    expect((el.querySelector('#temp-password') as HTMLInputElement).value).toBe('SecretPass#2026');
+  });
+
+  it('displays email conflict error in manual mode', async () => {
+    const fixture = create(null);
+    http.expectOne(`${url}/eligible-employees`).flush({
+      success: true,
+      status: 200,
+      data: [],
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const setInput = (selector: string, value: string) => {
+      const input = el.querySelector(selector) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    setInput('#manual-full-name', 'Test User');
+    setInput('#manual-email', 'dup');
+    await chooseOption(fixture, '#manual-department', 'Phòng Giao dịch 1');
+    http
+      .match((r) => r.url === `${url}/check-availability`)
+      .forEach((r) =>
+        r.flush({
+          success: true,
+          status: 200,
+          data: { available: true, suggestedEmail: 'dup@bpms.com' },
+        }),
+      );
+    await chooseOption(fixture, '#account-role', 'Teller');
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    http
+      .expectOne(url)
+      .flush(
+        { success: false, status: 409, errorCode: 'EMAIL_EXISTS', data: null },
+        { status: 409, statusText: 'Conflict' },
+      );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    http
+      .match((r) => r.url === `${url}/check-availability`)
+      .forEach((r) =>
+        r.flush({
+          success: true,
+          status: 200,
+          data: { available: false, suggestedEmail: 'dup1@bpms.com' },
+        }),
+      );
+    fixture.detectChanges();
+    expect(el.querySelector('.field-error')?.textContent).toContain('Email');
+  });
+
+  it('auto-generates email from Vietnamese full name via debounced API check and blocks taken email with 1-click suggestion', fakeAsync(() => {
+    const fixture = create(null);
+    http.expectOne(`${url}/eligible-employees`).flush({
+      success: true,
+      status: 200,
+      data: [],
+    });
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const setInput = (selector: string, value: string) => {
+      const input = el.querySelector(selector) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const emailInput = () => el.querySelector('#manual-email') as HTMLInputElement;
+    const submitBtn = () => el.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+    // 1. Typing Vietnamese name triggers immediate preview + debounced server check
+    setInput('#manual-full-name', 'Trương Duy Mạnh');
+    tick();
+    fixture.detectChanges();
+    expect(emailInput().value).toBe('manh.truong');
+
+    tick(300);
+    const nameReq = http.expectOne((r) => r.url === `${url}/check-availability`);
+    expect(nameReq.request.params.get('fullName')).toBe('Trương Duy Mạnh');
+    nameReq.flush({
+      success: true,
+      status: 200,
+      data: { available: true, suggestedEmail: 'manh.truong1@bpms.com' },
+    });
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    expect(emailInput().value).toBe('manh.truong1');
+    expect(el.querySelector('.field-success')?.textContent).toContain('Có thể sử dụng');
+
+    // 2. Typing a taken email manually disables submit and shows 1-click suggestion
+    setInput('#manual-email', 'manh.truong');
+    tick(300);
+    const emailReq = http.expectOne((r) => r.url === `${url}/check-availability`);
+    expect(emailReq.request.params.get('email')).toBe('manh.truong@bpms.com');
+    emailReq.flush({
+      success: true,
+      status: 200,
+      data: { available: false, suggestedEmail: 'manh.truong2@bpms.com' },
+    });
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    expect(submitBtn().disabled).toBe(true);
+    expect(el.querySelector('.availability-row')?.textContent).toContain('manh.truong2@bpms.com');
+
+    // 3. Clicking "Dùng gợi ý" applies suggestion and re-enables submit
+    (el.querySelector('.availability-row .link-button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    expect(emailInput().value).toBe('manh.truong2');
+    expect(submitBtn().disabled).toBe(false);
+    expect(el.querySelector('.field-success')?.textContent).toContain('Có thể sử dụng');
+  }));
 });

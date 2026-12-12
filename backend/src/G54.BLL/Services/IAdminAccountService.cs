@@ -15,6 +15,11 @@ public interface IAdminAccountService
 
     Task<IReadOnlyList<EligibleEmployeeDto>> GetEligibleEmployeesAsync(CancellationToken cancellationToken = default);
 
+    Task<AccountAvailabilityDto> CheckAvailabilityAsync(
+        string? email,
+        string? fullName,
+        CancellationToken cancellationToken = default);
+
     Task<UserAccountDetailDto> GetAccountDetailAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<CreateUserAccountResultDto> CreateAccountAsync(
