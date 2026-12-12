@@ -110,6 +110,41 @@ describe('I18nService', () => {
     });
   });
 
+  describe('formatBillion', () => {
+    it('shortens billions that fit the decimals without losing a digit', () => {
+      expect(service.formatBillion(1_000_000_000)).toBe('1 tỷ');
+      expect(service.formatBillion(2_500_000_000)).toBe('2,5 tỷ');
+      expect(service.formatBillion(1_230_000_000)).toBe('1,23 tỷ');
+      expect(service.formatBillion(-3_450_000_000)).toBe('-3,45 tỷ');
+      expect(service.formatBillion(1_234_000_000, 3)).toBe('1,234 tỷ');
+    });
+
+    it('keeps the full number when shortening would drop non-zero digits', () => {
+      expect(service.formatBillion(1_234_567_890)).toBe('1.234.567.890');
+      expect(service.formatBillion(-3_456_000_000)).toBe('-3.456.000.000');
+      expect(service.formatBillion(8_999_666_668)).toBe('8.999.666.668');
+      expect(service.formatBillion(1_234_500_000, 3)).toBe('1.234.500.000');
+    });
+
+    it('keeps the full number below a billion', () => {
+      expect(service.formatBillion(999_999_999)).toBe('999.999.999');
+      expect(service.formatBillion(12.345)).toBe('12,345');
+      expect(service.formatBillion(0)).toBe('0');
+    });
+
+    it('returns zero for missing or non-finite values', () => {
+      expect(service.formatBillion(null)).toBe('0');
+      expect(service.formatBillion(undefined)).toBe('0');
+      expect(service.formatBillion(NaN)).toBe('0');
+      expect(service.formatBillion(Infinity)).toBe('0');
+    });
+
+    it('uses the English label with the same number separators', () => {
+      service.setLanguage('en');
+      expect(service.formatBillion(2_500_000_000)).toBe('2,5 billion');
+    });
+  });
+
   describe('formatNumber', () => {
     it('should format numbers with Vietnamese dot thousand separator and comma decimal', () => {
       expect(service.formatNumber(1234567)).toBe('1.234.567');

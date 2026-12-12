@@ -170,6 +170,7 @@
       },
       "common": {
         "close": "Đóng",
+        "billion": "tỷ",
         "mainNavigation": "Điều hướng chính",
         "pageInformation": "Thông tin trang",
         "details": "Chi tiết",
@@ -6772,6 +6773,7 @@
       },
       "common": {
         "close": "Close",
+        "billion": "billion",
         "mainNavigation": "Main navigation",
         "pageInformation": "Page information",
         "details": "Details",

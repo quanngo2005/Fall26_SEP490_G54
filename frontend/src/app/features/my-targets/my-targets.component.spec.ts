@@ -168,7 +168,7 @@ describe('MyTargetsComponent', () => {
           provide: I18nService,
           useValue: jasmine.createSpyObj(
             'I18nService',
-            ['formatNumber', 'formatDate', 'translate'],
+            ['formatNumber', 'formatBillion', 'formatDate', 'translate'],
             {
               localization: new I18nService().localization,
               currentLanguage: () => 'vi',
@@ -189,6 +189,9 @@ describe('MyTargetsComponent', () => {
       .compileComponents();
 
     const i18n = TestBed.inject(I18nService);
+    const formatter = new I18nService();
+    formatter.currentLanguage.set('vi');
+    (i18n.formatBillion as jasmine.Spy).and.callFake(formatter.formatBillion.bind(formatter));
     (i18n.formatNumber as jasmine.Spy).and.callFake((v: number | null) =>
       v === null ? 'N/A' : String(v),
     );
@@ -224,6 +227,27 @@ describe('MyTargetsComponent', () => {
     const cards = root(fixture).querySelectorAll('.summary-card strong');
     expect(text(cards[0])).toBe('2');
     expect(root(fixture).querySelectorAll('.targets-table tbody tr').length).toBe(2);
+  });
+
+  it('formats VND targets in billions or as full amounts and keeps the count display', async () => {
+    const data = yearData();
+    api.year.and.returnValue(
+      of({
+        ...data,
+        kpis: [
+          { ...data.kpis[0], unit: 'vnd', year: 2_500_000_000, q1: 950_000_000 },
+          data.kpis[1],
+        ],
+      }),
+    );
+
+    const fixture = await create();
+    const rows = root(fixture).querySelectorAll('.targets-table tbody tr');
+    expect(text(rows[0])).toContain('2,5 tỷ');
+    expect(text(rows[0])).toContain('950.000.000');
+    const countCells = Array.from(rows[1].querySelectorAll('.num-col'), (cell) => text(cell));
+    expect(countCells).toContain('30');
+    expect(countCells).toContain('—');
   });
 
   it('opens the confirm dialog then confirms', async () => {

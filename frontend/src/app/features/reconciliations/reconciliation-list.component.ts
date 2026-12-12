@@ -357,7 +357,7 @@ export class ReconciliationListComponent extends LocalizedComponent implements O
   protected amountText(amount: number | null): string {
     return amount === null
       ? this.localization.reconciliation.noValue
-      : this.i18n.formatNumber(amount);
+      : this.i18n.formatBillion(amount);
   }
 
   protected showingText(): string {

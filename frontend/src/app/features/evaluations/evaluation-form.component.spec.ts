@@ -254,6 +254,36 @@ describe('EvaluationFormComponent', () => {
     expect(body).toContain('RSK-1');
   });
 
+  it('formats target and actual values in billions for VND and VNĐ units', async () => {
+    TestBed.inject(I18nService).setLanguage('vi');
+    const [deposit, customers] = quantitativeGroup.kpiItems;
+    await create(
+      buildForm({
+        criteriaGroups: [
+          {
+            ...quantitativeGroup,
+            kpiItems: [
+              { ...deposit, unit: 'vnd', targetValue: 2_500_000_000, actualValue: 1_000_000_000 },
+              {
+                ...deposit,
+                kpiDefinitionId: 'k3',
+                unit: 'vnđ',
+                targetValue: 3_000_000_000,
+                actualValue: 1_250_000_000,
+              },
+              { ...customers, targetValue: 20, actualValue: 12.5 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const body = (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ');
+    expect(body).toContain('1 tỷ / 2,5 tỷ vnd');
+    expect(body).toContain('1,25 tỷ / 3 tỷ vnđ');
+    expect(body).toContain('12.5 / 20 clients');
+  });
+
   it('does not show any qualitative input', async () => {
     await create();
     expect(fixture.nativeElement.querySelector('input')).toBeNull();

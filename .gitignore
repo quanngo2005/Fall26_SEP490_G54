@@ -106,3 +106,5 @@ backend/tests/G54.UnitTests/TestData/*.xlsx
 *.docx
 /tmp_sd
 /docs/notes
+/docs/danh-muc-cong-thuc-nghiep-vu
+/docs/audit

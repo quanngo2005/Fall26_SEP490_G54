@@ -65,6 +65,11 @@ const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
   ],
 })
 export class EvaluationFormComponent extends LocalizedComponent {
+  protected isVnd(unit: string | null | undefined): boolean {
+    const normalized = unit?.toUpperCase();
+    return normalized === 'VND' || normalized === 'VNĐ';
+  }
+
   private readonly router = inject(Router);
   private readonly evaluationService = inject(EvaluationService);
   private readonly formTarget = inject(EvaluationFormTargetService);
@@ -339,8 +344,14 @@ export class EvaluationFormComponent extends LocalizedComponent {
   /** Actual / target in the KPI's own unit, e.g. "22 / 20 account". */
   kpiActualTarget(item: EvaluationKpiItem): string {
     const empty = this.localization.evaluations.emptyValue;
-    const actual = item.actualValue === null ? empty : String(item.actualValue);
-    const target = item.targetValue === null ? empty : String(item.targetValue);
+    const format = (value: number | null): string =>
+      value === null
+        ? empty
+        : this.isVnd(item.unit)
+          ? this.i18n.formatBillion(value)
+          : String(value);
+    const actual = format(item.actualValue);
+    const target = format(item.targetValue);
     return `${actual} / ${target} ${item.unit}`.trim();
   }
 
