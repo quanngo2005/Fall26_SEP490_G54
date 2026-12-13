@@ -1805,6 +1805,16 @@ public sealed partial class TargetSetupService(
                 statusCode: 422);
         }
 
+        // 3b. Every SUM quarter must have its months: the BM's DRAFT months or last year's actuals of the same months
+        var (monthPlans, monthBlockers) = await PlanPublishMonthsAsync(branchId, year, yearPeriod, cancellationToken);
+        if (monthBlockers.Count > 0)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TargetPublishBlocked,
+                $"Chưa chia được tháng: {string.Join("; ", monthBlockers)}",
+                statusCode: 422);
+        }
+
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
@@ -1870,6 +1880,13 @@ public sealed partial class TargetSetupService(
                 .Where(r => IsUnassigned(r, kpiOf[r.ParentAssignmentId!.Value]))
                 .Select(r => r.Id)
                 .ToHashSet();
+            var unassignedQuarterIds = periodGrandchildren
+                .Where(r => unassignedDeptYears.Contains(r.ParentAssignmentId!.Value))
+                .Select(r => r.Id)
+                .ToList();
+            uow.TargetAssignments.RemoveRange(await uow.TargetAssignments.Query(false)
+                .Where(t => t.ParentAssignmentId != null && unassignedQuarterIds.Contains(t.ParentAssignmentId.Value))
+                .ToListAsync(ct));
             uow.TargetAssignments.RemoveRange(periodGrandchildren.Where(r => unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)));
             uow.TargetAssignments.RemoveRange(orgChildren.Where(r => unassignedDeptYears.Contains(r.Id)));
 
@@ -1886,6 +1903,20 @@ public sealed partial class TargetSetupService(
             }
 
             await uow.SaveChangesAsync(ct);
+
+            // 4b. The months: the missing MONTH periods, the month rows of every published quarter, then version #1
+            var monthPeriods = await EnsureMonthPeriodsAsync(yearPeriod, now, ct);
+            var publishedDeptYears = orgChildren.Where(r => !unassignedDeptYears.Contains(r.Id)).ToList();
+            var publishedQuarters = periodChildren
+                .Concat(periodGrandchildren.Where(r => !unassignedDeptYears.Contains(r.ParentAssignmentId!.Value)))
+                .ToList();
+            var monthRows = await PublishMonthsAsync(
+                publishedQuarters, branchYearRowsTracked.ToDictionary(r => r.KpiDefinitionId, r => r.KpiDefinition),
+                monthPlans, monthPeriods, now, ct);
+            await drafts.AddPublishedAsync(
+                branchId, year, $"Ban hành {year}",
+                VersionLines(branchYearRowsTracked.Concat(publishedDeptYears).Concat(publishedQuarters).Concat(monthRows), branchId),
+                userId, now, ct);
 
             // 5. Add AuditLog entry
             var branchYearCount = branchYearRowsTracked.Count;

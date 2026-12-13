@@ -144,14 +144,11 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             UpdatedAt = now,
         });
 
-        // The schema enforces YEAR > HALF_YEAR > QUARTER > MONTH. All periods start OPEN; the tests flip individual ones.
+        // The schema enforces YEAR > QUARTER > MONTH. All periods start OPEN; the tests flip individual ones.
         var year = Period("2026", PeriodType.Year, null, new(2026, 1, 1), new(2026, 12, 31), now);
-        var h1 = Period("2026-H1", PeriodType.HalfYear, year.Id, new(2026, 1, 1), new(2026, 6, 30), now);
-        var q1 = Period("2026-Q1", PeriodType.Quarter, h1.Id, new(2026, 1, 1), new(2026, 3, 31), now);
+        var q1 = Period("2026-Q1", PeriodType.Quarter, year.Id, new(2026, 1, 1), new(2026, 3, 31), now);
         var jan = Period("2026-01", PeriodType.Month, q1.Id, new(2026, 1, 1), new(2026, 1, 31), now);
         db.EvaluationPeriods.Add(year);
-        await db.SaveChangesAsync();
-        db.EvaluationPeriods.Add(h1);
         await db.SaveChangesAsync();
         db.EvaluationPeriods.Add(q1);
         await db.SaveChangesAsync();
@@ -346,7 +343,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
 
-        // A month that covers today, under its own YEAR > HALF_YEAR > QUARTER chain (the schema rejects orphan periods).
+        // A month that covers today, under its own YEAR > QUARTER chain (the schema rejects orphan periods).
         // The parents stay OPEN so only the month's status decides the outcome.
         var tag = Guid.NewGuid().ToString("N")[..8];
         var parentStart = Today.AddDays(-30);
@@ -354,10 +351,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         var yearOfToday = Period($"LKY-{tag}", PeriodType.Year, null, parentStart, parentEnd, now);
         db.EvaluationPeriods.Add(yearOfToday);
         await db.SaveChangesAsync();
-        var half = Period($"LKH-{tag}", PeriodType.HalfYear, yearOfToday.Id, parentStart, parentEnd, now);
-        db.EvaluationPeriods.Add(half);
-        await db.SaveChangesAsync();
-        var quarter = Period($"LKQ-{tag}", PeriodType.Quarter, half.Id, parentStart, parentEnd, now);
+        var quarter = Period($"LKQ-{tag}", PeriodType.Quarter, yearOfToday.Id, parentStart, parentEnd, now);
         db.EvaluationPeriods.Add(quarter);
         await db.SaveChangesAsync();
         var period = Period($"LKM-{tag}", PeriodType.Month, quarter.Id, Today.AddDays(-5), Today.AddDays(5), now);

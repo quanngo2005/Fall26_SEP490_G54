@@ -5,9 +5,13 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   PlanCellInput,
+  PlanMonthInput,
   PlanQuarterInput,
+  PlanVersionDetail,
   TargetPlanDraft,
   TargetPlanDraftItem,
+  VersionCellInput,
+  VersionImpact,
   YearPlan,
   YearPlanSummary,
 } from './target-plan.models';
@@ -112,6 +116,55 @@ export class TargetPlanService {
   saveQuarters(branchId: string, year: number, rows: PlanQuarterInput[]): Observable<YearPlan> {
     return this.http
       .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/quarters`, { branchId, year, rows })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** `PUT year-plan/months`: the 3 DRAFT months of a quarter (branch months follow the departments). */
+  saveMonths(branchId: string, year: number, rows: PlanMonthInput[]): Observable<YearPlan> {
+    return this.http
+      .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/months`, { branchId, year, rows })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** `POST year-plan/versions`: a DRAFT copy of the version in effect. */
+  createVersion(branchId: string, year: number, name: string): Observable<PlanVersionDetail> {
+    return this.http
+      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions`, {
+        branchId,
+        year,
+        name,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getVersion(id: string): Observable<PlanVersionDetail> {
+    return this.http
+      .get<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** `PUT year-plan/versions/{id}/cells`: the server recalculates the totals. */
+  saveVersionCells(id: string, cells: VersionCellInput[]): Observable<PlanVersionDetail> {
+    return this.http
+      .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/cells`, { cells })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  deleteVersion(id: string): Observable<void> {
+    return this.http.delete(`${this.url}/year-plan/versions/${id}`).pipe(map(() => undefined));
+  }
+
+  versionImpact(id: string): Observable<VersionImpact> {
+    return this.http
+      .get<ApiResponse<VersionImpact>>(`${this.url}/year-plan/versions/${id}/impact`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  applyVersion(id: string, reason: string): Observable<PlanVersionDetail> {
+    return this.http
+      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/apply`, {
+        reason,
+      })
       .pipe(map((response) => this.unwrap(response)));
   }
 

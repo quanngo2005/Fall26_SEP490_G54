@@ -16,11 +16,13 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
     private const int MaxCodeLength = 50;
     private const int MaxNameLength = 150;
 
-    /// <summary>The type a period must sit directly under (mirrors <c>validate_evaluation_period</c>); YEAR has no parent.</summary>
+    /// <summary>
+    /// The type a period must sit directly under (mirrors <c>validate_evaluation_period</c>); YEAR has no parent.
+    /// HALF_YEAR is no longer used (YEAR -> QUARTER -> MONTH -> DAY).
+    /// </summary>
     private static readonly Dictionary<PeriodType, PeriodType> ParentTypes = new()
     {
-        [PeriodType.HalfYear] = PeriodType.Year,
-        [PeriodType.Quarter] = PeriodType.HalfYear,
+        [PeriodType.Quarter] = PeriodType.Year,
         [PeriodType.Month] = PeriodType.Quarter,
         [PeriodType.Day] = PeriodType.Month,
     };
@@ -209,22 +211,24 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         };
 
         var yearPeriod = Make(yearCode, $"Năm {year}", PeriodType.Year, null, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
-        var halves = new[]
-        {
-            Make($"{year}-H1", $"6 tháng đầu {year}", PeriodType.HalfYear, yearPeriod.Id, new DateOnly(year, 1, 1), new DateOnly(year, 6, 30)),
-            Make($"{year}-H2", $"6 tháng cuối {year}", PeriodType.HalfYear, yearPeriod.Id, new DateOnly(year, 7, 1), new DateOnly(year, 12, 31)),
-        };
         var quarters = Enumerable.Range(1, 4).Select(q => Make(
             $"{year}-Q{q}",
             $"Quý {q}/{year}",
             PeriodType.Quarter,
-            halves[(q - 1) / 2].Id,
+            yearPeriod.Id,
             new DateOnly(year, ((q - 1) * 3) + 1, 1),
             new DateOnly(year, q * 3, 1).AddMonths(1).AddDays(-1))).ToList();
+        var months = Enumerable.Range(1, 12).Select(m => Make(
+            $"{year}-{m:00}",
+            $"Tháng {m}/{year}",
+            PeriodType.Month,
+            quarters[(m - 1) / 3].Id,
+            new DateOnly(year, m, 1),
+            new DateOnly(year, m, 1).AddMonths(1).AddDays(-1))).ToList();
 
         db.EvaluationPeriods.Add(yearPeriod);
-        db.EvaluationPeriods.AddRange(halves);
         db.EvaluationPeriods.AddRange(quarters);
+        db.EvaluationPeriods.AddRange(months);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -234,7 +238,7 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
             throw new ConflictException($"Kỳ năm {year} đã tồn tại.");
         }
 
-        return new CreateYearPeriodsResultDto(yearPeriod.Id, year, 1 + halves.Length + quarters.Count);
+        return new CreateYearPeriodsResultDto(yearPeriod.Id, year, 1 + quarters.Count + months.Count);
     }
 
     public async Task<ClosePeriodResultDto> CloseAsync(Guid periodId, CancellationToken cancellationToken = default)
@@ -374,6 +378,7 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
     {
         var error = (type, parent) switch
         {
+            (PeriodType.HalfYear, _) => "Kỳ HALF_YEAR không còn được dùng; quý nằm trực tiếp dưới năm.",
             (PeriodType.Year, not null) => "Kỳ YEAR không được có kỳ cha.",
             (PeriodType.Year, null) => null,
             (_, null) => "Kỳ không phải YEAR phải có kỳ cha (parentPeriodId).",
@@ -406,7 +411,7 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         var type = EnumApiFormat.ParseEnum<PeriodType>(request.PeriodType, "periodType");
         if (type is null)
         {
-            errors.Add("Loại kỳ (periodType) là bắt buộc: YEAR, HALF_YEAR, QUARTER, MONTH, WEEK hoặc DAY.");
+            errors.Add("Loại kỳ (periodType) là bắt buộc: YEAR, QUARTER, MONTH, WEEK hoặc DAY.");
         }
 
         if (request.StartDate is null || request.EndDate is null)

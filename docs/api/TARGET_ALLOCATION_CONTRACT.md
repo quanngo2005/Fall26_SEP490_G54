@@ -406,6 +406,119 @@ Rules:
 - `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
   by quarter (a team counts for its department; SUM KPIs add up, other KPIs average).
 
+## Year plan: months, progress and versions (BM, 13/12/2026)
+
+Extends "Year plan" above. Periods go **YEAR -> QUARTER -> MONTH** (the HALF_YEAR level was removed by migration
+`RemoveHalfYearPeriodLevel`; `POST /evaluation-periods/years` now creates 1 year, 4 quarters and 12 months).
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| `PUT` | `/target-assignments/year-plan/months` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarter": 1-4, "months": [3 × number or null] }] }` | 200 (plan) |
+
+- Months are only for SUM KPIs (400 otherwise) of a DRAFT plan (409 `TARGET_INVALID_STATE`). The quarter row must exist
+  (409 `TARGET_QUARTERS_NOT_READY`); a month of a period that is not `OPEN` is 409 `PERIOD_LOCKED`; values >= 0 (400).
+- Same rule as quarters: a KPI split by department takes department months; its branch months are the department totals
+  (400 when `departmentId` is null and the KPI has departments). All 3 `null` clears the months of that quarter.
+- Changing or clearing a quarter (`PUT .../quarters`, `PUT .../cells`) deletes the DRAFT months under it.
+
+`GET /target-assignments/year-plan` (and every write returning the plan) adds:
+
+```json
+{
+  "periods": [{ "id": "guid", "code": "2026-12", "type": "YEAR | QUARTER | MONTH", "index": 12,
+                "startDate": "2026-12-01", "endDate": "2026-12-31", "status": "OPEN | IN_REVIEW | LOCKED | CLOSED",
+                "state": "ENDED | CURRENT | UPCOMING", "locked": false }],
+  "versions": [{ "id": "guid", "number": 1, "name": "Ban hành 2026", "status": "APPLIED", "reason": null,
+                 "appliedAt": "2026-01-05T02:00:00Z", "appliedByName": "…" }],
+  "kpis": [{ "…": "as before",
+    "months": ["12 × { value, source }"],
+    "progress": { "year": 2026, "target": 1200, "actual": 1160, "actualQuarters": ["4"], "targetQuarters": ["4"],
+                  "actualMonths": ["12"], "targetMonths": ["12"] },
+    "history": [{ "…": "as before", "actualMonths": ["12 × number or null"], "targetMonths": ["12 × number or null"] }],
+    "departments": [{ "…": "as before", "months": ["12"], "progress": { "…": "same shape" } }] }]
+}
+```
+
+- `periods`: the year, its 4 quarters and its 12 months. `locked` = status `LOCKED` or `CLOSED` (BR-29); `state` compares
+  the dates with today (business time).
+- `months`: month targets under each quarter row (empty values when none). AVG/RATIO months equal the quarter.
+- `progress`: this year's targets and VALID actuals by quarter and month, same rules as `history` (a team counts for its
+  department; SUM adds up, other KPIs average). `history` keeps the 2 previous years, now also by month.
+- `versions`: the published versions of the year, newest first (empty while the plan is a draft).
+
+`GET /target-assignments/year-plans` items add `"versions": [ … same version items … ]`.
+
+**Publish** (`POST /{branchYearId}/publish`) now also, in the same transaction:
+1. creates the missing MONTH periods of the year (`{year}-01` … `{year}-12`, `OPEN`, under their quarter);
+2. writes ACTIVE month rows under every quarter row (branch and department). A SUM quarter takes the DRAFT months the BM
+   entered when all 3 are set and add up to the quarter; otherwise it is split by **"tỷ trọng cùng kỳ năm ngoái"**: the
+   VALID actuals of the same months last year for that department (the branch for a KPI without departments), largest
+   remainder on the KPI step (money units 10,000,000, others 1). Branch months of a KPI split by department are the
+   department totals. AVG/RATIO/NO_AGGREGATION months equal the quarter;
+3. stores **version #1** (`target_plan_version`, status `APPLIED`, name `Ban hành {year}`) with one line per branch and
+   department target of the year, its quarters and months.
+
+422 `TARGET_PUBLISH_BLOCKED` is also returned when a SUM quarter has neither valid DRAFT months nor last-year actuals for
+those months; the message lists the KPI, department and quarter so the BM enters the months by hand.
+
+## Year plan: new version, edit, impact, apply (BM, 13/12/2026)
+
+A published year plan changes only through a new **version** (`target_plan_version`). The BM copies the version in
+effect, edits its numbers period by period, previews the impact and applies it. `target_assignment` keeps holding the
+version in effect; nothing is written there until the version is applied. Permission `target:manage`, branch access via
+`DepartmentAccessGuard`, `ApiResponse` envelope.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| `POST` | `/target-assignments/year-plan/versions` | `{ "branchId", "year", "name" }` | 201 (version) |
+| `GET` | `/target-assignments/year-plan/versions/{id}` | none | 200 (version) |
+| `PUT` | `/target-assignments/year-plan/versions/{id}/cells` | `{ "cells": [{ "kpiId", "departmentId": guid or null, "periodType": "YEAR \| QUARTER \| MONTH", "index": 1-12, "value": number }] }` | 200 (version) |
+| `DELETE` | `/target-assignments/year-plan/versions/{id}` | none | 204 (DRAFT only) |
+| `GET` | `/target-assignments/year-plan/versions/{id}/impact` | none | 200 (impact) |
+| `POST` | `/target-assignments/year-plan/versions/{id}/apply` | `{ "reason" }` | 200 (version) |
+
+`POST` needs the year plan published (`ACTIVE`) and no other `DRAFT` / `PENDING_DM` version of the year (409
+`TARGET_INVALID_STATE`); `name` is required, at most 120 characters (400). It copies the branch and department targets in
+effect (year, quarters, months). A year published before versions were kept first gets an `APPLIED` version #1
+("Phát hành ban đầu") from its current targets, so the new one is #2.
+
+Version (`data`):
+
+```json
+{
+  "id": "guid", "number": 2, "name": "Giảm T12", "status": "DRAFT | PENDING_DM | APPLIED | SUPERSEDED",
+  "reason": null, "branchId": "guid", "year": 2026,
+  "periods": ["as in the year plan"],
+  "kpis": [{
+    "kpiId": "guid", "code": "KPI_ACC_OPEN", "name": "…", "unit": "TK", "aggregationType": "SUM",
+    "branch": { "departmentId": null, "year": { "value": 1190, "applied": 1200, "editable": true },
+                "quarters": ["4 × same"], "months": ["12 × same, null where the quarter has no months"] },
+    "departments": [{ "departmentId": "guid", "…": "same shape" }]
+  }],
+  "departments": [{ "departmentId": "guid", "name": "…", "changed": true, "hasEmployeeTargets": true,
+                    "status": "UNCHANGED | WAITING_DM | CONFIRMED" }]
+}
+```
+
+- `applied` is the value in effect; `editable` is false for a period that is `LOCKED`/`CLOSED` or has ended.
+- `branchYearId` (a branch-year row of the plan) is there for `POST /{branchYearId}/departments/{departmentId}/remind`.
+- `PUT .../cells` (DRAFT only, else 409 `TARGET_INVALID_STATE`) recalculates totals so they always equal the locked
+  periods plus the edited ones:
+  - SUM KPI: a year or quarter value is the locked part plus a share for its open months (or open quarters when the
+    quarter has no months), split by their current values, largest remainder on the KPI step; a month is set as is.
+    Quarters and the year are then the sums of their months / quarters. A value below the locked part, a closed
+    period (409 `PERIOD_LOCKED`) or a negative value (400) is refused.
+  - The branch of a SUM KPI split by department is the department total (400 when edited directly).
+  - AVG / RATIO / NO_AGGREGATION: the value is set on the period and its open sub-periods.
+- `impact` lists every changed line (`departments`: KPI, department or branch, period, old, new) and, for departments
+  whose employees already hold targets, an estimate per employee (`employees`: old, new split in proportion,
+  actual so far, % old / new, `belowActual` when the new target is under what was already achieved).
+- `apply` needs a `reason` (400). When a changed department already split its targets to employees, the version
+  becomes `PENDING_DM`: nothing is written yet, the department managers get a `TARGET_REVISED` notification and the
+  version takes effect once every one of them confirms (DM side, next increment). Otherwise it is written at once:
+  the changed `ACTIVE` branch and department rows get the new values in place (`ChangeReason`, an `ADJUST`
+  change-log entry each), the version becomes `APPLIED` and the previous one `SUPERSEDED`.
+
 ## Phase 3: Tier 3 employee allocation (department -> employee)
 
 Target Allocation v3 (`docs/plans/TARGET_ALLOCATION_V3_DECISIONS.md`) adds a third tier: once a department's own

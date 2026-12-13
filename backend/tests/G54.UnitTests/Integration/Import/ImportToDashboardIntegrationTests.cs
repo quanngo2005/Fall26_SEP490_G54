@@ -49,8 +49,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var product = $"ITD{suffix}";
         var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), PeriodStatus.Open);
-        var halfId = await api.AddPeriodAsync(PeriodType.HalfYear, new DateOnly(year, 1, 1), new DateOnly(year, 6, 30), PeriodStatus.Open, yearId);
-        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, halfId);
+        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, yearId);
         var monthId = await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31), PeriodStatus.Open, quarterId);
 
         var workId = Guid.NewGuid();

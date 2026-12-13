@@ -107,3 +107,23 @@
   font-weight: 600;
   cursor: pointer;
 }
+.expand {
+  margin-right: 6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+.plan-items ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 0 4px 28px;
+  list-style: none;
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+}

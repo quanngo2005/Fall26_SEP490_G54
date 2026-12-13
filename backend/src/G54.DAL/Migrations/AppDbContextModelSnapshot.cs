@@ -3714,6 +3714,133 @@ namespace G54.DAL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AppliedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("applied_at");
+
+                    b.Property<Guid?>("AppliedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("applied_by");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("target_plan_version_pkey");
+
+                    b.HasIndex(new[] { "BranchId", "Year", "Number" }, "uq_target_plan_version_branch_year_number")
+                        .IsUnique();
+
+                    b.ToTable("target_plan_version", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_target_plan_version_number", "number >= 1");
+
+                            t.HasCheckConstraint("ck_target_plan_version_status", "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
+
+                            t.HasCheckConstraint("ck_target_plan_version_year", "year >= 2000");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<Guid>("EvaluationPeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evaluation_period_id");
+
+                    b.Property<Guid>("KpiDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("kpi_definition_id");
+
+                    b.Property<decimal>("TargetValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("target_value");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("target_plan_version_line_pkey");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("EvaluationPeriodId");
+
+                    b.HasIndex("KpiDefinitionId");
+
+                    b.HasIndex(new[] { "VersionId", "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId" }, "uq_target_plan_version_line")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "VersionId", "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId" }, "uq_target_plan_version_line"), false);
+
+                    b.ToTable("target_plan_version_line", (string)null);
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.TaskHandover", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5627,6 +5754,50 @@ namespace G54.DAL.Migrations
                     b.Navigation("Branch");
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersion", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_branch");
+
+                    b.Navigation("Branch");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionLine", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_target_plan_version_line_department");
+
+                    b.HasOne("G54.DAL.Entities.EvaluationPeriod", null)
+                        .WithMany()
+                        .HasForeignKey("EvaluationPeriodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_line_period");
+
+                    b.HasOne("G54.DAL.Entities.KpiDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("KpiDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_line_kpi");
+
+                    b.HasOne("G54.DAL.Entities.TargetPlanVersion", "Version")
+                        .WithMany("Lines")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_line_version");
+
+                    b.Navigation("Version");
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.TaskHandover", b =>
                 {
                     b.HasOne("G54.DAL.Entities.Employee", "ApprovedByNavigation")
@@ -6145,6 +6316,11 @@ namespace G54.DAL.Migrations
                     b.Navigation("ActualProgresses");
 
                     b.Navigation("InverseParentAssignment");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersion", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.TierCriterion", b =>

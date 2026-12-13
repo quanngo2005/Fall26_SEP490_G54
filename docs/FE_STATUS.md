@@ -1,4 +1,10 @@
-# BPMS – Frontend Status (as of 10/12/2026)
+# BPMS – Frontend Status (as of 13/12/2026)
+
+🟡 BM new-year setup wizard (2026-12-13). The "Tạo kế hoạch" dialog lists the KPIs in two groups ("Có trong năm trước" ticked, "Đang hoạt động, năm trước chưa giao" not ticked) with a selected count; a new year then opens `/target-setup/:year?wizard=1` on a 3-step wizard (also "Thiết lập nhanh" on a draft's year step): (1) KPI × department grid — last year's pairs ticked, staffed new pairs suggested, unstaffed locked; (2) suggestion methods for the branch year (incl. new two-year average actual + x%), department split, year → quarters (new same-period share by last year's targets) and quarters → months (new: same-period share by actual / two-year average / last year's targets); (3) fills empty cells year → quarters → months and lists the quarters left for "Nhập tháng" (no history). Labels use "tỷ trọng cùng kỳ năm ngoái". Checked in the running app as bm.hanoi on a throwaway 2029 draft (dialog checklist, wizard grid, an unticked department got no number and the branch total was split over the others), then the draft was deleted. Not checked in the app: suggested / locked grid states (all local pairs were "last year"), 375px layout.
+
+🟡 BM plan versions screen (2026-12-13). A published plan's progress view has "Tạo phiên bản mới" (name) or "Mở phiên bản #n" for one in progress. The editor (`app-plan-version-editor`) drills year → quarter → months, edits open cells of departments (the branch row follows them for SUM KPIs; locked/ended cells 🔒), highlights changed cells with the value in effect, previews the impact (changes by department and an estimate per employee with achieved, % old → new and a "below achieved" flag), applies with a required reason, shows departments waiting for their manager with "Nhắc", and deletes a draft. Checked in the running app as bm.hanoi on 2026 (create, Q4 edit with the branch following, impact with 16 employee lines, draft deleted). Not run in the app: apply (shared seed).
+
+🟡 BM year plan progress and months (2026-12-13). `/target-setup` rows drop down the year's published versions (and the draft) and open the plan. A published plan opens on a progress view (target vs actual for the year and quarters, a quarter opens its months, comparison with 1 or 2 years before, department rows, locked periods); a "Kế hoạch" tab keeps the step view. Draft plans have "Nhập tháng" on the quarter step (3 months of a quarter per department, last year's actual as a hint). Non-money KPIs keep their decimals. Checked in the running app as bm.hanoi (year dropdown, 2026 progress down to Q4 months per department, month dialog on the 2028 draft without saving).
 
 🟡 Empty or 0 = not assigned, no "points" wording (2026-12-09; 0 stays a real target on lower-is-better KPIs; quarter chart y axis uses round steps, share bars without extra text; BM pages checked as bm.hanoi). BM and DM year cards count "x/y phòng / người được giao" (assigned only), empty cells are no longer errors (tiles "Ô để trống (không giao)" in info tone), "Chưa giao cho ai" when nobody is assigned; suggestions and "Cân về số BM" only split over assigned employees (everyone when nobody is assigned yet); review step, quarter step and period pages ignore unassigned people. "điểm" removed: quarter share bars show "TT {year}: x%", the shift note drops the points, period gap shows "−4%". Specs updated.
 
@@ -8,7 +14,7 @@
 
 Counterpart of [`BE_STATUS.md`](BE_STATUS.md). Legend: ✅ done · 🟡 partial · ❌ missing. "Wired" means the screen calls the real API; a route listed here is lazy-loaded in `frontend/src/app/app.routes.ts`.
 
-Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (26/26 gates, lint, prettier, 1619 unit tests, 82.45% line coverage, production build with 0 SCSS budget warnings and 0 missing specs, G54 Queue & Teller UI/models/i18n removed, 08/12/2026).
+Quality gate: `scripts/codereview-frontend.ps1` → **PASSED** (0 blocking, 0 warnings, lint, prettier, 1693 unit tests, 82.53% line coverage, production build with 0 SCSS budget warnings and 0 missing specs, 13/12/2026).
 
 ## 1. Screens
 

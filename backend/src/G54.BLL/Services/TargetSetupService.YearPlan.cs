@@ -74,9 +74,10 @@ public sealed partial class TargetSetupService
             .Select(g => new { ParentId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.ParentId, g => g.Count, cancellationToken);
         var versions = (await drafts.SummarizeByYearAsync(branchId, cancellationToken)).ToDictionary(v => v.Year);
+        var published = await drafts.ListPublishedAsync(branchId, cancellationToken);
 
         var rowsByYear = roots.GroupBy(r => r.Year).ToDictionary(g => g.Key, g => g.ToList());
-        return rowsByYear.Keys.Union(versions.Keys)
+        return rowsByYear.Keys.Union(versions.Keys).Union(published.Keys)
             .OrderByDescending(year => year)
             .Select(year =>
             {
@@ -94,7 +95,10 @@ public sealed partial class TargetSetupService
                     updated = version.UpdatedAt;
                 }
 
-                return new YearPlanSummaryDto(year, status, rows.Count, yearDone.Count, quarterDone, version?.Count ?? 0, updated);
+                return new YearPlanSummaryDto(year, status, rows.Count, yearDone.Count, quarterDone, version?.Count ?? 0, updated)
+                {
+                    Versions = published.GetValueOrDefault(year) ?? [],
+                };
             })
             .ToList();
     }
@@ -130,11 +134,15 @@ public sealed partial class TargetSetupService
         var status = branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT";
         var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(
             PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken)).OrderBy(p => p.StartDate).ToList();
+        var monthPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(
+            PeriodType.Month, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken)).OrderBy(p => p.StartDate).ToList();
         var tree = await LoadPlanTreeAsync(branchYearRows, false, cancellationToken);
         var kpiIds = branchYearRows.Select(r => r.KpiDefinitionId).Distinct().ToList();
         var departmentIds = departments.Select(d => d.Id).ToList();
         var headcount = await CountEligibleHeadcountBatchAsync(kpiIds, departmentIds, yearPeriod.StartDate, cancellationToken);
-        var history = await LoadPlanHistoryAsync(branchId, departments, branchYearRows.Select(r => r.KpiDefinition).ToList(), historyYears, cancellationToken);
+        var history = await LoadPlanHistoryAsync(
+            branchId, departments, branchYearRows.Select(r => r.KpiDefinition).ToList(), [.. historyYears, year], cancellationToken);
+        var published = await drafts.ListPublishedAsync(branchId, cancellationToken);
 
         var kpis = new List<YearPlanKpiDto>();
         foreach (var row in branchYearRows.OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code))
@@ -164,17 +172,68 @@ public sealed partial class TargetSetupService
                             : additive ? PlanValue(tree.QuarterOf(deptYear.Id, q.Id)) : new YearPlanValueDto(deptYear.TargetValue, null)).ToList();
                     deptCells.Add(new YearPlanDepartmentCellDto(
                         dept.Id, hc > 0, hc, deptYear?.Id, PlanValue(deptYear), deptQuarters,
-                        history.For(kpi, dept.Id, historyYears)));
+                        history.For(kpi, dept.Id, historyYears))
+                    {
+                        Months = PlanMonths(tree, deptYear, additive, quarterPeriods, monthPeriods),
+                        Progress = history.For(kpi, dept.Id, [year])[0],
+                    });
                 }
             }
 
             kpis.Add(new YearPlanKpiDto(
                 kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
                 kpi.KpiGroup.Code, kpi.KpiGroup.Name, row.Id, row.Status.ToEnumString(),
-                PlanValue(row), branchQuarters, history.For(kpi, null, historyYears), deptCells));
+                PlanValue(row), branchQuarters, history.For(kpi, null, historyYears), deptCells)
+            {
+                Months = PlanMonths(tree, row, additive, quarterPeriods, monthPeriods),
+                Progress = history.For(kpi, null, [year])[0],
+            });
         }
 
-        return new YearPlanDto(branchId, branch.Code, year, true, status, historyYears, departmentDtos, kpis, catalog);
+        return new YearPlanDto(branchId, branch.Code, year, true, status, historyYears, departmentDtos, kpis, catalog)
+        {
+            Periods = PlanPeriods(yearPeriod, quarterPeriods, monthPeriods),
+            Versions = published.GetValueOrDefault(year) ?? [],
+        };
+    }
+
+    /// <summary>
+    /// The 12 month targets of a year row (branch or department): the month rows under each of its quarters. An
+    /// average / ratio KPI keeps the quarter value in each month.
+    /// </summary>
+    private static List<YearPlanValueDto> PlanMonths(
+        PlanTree tree, TargetAssignment? yearRow, bool additive, List<EvaluationPeriod> quarterPeriods, List<EvaluationPeriod> monthPeriods) =>
+        Enumerable.Range(1, 12).Select(month =>
+        {
+            var quarterPeriod = quarterPeriods.FirstOrDefault(q => q.StartDate.Month <= month && q.EndDate.Month >= month);
+            var quarter = yearRow is null || quarterPeriod is null ? null : tree.QuarterOf(yearRow.Id, quarterPeriod.Id);
+            if (quarter is null)
+            {
+                return new YearPlanValueDto(null, null);
+            }
+
+            if (!additive)
+            {
+                return new YearPlanValueDto(IsEmptyValue(quarter) ? null : quarter.TargetValue, null);
+            }
+
+            var monthPeriod = monthPeriods.FirstOrDefault(m => m.StartDate.Month == month);
+            return monthPeriod is null ? new YearPlanValueDto(null, null) : PlanValue(tree.MonthOf(quarter.Id, monthPeriod.Id));
+        }).ToList();
+
+    /// <summary>The year, its quarters and its months with their state against today (business time).</summary>
+    private static List<YearPlanPeriodDto> PlanPeriods(EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months)
+    {
+        var today = TimeProvider.System.GetBusinessToday();
+        YearPlanPeriodDto Item(EvaluationPeriod p, string type, int index) => new(
+            p.Id, p.Code, type, index, p.StartDate, p.EndDate, p.Status.ToEnumString(),
+            p.EndDate < today ? "ENDED" : p.StartDate > today ? "UPCOMING" : "CURRENT",
+            p.Status is PeriodStatus.Locked or PeriodStatus.Closed);
+        return [
+            Item(yearPeriod, "YEAR", 1),
+            .. quarters.Select(q => Item(q, "QUARTER", ((q.StartDate.Month - 1) / 3) + 1)),
+            .. months.Select(m => Item(m, "MONTH", m.StartDate.Month)),
+        ];
     }
 
     // ---------------------------------------------------------------- KPI set
@@ -427,8 +486,7 @@ public sealed partial class TargetSetupService
                 {
                     if (deptYear is not null)
                     {
-                        removed.AddRange(tree.QuartersOf(deptYear.Id));
-                        removed.Add(deptYear);
+                        removed.AddRange(tree.WithDescendants([deptYear]));
                         tree.Forget(deptYear);
                     }
 
@@ -577,7 +635,126 @@ public sealed partial class TargetSetupService
         return await GetYearPlanAsync(request.BranchId, request.Year, userId, cancellationToken);
     }
 
-    /// <summary>Sets the 4 quarter rows under <paramref name="parent"/>; a null value removes the row (returned for deletion).</summary>
+    // ---------------------------------------------------------------- months
+
+    /// <summary>
+    /// Sets the 3 DRAFT month rows of a quarter (a department's, or the branch's for a KPI with no department). The
+    /// branch months of a KPI split by department are the department totals. Publishing checks that they add up.
+    /// </summary>
+    public async Task<YearPlanDto> SaveYearPlanMonthsAsync(SaveYearPlanMonthsRequest request, Guid userId, CancellationToken cancellationToken)
+    {
+        await LoadPlanBranchAsync(request.BranchId, userId, cancellationToken);
+        var yearPeriod = await LoadOpenYearAsync(request.Year, cancellationToken);
+        var rows = await LoadBranchYearRowsAsync(request.BranchId, yearPeriod.Id, true, cancellationToken);
+        var rowByKpi = rows.ToDictionary(r => r.KpiDefinitionId);
+        var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(
+            PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken)).OrderBy(p => p.StartDate).ToList();
+        if (quarterPeriods.Count != 4)
+        {
+            throw new ConflictException($"Năm {request.Year} chưa có đủ 4 kỳ quý.", ErrorCodes.TargetPeriodNotOpen);
+        }
+
+        // a year created before months were kept gets its 12 month periods here
+        var monthPeriods = await EnsureMonthPeriodsAsync(yearPeriod, DateTimeOffset.UtcNow, cancellationToken);
+
+        var touchedKpiIds = request.Rows.Select(r => r.KpiId).Distinct().ToList();
+        var tree = await LoadPlanTreeAsync(rows.Where(r => touchedKpiIds.Contains(r.KpiDefinitionId)).ToList(), true, cancellationToken);
+        List<EvaluationPeriod> MonthsOfQuarter(int quarter) => monthPeriods.Skip((quarter - 1) * 3).Take(3).ToList();
+
+        foreach (var input in request.Rows)
+        {
+            if (!rowByKpi.TryGetValue(input.KpiId, out var row))
+            {
+                throw new NotFoundException($"KPI {input.KpiId} chưa có trong bộ chỉ tiêu năm {request.Year}.");
+            }
+
+            if (row.Status != TargetAssignmentStatus.Draft)
+            {
+                throw new ConflictException($"KPI {row.KpiDefinition.Code} đã phát hành.", ErrorCodes.TargetInvalidState);
+            }
+
+            if (!IsPeriodAdditive(row.KpiDefinition.AggregationType))
+            {
+                throw new ValidationException($"KPI {row.KpiDefinition.Code} không cộng dồn: mỗi tháng bằng số quý, không chia.");
+            }
+
+            if (input.Quarter is < 1 or > 4 || input.Months.Count != 3 || input.Months.Any(v => v is < 0))
+            {
+                throw new ValidationException("Cần quý 1-4 và đúng 3 tháng, mỗi tháng >= 0.");
+            }
+
+            var parent = input.DepartmentId is { } deptId ? tree.DeptYearOf(row.Id, deptId) : row;
+            if (input.DepartmentId is null && tree.DeptYearsOf(row.Id).Count > 0)
+            {
+                throw new ValidationException("KPI đã chia phòng: tháng chi nhánh là tổng các phòng, không nhập trực tiếp.");
+            }
+
+            if (parent is null || tree.QuarterOf(parent.Id, quarterPeriods[input.Quarter - 1].Id) is null)
+            {
+                throw new ConflictException("Quý này chưa có số, cần nhập quý trước.", ErrorCodes.TargetQuartersNotReady);
+            }
+
+            var locked = MonthsOfQuarter(input.Quarter).Where((m, i) => m.Status != PeriodStatus.Open && input.Months[i] is not null).ToList();
+            if (locked.Count > 0)
+            {
+                throw new ConflictException($"Kỳ {locked[0].Code} đã khóa.", ErrorCodes.PeriodLocked);
+            }
+        }
+
+        await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            var removed = new List<TargetAssignment>();
+            foreach (var input in request.Rows)
+            {
+                var row = rowByKpi[input.KpiId];
+                var parent = input.DepartmentId is { } deptId ? tree.DeptYearOf(row.Id, deptId)! : row;
+                var quarter = tree.QuarterOf(parent.Id, quarterPeriods[input.Quarter - 1].Id)!;
+                removed.AddRange(await UpsertQuartersAsync(tree, quarter, MonthsOfQuarter(input.Quarter), input.Months, [], ct));
+            }
+
+            // the branch months of a KPI split by department are the department totals
+            foreach (var kpiId in touchedKpiIds)
+            {
+                var row = rowByKpi[kpiId];
+                var deptYears = tree.DeptYearsOf(row.Id);
+                if (deptYears.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var quarterNo in request.Rows.Where(r => r.KpiId == kpiId).Select(r => r.Quarter).Distinct())
+                {
+                    var quarterPeriod = quarterPeriods[quarterNo - 1];
+                    var branchQuarter = tree.QuarterOf(row.Id, quarterPeriod.Id);
+                    if (branchQuarter is null)
+                    {
+                        continue;
+                    }
+
+                    var months = MonthsOfQuarter(quarterNo);
+                    var totals = months.Select(m =>
+                    {
+                        var values = deptYears
+                            .Select(d => tree.QuarterOf(d.Id, quarterPeriod.Id) is { } q ? tree.MonthOf(q.Id, m.Id)?.TargetValue : null)
+                            .Where(v => v is not null)
+                            .ToList();
+                        return values.Count == 0 ? (decimal?)null : values.Sum();
+                    }).ToList();
+                    removed.AddRange(await UpsertQuartersAsync(tree, branchQuarter, months, totals, [], ct));
+                }
+            }
+
+            uow.TargetAssignments.RemoveRange(removed);
+            await uow.SaveChangesAsync(ct);
+        }, cancellationToken);
+
+        return await GetYearPlanAsync(request.BranchId, request.Year, userId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets the period rows (the 4 quarters of a year row, or the 3 months of a quarter row) under <paramref name="parent"/>;
+    /// a null value removes the row with what hangs under it (returned for deletion).
+    /// </summary>
     private async Task<List<TargetAssignment>> UpsertQuartersAsync(
         PlanTree tree, TargetAssignment parent, List<EvaluationPeriod> quarterPeriods,
         IReadOnlyList<decimal?> values, IReadOnlyList<string?> sources, CancellationToken ct)
@@ -594,11 +771,21 @@ public sealed partial class TargetSetupService
             {
                 if (existing is not null)
                 {
-                    removed.Add(existing);
+                    removed.AddRange(tree.WithDescendants([existing]));
                     tree.Forget(existing);
                 }
 
                 continue;
+            }
+
+            if (existing is not null && existing.TargetValue != value.Value)
+            {
+                // the months no longer add up to the new quarter: they are entered again
+                foreach (var month in tree.MonthsOf(existing.Id))
+                {
+                    removed.Add(month);
+                    tree.Forget(month);
+                }
             }
 
             if (existing is null)
@@ -738,7 +925,7 @@ public sealed partial class TargetSetupService
             .ToList();
     }
 
-    /// <summary>Department-year and quarter rows under the given branch-year rows, indexed for the plan.</summary>
+    /// <summary>Department-year, quarter and month rows under the given branch-year rows, indexed for the plan.</summary>
     private async Task<PlanTree> LoadPlanTreeAsync(IReadOnlyCollection<TargetAssignment> branchYearRows, bool tracked, CancellationToken ct)
     {
         var rootIds = branchYearRows.Select(r => r.Id).ToList();
@@ -758,10 +945,19 @@ public sealed partial class TargetSetupService
                 && t.SplitDimension == TargetSplitDimension.Period
                 && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(ct);
-        return new PlanTree(children.Concat(grandchildren));
+        var quarterIds = children.Concat(grandchildren)
+            .Where(c => c.SplitDimension == TargetSplitDimension.Period)
+            .Select(c => c.Id)
+            .ToList();
+        var months = await query
+            .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Period
+                && t.Status != TargetAssignmentStatus.Superseded)
+            .ToListAsync(ct);
+        return new PlanTree(children.Concat(grandchildren).Concat(months));
     }
 
-    /// <summary>The plan's child rows by parent: department-years (ORG) and quarters (PERIOD).</summary>
+    /// <summary>The plan's child rows by parent: department-years (ORG), quarters and months (PERIOD).</summary>
     private sealed class PlanTree
     {
         private readonly List<TargetAssignment> rows;
@@ -774,18 +970,34 @@ public sealed partial class TargetSetupService
         public List<TargetAssignment> QuartersOf(Guid parentId) =>
             rows.Where(r => r.ParentAssignmentId == parentId && r.SplitDimension == TargetSplitDimension.Period).ToList();
 
+        /// <summary>The month rows under a quarter row.</summary>
+        public List<TargetAssignment> MonthsOf(Guid quarterRowId) =>
+            rows.Where(r => r.ParentAssignmentId == quarterRowId && r.SplitDimension == TargetSplitDimension.Period).ToList();
+
+        public TargetAssignment? MonthOf(Guid quarterRowId, Guid periodId) =>
+            rows.FirstOrDefault(r => r.ParentAssignmentId == quarterRowId && r.EvaluationPeriodId == periodId && r.SplitDimension == TargetSplitDimension.Period);
+
+        /// <summary>The given rows and every row below them that the tree holds.</summary>
+        public List<TargetAssignment> WithDescendants(IEnumerable<TargetAssignment> top)
+        {
+            var result = top.ToList();
+            for (var i = 0; i < result.Count; i++)
+            {
+                var id = result[i].Id;
+                result.AddRange(rows.Where(r => r.ParentAssignmentId == id && !result.Contains(r)));
+            }
+
+            return result;
+        }
+
         public TargetAssignment? DeptYearOf(Guid branchYearId, Guid departmentId) =>
             rows.FirstOrDefault(r => r.ParentAssignmentId == branchYearId && r.SplitDimension == TargetSplitDimension.Org && r.DepartmentId == departmentId);
 
         public List<TargetAssignment> DeptYearsOf(Guid branchYearId) =>
             rows.Where(r => r.ParentAssignmentId == branchYearId && r.SplitDimension == TargetSplitDimension.Org).ToList();
 
-        public List<TargetAssignment> SubtreeOf(Guid branchYearId)
-        {
-            var direct = rows.Where(r => r.ParentAssignmentId == branchYearId).ToList();
-            var deptIds = direct.Where(r => r.SplitDimension == TargetSplitDimension.Org).Select(r => r.Id).ToHashSet();
-            return direct.Concat(rows.Where(r => r.ParentAssignmentId is { } p && deptIds.Contains(p))).ToList();
-        }
+        public List<TargetAssignment> SubtreeOf(Guid branchYearId) =>
+            WithDescendants(rows.Where(r => r.ParentAssignmentId == branchYearId));
 
         public void Remember(TargetAssignment row) => rows.Add(row);
 
@@ -845,7 +1057,7 @@ public sealed partial class TargetSetupService
                 .Where(t => t.ParentAssignmentId != null && parentIds.Contains(t.ParentAssignmentId.Value)
                     && t.SplitDimension == TargetSplitDimension.Period
                     && t.Status != TargetAssignmentStatus.Superseded)
-                .Select(t => new { t.KpiDefinitionId, t.DepartmentId, ParentId = t.ParentAssignmentId!.Value, t.EvaluationPeriod.StartDate.Month, t.TargetValue })
+                .Select(t => new { t.Id, t.KpiDefinitionId, t.DepartmentId, ParentId = t.ParentAssignmentId!.Value, t.EvaluationPeriod.StartDate.Month, t.TargetValue })
                 .ToListAsync(ct);
             foreach (var row in quarterRows)
             {
@@ -853,6 +1065,25 @@ public sealed partial class TargetSetupService
                 if (dept is null || departmentIds.Contains(dept.Value))
                 {
                     history.SetQuarterTarget(row.KpiDefinitionId, dept, year, (row.Month - 1) / 3, row.TargetValue);
+                }
+            }
+
+            // month targets under those quarters (the department or the branch owns the quarter)
+            var quarterOwner = quarterRows.ToDictionary(r => r.Id, r => rootIdSet.Contains(r.ParentId) ? null : r.DepartmentId);
+            var quarterIds = quarterOwner.Keys.ToList();
+            var monthRows = await uow.TargetAssignments.Query(false)
+                .AsNoTracking()
+                .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
+                    && t.SplitDimension == TargetSplitDimension.Period
+                    && t.Status != TargetAssignmentStatus.Superseded)
+                .Select(t => new { t.KpiDefinitionId, ParentId = t.ParentAssignmentId!.Value, t.EvaluationPeriod.StartDate.Month, t.TargetValue })
+                .ToListAsync(ct);
+            foreach (var row in monthRows)
+            {
+                var dept = quarterOwner[row.ParentId];
+                if (dept is null || departmentIds.Contains(dept.Value))
+                {
+                    history.SetMonthTarget(row.KpiDefinitionId, dept, year, row.Month - 1, row.TargetValue);
                 }
             }
         }
@@ -887,59 +1118,75 @@ public sealed partial class TargetSetupService
                 a.Value,
             })
             .Where(x => owners.Contains(x.Owner))
-            .GroupBy(x => new { x.KpiDefinitionId, x.Owner, x.Year, Quarter = (x.Month - 1) / 3 })
-            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Quarter, Total = g.Sum(x => x.Value), Count = g.Count() })
+            .GroupBy(x => new { x.KpiDefinitionId, x.Owner, x.Year, x.Month })
+            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Month, Total = g.Sum(x => x.Value), Count = g.Count() })
             .ToListAsync(ct);
 
         foreach (var a in actuals)
         {
             var dept = ownerToDept[a.Owner];
-            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Quarter, a.Total, a.Count);
+            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Month - 1, a.Total, a.Count);
             if (dept is not null)
             {
-                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Quarter, a.Total, a.Count);
+                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Month - 1, a.Total, a.Count);
             }
         }
 
         return history;
     }
 
-    /// <summary>Year and quarter targets and quarterly actuals per (KPI, department or branch, year).</summary>
+    /// <summary>Year, quarter and month targets and monthly actuals per (KPI, department or branch, year).</summary>
     private sealed class PlanHistory
     {
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year), decimal> targets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), decimal> quarterTargets = [];
-        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), (decimal Total, int Count)> actuals = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), decimal> monthTargets = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), (decimal Total, int Count)> actuals = [];
 
         public void SetTarget(Guid kpi, Guid? dept, int year, decimal value) => targets[(kpi, dept, year)] = value;
 
         public void SetQuarterTarget(Guid kpi, Guid? dept, int year, int quarter, decimal value) =>
             quarterTargets[(kpi, dept, year, quarter)] = value;
 
-        public void AddActual(Guid kpi, Guid? dept, int year, int quarter, decimal total, int count)
+        public void SetMonthTarget(Guid kpi, Guid? dept, int year, int month, decimal value) =>
+            monthTargets[(kpi, dept, year, month)] = value;
+
+        /// <param name="month">0-11.</param>
+        public void AddActual(Guid kpi, Guid? dept, int year, int month, decimal total, int count)
         {
-            var key = (kpi, dept, year, quarter);
+            var key = (kpi, dept, year, month);
             var current = actuals.GetValueOrDefault(key);
             actuals[key] = (current.Total + total, current.Count + count);
         }
 
-        /// <summary>SUM KPIs add the values up; other KPIs take their average (per quarter, then over the quarters).</summary>
+        /// <summary>
+        /// SUM KPIs add the values up; other KPIs take the average of the values of the month, of the quarter (all its
+        /// values) and of the year (the quarter averages, as before months were kept).
+        /// </summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? dept, IReadOnlyList<int> years)
         {
             var additive = kpi.AggregationType == KpiAggregationType.Sum;
+            decimal? Value((decimal Total, int Count) a) => a.Count == 0 ? null : additive ? a.Total : Math.Round(a.Total / a.Count, 4);
             return years.Select(year =>
             {
+                var byMonth = Enumerable.Range(0, 12).Select(m => actuals.GetValueOrDefault((kpi.Id, dept, year, m))).ToList();
+                var months = byMonth.Select(Value).ToList();
                 var quarters = Enumerable.Range(0, 4).Select(q =>
-                    actuals.TryGetValue((kpi.Id, dept, year, q), out var a) && a.Count > 0
-                        ? (decimal?)(additive ? a.Total : Math.Round(a.Total / a.Count, 4))
-                        : null).ToList();
+                    Value((byMonth.Skip(q * 3).Take(3).Sum(a => a.Total), byMonth.Skip(q * 3).Take(3).Sum(a => a.Count)))).ToList();
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
                 decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
                 decimal? target = targets.TryGetValue((kpi.Id, dept, year), out var t) ? t : null;
                 var targetQuarters = Enumerable.Range(0, 4)
                     .Select(q => quarterTargets.TryGetValue((kpi.Id, dept, year, q), out var v) ? (decimal?)v : null)
                     .ToList();
-                return new YearPlanHistoryDto(year, target, actual, quarters, targetQuarters);
+                var targetMonths = Enumerable.Range(0, 12)
+                    .Select(m => monthTargets.TryGetValue((kpi.Id, dept, year, m), out var v) ? (decimal?)v : null)
+                    .ToList();
+                return new YearPlanHistoryDto(year, target, actual, quarters, targetQuarters)
+                {
+                    ActualMonths = months,
+                    TargetMonths = targetMonths,
+                };
             }).ToList();
         }
     }

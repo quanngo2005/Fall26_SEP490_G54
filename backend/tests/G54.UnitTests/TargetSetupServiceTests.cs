@@ -26,7 +26,8 @@ public sealed partial class TargetSetupServiceTests
         Guid RatioKpiId,
         Guid NonRatioKpiId,
         Guid BranchYearRatioId,
-        Guid BranchYearNonRatioId
+        Guid BranchYearNonRatioId,
+        NoOpTargetPlanDraftService Drafts
     );
 
     private static async Task<Fixture> CreateAsync(PeriodStatus status = PeriodStatus.Open)
@@ -235,7 +236,8 @@ public sealed partial class TargetSetupServiceTests
         var userId = Guid.NewGuid();
         var uow = new UnitOfWork(db);
         var permissionService = new AllocationPermissions(admin: true);
-        var service = new TargetSetupService(uow, permissionService, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        var drafts = new NoOpTargetPlanDraftService();
+        var service = new TargetSetupService(uow, permissionService, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), drafts);
 
         return new Fixture(
             db,
@@ -248,7 +250,8 @@ public sealed partial class TargetSetupServiceTests
             ratioKpi.Id,
             nonRatioKpi.Id,
             branchYearRatioId,
-            branchYearNonRatioId
+            branchYearNonRatioId,
+            drafts
         );
     }
 
@@ -2568,9 +2571,11 @@ public sealed partial class TargetSetupServiceTests
         f.Db.TargetAssignments.Add(deptYear);
         await f.Db.SaveChangesAsync();
 
+        // the BM's DRAFT months (80 + 80 + 90) under every department quarter: no last-year actuals are needed
+        var year = f.Year;
         for (int q = 0; q < 4; q++)
         {
-            f.Db.TargetAssignments.Add(new TargetAssignment
+            var quarterRow = new TargetAssignment
             {
                 Id = Guid.NewGuid(),
                 ParentAssignmentId = deptYear.Id,
@@ -2581,11 +2586,53 @@ public sealed partial class TargetSetupServiceTests
                 Version = 1,
                 Status = TargetAssignmentStatus.Draft,
                 SplitDimension = TargetSplitDimension.Period
-            });
+            };
+            f.Db.TargetAssignments.Add(quarterRow);
+            for (var m = 0; m < 3; m++)
+            {
+                var start = new DateOnly(year, (q * 3) + m + 1, 1);
+                var monthPeriod = new EvaluationPeriod
+                {
+                    Id = Guid.NewGuid(),
+                    Code = $"{year}-{start.Month:00}",
+                    Name = $"T{start.Month}",
+                    ParentPeriodId = f.QuarterPeriodIds[q],
+                    PeriodType = PeriodType.Month,
+                    StartDate = start,
+                    EndDate = start.AddMonths(1).AddDays(-1),
+                    Status = PeriodStatus.Open,
+                };
+                f.Db.EvaluationPeriods.Add(monthPeriod);
+                f.Db.TargetAssignments.Add(new TargetAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    ParentAssignmentId = quarterRow.Id,
+                    DepartmentId = departments[0].Id,
+                    KpiDefinitionId = f.NonRatioKpiId,
+                    EvaluationPeriodId = monthPeriod.Id,
+                    TargetValue = m == 2 ? 90m : 80m,
+                    Version = 1,
+                    Status = TargetAssignmentStatus.Draft,
+                    SplitDimension = TargetSplitDimension.Period,
+                    EffectiveFrom = start,
+                });
+            }
         }
         await f.Db.SaveChangesAsync();
 
         var result = await f.Service.PublishAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        // the department months were kept and published; the branch months are their totals; version #1 is stored
+        var monthRows = await f.Db.TargetAssignments
+            .Where(t => t.KpiDefinitionId == f.NonRatioKpiId && t.EvaluationPeriod.PeriodType == PeriodType.Month)
+            .ToListAsync();
+        Assert.Equal(24, monthRows.Count);
+        Assert.All(monthRows, r => Assert.Equal(TargetAssignmentStatus.Active, r.Status));
+        Assert.Equal(1000m, monthRows.Where(r => r.DepartmentId == departments[0].Id).Sum(r => r.TargetValue));
+        Assert.Equal(1000m, monthRows.Where(r => r.DepartmentId == f.BranchId).Sum(r => r.TargetValue));
+        var published = Assert.Single(f.Drafts.Published);
+        Assert.Equal($"Ban hành {year}", published.Name);
+        Assert.Contains(published.Lines, l => l.DepartmentId == null && l.TargetValue == 1000m);
 
         Assert.NotNull(result);
         Assert.True(result.PublishedAt > DateTimeOffset.UtcNow.AddMinutes(-1));
@@ -3342,6 +3389,19 @@ public sealed class NoOpTargetPlanDraftService : ITargetPlanDraftService
         throw new NotSupportedException();
 
     public Task DeleteAsync(Guid draftId, Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    /// <summary>The versions <see cref="AddPublishedAsync"/> was asked to store.</summary>
+    public List<(int Year, string Name, IReadOnlyList<TargetPlanVersionLine> Lines)> Published { get; } = [];
+
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<TargetPlanVersionDto>>> ListPublishedAsync(Guid branchId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<TargetPlanVersionDto>>>(new Dictionary<int, IReadOnlyList<TargetPlanVersionDto>>());
+
+    public Task AddPublishedAsync(
+        Guid branchId, int year, string name, IReadOnlyList<TargetPlanVersionLine> lines, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        Published.Add((year, name, lines));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>

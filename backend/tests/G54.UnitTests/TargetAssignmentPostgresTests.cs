@@ -159,20 +159,16 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
 
-        // GetYearAsync finds the year by its real code, and quarters sit under half-years as in the seed.
+        // GetYearAsync finds the year by its real code, and quarters sit directly under the year as in the seed.
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026", Name = "2026", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2026, 1, 1), EndDate = new(2026, 12, 31), UpdatedAt = now };
-        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 1, 1), EndDate = new(2026, 6, 30), UpdatedAt = now };
-        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 7, 1), EndDate = new(2026, 12, 31), UpdatedAt = now };
         var quarters = new[]
         {
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2026, 1, 1), EndDate = new(2026, 3, 31), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2026, 4, 1), EndDate = new(2026, 6, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2026, 7, 1), EndDate = new(2026, 9, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2026, 10, 1), EndDate = new(2026, 12, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 1, 1), EndDate = new(2026, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 4, 1), EndDate = new(2026, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 7, 1), EndDate = new(2026, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2026, 10, 1), EndDate = new(2026, 12, 31), UpdatedAt = now },
         };
         db.EvaluationPeriods.Add(year);
-        await db.SaveChangesAsync();
-        db.EvaluationPeriods.AddRange(h1, h2);
         await db.SaveChangesAsync();
         db.EvaluationPeriods.AddRange(quarters);
 
@@ -210,6 +206,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
+        await EnterDraftMonthsAsync(db, branchYear.Id, now);
         var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
         var result = await service.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
 
@@ -220,6 +217,85 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
             .ToListAsync();
         Assert.Equal(10, statuses.Count);
         Assert.All(statuses, s => Assert.Equal(TargetAssignmentStatus.Active, s));
+    }
+
+    /// <summary>
+    /// Applying a BM version rewrites the ACTIVE branch and department rows in place (month, quarter, year of both):
+    /// the deferred children-sum trigger must accept the whole set at commit.
+    /// </summary>
+    [PostgresFact]
+    public async Task ApplyVersion_RewritesMonthQuarterAndYear_ThroughTheChildrenSumTrigger()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2031", Name = "2031", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2031, 1, 1), EndDate = new(2031, 12, 31), UpdatedAt = now };
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        var quarters = Enumerable.Range(0, 4).Select(q => new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"2031-Q{q + 1}",
+            Name = $"Q{q + 1}",
+            PeriodType = PeriodType.Quarter,
+            ParentPeriodId = year.Id,
+            Status = PeriodStatus.Open,
+            StartDate = new(2031, (q * 3) + 1, 1),
+            EndDate = new DateOnly(2031, (q * 3) + 1, 1).AddMonths(3).AddDays(-1),
+            UpdatedAt = now,
+        }).ToList();
+        db.EvaluationPeriods.AddRange(quarters);
+        // department A is staffed for the KPI in 2031 (publishing checks the department headcount)
+        var member = await db.Employees.SingleAsync(e => e.Id == _memberId);
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = "PG-WT31", Name = "Work", Status = RecordStatus.Active, UpdatedAt = now };
+        db.WorkTypes.Add(workType);
+        db.JobPositionWorkTypes.Add(new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = member.JobPositionId, WorkTypeId = workType.Id, UpdatedAt = now });
+        db.WorkTypeKpis.Add(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = workType.Id, KpiDefinitionId = _kpiId, EffectiveFrom = year.StartDate, UpdatedAt = now });
+        TargetAssignment Row(Guid departmentId, Guid periodId, decimal value, Guid? parentId, TargetSplitDimension? split) => new()
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            KpiDefinitionId = _kpiId,
+            EvaluationPeriodId = periodId,
+            ParentAssignmentId = parentId,
+            SplitDimension = split,
+            TargetValue = value,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+            CreatedAt = now,
+            AssignedAt = now,
+        };
+        var branchYear = Row(_branchId, year.Id, 400m, null, null);
+        var deptYear = Row(_deptA, year.Id, 400m, branchYear.Id, TargetSplitDimension.Org);
+        db.TargetAssignments.AddRange(branchYear, deptYear);
+        foreach (var quarter in quarters)
+        {
+            db.TargetAssignments.Add(Row(_branchId, quarter.Id, 100m, branchYear.Id, TargetSplitDimension.Period));
+            db.TargetAssignments.Add(Row(_deptA, quarter.Id, 100m, deptYear.Id, TargetSplitDimension.Period));
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await EnterDraftMonthsAsync(db, branchYear.Id, now);
+        var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        await setup.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        var versions = new TargetPlanVersionService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(_branchId, 2031, "Tăng T1"), _adminAccount, CancellationToken.None);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+            [new TargetPlanVersionCellInput(_kpiId, _deptA, "MONTH", 1, 44m)]), _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var applied = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Đẩy tháng 1"), _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        Assert.Equal("APPLIED", applied.Status);
+        var values = await db.TargetAssignments.AsNoTracking()
+            .Where(t => t.KpiDefinitionId == _kpiId && (t.EvaluationPeriodId == year.Id || t.EvaluationPeriodId == quarters[0].Id))
+            .Select(t => new { t.DepartmentId, t.EvaluationPeriodId, t.TargetValue })
+            .ToListAsync();
+        Assert.All(values.Where(v => v.EvaluationPeriodId == year.Id), v => Assert.Equal(410m, v.TargetValue));
+        Assert.All(values.Where(v => v.EvaluationPeriodId == quarters[0].Id), v => Assert.Equal(110m, v.TargetValue));
     }
 
     /// <summary>
@@ -237,18 +313,14 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
 
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028", Name = "2028", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2028, 1, 1), EndDate = new(2028, 12, 31), UpdatedAt = now };
-        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 1, 1), EndDate = new(2028, 6, 30), UpdatedAt = now };
-        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 7, 1), EndDate = new(2028, 12, 31), UpdatedAt = now };
         var quarters = new[]
         {
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2028, 1, 1), EndDate = new(2028, 3, 31), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2028, 4, 1), EndDate = new(2028, 6, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2028, 7, 1), EndDate = new(2028, 9, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2028, 10, 1), EndDate = new(2028, 12, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 1, 1), EndDate = new(2028, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 4, 1), EndDate = new(2028, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 7, 1), EndDate = new(2028, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2028, 10, 1), EndDate = new(2028, 12, 31), UpdatedAt = now },
         };
         db.EvaluationPeriods.Add(year);
-        await db.SaveChangesAsync();
-        db.EvaluationPeriods.AddRange(h1, h2);
         await db.SaveChangesAsync();
         db.EvaluationPeriods.AddRange(quarters);
 
@@ -303,6 +375,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
+        await EnterDraftMonthsAsync(db, branchYear.Id, now);
         var service = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
         await service.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
 
@@ -375,18 +448,14 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
 
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030", Name = "2030", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 12, 31), UpdatedAt = now };
-        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 6, 30), UpdatedAt = now };
-        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 7, 1), EndDate = new(2030, 12, 31), UpdatedAt = now };
         var quarters = new[]
         {
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 3, 31), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2030, 4, 1), EndDate = new(2030, 6, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2030, 7, 1), EndDate = new(2030, 9, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2030, 10, 1), EndDate = new(2030, 12, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 1, 1), EndDate = new(2030, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 4, 1), EndDate = new(2030, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 7, 1), EndDate = new(2030, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2030-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2030, 10, 1), EndDate = new(2030, 12, 31), UpdatedAt = now },
         };
         db.EvaluationPeriods.Add(year);
-        await db.SaveChangesAsync();
-        db.EvaluationPeriods.AddRange(h1, h2);
         await db.SaveChangesAsync();
         db.EvaluationPeriods.AddRange(quarters);
 
@@ -441,20 +510,29 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
 
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029", Name = "2029", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 12, 31), UpdatedAt = now };
-        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 6, 30), UpdatedAt = now };
-        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 7, 1), EndDate = new(2029, 12, 31), UpdatedAt = now };
         var quarters = new[]
         {
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 3, 31), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = h1.Id, Status = PeriodStatus.Open, StartDate = new(2029, 4, 1), EndDate = new(2029, 6, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2029, 7, 1), EndDate = new(2029, 9, 30), UpdatedAt = now },
-            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = h2.Id, Status = PeriodStatus.Open, StartDate = new(2029, 10, 1), EndDate = new(2029, 12, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 1, 1), EndDate = new(2029, 3, 31), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q2", Name = "Q2", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 4, 1), EndDate = new(2029, 6, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q3", Name = "Q3", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 7, 1), EndDate = new(2029, 9, 30), UpdatedAt = now },
+            new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2029-Q4", Name = "Q4", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2029, 10, 1), EndDate = new(2029, 12, 31), UpdatedAt = now },
         };
         db.EvaluationPeriods.Add(year);
         await db.SaveChangesAsync();
-        db.EvaluationPeriods.AddRange(h1, h2);
-        await db.SaveChangesAsync();
         db.EvaluationPeriods.AddRange(quarters);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(Enumerable.Range(1, 12).Select(m => new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"2029-{m:00}",
+            Name = $"T{m}",
+            PeriodType = PeriodType.Month,
+            ParentPeriodId = quarters[(m - 1) / 3].Id,
+            Status = PeriodStatus.Open,
+            StartDate = new(2029, m, 1),
+            EndDate = new DateOnly(2029, m, 1).AddMonths(1).AddDays(-1),
+            UpdatedAt = now,
+        }));
 
         var member = await db.Employees.SingleAsync(e => e.Id == _memberId);
         var workType = new WorkType { Id = Guid.NewGuid(), Code = "PG-WT3", Name = "Work", Status = RecordStatus.Active, UpdatedAt = now };
@@ -490,8 +568,15 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         db.ChangeTracker.Clear();
 
         var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        // no actuals last year: the BM enters the months, then publishing writes them ACTIVE (children-sum trigger)
+        await setup.SaveYearPlanMonthsAsync(
+            new SaveYearPlanMonthsRequest(_branchId, 2029, [.. Enumerable.Range(1, 4).Select(q => new YearPlanMonthInput(_kpiId, _deptA, q, [30m, 30m, 40m]))]),
+            _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
         await setup.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
+        Assert.Equal(24, await db.TargetAssignments.CountAsync(t => t.KpiDefinitionId == _kpiId
+            && t.Status == TargetAssignmentStatus.Active && t.EvaluationPeriod.PeriodType == PeriodType.Month));
         var plans = new EmployeePlanService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService());
 
         // short of the department number: saved as a draft, publishing blocks
@@ -549,17 +634,13 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = $"{y}", Name = $"{y}", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(y, 1, 1), EndDate = new(y, 12, 31), UpdatedAt = now };
         db.EvaluationPeriods.Add(year);
         await db.SaveChangesAsync();
-        var h1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = $"{y}-H1", Name = "H1", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(y, 1, 1), EndDate = new(y, 6, 30), UpdatedAt = now };
-        var h2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = $"{y}-H2", Name = "H2", PeriodType = PeriodType.HalfYear, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(y, 7, 1), EndDate = new(y, 12, 31), UpdatedAt = now };
-        db.EvaluationPeriods.AddRange(h1, h2);
-        await db.SaveChangesAsync();
         var quarters = Enumerable.Range(0, 4).Select(q => new EvaluationPeriod
         {
             Id = Guid.NewGuid(),
             Code = $"{y}-Q{q + 1}",
             Name = $"Q{q + 1}",
             PeriodType = PeriodType.Quarter,
-            ParentPeriodId = q < 2 ? h1.Id : h2.Id,
+            ParentPeriodId = year.Id,
             Status = PeriodStatus.Open,
             StartDate = new(y, q * 3 + 1, 1),
             EndDate = new DateOnly(y, q * 3 + 3, 1).AddMonths(1).AddDays(-1),
@@ -601,6 +682,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
+        await EnterDraftMonthsAsync(db, branchYear.Id, now);
         var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
         await setup.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
@@ -624,27 +706,13 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = $"{y}", Name = $"{y}", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(y, 1, 1), EndDate = new(y, 12, 31), UpdatedAt = now };
         db.EvaluationPeriods.Add(year);
         await db.SaveChangesAsync();
-        var halves = Enumerable.Range(0, 2).Select(h => new EvaluationPeriod
-        {
-            Id = Guid.NewGuid(),
-            Code = $"{y}-H{h + 1}",
-            Name = $"H{h + 1}",
-            PeriodType = PeriodType.HalfYear,
-            ParentPeriodId = year.Id,
-            Status = PeriodStatus.Open,
-            StartDate = new(y, h * 6 + 1, 1),
-            EndDate = new DateOnly(y, h * 6 + 6, 1).AddMonths(1).AddDays(-1),
-            UpdatedAt = now,
-        }).ToList();
-        db.EvaluationPeriods.AddRange(halves);
-        await db.SaveChangesAsync();
         var quarters = Enumerable.Range(0, 4).Select(i => new EvaluationPeriod
         {
             Id = Guid.NewGuid(),
             Code = $"{y}-Q{i + 1}",
             Name = $"Q{i + 1}",
             PeriodType = PeriodType.Quarter,
-            ParentPeriodId = halves[i / 2].Id,
+            ParentPeriodId = year.Id,
             Status = PeriodStatus.Open,
             StartDate = new(y, i * 3 + 1, 1),
             EndDate = new DateOnly(y, i * 3 + 3, 1).AddMonths(1).AddDays(-1),
@@ -748,6 +816,78 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Equal(2400m, yearly.Kpis.Single().Target);
         db.ChangeTracker.Clear();
         Assert.Equal(1200m, Value(_teamId, null, year));
+    }
+
+    /// <summary>
+    /// The BM's DRAFT months for a plan with no last-year actuals: the 12 MONTH periods of the year (when missing) and
+    /// 3 months under every DRAFT quarter of the departments (of the branch when the KPI has no department).
+    /// </summary>
+    private static async Task EnterDraftMonthsAsync(AppDbContext db, Guid branchYearId, DateTimeOffset now)
+    {
+        var branchYear = await db.TargetAssignments.Include(t => t.EvaluationPeriod).SingleAsync(t => t.Id == branchYearId);
+        var yearNo = branchYear.EvaluationPeriod.StartDate.Year;
+        var quarterPeriods = await db.EvaluationPeriods
+            .Where(p => p.PeriodType == PeriodType.Quarter && p.StartDate.Year == yearNo)
+            .OrderBy(p => p.StartDate)
+            .ToListAsync();
+        var months = await db.EvaluationPeriods.Where(p => p.PeriodType == PeriodType.Month && p.StartDate.Year == yearNo).ToListAsync();
+        foreach (var m in Enumerable.Range(1, 12).Where(m => months.All(p => p.StartDate.Month != m)))
+        {
+            var start = new DateOnly(yearNo, m, 1);
+            var period = new EvaluationPeriod
+            {
+                Id = Guid.NewGuid(),
+                Code = $"{yearNo}-{m:00}",
+                Name = $"T{m}",
+                PeriodType = PeriodType.Month,
+                ParentPeriodId = quarterPeriods[(m - 1) / 3].Id,
+                Status = PeriodStatus.Open,
+                StartDate = start,
+                EndDate = start.AddMonths(1).AddDays(-1),
+                UpdatedAt = now,
+            };
+            db.EvaluationPeriods.Add(period);
+            months.Add(period);
+        }
+
+        await db.SaveChangesAsync();
+        var deptYearIds = await db.TargetAssignments
+            .Where(t => t.ParentAssignmentId == branchYearId && t.SplitDimension == TargetSplitDimension.Org)
+            .Select(t => t.Id)
+            .ToListAsync();
+        var parentIds = deptYearIds.Count > 0 ? deptYearIds : [branchYearId];
+        var quarters = await db.TargetAssignments
+            .Include(t => t.EvaluationPeriod)
+            .Where(t => t.ParentAssignmentId != null && parentIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Period && t.Status == TargetAssignmentStatus.Draft)
+            .ToListAsync();
+        foreach (var quarter in quarters)
+        {
+            var third = Math.Floor(quarter.TargetValue / 3);
+            decimal[] values = [quarter.TargetValue - (2 * third), third, third];
+            var quarterMonths = months.Where(m => m.ParentPeriodId == quarter.EvaluationPeriodId).OrderBy(m => m.StartDate).ToList();
+            for (var i = 0; i < 3; i++)
+            {
+                db.TargetAssignments.Add(new TargetAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    ParentAssignmentId = quarter.Id,
+                    DepartmentId = quarter.DepartmentId,
+                    KpiDefinitionId = quarter.KpiDefinitionId,
+                    EvaluationPeriodId = quarterMonths[i].Id,
+                    SplitDimension = TargetSplitDimension.Period,
+                    TargetValue = values[i],
+                    Version = 1,
+                    Status = TargetAssignmentStatus.Draft,
+                    CreatedAt = now,
+                    AssignedAt = now,
+                    EffectiveFrom = quarterMonths[i].StartDate,
+                });
+            }
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
     }
 
     private static Department Department(string code, DepartmentLevelType level, Guid? parent, DateTimeOffset now) => new()

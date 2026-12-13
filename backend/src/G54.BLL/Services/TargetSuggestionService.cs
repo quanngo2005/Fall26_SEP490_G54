@@ -445,7 +445,7 @@ public sealed class TargetSuggestionService(
 
     /// <summary>The rounding step in the KPI's own unit: the money step is in VND, but a KPI measured in "tỷ" or
     /// "triệu" stores its values in billions or millions, so the step is scaled down to match.</summary>
-    private static decimal StepFor(string unit, SuggestionRoundingDto? rounding)
+    internal static decimal StepFor(string unit, SuggestionRoundingDto? rounding)
     {
         if (!IsMoneyUnit(unit))
         {

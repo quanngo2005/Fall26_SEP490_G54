@@ -1,0 +1,142 @@
+@let text = localization.targetPlan.progress;
+<section class="progress" [attr.aria-label]="text.title">
+  <header class="head">
+    <div class="crumbs">
+      <button
+        type="button"
+        class="link"
+        [disabled]="quarter() === null"
+        (click)="quarter.set(null)"
+      >
+        {{text.yearCol.replace('{year}', '' + plan().year)}}
+      </button>
+      @if (quarter(); as q) {
+        <span aria-hidden="true">›</span>
+        <b>{{text.quarterCol.replace('{n}', '' + q)}}</b>
+      }
+    </div>
+    @if (applied(); as v) {
+      <span class="applied">
+        {{text.applied
+            .replace('{n}', '' + v.number)
+            .replace('{name}', v.name)
+            .replace('{date}', v.appliedAt ? v.appliedAt.slice(0, 10) : '—')}}
+      </span>
+    }
+    <div class="controls">
+      @if (openOne(); as v) {
+        <button type="button" class="button button-primary" (click)="openVersion.emit(v.id)">
+          {{localization.targetPlan.version.open
+              .replace('{n}', '' + v.number)
+              .replace('{status}', localization.targetPlan.list.versionStatus[v.status])}}
+        </button>
+      } @else {
+        <input
+          class="input"
+          [placeholder]="localization.targetPlan.version.namePlaceholder"
+          [attr.aria-label]="localization.targetPlan.version.namePlaceholder"
+          [value]="versionName()"
+          (input)="versionName.set($any($event.target).value)"
+        />
+        <button
+          type="button"
+          class="button button-primary"
+          [disabled]="!versionName().trim()"
+          (click)="create()"
+        >
+          {{localization.targetPlan.version.create}}
+        </button>
+      }
+      <label>
+        {{text.compare}}
+        <select class="select" (change)="setCompare($any($event.target).value)">
+          <option value="0" [selected]="compareYears() === 0">{{text.compareNone}}</option>
+          <option value="1" [selected]="compareYears() === 1">{{text.compareOne}}</option>
+          <option value="2" [selected]="compareYears() === 2">{{text.compareTwo}}</option>
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          [checked]="byDepartment()"
+          (change)="byDepartment.set($any($event.target).checked)"
+        />
+        {{text.byDepartment}}
+      </label>
+    </div>
+  </header>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{text.kpi}}</th>
+          @for (column of columns(); track column.type + column.index) {
+            <th scope="col">
+              @if (column.type === 'QUARTER' && quarter() === null) {
+                <button type="button" class="link" (click)="openQuarter(column)">
+                  {{columnLabel(column)}} ›
+                </button>
+              } @else {
+                {{columnLabel(column)}}
+              }
+              @if (column.period?.locked) {
+                <span class="lock" [attr.title]="text.locked">🔒</span>
+              } @else if (column.period?.state === 'CURRENT') {
+                <small class="now">{{text.current}}</small>
+              }
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (kpi of plan().kpis; track kpi.kpiId) {
+          <tr class="kpi">
+            <th scope="row">
+              <b>{{kpi.code}}</b>
+              <span class="name"
+                >{{kpi.name}} <small>({{kpi.unit}})</small></span
+              >
+            </th>
+            @for (column of columns(); track column.type + column.index) {
+              @let c = cell(kpi, column, kpi.unit);
+              <td>
+                <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
+              </td>
+            }
+          </tr>
+          @for (dept of rowsOf(kpi); track dept.departmentId) {
+            <tr class="dept">
+              <th scope="row">
+                {{departmentNames().get(dept.departmentId) ?? dept.departmentId}}
+              </th>
+              @for (column of columns(); track column.type + column.index) {
+                @let c = cell(dept, column, kpi.unit);
+                <td>
+                  <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
+                </td>
+              }
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<ng-template #value let-c>
+  <span class="tt">{{c.actual === null ? '—' : c.money ? (c.actual | targetMoney) : plain(c.actual)}}</span>
+  <span class="kh"
+    >/ {{c.target === null ? '—' : c.money ? (c.target | targetMoney) : plain(c.target)}}</span
+  >
+  @if (c.pct !== null) {
+    <b class="pct" [class.low]="c.pct < 100">{{c.pct}}%</b>
+  }
+  @for (old of c.compare; track old.year) {
+    <small class="old">
+      {{old.year}}:
+      {{old.actual === null ? '—' : c.money ? (old.actual | targetMoney) : plain(old.actual)}} /
+      {{old.target === null ? '—' : c.money ? (old.target | targetMoney) : plain(old.target)}}
+    </small>
+  }
+</ng-template>

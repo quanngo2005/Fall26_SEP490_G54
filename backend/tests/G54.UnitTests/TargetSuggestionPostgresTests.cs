@@ -202,15 +202,11 @@ public sealed class TargetSuggestionPostgresTests : IAsyncLifetime
         var y = Period($"{year}", PeriodType.Year, null, 1, 1, 12, 31);
         db.EvaluationPeriods.Add(y);
         await db.SaveChangesAsync();
-        var h1 = Period($"{year}-H1", PeriodType.HalfYear, y.Id, 1, 1, 6, 30);
-        var h2 = Period($"{year}-H2", PeriodType.HalfYear, y.Id, 7, 1, 12, 31);
-        db.EvaluationPeriods.AddRange(h1, h2);
-        await db.SaveChangesAsync();
         db.EvaluationPeriods.AddRange(
-            Period($"{year}-Q1", PeriodType.Quarter, h1.Id, 1, 1, 3, 31),
-            Period($"{year}-Q2", PeriodType.Quarter, h1.Id, 4, 1, 6, 30),
-            Period($"{year}-Q3", PeriodType.Quarter, h2.Id, 7, 1, 9, 30),
-            Period($"{year}-Q4", PeriodType.Quarter, h2.Id, 10, 1, 12, 31));
+            Period($"{year}-Q1", PeriodType.Quarter, y.Id, 1, 1, 3, 31),
+            Period($"{year}-Q2", PeriodType.Quarter, y.Id, 4, 1, 6, 30),
+            Period($"{year}-Q3", PeriodType.Quarter, y.Id, 7, 1, 9, 30),
+            Period($"{year}-Q4", PeriodType.Quarter, y.Id, 10, 1, 12, 31));
         await db.SaveChangesAsync();
         return y;
     }

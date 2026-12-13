@@ -161,4 +161,7 @@ public interface ITargetSetupService
 
     /// <summary>Saves department quarters of SUM KPIs; the branch quarters become the department totals.</summary>
     Task<YearPlanDto> SaveYearPlanQuartersAsync(SaveYearPlanQuartersRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary><c>PUT /target-assignments/year-plan/months</c>: the 3 DRAFT months of a quarter of a SUM KPI.</summary>
+    Task<YearPlanDto> SaveYearPlanMonthsAsync(SaveYearPlanMonthsRequest request, Guid userId, CancellationToken cancellationToken);
 }

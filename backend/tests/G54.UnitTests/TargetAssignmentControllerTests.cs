@@ -70,6 +70,21 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
+    public async Task SaveYearPlanMonths_ForwardsTheRequestAndWrapsThePlan()
+    {
+        var plan = new YearPlanDto(Guid.NewGuid(), "CN-HN", 2027, true, "DRAFT", [2025, 2026], [], [], []);
+        var setup = new StubTargetSetupService { YearPlanResult = plan };
+        var controller = CreateController(setupService: setup);
+        var request = new SaveYearPlanMonthsRequest(plan.BranchId, 2027, [new YearPlanMonthInput(Guid.NewGuid(), null, 4, [30m, 30m, 40m])]);
+
+        var result = await controller.SaveYearPlanMonths(request, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Same(plan, Assert.IsType<ApiResponse<YearPlanDto>>(ok.Value).Data);
+        Assert.Same(request, setup.LastYearPlanRequest);
+    }
+
+    [Fact]
     public async Task GetImportTemplate_WithoutBranch_KeepsTheEmptyTemplate()
     {
         var importService = new StubTargetImportService();
@@ -608,6 +623,12 @@ public sealed class TargetAssignmentControllerTests
         }
 
         public Task<YearPlanDto> SaveYearPlanQuartersAsync(SaveYearPlanQuartersRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
+
+        public Task<YearPlanDto> SaveYearPlanMonthsAsync(SaveYearPlanMonthsRequest request, Guid userId, CancellationToken cancellationToken)
         {
             LastYearPlanRequest = request;
             return Task.FromResult(YearPlanResult);

@@ -52,6 +52,14 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
   protected readonly catalog = signal<PlanCatalogKpi[] | null>(null);
   protected readonly hasYearPeriod = signal(true);
   protected readonly creating = signal(false);
+  /** The KPIs that will be in the plan: the set's KPIs by default, then ticked one by one. */
+  protected readonly picked = signal<string[]>([]);
+  protected readonly previousKpis = computed(() =>
+    (this.catalog() ?? []).filter((k) => k.hadPreviousYearTarget),
+  );
+  protected readonly newKpis = computed(() =>
+    (this.catalog() ?? []).filter((k) => !k.hadPreviousYearTarget),
+  );
   protected readonly error = signal<string | null>(null);
 
   protected readonly sets = computed(() => {
@@ -82,11 +90,31 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
         next: (plan) => {
           if (this.year() === year) {
             this.catalog.set(plan.catalog);
+            this.picked.set(this.defaults(this.set(), plan.catalog));
             this.hasYearPeriod.set(plan.hasYearPeriod);
           }
         },
         error: () => this.error.set(this.localization.targetPlan.create.loadFailed),
       });
+  }
+
+  protected pickSet(set: KpiSet): void {
+    this.set.set(set);
+    this.picked.set(this.defaults(set, this.catalog() ?? []));
+  }
+
+  protected toggleKpi(kpiId: string): void {
+    this.picked.update((ids) =>
+      ids.includes(kpiId) ? ids.filter((id) => id !== kpiId) : [...ids, kpiId],
+    );
+  }
+
+  private defaults(set: KpiSet, catalog: readonly PlanCatalogKpi[]): string[] {
+    return set === 'empty'
+      ? []
+      : catalog
+          .filter((k) => set === 'previousPlus' || k.hadPreviousYearTarget)
+          .map((k) => k.kpiId);
   }
 
   protected yearLabel(option: YearOption): string {
@@ -102,14 +130,8 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
     if (!catalog || this.creating()) {
       return;
     }
-    const set = this.set();
     const year = this.year();
-    const ids =
-      set === 'empty'
-        ? []
-        : catalog
-            .filter((k) => set === 'previousPlus' || k.hadPreviousYearTarget)
-            .map((k) => k.kpiId);
+    const ids = this.picked();
     const periods: Observable<unknown> = this.hasYearPeriod()
       ? of(null)
       : this.evaluationApi.createYearPeriods(year);

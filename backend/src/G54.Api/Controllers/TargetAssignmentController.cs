@@ -173,6 +173,17 @@ public sealed class TargetAssignmentController(
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
+    [HttpPut("year-plan/months")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> SaveYearPlanMonths(
+        [FromBody] SaveYearPlanMonthsRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.SaveYearPlanMonthsAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     // =========================================================================
     // Phase 2: Quarter split, allocation, and publish (docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A)
     // =========================================================================

@@ -1,0 +1,60 @@
+.months {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.muted,
+small {
+  color: var(--text-muted, #64748b);
+}
+
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  text-align: right;
+  vertical-align: top;
+}
+
+th[scope='row'],
+thead th:first-child {
+  text-align: left;
+}
+
+td .input {
+  width: 110px;
+  text-align: right;
+}
+
+small {
+  display: block;
+  font-size: 11px;
+}
+
+.off {
+  color: var(--danger, #b91c1c);
+  font-weight: 600;
+}

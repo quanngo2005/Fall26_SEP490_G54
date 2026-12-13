@@ -98,6 +98,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITargetImportService, TargetImportService>();
         services.AddScoped<ITargetSetupService, TargetSetupService>();
         services.AddScoped<ITargetPlanDraftService, TargetPlanDraftService>();
+        services.AddScoped<ITargetPlanVersionService, TargetPlanVersionService>();
         services.AddScoped<IEmployeePlanService, EmployeePlanService>();
         services.AddScoped<IEmployeePeriodService, EmployeePeriodService>();
         services.AddScoped<ITargetSuggestionService, TargetSuggestionService>();

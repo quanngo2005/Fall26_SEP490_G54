@@ -7,6 +7,7 @@ import {
   PlanCellInput,
   PlanDepartment,
   PlanKpi,
+  PlanMonthInput,
   PlanQuarterInput,
   PlanSnapshot,
   PlanValueSource,
@@ -309,6 +310,13 @@ export class TargetPlanStore {
       this.remember(label, [], rows);
     }
     this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
+  }
+
+  /** The 3 months of some quarters (no undo entry: changing a quarter clears its months on the server). */
+  saveMonths(rows: PlanMonthInput[]): void {
+    if (rows.length) {
+      this.run(this.api.saveMonths(this.branchId()!, this.year(), rows));
+    }
   }
 
   // ---------------------------------------------------------------- saved versions

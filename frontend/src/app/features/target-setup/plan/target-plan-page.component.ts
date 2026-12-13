@@ -26,6 +26,10 @@ import { MONEY_UNITS, MoneyUnit, ROUND_STEPS } from './plan-number';
 import { GridNotice } from './plan-grid.component';
 import { PlanQuarterComponent } from './plan-quarter.component';
 import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
+import { PlanMonthsModalComponent } from './plan-months-modal.component';
+import { PlanProgressComponent } from './plan-progress.component';
+import { PlanVersionEditorComponent } from './plan-version-editor.component';
+import { PlanSetupWizardComponent } from './plan-setup-wizard.component';
 import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
@@ -46,6 +50,10 @@ const NO_BRANCH = 'NO_BRANCH';
     HeaderComponent,
     SidebarComponent,
     PlanAddKpiModalComponent,
+    PlanMonthsModalComponent,
+    PlanProgressComponent,
+    PlanVersionEditorComponent,
+    PlanSetupWizardComponent,
     PlanYearComponent,
     PlanQuarterComponent,
     PublishStepComponent,
@@ -89,8 +97,16 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly publishing = signal(false);
   protected readonly publishError = signal<string | null>(null);
   protected readonly showAddKpi = signal(false);
+  protected readonly showMonths = signal(false);
+  /** A published plan opens on its progress (target vs actual); "Plan" shows the published numbers by step. */
+  protected readonly mode = signal<'progress' | 'plan'>('progress');
+  protected readonly modes = ['progress', 'plan'] as const;
+  /** The version being edited (or waiting for managers) in place of the progress view. */
+  protected readonly editingVersion = signal<string | null>(null);
   /** Saved version to open once the plan is loaded (`?version=` from the plan list). */
   private pendingVersion: string | null = null;
+  /** Opened once after a new year is created from the list (`?wizard=1`) or from the toolbar. */
+  protected readonly showWizard = signal(false);
 
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
@@ -163,11 +179,31 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   ngOnInit(): void {
     this.pendingVersion = this.route.snapshot.queryParamMap.get('version');
+    this.showWizard.set(this.route.snapshot.queryParamMap.get('wizard') === '1');
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const year = Number(params.get('year'));
       this.yearParam.set(Number.isInteger(year) && year > 0 ? year : null);
       this.load();
     });
+  }
+
+  protected createVersion(name: string): void {
+    this.planApi.createVersion(this.store.branchId()!, this.store.year(), name).subscribe({
+      next: (version) => this.editingVersion.set(version.id),
+      error: (error: HttpErrorResponse) => {
+        const body = error.error as ApiResponse<unknown> | null;
+        this.store.message.set({
+          kind: 'error',
+          text: body?.message || this.localization.targetPlan.loadFailed,
+        });
+      },
+    });
+  }
+
+  /** Back to the progress view, reloading the plan (its numbers and versions may have changed). */
+  protected closeVersion(): void {
+    this.editingVersion.set(null);
+    this.load();
   }
 
   protected load(): void {
@@ -197,6 +233,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           this.store.loadDrafts();
           this.loading.set(false);
           this.openPendingVersion();
+          this.showWizard.update((open) => open && plan.status === 'DRAFT' && plan.kpis.length > 0);
           this.openEmptyYearByDepartment();
           this.step.set(this.yearDone() ? (this.quarterDone() ? 'publish' : 'quarter') : 'year');
           if (this.step() === 'publish') {

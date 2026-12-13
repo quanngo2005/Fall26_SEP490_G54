@@ -25,6 +25,10 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TargetPlanDraft> TargetPlanDrafts { get; set; }
 
+    public virtual DbSet<TargetPlanVersion> TargetPlanVersions { get; set; }
+
+    public virtual DbSet<TargetPlanVersionLine> TargetPlanVersionLines { get; set; }
+
     public virtual DbSet<EmployeePlanDraft> EmployeePlanDrafts { get; set; }
 
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
@@ -1727,6 +1731,79 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.BranchId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_target_plan_draft_branch");
+        });
+
+        modelBuilder.Entity<TargetPlanVersion>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_pkey");
+
+            entity.ToTable("target_plan_version", table =>
+            {
+                table.HasCheckConstraint("ck_target_plan_version_year", "year >= 2000");
+                table.HasCheckConstraint("ck_target_plan_version_number", "number >= 1");
+                table.HasCheckConstraint(
+                    "ck_target_plan_version_status",
+                    "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Number).HasColumnName("number");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
+            entity.Property(e => e.AppliedAt).HasColumnName("applied_at");
+            entity.Property(e => e.AppliedBy).HasColumnName("applied_by");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.BranchId, e.Year, e.Number }, "uq_target_plan_version_branch_year_number").IsUnique();
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_branch");
+        });
+
+        modelBuilder.Entity<TargetPlanVersionLine>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_line_pkey");
+
+            entity.ToTable("target_plan_version_line");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
+            entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+
+            entity.HasIndex(
+                    e => new { e.VersionId, e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId },
+                    "uq_target_plan_version_line")
+                .IsUnique()
+                .AreNullsDistinct(false);
+
+            entity.HasOne(d => d.Version).WithMany(p => p.Lines)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_line_version");
+            entity.HasOne<KpiDefinition>().WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_kpi");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_department");
+            entity.HasOne<EvaluationPeriod>().WithMany()
+                .HasForeignKey(d => d.EvaluationPeriodId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_period");
         });
 
         modelBuilder.Entity<EmployeePlanDraft>(entity =>

@@ -115,7 +115,59 @@
             {{localization.targetPlan.list.backToList}}
           </button>
         </div>
+      } @else if (store.plan()?.status === 'ACTIVE' && mode() === 'progress') {
+        <div
+          class="view-switch"
+          role="radiogroup"
+          [attr.aria-label]="localization.targetPlan.progress.title"
+        >
+          @for (v of modes; track v) {
+            <button
+              type="button"
+              role="radio"
+              class="tb"
+              [class.on]="mode() === v"
+              [attr.aria-checked]="mode() === v"
+              (click)="mode.set(v)"
+            >
+              {{v === 'progress'
+                  ? localization.targetPlan.progress.viewProgress
+                  : localization.targetPlan.progress.viewPlan}}
+            </button>
+          }
+        </div>
+        @if (editingVersion(); as versionId) {
+          <app-plan-version-editor [versionId]="versionId" (closed)="closeVersion()" />
+        } @else {
+          <app-plan-progress
+            [plan]="store.plan()!"
+            (createVersion)="createVersion($event)"
+            (openVersion)="editingVersion.set($event)"
+          />
+        }
       } @else {
+        @if (store.plan()?.status === 'ACTIVE') {
+          <div
+            class="view-switch"
+            role="radiogroup"
+            [attr.aria-label]="localization.targetPlan.progress.title"
+          >
+            @for (v of modes; track v) {
+              <button
+                type="button"
+                role="radio"
+                class="tb"
+                [class.on]="mode() === v"
+                [attr.aria-checked]="mode() === v"
+                (click)="mode.set(v)"
+              >
+                {{v === 'progress'
+                    ? localization.targetPlan.progress.viewProgress
+                    : localization.targetPlan.progress.viewPlan}}
+              </button>
+            }
+          </div>
+        }
         <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
             @let done = (s === 'year' && yearDone()) || (s === 'quarter' && quarterDone());
@@ -249,6 +301,16 @@
               </button>
             </span>
             <span class="grow"></span>
+            @if (step() === 'year' && store.isDraft()) {
+              <button type="button" class="tb" (click)="showWizard.set(true)">
+                {{localization.targetPlan.wizard.open}}
+              </button>
+            }
+            @if (step() === 'quarter' && store.isDraft()) {
+              <button type="button" class="tb" (click)="showMonths.set(true)">
+                {{localization.targetPlan.months.open}}
+              </button>
+            }
             @if (step() === 'year') {
               <span class="menu-anchor">
                 <button
@@ -493,6 +555,21 @@
         </footer>
       }
 
+      @if (showWizard() && store.plan(); as plan) {
+        <app-plan-setup-wizard
+          [plan]="plan"
+          [moneyStep]="store.prefs().moneyStep"
+          (applied)="store.setPlan($event)"
+          (closed)="showWizard.set(false)"
+        />
+      }
+      @if (showMonths() && store.plan(); as plan) {
+        <app-plan-months-modal
+          [plan]="plan"
+          (saved)="store.saveMonths($event); showMonths.set(false)"
+          (closed)="showMonths.set(false)"
+        />
+      }
       @if (showAddKpi() && store.plan(); as plan) {
         <app-plan-add-kpi-modal
           [year]="plan.year"

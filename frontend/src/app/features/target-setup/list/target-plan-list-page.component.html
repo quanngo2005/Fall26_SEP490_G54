@@ -64,6 +64,15 @@
                   (keydown.enter)="select(plan)"
                 >
                   <td>
+                    <button
+                      type="button"
+                      class="expand"
+                      [attr.aria-expanded]="expanded() === plan.year"
+                      [attr.aria-label]="text.expand.replace('{year}', '' + plan.year)"
+                      (click)="$event.stopPropagation(); toggle(plan.year)"
+                    >
+                      {{expanded() === plan.year ? '▾' : '▸'}}
+                    </button>
                     <b>{{plan.year}}</b>
                   </td>
                   <td>
@@ -91,6 +100,41 @@
                     </button>
                   </td>
                 </tr>
+                @if (expanded() === plan.year) {
+                  <tr class="plan-items">
+                    <td colspan="7">
+                      <ul>
+                        @if (plan.status === 'DRAFT') {
+                          <li>
+                            <button type="button" class="link" (click)="openPlan(plan.year)">
+                              {{text.draftItem}}
+                            </button>
+                          </li>
+                        }
+                        @for (version of plan.versions ?? []; track version.id) {
+                          <li>
+                            <button type="button" class="link" (click)="openPlan(plan.year)">
+                              {{text.versionItem
+                                  .replace('{n}', '' + version.number)
+                                  .replace('{name}', version.name)}}
+                            </button>
+                            <span class="badge" [attr.data-version]="version.status">
+                              {{text.versionStatus[version.status]}}
+                            </span>
+                            <small class="muted">
+                              {{formatTime(version.appliedAt)}} ·
+                              {{version.appliedByName ?? '—'}}
+                            </small>
+                          </li>
+                        } @empty {
+                          @if (plan.status !== 'DRAFT') {
+                            <li class="muted">{{text.noVersion}}</li>
+                          }
+                        }
+                      </ul>
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>

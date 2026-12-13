@@ -5,13 +5,21 @@ namespace G54.BLL.Dtos.TargetAllocation;
 // docs/api/TARGET_ALLOCATION_CONTRACT.md, section "Year plan".
 // =========================================================================
 
-/// <summary>One past year of a KPI for the branch or one department; quarter lists have 4 items (null = none).</summary>
+/// <summary>
+/// One year of a KPI for the branch or one department: quarter lists have 4 items, month lists 12 (null = none).
+/// The month lists are empty where only quarters are loaded (employee plan).
+/// </summary>
 public sealed record YearPlanHistoryDto(
     int Year,
     decimal? Target,
     decimal? Actual,
     IReadOnlyList<decimal?> ActualQuarters,
-    IReadOnlyList<decimal?> TargetQuarters);
+    IReadOnlyList<decimal?> TargetQuarters)
+{
+    public IReadOnlyList<decimal?> ActualMonths { get; init; } = [];
+
+    public IReadOnlyList<decimal?> TargetMonths { get; init; } = [];
+}
 
 /// <summary>A number of the plan: null when nothing is entered. <c>Source</c> is USER / SUGGESTED / IMPORTED.</summary>
 public sealed record YearPlanValueDto(decimal? Value, string? Source);
@@ -23,7 +31,14 @@ public sealed record YearPlanDepartmentCellDto(
     Guid? DeptYearId,
     YearPlanValueDto Year,
     IReadOnlyList<YearPlanValueDto> Quarters,
-    IReadOnlyList<YearPlanHistoryDto> History);
+    IReadOnlyList<YearPlanHistoryDto> History)
+{
+    /// <summary>12 month targets (empty values when the quarter has no months yet).</summary>
+    public IReadOnlyList<YearPlanValueDto> Months { get; init; } = [];
+
+    /// <summary>This year's targets and actuals by quarter and month.</summary>
+    public YearPlanHistoryDto? Progress { get; init; }
+}
 
 public sealed record YearPlanKpiDto(
     Guid KpiId,
@@ -39,7 +54,14 @@ public sealed record YearPlanKpiDto(
     YearPlanValueDto Year,
     IReadOnlyList<YearPlanValueDto> Quarters,
     IReadOnlyList<YearPlanHistoryDto> History,
-    IReadOnlyList<YearPlanDepartmentCellDto> Departments);
+    IReadOnlyList<YearPlanDepartmentCellDto> Departments)
+{
+    /// <summary>12 month targets of the branch (empty values when the quarter has no months yet).</summary>
+    public IReadOnlyList<YearPlanValueDto> Months { get; init; } = [];
+
+    /// <summary>This year's branch targets and actuals by quarter and month.</summary>
+    public YearPlanHistoryDto? Progress { get; init; }
+}
 
 public sealed record YearPlanDepartmentDto(Guid Id, string Code, string Name);
 
@@ -62,7 +84,39 @@ public sealed record YearPlanDto(
     IReadOnlyList<int> HistoryYears,
     IReadOnlyList<YearPlanDepartmentDto> Departments,
     IReadOnlyList<YearPlanKpiDto> Kpis,
-    IReadOnlyList<YearPlanCatalogKpiDto> Catalog);
+    IReadOnlyList<YearPlanCatalogKpiDto> Catalog)
+{
+    /// <summary>The year, its 4 quarters and its 12 months.</summary>
+    public IReadOnlyList<YearPlanPeriodDto> Periods { get; init; } = [];
+
+    /// <summary>Published versions of the year, newest first.</summary>
+    public IReadOnlyList<TargetPlanVersionDto> Versions { get; init; } = [];
+}
+
+/// <summary>
+/// A period of the plan year. <c>Type</c> is YEAR, QUARTER or MONTH and <c>Index</c> 1 (year), 1-4 or 1-12;
+/// <c>State</c> is ENDED, CURRENT or UPCOMING against today; <c>Locked</c> when the status is LOCKED or CLOSED.
+/// </summary>
+public sealed record YearPlanPeriodDto(
+    Guid Id,
+    string Code,
+    string Type,
+    int Index,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    string Status,
+    string State,
+    bool Locked);
+
+/// <summary>A published version of the year plan (<c>target_plan_version</c>).</summary>
+public sealed record TargetPlanVersionDto(
+    Guid Id,
+    int Number,
+    string Name,
+    string Status,
+    string? Reason,
+    DateTimeOffset? AppliedAt,
+    string? AppliedByName);
 
 /// <summary>
 /// One year of the branch on the plan list (<c>GET /target-assignments/year-plans</c>). Status is DRAFT, ACTIVE or
@@ -75,7 +129,11 @@ public sealed record YearPlanSummaryDto(
     int YearDone,
     int QuarterDone,
     int VersionCount,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt)
+{
+    /// <summary>Published versions of the year, newest first (empty while the plan is a draft).</summary>
+    public IReadOnlyList<TargetPlanVersionDto> Versions { get; init; } = [];
+}
 
 /// <summary>Saved versions of one year: how many and when the latest was saved.</summary>
 public sealed record TargetPlanDraftYearSummary(int Year, int Count, DateTimeOffset UpdatedAt);
@@ -100,3 +158,12 @@ public sealed record YearPlanQuarterInput(Guid KpiId, Guid? DepartmentId, IReadO
 
 /// <summary><c>PUT /target-assignments/year-plan/quarters</c>.</summary>
 public sealed record SaveYearPlanQuartersRequest(Guid BranchId, int Year, IReadOnlyList<YearPlanQuarterInput> Rows);
+
+/// <summary>
+/// The 3 months of one quarter (1-4) of a SUM KPI for a department, or for the branch when the KPI has no department.
+/// All 3 null clears them.
+/// </summary>
+public sealed record YearPlanMonthInput(Guid KpiId, Guid? DepartmentId, int Quarter, IReadOnlyList<decimal?> Months);
+
+/// <summary><c>PUT /target-assignments/year-plan/months</c>.</summary>
+public sealed record SaveYearPlanMonthsRequest(Guid BranchId, int Year, IReadOnlyList<YearPlanMonthInput> Rows);

@@ -29,7 +29,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(35, actions.Count);
+        Assert.Equal(36, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);
@@ -46,6 +46,18 @@ public sealed class ControllerDelegationTests
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.Equal(10, plans.Calls.Count);
         Assert.Equal(2, periods.Calls.Count);
+    }
+
+    [Fact]
+    public async Task TargetPlanVersionsController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new TargetPlanVersionsController(Stub<ITargetPlanVersionService>(out var versions));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(6, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.Equal(6, versions.Calls.Count);
     }
 
     [Fact]
