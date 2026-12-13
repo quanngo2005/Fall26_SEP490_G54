@@ -24,6 +24,20 @@
             </div>
           </header>
 
+          @if (notice(); as message) {
+            <div class="ui-banner tone-success" role="status">
+              <span>{{message}}</span>
+              <button
+                type="button"
+                class="ui-action-btn"
+                [attr.aria-label]="t.close"
+                (click)="notice.set(null)"
+              >
+                ×
+              </button>
+            </div>
+          }
+
           <div class="ui-stat-strip">
             <button
               type="button"
@@ -92,13 +106,6 @@
               (valueChange)="onRoleFilter($event)"
             />
             <app-ui-select
-              [options]="departmentOptions()"
-              [value]="departmentId()"
-              [placeholder]="t.departmentAll"
-              [ariaLabel]="t.department"
-              (valueChange)="onDepartmentFilter($event)"
-            />
-            <app-ui-select
               [options]="statusOptions()"
               [value]="status()"
               [placeholder]="t.statusAll"
@@ -136,8 +143,6 @@
                       <th scope="col">{{t.username}}</th>
                       <th scope="col">{{t.employeeCode}}</th>
                       <th scope="col">{{t.fullName}}</th>
-                      <th scope="col">{{t.department}}</th>
-                      <th scope="col">{{t.position}}</th>
                       <th scope="col">{{t.role}}</th>
                       <th scope="col">{{t.status}}</th>
                     </tr>
@@ -156,8 +161,6 @@
                         <td>{{account.username}}</td>
                         <td class="col-mono">{{account.employeeCode}}</td>
                         <td class="col-primary">{{account.fullName}}</td>
-                        <td>{{account.departmentName}}</td>
-                        <td>{{account.jobPositionTitle ?? '—'}}</td>
                         <td>
                           <span class="ui-chip">{{account.roleName}}</span>
                         </td>
@@ -169,7 +172,7 @@
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="7" class="ui-empty-cell">{{t.empty}}</td>
+                        <td colspan="5" class="ui-empty-cell">{{t.empty}}</td>
                       </tr>
                     }
                   </tbody>
@@ -385,6 +388,7 @@
     <app-user-account-form-modal
       [account]="mode === 'edit' ? detail() : null"
       [roles]="roles()"
+      [departments]="departments()"
       (closed)="closeForm()"
       (saved)="onSaved($event)"
     />

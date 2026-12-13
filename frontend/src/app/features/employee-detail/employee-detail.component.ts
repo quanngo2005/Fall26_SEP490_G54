@@ -100,7 +100,7 @@ export class EmployeeDetailComponent extends LocalizedComponent {
     const perms = (user.permissions ?? []).map((permission) => normalizePermission(permission));
     if (perms.includes(FULL_ACCESS_PERMISSION)) return true;
     const roles = new Set((user.roles ?? []).map((role) => role.trim().toUpperCase()));
-    if (roles.has('SYSTEM_ADMIN') || roles.has('HR_OFFICER') || roles.has('BRANCH_MANAGER')) {
+    if (roles.has('SYSTEM_ADMIN') || roles.has('BRANCH_MANAGER')) {
       return true;
     }
     return roles.has('DEPT_MANAGER') && !this.isSelf();
@@ -124,8 +124,6 @@ export class EmployeeDetailComponent extends LocalizedComponent {
           return labels.roleDeptManager;
         case 'BRANCH_MANAGER':
           return labels.roleBranchManager;
-        case 'HR_OFFICER':
-          return labels.roleHrOfficer;
         case 'VERIFIER':
           return labels.roleVerifier;
         case 'SYSTEM_ADMIN':

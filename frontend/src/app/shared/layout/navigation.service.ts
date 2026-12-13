@@ -9,8 +9,7 @@ import {
   SidebarConfigurationService,
 } from '../../core/sidebar-configuration.service';
 
-export type WorkspaceRole =
-  'employee' | 'departmentManager' | 'branchManager' | 'hr' | 'qa' | 'admin';
+export type WorkspaceRole = 'employee' | 'departmentManager' | 'branchManager' | 'qa' | 'admin';
 export type MenuKey =
   | 'overview'
   | 'myWork'
@@ -80,7 +79,6 @@ const ROLE_CODES: Readonly<Record<RoleCode, WorkspaceRole>> = {
   [ROLE.employee]: 'employee',
   [ROLE.deptManager]: 'departmentManager',
   [ROLE.branchManager]: 'branchManager',
-  [ROLE.hrOfficer]: 'hr',
   [ROLE.verifier]: 'qa',
   [ROLE.systemAdmin]: 'admin',
 };
@@ -131,15 +129,6 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'kpiDefinitions',
     'evaluationProfiles',
     'workTypes',
-    'appeals',
-    'notifications',
-    'myProfile',
-  ],
-  hr: [
-    'overview',
-    'employees',
-    'organization',
-    'employeeData',
     'appeals',
     'notifications',
     'myProfile',
