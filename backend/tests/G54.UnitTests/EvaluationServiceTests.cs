@@ -119,8 +119,8 @@ public sealed class EvaluationServiceTests
         var profile = new EvaluationProfile
         {
             Id = Guid.NewGuid(),
-            Code = "EP-TELLER",
-            Name = "Hồ sơ đánh giá Giao dịch viên",
+            Code = "EP-SALES",
+            Name = "Hồ sơ đánh giá RM Khách hàng cá nhân",
             Version = 1,
             EffectiveFrom = new DateOnly(2026, 1, 1),
             Status = EvaluationProfileStatus.Active,
@@ -170,8 +170,8 @@ public sealed class EvaluationServiceTests
         var position = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Giao dịch viên",
+            Code = "SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
             LastSyncAt = now,
             UpdatedAt = now,
@@ -287,7 +287,7 @@ public sealed class EvaluationServiceTests
         Assert.Equal(staff.Id, form.Employee.Id);
         Assert.Equal("NV001", form.Employee.EmployeeCode);
         Assert.Equal(period.Id, form.Period.Id);
-        Assert.Equal("EP-TELLER", form.Profile.Code);
+        Assert.Equal("EP-SALES", form.Profile.Code);
         Assert.Equal(2, form.CriteriaGroups.Count);
         Assert.DoesNotContain(form.CriteriaGroups, g => g.IsQualitative);
         Assert.True(form.CanEdit);
@@ -2870,7 +2870,7 @@ public sealed class EvaluationServiceTests
         Assert.Equal("Tháng 09/2026", view.PreviousPeriodName);
         Assert.Equal(75m, view.PreviousPeriodScore);
         Assert.Equal("Hoàn thành tốt chỉ tiêu tháng.", view.ManagerFeedback);
-        Assert.Equal("Giao dịch viên", view.RankingRoleTitle);
+        Assert.Equal("RM Khách hàng cá nhân", view.RankingRoleTitle);
         Assert.DoesNotContain("ngày", view.AppealDeadlineText);
         Assert.NotEmpty(view.Criteria);
         Assert.Contains(view.Criteria, c => c.HasDrilldown && c.KpiDefinitionId.HasValue);

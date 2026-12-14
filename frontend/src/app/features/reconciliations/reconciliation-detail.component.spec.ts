@@ -44,7 +44,7 @@ const detail = (over: Partial<ReconciliationDetail> = {}): ReconciliationDetail 
     employeeId: 'e1',
     employeeCode: 'NV-0412',
     employeeName: 'Nguyễn Văn A',
-    jobTitle: 'Giao dịch viên',
+    jobTitle: 'RM Khách hàng cá nhân',
     departmentId: 'd1',
     departmentName: 'PGD 1',
     customerCif: '0045678',

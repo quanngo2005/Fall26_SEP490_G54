@@ -58,7 +58,7 @@ const detail = (
   reason: 'Số liệu không khớp chứng từ gốc.',
   submissionComment: 'Đã phát hành đủ thẻ.',
   submittedAt: '2026-10-20T07:00:00Z',
-  jobPositionTitle: 'Teller',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   evidences: [
     { id: 'ev1', fileName: 'phieu_mo_the.pdf', fileSize: 2048, mimeType: 'application/pdf' },
   ],
@@ -175,7 +175,7 @@ describe('QaQueueDetailComponent', () => {
     expect(body).toContain('Cờ chất lượng');
     expect(body).toContain('phieu_mo_the.pdf');
     expect(body).toContain('v2 · 20/10/2026');
-    expect(body).toContain('NV0244 · Lê Thu Hoa · Teller');
+    expect(body).toContain('NV0244 · Lê Thu Hoa · RM Khách hàng cá nhân');
     expect(body).toContain('Mở thẻ ghi nợ');
     expect(body).toContain('TX-1');
     expect(body).toContain('Đã khớp');

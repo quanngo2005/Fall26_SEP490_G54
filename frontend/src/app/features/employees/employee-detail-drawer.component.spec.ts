@@ -9,10 +9,10 @@ const MOCK_EMPLOYEE: EmployeeListItem = {
   fullName: 'Nguyễn Văn A',
   departmentCode: 'PGD-01',
   departmentName: 'Phòng Giao dịch 1',
-  positionCode: 'GDV',
-  positionTitle: 'Giao dịch viên',
+  positionCode: 'SALES',
+  positionTitle: 'RM Khách hàng cá nhân',
   status: 'ACTIVE',
-  account: 'nva.teller',
+  account: 'nva.sales',
   managerName: 'Lê Văn C',
   joinDate: '15/03/2022',
   email: 'nva@bank.vn',
@@ -59,7 +59,7 @@ describe('EmployeeDetailDrawerComponent', () => {
   it('renders information grid with department, manager, email, phone', () => {
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('PGD-01 · Phòng Giao dịch 1');
-    expect(text).toContain('Giao dịch viên');
+    expect(text).toContain('RM Khách hàng cá nhân');
     expect(text).toContain('Lê Văn C');
     expect(text).toContain('nva@bank.vn');
     expect(text).toContain('0912 345 678');

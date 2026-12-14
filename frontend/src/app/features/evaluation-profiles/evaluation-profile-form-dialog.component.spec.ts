@@ -27,12 +27,12 @@ const leaf = (kpiDefinitionId: string, weightPercent: number): EvaluationProfile
 
 const stored = (over: Partial<EvaluationProfileDetail> = {}): EvaluationProfileDetail => ({
   id: 'p1',
-  code: 'EP-TELLER',
-  name: 'Teller profile',
+  code: 'EP-SALES',
+  name: 'Sales profile',
   description: 'About',
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 1,
   effectiveFrom: '2026-10-01',
   effectiveTo: '2026-12-31',
@@ -105,7 +105,10 @@ describe('EvaluationProfileFormDialogComponent', () => {
       pageSize: 100,
     },
   };
-  const positions = { success: true, data: [{ id: 'j1', code: 'TELLER', title: 'Teller' }] };
+  const positions = {
+    success: true,
+    data: [{ id: 'j1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
+  };
 
   function setup(
     profileId: string | null,
@@ -175,7 +178,7 @@ describe('EvaluationProfileFormDialogComponent', () => {
     } as EvaluationProfileListItem;
     const { component } = setup(null, undefined, [other, version]);
     component.jobPositionId = 'j1';
-    component.code = 'ep-teller';
+    component.code = 'ep-sales';
     component.effectiveFrom = '2026-11-01';
     expect(component.existingVersion()?.version).toBe(2);
     expect(component.conflictingProfiles().map((item) => item.id)).toEqual(['other']);
@@ -195,15 +198,15 @@ describe('EvaluationProfileFormDialogComponent', () => {
     position.value = 'j1';
     position.dispatchEvent(new Event('change'));
     const code: HTMLInputElement = fixture.nativeElement.querySelector('#profile-code');
-    code.value = 'EP-TELLER';
+    code.value = 'EP-SALES';
     code.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
     const warning: HTMLElement | null = fixture.nativeElement.querySelector(
       '.field-error[role="status"]',
     );
-    expect(warning?.textContent).toContain('EP-TELLER');
-    expect(warning?.textContent).toContain('Teller');
+    expect(warning?.textContent).toContain('EP-SALES');
+    expect(warning?.textContent).toContain('RM Khách hàng cá nhân');
     expect(fixture.nativeElement.textContent).not.toContain('lưu sẽ tạo phiên bản 3');
     http.verify();
   });
@@ -212,7 +215,7 @@ describe('EvaluationProfileFormDialogComponent', () => {
     const { http, component } = setup('p1');
 
     expect(component.isEdit).toBeTrue();
-    expect(component.name).toBe('Teller profile');
+    expect(component.name).toBe('Sales profile');
     expect(component.rows().map((row) => [row.group, row.kpiDefinitionId, row.weight])).toEqual([
       ['Sales', 'k1', 60],
       ['Sales', 'k9', 40],
@@ -275,8 +278,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
     const { component } = setup(null);
     expect(component.valid()).toBeFalse();
 
-    component.name = 'Teller';
-    component.code = 'EP-TELLER';
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     expect(component.valid()).toBeTrue();
@@ -297,8 +300,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
 
   it('rejects an end date before the start date', () => {
     const { component } = setup(null);
-    component.name = 'Teller';
-    component.code = 'EP-TELLER';
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     component.effectiveTo = '2026-09-30';
@@ -309,8 +312,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
 
   it('creates with the trimmed code and name and the rebuilt tree, then reports it saved', () => {
     const { http, component, saved } = setup(null);
-    component.name = '  Teller  ';
-    component.code = ' EP-TELLER ';
+    component.name = '  Sales  ';
+    component.code = ' EP-SALES ';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     component.addRow();
@@ -321,8 +324,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
     component.save();
     const req = http.expectOne(`${api}/evaluation-profiles`);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body.code).toBe('EP-TELLER');
-    expect(req.request.body.name).toBe('Teller');
+    expect(req.request.body.code).toBe('EP-SALES');
+    expect(req.request.body.name).toBe('Sales');
     expect(req.request.body.effectiveTo).toBeNull();
     expect(req.request.body.items[0].children[0].kpiDefinitionId).toBe('k1');
     expect(component.saving()).toBeTrue();
@@ -383,8 +386,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
 
   it('saves and submits when total weight is 100, and blocks submit when total weight is not 100', () => {
     const { http, component, saved } = setup(null);
-    component.name = 'Teller';
-    component.code = 'EP-TELLER';
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     component.addRow();

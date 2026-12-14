@@ -143,7 +143,7 @@ describe('WorkBoardComponent', () => {
     jobPositions.list.and.returnValue(
       of({
         items: [
-          { id: 'p1', title: 'Giao dịch viên' } as never,
+          { id: 'p1', title: 'Kiểm soát chất lượng' } as never,
           { id: 'p2', title: 'Chuyên viên kinh doanh' } as never,
         ],
         totalCount: 1,

@@ -176,7 +176,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
                     WorkId = workId,
                     FromEmployeeId = employeeIds[Referrer],
                     ToEmployeeId = employeeIds[Assignee],
-                    Reason = "Khách hàng do giao dịch viên giới thiệu",
+                    Reason = "Khách hàng do nhân viên giới thiệu",
                     Status = HandoverStatus.Accepted,
                     HandoverAt = now,
                     AcceptedAt = now,

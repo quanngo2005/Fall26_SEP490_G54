@@ -31,10 +31,10 @@ describe('personalEvaluationGuard', () => {
     expect(run()).toBeTrue();
   });
 
-  it('allows sales officers and tellers through', () => {
+  it('allows sales officers and QA officers through', () => {
     as(['SALES_OFFICER'], ['WORK_READ']);
     expect(run()).toBeTrue();
-    as(['TELLER'], ['WORK_READ']);
+    as(['QA'], ['WORK_READ']);
     expect(run()).toBeTrue();
   });
 

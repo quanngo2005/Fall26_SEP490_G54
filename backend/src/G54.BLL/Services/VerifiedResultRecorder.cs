@@ -69,8 +69,8 @@ internal static class VerifiedResultRecorder
                     processorId = handover.ToEmployeeId;
                     processorValue = processorPoints;
 
-                    // Same rule as the import reconcile: a referrer without an active target for this KPI (a Teller
-                    // referring a term deposit) loses only their share; the processor is still credited.
+                    // Same rule as the import reconcile: a referrer without an active target for this KPI
+                    // loses only their share; the processor is still credited.
                     var referrerTarget = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, handover.FromEmployeeId, progressDate, cancellationToken);
                     if (referrerTarget is not null)
                     {
@@ -196,7 +196,7 @@ internal static class VerifiedResultRecorder
                 var referrerTarget = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, referral.ReferrerEmployeeId, progressDate, cancellationToken);
                 if (referrerTarget is null)
                 {
-                    // The referrer often has no target for the product's KPI (a Teller referring a term deposit): the
+                    // The referrer may have no target for the product's KPI: the
                     // processor keeps their share and the referrer's share is not credited, instead of blocking both.
                     referrerCredited = false;
                 }

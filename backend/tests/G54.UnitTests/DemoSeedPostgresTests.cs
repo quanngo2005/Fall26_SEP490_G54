@@ -64,7 +64,7 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("""
             UPDATE employee SET job_position_id = (SELECT id FROM job_position WHERE code = 'SALES')
-            WHERE job_position_id IN (SELECT id FROM job_position WHERE code NOT IN ('SALES', 'TELLER'));
+            WHERE job_position_id IN (SELECT id FROM job_position WHERE code <> 'SALES');
             """, connection);
         await command.ExecuteNonQueryAsync();
     }

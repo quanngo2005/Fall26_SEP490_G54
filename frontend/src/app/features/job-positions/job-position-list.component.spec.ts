@@ -44,7 +44,7 @@ describe('JobPositionListComponent', () => {
   let i18n: I18nService;
   const items = [
     position('SALES'),
-    position('TELLER', {
+    position('QA', {
       description: null,
       evaluationProfileId: null,
       evaluationProfileName: null,
@@ -114,14 +114,14 @@ describe('JobPositionListComponent', () => {
 
   it('shows N/A for missing data and a real zero for zero counts, nothing invented', async () => {
     const fixture = await create();
-    const teller = rows(fixture)[1];
+    const qa = rows(fixture)[1];
 
-    expect(text(teller.querySelector('.col-desc'))).toBe('N/A');
-    expect(text(teller.querySelector('.col-profile'))).toBe('N/A');
-    expect(text(teller.querySelectorAll('.col-num')[0])).toBe('0');
-    expect(text(teller.querySelector('.work-type-num'))).toBe('0');
-    expect(teller.querySelectorAll('.kpi-pill').length).toBe(0);
-    expect(text(teller)).not.toMatch(/Q4\/2026|Giới thiệu|Xử lý/);
+    expect(text(qa.querySelector('.col-desc'))).toBe('N/A');
+    expect(text(qa.querySelector('.col-profile'))).toBe('N/A');
+    expect(text(qa.querySelectorAll('.col-num')[0])).toBe('0');
+    expect(text(qa.querySelector('.work-type-num'))).toBe('0');
+    expect(qa.querySelectorAll('.kpi-pill').length).toBe(0);
+    expect(text(qa)).not.toMatch(/Q4\/2026|Giới thiệu|Xử lý/);
   });
 
   it('builds the sync banner from the data, with total and latest sync, and no fixed date', async () => {
@@ -283,13 +283,13 @@ describe('JobPositionListComponent', () => {
       refresh(): void;
     };
 
-    component.keyword = '  teller ';
+    component.keyword = '  qa ';
     component.status = 'INACTIVE';
     component.page = 4;
     component.refresh();
 
     expect(service.list.calls.mostRecent().args[0]).toEqual({
-      keyword: 'teller',
+      keyword: 'qa',
       status: 'INACTIVE',
       page: 1,
       pageSize: 50,

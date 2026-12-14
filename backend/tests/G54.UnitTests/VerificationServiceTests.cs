@@ -45,8 +45,8 @@ public sealed class VerificationServiceTests
         var pos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "P-TLR",
-            Title = "Giao dịch viên",
+            Code = "P-SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
         };

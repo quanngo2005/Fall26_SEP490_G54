@@ -28,12 +28,12 @@ const leaf = (kpiDefinitionId: string, weightPercent: number): EvaluationProfile
 
 const detail = (over: Partial<EvaluationProfileDetail>): EvaluationProfileDetail => ({
   id: 'p2',
-  code: 'EP-TELLER',
-  name: 'Teller profile',
+  code: 'EP-SALES',
+  name: 'Sales profile',
   description: null,
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 2,
   effectiveFrom: '2026-10-01',
   effectiveTo: '2026-12-31',
@@ -60,11 +60,11 @@ const detail = (over: Partial<EvaluationProfileDetail>): EvaluationProfileDetail
 
 const listItem = (over: Partial<EvaluationProfileListItem>): EvaluationProfileListItem => ({
   id: 'p1',
-  code: 'EP-TELLER',
-  name: 'Teller profile v1',
+  code: 'EP-SALES',
+  name: 'Sales profile v1',
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 1,
   effectiveFrom: '2026-07-01',
   effectiveTo: '2026-09-30',
@@ -167,7 +167,7 @@ describe('EvaluationProfileDetailComponent', () => {
     load(http, detail({}));
     fixture.detectChanges();
 
-    expect(element.textContent).toContain('Teller profile');
+    expect(element.textContent).toContain('Sales profile');
     expect(component.criteria().map((row) => [row.kpi, row.weight])).toEqual([
       ['KPI k1', 60],
       ['KPI k2', 40],

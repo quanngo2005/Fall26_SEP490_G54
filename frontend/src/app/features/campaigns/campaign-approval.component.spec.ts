@@ -158,7 +158,7 @@ describe('CampaignApprovalComponent', () => {
           participants: [
             person('a', 'SO'),
             person('b', 'SO'),
-            person('c', 'Teller'),
+            person('c', 'QA'),
             person('d', null),
           ],
         }),
@@ -167,7 +167,7 @@ describe('CampaignApprovalComponent', () => {
 
     const { root } = await open();
 
-    expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 Teller)');
+    expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 QA)');
   });
 
   it('preselects the campaign passed in the navigation state, with no id in the URL', async () => {

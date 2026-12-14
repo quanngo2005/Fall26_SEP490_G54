@@ -7,7 +7,7 @@ import { UserAccountDetail } from '../../core/user-account.models';
 import { UserAccountFormModalComponent } from './user-account-form-modal.component';
 
 const roles = [
-  { id: 'r1', code: 'TELLER', name: 'Teller', isSystem: true },
+  { id: 'r1', code: 'QA', name: 'QA', isSystem: true },
   { id: 'r2', code: 'SALES', name: 'Sales Officer', isSystem: true },
 ];
 const departments = [{ id: 'd1', code: 'PGD-01', name: 'Phòng Giao dịch 1' }];
@@ -146,10 +146,10 @@ describe('UserAccountFormModalComponent', () => {
   it('updates the edited role directly via PUT without position mismatch warning', async () => {
     const account = {
       id: 'a1',
-      username: 'nva.teller',
+      username: 'nva.qa',
       employeeCode: 'NV0012',
       fullName: 'Nguyễn Văn A',
-      jobPositionTitle: 'Giao dịch viên',
+      jobPositionTitle: 'Kiểm soát chất lượng',
       roleId: 'r1',
       suggestedRoleId: 'r1',
     } as UserAccountDetail;
@@ -263,7 +263,7 @@ describe('UserAccountFormModalComponent', () => {
           data: { available: true, suggestedEmail: 'dup@bpms.com' },
         }),
       );
-    await chooseOption(fixture, '#account-role', 'Teller');
+    await chooseOption(fixture, '#account-role', 'QA');
 
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     http

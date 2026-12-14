@@ -132,8 +132,8 @@ describe('DepartmentRankingApprovalComponent', () => {
         employeeId: 'emp-1',
         employeeCode: 'NV001',
         fullName: 'Nguyễn Văn A',
-        jobPositionId: 'pos-teller',
-        jobPositionTitle: 'Teller',
+        jobPositionId: 'pos-qa',
+        jobPositionTitle: 'QA',
         departmentId: 'd-1',
         departmentName: 'Phòng Khách hàng Cá nhân',
         businessScore: 90,
@@ -388,7 +388,7 @@ describe('DepartmentRankingApprovalComponent', () => {
   });
 
   it('should filter roster by selected position tab', () => {
-    component.selectPosition('pos-teller');
+    component.selectPosition('pos-qa');
     fixture.detectChanges();
     expect(component.filteredRoster().length).toBe(1);
     expect(component.filteredRoster()[0].employeeCode).toBe('NV001');

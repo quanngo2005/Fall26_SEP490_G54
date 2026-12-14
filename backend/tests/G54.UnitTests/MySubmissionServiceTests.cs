@@ -57,7 +57,7 @@ public sealed class MySubmissionServiceTests
         {
             Id = Guid.NewGuid(),
             Code = "P1",
-            Title = "Giao dịch viên",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
             UpdatedAt = Now,
         };
