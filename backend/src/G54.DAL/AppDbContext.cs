@@ -853,6 +853,8 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
                 table.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
                 table.HasCheckConstraint("ck_kpi_points_per_unit", "points_per_unit > 0");
+                table.HasCheckConstraint("ck_kpi_unit_size", "unit_size > 0");
+                table.HasCheckConstraint("ck_kpi_conversion_basis", "conversion_basis IN ('COUNT', 'AMOUNT')");
             });
 
             entity.HasIndex(e => e.Code, "uq_kpi_definition_code").IsUnique();
@@ -876,6 +878,14 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(18, 4)
                 .HasDefaultValue(1m)
                 .HasColumnName("points_per_unit");
+            entity.Property(e => e.ConversionBasis)
+                .HasMaxLength(10)
+                .HasDefaultValue(KpiValueSource.Count)
+                .HasColumnName("conversion_basis");
+            entity.Property(e => e.UnitSize)
+                .HasPrecision(18, 4)
+                .HasDefaultValue(1m)
+                .HasColumnName("unit_size");
             entity.Property(e => e.StandardPoints)
                 .HasPrecision(10, 4)
                 .HasColumnName("standard_points");
@@ -1052,6 +1062,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ContactStatus)
                 .HasColumnType("campaign_contact_status")
                 .HasDefaultValueSql("'NOT_CONTACTED'::campaign_contact_status")
+                .HasSentinel(CampaignContactStatus.NotContacted)
                 .HasColumnName("contact_status");
             entity.Property(e => e.CallAnswered).HasColumnName("call_answered");
             entity.Property(e => e.MissedCallCount)
@@ -2409,7 +2420,6 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValue(1.0m)
                 .HasColumnName("multiplier");
             entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
-            entity.Property(e => e.ValueSource).HasMaxLength(10).HasDefaultValue(KpiValueSource.Count).HasColumnName("value_source");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");

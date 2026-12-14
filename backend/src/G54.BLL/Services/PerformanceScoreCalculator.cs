@@ -78,7 +78,7 @@ public sealed class PerformanceScoreCalculator(
             var kpi = leaf.Kpi!;
             var kpiProgress = progress.Where(row => row.KpiDefinitionId == kpi.Id).ToList();
             var targetRows = ResolveTargets(targets, subject, kpi.Id);
-            var baseMultiplier = baseMultipliers.GetValueOrDefault(kpi.Id, kpi.PointsPerUnit);
+            var baseMultiplier = baseMultipliers.GetValueOrDefault(kpi.Id, PointMath.Effective(kpi));
             segmentsByKpi[kpi.Id] = ScoreKpi(leaf, kpi, targetRows, kpiProgress, period, baseMultiplier);
         }
 
@@ -232,6 +232,11 @@ public sealed class PerformanceScoreCalculator(
         var resolvedActual = RoundScore(
             PerformanceScoreFormula.ResolveActual(kpi.AggregationType, kpi.Unit, actual?.Value, actual?.Denominator));
         var standardPoints = kpi.StandardPoints ?? (parameters?.Value ?? new SystemParametersOptions()).EvalStandardKpiPoints;
+        // The baseline in points uses the multiplier the results were actually recorded with (their average), so a
+        // conversion changed mid-period or several work types with different multipliers cannot skew the ratio.
+        var scoringMultiplier = kpi.AggregationType == KpiAggregationType.Sum && actual is { Value: > 0m } && weightedActual.HasValue
+            ? weightedActual.Value / actual.Value
+            : baseMultiplier;
         var score = actual is not null
             ? RoundScore(formula.CalculateKpi(new KpiScoreInput(
                 kpi.Id,
@@ -245,7 +250,7 @@ public sealed class PerformanceScoreCalculator(
                 actual.Denominator,
                 kpi.BaselineValue,
                 actual.Value,
-                baseMultiplier,
+                scoringMultiplier,
                 kpi.AllowIncentive,
                 standardPoints)))
             : null;
@@ -296,12 +301,12 @@ public sealed class PerformanceScoreCalculator(
                 && wtk.EffectiveFrom <= period.EndDate
                 && (wtk.EffectiveTo == null || wtk.EffectiveTo >= period.StartDate)
                 && wtk.Multiplier > 0m)
-            .Select(wtk => new { wtk.KpiDefinitionId, wtk.KpiDefinition.PointsPerUnit, wtk.Multiplier, wtk.ValueSource })
+            .Select(wtk => new { wtk.KpiDefinitionId, wtk.KpiDefinition.PointsPerUnit, wtk.KpiDefinition.UnitSize, wtk.Multiplier })
             .ToListAsync(cancellationToken);
 
         return rows
             .GroupBy(r => r.KpiDefinitionId)
-            .ToDictionary(g => g.Key, g => g.Min(r => PointMath.Effective(r.PointsPerUnit, r.Multiplier, r.ValueSource)));
+            .ToDictionary(g => g.Key, g => g.Min(r => PointMath.Effective(r.PointsPerUnit, r.UnitSize, r.Multiplier)));
     }
 
     // ----- Data (one query per table for all subjects) --------------------------------------

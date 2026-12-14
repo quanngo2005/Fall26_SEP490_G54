@@ -41,8 +41,8 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var group = Assert.Single(dto.Groups);
         Assert.Equal(["ACTIVE"], group.Kpis.Select(k => k.KpiCode));
-        Assert.Equal(34.0m, group.ComponentScore); // the retired KPI's 100 does not lift the mean
-        Assert.Equal(34m, dto.TotalScore);
+        Assert.Equal(40m, group.ComponentScore); // the retired KPI's 100 does not lift the mean
+        Assert.Equal(40m, dto.TotalScore);
         Assert.Equal(1, await rig.Db.PerformanceContributions.CountAsync());
     }
 
@@ -123,7 +123,7 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var scored = Assert.Single(Assert.Single(dto.Groups).Kpis);
         Assert.Equal(Parse(expected), scored.AchievementPercentRaw);
-        var points = Math.Round(Parse(actual) * 85m / 100m, 4, MidpointRounding.ToEven); // baseline earns 85 points
+        var points = Math.Round(Parse(actual) * 100m / 100m, 4, MidpointRounding.ToEven); // baseline earns 100 points
         Assert.Equal(points, scored.ComponentScore);
         Assert.Equal(points, dto.TotalScore);
     }
@@ -181,9 +181,9 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var dto = await rig.Service().CalculateAsync(rig.ManagerAccount.Id, rig.Evaluation.Id);
 
-        Assert.Equal(42.5m, dto.Groups[0].ComponentScore);
+        Assert.Equal(50m, dto.Groups[0].ComponentScore);
         Assert.Equal(0m, dto.Groups[1].ComponentScore); // counts as 0, not left out
-        Assert.Equal(25.5m, dto.TotalScore); // 50 x 60% + 0 x 40%, not rescaled to 50
+        Assert.Equal(30m, dto.TotalScore); // 50 x 60% + 0 x 40%, not rescaled to 50
         Assert.Equal("CALCULATED", dto.Status);
     }
 
@@ -204,9 +204,9 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var dto = await rig.Service().CalculateAsync(rig.ManagerAccount.Id, rig.Evaluation.Id);
 
-        Assert.Equal(63.75m, dto.Groups[0].ComponentScore); // A1 and A2 carry 50 each: mean of 100 and 50
-        Assert.Equal(68m, dto.Groups[1].ComponentScore);
-        Assert.Equal(65.025m, dto.TotalScore); // 63.75 * 0.7 + 68 * 0.3
+        Assert.Equal(75m, dto.Groups[0].ComponentScore); // A1 and A2 carry 50 each: mean of 100 and 50
+        Assert.Equal(80m, dto.Groups[1].ComponentScore);
+        Assert.Equal(76.5m, dto.TotalScore); // 75 * 0.7 + 80 * 0.3
         Assert.Equal(3, await rig.Db.PerformanceContributions.CountAsync());
         var snapshots = await rig.Db.PerformanceContributions.AsNoTracking().Select(c => c.WeightSnapshot).ToListAsync();
         Assert.Equal([50m, 50m, 100m], snapshots.OrderBy(w => w)); // the leaf weights among their siblings

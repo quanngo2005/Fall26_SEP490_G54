@@ -3,11 +3,14 @@
     <thead>
       <tr>
         <th class="stt-col">{{localization.evaluations.departmentRanking.colStt}}</th>
-        <th>{{localization.evaluations.departmentRanking.colId}}</th>
+        <th class="id-col">{{localization.evaluations.departmentRanking.colId}}</th>
         <th>{{localization.evaluations.departmentRanking.colName}}</th>
         <th>{{localization.evaluations.departmentRanking.colStatus}}</th>
         <th class="num-col">{{localization.evaluations.departmentRanking.colSla}}</th>
         <th class="num-col">{{localization.evaluations.departmentRanking.colTarget}}</th>
+        <th class="num-col incentive-col">
+          {{localization.evaluations.departmentRanking.colIncentive}}
+        </th>
         <th class="num-col">{{localization.evaluations.departmentRanking.colRisk}}</th>
         <th class="num-col penalty-col">
           {{localization.evaluations.departmentRanking.colPenalty}}
@@ -26,7 +29,7 @@
       @for (item of rows(); track item.row.employeeId) {
         <tr>
           <td class="stt-col font-mono">{{item.row.rank}}</td>
-          <td class="font-mono">{{item.row.employeeCode}}</td>
+          <td class="id-col font-mono">{{item.row.employeeCode}}</td>
           <td>
             <button
               type="button"
@@ -108,6 +111,27 @@
                   TT {{item.row.focusKpisMet ?? 0}}/{{item.row.focusKpisTotal}}
                 </span>
               }
+            </div>
+          </td>
+          <td class="num-col incentive-col">
+            <div class="metric hover-card" (mouseenter)="placePopup($event, incentiveTip)">
+              <span class="font-mono hover-trigger">{{incentiveCount(item.row)}}</span>
+              <div #incentiveTip class="hover-popup hover-popup-wide" role="tooltip">
+                <div class="popup-title">{{incentiveTitleText(item.row)}}</div>
+                @for (criterion of incentiveCriteria(item.row); track criterion.kpiName) {
+                  <div class="popup-line">
+                    {{criterion.kpiName}} ·
+                    {{criterion.actualValue === null
+                        ? emptyValue
+                        : formatNumber(criterion.actualValue, 1)}}/{{formatNumber(criterion.targetValue, 1)}}
+                    {{criterion.unit}}
+                  </div>
+                } @empty {
+                  <div class="popup-line">
+                    {{localization.evaluations.departmentRanking.hoverIncentiveEmpty}}
+                  </div>
+                }
+              </div>
             </div>
           </td>
           <td class="num-col">

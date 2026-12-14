@@ -51,7 +51,8 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
         };
 
         var standardPoints = input.StandardPoints ?? DefaultStandardPoints;
-        if (input.AllowIncentive)
+        // Points only exist for summed KPIs; an average or ratio is a real value, so it scores like a quality KPI.
+        if (input.AllowIncentive && input.AggregationType == KpiAggregationType.Sum)
         {
             // Transactions are points (raw x multiplier): the baseline is the target in points, the cap a share above
             // it. The score is the capped points scaled so that reaching the baseline earns the standard points.

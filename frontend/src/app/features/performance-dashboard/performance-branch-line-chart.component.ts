@@ -254,6 +254,7 @@ interface ChartPoint {
 export class PerfBranchLineChartComponent extends LocalizedComponent {
   readonly trend = input<DepartmentYearlyTrend | null | undefined>(null);
   readonly title = input.required<string>();
+  readonly unit = input<string>('');
   protected readonly activeMonth = signal<number | null>(null);
   protected readonly width = WIDTH;
   protected readonly height = HEIGHT;
@@ -287,16 +288,22 @@ export class PerfBranchLineChartComponent extends LocalizedComponent {
       .flatMap((m) => [m.currentYearAverage, m.previousYearAverage])
       .filter((v): v is number => v != null);
     if (values.length === 0) return { min: 0, max: 100 };
-    const min = Math.floor(Math.min(...values)) - 1;
+    const rawMin = Math.floor(Math.min(...values)) - 1;
+    const min = this.unit() === '%' ? Math.max(0, rawMin) : rawMin;
     const max = Math.ceil(Math.max(...values)) + 1;
     return { min, max: max > min ? max : min + 1 };
   });
 
   protected readonly ticks = computed(() => {
     const { min, max } = this.range();
+    const suffix = this.unit();
     return Array.from({ length: TICKS + 1 }, (_, i) => {
       const value = min + ((max - min) * i) / TICKS;
-      return { value, y: this.y(value), label: formatValue(this.i18n.currentLanguage(), value, 0) };
+      return {
+        value,
+        y: this.y(value),
+        label: `${formatValue(this.i18n.currentLanguage(), value, 0)}${suffix}`,
+      };
     });
   });
 
@@ -360,7 +367,9 @@ export class PerfBranchLineChartComponent extends LocalizedComponent {
   });
 
   protected formatScore(value: number | null): string {
-    return value == null ? NOT_AVAILABLE : formatValue(this.i18n.currentLanguage(), value);
+    return value == null
+      ? NOT_AVAILABLE
+      : `${formatValue(this.i18n.currentLanguage(), value)}${this.unit()}`;
   }
 
   protected pointTooltip(pt: ChartPoint): string {

@@ -96,6 +96,22 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
     return `${periodShort(effectiveFrom)} → ${effectiveTo ? periodShort(effectiveTo) : this.localization.kpiCatalog.noEnd}`;
   }
 
+  protected conversionText(): string {
+    const { unitSize, pointsPerUnit, unit } = this.kpi();
+    return this.i18n.translate('kpiCatalog.conversionSummary', {
+      unitSize: unitSize ?? 1,
+      unit,
+      points: pointsPerUnit ?? 1,
+    });
+  }
+
+  protected ceilingText(): string {
+    const { maxAchievementPercent } = this.kpi();
+    return maxAchievementPercent === null
+      ? this.localization.kpiCatalog.noCeiling
+      : this.i18n.translate('kpiCatalog.ceilingValue', { percent: maxAchievementPercent });
+  }
+
   protected statusLabel(status: KpiDefinition['status']): string {
     const text = this.localization.kpiCatalog;
     const labels: Record<KpiDefinition['status'], string> = {

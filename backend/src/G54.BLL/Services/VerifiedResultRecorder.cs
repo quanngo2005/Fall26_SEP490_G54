@@ -179,7 +179,7 @@ internal static class VerifiedResultRecorder
                 throw new BusinessRuleException(ErrorCodes.KpiAggregationNotSupported, statusCode: StatusCodes.Status409Conflict);
             }
 
-            var raw = mapping.ValueSource == KpiValueSource.Amount ? imported.Amount : 1m;
+            var raw = mapping.KpiDefinition.ConversionBasis == KpiValueSource.Amount ? imported.Amount : 1m;
             var denominator = aggregation switch
             {
                 KpiAggregationType.Ratio => imported.Denominator is > 0m

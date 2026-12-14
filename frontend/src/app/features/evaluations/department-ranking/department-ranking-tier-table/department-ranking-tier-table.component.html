@@ -86,7 +86,7 @@
   <div class="alert-banner error" role="alert">
     <app-layout-icon name="riskEvents" class="alert-icon" />
     <ul class="blocker-list">
-      @for (blocker of sendBlockers(); track blocker) {
+      @for (blocker of sendBlockers(); track $index) {
         <li>{{blocker}}</li>
       }
     </ul>
