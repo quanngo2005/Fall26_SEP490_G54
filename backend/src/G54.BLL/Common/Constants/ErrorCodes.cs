@@ -164,10 +164,6 @@ public static class ErrorCodes
     public const string CampaignHasAssignments = "CAMPAIGN_HAS_ASSIGNMENTS";
     public const string CampaignWorkLocked = "CAMPAIGN_WORK_LOCKED";
     public const string CampaignNotCompletable = "CAMPAIGN_NOT_COMPLETABLE";
-    // Call recordings (docs/api/CALL_RECORDING_AI_TRIAGE_CONTRACT.md §9)
-    public const string CallRecordingInvalidFile = "CALL_RECORDING_INVALID_FILE";
-    public const string CallRecordingSubmissionClosed = "CALL_RECORDING_SUBMISSION_CLOSED";
-    public const string CallRecordingNotReady = "CALL_RECORDING_NOT_READY";
 
     private static readonly Dictionary<string, (string Vi, string En)> DefaultMessages = new()
     {
@@ -271,9 +267,6 @@ public static class ErrorCodes
         [CampaignHasAssignments] = ("Chiến dịch đã có khách hàng được phân bổ hoặc công việc được sinh ra nên không thể thay đổi sản phẩm hoặc gỡ thành viên. Vui lòng phân công lại trước.", "The campaign already has assigned customers or generated work, so the product cannot change or a participant cannot be removed. Reassign first."),
         [CampaignWorkLocked] = ("Công việc này thuộc một chiến dịch và chỉ có thể cập nhật từ màn hình Chiến dịch của tôi.", "This work belongs to a campaign and can only be updated from My Campaigns."),
         [CampaignNotCompletable] = ("Trạng thái hiện tại của chiến dịch không cho phép hoàn tất hoặc hủy.", "The campaign's current status does not allow completing or cancelling it."),
-        [CallRecordingInvalidFile] = ("Tệp ghi âm không hợp lệ (mp3, m4a, mp4, wav; tối đa 50 MB).", "Invalid call recording file (mp3, m4a, mp4, wav; up to 50 MB)."),
-        [CallRecordingSubmissionClosed] = ("Kết quả đã rút, không thể tải ghi âm.", "The result submission was withdrawn, so no recording can be uploaded."),
-        [CallRecordingNotReady] = ("Ghi âm đang được xử lý.", "The call recording is still being processed."),
     };
 
     public static string GetDefaultMessage(string code, bool english = false)
