@@ -1,0 +1,64 @@
+<div class="focus-kpi-card" [class.focus-kpi-card-standalone]="!embedded()">
+  <div class="focus-kpi-header">
+    <div class="focus-kpi-title-row">
+      <h4 class="focus-kpi-title">{{title()}}</h4>
+      <span class="focus-kpi-count-badge font-mono">{{resolvedBadgeText()}}</span>
+    </div>
+
+    @if (editable() && !disabled()) {
+      <div class="focus-kpi-actions">
+        @if (!editing()) {
+          <button
+            type="button"
+            class="button button-secondary focus-kpi-add-btn"
+            [title]="editTooltip()"
+            [attr.aria-label]="editTooltip()"
+            (click)="editStart.emit()"
+          >
+            <span aria-hidden="true">+</span>
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="button button-secondary button-sm"
+            [disabled]="saving()"
+            (click)="editCancel.emit()"
+          >
+            <span>Hủy</span>
+          </button>
+          <button
+            type="button"
+            class="button button-primary button-sm"
+            [disabled]="saving()"
+            (click)="editSave.emit()"
+          >
+            <span>{{saving() ? 'Đang lưu...' : 'Xong'}}</span>
+          </button>
+        }
+      </div>
+    }
+  </div>
+
+  @if (editable() && !disabled() && editing()) {
+    <div class="focus-kpi-selector-list">
+      @for (kpi of availableKpis(); track kpi.id) {
+        <label class="focus-kpi-option">
+          <input type="checkbox" [checked]="isSelected(kpi.id)" (change)="toggleKpi.emit(kpi.id)" />
+          <span class="focus-kpi-option-label">
+            <strong class="font-mono">{{kpi.code}}</strong> — {{kpi.name}}
+          </span>
+        </label>
+      }
+    </div>
+  } @else if (kpis().length === 0) {
+    <p class="focus-kpi-empty text-muted">{{emptyText()}}</p>
+  } @else {
+    <div class="focus-kpi-chips">
+      @for (kpi of kpis(); track kpi.id) {
+        <span class="focus-kpi-chip">
+          <strong class="font-mono">{{kpi.code}}</strong> · {{kpi.name}}
+        </span>
+      }
+    </div>
+  }
+</div>

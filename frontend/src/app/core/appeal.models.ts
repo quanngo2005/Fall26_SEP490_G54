@@ -7,11 +7,11 @@ export type AppealDecision = 'ACCEPT' | 'ADJUST' | 'REJECT';
 
 export interface AppealListItem {
   id: string;
-  resultSubmissionId: string;
-  workId: string;
-  workCode: string;
-  workTitle: string;
-  submissionNo: number;
+  resultSubmissionId: string | null;
+  workId: string | null;
+  workCode: string | null;
+  workTitle: string | null;
+  submissionNo: number | null;
   employeeId: string;
   employeeCode: string;
   employeeName: string;
@@ -22,6 +22,10 @@ export interface AppealListItem {
   jobPositionTitle: string | null;
   resolvedByEmployeeName: string | null;
   note: string | null;
+  performanceEvaluationId?: string | null;
+  evaluationPeriodId?: string | null;
+  evaluationPeriodName?: string | null;
+  appealTargetType?: 'SUBMISSION' | 'EVALUATION';
 }
 
 export interface AppealEvidence {
@@ -54,7 +58,7 @@ export interface AppealDetail extends Omit<
   resolvedByEmployeeId: string | null;
   resolvedByEmployeeName: string | null;
   evidences: AppealEvidence[];
-  submittedAt: string;
+  submittedAt: string | null;
   workTypeName: string | null;
   referrerEmployeeCode: string | null;
   referrerEmployeeName: string | null;

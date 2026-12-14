@@ -467,30 +467,34 @@ WITH totals AS (
 ), ranked AS (
     SELECT c.*, row_number() OVER (PARTITION BY c.department_id, c.period_id ORDER BY c.score DESC, c.employee_code) AS rank
     FROM candidates c
-), department_slots AS (
-    SELECT q.department_id, q.tier_code,
-           row_number() OVER (PARTITION BY q.department_id ORDER BY q.tier_code, n) AS slot
-    FROM ranking_slot_quota q CROSS JOIN LATERAL generate_series(1, q.headcount) n
-    WHERE q.evaluation_period_id IS NULL AND NOT q.is_deleted
 ), assigned AS (
-    SELECT c.*, slot.tier_code,
-           row_number() OVER (PARTITION BY c.unit_id, c.period_id, slot.tier_code ORDER BY c.rank) AS unit_slot
+    SELECT c.*,
+           COALESCE(
+               (SELECT t.tier_code FROM ranking_tier_threshold t
+                WHERE c.score >= t.min_score
+                ORDER BY t.min_score DESC LIMIT 1),
+               CASE WHEN c.score >= 95 THEN 'A1'
+                    WHEN c.score >= 88 THEN 'A2'
+                    WHEN c.score >= 80 THEN 'A3'
+                    WHEN c.score >= 65 THEN 'B'
+                    ELSE 'C' END) AS tier_code
     FROM ranked c
-    LEFT JOIN department_slots slot ON slot.department_id = c.department_id AND slot.slot = c.rank
 ), inserted AS (
     INSERT INTO performance_evaluation (id, employee_id, evaluation_period_id, evaluation_profile_id,
         total_score, status, calculated_at, approved_at, comment, updated_at)
     SELECT c.evaluation_id, c.employee_id, c.period_id, c.profile_id, c.score, c.status, c.calculated_at,
            CASE WHEN c.status = 'FINAL' THEN c.calculated_at + interval '1 day' END,
            'Đánh giá Sales mẫu / ' || c.period_code ||
-           CASE WHEN c.tier_code IS NOT NULL AND (c.unit_id = c.department_id OR c.unit_slot <= q.headcount)
+           CASE WHEN c.tier_code IS NOT NULL
                 THEN E'\n<!-- CALIBRATION_JSON: ' || json_build_object('CalibratedTier', c.tier_code,
-                     'Reason', 'Xếp hạng mẫu theo điểm và suất của đơn vị.', 'CoachingFlag', false)::text || ' -->'
+                     'Reason', 'Xếp hạng mẫu theo điểm và ma trận ngưỡng của kỳ.', 'CoachingFlag', false)::text || ' -->'
+                ELSE '' END ||
+           CASE WHEN c.period_code = '2026-11'
+                     AND c.department_id = (SELECT id FROM department WHERE code = 'CN-HN-TS' LIMIT 1)
+                THEN E'\n<!-- RECALIBRATION_REASON: Tỷ lệ hạng A của phòng vượt ngưỡng cho phép, đề nghị Trưởng phòng rà soát lại tiêu chí KPI trọng tâm và giải trình rõ trước khi gửi lại. -->'
                 ELSE '' END,
            c.calculated_at
     FROM assigned c
-    LEFT JOIN ranking_slot_quota q ON q.department_id = c.unit_id AND q.tier_code = c.tier_code
-        AND q.evaluation_period_id IS NULL AND NOT q.is_deleted
     ON CONFLICT DO NOTHING RETURNING id
 ) INSERT INTO seed_evaluation_inserted SELECT id FROM inserted;
 

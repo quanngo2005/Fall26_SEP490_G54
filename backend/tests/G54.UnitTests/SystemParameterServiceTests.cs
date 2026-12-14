@@ -163,7 +163,7 @@ public sealed class SystemParameterServiceTests : IDisposable
     public void GB910_09_LiveOptions_ReflectTheLatestStoreSnapshot()
     {
         var live = new LiveSystemParametersOptions(_store);
-        Assert.Equal(7, live.Value.AppealWindowDays);
+        Assert.Equal(new G54.BLL.Common.SystemParametersOptions().AppealWindowDays, live.Value.AppealWindowDays);
 
         _store.Apply(new Dictionary<string, decimal> { ["appealWindowDays"] = 12 });
 

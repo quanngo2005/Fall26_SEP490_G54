@@ -1,16 +1,65 @@
 import { CommonModule } from '@angular/common';
 import { Component, input, output } from '@angular/core';
+import { PeriodTierRatioSet, RankingTierCode } from '../../../../core/evaluation.models';
 import { LayoutIconComponent } from '../../../../shared/layout/layout-icon.component';
+
+export const STANDARD_RANKING_TIERS: readonly RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
 
 export interface RankingBoardTierRow {
   tier: string;
   share: number | null;
   headcount: number | null;
   actualCount: number;
+  actualPercent?: number;
+  isOverTolerance?: boolean;
   isFilled: boolean;
-  periodQuotaMax?: number | null;
-  isOverPeriodQuota?: boolean;
   isFlex?: boolean;
+}
+
+export function countTiersFromList(
+  tiers: readonly (string | null | undefined)[],
+): Record<RankingTierCode, number> {
+  const counts: Record<RankingTierCode, number> = { A1: 0, A2: 0, A3: 0, B: 0, C: 0 };
+  for (const tier of tiers) {
+    if (tier && tier in counts) {
+      counts[tier as RankingTierCode]++;
+    }
+  }
+  return counts;
+}
+
+export function buildDepartmentTierRows(
+  targetRatios: PeriodTierRatioSet | null | undefined,
+  actualCounts: Partial<Record<RankingTierCode, number>>,
+  totalStaff: number,
+  tolerancePercent = 5,
+): RankingBoardTierRow[] {
+  const ratioByTier: Record<RankingTierCode, number | null> = {
+    A1: targetRatios?.a1Percent ?? null,
+    A2: targetRatios?.a2Percent ?? null,
+    A3: targetRatios?.a3Percent ?? null,
+    B: targetRatios?.bPercent ?? null,
+    C: targetRatios?.cPercent ?? null,
+  };
+
+  return STANDARD_RANKING_TIERS.map((tier) => {
+    const share = ratioByTier[tier];
+    const headcount =
+      share !== null && totalStaff > 0 ? Math.round((totalStaff * share) / 100) : null;
+    const actualCount = actualCounts[tier] ?? 0;
+    const actualPercent = totalStaff > 0 ? Math.round((actualCount / totalStaff) * 1000) / 10 : 0;
+    const isOverTolerance = share !== null && actualPercent > share + Math.max(0, tolerancePercent);
+    return {
+      tier,
+      share,
+      headcount,
+      actualCount,
+      actualPercent,
+      isOverTolerance,
+      isFilled: true,
+      isFlex: !tier.startsWith('A'),
+    };
+  });
 }
 
 @Component({

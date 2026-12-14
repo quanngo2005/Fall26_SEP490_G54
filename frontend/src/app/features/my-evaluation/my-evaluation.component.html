@@ -44,6 +44,15 @@
           </div>
 
           <div class="ui-page-actions">
+            @if (canSubmitEvaluationAppeal()) {
+              <button
+                type="button"
+                class="button button-primary appeal-btn"
+                (click)="openAppealModal()"
+              >
+                {{localization.myEvaluation.appealButton}}
+              </button>
+            }
             <app-ui-select
               [options]="yearSelectOptions()"
               [value]="year() ?? undefined"
@@ -65,6 +74,17 @@
             />
           </div>
         </header>
+
+        @if (evalData.isStaticSnapshot) {
+          <div class="alert-banner" role="status">
+            <span>{{localization.myEvaluation.staticLockedBanner}}</span>
+          </div>
+        }
+        @if (appealToast(); as toast) {
+          <div class="alert-banner success" role="status">
+            <span>{{toast}}</span>
+          </div>
+        }
 
         @if (!isCalculatedOrAbove()) {
           <section class="uncalculated-card" role="status">
@@ -117,10 +137,6 @@
               <span class="metric-value font-mono" [ngClass]="criteriaToneClass()">{{criteriaValueText()}}</span>
             </app-metric-card>
 
-            <app-metric-card [label]="localization.evaluationForm.metricSlaTitle">
-              <span class="metric-value font-mono" [ngClass]="slaToneClass()">{{slaValueText()}}</span>
-            </app-metric-card>
-
             <app-metric-card [label]="localization.evaluationForm.metricRiskTitle">
               <span class="metric-value font-mono" [class.text-danger]="riskCount() > 0">{{riskCount()}}</span>
               <span class="metric-scale">{{localization.evaluationForm.metricRiskUnit}}</span>
@@ -128,6 +144,13 @@
                 <span class="metric-deduction font-mono"
                   >-{{evalData.riskPenalty | appNumber: 2}}</span
                 >
+              }
+            </app-metric-card>
+
+            <app-metric-card [label]="localization.myEvaluation.cardRanking">
+              <span class="metric-value font-mono">{{departmentRankingValue()}}</span>
+              @if (departmentRankingDetail(); as detail) {
+                <span class="metric-scale">{{detail}}</span>
               }
             </app-metric-card>
 
@@ -330,17 +353,11 @@
             </section>
 
             <aside class="side-column">
-              <app-kpi-focus
+              <app-ranking-focus-kpi-card
                 [title]="localization.evaluationForm.focusKpiTitle"
+                [badgeText]="focusKpis().length + ' KPI'"
                 [kpis]="focusKpis()"
               />
-
-              <app-metric-card [label]="localization.myEvaluation.cardRanking">
-                <span class="metric-value font-mono">{{departmentRankingValue()}}</span>
-                @if (departmentRankingDetail(); as detail) {
-                  <span class="metric-scale">{{detail}}</span>
-                }
-              </app-metric-card>
 
               <section class="side-card">
                 <h2 class="side-card-title">{{localization.myEvaluation.managerNotesTitle}}</h2>
@@ -496,6 +513,78 @@
       <footer class="modal-footer">
         <button type="button" class="button button-secondary" (click)="closeDrilldown()">
           {{localization.myEvaluation.closeButton}}
+        </button>
+      </footer>
+    </div>
+  </div>
+}
+
+@if (appealModalOpen()) {
+  <div
+    class="modal-backdrop"
+    role="presentation"
+    (click)="closeAppealModal()"
+    (keydown.escape)="closeAppealModal()"
+  >
+    <div
+      class="modal-dialog appeal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="appeal-dialog-title"
+      tabindex="-1"
+      (click)="$event.stopPropagation()"
+      (keydown)="$event.stopPropagation()"
+    >
+      <header class="modal-header">
+        <h3 id="appeal-dialog-title" class="modal-title">
+          {{localization.myEvaluation.appealDialogTitle}}
+        </h3>
+        <button
+          type="button"
+          class="modal-close-btn"
+          [attr.aria-label]="localization.myEvaluation.closeButton"
+          (click)="closeAppealModal()"
+        >
+          ×
+        </button>
+      </header>
+      <div class="modal-body">
+        @if (appealError(); as err) {
+          <p class="modal-error" role="alert">{{err}}</p>
+        }
+        <label class="appeal-field">
+          <span>{{localization.myEvaluation.appealReasonLabel}}</span>
+          <textarea
+            rows="4"
+            class="ledger-filter-input appeal-textarea"
+            [placeholder]="localization.myEvaluation.appealReasonPlaceholder"
+            [ngModel]="appealReason()"
+            (ngModelChange)="appealReason.set($event)"
+          ></textarea>
+        </label>
+        <label class="appeal-field">
+          <span>{{localization.myEvaluation.appealFilesLabel}}</span>
+          <input type="file" multiple (change)="onAppealFilesSelected($event)" />
+        </label>
+      </div>
+      <footer class="modal-footer">
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="appealSubmitting()"
+          (click)="closeAppealModal()"
+        >
+          {{localization.myEvaluation.appealCancel}}
+        </button>
+        <button
+          type="button"
+          class="button button-primary"
+          [disabled]="appealSubmitting()"
+          (click)="submitEvaluationAppeal()"
+        >
+          {{appealSubmitting()
+              ? localization.myEvaluation.appealSubmitting
+              : localization.myEvaluation.appealSubmit}}
         </button>
       </footer>
     </div>

@@ -67,11 +67,11 @@ public sealed record AppealFilterDto
 
 public sealed record AppealListItemDto(
     Guid Id,
-    Guid ResultSubmissionId,
-    Guid WorkId,
-    string WorkCode,
-    string WorkTitle,
-    int SubmissionNo,
+    Guid? ResultSubmissionId,
+    Guid? WorkId,
+    string? WorkCode,
+    string? WorkTitle,
+    int? SubmissionNo,
     Guid EmployeeId,
     string EmployeeCode,
     string EmployeeName,
@@ -81,7 +81,11 @@ public sealed record AppealListItemDto(
     DateTimeOffset UpdatedAt,
     string? JobPositionTitle = null,
     string? ResolvedByEmployeeName = null,
-    string? Note = null);
+    string? Note = null,
+    Guid? PerformanceEvaluationId = null,
+    Guid? EvaluationPeriodId = null,
+    string? EvaluationPeriodName = null,
+    string AppealTargetType = "SUBMISSION");
 
 public sealed record AppealEvidenceDto(
     Guid Id,
@@ -103,11 +107,11 @@ public sealed record AppealTransactionDto(
 
 public sealed record AppealDetailDto(
     Guid Id,
-    Guid ResultSubmissionId,
-    Guid WorkId,
-    string WorkCode,
-    string WorkTitle,
-    int SubmissionNo,
+    Guid? ResultSubmissionId,
+    Guid? WorkId,
+    string? WorkCode,
+    string? WorkTitle,
+    int? SubmissionNo,
     Guid EmployeeId,
     string EmployeeCode,
     string EmployeeName,
@@ -120,8 +124,12 @@ public sealed record AppealDetailDto(
     Guid? ResolvedByEmployeeId,
     string? ResolvedByEmployeeName,
     IReadOnlyList<AppealEvidenceDto> Evidences,
-    DateTimeOffset SubmittedAt,
+    DateTimeOffset? SubmittedAt,
     string? WorkTypeName = null,
     string? ReferrerEmployeeCode = null,
     string? ReferrerEmployeeName = null,
-    IReadOnlyList<AppealTransactionDto>? Transactions = null);
+    IReadOnlyList<AppealTransactionDto>? Transactions = null,
+    Guid? PerformanceEvaluationId = null,
+    Guid? EvaluationPeriodId = null,
+    string? EvaluationPeriodName = null,
+    string AppealTargetType = "SUBMISSION");

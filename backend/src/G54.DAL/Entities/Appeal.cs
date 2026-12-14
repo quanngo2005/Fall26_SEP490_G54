@@ -9,7 +9,9 @@ public partial class Appeal
 
     public Guid EmployeeId { get; set; }
 
-    public Guid ResultSubmissionId { get; set; }
+    public Guid? ResultSubmissionId { get; set; }
+
+    public Guid? PerformanceEvaluationId { get; set; }
 
     public Guid? ResolvedBy { get; set; }
 
@@ -31,5 +33,7 @@ public partial class Appeal
 
     public virtual Employee? ResolvedByNavigation { get; set; }
 
-    public virtual ResultSubmission ResultSubmission { get; set; } = null!;
+    public virtual PerformanceEvaluation? PerformanceEvaluation { get; set; }
+
+    public virtual ResultSubmission? ResultSubmission { get; set; }
 }

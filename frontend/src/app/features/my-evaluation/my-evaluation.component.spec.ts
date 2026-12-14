@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AuthenticatedUser } from '../../core/auth.models';
+import { AppealService } from '../../core/appeal.service';
 import { AuthService } from '../../core/auth.service';
 import { EvaluationService } from '../../core/evaluation.service';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -274,11 +275,16 @@ describe('MyEvaluationComponent', () => {
     getPeriodFocusKpis: () => of({ periodId: '', focusKpis: [] }),
   };
 
+  const mockAppealService = {
+    createForEvaluation: jasmine.createSpy('createForEvaluation').and.returnValue(of({})),
+  };
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MyEvaluationComponent],
       providers: [
         provideRouter([]),
+        { provide: AppealService, useValue: mockAppealService },
         {
           provide: AuthService,
           useValue: {
@@ -310,21 +316,20 @@ describe('MyEvaluationComponent', () => {
     expect(badgeEl.nativeElement.textContent).toContain('Đã công bố');
   });
 
-  it('renders 5 summary metric cards with initial Q2 values matching /form plus peer ranking in side column', () => {
+  it('renders 5 summary metric cards (without SLA) with peer ranking to the left of tier', () => {
     const cards = fixture.debugElement.queryAll(By.css('.metric-grid app-metric-card'));
     expect(cards.length).toBe(5);
 
     const sideRankingCard = fixture.debugElement.query(By.css('.side-column app-metric-card'));
-    expect(sideRankingCard).toBeTruthy();
+    expect(sideRankingCard).toBeNull();
 
     const values = fixture.debugElement.queryAll(By.css('.metric-value'));
     expect(values[0].nativeElement.textContent.trim()).toBe('82,00');
     expect(values[1].nativeElement.textContent.trim()).toBe('3 / 4');
-    expect(values[2].nativeElement.textContent.trim()).toBe('85,0%');
-    expect(values[3].nativeElement.textContent.trim()).toBe('0');
+    expect(values[2].nativeElement.textContent.trim()).toBe('0');
+    expect(values[3].nativeElement.textContent.trim()).toBe('Top 40%');
     expect(values[4].nativeElement.textContent.trim()).toBe('Hạng A2');
     expect(values[4].classes['tier-a']).toBeTrue();
-    expect(values[5].nativeElement.textContent.trim()).toBe('Top 40%');
   });
 
   it('renders all KPI criteria table rows, 6 ordered columns, and modifiers', () => {
@@ -362,9 +367,37 @@ describe('MyEvaluationComponent', () => {
     expect(values[4].classes['tier-b']).toBeTrue();
   });
 
-  it('does not render an appeal button on the personal evaluation page', () => {
+  it('renders appeal button when evaluationId and canAppeal are true, and hides when static locked', () => {
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))).toBeNull();
+
+    component['evaluation'].set({
+      ...mockEvalData,
+      status: 'CALCULATED',
+      canAppeal: true,
+      evaluationId: 'eval-1',
+      isStaticSnapshot: false,
+    });
+    fixture.detectChanges();
     const appealBtn = fixture.debugElement.query(By.css('.appeal-btn'));
-    expect(appealBtn).toBeNull();
+    expect(appealBtn).toBeTruthy();
+
+    component.openAppealModal();
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.appeal-dialog'))).toBeTruthy();
+
+    component.appealReason.set('Cần kiểm tra lại giao dịch');
+    component.submitEvaluationAppeal();
+    expect(mockAppealService.createForEvaluation).toHaveBeenCalled();
+
+    component['evaluation'].set({
+      ...mockEvalData,
+      status: 'FINAL',
+      canAppeal: false,
+      evaluationId: 'eval-1',
+      isStaticSnapshot: true,
+    });
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))).toBeNull();
   });
 
   it('opens and closes drilldown ledger modal for clickable KPI rows', () => {
@@ -548,10 +581,10 @@ describe('MyEvaluationComponent', () => {
     fixture.detectChanges();
 
     const values = fixture.debugElement.queryAll(By.css('.metric-value'));
+    expect(values[3].nativeElement.textContent.trim()).toBe('-');
     expect(values[4].nativeElement.textContent.trim()).toBe('-');
     expect(values[4].classes['tier-a']).toBeFalsy();
     expect(component.tierPillText()).toBeNull();
-    expect(values[5].nativeElement.textContent.trim()).toBe('-');
     expect(component.departmentRankingDetail()).toBeNull();
   });
 

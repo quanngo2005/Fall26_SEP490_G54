@@ -33,6 +33,15 @@ public interface IAppealService
         CreateAppealRequestDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Files an appeal against a department-locked performance evaluation within the configured appeal window.
+    /// </summary>
+    Task<AppealDetailDto> CreateEvaluationAppealAsync(
+        Guid evaluationId,
+        Guid userId,
+        CreateAppealRequestDto request,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Withdraws an appeal that is still OPEN. Only the employee who filed it may withdraw.</summary>
     Task<AppealDetailDto> WithdrawAppealAsync(Guid appealId, Guid userId, CancellationToken cancellationToken = default);
 

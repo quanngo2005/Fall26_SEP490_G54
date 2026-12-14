@@ -80,35 +80,63 @@ public sealed partial class AppealService(
         var appeal = await db.Appeals
             .Include(a => a.Employee)
             .Include(a => a.Evidences)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.SubmitterEmployee)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.Verifications)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.Work)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe!.EvaluationPeriod)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.SubmitterEmployee)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.Verifications)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.Work)
                     .ThenInclude(w => w.WorkType)
                         .ThenInclude(wt => wt!.WorkTypeKpis)
                             .ThenInclude(k => k.KpiDefinition)
             .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
             ?? throw new NotFoundException("Khiếu nại", appealId);
         var submission = appeal.ResultSubmission;
-        if (!visibility.SeesAll
-            && (!visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId)
-                || !visibility.DepartmentIds.Contains(submission.SubmitterEmployee.DepartmentId)))
+        var evaluation = appeal.PerformanceEvaluation;
+        if (submission is not null)
         {
-            throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại này.");
-        }
+            if (!visibility.SeesAll
+                && (!visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId)
+                    || !visibility.DepartmentIds.Contains(submission.SubmitterEmployee.DepartmentId)))
+            {
+                throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại này.");
+            }
 
-        if (appeal.EmployeeId == caller.Employee.Id || submission.SubmitterEmployeeId == caller.Employee.Id)
+            if (appeal.EmployeeId == caller.Employee.Id || submission.SubmitterEmployeeId == caller.Employee.Id)
+            {
+                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (appeal.Status is not (AppealStatus.Open or AppealStatus.UnderReview)
+                || submission.Status != SubmissionStatus.Rejected
+                || submission.Work.Status != WorkStatus.Rejected
+                || await db.ResultSubmissions.AnyAsync(
+                    s => s.WorkId == submission.WorkId && s.SubmissionNo > submission.SubmissionNo, cancellationToken))
+            {
+                throw InvalidDecisionState();
+            }
+        }
+        else if (evaluation is not null)
         {
-            throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
-        }
+            if (!visibility.SeesAll && !visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId))
+            {
+                throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại này.");
+            }
 
-        if (appeal.Status is not (AppealStatus.Open or AppealStatus.UnderReview)
-            || submission.Status != SubmissionStatus.Rejected
-            || submission.Work.Status != WorkStatus.Rejected
-            || await db.ResultSubmissions.AnyAsync(
-                s => s.WorkId == submission.WorkId && s.SubmissionNo > submission.SubmissionNo, cancellationToken))
+            if (appeal.EmployeeId == caller.Employee.Id)
+            {
+                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (appeal.Status is not (AppealStatus.Open or AppealStatus.UnderReview)
+                || evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            {
+                throw InvalidDecisionState();
+            }
+        }
+        else
         {
             throw InvalidDecisionState();
         }
@@ -117,7 +145,7 @@ public sealed partial class AppealService(
         Verification? verification = null;
         try
         {
-            if (decision != AppealDecisions.Reject)
+            if (submission is not null && decision != AppealDecisions.Reject)
             {
                 verification = new Verification
                 {
@@ -165,7 +193,15 @@ public sealed partial class AppealService(
             appeal.DecidedAt = now;
             appeal.UpdatedAt = now;
             // BR-31: the appeal is decided, so the score is no longer frozen by it.
-            await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, submission.SubmittedAt, now, cancellationToken);
+            if (submission is not null)
+            {
+                await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, submission.SubmittedAt, now, cancellationToken);
+            }
+            else if (evaluation is not null)
+            {
+                await ReleaseEvaluationDisputedPendingAsync(appeal.Id, evaluation, now, cancellationToken);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             if (transaction is not null)
             {
@@ -180,13 +216,26 @@ public sealed partial class AppealService(
         LogAppealDecided(logger, decision, appeal.Id, caller.Employee.Id, null);
         if (notifier is not null)
         {
-            await notifier.TryPublishAsync(
-                [AutomaticNotifications.AppealDecided(appeal, submission.Work, caller.Employee, decision, note)],
-                cancellationToken);
+            if (submission is not null)
+            {
+                await notifier.TryPublishAsync(
+                    [AutomaticNotifications.AppealDecided(appeal, submission.Work, caller.Employee, decision, note)],
+                    cancellationToken);
+            }
+            else if (evaluation is not null)
+            {
+                await notifier.TryPublishAsync(
+                    [AutomaticNotifications.EvaluationAppealDecided(appeal, evaluation.EvaluationPeriod, caller.Employee, decision, note)],
+                    cancellationToken);
+            }
         }
 
         return new AppealDecisionResultDto(
-            await ReloadDetailAsync(appeal.Id, cancellationToken), decision, submission.Status.ToEnumString(), submission.Work.Status.ToEnumString(), verification?.Id);
+            await ReloadDetailAsync(appeal.Id, cancellationToken),
+            decision,
+            submission?.Status.ToEnumString() ?? evaluation!.Status.ToEnumString(),
+            submission?.Work.Status.ToEnumString() ?? "EVALUATION",
+            verification?.Id);
     }
 
     /// <summary>The reason and attachment limits of an appeal; returns the trimmed reason.</summary>
@@ -330,6 +379,114 @@ public sealed partial class AppealService(
         return await ReloadDetailAsync(appeal.Id, cancellationToken);
     }
 
+    public async Task<AppealDetailDto> CreateEvaluationAppealAsync(
+        Guid evaluationId,
+        Guid userId,
+        CreateAppealRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var caller = await ResolveCallerAsync(userId, cancellationToken);
+        var reason = ValidateAppealForm(request);
+
+        var evaluation = await db.PerformanceEvaluations
+            .Include(e => e.EvaluationPeriod)
+            .FirstOrDefaultAsync(e => e.Id == evaluationId, cancellationToken)
+            ?? throw new NotFoundException("Đánh giá hiệu suất", evaluationId);
+
+        if (evaluation.EmployeeId != caller.Employee.Id)
+        {
+            throw new ForbiddenException("Chỉ nhân viên được đánh giá mới có quyền khiếu nại đánh giá này.");
+        }
+
+        if (evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        {
+            throw new ConflictException(
+                ErrorCodes.GetDefaultMessage(ErrorCodes.PeriodLocked),
+                ErrorCodes.PeriodLocked);
+        }
+
+        if (evaluation.Status != PerformanceEvaluationStatus.Calculated)
+        {
+            throw new ConflictException(
+                $"Chỉ có thể khiếu nại đánh giá đã chốt số (CALCULATED). Trạng thái hiện tại: {evaluation.Status.ToEnumString()}.",
+                ErrorCodes.AppealInvalidState);
+        }
+
+        var now = time.GetUtcNow();
+        var windowDays = Math.Max(1, parameters.Value.AppealWindowDays);
+        var windowAnchor = evaluation.NumbersPublishedAt ?? evaluation.CalculatedAt ?? evaluation.UpdatedAt;
+        if (now > windowAnchor.AddDays(windowDays))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.AppealWindowExpired,
+                statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+
+        if (await db.Appeals.Where(InProgress).AnyAsync(a => a.PerformanceEvaluationId == evaluationId, cancellationToken))
+        {
+            throw AlreadyOpen();
+        }
+
+        IReadOnlyList<StoredFileMetadata> uploadedFiles = Array.Empty<StoredFileMetadata>();
+        if (request.Files is { Count: > 0 })
+        {
+            uploadedFiles = await storage.UploadEvidenceFilesAsync(request.Files, cancellationToken);
+        }
+
+        var appeal = new Appeal
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = caller.Employee.Id,
+            ResultSubmissionId = null,
+            PerformanceEvaluationId = evaluationId,
+            Reason = reason,
+            Status = AppealStatus.Open,
+            FiledAt = now,
+            UpdatedAt = now,
+        };
+        db.Appeals.Add(appeal);
+
+        evaluation.PreDisputeStatus = evaluation.Status;
+        evaluation.Status = PerformanceEvaluationStatus.Disputed;
+        evaluation.DisputedAt = now;
+        evaluation.UpdatedAt = now;
+
+        foreach (var file in uploadedFiles)
+        {
+            db.Evidences.Add(new Evidence
+            {
+                Id = Guid.NewGuid(),
+                AppealId = appeal.Id,
+                FileName = file.FileName,
+                FilePath = file.FilePath,
+                MimeType = file.MimeType,
+                FileSize = file.FileSize,
+                UploadedAt = now,
+                UpdatedAt = now,
+            });
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
+            throw;
+        }
+
+        LogAppealFiled(logger, appeal.Id, evaluationId, caller.Employee.Id, null);
+        if (notifier is not null && AutomaticNotifications.EvaluationAppealFiled(appeal, evaluation.EvaluationPeriod, caller.Employee) is { } draft)
+        {
+            await notifier.TryPublishAsync([draft], cancellationToken);
+        }
+
+        return await ReloadDetailAsync(appeal.Id, cancellationToken);
+    }
+
     public async Task<AppealDetailDto> WithdrawAppealAsync(
         Guid appealId,
         Guid userId,
@@ -343,8 +500,10 @@ public sealed partial class AppealService(
         var appeal = await db.Appeals
             .Include(a => a.Employee)
             .Include(a => a.ResolvedByNavigation)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.Work)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe!.EvaluationPeriod)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.Work)
             .Include(a => a.Evidences)
             .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
             ?? throw new NotFoundException("Khiếu nại", appealId);
@@ -366,7 +525,14 @@ public sealed partial class AppealService(
         appeal.UpdatedAt = now;
 
         // BR-31: give the score back its previous status unless another appeal of the period is still in progress.
-        await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, appeal.ResultSubmission.SubmittedAt, now, cancellationToken);
+        if (appeal.ResultSubmission is not null)
+        {
+            await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, appeal.ResultSubmission.SubmittedAt, now, cancellationToken);
+        }
+        else if (appeal.PerformanceEvaluation is not null)
+        {
+            await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+        }
 
         try
         {
@@ -381,7 +547,7 @@ public sealed partial class AppealService(
             throw InvalidDecisionState();
         }
 
-        LogAppealWithdrawn(logger, appeal.Id, appeal.ResultSubmissionId, caller.Employee.Id, null);
+        LogAppealWithdrawn(logger, appeal.Id, appeal.ResultSubmissionId ?? appeal.PerformanceEvaluationId ?? Guid.Empty, caller.Employee.Id, null);
 
         return await ReloadDetailAsync(appeal.Id, cancellationToken);
     }
@@ -428,7 +594,9 @@ public sealed partial class AppealService(
                 .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
                 ?? throw new NotFoundException("Kỳ đánh giá", periodId);
             var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(db.ResultSubmissions, period.Id, period.StartDate, period.EndDate);
-            query = query.Where(a => submissionsInPeriod.Contains(a.ResultSubmissionId));
+            query = query.Where(a =>
+                (a.ResultSubmissionId != null && submissionsInPeriod.Contains(a.ResultSubmissionId.Value))
+                || (a.PerformanceEvaluationId != null && a.PerformanceEvaluation!.EvaluationPeriodId == period.Id));
         }
 
         if (scope == AppealScopes.Mine)
@@ -456,10 +624,10 @@ public sealed partial class AppealService(
             {
                 a.Id,
                 a.ResultSubmissionId,
-                a.ResultSubmission.WorkId,
-                WorkCode = a.ResultSubmission.Work.Code,
-                WorkTitle = a.ResultSubmission.Work.Title,
-                a.ResultSubmission.SubmissionNo,
+                WorkId = a.ResultSubmission != null ? (Guid?)a.ResultSubmission.WorkId : null,
+                WorkCode = a.ResultSubmission != null ? a.ResultSubmission.Work.Code : null,
+                WorkTitle = a.ResultSubmission != null ? a.ResultSubmission.Work.Title : null,
+                SubmissionNo = a.ResultSubmission != null ? (int?)a.ResultSubmission.SubmissionNo : null,
                 a.EmployeeId,
                 a.Employee.EmployeeCode,
                 EmployeeName = a.Employee.FullName,
@@ -470,6 +638,9 @@ public sealed partial class AppealService(
                 a.Employee.JobPositionId,
                 ResolvedByEmployeeName = a.ResolvedByNavigation != null ? a.ResolvedByNavigation.FullName : null,
                 a.Note,
+                a.PerformanceEvaluationId,
+                EvaluationPeriodId = a.PerformanceEvaluation != null ? (Guid?)a.PerformanceEvaluation.EvaluationPeriodId : null,
+                EvaluationPeriodName = a.PerformanceEvaluation != null ? a.PerformanceEvaluation.EvaluationPeriod.Name : null,
             })
             .ToListAsync(cancellationToken);
 
@@ -495,7 +666,11 @@ public sealed partial class AppealService(
                 r.UpdatedAt,
                 positionTitles.GetValueOrDefault(r.JobPositionId),
                 r.ResolvedByEmployeeName,
-                r.Note))
+                r.Note,
+                r.PerformanceEvaluationId,
+                r.EvaluationPeriodId,
+                r.EvaluationPeriodName,
+                r.PerformanceEvaluationId.HasValue ? "EVALUATION" : "SUBMISSION"))
             .ToList();
 
         return new PagedResult<AppealListItemDto>(items, totalCount, page, pageSize);
@@ -520,7 +695,9 @@ public sealed partial class AppealService(
             throw new ForbiddenException("Bạn không có quyền xem khiếu nại này.");
         }
 
-        var transactions = await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken);
+        var transactions = appeal.ResultSubmission is not null
+            ? await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken)
+            : Array.Empty<AppealTransactionDto>();
         return MapDetail(appeal, transactions);
     }
 
@@ -578,7 +755,29 @@ public sealed partial class AppealService(
         }
     }
 
-    /// <summary>True when the employee has another appeal in progress on a result submitted in this evaluation's period.</summary>
+    private async Task ReleaseEvaluationDisputedPendingAsync(
+        Guid appealId,
+        PerformanceEvaluation evaluation,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!evaluation.IsDisputedPending())
+        {
+            return;
+        }
+
+        if (await AnotherAppealInProgressAsync(appealId, evaluation, cancellationToken))
+        {
+            return;
+        }
+
+        evaluation.Status = evaluation.PreDisputeStatus ?? PerformanceEvaluationStatus.Calculated;
+        evaluation.PreDisputeStatus = null;
+        evaluation.DisputedAt = null;
+        evaluation.UpdatedAt = now;
+    }
+
+    /// <summary>True when the employee has another appeal in progress on a result or evaluation in this evaluation's period.</summary>
     private Task<bool> AnotherAppealInProgressAsync(Guid appealId, PerformanceEvaluation evaluation, CancellationToken cancellationToken)
     {
         var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(
@@ -588,7 +787,8 @@ public sealed partial class AppealService(
             .AnyAsync(
                 a => a.Id != appealId
                     && a.EmployeeId == evaluation.EmployeeId
-                    && submissionsInPeriod.Contains(a.ResultSubmissionId),
+                    && ((a.ResultSubmissionId != null && submissionsInPeriod.Contains(a.ResultSubmissionId.Value))
+                        || a.PerformanceEvaluationId == evaluation.Id),
                 cancellationToken);
     }
 
@@ -619,11 +819,13 @@ public sealed partial class AppealService(
         => db.Appeals.AsNoTracking()
             .Include(a => a.Employee)
             .Include(a => a.ResolvedByNavigation)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.Work)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe!.EvaluationPeriod)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.Work)
                     .ThenInclude(w => w.WorkType)
-            .Include(a => a.ResultSubmission!)
-                .ThenInclude(s => s.Work)
+            .Include(a => a.ResultSubmission)
+                .ThenInclude(s => s!.Work)
                     .ThenInclude(w => w.TaskHandovers.Where(h => h.Status == HandoverStatus.Accepted).OrderByDescending(h => h.HandoverAt).Take(1))
                         .ThenInclude(h => h.FromEmployee)
             .Include(a => a.Evidences)
@@ -633,7 +835,9 @@ public sealed partial class AppealService(
     private async Task<AppealDetailDto> ReloadDetailAsync(Guid appealId, CancellationToken cancellationToken)
     {
         var appeal = (await LoadAppealAsync(appealId, cancellationToken))!;
-        var transactions = await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken);
+        var transactions = appeal.ResultSubmission is not null
+            ? await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken)
+            : Array.Empty<AppealTransactionDto>();
         return MapDetail(appeal, transactions);
     }
 
@@ -661,7 +865,8 @@ public sealed partial class AppealService(
     private static AppealDetailDto MapDetail(Appeal appeal, IReadOnlyList<AppealTransactionDto> transactions)
     {
         var submission = appeal.ResultSubmission;
-        var referrer = submission.Work.TaskHandovers.FirstOrDefault()?.FromEmployee;
+        var evaluation = appeal.PerformanceEvaluation;
+        var referrer = submission?.Work.TaskHandovers.FirstOrDefault()?.FromEmployee;
         var evidences = appeal.Evidences
             .OrderBy(e => e.UploadedAt)
             .ThenBy(e => e.FileName, StringComparer.Ordinal)
@@ -676,11 +881,11 @@ public sealed partial class AppealService(
 
         return new AppealDetailDto(
             appeal.Id,
-            submission.Id,
-            submission.WorkId,
-            submission.Work.Code,
-            submission.Work.Title,
-            submission.SubmissionNo,
+            submission?.Id,
+            submission?.WorkId,
+            submission?.Work.Code,
+            submission?.Work.Title,
+            submission?.SubmissionNo,
             appeal.EmployeeId,
             appeal.Employee.EmployeeCode,
             appeal.Employee.FullName,
@@ -693,11 +898,15 @@ public sealed partial class AppealService(
             appeal.ResolvedBy,
             appeal.ResolvedByNavigation?.FullName,
             evidences,
-            submission.SubmittedAt,
-            submission.Work.WorkType?.Name,
+            submission?.SubmittedAt,
+            submission?.Work.WorkType?.Name,
             referrer?.EmployeeCode,
             referrer?.FullName,
-            transactions);
+            transactions,
+            appeal.PerformanceEvaluationId,
+            evaluation?.EvaluationPeriodId,
+            evaluation?.EvaluationPeriod?.Name,
+            appeal.PerformanceEvaluationId.HasValue ? "EVALUATION" : "SUBMISSION");
     }
 
     private async Task<Caller> ResolveCallerAsync(Guid userId, CancellationToken cancellationToken)

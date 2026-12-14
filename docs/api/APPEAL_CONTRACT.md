@@ -7,6 +7,7 @@
 
 - Chỉ có một loại khiếu nại: nhân viên khiếu nại một **đợt nộp kết quả (`ResultSubmission`) đã bị từ chối** (`REJECTED`). Xử lý bằng `ACCEPT / ADJUST / REJECT`.
 - **Khiếu nại không cộng hay trừ điểm trực tiếp.** Điểm đánh giá luôn được tính lại từ kết quả thực tế (`actual`). Khi người xử lý chấp nhận (`ACCEPT`), KPI của đợt nộp được ghi nhận vào `actual` qua `VerifiedResultRecorder` (cùng đường với duyệt submission) và hệ thống tính lại điểm. Không còn sổ điểm `score_entry` (`HOLD / REFUND / ADJUSTMENT / TASK_DEDUCTION`), khiếu nại điểm đánh giá (`SCORE`) hay thông số `appeal-score-hold`.
+- Ngoài khiếu nại đợt nộp (`POST /submissions/{submissionId}/appeals`), nhân viên có thể khiếu nại trực tiếp đánh giá kỳ (`POST /evaluations/{evaluationId}/appeals`) trong cửa sổ `appealWindowDays` (mặc định 5 ngày từ `system_parameters`) sau khi DM Publish chốt số (`numbersPublishedAt`).
 - Điểm đánh giá của kỳ liên quan chuyển sang `Disputed_Pending` khi nộp khiếu nại và được khôi phục khi rút hoặc khi khiếu nại được xử lý (mục 2.6, BR-31).
 - Người xử lý là một cấp duy nhất: người có quyền `verification:decide` bao phủ phòng ban của người nộp (xem mục 2.5). Không có chuyển cấp lên Giám đốc chi nhánh.
 

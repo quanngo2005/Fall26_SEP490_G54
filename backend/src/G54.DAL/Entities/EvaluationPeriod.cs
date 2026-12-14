@@ -31,6 +31,9 @@ public partial class EvaluationPeriod
     /// <summary>JSON array of KpiDefinition IDs marked as focus/priority KPIs by BM for this period.</summary>
     public string? FocusKpiIds { get; set; }
 
+    /// <summary>JSON configuration of branch-wide tier ratio percentages and allowed deviation tolerance set by BM.</summary>
+    public string? RankingRatioConfigJson { get; set; }
+
     public virtual ICollection<EvaluationPeriod> InverseParentPeriod { get; set; } = new List<EvaluationPeriod>();
 
     public virtual EvaluationPeriod? ParentPeriod { get; set; }

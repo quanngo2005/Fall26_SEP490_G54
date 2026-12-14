@@ -254,6 +254,42 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     }
 
     /// <summary>
+    /// Bulk-calculates all DRAFT (or uncreated) evaluations in the department from Draft -> Calculated, preserving Disputed/Submitted/Final.
+    /// </summary>
+    [HttpPost("ranking-board/bulk-calculate")]
+    [ProducesResponseType<ApiResponse<BulkCalculateResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "calibrate", "Dept")]
+    public async Task<ActionResult<ApiResponse<BulkCalculateResultDto>>> BulkCalculateRankingBoard(
+        [FromBody] BulkCalculateRankingBoardRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
+        var result = await service.BulkCalculateDepartmentAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// DM publishes locked numbers for employee inspection and starts the configurable appeal window.
+    /// </summary>
+    [HttpPost("ranking-board/publish-numbers")]
+    [ProducesResponseType<ApiResponse<PublishDepartmentNumbersResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "calibrate", "Dept")]
+    public async Task<ActionResult<ApiResponse<PublishDepartmentNumbersResultDto>>> PublishDepartmentNumbers(
+        [FromBody] PublishDepartmentNumbersRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
+        var result = await service.PublishDepartmentNumbersAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
     /// Once the lock day is reached, assigns the final tiers A1 to C by quantitative score and tier slots, and saves them as the draft (SCR-EVAL-04).
     /// </summary>
     [HttpPost("ranking-board/auto-assign")]
@@ -450,80 +486,51 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    /// <summary>
-    /// Gets ranking slot quotas for a department (SCR-EVL-03 - UC106).
-    /// </summary>
-    [HttpGet("approvals/departments/{departmentId:guid}/quotas")]
-    [ProducesResponseType<ApiResponse<RankingSlotQuotasDto>>(StatusCodes.Status200OK)]
+    /// <summary>Gets realtime branch tier distribution and BM-configured percentage ratios for a period.</summary>
+    [HttpGet("approvals/ratio-config")]
+    [ProducesResponseType<ApiResponse<PeriodRankingRatioConfigDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [HasPermission("evaluation", "read", "Branch")]
-    public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> GetDepartmentSlotQuotas(
-        [FromRoute] Guid departmentId,
-        [FromQuery] Guid? periodId,
-        [FromServices] IRankingSlotQuotaService quotaService,
+    public async Task<ActionResult<ApiResponse<PeriodRankingRatioConfigDto>>> GetPeriodRankingRatioConfig(
+        [FromQuery] Guid periodId,
         CancellationToken cancellationToken)
     {
-        var result = await quotaService.GetAsync(departmentId, periodId, cancellationToken);
+        RequireIds(("periodId", periodId));
+        var result = await service.GetPeriodRankingRatioConfigAsync(periodId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    /// <summary>
-    /// Updates ranking slot quotas for a department by Branch Manager (SCR-EVL-03 - UC106).
-    /// </summary>
-    [HttpPut("approvals/departments/{departmentId:guid}/quotas")]
-    [ProducesResponseType<ApiResponse<RankingSlotQuotasDto>>(StatusCodes.Status200OK)]
+    /// <summary>Saves branch-wide ranking tier percentage ratios and deviation tolerance for a period and sends to departments.</summary>
+    [HttpPut("approvals/ratio-config")]
+    [ProducesResponseType<ApiResponse<PeriodRankingRatioConfigDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     [HasPermission("evaluation", "finalize", "Branch")]
-    public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> UpdateDepartmentSlotQuotas(
-        [FromRoute] Guid departmentId,
-        [FromBody] UpdateRankingSlotQuotasDto request,
-        [FromServices] IRankingSlotQuotaService quotaService,
+    public async Task<ActionResult<ApiResponse<PeriodRankingRatioConfigDto>>> UpdatePeriodRankingRatioConfig(
+        [FromBody] UpdatePeriodRankingRatioConfigRequestDto request,
         CancellationToken cancellationToken)
     {
-        if (departmentId != request.DepartmentId)
-        {
-            request = request with { DepartmentId = departmentId };
-        }
-        var result = await quotaService.UpdateAsync(request, cancellationToken);
+        RequireIds(("periodId", request.PeriodId));
+        var result = await service.UpdatePeriodRankingRatioConfigAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
     /// <summary>
-    /// Gets ranking slot quotas for the entire branch/period (SCR-EVL-03 - UC106).
+    /// BM publishes all evaluations in the period to FINAL without hard-locking the period yet (BM can still re-edit and re-publish).
     /// </summary>
-    [HttpGet("approvals/period-quota")]
-    [ProducesResponseType<ApiResponse<RankingSlotQuotasDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [HasPermission("evaluation", "read", "Branch")]
-    public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> GetBranchPeriodSlotQuotas(
-        [FromQuery] Guid periodId,
-        [FromServices] IRankingSlotQuotaService quotaService,
-        CancellationToken cancellationToken)
-    {
-        RequireIds(("periodId", periodId));
-        var result = await quotaService.GetBranchQuotaAsync(periodId, cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    /// <summary>
-    /// Updates ranking slot quotas for the entire branch/period by Branch Manager (SCR-EVL-03 - UC106).
-    /// </summary>
-    [HttpPut("approvals/period-quota")]
-    [ProducesResponseType<ApiResponse<RankingSlotQuotasDto>>(StatusCodes.Status200OK)]
+    [HttpPost("approvals/publish")]
+    [ProducesResponseType<ApiResponse<PublishPeriodResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     [HasPermission("evaluation", "finalize", "Branch")]
-    public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> UpdateBranchPeriodSlotQuotas(
-        [FromQuery] Guid periodId,
-        [FromBody] UpdateRankingSlotQuotasDto request,
-        [FromServices] IRankingSlotQuotaService quotaService,
+    public async Task<ActionResult<ApiResponse<PublishPeriodResultDto>>> PublishPeriod(
+        [FromBody] PublishPeriodRequestDto request,
         CancellationToken cancellationToken)
     {
-        RequireIds(("periodId", periodId));
-        var result = await quotaService.UpdateBranchQuotaAsync(periodId, request.Slots.ToList(), cancellationToken);
+        RequireIds(("periodId", request.PeriodId));
+        var result = await service.PublishPeriodResultsAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

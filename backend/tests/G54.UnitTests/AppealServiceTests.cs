@@ -47,10 +47,11 @@ public sealed class AppealServiceTests : IDisposable
         NullLogger<StorageService>.Instance);
 
     private int _appealRejectedHours = 48;
+    private int _appealWindowDays = 5;
 
     private AppealService ServiceAt(DateTimeOffset now, params (string Resource, string Action, string Scope)[] grants)
     {
-        return new(_db, new GrantingPermissions(grants), Storage, NullLogger<AppealService>.Instance, new FixedTime(now), Options.Create(new SystemParametersOptions { AppealRejectedHours = _appealRejectedHours }));
+        return new(_db, new GrantingPermissions(grants), Storage, NullLogger<AppealService>.Instance, new FixedTime(now), Options.Create(new SystemParametersOptions { AppealRejectedHours = _appealRejectedHours, AppealWindowDays = _appealWindowDays }));
     }
 
     private async Task SeedDepartmentsAsync()
@@ -1471,6 +1472,50 @@ public sealed class AppealServiceTests : IDisposable
         Assert.Null(stored.PreDisputeStatus);
         Assert.Null(stored.DisputedAt);
         Assert.Equal(88m, stored.TotalScore);
+    }
+
+    [Fact]
+    public async Task CreateEvaluationAppeal_FreezesScore_AndRespectsCustomAppealWindowDays_AndDecideRestores()
+    {
+        await SeedDepartmentsAsync();
+        var staff = await AddEmployeeAsync("EMP-EVL", _salesId);
+        var resolver = await AddEmployeeAsync("QA-EVL", _salesId);
+        var evaluation = await AddEvaluationAsync(staff, PerformanceEvaluationStatus.Calculated);
+        evaluation.NumbersPublishedAt = RejectedAt;
+        await _db.SaveChangesAsync();
+
+        _appealWindowDays = 9; // non-default config check
+        var appeal = await ServiceAt(RejectedAt.AddDays(7))
+            .CreateEvaluationAppealAsync(evaluation.Id, staff.Id, Request("Số liệu KPI cần rà soát lại"));
+
+        Assert.Equal("EVALUATION", appeal.AppealTargetType);
+        Assert.Equal(evaluation.Id, appeal.PerformanceEvaluationId);
+        var frozen = await _db.PerformanceEvaluations.SingleAsync(e => e.Id == evaluation.Id);
+        Assert.Equal(PerformanceEvaluationStatus.Disputed, frozen.Status);
+        Assert.Equal(PerformanceEvaluationStatus.Calculated, frozen.PreDisputeStatus);
+
+        // Decide ACCEPT releases frozen evaluation back to Calculated
+        await ServiceAt(RejectedAt.AddDays(8), ("verification", "decide", "Dept"))
+            .DecideAppealAsync(appeal.Id, resolver.Id, new DecideAppealRequestDto { Decision = "ACCEPT", Note = "Đã rà soát lại" });
+
+        var released = await _db.PerformanceEvaluations.SingleAsync(e => e.Id == evaluation.Id);
+        Assert.Equal(PerformanceEvaluationStatus.Calculated, released.Status);
+        Assert.Null(released.PreDisputeStatus);
+    }
+
+    [Fact]
+    public async Task CreateEvaluationAppeal_WhenWindowExpired_Throws422()
+    {
+        await SeedDepartmentsAsync();
+        var staff = await AddEmployeeAsync("EMP-EXP", _salesId);
+        var evaluation = await AddEvaluationAsync(staff, PerformanceEvaluationStatus.Calculated);
+        evaluation.NumbersPublishedAt = RejectedAt;
+        await _db.SaveChangesAsync();
+
+        _appealWindowDays = 3;
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            ServiceAt(RejectedAt.AddDays(4)).CreateEvaluationAppealAsync(evaluation.Id, staff.Id, Request("Quá hạn khiếu nại")));
+        Assert.Equal(422, ex.StatusCode);
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

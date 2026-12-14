@@ -269,6 +269,19 @@ public sealed class AppealsControllerTests
             return Task.FromResult(Detail);
         }
 
+        public Task<AppealDetailDto> CreateEvaluationAppealAsync(
+            Guid evaluationId,
+            Guid userId,
+            CreateAppealRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            AppealId = evaluationId;
+            UserId = userId;
+            Request = request;
+            return Task.FromResult(Detail);
+        }
+
         public Task<AppealDetailDto> WithdrawAppealAsync(Guid appealId, Guid userId, CancellationToken cancellationToken = default)
         {
             Calls++;

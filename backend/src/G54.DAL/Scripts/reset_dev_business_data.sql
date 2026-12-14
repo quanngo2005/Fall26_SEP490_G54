@@ -28,7 +28,6 @@ TRUNCATE TABLE
     employee,
     account,
     user_role,
-    ranking_slot_quota,
     business_objective,
     objective_kpi,
     business_campaign,

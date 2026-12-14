@@ -138,6 +138,31 @@ public interface IEvaluationService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
+    Task<BulkCalculateResultDto> BulkCalculateDepartmentAsync(
+        BulkCalculateRankingBoardRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<PublishDepartmentNumbersResultDto> PublishDepartmentNumbersAsync(
+        PublishDepartmentNumbersRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<PublishPeriodResultDto> PublishPeriodResultsAsync(
+        PublishPeriodRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<PeriodRankingRatioConfigDto> GetPeriodRankingRatioConfigAsync(
+        Guid periodId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<PeriodRankingRatioConfigDto> UpdatePeriodRankingRatioConfigAsync(
+        UpdatePeriodRankingRatioConfigRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
     Task<BranchEvaluationPeriodsOverviewDto> GetBranchEvaluationPeriodsOverviewAsync(
         int? year,
         string? periodType,

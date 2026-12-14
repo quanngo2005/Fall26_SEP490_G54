@@ -42,7 +42,7 @@ import { saveFile } from '../performance-dashboard/performance-page';
 
 export type Tier = 'A1' | 'A2' | 'A3' | 'B' | 'C' | 'D' | 'A';
 export type StaffStatus = DepartmentEvaluationStaffRowStatus;
-export type StaffSortKey = 'scoreDesc' | 'scoreAsc' | 'changeAsc' | 'slaAsc' | 'nameAsc';
+export type StaffSortKey = 'scoreDesc' | 'scoreAsc' | 'changeAsc' | 'nameAsc';
 export type PeriodTypeFilter = 'YEAR' | 'QUARTER' | 'MONTH';
 export type TaskViewMode = 'dept' | 'staff';
 
@@ -405,7 +405,6 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
       { value: 'scoreDesc', label: dict.sortScoreDesc },
       { value: 'scoreAsc', label: dict.sortScoreAsc },
       { value: 'changeAsc', label: dict.sortChangeAsc },
-      { value: 'slaAsc', label: dict.sortSlaAsc },
       { value: 'nameAsc', label: dict.sortNameAsc },
     ];
   });
@@ -529,6 +528,27 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   readonly onTimeDone = computed(() => this.dashboard()?.operations.onTimeCompletedCount ?? 0);
   readonly overdueCount = computed(() => this.dashboard()?.operations.overdueCount ?? 0);
   readonly inProgressCount = computed(() => this.dashboard()?.operations.inProgressCount ?? 0);
+  readonly workStatusSegments = computed<TaskDistributionSegment[]>(() => {
+    const completed = this.onTimeDone() + this.overdueCount();
+    const inProgress = this.inProgressCount();
+    const total = completed + inProgress;
+    const pct = (count: number) => (total > 0 ? (count / total) * 100 : 0);
+    const dict = this.localization.evaluations.dashboard;
+    return [
+      {
+        key: 'onTime',
+        label: dict.taskStatusCompleted,
+        count: completed,
+        sharePercent: pct(completed),
+      },
+      {
+        key: 'inProgress',
+        label: dict.taskStatusInProgress,
+        count: inProgress,
+        sharePercent: pct(inProgress),
+      },
+    ];
+  });
   readonly onTimeRate = computed<number | null>(
     () => this.dashboard()?.operations.onTimeRatePercent ?? null,
   );
@@ -1019,40 +1039,24 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
       const parts = row.fullName.trim().split(/\s+/);
       const shortName = parts[parts.length - 1] || row.employeeCode;
 
-      let cursorY = base;
-      const rawSegments: { key: StaffTaskStackedSegment['key']; count: number }[] = [
-        { key: 'onTime', count: onTime },
-        { key: 'inProgress', count: inProgress },
-        { key: 'overdue', count: overdue },
-      ];
-      const segments: StaffTaskStackedSegment[] = [];
-      for (const seg of rawSegments) {
-        if (seg.count <= 0) continue;
-        const height = Math.max((seg.count / Math.max(max, 1)) * plotHeight, 2);
-        cursorY -= height;
-        segments.push({
-          key: seg.key,
-          count: seg.count,
-          y: cursorY,
-          height,
-        });
-      }
-
-      const slaLabel =
-        row.onTimeSlaPercent === null
-          ? `${totalTasks}`
-          : `${totalTasks} (${this.i18n.formatNumber(row.onTimeSlaPercent, 0)}%)`;
+      const barHeight =
+        totalTasks > 0 ? Math.max((totalTasks / Math.max(max, 1)) * plotHeight, 3) : 0;
+      const topY = base - barHeight;
+      const segments: StaffTaskStackedSegment[] =
+        totalTasks > 0
+          ? [{ key: 'inProgress', count: totalTasks, y: topY, height: barHeight }]
+          : [];
 
       return {
         employeeId: row.employeeId,
         employeeCode: row.employeeCode,
         shortName,
         totalTasks,
-        slaLabel,
+        slaLabel: `${totalTasks}`,
         x,
         width,
         center,
-        topY: cursorY,
+        topY,
         segments,
       };
     });
@@ -1435,8 +1439,6 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
         return (a.totalScore ?? 9999) - (b.totalScore ?? 9999);
       case 'changeAsc':
         return (a.scoreDelta ?? 9999) - (b.scoreDelta ?? 9999);
-      case 'slaAsc':
-        return (a.onTimeSlaPercent ?? 9999) - (b.onTimeSlaPercent ?? 9999);
       case 'nameAsc':
         return a.fullName.localeCompare(b.fullName, this.i18n.currentLanguage());
       default:

@@ -585,5 +585,34 @@ public sealed class EvaluationControllerTests
             ];
             return Task.FromResult(items);
         }
+
+        public Task<BulkCalculateResultDto> BulkCalculateDepartmentAsync(BulkCalculateRankingBoardRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new BulkCalculateResultDto(request.DepartmentId, request.PeriodId, 2, 0, 0, "ok"));
+
+        public Task<PublishDepartmentNumbersResultDto> PublishDepartmentNumbersAsync(PublishDepartmentNumbersRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PublishDepartmentNumbersResultDto(request.DepartmentId, request.PeriodId, DateTimeOffset.UtcNow, 2, 5, "ok"));
+
+        public Task<PublishPeriodResultDto> PublishPeriodResultsAsync(PublishPeriodRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PublishPeriodResultDto(request.PeriodId, "IN_REVIEW", DateTimeOffset.UtcNow, 3, "ok"));
+
+        public Task<PeriodRankingRatioConfigDto> GetPeriodRankingRatioConfigAsync(Guid periodId, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PeriodRankingRatioConfigDto(
+                periodId,
+                new PeriodTierRatioSetDto(10m, 10m, 10m, 50m, 20m),
+                5m,
+                DateTimeOffset.UtcNow,
+                new PeriodTierRatioSetDto(12m, 15m, 10m, 45m, 18m),
+                20,
+                new Dictionary<string, int> { ["A1"] = 2, ["A2"] = 3, ["A3"] = 2, ["B"] = 9, ["C"] = 4 }));
+
+        public Task<PeriodRankingRatioConfigDto> UpdatePeriodRankingRatioConfigAsync(UpdatePeriodRankingRatioConfigRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PeriodRankingRatioConfigDto(
+                request.PeriodId,
+                new PeriodTierRatioSetDto(request.A1Percent, request.A2Percent, request.A3Percent, request.BPercent, request.CPercent),
+                request.DeviationTolerancePercent,
+                DateTimeOffset.UtcNow,
+                new PeriodTierRatioSetDto(12m, 15m, 10m, 45m, 18m),
+                20,
+                new Dictionary<string, int> { ["A1"] = 2, ["A2"] = 3, ["A3"] = 2, ["B"] = 9, ["C"] = 4 }));
     }
 }

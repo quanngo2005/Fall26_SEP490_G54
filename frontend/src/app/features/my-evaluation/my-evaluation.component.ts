@@ -13,18 +13,19 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { AppealService } from '../../core/appeal.service';
 import { EvaluationService } from '../../core/evaluation.service';
 import type { FocusKpiSummary } from '../../core/evaluation.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
 import {
-  KpiFocusComponent,
   MetricCardComponent,
   RiskSummaryCardComponent,
   StatusBadgeComponent,
   UiSelectComponent,
 } from '../../shared/ui';
+import { RankingFocusKpiCardComponent } from '../evaluations/department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
 import type { SelectOption, StatusBadgeTone } from '../../shared/ui';
 import {
   findQuarterPeriod,
@@ -102,7 +103,7 @@ function periodMonth(period: EvaluationPeriodOption): number {
     StatusBadgeComponent,
     UiSelectComponent,
     MetricCardComponent,
-    KpiFocusComponent,
+    RankingFocusKpiCardComponent,
     RiskSummaryCardComponent,
   ],
   templateUrl: './my-evaluation.component.html',
@@ -121,6 +122,7 @@ function periodMonth(period: EvaluationPeriodOption): number {
 export class MyEvaluationComponent extends LocalizedComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly evaluationService = inject(EvaluationService);
+  private readonly appealService = inject(AppealService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly periods = signal<EvaluationPeriodOption[]>([]);
@@ -135,6 +137,13 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
   readonly focusKpis = signal<FocusKpiSummary[]>([]);
   readonly loading = signal<boolean>(true);
   readonly loadFailed = signal<boolean>(false);
+
+  readonly appealModalOpen = signal<boolean>(false);
+  readonly appealReason = signal<string>('');
+  readonly appealFiles = signal<File[]>([]);
+  readonly appealSubmitting = signal<boolean>(false);
+  readonly appealError = signal<string | null>(null);
+  readonly appealToast = signal<string | null>(null);
 
   readonly selectedDrilldownCriteria = signal<PersonalEvaluationCriteriaItem | null>(null);
   readonly ledgerItems = signal<readonly PersonalCriteriaLedgerItem[]>([]);
@@ -255,9 +264,73 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
 
   @HostListener('keydown.escape')
   onEscape(): void {
+    if (this.appealModalOpen()) {
+      this.closeAppealModal();
+      return;
+    }
     if (this.selectedDrilldownCriteria()) {
       this.closeDrilldown();
     }
+  }
+
+  readonly canSubmitEvaluationAppeal = computed(() => {
+    const evalData = this.evaluation();
+    if (!evalData || evalData.isStaticSnapshot) return false;
+    return (
+      evalData.canAppeal &&
+      !!evalData.evaluationId &&
+      evalData.periodStatus !== 'LOCKED' &&
+      evalData.periodStatus !== 'CLOSED'
+    );
+  });
+
+  openAppealModal(): void {
+    this.appealReason.set('');
+    this.appealFiles.set([]);
+    this.appealError.set(null);
+    this.appealModalOpen.set(true);
+  }
+
+  closeAppealModal(): void {
+    this.appealModalOpen.set(false);
+    this.appealError.set(null);
+  }
+
+  onAppealFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.appealFiles.set(input.files ? Array.from(input.files) : []);
+  }
+
+  submitEvaluationAppeal(): void {
+    const evalData = this.evaluation();
+    const reason = this.appealReason().trim();
+    if (!evalData?.evaluationId || this.appealSubmitting()) return;
+    if (!reason) {
+      this.appealError.set(this.localization.myEvaluation.appealReasonRequired);
+      return;
+    }
+    const formData = new FormData();
+    formData.append('reason', reason);
+    for (const file of this.appealFiles()) {
+      formData.append('files', file, file.name);
+    }
+    this.appealSubmitting.set(true);
+    this.appealError.set(null);
+    this.appealService
+      .createForEvaluation(evalData.evaluationId, formData)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.appealSubmitting.set(false);
+          this.closeAppealModal();
+          this.appealToast.set(this.localization.myEvaluation.appealSuccess);
+          this.loadEvaluation(evalData.periodId);
+        },
+        error: () => {
+          this.appealSubmitting.set(false);
+          this.appealError.set(this.localization.myEvaluation.appealError);
+        },
+      });
   }
 
   ngOnInit(): void {

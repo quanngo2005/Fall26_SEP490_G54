@@ -1042,7 +1042,8 @@ public sealed class EvaluationServiceTests
             EvaluationPeriodId = period.Id,
             EvaluationProfileId = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id).Id,
             TotalScore = 92m,
-            Status = PerformanceEvaluationStatus.Submitted,
+            Status = PerformanceEvaluationStatus.Final,
+            FinalTier = "A1",
             CalculatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow,
         };
@@ -1686,7 +1687,7 @@ public sealed class EvaluationServiceTests
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
         var marker = malformed ? MalformedQualitativeMarker : LegacyQualitativeMarker;
-        await StoreCommentAsync(context, staff, period, $"Nhận xét\n\n{marker}", PerformanceEvaluationStatus.Submitted);
+        await StoreCommentAsync(context, staff, period, $"Nhận xét\n\n{marker}", PerformanceEvaluationStatus.Final);
 
         await service.FinalizeAndLockPeriodAsync(
             new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Phê duyệt"), manager.Id);
@@ -2027,18 +2028,6 @@ public sealed class EvaluationServiceTests
     {
         var (context, _) = CreateTestEnvironment();
         var (dept, _, period, manager, _) = await SeedBaseScenarioAsync(context);
-        foreach (var code in new[] { "A1", "A2", "A3", "B", "C" })
-        {
-            await context.RankingSlotQuotas.AddAsync(new RankingSlotQuota
-            {
-                Id = Guid.NewGuid(),
-                DepartmentId = dept.Id,
-                TierCode = code,
-                Headcount = 1,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            });
-        }
-        await context.SaveChangesAsync();
         var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 20, 9, 0, 0, TimeSpan.FromHours(7)));
 
         var board = await service.GetRankingBoardAsync(period.Id, dept.Id, null, manager.Id);
@@ -2052,17 +2041,6 @@ public sealed class EvaluationServiceTests
     {
         var (context, _) = CreateTestEnvironment();
         var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
-        foreach (var code in new[] { "A1", "A2", "A3", "B", "C" })
-        {
-            await context.RankingSlotQuotas.AddAsync(new RankingSlotQuota
-            {
-                Id = Guid.NewGuid(),
-                DepartmentId = dept.Id,
-                TierCode = code,
-                Headcount = 1,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            });
-        }
         var now = DateTimeOffset.UtcNow;
         await context.PerformanceEvaluations.AddAsync(new PerformanceEvaluation
         {
@@ -2101,14 +2079,6 @@ public sealed class EvaluationServiceTests
     {
         var (context, _) = CreateTestEnvironment();
         var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
-        await context.RankingSlotQuotas.AddAsync(new RankingSlotQuota
-        {
-            Id = Guid.NewGuid(),
-            DepartmentId = dept.Id,
-            TierCode = "A1",
-            Headcount = 1,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        });
         var now = DateTimeOffset.UtcNow;
         await context.PerformanceEvaluations.AddAsync(new PerformanceEvaluation
         {
@@ -2127,7 +2097,7 @@ public sealed class EvaluationServiceTests
             new AutoAssignRankingBoardRequestDto(dept.Id, period.Id),
             manager.Id);
 
-        Assert.Equal("A1", board.StaffRows.Single(r => r.EmployeeId == staff.Id).FinalTier);
+        Assert.Equal("A3", board.StaffRows.Single(r => r.EmployeeId == staff.Id).FinalTier);
     }
 
     [Fact]
@@ -2144,7 +2114,11 @@ public sealed class EvaluationServiceTests
         Assert.Equal($"xep-hang-phong-{period.Code}.xlsx", export.FileName);
     }
 
-    private static EvaluationService CreateServiceAt(AppDbContext context, DateTimeOffset now, INotifier? notifier = null) =>
+    private static EvaluationService CreateServiceAt(
+        AppDbContext context,
+        DateTimeOffset now,
+        INotifier? notifier = null,
+        G54.BLL.Common.SystemParametersOptions? customParams = null) =>
         new(
             context,
             NullLogger<EvaluationService>.Instance,
@@ -2156,7 +2130,8 @@ public sealed class EvaluationServiceTests
                 new UserPermissionDto("evaluation", "finalize", "All", "EVALUATION_FINALIZE")),
             new PerformanceScoreCalculator(context, new PerformanceScoreFormula()),
             time: new FixedTimeProvider(now),
-            notifier: notifier ?? new RecordingNotifier());
+            notifier: notifier ?? new RecordingNotifier(),
+            parameters: customParams is null ? null : Microsoft.Extensions.Options.Options.Create(customParams));
 
     [Fact]
     public async Task GetDepartmentCalibrationAsync_ReadsStoredQualitativeMarker_WhenPresent()
@@ -2258,7 +2233,7 @@ public sealed class EvaluationServiceTests
         };
         await context.Employees.AddAsync(peer);
         await context.SaveChangesAsync();
-        await AddScoredEvaluationAsync(context, peer, period, profile, 80m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, peer, period, profile, 80m, PerformanceEvaluationStatus.Final);
 
         var result = await service.FinalizeAndLockPeriodAsync(
             new FinalizeEvaluationPeriodRequestDto(period.Id, null, null), manager.Id);
@@ -2308,11 +2283,12 @@ public sealed class EvaluationServiceTests
         var (context, service) = CreateTestEnvironment();
         var (_, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
         var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
-        await AddScoredEvaluationAsync(context, staff, period, profile, 90m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, staff, period, profile, 90m, PerformanceEvaluationStatus.Final);
 
         var overview = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
 
         Assert.True(overview.CanFinalize);
+        Assert.True(overview.CanClosePeriod);
     }
 
     // ----- Free text never becomes system data (markers) and stays within the configured limit -----
@@ -3332,15 +3308,11 @@ public sealed class EvaluationServiceTests
         Assert.Equal("A3", row1.MaxAllowedTier);
         Assert.Equal("A3", row1.SystemTier);
 
-        // Both A1 and A2 are blocked when only 1/2 focus KPIs are met
-        await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.SaveRankingBoardDraftAsync(
-                new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A2", "Try A2")]),
-                manager.Id));
-        await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.SaveRankingBoardDraftAsync(
-                new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A1", "Try A1")]),
-                manager.Id));
+        // System suggests A3 cap, while DM is permitted to manually adjust to A2/A1 with a mandatory reason
+        var draftA2 = await service.SaveRankingBoardDraftAsync(
+            new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A2", "Override A2 with justification")]),
+            manager.Id);
+        Assert.Equal("A2", draftA2.StaffRows.Single(r => r.EmployeeId == staff.Id).FinalTier);
 
         // Now meet the second focus KPI as well (2/2)
         apCsat.Value = 100m;
@@ -3355,5 +3327,328 @@ public sealed class EvaluationServiceTests
             new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A1", "Met all focus KPIs")]),
             manager.Id);
         Assert.Equal("A1", saved.StaffRows.Single(r => r.EmployeeId == staff.Id).FinalTier);
+    }
+
+    [Fact]
+    public async Task BulkCalculate_PublishNumbers_DmExclude_BmPublishAndStaticLockSnapshot_WorkEndToEnd()
+    {
+        var (context, _) = CreateTestEnvironment();
+        var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var branch = new Department { Id = Guid.NewGuid(), Code = "BR-E2E", Name = "Branch", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
+        dept.ParentDepartmentId = branch.Id;
+        await context.Departments.AddAsync(branch);
+
+        var dmRole = new Role
+        {
+            Id = Guid.NewGuid(),
+            Code = G54.BLL.Common.Constants.RoleCodes.DeptManager,
+            Name = "Department Manager",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.Roles.AddAsync(dmRole);
+        await context.UserRoles.AddAsync(new UserRole
+        {
+            Id = Guid.NewGuid(),
+            AccountId = manager.Account!.Id,
+            RoleId = dmRole.Id,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+        var staff2 = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "STAFF-PIP",
+            FullName = "PIP Staff",
+            Email = "pip@bank.test",
+            DepartmentId = dept.Id,
+            JobPositionId = staff.JobPositionId,
+            ManagerId = manager.Id,
+            Status = EmployeeStatus.Active,
+            IsOnPip = true,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.Employees.AddAsync(staff2);
+
+        // Seed Disputed evaluation for staff2 and Draft for staff
+        await context.PerformanceEvaluations.AddRangeAsync(
+            new PerformanceEvaluation
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = staff.Id,
+                EvaluationPeriodId = period.Id,
+                EvaluationProfileId = (await context.EvaluationProfiles.FirstAsync()).Id,
+                Status = PerformanceEvaluationStatus.Draft,
+                TotalScore = 88m,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            },
+            new PerformanceEvaluation
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = staff2.Id,
+                EvaluationPeriodId = period.Id,
+                EvaluationProfileId = (await context.EvaluationProfiles.FirstAsync()).Id,
+                Status = PerformanceEvaluationStatus.Disputed,
+                PreDisputeStatus = PerformanceEvaluationStatus.Calculated,
+                DisputedAt = DateTimeOffset.UtcNow,
+                TotalScore = 70m,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+        await context.SaveChangesAsync();
+
+        var customParams = new G54.BLL.Common.SystemParametersOptions { RankingLockDay = 15, AppealWindowDays = 6 };
+        var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 15, 10, 0, 0, TimeSpan.FromHours(7)), customParams: customParams);
+
+        // 1. Bulk calculate moves Draft -> Calculated while skipping Disputed
+        var bulk = await service.BulkCalculateDepartmentAsync(new BulkCalculateRankingBoardRequestDto(dept.Id, period.Id), manager.Id);
+        Assert.Equal(1, bulk.SkippedDisputedCount);
+        var staffEval = await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id);
+        var pipEval = await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff2.Id);
+        Assert.Equal(PerformanceEvaluationStatus.Calculated, staffEval.Status);
+        Assert.Equal(PerformanceEvaluationStatus.Disputed, pipEval.Status);
+
+        // 2. Publish numbers stamps NumbersPublishedAt and sets custom AppealWindowDays = 6
+        var pubNums = await service.PublishDepartmentNumbersAsync(new PublishDepartmentNumbersRequestDto(dept.Id, period.Id), manager.Id);
+        Assert.Equal(6, pubNums.AppealWindowDays);
+        var personal = await service.GetPersonalEvaluationAsync(period.Id, staff.Id);
+        Assert.Equal(6, personal.AppealWindowDays);
+        Assert.True(personal.CanAppeal);
+
+        // Release staff2 dispute so DM can send subordinate proposals (excluding DM)
+        pipEval.Status = PerformanceEvaluationStatus.Calculated;
+        pipEval.PreDisputeStatus = null;
+        pipEval.DisputedAt = null;
+        await context.SaveChangesAsync();
+
+        // Abnormal (TC-A03): changing tier without adjustment reason is rejected with 409 Conflict
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.SendRankingBoardToDirectorAsync(
+            new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A1", null), new(staff2.Id, "B", null)]),
+            manager.Id));
+
+        var sendRes = await service.SendRankingBoardToDirectorAsync(
+            new SaveRankingBoardRequestDto(
+                dept.Id,
+                period.Id,
+                [new(staff.Id, "A1", "Đạt xuất sắc"), new(staff2.Id, "B", "Điều chỉnh theo thực tế PIP")],
+                "Phòng có nhân sự đạt xuất sắc vượt kế hoạch kỳ."),
+            manager.Id);
+        Assert.Equal("SUBMITTED", sendRes.Status);
+        Assert.Equal(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).Status);
+        Assert.NotEqual(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == manager.Id)).Status);
+
+        // 3. BM ranks DM inside the department approval view and Publishes (Final, period not Locked yet, BM can still adjust)
+        await service.SaveBranchCalibrationAdjustmentsAsync(
+            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, "A1", "Good dept")], IsDraft: false),
+            manager.Id);
+
+        var pubPeriod = await service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, "Publish all"), manager.Id);
+        Assert.NotEqual("LOCKED", pubPeriod.PeriodStatus);
+        Assert.Equal(PerformanceEvaluationStatus.Final, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).Status);
+
+        // BM can re-edit a Final evaluation before Hard-Lock
+        await service.SaveBranchCalibrationAdjustmentsAsync(
+            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(staff.Id, "A2", "BM adjusted post-publish")], IsDraft: false),
+            manager.Id);
+        Assert.Equal("A2", (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).FinalTier);
+
+        // 4. Close / Hard-Lock freezes SnapshotJson and PeriodStatus.Locked
+        var lockRes = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Hard lock"), manager.Id);
+        Assert.Equal("LOCKED", lockRes.PeriodStatus);
+
+        var lockedPersonal = await service.GetPersonalEvaluationAsync(period.Id, staff.Id);
+        Assert.True(lockedPersonal.IsStaticSnapshot);
+        Assert.Equal("A2", lockedPersonal.Tier);
+        Assert.False(lockedPersonal.CanAppeal);
+    }
+
+    [Fact]
+    public async Task PublishAndCloseGuards_EnforceAllFinalBeforeLock_AndSeparateStaffVsDmWithFlexibleCeiling()
+    {
+        var (context, service) = CreateTestEnvironment();
+        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var branch = await AttachBranchAsync(context, dept);
+        var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
+
+        // Give manager DEPT_MANAGER role so branch overview separates staff vs DM
+        var dmRole = new Role
+        {
+            Id = Guid.NewGuid(),
+            Code = G54.BLL.Common.Constants.RoleCodes.DeptManager,
+            Name = "Department Manager",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.Roles.AddAsync(dmRole);
+        await context.UserRoles.AddAsync(new UserRole
+        {
+            Id = Guid.NewGuid(),
+            AccountId = manager.Account!.Id,
+            RoleId = dmRole.Id,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+        // Add 4 more subordinate staff (5 staff + 1 DM)
+        var extraStaff = new List<Employee>();
+        for (var i = 2; i <= 5; i++)
+        {
+            var emp = new Employee
+            {
+                Id = Guid.NewGuid(),
+                EmployeeCode = $"NV00{i}",
+                FullName = $"Nhân viên {i}",
+                Email = $"staff{i}@progest.local",
+                DepartmentId = dept.Id,
+                JobPositionId = position.Id,
+                ManagerId = manager.Id,
+                Status = EmployeeStatus.Active,
+                LastSyncAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            extraStaff.Add(emp);
+        }
+        await context.Employees.AddRangeAsync(extraStaff);
+        await context.SaveChangesAsync();
+
+        // Seed 5 staff evaluations as Submitted (1 A1, 2 A2, 1 B, 1 C) and 1 DM evaluation unranked (Calculated, no tier)
+        await AddScoredEvaluationAsync(context, staff, period, profile, 95m, PerformanceEvaluationStatus.Submitted);
+        var staffEval = await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id);
+        staffEval.FinalTier = "A1";
+
+        await AddScoredEvaluationAsync(context, extraStaff[0], period, profile, 90m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, extraStaff[1], period, profile, 89m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, extraStaff[2], period, profile, 78m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, extraStaff[3], period, profile, 65m, PerformanceEvaluationStatus.Submitted);
+        await AddScoredEvaluationAsync(context, manager, period, profile, 88m, PerformanceEvaluationStatus.Calculated);
+        await context.SaveChangesAsync();
+
+        // 1. Before DM is ranked: Publish is blocked, Close is blocked
+        var overviewBeforeDm = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
+        Assert.Equal(5, overviewBeforeDm.TotalStaffEmployees);
+        Assert.Equal(1, overviewBeforeDm.TotalDmEmployees);
+        Assert.Equal(0, overviewBeforeDm.RankedDmCount);
+        Assert.False(overviewBeforeDm.CanPublish);
+        Assert.False(overviewBeforeDm.CanClosePeriod);
+        Assert.NotEmpty(overviewBeforeDm.PublishBlockers!);
+        Assert.NotEmpty(overviewBeforeDm.CloseBlockers!);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id), manager.Id));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+
+        // Department approval is also blocked until BM ranks & saves the department's DM
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.ApproveDepartmentCalibrationAsync(dept.Id, new ApproveDepartmentRankingRequestDto(period.Id, "Approve"), manager.Id));
+
+        // 2. Rank DM in single-department view -> Publish succeeds, Close still blocked until Publish makes everything FINAL
+        await service.SaveBranchCalibrationAdjustmentsAsync(
+            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, "A1", "Đạt xuất sắc")], IsDraft: false),
+            manager.Id);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+
+        var pub = await service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, "Publish final"), manager.Id);
+        Assert.Equal(6, pub.TotalPublishedEvaluations);
+
+        // 3. After Publish -> ALL evaluations are FINAL -> CanClosePeriod is true and Hard-Lock succeeds
+        var overviewAfterPublish = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
+        Assert.True(overviewAfterPublish.IsPublished);
+        Assert.True(overviewAfterPublish.CanClosePeriod);
+        Assert.Empty(overviewAfterPublish.CloseBlockers!);
+
+        var locked = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Close"), manager.Id);
+        Assert.Equal("LOCKED", locked.PeriodStatus);
+    }
+
+    [Fact]
+    public async Task PeriodRankingRatioConfig_CalculatesRealtimeDistribution_AndEnforcesDeviationReasonWhenExceedingTolerance()
+    {
+        var (context, _) = CreateTestEnvironment();
+        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var branch = await AttachBranchAsync(context, dept);
+        var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
+
+        // Give manager DEPT_MANAGER role so realtime distribution excludes DM and covers staff only
+        var dmRole = new Role
+        {
+            Id = Guid.NewGuid(),
+            Code = G54.BLL.Common.Constants.RoleCodes.DeptManager,
+            Name = "Department Manager",
+            Status = RecordStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.Roles.AddAsync(dmRole);
+        await context.UserRoles.AddAsync(new UserRole
+        {
+            Id = Guid.NewGuid(),
+            AccountId = manager.Account!.Id,
+            RoleId = dmRole.Id,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+        var peer = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "NV-RATIO-2",
+            FullName = "Nhân viên Ratio 2",
+            Email = "ratio2@progest.local",
+            DepartmentId = dept.Id,
+            JobPositionId = position.Id,
+            ManagerId = manager.Id,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.Employees.AddAsync(peer);
+        await AddScoredEvaluationAsync(context, staff, period, profile, 95m, PerformanceEvaluationStatus.Calculated);
+        await AddScoredEvaluationAsync(context, peer, period, profile, 75m, PerformanceEvaluationStatus.Calculated);
+        await context.SaveChangesAsync();
+
+        var customParams = new G54.BLL.Common.SystemParametersOptions
+        {
+            RankingLockDay = 20,
+            RankingRatioTolerancePercent = 7m,
+            MinReasonLength = 10,
+        };
+        var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 21, 9, 0, 0, TimeSpan.FromHours(7)), customParams: customParams);
+
+        // 1. Default tolerance reads from SystemParametersOptions.RankingRatioTolerancePercent = 7
+        var initialCfg = await service.GetPeriodRankingRatioConfigAsync(period.Id, manager.Id);
+        Assert.Equal(7m, initialCfg.DeviationTolerancePercent);
+        Assert.Null(initialCfg.PublishedAt);
+        Assert.Equal(2, initialCfg.RealtimeStaffCount);
+
+        // 2. BM saves branch-wide ratio config: 10% A1, 20% A2, 20% A3, 40% B, 10% C, +/- 5% tolerance
+        var savedCfg = await service.UpdatePeriodRankingRatioConfigAsync(
+            new UpdatePeriodRankingRatioConfigRequestDto(period.Id, 10m, 20m, 20m, 40m, 10m, 5m),
+            manager.Id);
+        Assert.NotNull(savedCfg.PublishedAt);
+        Assert.Equal(10m, savedCfg.ConfiguredRatios.A1Percent);
+
+        // 3. Department has 2 staff -> ranking both (or 1/2 = 50% A1 > 10%+5%=15%) triggers exceeded ratio guard
+        var board = await service.GetRankingBoardAsync(period.Id, dept.Id, null, manager.Id);
+        Assert.NotNull(board.TargetRatios);
+        Assert.Contains("A1", board.ExceededRatioTiers!);
+
+        // Abnormal: Submitting without DepartmentDeviationReason throws 409
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.SendRankingBoardToDirectorAsync(
+            new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A1", null), new(peer.Id, "B", null)]),
+            manager.Id));
+
+        // Normal: Submitting with valid DepartmentDeviationReason succeeds and surfaces on BM Approval Board
+        var sent = await service.SendRankingBoardToDirectorAsync(
+            new SaveRankingBoardRequestDto(
+                dept.Id,
+                period.Id,
+                [new(staff.Id, "A1", null), new(peer.Id, "B", null)],
+                DepartmentDeviationReason: "Phòng vượt chỉ tiêu huy động vốn kỳ này nên 50% nhân sự đạt A1."),
+            manager.Id);
+        Assert.Equal("SUBMITTED", sent.Status);
+
+        var bmOverview = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
+        var deptSummary = bmOverview.Departments.Single(d => d.DepartmentId == dept.Id);
+        Assert.Contains("A1", deptSummary.ExceededRatioTiers!);
+        Assert.Contains("huy động vốn", deptSummary.DepartmentDeviationReason!);
     }
 }

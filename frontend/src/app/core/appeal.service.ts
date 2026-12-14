@@ -39,6 +39,16 @@ export class AppealService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** Files an appeal against a calculated period evaluation (multipart: `reason`, `files[]`). */
+  createForEvaluation(evaluationId: string, form: FormData): Observable<AppealDetail> {
+    return this.http
+      .post<ApiResponse<AppealDetail>>(
+        `${environment.apiUrl}/evaluations/${encodeURIComponent(evaluationId)}/appeals`,
+        form,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   withdraw(id: string): Observable<AppealDetail> {
     return this.http
       .post<ApiResponse<AppealDetail>>(`${this.url}/${encodeURIComponent(id)}/withdraw`, {})
