@@ -24,7 +24,7 @@ public sealed class EvaluationProfileServiceTests
         return (db, new EvaluationProfileService(db, NullLogger<EvaluationProfileService>.Instance));
     }
 
-    private static JobPosition AddPosition(AppDbContext db, string code = "TELLER", RecordStatus status = RecordStatus.Active)
+    private static JobPosition AddPosition(AppDbContext db, string code = "QA", RecordStatus status = RecordStatus.Active)
     {
         var position = new JobPosition
         {
@@ -102,7 +102,7 @@ public sealed class EvaluationProfileServiceTests
     private static CreateEvaluationProfileDto CreateDto(
         JobPosition position,
         List<EvaluationProfileItemInputDto> items,
-        string code = "TELLER",
+        string code = "QA",
         DateOnly? from = null,
         DateOnly? to = null) => new()
         {
@@ -144,7 +144,7 @@ public sealed class EvaluationProfileServiceTests
         JobPosition position,
         Kpi a,
         Kpi b,
-        string code = "TELLER",
+        string code = "QA",
         DateOnly? from = null,
         DateOnly? to = null)
     {
@@ -181,12 +181,12 @@ public sealed class EvaluationProfileServiceTests
 
             var result = await service.CreateProfileAsync(CreateDto(position, [Item(b, 40, 2), Item(a, 60, 1)]) with
             {
-                Code = "  TELLER  ",
-                Name = "  Teller profile  ",
+                Code = "  QA  ",
+                Name = "  QA profile  ",
             });
 
-            Assert.Equal("TELLER", result.Code);
-            Assert.Equal("Teller profile", result.Name);
+            Assert.Equal("QA", result.Code);
+            Assert.Equal("QA profile", result.Name);
             Assert.Equal(1, result.Version);
             Assert.Equal("DRAFT", result.Status);
             Assert.False(result.IsInUse);
@@ -236,7 +236,7 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var first = AddPosition(db, "TELLER");
+            var first = AddPosition(db, "QA");
             var second = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             await service.CreateProfileAsync(CreateDto(first, [Item(a, 100)]));
@@ -478,22 +478,22 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var teller = AddPosition(db, "TELLER");
+            var qa = AddPosition(db, "QA");
             var sales = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             var b = AddGroup(db, "B");
-            await CreateActiveAsync(service, teller, a, b, "TELLER_STD");
+            await CreateActiveAsync(service, qa, a, b, "QA_STD");
             await service.CreateProfileAsync(CreateDto(sales, [Item(a, 100)], "SALES_STD", Jan1));
             await service.CreateProfileAsync(CreateDto(sales, [Item(a, 100)], "SALES_NEW", Jul1));
 
             var byKeyword = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Keyword = "SALES" });
             var byStatus = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Status = "active" });
-            var byPosition = await service.GetProfilesAsync(new EvaluationProfileFilterDto { JobPositionId = teller.Id });
+            var byPosition = await service.GetProfilesAsync(new EvaluationProfileFilterDto { JobPositionId = qa.Id });
             var paged = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Page = 2, PageSize = 2 });
 
             Assert.Equal(2, byKeyword.TotalCount);
-            Assert.Equal("TELLER_STD", Assert.Single(byStatus.Items).Code);
-            Assert.Equal("TELLER_STD", Assert.Single(byPosition.Items).Code);
+            Assert.Equal("QA_STD", Assert.Single(byStatus.Items).Code);
+            Assert.Equal("QA_STD", Assert.Single(byPosition.Items).Code);
             Assert.Equal(3, paged.TotalCount);
             Assert.Single(paged.Items);
             Assert.Equal(2, paged.Page);
@@ -750,11 +750,11 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var teller = AddPosition(db, "TELLER");
+            var qa = AddPosition(db, "QA");
             var sales = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             var b = AddGroup(db, "B");
-            await CreateActiveAsync(service, teller, a, b, "ONE");
+            await CreateActiveAsync(service, qa, a, b, "ONE");
 
             var other = await CreateActiveAsync(service, sales, a, b, "TWO");
 
@@ -1197,7 +1197,7 @@ public sealed class EvaluationProfileServiceTests
 
             Assert.Equal("Renamed", result.Name);
             Assert.Equal(new DateOnly(2026, 12, 31), result.EffectiveTo);
-            Assert.Equal("TELLER", result.Code);
+            Assert.Equal("QA", result.Code);
             Assert.Equal(1, result.Version);
             Assert.Equal("DRAFT", result.Status);
             Assert.Equal(["B", "C"], result.Items.Select(i => i.Name));
@@ -1601,7 +1601,7 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var position = AddPosition(db, "TELLER");
+            var position = AddPosition(db, "QA");
             var other = AddPosition(db, "SALES");
             var created = await service.CreateProfileAsync(CreateDto(position, FullItems(AddGroup(db, "A"), AddGroup(db, "B"))));
             MarkInUse(db, created.Id);

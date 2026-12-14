@@ -82,7 +82,7 @@ public sealed class AdminAccountsControllerTests
             "NV01",
             "Sample User",
             "D01",
-            "Teller",
+            "RM Khách hàng cá nhân",
             Guid.NewGuid(),
             "Employee",
             status,
@@ -99,7 +99,7 @@ public sealed class AdminAccountsControllerTests
 
         public Task<PagedResult<UserAccountSummaryDto>> GetAccountsAsync(UserAccountFilterDto filter, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PagedResult<UserAccountSummaryDto>(
-                [new UserAccountSummaryDto(TargetId, "sample.user", "NV01", "Sample User", "D01", "Department 1", "Teller", Guid.NewGuid(), "Employee", "ACTIVE")],
+                [new UserAccountSummaryDto(TargetId, "sample.user", "NV01", "Sample User", "D01", "Department 1", "RM Khách hàng cá nhân", Guid.NewGuid(), "Employee", "ACTIVE")],
                 1,
                 1,
                 20));
@@ -109,7 +109,7 @@ public sealed class AdminAccountsControllerTests
 
         public Task<IReadOnlyList<EligibleEmployeeDto>> GetEligibleEmployeesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<EligibleEmployeeDto>>(
-                [new EligibleEmployeeDto(Guid.NewGuid(), "NV02", "Eligible", "D01", "Department 1", "Teller", "e@x.local", "HRM Sync", null, "eligible")]);
+                [new EligibleEmployeeDto(Guid.NewGuid(), "NV02", "Eligible", "D01", "Department 1", "RM Khách hàng cá nhân", "e@x.local", "HRM Sync", null, "eligible")]);
 
         public Task<AccountAvailabilityDto> CheckAvailabilityAsync(string? email, string? fullName, CancellationToken cancellationToken = default) =>
             Task.FromResult(new AccountAvailabilityDto(true, email ?? "user@bpms.com"));

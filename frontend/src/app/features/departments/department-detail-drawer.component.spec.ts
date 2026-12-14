@@ -64,7 +64,7 @@ function member(n: number, prefix = 'E'): DepartmentMember {
     departmentId: 'd',
     departmentName: 'D',
     jobPositionId: 'p',
-    jobPositionTitle: 'Teller',
+    jobPositionTitle: 'RM Khách hàng cá nhân',
     status: 'ACTIVE',
     openWorkCount: 0,
     performanceScore: null,

@@ -29,7 +29,7 @@ const item = (over: Partial<AppealListItem> = {}): AppealListItem => ({
   filedAt: '2026-10-24T10:00:00+00:00',
   decidedAt: null,
   updatedAt: '2026-10-24T10:00:00+00:00',
-  jobPositionTitle: 'Giao dịch viên',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   resolvedByEmployeeName: null,
   note: null,
   ...over,
@@ -57,7 +57,7 @@ describe('DepartmentAppealsComponent', () => {
     http.expectOne(`${environment.apiUrl}/employees/job-positions`).flush({
       success: true,
       status: 200,
-      data: [{ id: 'j1', code: 'TLR', title: 'Giao dịch viên' }],
+      data: [{ id: 'j1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
     });
   };
   const flushList = (list: AppealListItem[], needsAction = list.length, resolved = 0) => {
@@ -101,7 +101,7 @@ describe('DepartmentAppealsComponent', () => {
     expect(rows.length).toBe(1);
     expect(rows[0].textContent).toContain('9A8B7C6D');
     expect(rows[0].textContent).toContain('Lê Thị Mai');
-    expect(rows[0].textContent).toContain('Giao dịch viên');
+    expect(rows[0].textContent).toContain('RM Khách hàng cá nhân');
     expect(rows[0].textContent).toContain('WRK-1 · v1');
     expect(root.textContent).not.toContain('APL-0418');
     const counts = Array.from(root.querySelectorAll('.tab-count')).map((e) =>

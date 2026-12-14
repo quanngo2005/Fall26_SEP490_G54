@@ -74,7 +74,7 @@ describe('Shared UI Kit & UserAccountActionDialogComponent', () => {
       fullName: 'User One',
       departmentCode: 'D01',
       departmentName: 'Department 1',
-      jobPositionTitle: 'Teller',
+      jobPositionTitle: 'RM Khách hàng cá nhân',
       roleId: 'r1',
       roleName: 'Employee',
       status: 'ACTIVE',

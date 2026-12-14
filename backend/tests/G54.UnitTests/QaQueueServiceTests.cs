@@ -56,7 +56,7 @@ public sealed class QaQueueServiceTests : IDisposable
         var job = await _db.JobPositions.FirstOrDefaultAsync();
         if (job is null)
         {
-            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
             _db.JobPositions.Add(job);
         }
 
@@ -330,7 +330,7 @@ public sealed class QaQueueServiceTests : IDisposable
 
         Assert.Equal("SAMPLE", detail.Item.Kind);
         Assert.Equal("Đã hoàn thành.", detail.SubmissionComment);
-        Assert.Equal("Teller", detail.JobPositionTitle);
+        Assert.Equal("RM Khách hàng cá nhân", detail.JobPositionTitle);
         var evidence = Assert.Single(detail.Evidences);
         Assert.Equal("phieu_mo_the.pdf", evidence.FileName);
         var transaction = Assert.Single(detail.Transactions);

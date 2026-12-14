@@ -13,7 +13,7 @@ const member = (id: string, status: DepartmentMember['status'] = 'ACTIVE'): Depa
   ({
     id,
     fullName: `Nhân viên ${id}`,
-    jobPositionTitle: 'Giao dịch viên',
+    jobPositionTitle: 'RM Khách hàng cá nhân',
     status,
     openWorkCount: 5,
   }) as DepartmentMember;

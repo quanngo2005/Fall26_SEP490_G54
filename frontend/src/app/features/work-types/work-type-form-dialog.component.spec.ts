@@ -17,8 +17,8 @@ const kpis: KpiOption[] = [
 const positions: JobPositionSummary[] = [
   {
     id: 'p1',
-    code: 'TELLER',
-    title: 'Giao dịch viên',
+    code: 'QA',
+    title: 'Kiểm soát chất lượng',
     description: null,
     employeeCount: 3,
     evaluationProfileId: null,
@@ -140,7 +140,7 @@ describe('WorkTypeFormDialogComponent', () => {
     const checkboxes = root.querySelectorAll<HTMLInputElement>('.position-checkbox input');
     expect(checkboxes[0].checked).toBeTrue();
     expect(checkboxes[1].checked).toBeFalse();
-    expect(root.querySelector('.summary-card')?.textContent).toContain('Giao dịch viên');
+    expect(root.querySelector('.summary-card')?.textContent).toContain('Kiểm soát chất lượng');
 
     root.querySelector<HTMLButtonElement>('.footer-right .button-primary')?.click();
     fixture.detectChanges();
@@ -228,7 +228,7 @@ describe('WorkTypeFormDialogComponent', () => {
 
     const partialBox = root.querySelector('.partial-box');
     expect(partialBox?.textContent).toContain('WT_PARTIAL');
-    expect(partialBox?.textContent).toContain('Giao dịch viên');
+    expect(partialBox?.textContent).toContain('Kiểm soát chất lượng');
     expect(partialBox?.textContent).toContain('TRACE-999');
 
     root.querySelector<HTMLButtonElement>('.work-type-footer .button-primary')?.click();

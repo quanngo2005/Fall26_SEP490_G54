@@ -19,10 +19,10 @@ public sealed class WorkServiceListTests : IDisposable
     private Department _branch = null!;
     private Department _sales = null!;
     private Department _team = null!;
-    private Department _teller = null!;
+    private Department _ops = null!;
     private Employee _manager = null!;      // in Sales
     private Employee _member = null!;       // in Team (under Sales)
-    private Employee _teller1 = null!;      // in Teller (sibling of Sales)
+    private Employee _ops1 = null!;         // in Operations (sibling of Sales)
     private Account _managerAccount = null!;
     private Account _memberAccount = null!;
 
@@ -33,15 +33,15 @@ public sealed class WorkServiceListTests : IDisposable
         _branch = Dept("CN", DepartmentLevelType.Branch, null);
         _sales = Dept("CN-KD", DepartmentLevelType.Department, _branch.Id);
         _team = Dept("CN-KD-N1", DepartmentLevelType.Team, _sales.Id);
-        _teller = Dept("CN-GD", DepartmentLevelType.Department, _branch.Id);
+        _ops = Dept("CN-VH", DepartmentLevelType.Department, _branch.Id);
         _manager = Emp("M1", _sales.Id);
         _member = Emp("E1", _team.Id);
-        _teller1 = Emp("T1", _teller.Id);
+        _ops1 = Emp("O1", _ops.Id);
         _managerAccount = Acc(_manager);
         _memberAccount = Acc(_member);
 
-        _db.Departments.AddRange(_branch, _sales, _team, _teller);
-        _db.Employees.AddRange(_manager, _member, _teller1);
+        _db.Departments.AddRange(_branch, _sales, _team, _ops);
+        _db.Employees.AddRange(_manager, _member, _ops1);
         _db.Accounts.AddRange(_managerAccount, _memberAccount);
         await _db.SaveChangesAsync();
     }
@@ -124,7 +124,7 @@ public sealed class WorkServiceListTests : IDisposable
     {
         await SeedAsync();
         await AddWorkAsync("W1", _member, updatedMinutesAgo: 30);
-        await AddWorkAsync("W2", _teller1, updatedMinutesAgo: 10);
+        await AddWorkAsync("W2", _ops1, updatedMinutesAgo: 10);
         await AddWorkAsync("W3", _manager, updatedMinutesAgo: 20);
 
         var result = await Service("All").GetWorksAsync(_managerAccount.Id, Filter());
@@ -132,8 +132,8 @@ public sealed class WorkServiceListTests : IDisposable
         Assert.Equal(3, result.TotalCount);
         Assert.Equal(["W2", "W3", "W1"], result.Items.Select(i => i.Code));
         var item = result.Items[0];
-        Assert.Equal("T1", item.AssigneeEmployeeCode);
-        Assert.Equal("CN-GD", item.DepartmentCode);
+        Assert.Equal("O1", item.AssigneeEmployeeCode);
+        Assert.Equal("CN-VH", item.DepartmentCode);
         Assert.Equal("NEW", item.Status);
         Assert.Equal("Medium", item.Priority);
     }
@@ -143,7 +143,7 @@ public sealed class WorkServiceListTests : IDisposable
     {
         await SeedAsync();
         await AddWorkAsync("W1", _member);
-        await AddWorkAsync("W2", _teller1);
+        await AddWorkAsync("W2", _ops1);
         await AddWorkAsync("W3", _manager);
 
         var result = await Service("Department").GetWorksAsync(_managerAccount.Id, Filter());
@@ -156,7 +156,7 @@ public sealed class WorkServiceListTests : IDisposable
     {
         await SeedAsync();
         await AddWorkAsync("W1", _member);
-        await AddWorkAsync("W2", _teller1);
+        await AddWorkAsync("W2", _ops1);
 
         var result = await Service("Branch").GetWorksAsync(_managerAccount.Id, Filter());
 
@@ -230,7 +230,7 @@ public sealed class WorkServiceListTests : IDisposable
         await SeedAsync();
         await AddWorkAsync("W1", _member);   // in Team (under Sales)
         await AddWorkAsync("W2", _manager);  // in Sales
-        await AddWorkAsync("W3", _teller1);  // elsewhere
+        await AddWorkAsync("W3", _ops1);  // elsewhere
         var service = Service("All");
 
         var withChildren = await service.GetWorksAsync(_managerAccount.Id, Filter(f => f.DepartmentId = _sales.Id));
@@ -248,7 +248,7 @@ public sealed class WorkServiceListTests : IDisposable
         await SeedAsync();
 
         await Assert.ThrowsAsync<ForbiddenException>(
-            () => Service("Department").GetWorksAsync(_managerAccount.Id, Filter(f => f.DepartmentId = _teller.Id)));
+            () => Service("Department").GetWorksAsync(_managerAccount.Id, Filter(f => f.DepartmentId = _ops.Id)));
     }
 
     [Fact]

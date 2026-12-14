@@ -83,7 +83,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
   });
 
   it('shows assigned position chips or unassigned warning tag', () => {
-    setup(workType, { assignedPositions: ['Teller', 'Sales'] });
+    setup(workType, { assignedPositions: ['QA', 'Sales'] });
     flushUsage(1, 1);
     expect(root().querySelectorAll('.position-chip').length).toBe(2);
     expect(root().querySelector('.unassigned-tag')).toBeNull();

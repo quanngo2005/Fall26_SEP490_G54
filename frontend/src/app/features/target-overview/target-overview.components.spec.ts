@@ -38,7 +38,7 @@ const employees = [
     fullName: 'Vũ Đức',
     departmentId: 'd1',
     departmentName: 'Phòng KHCN',
-    jobPositionTitle: 'Teller',
+    jobPositionTitle: 'QA',
     status: 'ACTIVE',
   },
 ];

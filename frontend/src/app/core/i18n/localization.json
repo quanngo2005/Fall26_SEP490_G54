@@ -2754,7 +2754,7 @@
           },
           "handoverThresholdVnd": {
             "label": "Ngưỡng giá trị giao dịch chuyển khách (Handover)",
-            "help": "Giao dịch từ mức này trở lên Giao dịch viên bàn giao cho CV QHKH"
+            "help": "Giao dịch từ mức này trở lên cần bàn giao khách hàng"
           },
           "importFormats": {
             "label": "Định dạng tệp Import chuẩn",

@@ -15,10 +15,10 @@ public sealed class HandoverQueryServiceTests : IDisposable
 {
     private readonly AppDbContext db;
     private readonly Guid deptId = Guid.NewGuid();
-    private readonly Guid tellerPositionId = Guid.NewGuid();
+    private readonly Guid qaPositionId = Guid.NewGuid();
     private readonly Guid salesPositionId = Guid.NewGuid();
     private readonly Guid managerId = Guid.NewGuid();
-    private readonly Guid tellerId = Guid.NewGuid();
+    private readonly Guid qaEmployeeId = Guid.NewGuid();
     private readonly Guid salesId = Guid.NewGuid();
     private readonly Guid outsiderId = Guid.NewGuid();
     private readonly Guid workTypeId = Guid.NewGuid();
@@ -59,7 +59,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
         Assert.Equal("WK-101", recordedOnly.Items[0].WorkCode);
 
         var byCif = await service.ListHandoversAsync(
-            tellerId,
+            qaEmployeeId,
             new HandoverListQueryDto { Direction = "OUTGOING", Keyword = "CIF-999" });
         Assert.Single(byCif.Items);
         Assert.Equal("WK-102", byCif.Items[0].WorkCode);
@@ -105,7 +105,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
 
         var asManager = await service.GetHandoverAsync(pendingId, managerId);
         var asRecipient = await service.GetHandoverAsync(pendingId, salesId);
-        var asRequester = await service.GetHandoverAsync(pendingId, tellerId);
+        var asRequester = await service.GetHandoverAsync(pendingId, qaEmployeeId);
 
         Assert.False(asManager.IsReadOnly);
         Assert.True(asRecipient.IsReadOnly);
@@ -133,7 +133,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
             UpdatedAt = now,
         });
         db.JobPositions.AddRange(
-            new JobPosition { Id = tellerPositionId, Code = "TELLER", Title = "Giao dịch viên", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now },
+            new JobPosition { Id = qaPositionId, Code = "QA", Title = "Kiểm soát chất lượng", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now },
             new JobPosition { Id = salesPositionId, Code = "SALES", Title = "CV bán hàng", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now });
         db.Employees.AddRange(
             new Employee
@@ -150,12 +150,12 @@ public sealed class HandoverQueryServiceTests : IDisposable
             },
             new Employee
             {
-                Id = tellerId,
+                Id = qaEmployeeId,
                 EmployeeCode = "NV01",
                 FullName = "Nguyễn Văn A",
                 Email = "nva@bpms.local",
                 DepartmentId = deptId,
-                JobPositionId = tellerPositionId,
+                JobPositionId = qaPositionId,
                 ManagerId = managerId,
                 Status = EmployeeStatus.Active,
                 LastSyncAt = now,
@@ -200,7 +200,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
             Id = Guid.NewGuid(),
             WorkTypeId = workTypeId,
             AssigneeEmployeeId = salesId,
-            CreatedBy = tellerId,
+            CreatedBy = qaEmployeeId,
             Code = "WK-101",
             Title = "Mở thẻ tín dụng",
             CustomerName = "Trần Thị B",
@@ -214,8 +214,8 @@ public sealed class HandoverQueryServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             WorkTypeId = workTypeId,
-            AssigneeEmployeeId = tellerId,
-            CreatedBy = tellerId,
+            AssigneeEmployeeId = qaEmployeeId,
+            CreatedBy = qaEmployeeId,
             Code = "WK-102",
             Title = "Hồ sơ vay vốn",
             CustomerName = "Lê Văn C",
@@ -262,7 +262,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
             {
                 Id = Guid.NewGuid(),
                 WorkId = w1.Id,
-                FromEmployeeId = tellerId,
+                FromEmployeeId = qaEmployeeId,
                 ToEmployeeId = salesId,
                 Reason = "Khách hàng VIP cần tư vấn chuyên sâu",
                 ReferrerSharePercent = 30m,
@@ -275,7 +275,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
             {
                 Id = Guid.NewGuid(),
                 WorkId = w2.Id,
-                FromEmployeeId = tellerId,
+                FromEmployeeId = qaEmployeeId,
                 ToEmployeeId = salesId,
                 Reason = "Đề nghị hỗ trợ xử lý",
                 ReferrerSharePercent = 0m,

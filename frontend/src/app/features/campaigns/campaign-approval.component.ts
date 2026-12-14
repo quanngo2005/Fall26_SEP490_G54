@@ -138,7 +138,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
     return this.localization.campaign.status[status] ?? status;
   }
 
-  /** Participant count per job position, e.g. "5 SO, 3 Teller"; empty when no position is known. */
+  /** Participant count per job position, e.g. "5 RM, 3 QA"; empty when no position is known. */
   protected positionBreakdown(campaign: CampaignDetail): string {
     const counts = new Map<string, number>();
     for (const { jobPositionTitle } of campaign.participants) {

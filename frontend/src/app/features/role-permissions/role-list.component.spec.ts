@@ -10,8 +10,8 @@ import { RoleListComponent } from './role-list.component';
 const roles: RoleSummary[] = [
   {
     id: 'r1',
-    code: 'TELLER',
-    name: 'Giao dịch viên',
+    code: 'SALES',
+    name: 'RM Khách hàng cá nhân',
     isSystem: true,
     accountCount: 14,
     status: 'Active',

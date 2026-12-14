@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using ClosedXML.Excel;
 using G54.DAL.Entities;
 using G54.UnitTests.Import;
 using Microsoft.EntityFrameworkCore;
@@ -23,25 +22,7 @@ public sealed class EmployeeImportIntegrationTests(ImportApiFixture api) : IClas
     private static readonly string[] SampleDepartments = [EmployeeOrgSampleWorkbook.BranchCode, .. EmployeeOrgSampleWorkbook.DepartmentCodes];
     private static readonly string[] SampleEmployees = ["NV001", "NV005", "NV006", "NV010", "NV014", "NV015", "NV007"];
 
-    private static byte[] Sample
-    {
-        get
-        {
-            using var source = SampleFiles.Open(SampleFiles.EmployeeOrg);
-            using var workbook = new XLWorkbook(source);
-            foreach (var cell in workbook.Worksheet(1).Column(10).CellsUsed())
-            {
-                if (cell.GetString() == "TELLER")
-                {
-                    cell.Value = "SALES_OFFICER";
-                }
-            }
-
-            using var output = new MemoryStream();
-            workbook.SaveAs(output);
-            return output.ToArray();
-        }
-    }
+    private static byte[] Sample => SampleFiles.Read(SampleFiles.EmployeeOrg);
 
     private static string NewSuffix() => Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
 

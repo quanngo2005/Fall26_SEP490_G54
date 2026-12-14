@@ -222,7 +222,7 @@ public sealed class AutomaticAndSystemAlertNotificationsTests
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var manager = new Employee { Id = Guid.NewGuid(), EmployeeCode = "MGR", FullName = "Manager", Email = "m@t", DepartmentId = Guid.NewGuid(), JobPositionId = Guid.NewGuid(), Status = EmployeeStatus.Active };
-        var assignee = new Employee { Id = Guid.NewGuid(), EmployeeCode = "EMP", FullName = "Teller", Email = "e@t", DepartmentId = manager.DepartmentId, JobPositionId = manager.JobPositionId, ManagerId = manager.Id, Status = EmployeeStatus.Active };
+        var assignee = new Employee { Id = Guid.NewGuid(), EmployeeCode = "EMP", FullName = "Sales Staff", Email = "e@t", DepartmentId = manager.DepartmentId, JobPositionId = manager.JobPositionId, ManagerId = manager.Id, Status = EmployeeStatus.Active };
         var wt = new WorkType { Id = Guid.NewGuid(), Code = "WT1", Name = "Card", ProductCode = "CARD_GOLD", Status = RecordStatus.Active };
         var work = new Work { Id = Guid.NewGuid(), Code = "WRK-TX", Title = "Card sale", WorkTypeId = wt.Id, AssigneeEmployeeId = assignee.Id, Status = WorkStatus.InProgress, Priority = WorkPriority.Medium };
         var batch = new ImportBatch { Id = Guid.NewGuid(), FileName = "tx.xlsx", TotalRows = 1, ImportedRows = 1, ImportedBy = manager.Id, ImportedAt = Now };

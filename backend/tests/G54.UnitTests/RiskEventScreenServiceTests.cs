@@ -84,7 +84,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         var job = await _db.JobPositions.FirstOrDefaultAsync();
         if (job is null)
         {
-            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
             _db.JobPositions.Add(job);
         }
 
@@ -308,7 +308,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
 
         Assert.Equal("Khai sai thông tin khách hàng.", details.Description);
         Assert.Equal("2026-10", details.PeriodCode);
-        Assert.Equal("Teller", details.JobPositionTitle);
+        Assert.Equal("RM Khách hàng cá nhân", details.JobPositionTitle);
         Assert.Equal(_qa.FullName, details.RecordedByName);
         Assert.Equal(Now, details.RecordedAt);
         Assert.Equal("bien_ban_0045.pdf", Assert.Single(details.Attachments).FileName);

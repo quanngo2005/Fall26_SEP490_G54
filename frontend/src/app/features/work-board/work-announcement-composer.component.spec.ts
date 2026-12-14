@@ -27,7 +27,7 @@ const RECIPIENTS: NotificationRecipientOption[] = [
     fullName: 'Nguyễn Văn A',
     departmentId: 'dept-1',
     departmentName: 'Phòng Bán lẻ',
-    jobPositionTitle: 'Giao dịch viên',
+    jobPositionTitle: 'Kiểm soát chất lượng',
   },
   {
     id: 'emp-2',
@@ -43,7 +43,7 @@ const RECIPIENTS: NotificationRecipientOption[] = [
     fullName: 'Lê Văn C',
     departmentId: 'dept-1',
     departmentName: 'Phòng Bán lẻ',
-    jobPositionTitle: 'Giao dịch viên',
+    jobPositionTitle: 'Kiểm soát chất lượng',
   },
 ];
 
@@ -231,13 +231,13 @@ describe('WorkAnnouncementComposerComponent', () => {
     el.querySelector<HTMLButtonElement>('#announcement-target-position')!.click();
     fixture.detectChanges();
 
-    // Two distinct positions: Chuyên viên QHKH (1), Giao dịch viên (2)
+    // Two distinct positions: Chuyên viên QHKH (1), Kiểm soát chất lượng (2)
     const checkboxes = Array.from(
       el.querySelectorAll<HTMLInputElement>('.picker-list input[type="checkbox"]'),
     );
     expect(checkboxes.length).toBe(2);
 
-    // Select "Giao dịch viên" (index 1 in alphabetical vi order)
+    // Select "Kiểm soát chất lượng" (index 1 in alphabetical vi order)
     checkboxes[1].click();
     fixture.detectChanges();
     expect(text(el.querySelector('.picker-summary'))).toContain('1');

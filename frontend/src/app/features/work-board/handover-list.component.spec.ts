@@ -22,7 +22,7 @@ const item = (overrides: Partial<HandoverListItem> = {}): HandoverListItem => ({
   fromEmployeeId: 'e-1',
   fromEmployeeCode: 'NV01',
   fromEmployeeName: 'Nguyễn Văn A',
-  fromJobPositionTitle: 'Giao dịch viên',
+  fromJobPositionTitle: 'RM Khách hàng cá nhân',
   toEmployeeId: 'e-2',
   toEmployeeCode: 'NV02',
   toEmployeeName: 'Phạm Văn D',

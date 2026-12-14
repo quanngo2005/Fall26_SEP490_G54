@@ -1308,8 +1308,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos1 = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -1514,8 +1514,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -1732,8 +1732,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -1868,8 +1868,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -1945,8 +1945,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -2102,8 +2102,8 @@ public sealed partial class TargetSetupServiceTests
         var jobPos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             LastSyncAt = DateTimeOffset.UtcNow
         };
@@ -2697,8 +2697,8 @@ public sealed partial class TargetSetupServiceTests
     private static async Task AddEligibleEmployeeAsync(AppDbContext db, Guid departmentId, Guid kpiId)
     {
         var now = DateTimeOffset.UtcNow;
-        var position = new JobPosition { Id = Guid.NewGuid(), Code = $"JP-{Guid.NewGuid():N}", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
-        var workType = new WorkType { Id = Guid.NewGuid(), Code = $"WT-{Guid.NewGuid():N}", Name = "Teller work", Status = RecordStatus.Active, UpdatedAt = now };
+        var position = new JobPosition { Id = Guid.NewGuid(), Code = $"JP-{Guid.NewGuid():N}", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = $"WT-{Guid.NewGuid():N}", Name = "Sales work", Status = RecordStatus.Active, UpdatedAt = now };
         db.AddRange(position, workType);
         db.Add(new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = position.Id, WorkTypeId = workType.Id, UpdatedAt = now });
         db.Add(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = workType.Id, KpiDefinitionId = kpiId, EffectiveFrom = new DateOnly(2000, 1, 1), UpdatedAt = now });
@@ -2706,7 +2706,7 @@ public sealed partial class TargetSetupServiceTests
         {
             Id = Guid.NewGuid(),
             EmployeeCode = $"E-{Guid.NewGuid():N}",
-            FullName = "Teller",
+            FullName = "Sales Staff",
             Email = $"{Guid.NewGuid():N}@test.local",
             DepartmentId = departmentId,
             JobPositionId = position.Id,

@@ -24,7 +24,7 @@ public sealed class ServiceRatingImportServiceTests
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var department = new Department { Id = Guid.NewGuid(), Code = "D1", Name = "Phòng 1", LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active };
-        var position = new JobPosition { Id = Guid.NewGuid(), Code = "TELLER", Title = "Giao dịch viên", Status = RecordStatus.Active };
+        var position = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active };
         var managerRole = new Role { Id = Guid.NewGuid(), Code = "DEPT_MANAGER", Name = "Trưởng phòng", Status = RecordStatus.Active };
         var manager = NewEmployee("M001", department.Id, position.Id);
         var account = new Account { Id = Guid.NewGuid(), EmployeeId = manager.Id, Username = "m001", PasswordHash = "h" };

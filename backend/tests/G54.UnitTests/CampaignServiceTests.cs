@@ -52,8 +52,8 @@ public sealed class CampaignServiceTests
         var pos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "POS-GDV",
-            Title = "Giao dịch viên",
+            Code = "POS-SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow
         };
@@ -1268,7 +1268,7 @@ public sealed class CampaignServiceTests
             {
                 Id = accountId,
                 EmployeeId = emp1.Id,
-                Username = "teller_emp1",
+                Username = "sales_emp1",
                 PasswordHash = "hash",
                 UpdatedAt = DateTimeOffset.UtcNow
             };

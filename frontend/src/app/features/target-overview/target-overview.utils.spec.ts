@@ -41,7 +41,11 @@ const assignment = (over: Partial<TargetAssignment>): TargetAssignment => ({
   feedbackAt: null,
   ...over,
 });
-const employee = (id: string, departmentId: string, position = 'Teller'): EmployeeDetail =>
+const employee = (
+  id: string,
+  departmentId: string,
+  position = 'RM Khách hàng cá nhân',
+): EmployeeDetail =>
   ({
     id,
     fullName: id,

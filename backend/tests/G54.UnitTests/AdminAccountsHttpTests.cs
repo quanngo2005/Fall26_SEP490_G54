@@ -313,7 +313,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         var createReq = new
         {
             employeeId = _eligibleEmployee.Id,
-            username = "elig1.teller",
+            username = "elig1.sales",
             roleId = _staffRole.Id,
             mustChangePassword = true,
         };
@@ -338,7 +338,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         var dupUsername = await ExchangeAsync("GB-912-05-USR", HttpMethod.Post, "/user-accounts", new
         {
             employeeId = _secondEligibleEmployee.Id,
-            username = "elig1.teller",
+            username = "elig1.sales",
             roleId = _staffRole.Id,
             mustChangePassword = true,
         });
@@ -348,7 +348,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         // 6. Get account detail (200 + 404)
         var detail = await ExchangeAsync("GB-912-06-OK", HttpMethod.Get, $"/user-accounts/{createdId}");
         Assert.Equal(HttpStatusCode.OK, detail.Status);
-        Assert.Equal("elig1.teller", detail.Root.GetProperty("data").GetProperty("username").GetString());
+        Assert.Equal("elig1.sales", detail.Root.GetProperty("data").GetProperty("username").GetString());
         Assert.Equal("Other", detail.Root.GetProperty("data").GetProperty("departmentName").GetString());
 
         var detail404 = await ExchangeAsync("GB-912-06-404", HttpMethod.Get, $"/user-accounts/{Guid.NewGuid()}");
