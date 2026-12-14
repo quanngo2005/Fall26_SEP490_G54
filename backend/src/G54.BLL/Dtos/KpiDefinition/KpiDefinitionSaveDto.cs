@@ -44,6 +44,13 @@ public sealed record KpiDefinitionSaveDto
     [Range(typeof(decimal), "0.0001", "999999.9999")]
     public decimal? PointsPerUnit { get; init; }
 
+    /// <summary>UPPER_SNAKE: COUNT (default; 1 per transaction), AMOUNT (the imported amount in VND).</summary>
+    public string? ConversionBasis { get; init; }
+
+    /// <summary>Transactions (COUNT) or VND (AMOUNT) that earn <see cref="PointsPerUnit"/> points; empty = keep / 1.</summary>
+    [Range(typeof(decimal), "0.0001", "99999999999999.9999")]
+    public decimal? UnitSize { get; init; }
+
     /// <summary>UPPER_SNAKE: PROCESSOR (default), REFERRER.</summary>
     public string? CreditRole { get; init; }
 

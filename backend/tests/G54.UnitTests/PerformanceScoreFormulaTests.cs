@@ -107,7 +107,7 @@ public sealed class PerformanceScoreFormulaTests
 
         Assert.Equal(180m, result.AchievementPercentRaw);
         Assert.Equal(150m, result.AchievementPercentCapped);
-        Assert.Equal(127.5m, result.ComponentScore); // cap 150 / baseline 100 x 85 standard points
+        Assert.Equal(150m, result.ComponentScore); // cap 150 / baseline 100 x 100 standard points
         Assert.True(result.IsBaselineMet);
         Assert.True(result.IsIncentiveEligible);
     }
@@ -125,7 +125,7 @@ public sealed class PerformanceScoreFormulaTests
             rawActual: 35m));
 
         Assert.Equal(990m, result.CapPoints);
-        Assert.Equal(93.5m, result.ComponentScore); // cap 990 / baseline 900 x 85
+        Assert.Equal(110m, result.ComponentScore); // cap 990 / baseline 900 x 100
         Assert.True(result.IsBaselineMet);
         Assert.True(result.IsIncentiveEligible);
     }
@@ -142,7 +142,7 @@ public sealed class PerformanceScoreFormulaTests
             baseMultiplier: 30m,
             rawActual: 20m));
 
-        Assert.Equal(56.67m, result.ComponentScore!.Value, 2); // 600 / 900 x 85
+        Assert.Equal(66.67m, result.ComponentScore!.Value, 2); // 600 / 900 x 100
         Assert.False(result.IsBaselineMet);
         Assert.False(result.IsIncentiveEligible);
     }

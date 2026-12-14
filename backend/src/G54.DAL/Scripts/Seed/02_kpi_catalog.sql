@@ -50,3 +50,9 @@ SET points_per_unit = v.points
 FROM (VALUES ('KPI_ACC_OPEN', 30), ('KPI_NEW_CUST', 40), ('KPI_CARD_DEBIT', 20), ('KPI_CARD_CREDIT', 50),
              ('KPI_EBANK_ACTIVE', 15), ('KPI_INSURANCE_CNT', 40), ('KPI_AUTO_SAVING', 15), ('KPI_QR', 10)) AS v(code, points)
 WHERE k.code = v.code;
+
+-- Conversion basis: an amount KPI (reported in VND) credits the imported amount and earns points_per_unit for every
+-- unit_size VND (1,000,000); a counted KPI credits 1 per transaction (unit_size 1).
+UPDATE kpi_definition
+SET conversion_basis = 'AMOUNT', unit_size = 1000000
+WHERE trim(unit) = 'VND';

@@ -154,7 +154,7 @@ WITH kpi_work (kpi_code, work_type_code, transactions) AS (VALUES
     WHERE c.period_type = 'MONTH' AND c.period_code >= '2026-01'
 ), credited AS (
     SELECT v.employee_id, v.period_code, k.code AS kpi_code,
-           sum(CASE WHEN m.value_source = 'AMOUNT' THEN v.amount ELSE 1 END) AS value
+           sum(CASE WHEN k.conversion_basis = 'AMOUNT' THEN v.amount ELSE 1 END) AS value
     FROM seed_work_verification v
     JOIN work_type_kpi m ON m.work_type_id = v.work_type_id AND v.work_date >= m.effective_from
         AND (m.effective_to IS NULL OR v.work_date <= m.effective_to)
@@ -214,10 +214,10 @@ WHERE n.gap > 0;
 -- One submission and transaction may contribute to several KPIs (e.g. insurance).
 CREATE TEMP TABLE seed_work_metrics ON COMMIT DROP AS
 SELECT v.work_id, m.kpi_definition_id,
-       dk.points_per_unit * m.multiplier / CASE WHEN m.value_source = 'AMOUNT' THEN 1000000 ELSE 1 END AS multiplier,
+       dk.points_per_unit * m.multiplier / dk.unit_size AS multiplier,
        q.id AS target_id,
-       CASE WHEN m.value_source = 'AMOUNT' THEN v.amount ELSE 1 END AS value,
-       CASE WHEN v.work_type_code = 'WT_INSURANCE' AND m.value_source = 'AMOUNT'
+       CASE WHEN dk.conversion_basis = 'AMOUNT' THEN v.amount ELSE 1 END AS value,
+       CASE WHEN v.work_type_code = 'WT_INSURANCE' AND dk.conversion_basis = 'AMOUNT'
             THEN ':' || m.kpi_definition_id::text ELSE '' END AS id_suffix
 FROM seed_work_verification v
 JOIN work_type_kpi m ON m.work_type_id = v.work_type_id AND v.work_date >= m.effective_from
@@ -383,7 +383,7 @@ WITH points_by_progress AS (
     GROUP BY item.actual_progress_id
 ), readings AS (
     SELECT t.employee_id, t.kpi_definition_id, ap.id, ap.progress_date, ap.value, ap.denominator,
-           COALESCE(points.weighted_value, ap.value * kd.points_per_unit / CASE WHEN trim(kd.unit) = 'VND' THEN 1000000 ELSE 1 END) AS weighted_value
+           COALESCE(points.weighted_value, ap.value * kd.points_per_unit / kd.unit_size) AS weighted_value
     FROM actual_progress ap
     JOIN target_assignment t ON t.id = ap.target_assignment_id AND t.employee_id IS NOT NULL
     JOIN kpi_definition kd ON kd.id = t.kpi_definition_id
@@ -413,10 +413,10 @@ GROUP BY c.evaluation_id, c.employee_id, c.period_id, k.id, t.id, leaf.id, root.
 CREATE TEMP TABLE seed_evaluation_score ON COMMIT DROP AS
 WITH kpi_metric AS (
     SELECT m.*, k.allow_incentive, COALESCE(k.standard_points, 85) AS standard_points,
-           COALESCE((SELECT min(k.points_per_unit * wtk.multiplier / CASE WHEN wtk.value_source = 'AMOUNT' THEN 1000000 ELSE 1 END) FROM work_type_kpi wtk
+           COALESCE((SELECT min(k.points_per_unit * wtk.multiplier / k.unit_size) FROM work_type_kpi wtk
                      WHERE wtk.kpi_definition_id = m.kpi_id AND wtk.multiplier > 0
                        AND wtk.effective_from <= p.end_date
-                       AND (wtk.effective_to IS NULL OR wtk.effective_to >= p.start_date)), k.points_per_unit / CASE WHEN trim(k.unit) = 'VND' THEN 1000000 ELSE 1 END) AS base_multiplier,
+                       AND (wtk.effective_to IS NULL OR wtk.effective_to >= p.start_date)), k.points_per_unit / k.unit_size) AS base_multiplier,
            -- A % ratio compares in percentage points, as PerformanceScoreFormula does.
            CASE WHEN m.aggregation_type = 'RATIO'
                 THEN m.actual_value / NULLIF(m.actual_denominator, 0) * CASE WHEN trim(m.unit) = '%' THEN 100 ELSE 1 END

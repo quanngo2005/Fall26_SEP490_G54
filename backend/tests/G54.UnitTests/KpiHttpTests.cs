@@ -14,7 +14,7 @@ public sealed class KpiHttpTests(ObjectiveKpiTargetFixture api)
         unit,
         aggregationType,
         direction = "HIGHER_BETTER",
-        maxAchievementPercent = 150,
+        maxAchievementPercent = 110,
     };
 
     private async Task<Guid> CreateAsync(string? name = null, string who = "admin")

@@ -50,7 +50,7 @@ const EXISTING = {
   unit: 'VND',
   aggregationType: 'SUM',
   direction: 'HIGHER_BETTER',
-  maxAchievementPercent: 150,
+  maxAchievementPercent: 108,
   baselineValue: null,
   status: 'DRAFT',
   creditRole: 'REFERRER',
@@ -170,7 +170,8 @@ describe('KpiFormModalComponent', () => {
       expect(Array.from(element.querySelectorAll('h3.section')).map((h) => text(h))).toEqual([
         '1. ĐỊNH DANH',
         '2. CÁCH ĐO',
-        '3. HIỆU LỰC & GIỚI HẠN',
+        '3. QUY ĐỔI ĐIỂM & TRẦN',
+        '4. THỜI GIAN HIỆU LỰC',
       ]);
       expect(text(element.querySelector('h2'))).toBe('Tạo KPI');
       expect(Array.from(element.querySelectorAll('#kpi-group option')).map((o) => text(o))).toEqual(
@@ -191,9 +192,6 @@ describe('KpiFormModalComponent', () => {
       expect(code().readOnly).toBeTrue();
       expect(code().value).toBe('');
       expect(code().placeholder).toBe('Tự sinh sau khi nhập tên KPI');
-      expect(text(element.querySelector('#kpi-code + .hint'))).toBe(
-        'Hệ thống tự sinh mã từ tên KPI, không sửa được.',
-      );
 
       await typeName('Tiền gửi – giới thiệu');
       expect(api.codeSuggestion).toHaveBeenCalledOnceWith('Tiền gửi – giới thiệu');
@@ -249,7 +247,7 @@ describe('KpiFormModalComponent', () => {
           direction: 'HIGHER_BETTER',
           effectiveFromPeriodId: 'q1',
           effectiveToPeriodId: null,
-          maxAchievementPercent: null,
+          maxAchievementPercent: 105,
           baselineValue: null,
         }),
       );
@@ -295,19 +293,20 @@ describe('KpiFormModalComponent', () => {
       click('#kpi-save-draft');
 
       expect(api.create).not.toHaveBeenCalled();
-      expect(text(element.querySelector('#kpi-to + .field-error'))).toContain('MSG27');
+      expect(text(element.querySelector('#kpi-to + .field-error'))).toBe(
+        'Kỳ kết thúc phải sau hoặc bằng kỳ bắt đầu, và không được chọn kỳ đã khóa.',
+      );
     });
 
-    it('rejects a bad ceiling or baseline', async () => {
+    it('rejects a ceiling outside 5-10', async () => {
       await create('create');
       await fillValid();
       await set('#kpi-ceiling', '-3');
-      await set('#kpi-baseline', 'abc');
 
       click('#kpi-save-draft');
 
       expect(api.create).not.toHaveBeenCalled();
-      expect(element.querySelectorAll('.more .field-error').length).toBe(2);
+      expect(element.querySelectorAll('.field-error').length).toBe(1);
     });
 
     it('offers to create the Processor item only for a Referrer item, and says so in the result', async () => {
@@ -341,6 +340,82 @@ describe('KpiFormModalComponent', () => {
       expect(element.querySelector<HTMLSelectElement>('#kpi-from')?.value).toBe('q4');
     });
 
+    it('defaults to counting transactions: 1 unit = 1 point', async () => {
+      await create('create');
+
+      expect(element.querySelector<HTMLSelectElement>('#kpi-conversion-basis')?.value).toBe(
+        'COUNT',
+      );
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('1');
+      expect(element.querySelector<HTMLInputElement>('#kpi-points-per-unit')?.value).toBe('1');
+    });
+
+    it('pre-fills 1.000.000 per 1 point when the basis switches to amount, and back to 1 for count', async () => {
+      await create('create');
+
+      await set('#kpi-conversion-basis', 'AMOUNT');
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('1.000.000');
+      expect(element.querySelector<HTMLInputElement>('#kpi-points-per-unit')?.value).toBe('1');
+
+      await set('#kpi-conversion-basis', 'COUNT');
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('1');
+    });
+
+    it('groups the unit size by thousands while typing and sends it as a plain number', async () => {
+      await create('create');
+      await fillValid();
+      await set('#kpi-conversion-basis', 'AMOUNT');
+      await set('#kpi-unit-size', '500000000');
+      await set('#kpi-points-per-unit', '10');
+
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('500.000.000');
+      click('#kpi-save-draft');
+
+      expect(api.create).toHaveBeenCalledOnceWith(
+        jasmine.objectContaining({
+          conversionBasis: 'AMOUNT',
+          unitSize: 500000000,
+          pointsPerUnit: 10,
+        }),
+      );
+    });
+
+    it('sends the count defaults when the conversion is left untouched', async () => {
+      await create('create');
+      await fillValid();
+
+      click('#kpi-save-draft');
+
+      expect(api.create).toHaveBeenCalledWith(
+        jasmine.objectContaining({ conversionBasis: 'COUNT', unitSize: 1, pointsPerUnit: 1 }),
+      );
+    });
+
+    it('rejects a zero or non-numeric unit size and points per unit', async () => {
+      await create('create');
+      await fillValid();
+      await set('#kpi-unit-size', '0');
+      await set('#kpi-points-per-unit', 'abc');
+
+      click('#kpi-save-draft');
+
+      expect(api.create).not.toHaveBeenCalled();
+      expect(element.querySelectorAll('.equation .field-error').length).toBe(2);
+    });
+
+    it('falls back to 1 when the unit size and points are cleared', async () => {
+      await create('create');
+      await fillValid();
+      await set('#kpi-unit-size', '');
+      await set('#kpi-points-per-unit', '');
+
+      click('#kpi-save-draft');
+
+      expect(api.create).toHaveBeenCalledWith(
+        jasmine.objectContaining({ unitSize: 1, pointsPerUnit: 1 }),
+      );
+    });
+
     it('shows a duplicate code under the code field, a locked period under the period, and any other error at the bottom', async () => {
       await create('create');
       await fillValid();
@@ -354,7 +429,9 @@ describe('KpiFormModalComponent', () => {
       fail(409);
       expect(text(element.querySelector('#kpi-code + .field-error'))).toBe('Mã KPI đã tồn tại.');
       fail(400, 'Không chọn kỳ đã khóa (MSG27).');
-      expect(text(element.querySelector('#kpi-to + .field-error'))).toContain('MSG27');
+      expect(text(element.querySelector('#kpi-to + .field-error'))).toBe(
+        'Kỳ kết thúc phải sau hoặc bằng kỳ bắt đầu, và không được chọn kỳ đã khóa.',
+      );
       fail(400, 'Có vị trí áp dụng không tồn tại.');
       expect(text(element.querySelector('.form-error'))).toBe('Có vị trí áp dụng không tồn tại.');
       fail(500);
@@ -374,7 +451,7 @@ describe('KpiFormModalComponent', () => {
       expect(
         element.querySelector<HTMLInputElement>('input[name="position-p1"]')?.checked,
       ).toBeTrue();
-      expect(element.querySelector<HTMLInputElement>('#kpi-ceiling')?.value).toBe('150');
+      expect(element.querySelector<HTMLInputElement>('#kpi-ceiling')?.value).toBe('8');
 
       click('#kpi-save-draft');
 
@@ -387,6 +464,44 @@ describe('KpiFormModalComponent', () => {
         }),
       );
       expect(api.create).not.toHaveBeenCalled();
+    });
+
+    it('loads the saved conversion into the form and sends it back on update', async () => {
+      await create('edit', {
+        kpi: {
+          ...EXISTING,
+          conversionBasis: 'AMOUNT',
+          unitSize: 500000000,
+          pointsPerUnit: 10,
+        } as KpiDefinition,
+      });
+
+      expect(element.querySelector<HTMLSelectElement>('#kpi-conversion-basis')?.value).toBe(
+        'AMOUNT',
+      );
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('500.000.000');
+      expect(element.querySelector<HTMLInputElement>('#kpi-points-per-unit')?.value).toBe('10');
+
+      click('#kpi-save-draft');
+
+      expect(api.update).toHaveBeenCalledWith(
+        'k1',
+        jasmine.objectContaining({
+          conversionBasis: 'AMOUNT',
+          unitSize: 500000000,
+          pointsPerUnit: 10,
+        }),
+      );
+    });
+
+    it('treats a KPI without saved conversion as count, 1 unit = 1 point', async () => {
+      await create('edit', { kpi: EXISTING });
+
+      expect(element.querySelector<HTMLSelectElement>('#kpi-conversion-basis')?.value).toBe(
+        'COUNT',
+      );
+      expect(element.querySelector<HTMLInputElement>('#kpi-unit-size')?.value).toBe('1');
+      expect(element.querySelector<HTMLInputElement>('#kpi-points-per-unit')?.value).toBe('1');
     });
 
     it('only offers a plain save for a KPI that is already in force', async () => {

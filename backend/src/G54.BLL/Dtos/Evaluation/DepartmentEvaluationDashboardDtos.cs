@@ -1,3 +1,6 @@
+using G54.BLL.Dtos.Department;
+using G54.BLL.Dtos.EvaluationPeriod;
+
 namespace G54.BLL.Dtos.Evaluation;
 
 public sealed record DepartmentEvaluationDepartmentDto(
@@ -47,7 +50,9 @@ public sealed record DepartmentEvaluationPerformanceDto(
     int PipCount,
     int AppealCount,
     IReadOnlyList<DepartmentEvaluationKpiGroupDto> KpiGroups,
-    IReadOnlyList<DepartmentEvaluationTrendPointDto> Trend);
+    IReadOnlyList<DepartmentEvaluationTrendPointDto> Trend,
+    DepartmentYearlyTrendDto? YearlyTrend = null,
+    DepartmentYearlyTrendDto? YearlyKpiRateTrend = null);
 
 public sealed record DepartmentEvaluationOperationsDto(
     int OnTimeCompletedCount,
@@ -127,7 +132,8 @@ public sealed record DepartmentEvaluationDashboardDto(
     IReadOnlyList<DepartmentEvaluationProfileGroupColumnDto> ProfileGroups,
     IReadOnlyList<DepartmentEvaluationStaffRowDto> StaffRows,
     DateTimeOffset GeneratedAt,
-    IReadOnlyList<DepartmentEvaluationSelectOptionDto>? AvailableDepartments = null);
+    IReadOnlyList<DepartmentEvaluationSelectOptionDto>? AvailableDepartments = null,
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null);
 
 public sealed record DepartmentEvaluationDashboardExportDto(
     byte[] Content,

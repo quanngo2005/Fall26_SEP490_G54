@@ -160,6 +160,21 @@ describe('KpiDetailDrawerComponent', () => {
     expect(text(element.querySelectorAll('.facts')[1])).toContain('12 mục tiêu đang áp dụng');
   });
 
+  it('shows the conversion rule: every unit size = points', async () => {
+    await create(
+      kpi({ unit: 'VND', unitSize: 1000000, pointsPerUnit: 2, conversionBasis: 'AMOUNT' }),
+    );
+
+    expect(text(element.querySelector('.facts'))).toContain('Quy đổi điểm');
+    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1000000 VND = 2 điểm');
+  });
+
+  it('falls back to every 1 unit = 1 point when the KPI has no conversion', async () => {
+    await create(kpi({ unit: 'hợp đồng' }));
+
+    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1 hợp đồng = 1 điểm');
+  });
+
   it('lists the history oldest first', async () => {
     await create();
 

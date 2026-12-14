@@ -233,6 +233,23 @@
   width: 44px;
 }
 
+.id-col {
+  width: 78px;
+  max-width: 90px;
+  word-break: break-word;
+}
+
+.ranking-table th.incentive-col {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.incentive-col {
+  background: rgb(224 242 254 / 55%);
+  color: #0369a1;
+  font-weight: 600;
+}
+
 .ranking-table th.penalty-col {
   background: #fee2e2;
   color: #b91c1c;

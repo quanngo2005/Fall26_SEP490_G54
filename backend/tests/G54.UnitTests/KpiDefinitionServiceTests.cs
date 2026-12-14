@@ -179,7 +179,7 @@ public sealed class KpiDefinitionServiceTests
             Unit = "%",
             AggregationType = "AVG",
             Direction = "HIGHER_BETTER",
-            MaxAchievementPercent = 120,
+            MaxAchievementPercent = 110,
         };
 
         var created = await service.CreateKpiAsync(dto);
@@ -304,13 +304,126 @@ public sealed class KpiDefinitionServiceTests
             Unit = "Persons",
             AggregationType = "SUM",
             Direction = "HIGHER_BETTER",
-            MaxAchievementPercent = 100,
+            MaxAchievementPercent = 105,
         };
 
         var updated = await service.UpdateKpiAsync(kpi.Id, updateDto);
 
         Assert.Equal("KPI-HR-NEW", updated.Code);
         Assert.Equal("New Name", updated.Name);
+    }
+
+    private static async Task<(KpiDefinitionService Service, KpiGroup Group)> SeedGroupAsync(AppDbContext context)
+    {
+        var group = new KpiGroup
+        {
+            Id = Guid.NewGuid(),
+            Code = "CONV",
+            Name = "Conversion",
+            Status = KpiStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await context.KpiGroups.AddAsync(group);
+        await context.SaveChangesAsync();
+        return (new KpiDefinitionService(context), group);
+    }
+
+    private static KpiDefinitionSaveDto ConversionDto(Guid groupId, string code, string? basis, decimal? unitSize, decimal? pointsPerUnit) => new()
+    {
+        KpiGroupId = groupId,
+        Code = code,
+        Name = code,
+        Unit = "VND",
+        AggregationType = "SUM",
+        Direction = "HIGHER_BETTER",
+        ConversionBasis = basis,
+        UnitSize = unitSize,
+        PointsPerUnit = pointsPerUnit,
+    };
+
+    [Fact]
+    public async Task CreateKpiAsync_ConversionOmitted_DefaultsToCountUnitSizeOne()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+
+        var created = await service.CreateKpiAsync(ConversionDto(group.Id, "KPI-DEF", null, null, null));
+
+        Assert.Equal("COUNT", created.ConversionBasis);
+        Assert.Equal(1m, created.UnitSize);
+        Assert.Equal(1m, created.PointsPerUnit);
+    }
+
+    [Fact]
+    public async Task CreateKpiAsync_AmountWithUnitSize_PersistsAndReturnsValues()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+
+        var created = await service.CreateKpiAsync(ConversionDto(group.Id, "KPI-AMT", " amount ", 500_000_000m, 10m));
+
+        Assert.Equal("AMOUNT", created.ConversionBasis);
+        Assert.Equal(500_000_000m, created.UnitSize);
+        Assert.Equal(10m, created.PointsPerUnit);
+        var stored = await context.KpiDefinitions.SingleAsync(k => k.Id == created.Id);
+        Assert.Equal(KpiValueSource.Amount, stored.ConversionBasis);
+        Assert.Equal(500_000_000m, stored.UnitSize);
+        Assert.Equal(10m, stored.PointsPerUnit);
+    }
+
+    [Fact]
+    public async Task CreateKpiAsync_UnknownConversionBasis_ThrowsValidationException()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.CreateKpiAsync(ConversionDto(group.Id, "KPI-BAD", "WEIGHT", 1m, 1m)));
+        Assert.Empty(context.KpiDefinitions);
+    }
+
+    [Fact]
+    public async Task UpdateKpiAsync_ConversionProvided_ReplacesStoredValues()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+        var created = await service.CreateKpiAsync(ConversionDto(group.Id, "KPI-UPD", "COUNT", 1m, 30m));
+
+        var updated = await service.UpdateKpiAsync(
+            created.Id, ConversionDto(group.Id, "KPI-UPD", "AMOUNT", 1_000_000m, 2m));
+
+        Assert.Equal("AMOUNT", updated.ConversionBasis);
+        Assert.Equal(1_000_000m, updated.UnitSize);
+        Assert.Equal(2m, updated.PointsPerUnit);
+    }
+
+    [Fact]
+    public async Task UpdateKpiAsync_ConversionOmitted_KeepsStoredValues()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+        var created = await service.CreateKpiAsync(ConversionDto(group.Id, "KPI-KEEP", "AMOUNT", 1_000_000m, 3m));
+
+        var updated = await service.UpdateKpiAsync(created.Id, ConversionDto(group.Id, "KPI-KEEP", null, null, null));
+
+        Assert.Equal("AMOUNT", updated.ConversionBasis);
+        Assert.Equal(1_000_000m, updated.UnitSize);
+        Assert.Equal(3m, updated.PointsPerUnit);
+    }
+
+    [Fact]
+    public async Task UpdateKpiAsync_UnknownConversionBasis_ThrowsAndKeepsStoredValues()
+    {
+        using var context = CreateInMemoryDbContext();
+        var (service, group) = await SeedGroupAsync(context);
+        var created = await service.CreateKpiAsync(ConversionDto(group.Id, "KPI-BAD2", "COUNT", 1m, 1m));
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.UpdateKpiAsync(created.Id, ConversionDto(group.Id, "KPI-BAD2", "X", 5m, 5m)));
+
+        var stored = await context.KpiDefinitions.AsNoTracking().SingleAsync(k => k.Id == created.Id);
+        Assert.Equal(KpiValueSource.Count, stored.ConversionBasis);
+        Assert.Equal(1m, stored.UnitSize);
     }
 
     [Theory]

@@ -417,28 +417,7 @@ public sealed partial class EvaluationService
         List<Guid> employeeIds,
         CancellationToken cancellationToken)
     {
-        var allFocus = await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
-        if (allFocus.Count == 0)
-        {
-            return [];
-        }
-
-        var focusIds = allFocus.Select(k => k.Id).ToList();
-        var deptSet = rosterDepartmentIds.Count > 0 ? rosterDepartmentIds : [departmentId];
-
-        var assignedKpiIds = await db.TargetAssignments
-            .AsNoTracking()
-            .Where(t => t.EvaluationPeriodId == period.Id
-                && t.Status == TargetAssignmentStatus.Active
-                && focusIds.Contains(t.KpiDefinitionId)
-                && ((t.DepartmentId.HasValue && deptSet.Contains(t.DepartmentId.Value))
-                    || (t.EmployeeId.HasValue && employeeIds.Contains(t.EmployeeId.Value))))
-            .Select(t => t.KpiDefinitionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        var assignedSet = assignedKpiIds.ToHashSet();
-        return allFocus.Where(k => assignedSet.Contains(k.Id)).ToList();
+        return await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
     }
 
     private sealed record FocusKpiGateResult(
