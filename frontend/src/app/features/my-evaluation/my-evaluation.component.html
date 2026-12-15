@@ -44,10 +44,11 @@
           </div>
 
           <div class="ui-page-actions">
-            @if (canSubmitEvaluationAppeal()) {
+            @if (showAppealButton()) {
               <button
                 type="button"
                 class="button button-primary appeal-btn"
+                [disabled]="!canSubmitEvaluationAppeal()"
                 (click)="openAppealModal()"
               >
                 {{localization.myEvaluation.appealButton}}
@@ -83,6 +84,14 @@
         @if (appealToast(); as toast) {
           <div class="alert-banner success" role="status">
             <span>{{toast}}</span>
+            <button
+              type="button"
+              class="alert-close"
+              [attr.aria-label]="localization.common.close"
+              (click)="appealToast.set(null)"
+            >
+              ×
+            </button>
           </div>
         }
 
@@ -549,23 +558,409 @@
         </button>
       </header>
       <div class="modal-body">
+        <div
+          class="appeal-type-tabs"
+          role="tablist"
+          [attr.aria-label]="localization.myEvaluation.appealTypeLabel"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="appeal-type-btn"
+            [class.is-active]="appealType() === 'WORK'"
+            [attr.aria-selected]="appealType() === 'WORK'"
+            (click)="selectAppealType('WORK')"
+          >
+            {{localization.myEvaluation.appealTypeWork}}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="appeal-type-btn"
+            [class.is-active]="appealType() === 'RISK_EVENT'"
+            [attr.aria-selected]="appealType() === 'RISK_EVENT'"
+            (click)="selectAppealType('RISK_EVENT')"
+          >
+            {{localization.myEvaluation.appealTypeRiskEvent}}
+          </button>
+        </div>
+
         @if (appealError(); as err) {
           <p class="modal-error" role="alert">{{err}}</p>
         }
-        <label class="appeal-field">
-          <span>{{localization.myEvaluation.appealReasonLabel}}</span>
-          <textarea
-            rows="4"
-            class="ledger-filter-input appeal-textarea"
-            [placeholder]="localization.myEvaluation.appealReasonPlaceholder"
-            [ngModel]="appealReason()"
-            (ngModelChange)="appealReason.set($event)"
-          ></textarea>
-        </label>
-        <label class="appeal-field">
-          <span>{{localization.myEvaluation.appealFilesLabel}}</span>
-          <input type="file" multiple (change)="onAppealFilesSelected($event)" />
-        </label>
+
+        @if (appealType() === 'WORK') {
+          <div class="appeal-search-row">
+            <input
+              type="search"
+              class="ledger-filter-input ledger-filter-search"
+              [attr.aria-label]="localization.myEvaluation.appealWorkSearchPlaceholder"
+              [placeholder]="localization.myEvaluation.appealWorkSearchPlaceholder"
+              [ngModel]="appealWorkSearch()"
+              (ngModelChange)="onAppealWorkSearch($event)"
+            />
+          </div>
+
+          @if (eligibleWorksLoading()) {
+            <p class="muted-empty" role="status">
+              {{localization.myEvaluation.appealLoadingWorks}}
+            </p>
+          } @else if (eligibleWorksError()) {
+            <p class="modal-error" role="alert">
+              {{localization.myEvaluation.appealLoadWorksError}}
+            </p>
+          } @else if (eligibleWorks().length === 0) {
+            <p class="muted-empty">{{localization.myEvaluation.appealNoEligibleWorks}}</p>
+          } @else {
+            <div class="appeal-work-list" role="listbox">
+              @for (work of eligibleWorks(); track work.workId) {
+                <button
+                  type="button"
+                  role="option"
+                  class="appeal-work-option"
+                  [class.is-selected]="selectedWorkId() === work.workId"
+                  [attr.aria-selected]="selectedWorkId() === work.workId"
+                  (click)="selectAppealWork(work.workId)"
+                >
+                  <div class="appeal-work-main">
+                    <span class="appeal-work-code font-mono">{{work.workCode}}</span>
+                    <span class="appeal-work-title">{{work.workTitle}}</span>
+                  </div>
+                  <div class="appeal-work-badges">
+                    @if (work.hasOpenAppeal) {
+                      <span class="appeal-chip chip-neutral">
+                        {{localization.myEvaluation.appealAlreadyOpenBadge}}
+                      </span>
+                    } @else if (work.hasDiscrepancy) {
+                      <span class="appeal-chip chip-warn">
+                        {{localization.myEvaluation.appealDiscrepancyBadge}}
+                      </span>
+                    } @else {
+                      <span class="appeal-chip chip-ok">
+                        {{localization.myEvaluation.appealMatchedBadge}}
+                      </span>
+                    }
+                  </div>
+                </button>
+              }
+            </div>
+          }
+
+          @if (selectedWork(); as work) {
+            <div class="appeal-compare-card">
+              <h4 class="appeal-card-title">
+                {{localization.myEvaluation.appealCompareTitle}}
+              </h4>
+              <div class="appeal-compare-wrap">
+                <table class="appeal-compare-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{{localization.myEvaluation.compareField}}</th>
+                      <th scope="col">{{localization.myEvaluation.compareWorkValue}}</th>
+                      <th scope="col">{{localization.myEvaluation.compareCoreValue}}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr [ngClass]="workCompareRowClass(work, 'cif')">
+                      <td>{{localization.appeals.cifCode}}</td>
+                      <td class="font-mono compare-val">
+                        {{work.customerCif || localization.appeals.notAvailable}}
+                      </td>
+                      <td class="font-mono compare-val">
+                        {{work.transactions[0]?.coreCustomerCif || localization.appeals.notAvailable}}
+                      </td>
+                    </tr>
+                    <tr [ngClass]="workCompareRowClass(work, 'product')">
+                      <td>{{localization.appeals.product}}</td>
+                      <td class="font-mono compare-val">
+                        {{work.productCode || localization.appeals.notAvailable}}
+                      </td>
+                      <td class="font-mono compare-val">
+                        {{work.transactions[0]?.productCode || localization.appeals.notAvailable}}
+                      </td>
+                    </tr>
+                    <tr [ngClass]="workCompareRowClass(work, 'employee')">
+                      <td>{{localization.appeals.employee}}</td>
+                      <td class="font-mono compare-val">
+                        {{currentUserName()}}
+                      </td>
+                      <td class="font-mono compare-val">
+                        {{work.transactions[0]?.coreEmployeeCode ||
+                            localization.appeals.notAvailable}}
+                      </td>
+                    </tr>
+                    <tr [ngClass]="workCompareRowClass(work, 'amount')">
+                      <td>{{localization.myEvaluation.compareTargetAmount}}</td>
+                      <td class="font-mono compare-val">
+                        @if (work.targetValue !== null) {
+                          {{work.targetValue | appNumber: 0}}
+                        } @else {
+                          {{localization.appeals.notAvailable}}
+                        }
+                      </td>
+                      <td class="font-mono compare-val">
+                        @if (
+                          work.transactions[0]?.amount !== null &&
+                          work.transactions[0]?.amount !== undefined
+                        ) {
+                          {{work.transactions[0].amount! | appNumber: 0}}
+                        } @else {
+                          {{localization.appeals.notAvailable}}
+                        }
+                      </td>
+                    </tr>
+                    <tr [ngClass]="workCompareRowClass(work, 'tx')">
+                      <td>{{localization.appeals.transactionCode}}</td>
+                      <td class="font-mono compare-val">
+                        @if (work.transactions.length > 0) {
+                          @for (tx of work.transactions; track tx.transactionCode) {
+                            <div>{{tx.transactionCode}}</div>
+                          }
+                        } @else {
+                          {{localization.appeals.notAvailable}}
+                        }
+                      </td>
+                      <td class="font-mono compare-val">
+                        @if (work.transactions.length > 0) {
+                          @for (tx of work.transactions; track tx.transactionCode) {
+                            <div>{{tx.transactionCode}} ({{tx.status}})</div>
+                          }
+                        } @else {
+                          {{localization.myEvaluation.appealNoCoreTx}}
+                        }
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{{localization.myEvaluation.compareWorkStatus}}</td>
+                      <td class="font-mono" colspan="2">{{work.workStatus}}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              @if (work.kpis && work.kpis.length > 0) {
+                <div class="appeal-kpi-section">
+                  <h5 class="appeal-sub-title">
+                    {{localization.myEvaluation.appealWorkKpisTitle}}
+                  </h5>
+                  <ul class="appeal-kpi-list">
+                    @for (kpi of work.kpis; track kpi.kpiDefinitionId) {
+                      <li class="appeal-kpi-item">
+                        <span class="appeal-kpi-code font-mono">{{kpi.kpiCode}}</span>
+                        <span class="appeal-kpi-name">{{kpi.kpiName}}</span>
+                        <span class="appeal-chip chip-neutral">{{kpi.unit}}</span>
+                        <span
+                          class="appeal-chip"
+                          [class.chip-ok]="kpi.isRequired"
+                          [class.chip-neutral]="!kpi.isRequired"
+                        >
+                          {{kpi.isRequired
+                              ? localization.myEvaluation.appealWorkKpiRequired
+                              : localization.myEvaluation.appealWorkKpiOptional}}
+                        </span>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              } @else {
+                <p class="appeal-muted-note">{{localization.myEvaluation.appealNoWorkKpis}}</p>
+              }
+
+              @if (work.hasOpenAppeal) {
+                <p class="appeal-info-banner" role="status">
+                  {{localization.myEvaluation.appealAlreadyOpenNotice}}
+                </p>
+              } @else if (!work.hasDiscrepancy) {
+                <p class="appeal-info-banner" role="status">
+                  {{localization.myEvaluation.appealWorkMatchedNotice}}
+                </p>
+              }
+            </div>
+          }
+        } @else {
+          @if (eligibleRiskEventsLoading()) {
+            <p class="muted-empty" role="status">
+              {{localization.myEvaluation.appealLoadingRisks}}
+            </p>
+          } @else if (eligibleRiskEventsError()) {
+            <p class="modal-error" role="alert">
+              {{localization.myEvaluation.appealLoadRisksError}}
+            </p>
+          } @else if (eligibleRiskEvents().length === 0) {
+            <p class="muted-empty">{{localization.myEvaluation.appealNoEligibleRisks}}</p>
+          } @else {
+            <div class="appeal-search-row">
+              <input
+                type="search"
+                class="ledger-filter-input ledger-filter-search"
+                [attr.aria-label]="localization.myEvaluation.appealSelectRiskPlaceholder"
+                [placeholder]="localization.myEvaluation.appealSelectRiskPlaceholder"
+                [ngModel]="appealRiskSearch()"
+                (ngModelChange)="appealRiskSearch.set($event)"
+              />
+            </div>
+
+            <div class="appeal-work-list" role="listbox">
+              @for (risk of filteredRiskEvents(); track risk.riskEventId) {
+                <button
+                  type="button"
+                  role="option"
+                  class="appeal-work-option"
+                  [class.is-selected]="selectedRiskEventId() === risk.riskEventId"
+                  [attr.aria-selected]="selectedRiskEventId() === risk.riskEventId"
+                  (click)="selectAppealRiskEvent(risk.riskEventId)"
+                >
+                  <div class="appeal-work-main">
+                    <span class="appeal-work-code font-mono">
+                      {{risk.code}} · {{riskTypeLabel(risk.eventType)}}
+                    </span>
+                    <span class="appeal-work-title">{{risk.description}}</span>
+                  </div>
+                  <div class="appeal-work-badges">
+                    <span class="appeal-chip chip-danger"
+                      >-{{risk.penaltyPoints | appNumber: 0}}</span
+                    >
+                    @if (risk.hasOpenAppeal) {
+                      <span class="appeal-chip chip-neutral">
+                        {{localization.myEvaluation.appealAlreadyOpenBadge}}
+                      </span>
+                    } @else {
+                      <span class="appeal-chip chip-warn">{{riskSeverityLabel(risk.severity)}}</span>
+                    }
+                  </div>
+                </button>
+              }
+            </div>
+
+            @if (selectedRiskEvent(); as risk) {
+              <div class="appeal-risk-card">
+                <div class="appeal-risk-header">
+                  <h4 class="appeal-card-title">
+                    {{risk.code}} · {{riskTypeLabel(risk.eventType)}}
+                  </h4>
+                  <span class="appeal-chip chip-neutral">{{riskStatusLabel(risk.status)}}</span>
+                </div>
+                <dl class="appeal-risk-dl">
+                  <div>
+                    <dt>{{localization.myEvaluation.riskSeverityLabel}}</dt>
+                    <dd>{{riskSeverityLabel(risk.severity)}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{localization.myEvaluation.riskPenaltyLabel}}</dt>
+                    <dd class="font-mono text-danger">-{{risk.penaltyPoints | appNumber: 2}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{localization.myEvaluation.riskOccurredLabel}}</dt>
+                    <dd class="font-mono">{{formatDateYmd(risk.occurredAt)}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{localization.myEvaluation.riskRecordedAtLabel}}</dt>
+                    <dd class="font-mono">{{formatDateYmd(risk.recordedAt)}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{localization.myEvaluation.riskRecorderLabel}}</dt>
+                    <dd>{{risk.recordedByName}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{localization.myEvaluation.riskLinkedWorkLabel}}</dt>
+                    <dd>
+                      @if (risk.workCode) {
+                        <span class="font-mono">{{risk.workCode}}</span>
+                        @if (risk.workTitle) {
+                          <span> · {{risk.workTitle}}</span>
+                        }
+                      } @else {
+                        {{localization.appeals.notAvailable}}
+                      }
+                    </dd>
+                  </div>
+                </dl>
+                <div class="appeal-risk-desc-box">
+                  <h5 class="appeal-sub-title">
+                    {{localization.myEvaluation.riskDescriptionLabel}}
+                  </h5>
+                  <p class="appeal-risk-desc">{{risk.description}}</p>
+                </div>
+                <div class="appeal-evidence-section">
+                  <h5 class="appeal-sub-title">
+                    {{localization.myEvaluation.riskEvidencesLabel}}
+                  </h5>
+                  @if (risk.evidences && risk.evidences.length > 0) {
+                    <ul class="appeal-evidence-list">
+                      @for (ev of risk.evidences; track ev.id) {
+                        <li class="appeal-evidence-row">
+                          <span class="appeal-evidence-name">
+                            {{ev.fileName}}
+                            <small class="font-mono">· {{formatFileSize(ev.fileSize)}}</small>
+                          </span>
+                          <span class="appeal-evidence-actions">
+                            <button
+                              type="button"
+                              class="appeal-link-btn"
+                              (click)="previewRiskEvidence(ev)"
+                            >
+                              {{localization.myEvaluation.appealFilePreview}}
+                            </button>
+                            <button
+                              type="button"
+                              class="appeal-link-btn"
+                              (click)="downloadRiskEvidence(ev)"
+                            >
+                              {{localization.myEvaluation.appealFileDownload}}
+                            </button>
+                          </span>
+                        </li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="appeal-muted-note">{{localization.myEvaluation.riskNoEvidences}}</p>
+                  }
+                </div>
+                @if (risk.hasOpenAppeal) {
+                  <p class="appeal-info-banner" role="status">
+                    {{localization.myEvaluation.appealAlreadyOpenNotice}}
+                  </p>
+                }
+              </div>
+            }
+          }
+        }
+
+        @if (canSubmitSelectedAppeal()) {
+          <label class="appeal-field">
+            <span>{{localization.myEvaluation.appealReasonLabel}}</span>
+            <textarea
+              rows="4"
+              class="ledger-filter-input appeal-textarea"
+              [placeholder]="localization.myEvaluation.appealReasonPlaceholder"
+              [ngModel]="appealReason()"
+              (ngModelChange)="appealReason.set($event)"
+            ></textarea>
+          </label>
+          <div class="appeal-field">
+            <span>{{localization.myEvaluation.appealFilesLabel}}</span>
+            <label class="appeal-file-picker">
+              <span class="appeal-file-action">{{localization.myEvaluation.appealChooseFiles}}</span>
+              <input type="file" multiple (change)="onAppealFilesSelected($event)" />
+            </label>
+            @if (appealFiles().length > 0) {
+              <div class="appeal-file-chips">
+                @for (file of appealFiles(); track file.name + file.size) {
+                  <span class="appeal-file-chip">
+                    <span>{{file.name}}</span>
+                    <button
+                      type="button"
+                      [attr.aria-label]="removeAppealFileLabel(file.name)"
+                      (click)="removeAppealFile(file)"
+                    >
+                      ×
+                    </button>
+                  </span>
+                }
+              </div>
+            }
+          </div>
+        }
       </div>
       <footer class="modal-footer">
         <button
@@ -579,12 +974,12 @@
         <button
           type="button"
           class="button button-primary"
-          [disabled]="appealSubmitting()"
+          [disabled]="!canSubmitSelectedAppeal()"
           (click)="submitEvaluationAppeal()"
         >
           {{appealSubmitting()
               ? localization.myEvaluation.appealSubmitting
-              : localization.myEvaluation.appealSubmit}}
+              : localization.myEvaluation.appealSubmitToDm}}
         </button>
       </footer>
     </div>

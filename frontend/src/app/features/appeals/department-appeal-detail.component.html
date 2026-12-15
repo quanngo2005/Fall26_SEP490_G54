@@ -20,7 +20,6 @@
       }
 
       <div class="detail-container">
-        <!-- Breadcrumb -->
         <nav class="breadcrumb-bar" [attr.aria-label]="localization.appeals.breadcrumbList">
           <a class="breadcrumb-link" tabindex="0" (click)="goBack()" (keydown.enter)="goBack()">{{localization.appeals.managerTitle}}</a>
           <span class="breadcrumb-sep">›</span>
@@ -39,99 +38,188 @@
             }
           </div>
         } @else if (appeal(); as a) {
-          <!-- Action Header -->
           <div class="action-header">
             <div class="header-left">
               <h2 class="appeal-headline">{{code()}} · {{headline()}}</h2>
               <span class="status-badge" [class]="'status-' + a.status.toLowerCase()">
                 {{localization.appeals.status[a.status]}}
               </span>
-              <span class="sla-tag">
-                {{localization.appeals.deadlineLabel}}: {{localization.appeals.notAvailable}}
-              </span>
+              <span class="sla-tag">{{a.evaluationPeriodName}}</span>
             </div>
             <div class="header-right-actions">
-              <button
-                type="button"
-                class="btn-secondary"
-                disabled
-                [attr.title]="localization.appeals.escalateUnsupported"
-              >
-                {{localization.appeals.escalate}}
-              </button>
-              <button
-                type="button"
-                class="btn-primary"
-                [disabled]="!canDecide()"
-                (click)="openDecision()"
-              >
-                {{localization.appeals.makeDecision}}
-              </button>
+              @if (a.canDmReview) {
+                <button
+                  type="button"
+                  class="btn-secondary action-dm-return"
+                  [disabled]="submitting()"
+                  (click)="openAction('DM_RETURN')"
+                >
+                  {{localization.appeals.dmReturnToEmployee}}
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary action-dm-forward"
+                  [disabled]="submitting()"
+                  (click)="openAction('DM_FORWARD')"
+                >
+                  {{forwardButtonLabel()}}
+                </button>
+              }
+              @if (a.canQaDecide) {
+                <button
+                  type="button"
+                  class="btn-secondary action-qa-reject"
+                  [disabled]="submitting()"
+                  (click)="openAction('QA_REJECT')"
+                >
+                  {{localization.appeals.rejectAppeal}}
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary action-qa-accept"
+                  [disabled]="submitting()"
+                  (click)="openAction('QA_ACCEPT')"
+                >
+                  {{localization.appeals.qaAcceptAndReverse}}
+                </button>
+              }
+              @if (a.canBmAct) {
+                <button
+                  type="button"
+                  class="btn-secondary action-bm-reject"
+                  [disabled]="submitting()"
+                  (click)="openAction('BM_REJECT')"
+                >
+                  {{localization.appeals.rejectAppeal}}
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary action-bm-ho"
+                  [disabled]="submitting()"
+                  (click)="openAction('BM_SUBMIT_HO')"
+                >
+                  {{localization.appeals.submitToHeadOffice}}
+                </button>
+              }
             </div>
           </div>
 
-          <!-- Submitted data and Core Banking comparison -->
           <div class="cards-grid">
-            <div class="detail-card">
-              <div class="card-header">
-                <span class="card-title">{{localization.appeals.submittedBy}}</span>
-                <span class="card-subtitle">
-                  {{a.submittedAt | appDate: 'DD/MM/YYYY HH:mm'}}
-                </span>
-              </div>
-              <div class="reconcile-table">
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.employee}}</span>
-                  <span class="row-val">{{a.employeeName}}</span>
+            @if (a.appealType === 'RISK_EVENT' && a.riskEvent; as risk) {
+              <div class="detail-card">
+                <div class="card-header">
+                  <span class="card-title">{{localization.appeals.riskEventCardTitle}}</span>
+                  <span class="card-subtitle">{{risk.code}}</span>
                 </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.employeeCode}}</span>
-                  <span class="row-val font-code highlight-agent">{{a.employeeCode}}</span>
+                <div class="reconcile-table">
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.employee}}</span>
+                    <span class="row-val">{{a.employeeName}} ({{a.employeeCode}})</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.riskType}}</span>
+                    <span class="row-val">{{risk.eventType}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.riskSeverity}}</span>
+                    <span class="row-val">{{risk.severity}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.riskPenalty}}</span>
+                    <span class="row-val font-code">-{{risk.penaltyPoints | appNumber: 2}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.riskOccurred}}</span>
+                    <span class="row-val">{{risk.occurredAt | appDate: 'DD/MM/YYYY'}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.riskRecorder}}</span>
+                    <span class="row-val">{{risk.recordedByName}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.statusLabel}}</span>
+                    <span class="row-val font-code">{{risk.status}}</span>
+                  </div>
                 </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.submission}}</span>
-                  <span class="row-val font-code">{{subject()}}</span>
-                </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.work}}</span>
-                  <span class="row-val">{{a.workTitle}}</span>
-                </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.transactionCode}}</span>
-                  <span class="row-val font-code">{{transactionCodesText()}}</span>
-                </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.cifCode}}</span>
-                  <span class="row-val font-code">{{localization.appeals.notAvailable}}</span>
-                </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.product}}</span>
-                  <span class="row-val">
-                    {{a.workTypeName ?? localization.appeals.notAvailable}}
-                  </span>
-                </div>
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.referrer}}</span>
-                  <span class="row-val font-code">{{referrerText()}}</span>
+                <div class="card-body">
+                  <div class="reason-text-box">{{risk.description}}</div>
                 </div>
               </div>
-            </div>
+            } @else {
+              <div class="detail-card">
+                <div class="card-header">
+                  <span class="card-title">{{localization.appeals.workInfoTitle}}</span>
+                  <span class="card-subtitle">{{a.filedAt | appDate: 'DD/MM/YYYY HH:mm'}}</span>
+                </div>
+                <div class="reconcile-table">
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.employee}}</span>
+                    <span class="row-val">{{a.employeeName}} ({{a.employeeCode}})</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.work}}</span>
+                    <span class="row-val">{{subject()}}</span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.cifCode}}</span>
+                    <span class="row-val font-code">
+                      {{a.workCustomerCif ?? localization.appeals.notAvailable}}
+                    </span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.product}}</span>
+                    <span class="row-val font-code">
+                      {{a.workProductCode ?? a.workTypeName ?? localization.appeals.notAvailable}}
+                    </span>
+                  </div>
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.targetValueLabel}}</span>
+                    <span class="row-val font-code">
+                      @if (a.workTargetValue !== null) {
+                        {{a.workTargetValue | appNumber: 0}}
+                      } @else {
+                        {{localization.appeals.notAvailable}}
+                      }
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-            <div class="detail-card">
-              <div class="card-header">
-                <span class="card-title">{{localization.appeals.coreBanking}}</span>
-                <span class="card-subtitle">{{coreBankingFileText()}}</span>
-              </div>
-              <div class="reconcile-table">
-                <div class="reconcile-row">
-                  <span class="row-label">{{localization.appeals.reconciliation}}</span>
-                  <span class="row-val">{{reconciliationText()}}</span>
+              <div class="detail-card">
+                <div class="card-header">
+                  <span class="card-title">{{localization.appeals.coreBanking}}</span>
+                </div>
+                <div class="reconcile-table">
+                  @if (a.discrepancyCodes.length > 0) {
+                    <div class="reconcile-row">
+                      <span class="row-label">{{localization.appeals.discrepancyTitle}}</span>
+                      <span class="row-val">
+                        @for (code of a.discrepancyCodes; track code) {
+                          <span class="sla-tag">{{discrepancyLabel(code)}}</span>
+                        }
+                      </span>
+                    </div>
+                  }
+                  @for (tx of a.transactions; track tx.transactionCode) {
+                    <div class="reconcile-row">
+                      <span class="row-label font-code">{{tx.transactionCode}}</span>
+                      <span class="row-val font-code">
+                        {{tx.status}} · CIF:
+                        {{tx.coreCustomerCif ?? localization.appeals.notAvailable}} ·
+                        {{tx.productCode ?? localization.appeals.notAvailable}}
+                      </span>
+                    </div>
+                  } @empty {
+                    <div class="reconcile-row">
+                      <span class="row-label">{{localization.appeals.reconciliation}}</span>
+                      <span class="row-val">{{localization.appeals.noCoreTransactions}}</span>
+                    </div>
+                  }
                 </div>
               </div>
-            </div>
+            }
           </div>
 
-          <!-- Reason, evidence and impact -->
           <div class="cards-grid">
             <div class="detail-card">
               <div class="card-header">
@@ -163,76 +251,98 @@
 
             <div class="detail-card">
               <div class="card-header">
-                <span class="card-title">{{localization.appeals.impactTitle}}</span>
+                <span class="card-title">{{localization.appeals.resolutionSectionTitle}}</span>
               </div>
               <div class="card-body">
-                <p>{{localization.appeals.notAvailable}}</p>
+                @if (a.forwardedByEmployeeName || a.dmNote) {
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.dmNoteLabel}}</span>
+                    <span class="row-val">
+                      {{a.dmNote ?? localization.appeals.notAvailable}}
+                      @if (a.forwardedByEmployeeName) {
+                        ({{a.forwardedByEmployeeName}})
+                      }
+                    </span>
+                  </div>
+                }
+                @if (a.resolvedByEmployeeName || a.note) {
+                  <div class="reconcile-row">
+                    <span class="row-label">{{localization.appeals.finalNoteLabel}}</span>
+                    <span class="row-val">
+                      {{a.note ?? localization.appeals.notAvailable}}
+                      @if (a.resolvedByEmployeeName) {
+                        ({{a.resolvedByEmployeeName}})
+                      }
+                    </span>
+                  </div>
+                }
+                @if (a.responseEvidences.length > 0) {
+                  <h4 class="card-title">{{localization.appeals.responseEvidenceTitle}}</h4>
+                  <div class="evidence-list">
+                    @for (file of a.responseEvidences; track file.id) {
+                      <div class="evidence-item">
+                        <div class="file-info">
+                          <span class="file-name">{{file.fileName}}</span>
+                          <span class="file-size">· {{size(file.fileSize)}}</span>
+                        </div>
+                        <button type="button" class="preview-btn" (click)="preview(file)">
+                          {{localization.appeals.preview}}
+                        </button>
+                      </div>
+                    }
+                  </div>
+                }
+                @if (!a.dmNote && !a.note && a.responseEvidences.length === 0) {
+                  <p>{{localization.appeals.notAvailable}}</p>
+                }
               </div>
             </div>
           </div>
         }
       </div>
 
-      <!-- Decision Modal -->
-      @if (showDecisionModal()) {
+      @if (activeAction()) {
         <div
           animate.leave="g54-leave-fade"
           class="modal-backdrop"
           role="presentation"
-          (click)="closeDecision()"
-          (keydown.escape)="closeDecision()"
+          (click)="closeAction()"
+          (keydown.escape)="closeAction()"
         >
           <div
             animate.leave="g54-leave-pop"
             class="modal-window"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="appeal-decision-title"
+            aria-labelledby="appeal-action-title"
             tabindex="-1"
             (click)="$event.stopPropagation()"
             (keydown)="$event.stopPropagation()"
           >
             <div class="modal-header">
-              <h3 id="appeal-decision-title">{{decisionTitle()}}</h3>
+              <h3 id="appeal-action-title">{{actionModalTitle()}}</h3>
               <button
                 type="button"
                 class="modal-close"
                 [attr.aria-label]="localization.common.close"
                 [disabled]="submitting()"
-                (click)="closeDecision()"
+                (click)="closeAction()"
               >
                 ✕
               </button>
             </div>
             <div class="modal-body">
-              <div class="decision-radios" role="radiogroup">
-                @for (option of decisions; track option) {
-                  <label class="radio-option" [class.radio-selected]="decisionType() === option">
-                    <input
-                      type="radio"
-                      name="decisionGroup"
-                      [value]="option"
-                      [checked]="decisionType() === option"
-                      (change)="selectDecision(option)"
-                    />
-                    <div>
-                      <strong>{{decisionLabel(option)}}</strong>
-                      <p>{{decisionHint(option)}}</p>
-                    </div>
-                  </label>
-                }
-              </div>
-              @if (showValidation() && !decisionType()) {
-                <p class="field-error" role="alert">{{localization.appeals.errors.validation}}</p>
-              }
-
               <div class="note-field">
-                <label for="decisionNote">{{localization.appeals.decisionNote}}</label>
+                <label for="actionNote">
+                  {{noteRequired()
+                      ? localization.appeals.decisionNote
+                      : localization.appeals.optionalNoteLabel}}
+                </label>
                 <textarea
-                  id="decisionNote"
+                  id="actionNote"
                   rows="3"
-                  [ngModel]="decisionNote()"
-                  (ngModelChange)="decisionNote.set($event)"
+                  [ngModel]="actionNote()"
+                  (ngModelChange)="actionNote.set($event)"
                   [class.field-invalid]="showValidation() && !noteValid()"
                   [placeholder]="localization.appeals.decisionNotePlaceholder"
                 ></textarea>
@@ -240,6 +350,18 @@
                   <p class="field-error" role="alert">{{localization.appeals.noteRequired}}</p>
                 }
               </div>
+
+              @if (supportsFiles()) {
+                <div class="note-field">
+                  <label for="actionFiles">{{localization.appeals.responseEvidenceUpload}}</label>
+                  <input
+                    id="actionFiles"
+                    type="file"
+                    multiple
+                    (change)="onActionFilesSelected($event)"
+                  />
+                </div>
+              }
 
               @if (errorKey()) {
                 <p class="field-error" role="alert">{{errorText()}}</p>
@@ -252,7 +374,7 @@
                   type="button"
                   class="btn-secondary"
                   [disabled]="submitting()"
-                  (click)="closeDecision()"
+                  (click)="closeAction()"
                 >
                   {{localization.appeals.decisionCancel}}
                 </button>
@@ -260,7 +382,7 @@
                   type="button"
                   class="btn-primary"
                   [disabled]="submitting()"
-                  (click)="confirmDecision()"
+                  (click)="confirmAction()"
                 >
                   {{submitting()
                       ? localization.appeals.decisionSaving

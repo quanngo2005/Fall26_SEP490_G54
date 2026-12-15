@@ -1,8 +1,9 @@
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
-import { AppealDetail, AppealListItem, AppealStatus } from '../../core/appeal.models';
+import { AppealDetail, AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
 import { EvaluationService } from '../../core/evaluation.service';
@@ -18,36 +19,31 @@ import {
   UiSelectComponent,
 } from '../../shared/ui';
 import {
+  APPEAL_STATUS_TONE,
+  APPEAL_TYPE_TONE,
   appealCode,
   appealErrorKey,
   appealSubject,
+  FORWARDED_STATUSES,
   OPEN_STATUSES,
   RESOLVED_STATUSES,
 } from './appeal-display';
-import { AppealSubmitModalComponent } from './appeal-submit-modal.component';
 import { MyAppealDrawerComponent } from './my-appeal-drawer.component';
 
-type MineTab = 'ALL' | 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED';
+type MineTab = 'ALL' | 'OPEN' | 'FORWARDED' | 'RESOLVED';
 
 const TAB_STATUSES: Readonly<Record<MineTab, readonly AppealStatus[]>> = {
   ALL: [],
   OPEN: ['OPEN'],
-  UNDER_REVIEW: ['UNDER_REVIEW'],
+  FORWARDED: FORWARDED_STATUSES,
   RESOLVED: RESOLVED_STATUSES,
-};
-
-const STATUS_TONE: Readonly<Record<AppealStatus, StatusBadgeTone>> = {
-  OPEN: 'warning',
-  UNDER_REVIEW: 'info',
-  ACCEPTED: 'success',
-  REJECTED: 'danger',
-  WITHDRAWN: 'neutral',
 };
 
 @Component({
   selector: 'app-my-appeals',
   imports: [
     FormsModule,
+    RouterLink,
     SidebarComponent,
     HeaderComponent,
     LayoutIconComponent,
@@ -55,7 +51,6 @@ const STATUS_TONE: Readonly<Record<AppealStatus, StatusBadgeTone>> = {
     TablePaginationComponent,
     UiSelectComponent,
     MyAppealDrawerComponent,
-    AppealSubmitModalComponent,
     AppDatePipe,
   ],
   templateUrl: './my-appeals.component.html',
@@ -77,12 +72,13 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   protected readonly activeTab = signal<MineTab>('ALL');
   protected readonly searchQuery = signal('');
   protected readonly periodFilter = signal('ALL');
+  protected readonly typeFilter = signal<AppealType | 'ALL'>('ALL');
   protected readonly page = signal(1);
 
   protected readonly items = signal<AppealListItem[]>([]);
   protected readonly totalCount = signal(0);
   protected readonly pageSize = signal(0);
-  protected readonly counts = signal({ all: 0, open: 0, underReview: 0, resolved: 0 });
+  protected readonly counts = signal({ all: 0, open: 0, forwarded: 0, resolved: 0 });
   protected readonly periods = signal<EvaluationPeriodOption[]>([]);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
@@ -91,20 +87,43 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   protected readonly detail = signal<AppealDetail | null>(null);
   protected readonly detailLoading = signal(false);
   protected readonly detailFailed = signal(false);
-  protected readonly submitOpen = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly errorKey = signal<string | null>(null);
 
-  /**
-   * The appeal whose drawer is open. It normally comes from the list; an appeal opened by link (?appeal=) may be
-   * outside the page or filter on screen, so its loaded detail stands in for the list row.
-   */
   protected readonly selectedAppeal = computed<AppealListItem | null>(() => {
     const id = this.selectedId();
     const fromList = this.items().find((item) => item.id === id);
     if (fromList) return fromList;
     const loaded = this.detail();
-    return loaded && loaded.id === id ? { ...loaded, jobPositionTitle: null } : null;
+    if (!loaded || loaded.id !== id) return null;
+    return {
+      id: loaded.id,
+      performanceEvaluationId: loaded.performanceEvaluationId,
+      evaluationPeriodId: loaded.evaluationPeriodId,
+      evaluationPeriodName: loaded.evaluationPeriodName,
+      appealType: loaded.appealType,
+      workId: loaded.workId,
+      workCode: loaded.workCode,
+      workTitle: loaded.workTitle,
+      riskEventId: loaded.riskEventId,
+      riskEventCode: loaded.riskEvent?.code ?? null,
+      riskEventType: loaded.riskEvent?.eventType ?? null,
+      riskEventSeverity: loaded.riskEvent?.severity ?? null,
+      employeeId: loaded.employeeId,
+      employeeCode: loaded.employeeCode,
+      employeeName: loaded.employeeName,
+      status: loaded.status,
+      filedAt: loaded.filedAt,
+      forwardedAt: loaded.forwardedAt,
+      decidedAt: loaded.decidedAt,
+      submittedToHoAt: loaded.submittedToHoAt,
+      updatedAt: loaded.updatedAt,
+      jobPositionTitle: null,
+      forwardedByEmployeeName: loaded.forwardedByEmployeeName,
+      dmNote: loaded.dmNote,
+      resolvedByEmployeeName: loaded.resolvedByEmployeeName,
+      note: loaded.note,
+    };
   });
 
   protected readonly filteredItems = computed(() => {
@@ -119,6 +138,12 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   protected readonly periodOptions = computed<SelectOption<string>[]>(() => [
     { value: 'ALL', label: this.localization.appeals.allPeriods },
     ...this.periods().map((p) => ({ value: p.id, label: p.code })),
+  ]);
+
+  protected readonly typeOptions = computed<SelectOption<AppealType | 'ALL'>[]>(() => [
+    { value: 'ALL', label: this.localization.appeals.allTypes },
+    { value: 'WORK', label: this.localization.appeals.type.WORK },
+    { value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT },
   ]);
 
   constructor() {
@@ -137,17 +162,17 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
             }),
             all: this.api.list({ ...base, pageSize: 1 }),
             open: this.api.list({ ...base, status: ['OPEN'], pageSize: 1 }),
-            underReview: this.api.list({ ...base, status: ['UNDER_REVIEW'], pageSize: 1 }),
+            forwarded: this.api.list({ ...base, status: FORWARDED_STATUSES, pageSize: 1 }),
             resolved: this.api.list({ ...base, status: RESOLVED_STATUSES, pageSize: 1 }),
           }).pipe(
-            tap(({ list, all, open, underReview, resolved }) => {
+            tap(({ list, all, open, forwarded, resolved }) => {
               this.items.set(list.items);
               this.totalCount.set(list.totalCount);
               this.pageSize.set(list.pageSize);
               this.counts.set({
                 all: all.totalCount,
                 open: open.totalCount,
-                underReview: underReview.totalCount,
+                forwarded: forwarded.totalCount,
                 resolved: resolved.totalCount,
               });
             }),
@@ -183,7 +208,6 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    // The period filter is supplementary: the list must still work when it cannot be loaded.
     this.evaluations
       .periods()
       .pipe(
@@ -193,7 +217,6 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
       .subscribe((periods) => this.periods.set(periods));
     this.reload.next();
 
-    // "View appeal" in the submission history passes the appeal in the navigation state.
     const linked = this.routeState.value('appealId');
     if (linked) {
       this.selectedId.set(linked);
@@ -213,6 +236,12 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
 
   protected setPeriod(periodId: string): void {
     this.periodFilter.set(periodId);
+    this.page.set(1);
+    this.reload.next();
+  }
+
+  protected setType(type: AppealType | 'ALL'): void {
+    this.typeFilter.set(type);
     this.page.set(1);
     this.reload.next();
   }
@@ -251,7 +280,7 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.showNotice(this.localization.appeals.withdrawn);
+          this.notice.set(this.localization.appeals.withdrawn);
           this.reload.next();
           this.loadDetail.next(appeal.id);
         },
@@ -259,23 +288,20 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
       });
   }
 
-  protected openSubmit(): void {
-    this.submitOpen.set(true);
-  }
-
-  protected onSubmitted(): void {
-    this.submitOpen.set(false);
-    this.showNotice(this.localization.appeals.submitted);
-    this.page.set(1);
-    this.reload.next();
-  }
-
   protected statusLabel(status: AppealStatus): string {
     return this.localization.appeals.status[status];
   }
 
   protected statusTone(status: AppealStatus): StatusBadgeTone {
-    return STATUS_TONE[status];
+    return APPEAL_STATUS_TONE[status];
+  }
+
+  protected typeLabel(type: AppealType): string {
+    return this.localization.appeals.type[type];
+  }
+
+  protected typeTone(type: AppealType): StatusBadgeTone {
+    return APPEAL_TYPE_TONE[type];
   }
 
   protected subject(item: AppealListItem): string {
@@ -288,8 +314,10 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
 
   protected outcome(item: AppealListItem): string {
     if (item.status === 'WITHDRAWN') return this.localization.appeals.status.WITHDRAWN;
-    if (OPEN_STATUSES.includes(item.status)) return this.localization.appeals.notAvailable;
-    return item.note ?? this.localization.appeals.notAvailable;
+    if (OPEN_STATUSES.includes(item.status)) {
+      return item.dmNote ?? this.localization.appeals.notAvailable;
+    }
+    return item.note ?? item.dmNote ?? this.localization.appeals.notAvailable;
   }
 
   protected showingText(): string {
@@ -307,10 +335,12 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
     return key ? this.i18n.translate(key) : '';
   }
 
-  private baseFilter(): { periodId?: string } {
+  private baseFilter(): { periodId?: string; appealType?: AppealType } {
     const period = this.periodFilter();
+    const type = this.typeFilter();
     return {
       ...(period !== 'ALL' ? { periodId: period } : {}),
+      ...(type !== 'ALL' ? { appealType: type } : {}),
     };
   }
 
@@ -321,9 +351,5 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
     if (index < 0 || !next) return;
     this.selectedId.set(next.id);
     this.loadDetail.next(next.id);
-  }
-
-  private showNotice(text: string): void {
-    this.notice.set(text);
   }
 }

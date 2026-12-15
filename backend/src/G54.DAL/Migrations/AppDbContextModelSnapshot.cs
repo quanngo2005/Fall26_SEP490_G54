@@ -21,7 +21,7 @@ namespace G54.DAL.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "actual_progress_status", new[] { "VALID", "INVALID" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "appeal_status", new[] { "OPEN", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "WITHDRAWN" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "appeal_status", new[] { "OPEN", "UNDER_REVIEW", "RETURNED", "FORWARDED_TO_BM", "FORWARDED_TO_QA", "ACCEPTED", "REJECTED", "WITHDRAWN" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_campaign_status", new[] { "PLANNED", "RUNNING", "PAUSED", "COMPLETED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_objective_status", new[] { "DRAFT", "ACTIVE", "CLOSED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "campaign_contact_status", new[] { "NOT_CONTACTED", "CALLED", "APPOINTMENT_SET", "MET", "CLOSED" });
@@ -324,9 +324,19 @@ namespace G54.DAL.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<string>("AppealType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("appeal_type");
+
                     b.Property<DateTimeOffset?>("DecidedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decided_at");
+
+                    b.Property<string>("DmNote")
+                        .HasColumnType("text")
+                        .HasColumnName("dm_note");
 
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uuid")
@@ -338,11 +348,19 @@ namespace G54.DAL.Migrations
                         .HasColumnName("filed_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<DateTimeOffset?>("ForwardedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("forwarded_at");
+
+                    b.Property<Guid?>("ForwardedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("forwarded_by");
+
                     b.Property<string>("Note")
                         .HasColumnType("text")
                         .HasColumnName("note");
 
-                    b.Property<Guid?>("PerformanceEvaluationId")
+                    b.Property<Guid>("PerformanceEvaluationId")
                         .HasColumnType("uuid")
                         .HasColumnName("performance_evaluation_id");
 
@@ -355,19 +373,27 @@ namespace G54.DAL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("resolved_by");
 
-                    b.Property<Guid?>("ResultSubmissionId")
+                    b.Property<Guid?>("RiskEventId")
                         .HasColumnType("uuid")
-                        .HasColumnName("result_submission_id");
+                        .HasColumnName("risk_event_id");
 
                     b.Property<int>("Status")
                         .HasColumnType("appeal_status")
                         .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SubmittedToHoAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_to_ho_at");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("WorkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_id");
 
                     b.HasKey("Id")
                         .HasName("appeal_pkey");
@@ -376,15 +402,19 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex(new[] { "PerformanceEvaluationId" }, "ix_appeal_evaluation");
 
+                    b.HasIndex(new[] { "ForwardedBy" }, "ix_appeal_forwarded_by");
+
                     b.HasIndex(new[] { "ResolvedBy" }, "ix_appeal_resolved_by");
 
-                    b.HasIndex(new[] { "ResultSubmissionId" }, "ix_appeal_submission");
+                    b.HasIndex(new[] { "RiskEventId" }, "ix_appeal_risk_event");
+
+                    b.HasIndex(new[] { "WorkId" }, "ix_appeal_work");
 
                     b.ToTable("appeal", null, t =>
                         {
                             t.HasCheckConstraint("ck_appeal_decided_at", "decided_at IS NULL OR decided_at >= filed_at");
 
-                            t.HasCheckConstraint("ck_appeal_target_present", "result_submission_id IS NOT NULL OR performance_evaluation_id IS NOT NULL");
+                            t.HasCheckConstraint("ck_appeal_target_type", "(appeal_type = 'WORK' AND work_id IS NOT NULL AND risk_event_id IS NULL) OR (appeal_type = 'RISK_EVENT' AND risk_event_id IS NOT NULL AND work_id IS NULL)");
                         });
                 });
 
@@ -1543,6 +1573,12 @@ namespace G54.DAL.Migrations
                     b.Property<long?>("FileSize")
                         .HasColumnType("bigint")
                         .HasColumnName("file_size");
+
+                    b.Property<bool>("IsResponseEvidence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_response_evidence");
 
                     b.Property<string>("MimeType")
                         .HasMaxLength(100)
@@ -4673,10 +4709,17 @@ namespace G54.DAL.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_appeal_employee");
 
+                    b.HasOne("G54.DAL.Entities.Employee", "ForwardedByNavigation")
+                        .WithMany("AppealForwardedByNavigations")
+                        .HasForeignKey("ForwardedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_appeal_forwarded_by");
+
                     b.HasOne("G54.DAL.Entities.PerformanceEvaluation", "PerformanceEvaluation")
                         .WithMany("Appeals")
                         .HasForeignKey("PerformanceEvaluationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
                         .HasConstraintName("fk_appeal_evaluation");
 
                     b.HasOne("G54.DAL.Entities.Employee", "ResolvedByNavigation")
@@ -4685,19 +4728,29 @@ namespace G54.DAL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_appeal_resolved_by");
 
-                    b.HasOne("G54.DAL.Entities.ResultSubmission", "ResultSubmission")
-                        .WithMany("Appeals")
-                        .HasForeignKey("ResultSubmissionId")
+                    b.HasOne("G54.DAL.Entities.RiskEvent", "RiskEvent")
+                        .WithMany()
+                        .HasForeignKey("RiskEventId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_appeal_submission");
+                        .HasConstraintName("fk_appeal_risk_event");
+
+                    b.HasOne("G54.DAL.Entities.Work", "Work")
+                        .WithMany()
+                        .HasForeignKey("WorkId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_appeal_work");
 
                     b.Navigation("Employee");
+
+                    b.Navigation("ForwardedByNavigation");
 
                     b.Navigation("PerformanceEvaluation");
 
                     b.Navigation("ResolvedByNavigation");
 
-                    b.Navigation("ResultSubmission");
+                    b.Navigation("RiskEvent");
+
+                    b.Navigation("Work");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.AuthAuditLog", b =>
@@ -5971,6 +6024,8 @@ namespace G54.DAL.Migrations
                 {
                     b.Navigation("Account");
 
+                    b.Navigation("AppealForwardedByNavigations");
+
                     b.Navigation("AppealResolvedByNavigations");
 
                     b.Navigation("Appeals");
@@ -6092,8 +6147,6 @@ namespace G54.DAL.Migrations
 
             modelBuilder.Entity("G54.DAL.Entities.ResultSubmission", b =>
                 {
-                    b.Navigation("Appeals");
-
                     b.Navigation("Evidences");
 
                     b.Navigation("Verifications");

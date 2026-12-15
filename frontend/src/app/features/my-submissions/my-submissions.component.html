@@ -169,19 +169,10 @@
               (selectNext)="selectNext()"
               (selectPrev)="selectPrev()"
               (selectVersion)="viewVersion($event)"
-              (appeal)="openAppeal($event)"
             />
           </div>
         }
       </div>
-
-      @if (appealFor(); as submissionId) {
-        <app-appeal-submit-modal
-          [submissionId]="submissionId"
-          (submitted)="onAppealed()"
-          (dismissed)="appealFor.set(null)"
-        />
-      }
     </main>
   </div>
 </div>

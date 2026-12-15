@@ -340,13 +340,33 @@ public sealed class RiskEventServiceTests : IDisposable
 
     // ----- Create / Get ----------------------------------------------------------------------
 
-    private static CreateRiskEventRequestDto ValidRequest(Guid employeeId) => new()
+    private async Task<Work> AddWorkAsync(Employee assignee, string code = "WK-TEST")
+    {
+        var work = new Work
+        {
+            Id = Guid.NewGuid(),
+            AssigneeEmployeeId = assignee.Id,
+            CreatedBy = assignee.Id,
+            Code = code,
+            Title = $"Work {code}",
+            Status = WorkStatus.InProgress,
+            Priority = WorkPriority.Medium,
+            AssignedAt = OccurredAt,
+            UpdatedAt = Now,
+        };
+        _db.Works.Add(work);
+        await _db.SaveChangesAsync();
+        return work;
+    }
+
+    private static CreateRiskEventRequestDto ValidRequest(Guid employeeId, string workCode = "WK-TEST") => new()
     {
         EmployeeId = employeeId,
         EventType = " FRAUD ",
         Description = "  Giao dịch sai quy định  ",
         Severity = "high",
         OccurredAt = OccurredAt,
+        WorkCode = workCode,
     };
 
     [Fact]
@@ -354,8 +374,9 @@ public sealed class RiskEventServiceTests : IDisposable
     {
         var employee = await AddEmployeeAsync("EMP");
         var qa = await AddEmployeeAsync("QA");
+        var work = await AddWorkAsync(employee);
 
-        var result = await Service.CreateAsync(ValidRequest(employee.Id), qa.Id);
+        var result = await Service.CreateAsync(ValidRequest(employee.Id, work.Code), qa.Id);
 
         Assert.Equal("OPEN", result.Status);
         Assert.Equal("HIGH", result.Severity);
@@ -379,6 +400,7 @@ public sealed class RiskEventServiceTests : IDisposable
     {
         var employee = await AddEmployeeAsync("EMP");
         var qa = await AddEmployeeAsync("QA");
+        await AddWorkAsync(employee);
 
         var first = await Service.CreateAsync(ValidRequest(employee.Id), qa.Id);
         var second = await Service.CreateAsync(ValidRequest(employee.Id) with { EventType = "OTHER_TYPE" }, qa.Id);
@@ -391,6 +413,7 @@ public sealed class RiskEventServiceTests : IDisposable
     {
         var employee = await AddEmployeeAsync("EMP");
         var qa = await AddEmployeeAsync("QA");
+        await AddWorkAsync(employee);
         var first = await Service.CreateAsync(ValidRequest(employee.Id), qa.Id);
 
         await Assert.ThrowsAsync<ConflictException>(() => Service.CreateAsync(ValidRequest(employee.Id), qa.Id));
@@ -406,6 +429,7 @@ public sealed class RiskEventServiceTests : IDisposable
     {
         var employee = await AddEmployeeAsync("EMP");
         var qa = await AddEmployeeAsync("QA");
+        await AddWorkAsync(employee);
 
         var result = await Service.CreateAsync(ValidRequest(employee.Id) with { OccurredAt = Now }, qa.Id);
 
@@ -414,16 +438,19 @@ public sealed class RiskEventServiceTests : IDisposable
 
     public static TheoryData<string, CreateRiskEventRequestDto> InvalidRequests => new()
     {
-        { "employee", new CreateRiskEventRequestDto { EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt } },
-        { "empty employee", new CreateRiskEventRequestDto { EmployeeId = Guid.Empty, EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt } },
-        { "blank type", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "  ", Description = "d", Severity = "LOW", OccurredAt = OccurredAt } },
-        { "long type", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = new string('x', 51), Description = "d", Severity = "LOW", OccurredAt = OccurredAt } },
-        { "blank description", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = " ", Severity = "LOW", OccurredAt = OccurredAt } },
-        { "long description", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = new string('x', 2001), Severity = "LOW", OccurredAt = OccurredAt } },
-        { "missing severity", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", OccurredAt = OccurredAt } },
-        { "unknown severity", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "EXTREME", OccurredAt = OccurredAt } },
-        { "missing date", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW" } },
-        { "future date", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = Now.AddSeconds(1) } },
+        { "employee", new CreateRiskEventRequestDto { EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "empty employee", new CreateRiskEventRequestDto { EmployeeId = Guid.Empty, EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "missing workCode", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt } },
+        { "blank workCode", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "   " } },
+        { "long workCode", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = new string('w', 51) } },
+        { "blank type", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "  ", Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "long type", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = new string('x', 51), Description = "d", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "blank description", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = " ", Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "long description", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = new string('x', 2001), Severity = "LOW", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "missing severity", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "unknown severity", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "EXTREME", OccurredAt = OccurredAt, WorkCode = "WK-TEST" } },
+        { "missing date", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", WorkCode = "WK-TEST" } },
+        { "future date", new CreateRiskEventRequestDto { EmployeeId = Guid.NewGuid(), EventType = "FRAUD", Description = "d", Severity = "LOW", OccurredAt = Now.AddSeconds(1), WorkCode = "WK-TEST" } },
     };
 
     [Theory]
@@ -445,7 +472,7 @@ public sealed class RiskEventServiceTests : IDisposable
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => Service.CreateAsync(new CreateRiskEventRequestDto(), qa.Id));
 
-        Assert.Equal(5, error.Errors!.Count);
+        Assert.Equal(6, error.Errors!.Count);
     }
 
     [Fact]

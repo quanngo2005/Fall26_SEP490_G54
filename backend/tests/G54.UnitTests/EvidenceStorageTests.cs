@@ -545,11 +545,14 @@ public sealed class EvidenceServiceTests : IDisposable
     {
         var stored = (await Storage.UploadEvidenceFilesAsync(
             [new FormFile(new MemoryStream(PdfBytes), 0, PdfBytes.Length, "Files", "khieu nai.pdf")])).Single();
+        var sub = await _db.ResultSubmissions.SingleAsync();
         var appeal = new Appeal
         {
             Id = Guid.NewGuid(),
             EmployeeId = filer.Id,
-            ResultSubmissionId = (await _db.ResultSubmissions.SingleAsync()).Id,
+            PerformanceEvaluationId = Guid.NewGuid(),
+            AppealType = AppealTargetTypes.Work,
+            WorkId = sub.WorkId,
             Reason = "Reason",
             Status = AppealStatus.Open,
             FiledAt = DateTimeOffset.UtcNow,

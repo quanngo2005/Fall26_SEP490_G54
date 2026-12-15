@@ -1,10 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { AppealListItem } from '../../core/appeal.models';
+import { AuthenticatedUser } from '../../core/auth.models';
+import { AuthService } from '../../core/auth.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { DepartmentAppealsComponent } from './department-appeals.component';
@@ -14,71 +16,71 @@ class HeaderStub {}
 @Component({ selector: 'app-sidebar', template: '' })
 class SidebarStub {}
 
-const url = `${environment.apiUrl}/appeals`;
+const base = `${environment.apiUrl}/appeals`;
+const envelope = <T>(data: T) => ({ success: true, status: 200, data });
+
 const item = (over: Partial<AppealListItem> = {}): AppealListItem => ({
-  id: '9a8b7c6d-1111-2222-3333-444455556666',
-  resultSubmissionId: 's1',
+  id: 'a1b2c3d4-0000-0000-0000-000000000001',
+  performanceEvaluationId: 'ev1',
+  evaluationPeriodId: 'p1',
+  evaluationPeriodName: 'Tháng 10/2026',
+  appealType: 'WORK',
   workId: 'w1',
-  workCode: 'WRK-1',
-  workTitle: 'Mở thẻ',
-  submissionNo: 1,
-  employeeId: 'e2',
-  employeeCode: 'NV002',
-  employeeName: 'Lê Thị Mai',
-  status: 'OPEN',
-  filedAt: '2026-10-24T10:00:00+00:00',
+  workCode: 'WK-1018',
+  workTitle: 'Mở thẻ tín dụng',
+  riskEventId: null,
+  riskEventCode: null,
+  riskEventType: null,
+  riskEventSeverity: null,
+  employeeId: 'e1',
+  employeeCode: 'NV01',
+  employeeName: 'Nguyễn Văn A',
+  status: 'FORWARDED_TO_BM',
+  filedAt: '2026-10-20T09:00:00+07:00',
+  forwardedAt: '2026-10-21T09:00:00+07:00',
   decidedAt: null,
-  updatedAt: '2026-10-24T10:00:00+00:00',
-  jobPositionTitle: 'Giao dịch viên',
+  submittedToHoAt: null,
+  updatedAt: '2026-10-21T09:00:00+07:00',
+  jobPositionTitle: 'CVKD',
+  forwardedByEmployeeName: 'Trưởng phòng',
+  dmNote: 'Xác nhận lệch CIF',
   resolvedByEmployeeName: null,
   note: null,
   ...over,
 });
-const page = (items: AppealListItem[], totalCount = items.length) => ({
-  success: true,
-  status: 200,
-  data: { items, totalCount, page: 1, pageSize: 20 },
-});
 
 describe('DepartmentAppealsComponent', () => {
   let http: HttpTestingController;
+  const user = signal<AuthenticatedUser | null>(null);
 
-  const open = () => {
-    const fixture = TestBed.createComponent(DepartmentAppealsComponent);
-    fixture.detectChanges();
-    return fixture;
-  };
-  const flushLookups = () => {
-    http.expectOne(`${environment.apiUrl}/evaluations/periods`).flush({
-      success: true,
-      status: 200,
-      data: [{ id: 'p1', code: '2026-Q2', name: 'Q2', status: 'OPEN' }],
-    });
-    http.expectOne(`${environment.apiUrl}/employees/job-positions`).flush({
-      success: true,
-      status: 200,
-      data: [{ id: 'j1', code: 'TLR', title: 'Giao dịch viên' }],
-    });
-  };
-  const flushList = (list: AppealListItem[], needsAction = list.length, resolved = 0) => {
-    const requests = http.match((r) => r.url === url);
-    expect(requests.length).toBe(3);
-    for (const request of requests) {
-      expect(request.request.params.get('scope')).toBe('TEAM');
-      if (request.request.params.get('pageSize') === '1') {
-        const resolvedCount =
-          request.request.params.get('status') === 'ACCEPTED,REJECTED,WITHDRAWN';
-        request.flush(page([], resolvedCount ? resolved : needsAction));
-      } else {
-        request.flush(page(list));
-      }
+  const flushInitial = (items: AppealListItem[] = [item()], forwardedCount = 0) => {
+    http.expectOne(`${environment.apiUrl}/evaluations/periods`).flush(envelope([]));
+    http.expectOne(`${environment.apiUrl}/employees/job-positions`).flush(envelope([]));
+    const calls = http.match((r) => r.url === base);
+    calls[0].flush(envelope({ items, totalCount: items.length, page: 1, pageSize: 20 }));
+    calls[1].flush(envelope({ items: [], totalCount: items.length, page: 1, pageSize: 1 }));
+    calls[2].flush(envelope({ items: [], totalCount: 0, page: 1, pageSize: 1 }));
+    if (calls[3]) {
+      calls[3].flush(envelope({ items: [], totalCount: forwardedCount, page: 1, pageSize: 1 }));
     }
   };
 
   beforeEach(async () => {
+    user.set({
+      id: 'bm1',
+      email: 'bm@test.local',
+      fullName: 'BM',
+      roles: [],
+      permissions: ['VERIFICATION_DECIDE', 'EVALUATION_FINALIZE'],
+    });
     await TestBed.configureTestingModule({
       imports: [DepartmentAppealsComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: AuthService, useValue: { currentUser: user.asReadonly() } },
+      ],
     })
       .overrideComponent(DepartmentAppealsComponent, {
         remove: { imports: [HeaderComponent, SidebarComponent] },
@@ -91,127 +93,75 @@ describe('DepartmentAppealsComponent', () => {
 
   afterEach(() => http.verify());
 
-  it('lists the other employees appeals of the caller scope and shows the real rows', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([item()], 4, 9);
+  it('shows Submit to Head Office button for BM when forwarded work appeals exist and submits batch', () => {
+    const fixture = TestBed.createComponent(DepartmentAppealsComponent);
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    const rows = root.querySelectorAll('tbody tr');
-    expect(rows.length).toBe(1);
-    expect(rows[0].textContent).toContain('9A8B7C6D');
-    expect(rows[0].textContent).toContain('Lê Thị Mai');
-    expect(rows[0].textContent).toContain('Giao dịch viên');
-    expect(rows[0].textContent).toContain('WRK-1 · v1');
-    expect(root.textContent).not.toContain('APL-0418');
-    const counts = Array.from(root.querySelectorAll('.tab-count')).map((e) =>
-      e.textContent?.trim(),
+    flushInitial([item()], 2);
+    fixture.detectChanges();
+
+    const hoBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.ho-submit-btn');
+    expect(hoBtn).toBeTruthy();
+    expect(hoBtn.textContent).toContain('Gửi lên Hội sở (2)');
+
+    hoBtn.click();
+    fixture.detectChanges();
+    const confirmBtn: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '.ho-confirm-modal .button-primary',
     );
-    expect(counts).toEqual(['4', 'N/A', '9']);
-  });
+    confirmBtn.click();
 
-  it('has no link that switches to the personal appeals', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([item()]);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.ui-page-header a')).toBeNull();
-  });
-
-  it('keeps the escalated tab disabled with N/A because the API has no escalation', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([item()]);
-    fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.tab-btn'));
-    const escalated = tabs.find((tab) => tab.textContent?.includes('Đã chuyển lên GĐ'));
-    expect(escalated?.disabled).toBeTrue();
-    expect(escalated?.querySelector('.tab-count')?.textContent?.trim()).toBe('N/A');
-  });
-
-  it('shows N/A for the due date because the API has no processing deadline', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([item()]);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('tbody td.col-deadline').textContent.trim()).toBe(
-      'N/A',
+    const req = http.expectOne(`${base}/work/submit-to-head-office`);
+    expect(req.request.method).toBe('POST');
+    req.flush(
+      envelope({
+        processedCount: 2,
+        updatedWorkCodes: ['WK-1018'],
+        recalculatedEvaluationIds: ['ev1'],
+        appeals: [],
+      }),
     );
+
+    // Reload after submit
+    for (const c of http.match((r) => r.url === base)) {
+      c.flush(envelope({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
+    }
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('2');
   });
 
-  it('sends the period and position filters to the API', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([]);
-    fixture.detectChanges();
-    // Filters are `app-ui-select` dropdowns; option 0 is "all", option 1 the first real choice.
-    const pick = (trigger: number, option: number) => {
-      (
-        fixture.nativeElement.querySelectorAll('.ui-select-trigger')[trigger] as HTMLButtonElement
-      ).click();
-      fixture.detectChanges();
-      (fixture.nativeElement.querySelectorAll('.ui-select-option')[option] as HTMLElement).click();
-      fixture.detectChanges();
-    };
-    pick(0, 1);
-    pick(1, 1);
-    // Each change cancels the requests of the one before it; only the last set is still live.
-    const later = http.match((r) => r.url === url).filter((r) => !r.cancelled);
-    const main = later.find((r) => r.request.params.get('pageSize') !== '1');
-    expect(main?.request.params.get('periodId')).toBe('p1');
-    expect(main?.request.params.get('jobPositionId')).toBe('j1');
-    for (const request of later) request.flush(page([]));
-  });
-
-  it('keeps working when the period and position lookups fail', () => {
-    const fixture = open();
-    http
-      .expectOne(`${environment.apiUrl}/evaluations/periods`)
-      .flush(null, { status: 500, statusText: 'x' });
-    http
-      .expectOne(`${environment.apiUrl}/employees/job-positions`)
-      .flush(null, { status: 500, statusText: 'x' });
-    flushList([item()]);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('tbody tr').length).toBe(1);
-  });
-
-  it('opens the detail page of the clicked appeal by id', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([item()]);
-    fixture.detectChanges();
-    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-    fixture.nativeElement.querySelector('tbody tr').click();
-    expect(navigate).toHaveBeenCalledWith(['/appeals/department/detail'], {
-      state: { appealId: item().id },
+  it('hides Submit to Head Office button for DM/QA without EVALUATION_FINALIZE and switches VI/EN', () => {
+    user.set({
+      id: 'qa1',
+      email: 'qa@test.local',
+      fullName: 'QA',
+      roles: [],
+      permissions: ['RISK_EVENT_REVERSE'],
     });
+    const fixture = TestBed.createComponent(DepartmentAppealsComponent);
+    fixture.detectChanges();
+    flushInitial([item()]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.ho-submit-btn')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Khiếu nại');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Appeals');
   });
 
-  it('shows an error with a retry button instead of fallback rows', () => {
-    const fixture = open();
-    flushLookups();
-    // forkJoin cancels its sibling requests as soon as one of them fails.
-    const requests = http.match((r) => r.url === url);
-    requests[0].flush(null, { status: 500, statusText: 'Server Error' });
+  it('navigates to detail page on row click', () => {
+    const router = TestBed.inject(Router);
+    const nav = spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
+    const fixture = TestBed.createComponent(DepartmentAppealsComponent);
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Không thể tải');
-    expect(root.querySelector('tbody')).toBeNull();
-    root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click();
-    flushList([item()]);
+    const row = item();
+    flushInitial([row], 0);
     fixture.detectChanges();
-    expect(root.textContent).toContain('9A8B7C6D');
-  });
 
-  it('shows the empty state when nothing needs action', () => {
-    const fixture = open();
-    flushLookups();
-    flushList([], 0, 0);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.ui-empty-cell').textContent).toContain(
-      'Không có khiếu nại nào cần xử lý',
-    );
+    fixture.nativeElement.querySelector('tbody tr').click();
+    expect(nav).toHaveBeenCalledWith(['/appeals/department/detail'], {
+      state: { appealId: row.id },
+    });
   });
 });

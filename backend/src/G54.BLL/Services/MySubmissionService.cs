@@ -99,7 +99,11 @@ public sealed class MySubmissionService(
             RejectedAt = s.Verifications
                 .Where(v => v.Decision == VerificationDecision.Rejected)
                 .Max(v => v.VerifiedAt),
-            AppealInProgress = s.Appeals.Any(a => a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview),
+            AppealInProgress = db.Appeals.Any(a => a.WorkId == s.WorkId
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)),
         });
 
         rows = matchStatus switch
@@ -217,18 +221,19 @@ public sealed class MySubmissionService(
             .Select(v => new MySubmissionVersionDto(v.Id, v.SubmissionNo, v.SubmittedAt, v.Status.ToEnumString(), matchStatus))
             .ToList();
 
-        var rejectedAt = submission.Verifications
-            .Where(v => v.Decision == VerificationDecision.Rejected)
-            .Max(v => v.VerifiedAt);
         var inProgress = await db.Appeals
             .AsNoTracking()
-            .Where(a => a.ResultSubmissionId == submission.Id
-                && (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview))
+            .Where(a => a.WorkId == work.Id
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa))
             .Select(a => (Guid?)a.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var window = AppealOf(submission.Status, rejectedAt, submission.UpdatedAt, inProgress is not null, inProgress, time.GetUtcNow());
-        var appeal = new MySubmissionAppealDto(window.State, window.Deadline, window.AppealId);
+        var appeal = inProgress is not null
+            ? new MySubmissionAppealDto(MySubmissionAppealState.InProgress, null, inProgress)
+            : new MySubmissionAppealDto(MySubmissionAppealState.NotApplicable, null, null);
 
         return new MySubmissionDetailDto(
             submission.Id,

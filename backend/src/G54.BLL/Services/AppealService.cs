@@ -7,6 +7,7 @@ using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
 using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.Appeal;
+using G54.BLL.Dtos.Evaluation;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
@@ -23,7 +24,8 @@ public sealed partial class AppealService(
     ILogger<AppealService> logger,
     TimeProvider time,
     IOptions<SystemParametersOptions> parameters,
-    INotifier? notifier = null) : IAppealService
+    INotifier? notifier = null,
+    IPerformanceScoreCalculator? scoreCalculator = null) : IAppealService
 {
     private const int MaxReasonLength = 2000;
     private int MinReasonLength => Math.Max(1, parameters.Value.MinReasonLength);
@@ -32,363 +34,206 @@ public sealed partial class AppealService(
     private static readonly int BranchScopeLevel = PermissionScopes.GetScopeLevel(PermissionScopes.Branch);
     private static readonly int AllScopeLevel = PermissionScopes.GetScopeLevel(PermissionScopes.All);
 
-    /// <summary>An appeal still awaiting a decision (OPEN or UNDER_REVIEW); WITHDRAWN and decided ones are not.</summary>
+    /// <summary>Appeals still awaiting action across both levels (DM / BM / QA); terminal ones are RETURNED, ACCEPTED, REJECTED, WITHDRAWN.</summary>
     private static readonly Expression<Func<Appeal, bool>> InProgress =
-        a => a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview;
+        a => a.Status == AppealStatus.Open
+            || a.Status == AppealStatus.UnderReview
+            || a.Status == AppealStatus.ForwardedToBm
+            || a.Status == AppealStatus.ForwardedToQa;
 
-    private static readonly Action<ILogger, string, Guid, Guid, Exception?> LogAppealDecided =
+    private static bool IsInProgressStatus(AppealStatus status) =>
+        status is AppealStatus.Open or AppealStatus.UnderReview or AppealStatus.ForwardedToBm or AppealStatus.ForwardedToQa;
+
+    private static readonly Action<ILogger, string, Guid, Guid, Exception?> LogAppealAction =
         LoggerMessage.Define<string, Guid, Guid>(
             LogLevel.Information,
-            new EventId(3, "AppealDecided"),
-            "Appeal audit: Decision={Decision}, AppealId={AppealId}, ResolverId={ResolverId}");
+            new EventId(1, "AppealAction"),
+            "Appeal audit: Action={Action}, AppealId={AppealId}, ActorId={ActorId}");
 
-    public async Task<AppealDecisionResultDto> DecideAppealAsync(
-        Guid appealId,
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates parameterless ToUpper() to SQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons", Justification = "EF Core translates ToUpper().Contains() to SQL.")]
+    public async Task<IReadOnlyList<EligibleAppealWorkDto>> GetEligibleWorksAsync(
+        Guid evaluationId,
         Guid userId,
-        DecideAppealRequestDto request,
+        string? search = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        // APPEAL_CONTRACT §2.5: an unknown appeal is always 404, even when the decision itself is invalid.
-        if (!await db.Appeals.AsNoTracking().AnyAsync(a => a.Id == appealId, cancellationToken))
-        {
-            throw new NotFoundException("Khiếu nại", appealId);
-        }
-
-        var decision = request.Decision?.Trim().ToUpperInvariant();
-        var note = request.Note?.Trim();
-        if (decision is not (AppealDecisions.Accept or AppealDecisions.Adjust or AppealDecisions.Reject))
-        {
-            throw new ValidationException(
-                $"Quyết định khiếu nại chỉ được là {AppealDecisions.Accept}, {AppealDecisions.Adjust} hoặc {AppealDecisions.Reject}.");
-        }
-
-        if (note?.Length > MaxReasonLength
-            || (decision is AppealDecisions.Adjust or AppealDecisions.Reject
-                && (string.IsNullOrEmpty(note) || note.Length < MinReasonLength)))
-        {
-            throw new ValidationException(
-                $"Ghi chú tối đa {MaxReasonLength} ký tự; yêu cầu bổ sung hoặc từ chối phải có lý do tối thiểu {MinReasonLength} ký tự.");
-        }
-
         var caller = await ResolveCallerAsync(userId, cancellationToken);
-        var visibility = await ResolveVisibilityAsync(caller, cancellationToken);
-        // Serializable isolation prevents competing appeal decisions from both committing.
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
-            : null;
-        var appeal = await db.Appeals
-            .Include(a => a.Employee)
-            .Include(a => a.Evidences)
-            .Include(a => a.PerformanceEvaluation)
-                .ThenInclude(pe => pe!.EvaluationPeriod)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.SubmitterEmployee)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.Verifications)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.Work)
-                    .ThenInclude(w => w.WorkType)
-                        .ThenInclude(wt => wt!.WorkTypeKpis)
-                            .ThenInclude(k => k.KpiDefinition)
-            .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
-            ?? throw new NotFoundException("Khiếu nại", appealId);
-        var submission = appeal.ResultSubmission;
-        var evaluation = appeal.PerformanceEvaluation;
-        if (submission is not null)
+        var evaluation = await LoadOwnedEvaluationAsync(evaluationId, caller.Employee.Id, cancellationToken);
+        var period = evaluation.EvaluationPeriod;
+        var periodStart = StartOfBusinessDay(period.StartDate);
+        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
+
+        var query = db.Works.AsNoTracking()
+            .Include(w => w.WorkType)
+                .ThenInclude(wt => wt!.WorkTypeKpis)
+                    .ThenInclude(wtk => wtk.KpiDefinition)
+            .Include(w => w.AssigneeEmployee)
+            .Where(w => w.AssigneeEmployeeId == caller.Employee.Id
+                && (w.Status == WorkStatus.Submitted
+                    || w.Status == WorkStatus.Verified
+                    || w.Status == WorkStatus.Done
+                    || w.Status == WorkStatus.Rejected)
+                && ((w.AssignedAt >= periodStart && w.AssignedAt < periodEndExclusive)
+                    || db.ResultSubmissions.Any(s => s.WorkId == w.Id && s.SubmittedAt >= periodStart && s.SubmittedAt < periodEndExclusive)));
+
+        var trimmed = search?.Trim();
+        if (!string.IsNullOrEmpty(trimmed))
         {
-            if (!visibility.SeesAll
-                && (!visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId)
-                    || !visibility.DepartmentIds.Contains(submission.SubmitterEmployee.DepartmentId)))
-            {
-                throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại này.");
-            }
-
-            if (appeal.EmployeeId == caller.Employee.Id || submission.SubmitterEmployeeId == caller.Employee.Id)
-            {
-                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
-            }
-
-            if (appeal.Status is not (AppealStatus.Open or AppealStatus.UnderReview)
-                || submission.Status != SubmissionStatus.Rejected
-                || submission.Work.Status != WorkStatus.Rejected
-                || await db.ResultSubmissions.AnyAsync(
-                    s => s.WorkId == submission.WorkId && s.SubmissionNo > submission.SubmissionNo, cancellationToken))
-            {
-                throw InvalidDecisionState();
-            }
-        }
-        else if (evaluation is not null)
-        {
-            if (!visibility.SeesAll && !visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId))
-            {
-                throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại này.");
-            }
-
-            if (appeal.EmployeeId == caller.Employee.Id)
-            {
-                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
-            }
-
-            if (appeal.Status is not (AppealStatus.Open or AppealStatus.UnderReview)
-                || evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
-            {
-                throw InvalidDecisionState();
-            }
-        }
-        else
-        {
-            throw InvalidDecisionState();
+            var term = trimmed.ToUpperInvariant();
+            query = query.Where(w =>
+                w.Code.ToUpper().Contains(term)
+                || w.Title.ToUpper().Contains(term)
+                || (w.CustomerCif != null && w.CustomerCif.ToUpper().Contains(term))
+                || (w.CustomerName != null && w.CustomerName.ToUpper().Contains(term)));
         }
 
-        var now = time.GetUtcNow();
-        Verification? verification = null;
-        try
+        var works = await query
+            .OrderByDescending(w => w.UpdatedAt)
+            .ThenBy(w => w.Code)
+            .Take(50)
+            .ToListAsync(cancellationToken);
+
+        if (works.Count == 0)
         {
-            if (submission is not null && decision != AppealDecisions.Reject)
+            return [];
+        }
+
+        var workIds = works.Select(w => w.Id).ToList();
+        var openAppealWorkIds = (await db.Appeals.AsNoTracking()
+            .Where(InProgress)
+            .Where(a => a.PerformanceEvaluationId == evaluationId && a.WorkId != null && workIds.Contains(a.WorkId.Value))
+            .Select(a => a.WorkId!.Value)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        var latestSubmissions = await db.ResultSubmissions.AsNoTracking()
+            .Where(s => workIds.Contains(s.WorkId) && s.Status != SubmissionStatus.Draft)
+            .OrderByDescending(s => s.SubmissionNo)
+            .ToListAsync(cancellationToken);
+        var submissionByWork = latestSubmissions
+            .GroupBy(s => s.WorkId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var txRows = await db.WorkTransactions.AsNoTracking()
+            .Include(t => t.ImportedTransaction)
+                .ThenInclude(i => i!.ImportBatch)
+            .Include(t => t.ImportedTransaction)
+                .ThenInclude(i => i!.Employee)
+            .Where(t => workIds.Contains(t.WorkId))
+            .OrderBy(t => t.TransactionCode)
+            .ToListAsync(cancellationToken);
+        var unlinkedCodes = txRows
+            .Where(t => t.ImportedTransaction is null)
+            .Select(t => t.TransactionCode.Trim().ToUpperInvariant())
+            .Distinct()
+            .ToList();
+        var importedByCode = unlinkedCodes.Count == 0
+            ? new Dictionary<string, ImportedTransaction>(StringComparer.OrdinalIgnoreCase)
+            : (await db.ImportedTransactions.AsNoTracking()
+                .Include(i => i.ImportBatch)
+                .Include(i => i.Employee)
+                .Where(i => unlinkedCodes.Contains(i.TransactionCode.ToUpper()))
+                .ToListAsync(cancellationToken))
+                .GroupBy(i => i.TransactionCode.Trim().ToUpperInvariant())
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var txByWork = txRows.GroupBy(t => t.WorkId).ToDictionary(g => g.Key, g => (IReadOnlyList<WorkTransaction>)g.ToList());
+
+        var result = new List<EligibleAppealWorkDto>(works.Count);
+        foreach (var work in works)
+        {
+            var workTxs = txByWork.GetValueOrDefault(work.Id) ?? [];
+            var (txDtos, discrepancies) = AnalyzeWorkDiscrepancies(work, workTxs, importedByCode);
+            decimal? latestSubmissionValue = null;
+            if (submissionByWork.TryGetValue(work.Id, out var latestSub))
             {
-                verification = new Verification
+                var parsed = ResultSubmissionService.ParseStoredComment(latestSub.Comment).Metrics;
+                if (parsed is { Count: > 0 })
                 {
-                    Id = Guid.NewGuid(),
-                    ResultSubmissionId = submission.Id,
-                    VerifierEmployeeId = caller.Employee.Id,
-                    RoundNo = submission.Verifications.Select(v => v.RoundNo).DefaultIfEmpty(0).Max() + 1,
-                    Decision = decision == AppealDecisions.Accept ? VerificationDecision.Approved : VerificationDecision.NeedMoreInfo,
-                    Comment = string.IsNullOrEmpty(note) ? null : note,
-                    VerifiedAt = now,
-                    UpdatedAt = now,
-                };
-                if (decision == AppealDecisions.Accept)
-                {
-                    await VerifiedResultRecorder.RecordAsync(
-                        db,
-                        time,
-                        verification,
-                        submission.Work,
-                        submission.SubmitterEmployeeId,
-                        ResultSubmissionService.ParseStoredComment(submission.Comment).Metrics,
-                        now,
-                        cancellationToken);
+                    latestSubmissionValue = parsed.Sum(m => m.Value);
                 }
-
-                db.Verifications.Add(verification);
-                // The lifecycle trigger rejects new verifications after a submission is APPROVED.
-                // Persist the verification first, inside the same transaction as the state changes.
-                if (transaction is not null)
-                {
-                    await db.SaveChangesAsync(cancellationToken);
-                }
-
-                submission.Status = decision == AppealDecisions.Accept ? SubmissionStatus.Approved : SubmissionStatus.UnderReview;
-                submission.Work.Status = decision == AppealDecisions.Accept ? WorkStatus.Verified : WorkStatus.InProgress;
-                submission.UpdatedAt = now;
-                submission.Work.UpdatedAt = now;
             }
 
-            appeal.Status = decision == AppealDecisions.Reject ? AppealStatus.Rejected : AppealStatus.Accepted;
-            appeal.Note = string.IsNullOrEmpty(note) ? null : note;
-            appeal.ResolvedBy = caller.Employee.Id;
-            // Use a tracked resolver; attaching the no-tracking caller graph marks account/employee as modified.
-            appeal.ResolvedByNavigation = await db.Employees.FindAsync([caller.Employee.Id], cancellationToken);
-            appeal.DecidedAt = now;
-            appeal.UpdatedAt = now;
-            // BR-31: the appeal is decided, so the score is no longer frozen by it.
-            if (submission is not null)
-            {
-                await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, submission.SubmittedAt, now, cancellationToken);
-            }
-            else if (evaluation is not null)
-            {
-                await ReleaseEvaluationDisputedPendingAsync(appeal.Id, evaluation, now, cancellationToken);
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-            if (transaction is not null)
-            {
-                await transaction.CommitAsync(cancellationToken);
-            }
-        }
-        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
-        {
-            throw InvalidDecisionState();
+            result.Add(new EligibleAppealWorkDto(
+                work.Id,
+                work.Code,
+                work.Title,
+                work.Status.ToEnumString(),
+                work.WorkType?.Name,
+                work.WorkType?.ProductCode,
+                work.CustomerName,
+                work.CustomerCif,
+                work.TargetValue,
+                latestSubmissionValue,
+                discrepancies.Count > 0,
+                discrepancies,
+                openAppealWorkIds.Contains(work.Id),
+                txDtos,
+                MapWorkKpis(work)));
         }
 
-        LogAppealDecided(logger, decision, appeal.Id, caller.Employee.Id, null);
-        if (notifier is not null)
-        {
-            if (submission is not null)
-            {
-                await notifier.TryPublishAsync(
-                    [AutomaticNotifications.AppealDecided(appeal, submission.Work, caller.Employee, decision, note)],
-                    cancellationToken);
-            }
-            else if (evaluation is not null)
-            {
-                await notifier.TryPublishAsync(
-                    [AutomaticNotifications.EvaluationAppealDecided(appeal, evaluation.EvaluationPeriod, caller.Employee, decision, note)],
-                    cancellationToken);
-            }
-        }
-
-        return new AppealDecisionResultDto(
-            await ReloadDetailAsync(appeal.Id, cancellationToken),
-            decision,
-            submission?.Status.ToEnumString() ?? evaluation!.Status.ToEnumString(),
-            submission?.Work.Status.ToEnumString() ?? "EVALUATION",
-            verification?.Id);
+        return result
+            .OrderByDescending(w => w.HasDiscrepancy)
+            .ThenByDescending(w => w.Transactions.Count > 0)
+            .ThenBy(w => w.WorkCode, StringComparer.Ordinal)
+            .ToList();
     }
 
-    /// <summary>The reason and attachment limits of an appeal; returns the trimmed reason.</summary>
-    private string ValidateAppealForm(CreateAppealRequestDto request)
-    {
-        var reason = request.Reason?.Trim();
-        if (string.IsNullOrEmpty(reason))
-        {
-            throw new ValidationException("Lý do khiếu nại là bắt buộc.");
-        }
-
-        if (reason.Length > MaxReasonLength)
-        {
-            throw new ValidationException($"Lý do khiếu nại tối đa {MaxReasonLength} ký tự.");
-        }
-
-        if (request.Files is not null && request.Files.Count > MaxFileCount)
-        {
-            throw new ValidationException($"Số lượng tệp đính kèm tối đa là {MaxFileCount} tệp.");
-        }
-
-        return reason;
-    }
-
-    private static ConflictException InvalidDecisionState() =>
-        new("Khiếu nại hoặc hồ sơ không còn ở trạng thái cho phép xử lý.", ErrorCodes.AppealInvalidState);
-
-    private static readonly Action<ILogger, Guid, Guid, Guid, Exception?> LogAppealFiled =
-        LoggerMessage.Define<Guid, Guid, Guid>(
-            LogLevel.Information,
-            new EventId(1, "AppealFiled"),
-            "Appeal audit: Action=FILE, AppealId={AppealId}, SubmissionId={SubmissionId}, EmployeeId={EmployeeId}");
-
-    private static readonly Action<ILogger, Guid, Guid, Guid, Exception?> LogAppealWithdrawn =
-        LoggerMessage.Define<Guid, Guid, Guid>(
-            LogLevel.Information,
-            new EventId(2, "AppealWithdrawn"),
-            "Appeal audit: Action=WITHDRAW, AppealId={AppealId}, SubmissionId={SubmissionId}, EmployeeId={EmployeeId}");
-
-    public async Task<AppealDetailDto> CreateAppealAsync(
-        Guid submissionId,
+    public async Task<IReadOnlyList<AppealRiskEventDto>> GetEligibleRiskEventsAsync(
+        Guid evaluationId,
         Guid userId,
-        CreateAppealRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         var caller = await ResolveCallerAsync(userId, cancellationToken);
-        var reason = ValidateAppealForm(request);
+        var evaluation = await LoadOwnedEvaluationAsync(evaluationId, caller.Employee.Id, cancellationToken);
+        var period = evaluation.EvaluationPeriod;
+        var periodStart = StartOfBusinessDay(period.StartDate);
+        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
 
-        var submission = await db.ResultSubmissions.AsNoTracking()
-            .Include(s => s.Verifications)
-            .Include(s => s.Work)
-            .FirstOrDefaultAsync(s => s.Id == submissionId, cancellationToken)
-            ?? throw new NotFoundException("Đợt nộp kết quả", submissionId);
+        var risks = await db.RiskEvents.AsNoTracking()
+            .Include(r => r.RecordedByNavigation)
+            .Include(r => r.Work)
+            .Include(r => r.Evidences)
+            .Where(r => r.EmployeeId == caller.Employee.Id
+                && r.OccurredAt >= periodStart
+                && r.OccurredAt < periodEndExclusive
+                && (r.Status == RiskEventStatus.Confirmed || r.Status == RiskEventStatus.Resolved)
+                && r.ReversedAt == null)
+            .OrderByDescending(r => r.OccurredAt)
+            .ThenBy(r => r.Code)
+            .ToListAsync(cancellationToken);
 
-        if (submission.SubmitterEmployeeId != caller.Employee.Id)
+        if (risks.Count == 0)
         {
-            throw new ForbiddenException("Chỉ người đã nộp kết quả mới có quyền khiếu nại.");
+            return [];
         }
 
-        if (submission.Status != SubmissionStatus.Rejected)
-        {
-            throw new ConflictException(
-                $"Chỉ có thể khiếu nại kết quả đã bị từ chối (REJECTED). Trạng thái hiện tại: {submission.Status.ToEnumString()}.",
-                ErrorCodes.AppealInvalidState);
-        }
+        var riskIds = risks.Select(r => r.Id).ToList();
+        var openAppealRiskIds = (await db.Appeals.AsNoTracking()
+            .Where(InProgress)
+            .Where(a => a.PerformanceEvaluationId == evaluationId && a.RiskEventId != null && riskIds.Contains(a.RiskEventId.Value))
+            .Select(a => a.RiskEventId!.Value)
+            .ToListAsync(cancellationToken)).ToHashSet();
 
-        var now = time.GetUtcNow();
-        var rejectedAt = submission.Verifications
-            .Where(v => v.Decision == VerificationDecision.Rejected)
-            .Max(v => v.VerifiedAt)
-            ?? submission.UpdatedAt;
-        var appealWindowHours = parameters.Value.AppealRejectedHours;
-        var appealWindow = TimeSpan.FromHours(appealWindowHours);
-        if (now - rejectedAt > appealWindow)
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.AppealWindowExpired,
-                statusCode: StatusCodes.Status422UnprocessableEntity);
-        }
-
-        if (await HasAppealInProgressAsync(submissionId, cancellationToken))
-        {
-            throw AlreadyOpen();
-        }
-
-        IReadOnlyList<StoredFileMetadata> uploadedFiles = Array.Empty<StoredFileMetadata>();
-        if (request.Files is { Count: > 0 })
-        {
-            uploadedFiles = await storage.UploadEvidenceFilesAsync(request.Files, cancellationToken);
-        }
-
-        var appeal = new Appeal
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = caller.Employee.Id,
-            ResultSubmissionId = submissionId,
-            Reason = reason,
-            Status = AppealStatus.Open,
-            FiledAt = now,
-            UpdatedAt = now,
-        };
-        db.Appeals.Add(appeal);
-
-        // BR-31: the score of the period this result belongs to is frozen as Disputed_Pending until the appeal ends.
-        await MarkDisputedPendingAsync(caller.Employee.Id, submission.SubmittedAt, now, cancellationToken);
-
-        foreach (var file in uploadedFiles)
-        {
-            db.Evidences.Add(new Evidence
-            {
-                Id = Guid.NewGuid(),
-                AppealId = appeal.Id,
-                FileName = file.FileName,
-                FilePath = file.FilePath,
-                MimeType = file.MimeType,
-                FileSize = file.FileSize,
-                UploadedAt = now,
-                UpdatedAt = now,
-            });
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch
-        {
-            // The files are already on disk; without an appeal row nothing would ever reference them.
-            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
-            throw;
-        }
-
-        LogAppealFiled(logger, appeal.Id, submissionId, caller.Employee.Id, null);
-        if (notifier is not null && submission.Work is not null && AutomaticNotifications.AppealFiled(appeal, submission.Work, caller.Employee) is { } appealDraft)
-        {
-            await notifier.TryPublishAsync([appealDraft], cancellationToken);
-        }
-
-        return await ReloadDetailAsync(appeal.Id, cancellationToken);
+        return risks.Select(r => MapRiskEvent(r, openAppealRiskIds.Contains(r.Id))).ToList();
     }
 
     public async Task<AppealDetailDto> CreateEvaluationAppealAsync(
         Guid evaluationId,
         Guid userId,
-        CreateAppealRequestDto request,
+        CreateEvaluationAppealRequestDto request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var caller = await ResolveCallerAsync(userId, cancellationToken);
-        var reason = ValidateAppealForm(request);
+        var reason = ValidateReasonAndFiles(request.Reason, request.Files);
+        var appealType = request.AppealType?.Trim().ToUpperInvariant();
+        if (appealType is not (AppealTypes.Work or AppealTypes.RiskEvent))
+        {
+            throw new ValidationException($"Loại khiếu nại chỉ được là {AppealTypes.Work} hoặc {AppealTypes.RiskEvent}.");
+        }
 
         var evaluation = await db.PerformanceEvaluations
             .Include(e => e.EvaluationPeriod)
@@ -407,7 +252,7 @@ public sealed partial class AppealService(
                 ErrorCodes.PeriodLocked);
         }
 
-        if (evaluation.Status != PerformanceEvaluationStatus.Calculated)
+        if (evaluation.Status is not (PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed))
         {
             throw new ConflictException(
                 $"Chỉ có thể khiếu nại đánh giá đã chốt số (CALCULATED). Trạng thái hiện tại: {evaluation.Status.ToEnumString()}.",
@@ -424,12 +269,75 @@ public sealed partial class AppealService(
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
-        if (await db.Appeals.Where(InProgress).AnyAsync(a => a.PerformanceEvaluationId == evaluationId, cancellationToken))
+        Guid? workId = null;
+        Guid? riskEventId = null;
+        if (appealType == AppealTypes.Work)
         {
-            throw AlreadyOpen();
+            if (request.WorkId is not { } wid || wid == Guid.Empty)
+            {
+                throw new ValidationException("Vui lòng chọn công việc cần khiếu nại.");
+            }
+
+            var work = await db.Works.AsNoTracking()
+                .Include(w => w.WorkType)
+                .Include(w => w.AssigneeEmployee)
+                .FirstOrDefaultAsync(w => w.Id == wid, cancellationToken)
+                ?? throw new NotFoundException("Công việc", wid);
+
+            if (work.AssigneeEmployeeId != caller.Employee.Id)
+            {
+                throw new ForbiddenException("Bạn chỉ có thể khiếu nại công việc do chính mình thực hiện.");
+            }
+
+            var (_, discrepancies) = await LoadAndAnalyzeWorkAsync(work, cancellationToken);
+            if (discrepancies.Count == 0)
+            {
+                throw new ConflictException(
+                    "Công việc đã khớp hoàn toàn với dữ liệu Core Banking và mã CIF, không có chênh lệch để khiếu nại.",
+                    ErrorCodes.AppealInvalidState);
+            }
+
+            if (await db.Appeals.Where(InProgress).AnyAsync(
+                a => a.PerformanceEvaluationId == evaluationId && a.WorkId == wid, cancellationToken))
+            {
+                throw AlreadyOpen();
+            }
+
+            workId = wid;
+        }
+        else
+        {
+            if (request.RiskEventId is not { } rid || rid == Guid.Empty)
+            {
+                throw new ValidationException("Vui lòng chọn sự kiện rủi ro cần khiếu nại.");
+            }
+
+            var riskEvent = await db.RiskEvents.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == rid, cancellationToken)
+                ?? throw new NotFoundException("Sự kiện rủi ro", rid);
+
+            if (riskEvent.EmployeeId != caller.Employee.Id)
+            {
+                throw new ForbiddenException("Bạn chỉ có thể khiếu nại sự kiện rủi ro của chính mình.");
+            }
+
+            if (riskEvent.Status is not (RiskEventStatus.Confirmed or RiskEventStatus.Resolved) || riskEvent.ReversedAt is not null)
+            {
+                throw new ConflictException(
+                    "Sự kiện rủi ro này đã được gỡ hoặc không ở trạng thái cho phép khiếu nại.",
+                    ErrorCodes.AppealInvalidState);
+            }
+
+            if (await db.Appeals.Where(InProgress).AnyAsync(
+                a => a.PerformanceEvaluationId == evaluationId && a.RiskEventId == rid, cancellationToken))
+            {
+                throw AlreadyOpen();
+            }
+
+            riskEventId = rid;
         }
 
-        IReadOnlyList<StoredFileMetadata> uploadedFiles = Array.Empty<StoredFileMetadata>();
+        IReadOnlyList<StoredFileMetadata> uploadedFiles = [];
         if (request.Files is { Count: > 0 })
         {
             uploadedFiles = await storage.UploadEvidenceFilesAsync(request.Files, cancellationToken);
@@ -439,8 +347,10 @@ public sealed partial class AppealService(
         {
             Id = Guid.NewGuid(),
             EmployeeId = caller.Employee.Id,
-            ResultSubmissionId = null,
             PerformanceEvaluationId = evaluationId,
+            AppealType = appealType,
+            WorkId = workId,
+            RiskEventId = riskEventId,
             Reason = reason,
             Status = AppealStatus.Open,
             FiledAt = now,
@@ -448,25 +358,15 @@ public sealed partial class AppealService(
         };
         db.Appeals.Add(appeal);
 
-        evaluation.PreDisputeStatus = evaluation.Status;
-        evaluation.Status = PerformanceEvaluationStatus.Disputed;
-        evaluation.DisputedAt = now;
-        evaluation.UpdatedAt = now;
-
-        foreach (var file in uploadedFiles)
+        if (evaluation.Status != PerformanceEvaluationStatus.Disputed)
         {
-            db.Evidences.Add(new Evidence
-            {
-                Id = Guid.NewGuid(),
-                AppealId = appeal.Id,
-                FileName = file.FileName,
-                FilePath = file.FilePath,
-                MimeType = file.MimeType,
-                FileSize = file.FileSize,
-                UploadedAt = now,
-                UpdatedAt = now,
-            });
+            evaluation.PreDisputeStatus = evaluation.Status;
+            evaluation.Status = PerformanceEvaluationStatus.Disputed;
+            evaluation.DisputedAt = now;
+            evaluation.UpdatedAt = now;
         }
+
+        AddEvidences(appeal.Id, uploadedFiles, isResponse: false, now);
 
         try
         {
@@ -478,13 +378,13 @@ public sealed partial class AppealService(
             throw;
         }
 
-        LogAppealFiled(logger, appeal.Id, evaluationId, caller.Employee.Id, null);
+        LogAppealAction(logger, $"FILE_{appealType}", appeal.Id, caller.Employee.Id, null);
         if (notifier is not null && AutomaticNotifications.EvaluationAppealFiled(appeal, evaluation.EvaluationPeriod, caller.Employee) is { } draft)
         {
             await notifier.TryPublishAsync([draft], cancellationToken);
         }
 
-        return await ReloadDetailAsync(appeal.Id, cancellationToken);
+        return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
     }
 
     public async Task<AppealDetailDto> WithdrawAppealAsync(
@@ -498,13 +398,8 @@ public sealed partial class AppealService(
             ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
             : null;
         var appeal = await db.Appeals
-            .Include(a => a.Employee)
-            .Include(a => a.ResolvedByNavigation)
             .Include(a => a.PerformanceEvaluation)
-                .ThenInclude(pe => pe!.EvaluationPeriod)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.Work)
-            .Include(a => a.Evidences)
+                .ThenInclude(pe => pe.EvaluationPeriod)
             .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
             ?? throw new NotFoundException("Khiếu nại", appealId);
 
@@ -524,14 +419,107 @@ public sealed partial class AppealService(
         appeal.Status = AppealStatus.Withdrawn;
         appeal.UpdatedAt = now;
 
-        // BR-31: give the score back its previous status unless another appeal of the period is still in progress.
-        if (appeal.ResultSubmission is not null)
+        await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+
+        try
         {
-            await ReleaseDisputedPendingAsync(appeal.Id, appeal.EmployeeId, appeal.ResultSubmission.SubmittedAt, now, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
-        else if (appeal.PerformanceEvaluation is not null)
+        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
         {
+            throw InvalidDecisionState();
+        }
+
+        LogAppealAction(logger, "WITHDRAW", appeal.Id, caller.Employee.Id, null);
+        return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
+    }
+
+    public async Task<AppealDetailDto> DmReviewAppealAsync(
+        Guid appealId,
+        Guid userId,
+        DmReviewAppealRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!await db.Appeals.AsNoTracking().AnyAsync(a => a.Id == appealId, cancellationToken))
+        {
+            throw new NotFoundException("Khiếu nại", appealId);
+        }
+
+        var action = request.Action?.Trim().ToUpperInvariant();
+        var note = request.Note?.Trim();
+        if (action is not (DmAppealActions.Return or DmAppealActions.Forward))
+        {
+            throw new ValidationException($"Hành động của DM chỉ được là {DmAppealActions.Return} hoặc {DmAppealActions.Forward}.");
+        }
+
+        if (note?.Length > MaxReasonLength
+            || (action == DmAppealActions.Return && (string.IsNullOrEmpty(note) || note.Length < MinReasonLength)))
+        {
+            throw new ValidationException(
+                $"Ghi chú tối đa {MaxReasonLength} ký tự; trả về nhân viên bắt buộc có lý do tối thiểu {MinReasonLength} ký tự.");
+        }
+
+        var caller = await ResolveCallerAsync(userId, cancellationToken);
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        if (!access.CanDm)
+        {
+            throw new ForbiddenException("Bạn không có quyền kiểm tra khiếu nại ở cấp Trưởng phòng.");
+        }
+
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+        var appeal = await db.Appeals
+            .Include(a => a.Employee)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe.EvaluationPeriod)
+            .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
+            ?? throw new NotFoundException("Khiếu nại", appealId);
+
+        if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        {
+            throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại ngoài phòng ban quản lý.");
+        }
+
+        if (appeal.EmployeeId == caller.Employee.Id)
+        {
+            throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+
+        if (appeal.Status != AppealStatus.Open
+            || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        {
+            throw InvalidDecisionState();
+        }
+
+        var now = time.GetUtcNow();
+        string notificationCode;
+        if (action == DmAppealActions.Return)
+        {
+            appeal.Status = AppealStatus.Returned;
+            appeal.DmNote = note;
+            appeal.Note = note;
+            appeal.ResolvedBy = caller.Employee.Id;
+            appeal.DecidedAt = now;
+            appeal.UpdatedAt = now;
             await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+            notificationCode = "RETURN";
+        }
+        else
+        {
+            appeal.Status = appeal.AppealType == AppealTargetTypes.Work
+                ? AppealStatus.ForwardedToBm
+                : AppealStatus.ForwardedToQa;
+            appeal.ForwardedBy = caller.Employee.Id;
+            appeal.ForwardedAt = now;
+            appeal.DmNote = string.IsNullOrEmpty(note) ? null : note;
+            appeal.UpdatedAt = now;
+            notificationCode = appeal.AppealType == AppealTargetTypes.Work ? "FORWARD_BM" : "FORWARD_QA";
         }
 
         try
@@ -547,9 +535,407 @@ public sealed partial class AppealService(
             throw InvalidDecisionState();
         }
 
-        LogAppealWithdrawn(logger, appeal.Id, appeal.ResultSubmissionId ?? appeal.PerformanceEvaluationId ?? Guid.Empty, caller.Employee.Id, null);
+        LogAppealAction(logger, $"DM_{action}", appeal.Id, caller.Employee.Id, null);
+        if (notifier is not null)
+        {
+            await notifier.TryPublishAsync(
+                [AutomaticNotifications.EvaluationAppealDecided(appeal, appeal.PerformanceEvaluation.EvaluationPeriod, caller.Employee, notificationCode, note)],
+                cancellationToken);
+        }
 
-        return await ReloadDetailAsync(appeal.Id, cancellationToken);
+        return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
+    }
+
+    public async Task<AppealDetailDto> QaDecideAppealAsync(
+        Guid appealId,
+        Guid userId,
+        QaDecideAppealRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!await db.Appeals.AsNoTracking().AnyAsync(a => a.Id == appealId, cancellationToken))
+        {
+            throw new NotFoundException("Khiếu nại", appealId);
+        }
+
+        var decision = request.Decision?.Trim().ToUpperInvariant();
+        var note = request.Note?.Trim();
+        if (decision is not (QaAppealDecisions.Accept or QaAppealDecisions.Reject))
+        {
+            throw new ValidationException($"Quyết định của QA chỉ được là {QaAppealDecisions.Accept} hoặc {QaAppealDecisions.Reject}.");
+        }
+
+        if (note?.Length > MaxReasonLength
+            || (decision == QaAppealDecisions.Reject && (string.IsNullOrEmpty(note) || note.Length < MinReasonLength)))
+        {
+            throw new ValidationException(
+                $"Ghi chú tối đa {MaxReasonLength} ký tự; từ chối bắt buộc có lý do tối thiểu {MinReasonLength} ký tự.");
+        }
+
+        if (request.Files is not null && request.Files.Count > MaxFileCount)
+        {
+            throw new ValidationException($"Số lượng tệp đính kèm tối đa là {MaxFileCount} tệp.");
+        }
+
+        var caller = await ResolveCallerAsync(userId, cancellationToken);
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        if (!access.CanQa)
+        {
+            throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại sự kiện rủi ro ở cấp QA.");
+        }
+
+        IReadOnlyList<StoredFileMetadata> uploadedFiles = [];
+        if (request.Files is { Count: > 0 })
+        {
+            uploadedFiles = await storage.UploadEvidenceFilesAsync(request.Files, cancellationToken);
+        }
+
+        try
+        {
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+                : null;
+            var appeal = await db.Appeals
+                .Include(a => a.Employee)
+                .Include(a => a.RiskEvent)
+                .Include(a => a.PerformanceEvaluation)
+                    .ThenInclude(pe => pe.EvaluationPeriod)
+                .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
+                ?? throw new NotFoundException("Khiếu nại", appealId);
+
+            if (appeal.EmployeeId == caller.Employee.Id)
+            {
+                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (appeal.AppealType != AppealTargetTypes.RiskEvent
+                || appeal.RiskEvent is null
+                || appeal.Status != AppealStatus.ForwardedToQa
+                || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            {
+                throw InvalidDecisionState();
+            }
+
+            var now = time.GetUtcNow();
+            if (decision == QaAppealDecisions.Accept)
+            {
+                var riskEvent = appeal.RiskEvent;
+                if (riskEvent.ReversedAt is null && riskEvent.Status != RiskEventStatus.Dismissed)
+                {
+                    riskEvent.Status = RiskEventStatus.Dismissed;
+                    riskEvent.ReversedAt = now;
+                    riskEvent.ReversedBy = caller.Employee.Id;
+                    riskEvent.ReversalReason = string.IsNullOrEmpty(note)
+                        ? "Chấp nhận khiếu nại sự kiện rủi ro."
+                        : note;
+                    riskEvent.UpdatedAt = now;
+                }
+
+                var riskContributions = await db.PerformanceContributions
+                    .Where(c => c.RiskEventId == riskEvent.Id)
+                    .ToListAsync(cancellationToken);
+                if (riskContributions.Count > 0)
+                {
+                    db.PerformanceContributions.RemoveRange(riskContributions);
+                }
+
+                appeal.Status = AppealStatus.Accepted;
+            }
+            else
+            {
+                appeal.Status = AppealStatus.Rejected;
+            }
+
+            appeal.Note = string.IsNullOrEmpty(note) ? null : note;
+            appeal.ResolvedBy = caller.Employee.Id;
+            appeal.DecidedAt = now;
+            appeal.UpdatedAt = now;
+
+            AddEvidences(appeal.Id, uploadedFiles, isResponse: true, now);
+            await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+
+            if (decision == QaAppealDecisions.Accept)
+            {
+                await RecalculateEvaluationAsync(appeal.PerformanceEvaluation, now, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            LogAppealAction(logger, $"QA_{decision}", appeal.Id, caller.Employee.Id, null);
+            if (notifier is not null)
+            {
+                await notifier.TryPublishAsync(
+                    [AutomaticNotifications.EvaluationAppealDecided(appeal, appeal.PerformanceEvaluation.EvaluationPeriod, caller.Employee, decision, note)],
+                    cancellationToken);
+            }
+
+            return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
+        }
+        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
+        {
+            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
+            throw InvalidDecisionState();
+        }
+        catch
+        {
+            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<AppealDetailDto> BmRejectAppealAsync(
+        Guid appealId,
+        Guid userId,
+        BmRejectAppealRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!await db.Appeals.AsNoTracking().AnyAsync(a => a.Id == appealId, cancellationToken))
+        {
+            throw new NotFoundException("Khiếu nại", appealId);
+        }
+
+        var note = request.Note?.Trim();
+        if (string.IsNullOrEmpty(note) || note.Length < MinReasonLength || note.Length > MaxReasonLength)
+        {
+            throw new ValidationException($"Từ chối khiếu nại bắt buộc có lý do từ {MinReasonLength} đến {MaxReasonLength} ký tự.");
+        }
+
+        if (request.Files is not null && request.Files.Count > MaxFileCount)
+        {
+            throw new ValidationException($"Số lượng tệp đính kèm tối đa là {MaxFileCount} tệp.");
+        }
+
+        var caller = await ResolveCallerAsync(userId, cancellationToken);
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        if (!access.CanBm)
+        {
+            throw new ForbiddenException("Bạn không có quyền từ chối khiếu nại công việc ở cấp Giám đốc chi nhánh.");
+        }
+
+        IReadOnlyList<StoredFileMetadata> uploadedFiles = [];
+        if (request.Files is { Count: > 0 })
+        {
+            uploadedFiles = await storage.UploadEvidenceFilesAsync(request.Files, cancellationToken);
+        }
+
+        try
+        {
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+                : null;
+            var appeal = await db.Appeals
+                .Include(a => a.Employee)
+                .Include(a => a.PerformanceEvaluation)
+                    .ThenInclude(pe => pe.EvaluationPeriod)
+                .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
+                ?? throw new NotFoundException("Khiếu nại", appealId);
+
+            if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+            {
+                throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại ngoài chi nhánh quản lý.");
+            }
+
+            if (appeal.EmployeeId == caller.Employee.Id)
+            {
+                throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (appeal.AppealType != AppealTargetTypes.Work
+                || appeal.Status != AppealStatus.ForwardedToBm
+                || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            {
+                throw InvalidDecisionState();
+            }
+
+            var now = time.GetUtcNow();
+            appeal.Status = AppealStatus.Rejected;
+            appeal.Note = note;
+            appeal.ResolvedBy = caller.Employee.Id;
+            appeal.DecidedAt = now;
+            appeal.UpdatedAt = now;
+
+            AddEvidences(appeal.Id, uploadedFiles, isResponse: true, now);
+            await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            LogAppealAction(logger, "BM_REJECT", appeal.Id, caller.Employee.Id, null);
+            if (notifier is not null)
+            {
+                await notifier.TryPublishAsync(
+                    [AutomaticNotifications.EvaluationAppealDecided(appeal, appeal.PerformanceEvaluation.EvaluationPeriod, caller.Employee, "REJECT", note)],
+                    cancellationToken);
+            }
+
+            return await ReloadDetailAsync(appeal.Id, caller, cancellationToken);
+        }
+        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
+        {
+            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
+            throw InvalidDecisionState();
+        }
+        catch
+        {
+            await storage.DeleteEvidenceFilesAsync(uploadedFiles, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<HeadOfficeSyncResultDto> SubmitWorkAppealsToHeadOfficeAsync(
+        Guid userId,
+        SubmitWorkAppealsToHeadOfficeRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var note = request.Note?.Trim();
+        if (note?.Length > MaxReasonLength)
+        {
+            throw new ValidationException($"Ghi chú tối đa {MaxReasonLength} ký tự.");
+        }
+
+        var caller = await ResolveCallerAsync(userId, cancellationToken);
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        if (!access.CanBm)
+        {
+            throw new ForbiddenException("Bạn không có quyền gửi khiếu nại công việc lên Hội sở.");
+        }
+
+        var query = db.Appeals
+            .Include(a => a.Employee)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe.EvaluationPeriod)
+            .Include(a => a.Work!)
+                .ThenInclude(w => w.WorkType!)
+                    .ThenInclude(wt => wt.WorkTypeKpis)
+                        .ThenInclude(k => k.KpiDefinition)
+            .Where(a => a.AppealType == AppealTargetTypes.Work
+                && a.Status == AppealStatus.ForwardedToBm
+                && a.WorkId != null
+                && a.EmployeeId != caller.Employee.Id
+                && a.PerformanceEvaluation.EvaluationPeriod.Status != PeriodStatus.Locked
+                && a.PerformanceEvaluation.EvaluationPeriod.Status != PeriodStatus.Closed);
+
+        if (!access.SeesAll)
+        {
+            var deptIds = access.DecisionDepartmentIds;
+            query = query.Where(a => deptIds.Contains(a.Employee.DepartmentId));
+        }
+
+        if (request.PeriodId is { } periodId)
+        {
+            query = query.Where(a => a.PerformanceEvaluation.EvaluationPeriodId == periodId);
+        }
+
+        if (request.AppealIds is { Count: > 0 })
+        {
+            var ids = request.AppealIds.Distinct().ToList();
+            query = query.Where(a => ids.Contains(a.Id));
+        }
+
+        var appeals = await query
+            .OrderBy(a => a.FiledAt)
+            .ToListAsync(cancellationToken);
+
+        if (appeals.Count == 0)
+        {
+            throw new ConflictException(
+                "Không có khiếu nại công việc nào ở trạng thái chờ Giám đốc chi nhánh gửi lên Hội sở.",
+                ErrorCodes.AppealInvalidState);
+        }
+
+        var now = time.GetUtcNow();
+        var updatedWorkCodes = new List<string>();
+        var affectedEvaluations = new Dictionary<Guid, PerformanceEvaluation>();
+        var processedAppealIds = new List<Guid>(appeals.Count);
+
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
+            : null;
+
+        ImportBatch? syntheticBatch = null;
+        foreach (var appeal in appeals)
+        {
+            var work = appeal.Work!;
+            var period = appeal.PerformanceEvaluation.EvaluationPeriod;
+            syntheticBatch ??= CreateHeadOfficeSyncBatch(caller.Employee.Id, appeals.Count, now);
+
+            await SyncWorkToCoreBankingAsync(work, period, syntheticBatch, now, cancellationToken);
+
+            if (work.Status is not (WorkStatus.Verified or WorkStatus.Done))
+            {
+                work.Status = WorkStatus.Verified;
+                work.UpdatedAt = now;
+            }
+
+            appeal.Status = AppealStatus.Accepted;
+            appeal.ResolvedBy = caller.Employee.Id;
+            appeal.DecidedAt = now;
+            appeal.SubmittedToHoAt = now;
+            appeal.Note = string.IsNullOrEmpty(note)
+                ? "Đã gửi lên Hội sở và đồng bộ kết quả trên Core Banking."
+                : note;
+            appeal.UpdatedAt = now;
+
+            await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+            updatedWorkCodes.Add(work.Code);
+            affectedEvaluations[appeal.PerformanceEvaluationId] = appeal.PerformanceEvaluation;
+            processedAppealIds.Add(appeal.Id);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        var recalculatedIds = new List<Guid>();
+        foreach (var eval in affectedEvaluations.Values)
+        {
+            await RecalculateEvaluationAsync(eval, now, cancellationToken);
+            recalculatedIds.Add(eval.Id);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        foreach (var appeal in appeals)
+        {
+            LogAppealAction(logger, "BM_SUBMIT_HO", appeal.Id, caller.Employee.Id, null);
+        }
+
+        if (notifier is not null)
+        {
+            var drafts = appeals
+                .Select(a => AutomaticNotifications.EvaluationAppealDecided(
+                    a,
+                    a.PerformanceEvaluation.EvaluationPeriod,
+                    caller.Employee,
+                    "HEAD_OFFICE_SYNCED",
+                    a.Note))
+                .ToList();
+            await notifier.TryPublishAsync(drafts, cancellationToken);
+        }
+
+        var reloaded = new List<AppealDetailDto>(processedAppealIds.Count);
+        foreach (var id in processedAppealIds)
+        {
+            reloaded.Add(await ReloadDetailAsync(id, caller, cancellationToken));
+        }
+
+        return new HeadOfficeSyncResultDto(
+            appeals.Count,
+            updatedWorkCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            recalculatedIds,
+            reloaded);
     }
 
     public async Task<PagedResult<AppealListItemDto>> GetAppealsAsync(
@@ -565,6 +951,13 @@ public sealed partial class AppealService(
             .Select(value => EnumApiFormat.ParseEnum<AppealStatus>(value, "status")!.Value)
             .Distinct()
             .ToList();
+
+        var appealType = filter.AppealType?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(appealType) && appealType is not (AppealTypes.Work or AppealTypes.RiskEvent))
+        {
+            throw new ValidationException($"appealType chỉ được là {AppealTypes.Work} hoặc {AppealTypes.RiskEvent}.");
+        }
+
         var scope = filter.Scope?.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(scope) && scope is not (AppealScopes.Mine or AppealScopes.Team))
         {
@@ -574,13 +967,18 @@ public sealed partial class AppealService(
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
 
-        var visibility = await ResolveVisibilityAsync(caller, cancellationToken);
+        var access = await ResolveAccessAsync(caller, cancellationToken);
         var ownId = caller.Employee.Id;
 
         var query = db.Appeals.AsNoTracking();
         if (statuses.Count > 0)
         {
             query = query.Where(a => statuses.Contains(a.Status));
+        }
+
+        if (!string.IsNullOrEmpty(appealType))
+        {
+            query = query.Where(a => a.AppealType == appealType);
         }
 
         if (filter.JobPositionId is { } jobPositionId)
@@ -590,13 +988,12 @@ public sealed partial class AppealService(
 
         if (filter.PeriodId is { } periodId)
         {
-            var period = await db.EvaluationPeriods.AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-                ?? throw new NotFoundException("Kỳ đánh giá", periodId);
-            var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(db.ResultSubmissions, period.Id, period.StartDate, period.EndDate);
-            query = query.Where(a =>
-                (a.ResultSubmissionId != null && submissionsInPeriod.Contains(a.ResultSubmissionId.Value))
-                || (a.PerformanceEvaluationId != null && a.PerformanceEvaluation!.EvaluationPeriodId == period.Id));
+            if (!await db.EvaluationPeriods.AsNoTracking().AnyAsync(p => p.Id == periodId, cancellationToken))
+            {
+                throw new NotFoundException("Kỳ đánh giá", periodId);
+            }
+
+            query = query.Where(a => a.PerformanceEvaluation.EvaluationPeriodId == periodId);
         }
 
         if (scope == AppealScopes.Mine)
@@ -608,10 +1005,15 @@ public sealed partial class AppealService(
             query = query.Where(a => a.EmployeeId != ownId);
         }
 
-        if (!visibility.SeesAll)
+        if (!access.SeesAll)
         {
-            var departmentIds = visibility.DepartmentIds;
-            query = query.Where(a => a.EmployeeId == ownId || departmentIds.Contains(a.Employee.DepartmentId));
+            var deptIds = access.DecisionDepartmentIds;
+            var canQa = access.CanQa;
+            query = query.Where(a =>
+                a.EmployeeId == ownId
+                || deptIds.Contains(a.Employee.DepartmentId)
+                || (canQa && a.AppealType == AppealTargetTypes.RiskEvent
+                    && (a.Status == AppealStatus.ForwardedToQa || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected)));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -620,60 +1022,36 @@ public sealed partial class AppealService(
             .ThenBy(a => a.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(a => new
-            {
+            .Select(a => new AppealListItemDto(
                 a.Id,
-                a.ResultSubmissionId,
-                WorkId = a.ResultSubmission != null ? (Guid?)a.ResultSubmission.WorkId : null,
-                WorkCode = a.ResultSubmission != null ? a.ResultSubmission.Work.Code : null,
-                WorkTitle = a.ResultSubmission != null ? a.ResultSubmission.Work.Title : null,
-                SubmissionNo = a.ResultSubmission != null ? (int?)a.ResultSubmission.SubmissionNo : null,
+                a.PerformanceEvaluationId,
+                a.PerformanceEvaluation.EvaluationPeriodId,
+                a.PerformanceEvaluation.EvaluationPeriod.Name,
+                a.AppealType,
+                a.WorkId,
+                a.Work != null ? a.Work.Code : null,
+                a.Work != null ? a.Work.Title : null,
+                a.RiskEventId,
+                a.RiskEvent != null ? a.RiskEvent.Code : null,
+                a.RiskEvent != null ? a.RiskEvent.EventType : null,
+                a.RiskEvent != null ? a.RiskEvent.Severity.ToEnumString() : null,
                 a.EmployeeId,
                 a.Employee.EmployeeCode,
-                EmployeeName = a.Employee.FullName,
-                a.Status,
+                a.Employee.FullName,
+                a.Status.ToEnumString(),
                 a.FiledAt,
+                a.ForwardedAt,
                 a.DecidedAt,
+                a.SubmittedToHoAt,
                 a.UpdatedAt,
-                a.Employee.JobPositionId,
-                ResolvedByEmployeeName = a.ResolvedByNavigation != null ? a.ResolvedByNavigation.FullName : null,
-                a.Note,
-                a.PerformanceEvaluationId,
-                EvaluationPeriodId = a.PerformanceEvaluation != null ? (Guid?)a.PerformanceEvaluation.EvaluationPeriodId : null,
-                EvaluationPeriodName = a.PerformanceEvaluation != null ? a.PerformanceEvaluation.EvaluationPeriod.Name : null,
-            })
+                a.Employee.JobPosition.Title,
+                a.ForwardedByNavigation != null ? a.ForwardedByNavigation.FullName : null,
+                a.DmNote,
+                a.ResolvedByNavigation != null ? a.ResolvedByNavigation.FullName : null,
+                a.Note))
             .ToListAsync(cancellationToken);
 
-        var positionIds = rows.Select(r => r.JobPositionId).Distinct().ToList();
-        var positionTitles = await db.JobPositions.AsNoTracking()
-            .Where(p => positionIds.Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, p => p.Title, cancellationToken);
-
-        var items = rows
-            .Select(r => new AppealListItemDto(
-                r.Id,
-                r.ResultSubmissionId,
-                r.WorkId,
-                r.WorkCode,
-                r.WorkTitle,
-                r.SubmissionNo,
-                r.EmployeeId,
-                r.EmployeeCode,
-                r.EmployeeName,
-                r.Status.ToEnumString(),
-                r.FiledAt,
-                r.DecidedAt,
-                r.UpdatedAt,
-                positionTitles.GetValueOrDefault(r.JobPositionId),
-                r.ResolvedByEmployeeName,
-                r.Note,
-                r.PerformanceEvaluationId,
-                r.EvaluationPeriodId,
-                r.EvaluationPeriodName,
-                r.PerformanceEvaluationId.HasValue ? "EVALUATION" : "SUBMISSION"))
-            .ToList();
-
-        return new PagedResult<AppealListItemDto>(items, totalCount, page, pageSize);
+        return new PagedResult<AppealListItemDto>(rows, totalCount, page, pageSize);
     }
 
     public async Task<AppealDetailDto> GetAppealByIdAsync(
@@ -682,91 +1060,307 @@ public sealed partial class AppealService(
         CancellationToken cancellationToken = default)
     {
         var caller = await ResolveCallerAsync(userId, cancellationToken);
-
         var appeal = await LoadAppealAsync(appealId, cancellationToken)
             ?? throw new NotFoundException("Khiếu nại", appealId);
 
-        var visibility = await ResolveVisibilityAsync(caller, cancellationToken);
-        var canSee = visibility.SeesAll
-            || appeal.EmployeeId == caller.Employee.Id
-            || visibility.DepartmentIds.Contains(appeal.Employee.DepartmentId);
-        if (!canSee)
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        if (!CanSeeAppeal(caller.Employee.Id, appeal, access))
         {
             throw new ForbiddenException("Bạn không có quyền xem khiếu nại này.");
         }
 
-        var transactions = appeal.ResultSubmission is not null
-            ? await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken)
-            : Array.Empty<AppealTransactionDto>();
-        return MapDetail(appeal, transactions);
+        return await BuildDetailDtoAsync(appeal, caller.Employee.Id, access, cancellationToken);
     }
 
-    /// <summary>
-    /// BR-31: marks every disputable evaluation of the employee whose period covers the submission date as
-    /// <c>DISPUTED</c> (Disputed_Pending). Drafts carry no score and FINAL / locked-period scores cannot change.
-    /// Only changes tracked entities; the caller saves them together with the appeal.
-    /// </summary>
-    private async Task MarkDisputedPendingAsync(
+    private async Task<PerformanceEvaluation> LoadOwnedEvaluationAsync(
+        Guid evaluationId,
         Guid employeeId,
-        DateTimeOffset submittedAt,
-        DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var evaluations = await LoadEvaluationsOfPeriodAsync(employeeId, submittedAt, cancellationToken);
-        foreach (var evaluation in evaluations)
-        {
-            if (evaluation.Status is not (PerformanceEvaluationStatus.Calculated
-                    or PerformanceEvaluationStatus.Submitted)
-                || evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
-            {
-                continue;
-            }
+        var evaluation = await db.PerformanceEvaluations.AsNoTracking()
+            .Include(e => e.EvaluationPeriod)
+            .FirstOrDefaultAsync(e => e.Id == evaluationId, cancellationToken)
+            ?? throw new NotFoundException("Đánh giá hiệu suất", evaluationId);
 
-            evaluation.PreDisputeStatus = evaluation.Status;
-            evaluation.Status = PerformanceEvaluationStatus.Disputed;
-            evaluation.DisputedAt = now;
-            evaluation.UpdatedAt = now;
+        if (evaluation.EmployeeId != employeeId)
+        {
+            throw new ForbiddenException("Bạn chỉ có thể xem dữ liệu đánh giá của chính mình.");
+        }
+
+        return evaluation;
+    }
+
+    private string ValidateReasonAndFiles(string? rawReason, List<IFormFile>? files)
+    {
+        var reason = rawReason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+        {
+            throw new ValidationException("Lý do khiếu nại là bắt buộc.");
+        }
+
+        if (reason.Length > MaxReasonLength)
+        {
+            throw new ValidationException($"Lý do khiếu nại tối đa {MaxReasonLength} ký tự.");
+        }
+
+        if (files is not null && files.Count > MaxFileCount)
+        {
+            throw new ValidationException($"Số lượng tệp đính kèm tối đa là {MaxFileCount} tệp.");
+        }
+
+        return reason;
+    }
+
+    private void AddEvidences(Guid appealId, IReadOnlyList<StoredFileMetadata> files, bool isResponse, DateTimeOffset now)
+    {
+        foreach (var file in files)
+        {
+            db.Evidences.Add(new Evidence
+            {
+                Id = Guid.NewGuid(),
+                AppealId = appealId,
+                FileName = file.FileName,
+                FilePath = file.FilePath,
+                MimeType = file.MimeType,
+                FileSize = file.FileSize,
+                IsResponseEvidence = isResponse,
+                UploadedAt = now,
+                UpdatedAt = now,
+            });
         }
     }
 
-    /// <summary>
-    /// BR-31: restores the pre-dispute status of the employee's disputed evaluations that have no other appeal in
-    /// progress. <paramref name="appealId"/> is the appeal being closed and is ignored when looking for others.
-    /// </summary>
-    private async Task ReleaseDisputedPendingAsync(
-        Guid appealId,
-        Guid employeeId,
-        DateTimeOffset submittedAt,
+    private ImportBatch CreateHeadOfficeSyncBatch(Guid actorId, int count, DateTimeOffset now)
+    {
+        var batch = new ImportBatch
+        {
+            Id = Guid.NewGuid(),
+            FileName = $"ho-appeal-sync-{now:yyyyMMddHHmmss}.xlsx",
+            TotalRows = count,
+            ImportedRows = count,
+            DuplicateRows = 0,
+            ErrorRows = 0,
+            ImportedBy = actorId,
+            ImportedAt = now,
+        };
+        db.ImportBatches.Add(batch);
+        return batch;
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates parameterless ToUpper() to SQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons", Justification = "EF Core translates ToUpper() to SQL.")]
+    private async Task SyncWorkToCoreBankingAsync(
+        Work work,
+        EvaluationPeriod period,
+        ImportBatch batch,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var evaluations = await LoadEvaluationsOfPeriodAsync(employeeId, submittedAt, cancellationToken);
-        foreach (var evaluation in evaluations.Where(e => e.IsDisputedPending()))
+        var workTxs = await db.WorkTransactions
+            .Include(t => t.ImportedTransaction)
+            .Where(t => t.WorkId == work.Id)
+            .OrderBy(t => t.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var latestSub = await db.ResultSubmissions.AsNoTracking()
+            .Where(s => s.WorkId == work.Id && s.Status != SubmissionStatus.Draft)
+            .OrderByDescending(s => s.SubmissionNo)
+            .FirstOrDefaultAsync(cancellationToken);
+        decimal? submissionMetric = null;
+        if (latestSub is not null)
         {
-            if (await AnotherAppealInProgressAsync(appealId, evaluation, cancellationToken))
+            var parsed = ResultSubmissionService.ParseStoredComment(latestSub.Comment).Metrics;
+            if (parsed is { Count: > 0 })
             {
-                continue;
+                submissionMetric = parsed.Sum(m => m.Value);
+            }
+        }
+
+        var expectedProduct = work.WorkType?.ProductCode;
+        var expectedAmount = work.TargetValue is > 0 ? work.TargetValue.Value
+            : submissionMetric is > 0 ? submissionMetric.Value
+            : 1m;
+        var txDate = period.EndDate;
+
+        if (workTxs.Count == 0)
+        {
+            var txCode = $"HO-{work.Code}-{Guid.NewGuid():N}"[..Math.Min(40, $"HO-{work.Code}-".Length + 8)].ToUpperInvariant();
+            var imported = new ImportedTransaction
+            {
+                Id = Guid.NewGuid(),
+                ImportBatchId = batch.Id,
+                TransactionCode = txCode,
+                CustomerCode = work.CustomerCif,
+                EmployeeId = work.AssigneeEmployeeId,
+                ProductCode = expectedProduct ?? "GENERAL",
+                TransactionDate = txDate,
+                Amount = expectedAmount,
+            };
+            db.ImportedTransactions.Add(imported);
+
+            var wt = new WorkTransaction
+            {
+                Id = Guid.NewGuid(),
+                WorkId = work.Id,
+                TransactionCode = txCode,
+                Status = WorkTransactionStatus.Matched,
+                Reason = null,
+                ImportedTransactionId = imported.Id,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.WorkTransactions.Add(wt);
+            await TryRecordImportedKpiAsync(wt, work, imported, now, cancellationToken);
+            return;
+        }
+
+        foreach (var wt in workTxs)
+        {
+            var imported = wt.ImportedTransaction;
+            if (imported is null)
+            {
+                var normalized = wt.TransactionCode.Trim().ToUpperInvariant();
+                imported = await db.ImportedTransactions
+                    .FirstOrDefaultAsync(i => i.TransactionCode.ToUpper() == normalized, cancellationToken);
             }
 
-            evaluation.Status = evaluation.PreDisputeStatus ?? PerformanceEvaluationStatus.Calculated;
-            evaluation.PreDisputeStatus = null;
-            evaluation.DisputedAt = null;
-            evaluation.UpdatedAt = now;
+            if (imported is null)
+            {
+                imported = new ImportedTransaction
+                {
+                    Id = Guid.NewGuid(),
+                    ImportBatchId = batch.Id,
+                    TransactionCode = wt.TransactionCode.Trim().ToUpperInvariant(),
+                    CustomerCode = work.CustomerCif,
+                    EmployeeId = work.AssigneeEmployeeId,
+                    ProductCode = expectedProduct ?? "GENERAL",
+                    TransactionDate = txDate,
+                    Amount = expectedAmount,
+                };
+                db.ImportedTransactions.Add(imported);
+            }
+            else
+            {
+                imported.EmployeeId = work.AssigneeEmployeeId;
+                if (!string.IsNullOrWhiteSpace(work.CustomerCif))
+                {
+                    imported.CustomerCode = work.CustomerCif.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedProduct))
+                {
+                    imported.ProductCode = expectedProduct;
+                }
+
+                if (imported.Amount <= 0)
+                {
+                    imported.Amount = expectedAmount;
+                }
+            }
+
+            var wasMatched = wt.Status == WorkTransactionStatus.Matched;
+            wt.ImportedTransactionId = imported.Id;
+            wt.Status = WorkTransactionStatus.Matched;
+            wt.Reason = null;
+            wt.UpdatedAt = now;
+
+            if (!wasMatched)
+            {
+                await TryRecordImportedKpiAsync(wt, work, imported, now, cancellationToken);
+            }
         }
     }
 
-    private async Task ReleaseEvaluationDisputedPendingAsync(
-        Guid appealId,
-        PerformanceEvaluation evaluation,
+    private async Task TryRecordImportedKpiAsync(
+        WorkTransaction wt,
+        Work work,
+        ImportedTransaction imported,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (!evaluation.IsDisputedPending())
+        if (work.WorkType is null)
         {
             return;
         }
 
-        if (await AnotherAppealInProgressAsync(appealId, evaluation, cancellationToken))
+        try
+        {
+            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, cancellationToken);
+        }
+        catch (AppException ex) when (ex.ErrorCode is ErrorCodes.KpiAlreadyContributed or ErrorCodes.KpiTargetNotAssigned or ErrorCodes.MetricTypeMismatch)
+        {
+            // Keep Core Banking sync idempotent when KPI was already credited or work has no active target.
+        }
+    }
+
+    private async Task RecalculateEvaluationAsync(
+        PerformanceEvaluation evaluation,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (scoreCalculator is null)
+        {
+            return;
+        }
+
+        var employee = await db.Employees.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == evaluation.EmployeeId, cancellationToken);
+        var profile = await db.EvaluationProfiles.AsNoTracking()
+            .Include(p => p.EvaluationProfileItems)
+                .ThenInclude(epi => epi.KpiDefinition)
+                    .ThenInclude(kd => kd!.KpiGroup)
+            .FirstOrDefaultAsync(p => p.Id == evaluation.EvaluationProfileId, cancellationToken);
+        if (employee is null || profile is null)
+        {
+            return;
+        }
+
+        var subject = new PerformanceScoreSubject(
+            employee.Id,
+            evaluation.DepartmentId ?? employee.DepartmentId,
+            profile,
+            new Dictionary<Guid, QualitativeScoreInputDto>());
+        var scoredMap = await scoreCalculator.CalculateAsync([subject], evaluation.EvaluationPeriod, cancellationToken);
+        if (!scoredMap.TryGetValue(employee.Id, out var rawScored) || !rawScored.QuantitativeScore.HasValue)
+        {
+            return;
+        }
+
+        var quantTotal = Math.Round(
+            Math.Max(0m, rawScored.QuantitativeScore.Value - rawScored.RiskPenalty),
+            PerformanceScoreCalculator.ScoreDecimals);
+        var scored = rawScored with
+        {
+            WeightedScore = rawScored.QuantitativeScore,
+            TotalScore = quantTotal,
+        };
+
+        var preservedStatus = evaluation.Status;
+        var preservedPreDispute = evaluation.PreDisputeStatus;
+        var preservedDisputedAt = evaluation.DisputedAt;
+        await PerformanceEvaluationService.StageAsync(db, evaluation, scored, isDraft: false, now, cancellationToken);
+        evaluation.Status = preservedStatus;
+        evaluation.PreDisputeStatus = preservedPreDispute;
+        evaluation.DisputedAt = preservedDisputedAt;
+        evaluation.UpdatedAt = now;
+    }
+
+    private async Task ReleaseEvaluationDisputedPendingAsync(
+        Guid resolvedAppealId,
+        PerformanceEvaluation evaluation,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (evaluation.Status != PerformanceEvaluationStatus.Disputed)
+        {
+            return;
+        }
+
+        var hasOtherOpen = await db.Appeals
+            .Where(InProgress)
+            .AnyAsync(a => a.Id != resolvedAppealId && a.PerformanceEvaluationId == evaluation.Id, cancellationToken);
+        if (hasOtherOpen)
         {
             return;
         }
@@ -777,97 +1371,137 @@ public sealed partial class AppealService(
         evaluation.UpdatedAt = now;
     }
 
-    /// <summary>True when the employee has another appeal in progress on a result or evaluation in this evaluation's period.</summary>
-    private Task<bool> AnotherAppealInProgressAsync(Guid appealId, PerformanceEvaluation evaluation, CancellationToken cancellationToken)
-    {
-        var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(
-            db.ResultSubmissions, evaluation.EvaluationPeriodId, evaluation.EvaluationPeriod.StartDate, evaluation.EvaluationPeriod.EndDate);
-        return db.Appeals
-            .Where(InProgress)
-            .AnyAsync(
-                a => a.Id != appealId
-                    && a.EmployeeId == evaluation.EmployeeId
-                    && ((a.ResultSubmissionId != null && submissionsInPeriod.Contains(a.ResultSubmissionId.Value))
-                        || a.PerformanceEvaluationId == evaluation.Id),
-                cancellationToken);
-    }
-
-    /// <summary>The employee's evaluations whose period contains the submission date (UTC+7 calendar day).</summary>
-    private Task<List<PerformanceEvaluation>> LoadEvaluationsOfPeriodAsync(
-        Guid employeeId,
-        DateTimeOffset submittedAt,
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates parameterless ToUpper() to SQL upper().")]
+    private async Task<(IReadOnlyList<AppealTransactionDto> Transactions, IReadOnlyList<string> Discrepancies)> LoadAndAnalyzeWorkAsync(
+        Work work,
         CancellationToken cancellationToken)
     {
-        var date = DateOnly.FromDateTime(submittedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime);
-        return db.PerformanceEvaluations
-            .Include(e => e.EvaluationPeriod)
-            .Where(e => e.EmployeeId == employeeId
-                && e.EvaluationPeriod.StartDate <= date
-                && e.EvaluationPeriod.EndDate >= date)
-            .ToListAsync(cancellationToken);
-    }
-
-    private static ConflictException AlreadyOpen()
-        => new(ErrorCodes.GetDefaultMessage(ErrorCodes.AppealAlreadyOpen), ErrorCodes.AppealAlreadyOpen);
-
-    private Task<bool> HasAppealInProgressAsync(Guid submissionId, CancellationToken cancellationToken)
-        => db.Appeals
-            .Where(InProgress)
-            .AnyAsync(a => a.ResultSubmissionId == submissionId, cancellationToken);
-
-    private Task<Appeal?> LoadAppealAsync(Guid appealId, CancellationToken cancellationToken)
-        => db.Appeals.AsNoTracking()
-            .Include(a => a.Employee)
-            .Include(a => a.ResolvedByNavigation)
-            .Include(a => a.PerformanceEvaluation)
-                .ThenInclude(pe => pe!.EvaluationPeriod)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.Work)
-                    .ThenInclude(w => w.WorkType)
-            .Include(a => a.ResultSubmission)
-                .ThenInclude(s => s!.Work)
-                    .ThenInclude(w => w.TaskHandovers.Where(h => h.Status == HandoverStatus.Accepted).OrderByDescending(h => h.HandoverAt).Take(1))
-                        .ThenInclude(h => h.FromEmployee)
-            .Include(a => a.Evidences)
-            .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken);
-
-    /// <summary>The detail as the read endpoints shape it, loaded again after a change was saved.</summary>
-    private async Task<AppealDetailDto> ReloadDetailAsync(Guid appealId, CancellationToken cancellationToken)
-    {
-        var appeal = (await LoadAppealAsync(appealId, cancellationToken))!;
-        var transactions = appeal.ResultSubmission is not null
-            ? await LoadTransactionsAsync(appeal.ResultSubmission.WorkId, cancellationToken)
-            : Array.Empty<AppealTransactionDto>();
-        return MapDetail(appeal, transactions);
-    }
-
-    private async Task<IReadOnlyList<AppealTransactionDto>> LoadTransactionsAsync(Guid workId, CancellationToken cancellationToken)
-    {
-        var items = await db.WorkTransactions.AsNoTracking()
+        var workTxs = await db.WorkTransactions.AsNoTracking()
             .Include(t => t.ImportedTransaction)
                 .ThenInclude(i => i!.ImportBatch)
-            .Where(t => t.WorkId == workId)
+            .Include(t => t.ImportedTransaction)
+                .ThenInclude(i => i!.Employee)
+            .Where(t => t.WorkId == work.Id)
             .OrderBy(t => t.TransactionCode)
             .ToListAsync(cancellationToken);
 
-        return items
-            .Select(t => new AppealTransactionDto(
-                t.TransactionCode,
-                t.Status,
-                t.Reason,
-                t.ImportedTransaction?.ImportBatch.FileName,
-                t.ImportedTransaction?.ProductCode,
-                t.ImportedTransaction?.Amount,
-                t.ImportedTransaction?.TransactionDate))
+        var unlinkedCodes = workTxs
+            .Where(t => t.ImportedTransaction is null)
+            .Select(t => t.TransactionCode.Trim().ToUpperInvariant())
+            .Distinct()
             .ToList();
+        var importedByCode = unlinkedCodes.Count == 0
+            ? new Dictionary<string, ImportedTransaction>(StringComparer.OrdinalIgnoreCase)
+            : (await db.ImportedTransactions.AsNoTracking()
+                .Include(i => i.ImportBatch)
+                .Include(i => i.Employee)
+                .Where(i => unlinkedCodes.Contains(i.TransactionCode.ToUpper()))
+                .ToListAsync(cancellationToken))
+                .GroupBy(i => i.TransactionCode.Trim().ToUpperInvariant())
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        return AnalyzeWorkDiscrepancies(work, workTxs, importedByCode);
     }
 
-    private static AppealDetailDto MapDetail(Appeal appeal, IReadOnlyList<AppealTransactionDto> transactions)
+    private static (IReadOnlyList<AppealTransactionDto> Transactions, IReadOnlyList<string> Discrepancies) AnalyzeWorkDiscrepancies(
+        Work work,
+        IReadOnlyList<WorkTransaction> workTxs,
+        IReadOnlyDictionary<string, ImportedTransaction> importedByCode)
     {
-        var submission = appeal.ResultSubmission;
-        var evaluation = appeal.PerformanceEvaluation;
-        var referrer = submission?.Work.TaskHandovers.FirstOrDefault()?.FromEmployee;
-        var evidences = appeal.Evidences
+        var discrepancies = new HashSet<string>(StringComparer.Ordinal);
+        if (workTxs.Count == 0)
+        {
+            discrepancies.Add(WorkDiscrepancyCodes.NoCoreTransaction);
+            return ([], discrepancies.ToList());
+        }
+
+        var dtos = new List<AppealTransactionDto>(workTxs.Count);
+        foreach (var tx in workTxs)
+        {
+            var imported = tx.ImportedTransaction
+                ?? importedByCode.GetValueOrDefault(tx.TransactionCode.Trim().ToUpperInvariant());
+
+            if (imported is null)
+            {
+                discrepancies.Add(WorkDiscrepancyCodes.NoCoreTransaction);
+            }
+            else
+            {
+                if (imported.EmployeeId != work.AssigneeEmployeeId)
+                {
+                    discrepancies.Add(WorkDiscrepancyCodes.EmployeeMismatch);
+                }
+
+                if (!string.IsNullOrWhiteSpace(work.WorkType?.ProductCode)
+                    && !string.Equals(work.WorkType.ProductCode.Trim(), imported.ProductCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    discrepancies.Add(WorkDiscrepancyCodes.ProductMismatch);
+                }
+
+                if (!string.IsNullOrWhiteSpace(work.CustomerCif)
+                    && !string.IsNullOrWhiteSpace(imported.CustomerCode)
+                    && !string.Equals(work.CustomerCif.Trim(), imported.CustomerCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    discrepancies.Add(WorkDiscrepancyCodes.CustomerCifMismatch);
+                }
+            }
+
+            if (tx.Status == WorkTransactionStatus.NotMatched)
+            {
+                discrepancies.Add(WorkDiscrepancyCodes.NotMatched);
+            }
+            else if (tx.Status == WorkTransactionStatus.InReview)
+            {
+                discrepancies.Add(WorkDiscrepancyCodes.InReview);
+            }
+
+            dtos.Add(new AppealTransactionDto(
+                tx.TransactionCode,
+                tx.Status,
+                tx.Reason,
+                imported?.ImportBatch?.FileName,
+                imported?.ProductCode,
+                imported?.Amount,
+                imported?.TransactionDate,
+                imported?.CustomerCode,
+                imported?.Employee?.EmployeeCode));
+        }
+
+        return (dtos, discrepancies.ToList());
+    }
+
+    private static List<AppealWorkKpiDto> MapWorkKpis(Work work) =>
+        work.WorkType?.WorkTypeKpis?
+            .Where(wtk => wtk.KpiDefinition is not null)
+            .OrderByDescending(wtk => wtk.IsRequired)
+            .ThenBy(wtk => wtk.KpiDefinition.Code, StringComparer.Ordinal)
+            .Select(wtk => new AppealWorkKpiDto(
+                wtk.KpiDefinitionId,
+                wtk.KpiDefinition.Code,
+                wtk.KpiDefinition.Name,
+                wtk.KpiDefinition.Unit,
+                wtk.IsRequired,
+                wtk.Multiplier))
+            .ToList() ?? [];
+
+    private AppealRiskEventDto MapRiskEvent(RiskEvent r, bool hasOpenAppeal) => new(
+        r.Id,
+        r.Code,
+        r.EventType,
+        r.Severity.ToEnumString(),
+        r.Status.ToEnumString(),
+        r.Description,
+        EvaluationService.RiskPenalty(r, parameters.Value),
+        r.OccurredAt,
+        r.RecordedAt,
+        r.RecordedByNavigation?.FullName ?? string.Empty,
+        r.Work?.Code,
+        hasOpenAppeal,
+        r.ReversedAt,
+        r.ReversalReason,
+        r.Work?.Title,
+        r.Evidences
             .OrderBy(e => e.UploadedAt)
             .ThenBy(e => e.FileName, StringComparer.Ordinal)
             .Select(e => new AppealEvidenceDto(
@@ -876,37 +1510,142 @@ public sealed partial class AppealService(
                 e.FileSize,
                 e.MimeType,
                 $"/evidence/{e.Id}/preview",
-                $"/evidence/{e.Id}/download"))
+                $"/evidence/{e.Id}/download",
+                e.IsResponseEvidence))
+            .ToList());
+
+    private static DateTimeOffset StartOfBusinessDay(DateOnly date)
+        => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeProviderExtensions.BusinessUtcOffset).ToUniversalTime();
+
+    private static ConflictException AlreadyOpen()
+        => new(ErrorCodes.GetDefaultMessage(ErrorCodes.AppealAlreadyOpen), ErrorCodes.AppealAlreadyOpen);
+
+    private static ConflictException InvalidDecisionState()
+        => new("Khiếu nại hoặc hồ sơ không còn ở trạng thái cho phép xử lý.", ErrorCodes.AppealInvalidState);
+
+    private Task<Appeal?> LoadAppealAsync(Guid appealId, CancellationToken cancellationToken)
+        => db.Appeals.AsNoTracking()
+            .Include(a => a.Employee)
+            .Include(a => a.ForwardedByNavigation)
+            .Include(a => a.ResolvedByNavigation)
+            .Include(a => a.PerformanceEvaluation)
+                .ThenInclude(pe => pe.EvaluationPeriod)
+            .Include(a => a.Work)
+                .ThenInclude(w => w!.WorkType)
+                    .ThenInclude(wt => wt!.WorkTypeKpis)
+                        .ThenInclude(wtk => wtk.KpiDefinition)
+            .Include(a => a.Work)
+                .ThenInclude(w => w!.AssigneeEmployee)
+            .Include(a => a.RiskEvent)
+                .ThenInclude(r => r!.RecordedByNavigation)
+            .Include(a => a.RiskEvent)
+                .ThenInclude(r => r!.Work)
+            .Include(a => a.RiskEvent)
+                .ThenInclude(r => r!.Evidences)
+            .Include(a => a.Evidences)
+            .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken);
+
+    private async Task<AppealDetailDto> ReloadDetailAsync(Guid appealId, Caller caller, CancellationToken cancellationToken)
+    {
+        var appeal = (await LoadAppealAsync(appealId, cancellationToken))!;
+        var access = await ResolveAccessAsync(caller, cancellationToken);
+        return await BuildDetailDtoAsync(appeal, caller.Employee.Id, access, cancellationToken);
+    }
+
+    private async Task<AppealDetailDto> BuildDetailDtoAsync(
+        Appeal appeal,
+        Guid callerEmployeeId,
+        CallerAccess access,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AppealTransactionDto> transactions = [];
+        IReadOnlyList<string> discrepancies = [];
+        if (appeal.Work is not null)
+        {
+            (transactions, discrepancies) = await LoadAndAnalyzeWorkAsync(appeal.Work, cancellationToken);
+        }
+
+        var allEvidences = appeal.Evidences
+            .OrderBy(e => e.UploadedAt)
+            .ThenBy(e => e.FileName, StringComparer.Ordinal)
+            .Select(e => new AppealEvidenceDto(
+                e.Id,
+                e.FileName,
+                e.FileSize,
+                e.MimeType,
+                $"/evidence/{e.Id}/preview",
+                $"/evidence/{e.Id}/download",
+                e.IsResponseEvidence))
             .ToList();
+
+        var isOther = appeal.EmployeeId != callerEmployeeId;
+        var periodEditable = appeal.PerformanceEvaluation.EvaluationPeriod.Status is not (PeriodStatus.Locked or PeriodStatus.Closed);
+        var inDecisionScope = access.SeesAll || access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId);
+
+        var canDmReview = isOther && periodEditable && access.CanDm && inDecisionScope && appeal.Status == AppealStatus.Open;
+        var canQaDecide = isOther && periodEditable && access.CanQa
+            && appeal.AppealType == AppealTargetTypes.RiskEvent
+            && appeal.Status == AppealStatus.ForwardedToQa;
+        var canBmAct = isOther && periodEditable && access.CanBm && inDecisionScope
+            && appeal.AppealType == AppealTargetTypes.Work
+            && appeal.Status == AppealStatus.ForwardedToBm;
 
         return new AppealDetailDto(
             appeal.Id,
-            submission?.Id,
-            submission?.WorkId,
-            submission?.Work.Code,
-            submission?.Work.Title,
-            submission?.SubmissionNo,
+            appeal.PerformanceEvaluationId,
+            appeal.PerformanceEvaluation.EvaluationPeriodId,
+            appeal.PerformanceEvaluation.EvaluationPeriod.Name,
+            appeal.AppealType,
+            appeal.WorkId,
+            appeal.Work?.Code,
+            appeal.Work?.Title,
+            appeal.Work?.Status.ToEnumString(),
+            appeal.Work?.WorkType?.Name,
+            appeal.Work?.WorkType?.ProductCode,
+            appeal.Work?.CustomerName,
+            appeal.Work?.CustomerCif,
+            appeal.Work?.TargetValue,
+            appeal.RiskEventId,
+            appeal.RiskEvent is not null ? MapRiskEvent(appeal.RiskEvent, IsInProgressStatus(appeal.Status)) : null,
             appeal.EmployeeId,
             appeal.Employee.EmployeeCode,
             appeal.Employee.FullName,
             appeal.Status.ToEnumString(),
             appeal.FiledAt,
+            appeal.ForwardedBy,
+            appeal.ForwardedByNavigation?.FullName,
+            appeal.ForwardedAt,
+            appeal.DmNote,
             appeal.DecidedAt,
+            appeal.SubmittedToHoAt,
             appeal.UpdatedAt,
             appeal.Reason,
             appeal.Note,
             appeal.ResolvedBy,
             appeal.ResolvedByNavigation?.FullName,
-            evidences,
-            submission?.SubmittedAt,
-            submission?.Work.WorkType?.Name,
-            referrer?.EmployeeCode,
-            referrer?.FullName,
+            allEvidences.Where(e => !e.IsResponseEvidence).ToList(),
+            allEvidences.Where(e => e.IsResponseEvidence).ToList(),
             transactions,
-            appeal.PerformanceEvaluationId,
-            evaluation?.EvaluationPeriodId,
-            evaluation?.EvaluationPeriod?.Name,
-            appeal.PerformanceEvaluationId.HasValue ? "EVALUATION" : "SUBMISSION");
+            discrepancies,
+            canDmReview,
+            canQaDecide,
+            canBmAct,
+            appeal.Work is not null ? MapWorkKpis(appeal.Work) : []);
+    }
+
+    private static bool CanSeeAppeal(Guid callerEmployeeId, Appeal appeal, CallerAccess access)
+    {
+        if (access.SeesAll || appeal.EmployeeId == callerEmployeeId)
+        {
+            return true;
+        }
+
+        if (access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        {
+            return true;
+        }
+
+        return access.CanQa && appeal.AppealType == AppealTargetTypes.RiskEvent;
     }
 
     private async Task<Caller> ResolveCallerAsync(Guid userId, CancellationToken cancellationToken)
@@ -923,52 +1662,60 @@ public sealed partial class AppealService(
         return new Caller(employee);
     }
 
-    /// <summary>
-    /// What the caller may see: always their own appeals, plus those of employees inside the department scope of their
-    /// <c>verification:decide</c> permission (Dept = own department tree, Branch = nearest branch tree, All = everyone).
-    /// </summary>
-    private async Task<Visibility> ResolveVisibilityAsync(Caller caller, CancellationToken cancellationToken)
+    private async Task<CallerAccess> ResolveAccessAsync(Caller caller, CancellationToken cancellationToken)
     {
         var employee = caller.Employee;
         if (employee.Account is null)
         {
-            return Visibility.OwnOnly;
+            return CallerAccess.OwnOnly;
         }
 
         var granted = await permissions.GetEffectivePermissionsAsync(employee.Account.Id, cancellationToken);
-        var level = granted
+        var isAdmin = granted.Any(p => p.Resource == "*" && p.Action == "*");
+        var decideLevel = granted
             .Where(p => (p.Resource == "*" && p.Action == "*")
                 || (string.Equals(p.Resource, "verification", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(p.Action, "decide", StringComparison.OrdinalIgnoreCase)))
             .Select(p => PermissionScopes.GetScopeLevel(p.Scope))
             .DefaultIfEmpty(0)
             .Max();
+        var qaLevel = granted
+            .Where(p => (p.Resource == "*" && p.Action == "*")
+                || (string.Equals(p.Resource, "risk_event", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(p.Action, "reverse", StringComparison.OrdinalIgnoreCase)))
+            .Select(p => PermissionScopes.GetScopeLevel(p.Scope))
+            .DefaultIfEmpty(0)
+            .Max();
 
-        if (level >= AllScopeLevel)
+        var seesAll = isAdmin || decideLevel >= AllScopeLevel;
+        var canDm = decideLevel >= DepartmentScopeLevel;
+        var canBm = decideLevel >= BranchScopeLevel;
+        var canQa = qaLevel >= AllScopeLevel;
+
+        if (seesAll)
         {
-            return Visibility.Everything;
+            return new CallerAccess(true, [], canDm, canBm, canQa);
         }
 
-        if (level < DepartmentScopeLevel)
+        if (decideLevel < DepartmentScopeLevel)
         {
-            return Visibility.OwnOnly;
+            return new CallerAccess(false, [], false, false, canQa);
         }
 
         var departments = await db.Departments.AsNoTracking()
             .ToDictionaryAsync(d => d.Id, d => new DepartmentLink(d.ParentDepartmentId, d.LevelType), cancellationToken);
         if (!departments.ContainsKey(employee.DepartmentId))
         {
-            return Visibility.OwnOnly;
+            return new CallerAccess(false, [], false, false, canQa);
         }
 
-        var rootId = level >= BranchScopeLevel ? BranchRoot(departments, employee.DepartmentId) : employee.DepartmentId;
+        var rootId = decideLevel >= BranchScopeLevel ? BranchRoot(departments, employee.DepartmentId) : employee.DepartmentId;
         var inScope = departments.Keys
             .Where(departmentId => IsSelfOrDescendant(departments, departmentId, rootId))
             .ToList();
-        return new Visibility(false, inScope);
+        return new CallerAccess(false, inScope, canDm, canBm, canQa);
     }
 
-    /// <summary>Nearest BRANCH ancestor-or-self; the root-most ancestor when none exists.</summary>
     private static Guid BranchRoot(Dictionary<Guid, DepartmentLink> departments, Guid departmentId)
     {
         var current = departmentId;
@@ -989,7 +1736,6 @@ public sealed partial class AppealService(
         return current;
     }
 
-    /// <summary>True when <paramref name="rootId"/> is on the path from <paramref name="departmentId"/> up to the top (cycle-safe).</summary>
     private static bool IsSelfOrDescendant(Dictionary<Guid, DepartmentLink> departments, Guid departmentId, Guid rootId)
     {
         var current = departmentId;
@@ -1014,11 +1760,14 @@ public sealed partial class AppealService(
 
     private sealed record Caller(Employee Employee);
 
-    private sealed record Visibility(bool SeesAll, IReadOnlyList<Guid> DepartmentIds)
+    private sealed record CallerAccess(
+        bool SeesAll,
+        IReadOnlyList<Guid> DecisionDepartmentIds,
+        bool CanDm,
+        bool CanBm,
+        bool CanQa)
     {
-        public static Visibility Everything { get; } = new(true, Array.Empty<Guid>());
-
-        public static Visibility OwnOnly { get; } = new(false, Array.Empty<Guid>());
+        public static CallerAccess OwnOnly { get; } = new(false, [], false, false, false);
     }
 
     private readonly record struct DepartmentLink(Guid? ParentId, DepartmentLevelType Level);

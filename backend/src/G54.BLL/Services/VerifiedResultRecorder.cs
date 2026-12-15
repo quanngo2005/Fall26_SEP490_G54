@@ -207,10 +207,23 @@ internal static class VerifiedResultRecorder
                 }
             }
 
-            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken)
-                ?? throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
+            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken);
+            if (target is null)
+            {
+                if (mapping.IsRequired)
+                {
+                    throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
+                }
+                continue;
+            }
+
             PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
             lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, PointMath.Effective(mapping)));
+        }
+
+        if (mappings.Count > 0 && lines.Count == 0)
+        {
+            throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
         }
 
         if (lines.Count > 0)

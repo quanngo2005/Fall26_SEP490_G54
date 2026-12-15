@@ -240,12 +240,18 @@ public partial class AppDbContext : DbContext
             entity.ToTable("appeal", table =>
             {
                 table.HasCheckConstraint("ck_appeal_decided_at", "decided_at IS NULL OR decided_at >= filed_at");
-                table.HasCheckConstraint("ck_appeal_target_present", "result_submission_id IS NOT NULL OR performance_evaluation_id IS NOT NULL");
+                table.HasCheckConstraint(
+                    "ck_appeal_target_type",
+                    "(appeal_type = 'WORK' AND work_id IS NOT NULL AND risk_event_id IS NULL) OR (appeal_type = 'RISK_EVENT' AND risk_event_id IS NOT NULL AND work_id IS NULL)");
             });
 
-            entity.HasIndex(e => e.ResultSubmissionId, "ix_appeal_submission");
-
             entity.HasIndex(e => e.PerformanceEvaluationId, "ix_appeal_evaluation");
+
+            entity.HasIndex(e => e.WorkId, "ix_appeal_work");
+
+            entity.HasIndex(e => e.RiskEventId, "ix_appeal_risk_event");
+
+            entity.HasIndex(e => e.ForwardedBy, "ix_appeal_forwarded_by");
 
             entity.HasIndex(e => e.ResolvedBy, "ix_appeal_resolved_by");
 
@@ -259,9 +265,17 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("filed_at");
             entity.Property(e => e.Note).HasColumnName("note");
             entity.Property(e => e.Reason).HasColumnName("reason");
+            entity.Property(e => e.AppealType)
+                .HasMaxLength(20)
+                .HasColumnName("appeal_type");
+            entity.Property(e => e.WorkId).HasColumnName("work_id");
+            entity.Property(e => e.RiskEventId).HasColumnName("risk_event_id");
+            entity.Property(e => e.ForwardedBy).HasColumnName("forwarded_by");
+            entity.Property(e => e.ForwardedAt).HasColumnName("forwarded_at");
+            entity.Property(e => e.DmNote).HasColumnName("dm_note");
+            entity.Property(e => e.SubmittedToHoAt).HasColumnName("submitted_to_ho_at");
             entity.Property(e => e.ResolvedBy).HasColumnName("resolved_by");
             entity.Property(e => e.PerformanceEvaluationId).HasColumnName("performance_evaluation_id");
-            entity.Property(e => e.ResultSubmissionId).HasColumnName("result_submission_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -271,20 +285,30 @@ public partial class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_employee");
 
+            entity.HasOne(d => d.ForwardedByNavigation).WithMany(p => p.AppealForwardedByNavigations)
+                .HasForeignKey(d => d.ForwardedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_forwarded_by");
+
             entity.HasOne(d => d.ResolvedByNavigation).WithMany(p => p.AppealResolvedByNavigations)
                 .HasForeignKey(d => d.ResolvedBy)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_resolved_by");
 
-            entity.HasOne(d => d.ResultSubmission).WithMany(p => p.Appeals)
-                .HasForeignKey(d => d.ResultSubmissionId)
-                .OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_appeal_submission");
-
             entity.HasOne(d => d.PerformanceEvaluation).WithMany(p => p.Appeals)
                 .HasForeignKey(d => d.PerformanceEvaluationId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_evaluation");
+
+            entity.HasOne(d => d.Work).WithMany()
+                .HasForeignKey(d => d.WorkId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_work");
+
+            entity.HasOne(d => d.RiskEvent).WithMany()
+                .HasForeignKey(d => d.RiskEventId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_risk_event");
 
             entity.Property(e => e.Status)
                 .HasColumnType("appeal_status")
@@ -766,6 +790,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("id");
             entity.Property(e => e.AppealId).HasColumnName("appeal_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.IsResponseEvidence)
+                .HasDefaultValue(false)
+                .HasColumnName("is_response_evidence");
             entity.Property(e => e.FileName)
                 .HasMaxLength(255)
                 .HasColumnName("file_name");

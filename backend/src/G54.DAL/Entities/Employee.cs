@@ -35,6 +35,8 @@ public partial class Employee
 
     public virtual Account? Account { get; set; }
 
+    public virtual ICollection<Appeal> AppealForwardedByNavigations { get; set; } = new List<Appeal>();
+
     public virtual ICollection<Appeal> AppealResolvedByNavigations { get; set; } = new List<Appeal>();
 
     public virtual ICollection<Appeal> Appeals { get; set; } = new List<Appeal>();

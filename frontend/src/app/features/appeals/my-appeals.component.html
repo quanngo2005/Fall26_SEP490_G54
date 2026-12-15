@@ -46,9 +46,9 @@
             </div>
             @if (!selectedAppeal()) {
               <div class="ui-page-actions">
-                <button type="button" class="button button-primary" (click)="openSubmit()">
-                  {{localization.appeals.submitAppeal}}
-                </button>
+                <a class="button button-primary" routerLink="/my-evaluation">
+                  {{localization.appeals.goToMyEvaluation}}
+                </a>
               </div>
             }
           </header>
@@ -80,12 +80,12 @@
               type="button"
               role="tab"
               class="ui-tab tab-btn"
-              [class.is-active]="activeTab() === 'UNDER_REVIEW'"
-              [attr.aria-selected]="activeTab() === 'UNDER_REVIEW'"
-              (click)="setTab('UNDER_REVIEW')"
+              [class.is-active]="activeTab() === 'FORWARDED'"
+              [attr.aria-selected]="activeTab() === 'FORWARDED'"
+              (click)="setTab('FORWARDED')"
             >
-              {{localization.appeals.underReview}}
-              <span class="ui-tab-count tab-count">{{counts().underReview}}</span>
+              {{localization.appeals.forwardedTab}}
+              <span class="ui-tab-count tab-count">{{counts().forwarded}}</span>
             </button>
             <button
               type="button"
@@ -114,6 +114,12 @@
             </div>
             @if (!selectedAppeal()) {
               <app-ui-select
+                [options]="typeOptions()"
+                [value]="typeFilter()"
+                [ariaLabel]="localization.appeals.filterType"
+                (valueChange)="setType($event)"
+              />
+              <app-ui-select
                 [options]="periodOptions()"
                 [value]="periodFilter()"
                 [ariaLabel]="localization.appeals.filterPeriod"
@@ -136,6 +142,7 @@
                   <thead>
                     <tr>
                       <th scope="col">{{localization.appeals.code}}</th>
+                      <th scope="col">{{localization.appeals.typeLabel}}</th>
                       @if (!selectedAppeal()) {
                         <th scope="col">{{localization.appeals.subject}}</th>
                       }
@@ -161,13 +168,20 @@
                         (keydown.enter)="selectAppeal(item)"
                       >
                         <td class="col-code">{{code(item)}}</td>
+                        <td>
+                          <app-status-badge [tone]="typeTone(item.appealType)">
+                            {{typeLabel(item.appealType)}}
+                          </app-status-badge>
+                        </td>
                         @if (!selectedAppeal()) {
                           <td class="col-mono">{{subject(item)}}</td>
                         }
                         <td class="col-nowrap">{{item.filedAt | appDate: 'DD/MM/YYYY HH:mm'}}</td>
                         @if (!selectedAppeal()) {
                           <td>
-                            {{item.resolvedByEmployeeName ?? localization.appeals.notAvailable}}
+                            {{item.resolvedByEmployeeName ??
+                                item.forwardedByEmployeeName ??
+                                localization.appeals.notAvailable}}
                           </td>
                         }
                         <td>
@@ -183,7 +197,7 @@
                       </tr>
                     } @empty {
                       <tr>
-                        <td [attr.colspan]="selectedAppeal() ? 3 : 6" class="ui-empty-cell">
+                        <td [attr.colspan]="selectedAppeal() ? 4 : 7" class="ui-empty-cell">
                           {{loading() ? localization.appeals.loading : localization.appeals.empty}}
                         </td>
                       </tr>
@@ -228,10 +242,6 @@
           </div>
         }
       </div>
-
-      @if (submitOpen()) {
-        <app-appeal-submit-modal (submitted)="onSubmitted()" (dismissed)="submitOpen.set(false)" />
-      }
     </main>
   </div>
 </div>

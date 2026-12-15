@@ -448,13 +448,16 @@ internal static class AutomaticNotifications
             filer.Id);
     }
 
-    /// <summary>A reviewer decided an evaluation appeal (ACCEPT / ADJUST / REJECT).</summary>
+    /// <summary>An evaluation appeal was returned by DM, forwarded, accepted/rejected by QA/BM, or synced to Head Office.</summary>
     public static NotificationDraft EvaluationAppealDecided(Appeal appeal, EvaluationPeriod period, Employee resolver, string decision, string? note)
     {
         var (title, outcome) = decision switch
         {
             "ACCEPT" => ("Khiếu nại đánh giá được chấp nhận", "đã được chấp nhận"),
-            "ADJUST" => ("Khiếu nại đánh giá yêu cầu điều chỉnh", "được chấp nhận điều chỉnh"),
+            "RETURN" => ("Khiếu nại đánh giá được DM trả về", "được Trưởng phòng trả về"),
+            "FORWARD_BM" => ("Khiếu nại đã được chuyển tiếp lên Giám đốc chi nhánh", "đã được chuyển tiếp lên Giám đốc chi nhánh"),
+            "FORWARD_QA" => ("Khiếu nại đã được chuyển tiếp cho QA", "đã được chuyển tiếp cho bộ phận QA"),
+            "HEAD_OFFICE_SYNCED" => ("Khiếu nại công việc đã được gửi Hội sở & đồng bộ Core Banking", "đã được Giám đốc chi nhánh gửi Hội sở đồng bộ Core Banking"),
             _ => ("Khiếu nại đánh giá bị từ chối", "đã bị từ chối"),
         };
 

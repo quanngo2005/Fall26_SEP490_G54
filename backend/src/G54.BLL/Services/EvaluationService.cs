@@ -712,7 +712,7 @@ public sealed partial class EvaluationService(
             : await LoadQuantitativeScoresAsync(employees, previousPeriod, cancellationToken);
     }
 
-    /// <summary>The employee of every appeal still in progress against a result submitted inside the period (one entry per appeal).</summary>
+    /// <summary>The employee of every appeal still in progress against an evaluation in the period (one entry per appeal).</summary>
     private async Task<List<Guid>> LoadOpenAppealEmployeesAsync(
         List<Guid> employeeIds,
         EvaluationPeriod? period,
@@ -723,17 +723,14 @@ public sealed partial class EvaluationService(
             return [];
         }
 
-        var periodStart = StartOfBusinessDay(period.StartDate);
-        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
         return await db.Appeals
             .AsNoTracking()
             .Where(a => employeeIds.Contains(a.EmployeeId)
-                && (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview)
-                && ((a.ResultSubmission != null
-                        && a.ResultSubmission.SubmittedAt >= periodStart
-                        && a.ResultSubmission.SubmittedAt < periodEndExclusive)
-                    || (a.PerformanceEvaluation != null
-                        && a.PerformanceEvaluation.EvaluationPeriodId == period.Id)))
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)
+                && a.PerformanceEvaluation.EvaluationPeriodId == period.Id)
             .Select(a => a.EmployeeId)
             .ToListAsync(cancellationToken);
     }
@@ -3722,12 +3719,13 @@ public sealed partial class EvaluationService(
         var appealDeadline = effectiveLockDate.AddDays(appealWindowDays).ToDateTime(new TimeOnly(23, 59, 59), DateTimeKind.Utc);
         var remainingDays = Math.Max(0, (int)Math.Ceiling((appealDeadline - now.UtcDateTime).TotalDays));
         var evalStatus = (existingEvaluation?.Status ?? PerformanceEvaluationStatus.Draft).ToEnumString();
-        var isCalculated = existingEvaluation?.Status == PerformanceEvaluationStatus.Calculated && !isStaticSnapshot;
-        var canAppeal = isCalculated && remainingDays > 0;
-        var appealDeadlineText = isCalculated && remainingDays > 0
+        var canAppealStatus = existingEvaluation?.Status is PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed;
+        var isAppealOpen = canAppealStatus && !isStaticSnapshot;
+        var canAppeal = isAppealOpen && remainingDays > 0;
+        var appealDeadlineText = canAppeal
             ? $"23:59 {appealDeadline.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
             : "—";
-        if (!isCalculated)
+        if (!isAppealOpen)
         {
             remainingDays = 0;
         }

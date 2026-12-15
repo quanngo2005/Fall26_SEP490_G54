@@ -59,17 +59,32 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         return submission;
     }
 
-    private void AddAppeal(AppealStatus status, ResultSubmission submission) =>
+    private void AddAppeal(AppealStatus status, Guid periodId)
+    {
+        var evalId = Guid.NewGuid();
+        var empId = Guid.NewGuid();
+        _db.PerformanceEvaluations.Add(new PerformanceEvaluation
+        {
+            Id = evalId,
+            EmployeeId = empId,
+            EvaluationPeriodId = periodId,
+            EvaluationProfileId = Guid.NewGuid(),
+            Status = PerformanceEvaluationStatus.Disputed,
+            UpdatedAt = Now,
+        });
         _db.Appeals.Add(new Appeal
         {
             Id = Guid.NewGuid(),
-            EmployeeId = Guid.NewGuid(),
-            ResultSubmissionId = submission.Id,
+            EmployeeId = empId,
+            PerformanceEvaluationId = evalId,
+            AppealType = AppealTargetTypes.Work,
+            WorkId = Guid.NewGuid(),
             Reason = "reason",
             Status = status,
             FiledAt = Now,
             UpdatedAt = Now,
         });
+    }
 
     [Fact]
     public async Task Create_StoresOpenPeriod()
@@ -146,11 +161,21 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         var period = await AddPeriodAsync();
         AddSubmission(SubmissionStatus.UnderReview, Now);
         AddSubmission(SubmissionStatus.Submitted, Now);
-        var rejected = AddSubmission(SubmissionStatus.Rejected, Now);
-        var outside = AddSubmission(SubmissionStatus.Rejected, Now.AddMonths(-3));
-        AddAppeal(AppealStatus.Open, rejected);
-        AddAppeal(AppealStatus.Accepted, rejected);
-        AddAppeal(AppealStatus.Open, outside);
+        var otherPeriod = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "OTHER-PERIOD",
+            Name = "Other",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 1, 31),
+            Status = PeriodStatus.Open,
+            UpdatedAt = Now,
+        };
+        _db.EvaluationPeriods.Add(otherPeriod);
+        AddAppeal(AppealStatus.Open, period.Id);
+        AddAppeal(AppealStatus.Accepted, period.Id);
+        AddAppeal(AppealStatus.Open, otherPeriod.Id);
         await _db.SaveChangesAsync();
 
         var result = await Service.CloseAsync(period.Id);
@@ -158,7 +183,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         Assert.Equal("IN_REVIEW", result.Status);
         Assert.Equal(2, result.PendingInReviewResults);
         Assert.Equal(1, result.OpenDisputes);
-        Assert.Equal(PeriodStatus.InReview, (await _db.EvaluationPeriods.SingleAsync()).Status);
+        Assert.Equal(PeriodStatus.InReview, (await _db.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
     }
 
     [Theory]

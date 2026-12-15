@@ -249,15 +249,16 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         }
 
         var inPeriod = ResultSubmissionPeriodScope.InPeriod(periodId, period.StartDate, period.EndDate);
-        var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(db.ResultSubmissions, periodId, period.StartDate, period.EndDate);
         var pendingResults = await db.ResultSubmissions
             .Where(r => r.Status == SubmissionStatus.Submitted || r.Status == SubmissionStatus.UnderReview)
             .Where(inPeriod)
             .CountAsync(cancellationToken);
         var openDisputes = await db.Appeals.CountAsync(
-            a => (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview)
-                && ((a.ResultSubmissionId != null && submissionsInPeriod.Contains(a.ResultSubmissionId.Value))
-                    || (a.PerformanceEvaluation != null && a.PerformanceEvaluation.EvaluationPeriodId == periodId)),
+            a => (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)
+                && a.PerformanceEvaluation.EvaluationPeriodId == periodId,
             cancellationToken);
 
         period.Status = PeriodStatus.InReview;

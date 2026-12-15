@@ -357,6 +357,21 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
             new NoStorage(),
             NullLogger<RiskEventScreenService>.Instance);
 
+        var linkedWork = new Work
+        {
+            Id = Guid.NewGuid(),
+            AssigneeEmployeeId = _makerId,
+            CreatedBy = qa.EmployeeId,
+            Code = "WK-QR-001",
+            Title = "Work QR",
+            Status = WorkStatus.InProgress,
+            Priority = WorkPriority.Medium,
+            AssignedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        db.Works.Add(linkedWork);
+        await db.SaveChangesAsync();
+
         var recorded = await new RiskEventService(db, NullLogger<RiskEventService>.Instance, TimeProvider.System).CreateAsync(
             new CreateRiskEventRequestDto
             {
@@ -367,6 +382,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
                 // The screens send the Vietnamese offset; Postgres only stores offset 0.
                 OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToOffset(TimeSpan.FromHours(7)),
                 PenaltyPoints = 4m,
+                WorkCode = linkedWork.Code,
                 Record = true,
             },
             qa.EmployeeId);

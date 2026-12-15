@@ -23,7 +23,8 @@ describe('AppealService', () => {
   it('lists appeals with every filter as a query parameter and joins the statuses', () => {
     service
       .list({
-        status: ['OPEN', 'UNDER_REVIEW'],
+        status: ['OPEN', 'FORWARDED_TO_BM'],
+        appealType: 'WORK',
         scope: 'TEAM',
         periodId: 'p1',
         jobPositionId: 'j1',
@@ -33,7 +34,8 @@ describe('AppealService', () => {
       .subscribe((page) => expect(page.totalCount).toBe(7));
     const request = http.expectOne((r) => r.url === base);
     expect(request.request.method).toBe('GET');
-    expect(request.request.params.get('status')).toBe('OPEN,UNDER_REVIEW');
+    expect(request.request.params.get('status')).toBe('OPEN,FORWARDED_TO_BM');
+    expect(request.request.params.get('appealType')).toBe('WORK');
     expect(request.request.params.get('scope')).toBe('TEAM');
     expect(request.request.params.get('periodId')).toBe('p1');
     expect(request.request.params.get('jobPositionId')).toBe('j1');
@@ -56,11 +58,32 @@ describe('AppealService', () => {
     request.flush(envelope({ id: 'a 1', reason: 'r', evidences: [] }));
   });
 
-  it('files an appeal for a submission as multipart', () => {
+  it('loads eligible works with optional search query', () => {
+    service.getEligibleWorks('ev1', ' W-01 ').subscribe((works) => expect(works.length).toBe(1));
+    const request = http.expectOne(
+      (r) => r.url === `${environment.apiUrl}/evaluations/ev1/appeals/eligible-works`,
+    );
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('search')).toBe('W-01');
+    request.flush(envelope([{ workId: 'w1' }]));
+  });
+
+  it('loads eligible risk events for an evaluation', () => {
+    service.getEligibleRiskEvents('ev1').subscribe((events) => expect(events.length).toBe(1));
+    const request = http.expectOne(
+      `${environment.apiUrl}/evaluations/ev1/appeals/eligible-risk-events`,
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush(envelope([{ riskEventId: 'r1' }]));
+  });
+
+  it('files an evaluation appeal as multipart', () => {
     const form = new FormData();
-    form.append('reason', 'because');
-    service.createForSubmission('s1', form).subscribe((detail) => expect(detail.id).toBe('a1'));
-    const request = http.expectOne(`${environment.apiUrl}/submissions/s1/appeals`);
+    form.append('appealType', 'WORK');
+    form.append('workId', 'w1');
+    form.append('reason', 'Mismatch in Core Banking');
+    service.createForEvaluation('ev1', form).subscribe((detail) => expect(detail.id).toBe('a1'));
+    const request = http.expectOne(`${environment.apiUrl}/evaluations/ev1/appeals`);
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toBe(form);
     request.flush(envelope({ id: 'a1' }));
@@ -73,14 +96,51 @@ describe('AppealService', () => {
     request.flush(envelope({ id: 'a1', status: 'WITHDRAWN' }));
   });
 
-  it('posts a decision with its note', () => {
+  it('posts DM review action', () => {
     service
-      .decide('a1', { decision: 'REJECT', note: 'Kết quả đúng' })
-      .subscribe((result) => expect(result.decision).toBe('REJECT'));
-    const request = http.expectOne(`${base}/a1/decision`);
+      .dmReview('a1', { action: 'FORWARD', note: 'Verified' })
+      .subscribe((detail) => expect(detail.status).toBe('FORWARDED_TO_BM'));
+    const request = http.expectOne(`${base}/a1/dm-review`);
     expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ decision: 'REJECT', note: 'Kết quả đúng' });
-    request.flush(envelope({ decision: 'REJECT', appeal: { id: 'a1' } }));
+    expect(request.request.body).toEqual({ action: 'FORWARD', note: 'Verified' });
+    request.flush(envelope({ id: 'a1', status: 'FORWARDED_TO_BM' }));
+  });
+
+  it('posts QA decision as multipart', () => {
+    const form = new FormData();
+    form.append('decision', 'ACCEPT');
+    service.qaDecide('a1', form).subscribe((detail) => expect(detail.status).toBe('ACCEPTED'));
+    const request = http.expectOne(`${base}/a1/qa-decision`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe(form);
+    request.flush(envelope({ id: 'a1', status: 'ACCEPTED' }));
+  });
+
+  it('posts BM reject as multipart', () => {
+    const form = new FormData();
+    form.append('note', 'Evidence does not match');
+    service.bmReject('a1', form).subscribe((detail) => expect(detail.status).toBe('REJECTED'));
+    const request = http.expectOne(`${base}/a1/bm-reject`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe(form);
+    request.flush(envelope({ id: 'a1', status: 'REJECTED' }));
+  });
+
+  it('submits forwarded work appeals to head office', () => {
+    service
+      .submitWorkAppealsToHeadOffice({ periodId: 'p1', note: 'Batch sync' })
+      .subscribe((result) => expect(result.processedCount).toBe(2));
+    const request = http.expectOne(`${base}/work/submit-to-head-office`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ periodId: 'p1', note: 'Batch sync' });
+    request.flush(
+      envelope({
+        processedCount: 2,
+        updatedWorkCodes: ['W-01', 'W-02'],
+        recalculatedEvaluationIds: ['ev1'],
+        appeals: [],
+      }),
+    );
   });
 
   it('fetches evidence as a blob from the API origin so the bearer token is attached', () => {
