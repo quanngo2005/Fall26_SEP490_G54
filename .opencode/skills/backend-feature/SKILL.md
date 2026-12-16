@@ -38,7 +38,7 @@ Strict dependency direction: `G54.Api -> G54.BLL -> G54.DAL`. `G54.DbMigrator ->
    - Use `[ApiController]` and an explicit root plural kebab-case route `[Route("kpi-definitions")]` — **never** use `/api/...` prefixes or `[controller]` tokens (`BE-23` blocks).
    - Require `[Authorize]` and `[HasPermission(resource, action, scope)]` (see Authorization below).
    - Add accurate `[ProducesResponseType]` attributes. Delegate directly to BLL services.
-7. **Frontend Auth Interceptor Sync (Mandatory)**: When introducing a new authenticated root route segment (e.g. `/ranking-slot-quotas`, `/call-recordings`), add it to the allowlist regex in `frontend/src/app/core/auth.interceptor.ts` and `auth.interceptor.spec.ts` (`SEC-FE-H04` blocks drift).
+7. **Frontend Auth Interceptor Sync (Mandatory)**: When introducing a new authenticated root route segment (e.g. `/ranking-slot-quotas`), add it to the allowlist regex in `frontend/src/app/core/auth.interceptor.ts` and `auth.interceptor.spec.ts` (`SEC-FE-H04` blocks drift).
 8. **Tests (`G54.UnitTests`)**:
    - Write BLL unit tests covering happy path, validation, period locks, RBAC/IDOR (`403`/`404`), and conflicts (`409`).
    - Write controller/HTTP tests proving route binding, HTTP status codes, and `ApiResponse<T>` wire envelopes.

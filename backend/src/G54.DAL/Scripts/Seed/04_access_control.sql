@@ -60,9 +60,6 @@ INSERT INTO permission (id, code, name, resource, action) VALUES
  ('5eed0000-0000-0000-0009-000000000030', 'RECONCILIATION_READ', 'Xem đối soát giao dịch', 'reconciliation', 'read'),
  ('5eed0000-0000-0000-0009-000000000031', 'ROLE_UPDATE', 'Quản lý tài khoản và vai trò', 'role', 'update'),
  ('5eed0000-0000-0000-0009-000000000032', 'WORK_TYPE_MANAGE', 'Quản lý loại công việc', 'work-type', 'manage'),
- ('5eed0000-0000-0000-0009-000000000033', 'AI_REVIEW_FLAG_READ', 'Xem đoạn ghi âm cần nghe lại', 'ai_review_flag', 'read'),
- ('5eed0000-0000-0000-0009-000000000034', 'AI_REVIEW_FLAG_REVIEW', 'Xác nhận hoặc bỏ qua đoạn ghi âm cần nghe lại', 'ai_review_flag', 'review'),
- ('5eed0000-0000-0000-0009-000000000035', 'CALL_RECORDING_PLAY', 'Nghe ghi âm cuộc gọi', 'call_recording', 'play'),
  ('5eed0000-0000-0000-0009-000000000036', 'SERVICE_RATING_IMPORT_MANAGE', 'Import đánh giá dịch vụ', 'service_rating_import', 'manage'),
  ('5eed0000-0000-0000-0009-000000000037', 'CAMPAIGN_CONTACT',    'Cập nhật liên hệ khách hàng chiến dịch', 'campaign_customer', 'update')
 ON CONFLICT DO NOTHING;
@@ -119,7 +116,7 @@ FROM (VALUES
     ('BRANCH_MANAGER', 'EVALUATION_PROFILE_APPROVE', 'All'), ('BRANCH_MANAGER', 'WORK_TYPE_APPROVE', 'All'),
     ('BRANCH_MANAGER', 'EVALUATION_FINALIZE', 'Branch'),
 
-    -- QA / Inspector: quality control, risk events, reconciliation, AI call triage, imports.
+    -- QA / Inspector: quality control, risk events, reconciliation, imports.
     ('VERIFIER', 'SUBMISSION_READ', 'Dept'), ('VERIFIER', 'VERIFICATION_DECIDE', 'Dept'),
     ('VERIFIER', 'KPI_READ', 'All'), ('VERIFIER', 'EVALUATION_READ', 'Own'), ('VERIFIER', 'NOTIFICATION_READ', 'Own'),
     ('VERIFIER', 'QUALITY_FLAG_CREATE', 'All'), ('VERIFIER', 'QUALITY_FLAG_READ', 'All'),
@@ -128,7 +125,6 @@ FROM (VALUES
     ('VERIFIER', 'RISK_EVENT_CREATE', 'All'), ('VERIFIER', 'RISK_EVENT_READ', 'All'), ('VERIFIER', 'RISK_EVENT_CONFIRM', 'All'),
     ('VERIFIER', 'RISK_EVENT_DISMISS', 'All'), ('VERIFIER', 'RISK_EVENT_RESOLVE', 'All'), ('VERIFIER', 'RISK_EVENT_REVERSE', 'All'),
     ('VERIFIER', 'RECONCILIATION_READ', 'All'),
-    ('VERIFIER', 'AI_REVIEW_FLAG_READ', 'All'), ('VERIFIER', 'AI_REVIEW_FLAG_REVIEW', 'All'), ('VERIFIER', 'CALL_RECORDING_PLAY', 'All'),
     ('VERIFIER', 'TRANSACTION_IMPORT_MANAGE', 'All'), ('VERIFIER', 'SERVICE_RATING_IMPORT_MANAGE', 'All')
 ) AS m(role_code, permission_code, scope)
 UNION ALL
