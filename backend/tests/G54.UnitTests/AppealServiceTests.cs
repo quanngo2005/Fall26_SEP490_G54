@@ -594,16 +594,6 @@ public sealed class AppealServiceTests
 
         public Task<Stream> OpenEvidenceReadAsync(string filePath, CancellationToken cancellationToken = default)
             => Task.FromResult<Stream>(new MemoryStream());
-
-        public Task<string> StoreCallRecordingAsync(IFormFile file, string relativePath, CancellationToken cancellationToken = default)
-            => Task.FromResult("00");
-
-        public Task<Stream> OpenCallRecordingReadAsync(string relativePath, CancellationToken cancellationToken = default)
-            => Task.FromResult<Stream>(new MemoryStream());
-
-        public void DeleteCallRecording(string relativePath)
-        {
-        }
     }
 
     private sealed class FakePermissionService : IPermissionService
