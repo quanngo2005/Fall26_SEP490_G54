@@ -60,6 +60,13 @@ public partial class TargetAssignment
     /// </summary>
     public string? ValueSource { get; set; }
 
+    /// <summary>
+    /// <see cref="TargetKinds.Primary"/> (the part that adds up to the BM's number) or <see cref="TargetKinds.Secondary"/>
+    /// (a DM stretch target on top of it). The children-sum trigger only adds up children of the parent's kind, and
+    /// the model's query filter returns primary rows unless a query asks for the secondary ones.
+    /// </summary>
+    public string TargetKind { get; set; } = TargetKinds.Primary;
+
     public virtual ICollection<ActualProgress> ActualProgresses { get; set; } = new List<ActualProgress>();
 
     public virtual BusinessObjective? BusinessObjective { get; set; }

@@ -1,0 +1,113 @@
+@let text = localization.targetPlan.version;
+<section class="review" [attr.aria-label]="text.impactTitle">
+  @if (message(); as m) {
+    <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+  }
+  @if (waiting().length > 0) {
+    <section class="box">
+      <h3>{{text.waitingTitle}}</h3>
+      <ul>
+        @for (d of waiting(); track d.departmentId) {
+          <li>
+            <span>{{d.name}}</span>
+            <button type="button" class="link" (click)="remind(d.departmentId)">
+              {{text.remind}}
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+  @if (store.isDraft()) {
+    <section class="box">
+      <h3>{{text.impactTitle}}</h3>
+      @if (impact(); as i) {
+        @if (i.departments.length === 0) {
+          <p class="muted">{{text.noChange}}</p>
+        } @else {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{text.colUnit}}</th>
+                  <th scope="col">{{localization.targetPlan.progress.kpi}}</th>
+                  <th scope="col">{{text.colPeriod}}</th>
+                  <th scope="col">{{text.colOldNew}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of i.departments; track c.kpiId + c.departmentId + c.periodCode) {
+                  <tr>
+                    <th scope="row">{{c.departmentName}}</th>
+                    <td>{{c.kpiCode}}</td>
+                    <td>{{c.periodCode}}</td>
+                    <td>
+                      {{amount(c.kpiId, c.oldValue)}} → <b>{{amount(c.kpiId, c.newValue)}}</b>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @if (i.employees.length > 0) {
+          <h3>{{text.employeesTitle}}</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{text.colEmployee}}</th>
+                  <th scope="col">{{localization.targetPlan.progress.kpi}}</th>
+                  <th scope="col">{{text.colPeriod}}</th>
+                  <th scope="col">{{text.colOldNew}}</th>
+                  <th scope="col">{{text.colActual}}</th>
+                  <th scope="col">{{text.colPercent}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (e of i.employees; track e.employeeId + e.kpiId + e.periodCode) {
+                  <tr [class.warn]="e.belowActual">
+                    <th scope="row">{{e.employeeCode}} · {{e.employeeName}}</th>
+                    <td>{{e.kpiCode}}</td>
+                    <td>{{e.periodCode}}</td>
+                    <td>
+                      {{amount(e.kpiId, e.oldValue)}} → <b>{{amount(e.kpiId, e.newValue)}}</b>
+                    </td>
+                    <td>{{amount(e.kpiId, e.actual)}}</td>
+                    <td>
+                      {{e.oldPercent ?? '—'}}% → {{e.newPercent ?? '—'}}%
+                      @if (e.belowActual) {
+                        <small>⚠ {{text.belowActual}}</small>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <label class="reason">
+          {{text.reasonLabel}}
+          <textarea
+            class="input"
+            rows="2"
+            [value]="reason()"
+            (input)="reason.set($any($event.target).value)"
+          ></textarea>
+        </label>
+        <div class="actions">
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="busy() || i.departments.length === 0"
+            (click)="apply()"
+          >
+            {{text.apply}}
+          </button>
+        </div>
+      } @else if (busy()) {
+        <p class="muted" role="status">{{localization.targetPlan.loading}}</p>
+      }
+    </section>
+  }
+</section>

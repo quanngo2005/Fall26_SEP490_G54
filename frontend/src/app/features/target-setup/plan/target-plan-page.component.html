@@ -45,7 +45,7 @@
               <button
                 type="button"
                 class="tb"
-                [disabled]="!store.isDraft()"
+                [disabled]="!store.canShape()"
                 [attr.aria-expanded]="menu() === 'save'"
                 (click)="toggleMenu('save')"
               >
@@ -115,10 +115,86 @@
             {{localization.targetPlan.list.backToList}}
           </button>
         </div>
+      } @else if (
+        store.plan()?.status === 'ACTIVE' && mode() === 'progress' && !store.isVersion()
+      ) {
+        <div
+          class="view-switch"
+          role="radiogroup"
+          [attr.aria-label]="localization.targetPlan.progress.title"
+        >
+          @for (v of modes; track v) {
+            <button
+              type="button"
+              role="radio"
+              class="tb"
+              [class.on]="mode() === v"
+              [attr.aria-checked]="mode() === v"
+              (click)="mode.set(v)"
+            >
+              {{v === 'progress'
+                  ? localization.targetPlan.progress.viewProgress
+                  : localization.targetPlan.progress.viewPlan}}
+            </button>
+          }
+        </div>
+        <app-plan-progress
+          [plan]="store.plan()!"
+          (createVersion)="createVersion($event)"
+          (openVersion)="openVersion($event)"
+        />
       } @else {
+        @if (store.versionDetail(); as v) {
+          @let vt = localization.targetPlan.version;
+          <section class="version-bar" [attr.aria-label]="vt.title">
+            <div>
+              <h2>
+                {{vt.heading.replace('{n}', '' + v.number).replace('{name}', v.name)}}
+                <span class="badge" [attr.data-version]="v.status">{{localization.targetPlan.list.versionStatus[v.status]}}</span>
+              </h2>
+              <p class="muted">
+                {{v.status === 'DRAFT' ? vt.hint : vt.reasonLabel + ': ' + (v.reason ?? '')}}
+              </p>
+            </div>
+            <div class="version-actions">
+              @if (v.status === 'DRAFT' || v.status === 'PENDING_DM') {
+                <button type="button" class="button button-secondary" (click)="discardVersion()">
+                  {{v.status === 'DRAFT' ? vt.discard : vt.cancel}}
+                </button>
+              }
+              <button type="button" class="button button-secondary" (click)="closeVersion()">
+                {{vt.close}}
+              </button>
+            </div>
+          </section>
+        } @else if (store.plan()?.status === 'ACTIVE') {
+          <div
+            class="view-switch"
+            role="radiogroup"
+            [attr.aria-label]="localization.targetPlan.progress.title"
+          >
+            @for (v of modes; track v) {
+              <button
+                type="button"
+                role="radio"
+                class="tb"
+                [class.on]="mode() === v"
+                [attr.aria-checked]="mode() === v"
+                (click)="mode.set(v)"
+              >
+                {{v === 'progress'
+                    ? localization.targetPlan.progress.viewProgress
+                    : localization.targetPlan.progress.viewPlan}}
+              </button>
+            }
+          </div>
+        }
         <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
-            @let done = (s === 'year' && yearDone()) || (s === 'quarter' && quarterDone());
+            @let done =
+              (s === 'year' && yearDone()) ||
+              (s === 'quarter' && quarterDone()) ||
+              (s === 'month' && monthDone());
             <button
               type="button"
               class="step"
@@ -128,7 +204,10 @@
               (click)="goTo(s)"
             >
               <i>{{done ? '✓' : i + 1}}</i
-              >{{localization.targetPlan.steps[s].replace('{year}', '' + store.year())}}
+              >{{(s === 'publish' && store.isVersion()
+                  ? localization.targetPlan.steps.review
+                  : localization.targetPlan.steps[s]
+                ).replace('{year}', '' + store.year())}}
               @if (stepProgress(s); as p) {
                 <small class="step-count">{{p}}</small>
               }
@@ -137,7 +216,16 @@
         </nav>
 
         <section class="tiles">
-          @if (step() === 'quarter') {
+          @if (step() === 'month') {
+            <div class="tile" data-tone="ok">
+              <span>{{localization.targetPlan.tiles.monthEntered}}</span>
+              <b>{{counts().monthEntered}}/{{counts().monthRows}}</b>
+            </div>
+            <div class="tile" data-tone="err">
+              <span>{{localization.targetPlan.tiles.monthOpen}}</span>
+              <b>{{counts().monthRows - counts().monthEntered}}</b>
+            </div>
+          } @else if (step() === 'quarter') {
             <div class="tile" data-tone="warn">
               <span>{{localization.targetPlan.tiles.quarterRows}}</span>
               <b>{{counts().quarterRows - counts().quarterOpen}}/{{counts().quarterRows}}</b>
@@ -160,10 +248,12 @@
               ><b>{{counts().missingCells}}</b>
             </div>
           }
-          <div class="tile" data-tone="info">
-            <span>{{localization.targetPlan.tiles.suggested}}</span
-            ><b>{{suggestedCount()}}</b>
-          </div>
+          @if (step() !== 'month') {
+            <div class="tile" data-tone="info">
+              <span>{{localization.targetPlan.tiles.suggested}}</span
+              ><b>{{suggestedCount()}}</b>
+            </div>
+          }
         </section>
 
         @if (store.message(); as m) {
@@ -249,7 +339,12 @@
               </button>
             </span>
             <span class="grow"></span>
-            @if (step() === 'year') {
+            @if (step() === 'year' && store.canShape()) {
+              <button type="button" class="tb" (click)="showWizard.set(true)">
+                {{localization.targetPlan.wizard.open}}
+              </button>
+            }
+            @if (step() === 'year' && !store.isVersion()) {
               <span class="menu-anchor">
                 <button
                   type="button"
@@ -276,93 +371,116 @@
                 }
               </span>
             }
-            <span class="menu-anchor">
-              <button
-                type="button"
-                class="tb accent"
-                [disabled]="!store.isDraft()"
-                [attr.aria-expanded]="menu() === 'suggest'"
-                (click)="toggleMenu('suggest')"
-              >
-                ✦ {{localization.targetPlan.suggest}}
-              </button>
-              @if (menu() === 'suggest') {
-                <div
-                  class="menu wide"
-                  role="dialog"
-                  [attr.aria-label]="localization.targetPlan.suggest"
+            @if (!store.isVersion()) {
+              <span class="menu-anchor">
+                <button
+                  type="button"
+                  class="tb accent"
+                  [disabled]="!store.isDraft()"
+                  [attr.aria-expanded]="menu() === 'suggest'"
+                  (click)="toggleMenu('suggest')"
                 >
-                  @if (step() === 'year') {
-                    <label>
-                      {{localization.targetPlan.branchMethod.replace('{year}', '' + store.year())}}
-                      <select class="select" (change)="setBranchMethod($any($event.target).value)">
-                        @for (m of branchMethods; track m) {
-                          <option [value]="m" [selected]="store.prefs().branchMethod === m">
-                            {{localization.targetPlan.methods.branch[m]}}
-                          </option>
-                        }
-                      </select>
-                    </label>
-                    @if (
-                      store.prefs().branchMethod === 'PCT_ACTUAL' ||
-                      store.prefs().branchMethod === 'PCT_TARGET'
-                    ) {
+                  ✦ {{localization.targetPlan.suggest}}
+                </button>
+                @if (menu() === 'suggest') {
+                  <div
+                    class="menu wide"
+                    role="dialog"
+                    [attr.aria-label]="localization.targetPlan.suggest"
+                  >
+                    @if (step() === 'year') {
                       <label>
-                        x (%)
-                        <input
-                          class="input"
-                          inputmode="decimal"
-                          [value]="store.prefs().pct"
-                          (change)="setPct($any($event.target).value)"
-                        />
+                        {{localization.targetPlan.branchMethod.replace('{year}', '' + store.year())}}
+                        <select
+                          class="select"
+                          (change)="setBranchMethod($any($event.target).value)"
+                        >
+                          @for (m of branchMethods; track m) {
+                            <option [value]="m" [selected]="store.prefs().branchMethod === m">
+                              {{localization.targetPlan.methods.branch[m]}}
+                            </option>
+                          }
+                        </select>
+                      </label>
+                      @if (
+                        store.prefs().branchMethod === 'PCT_ACTUAL' ||
+                        store.prefs().branchMethod === 'PCT_TARGET'
+                      ) {
+                        <label>
+                          x (%)
+                          <input
+                            class="input"
+                            inputmode="decimal"
+                            [value]="store.prefs().pct"
+                            (change)="setPct($any($event.target).value)"
+                          />
+                        </label>
+                      }
+                      <label>
+                        {{localization.targetPlan.deptMethod}}
+                        <select class="select" (change)="setDeptMethod($any($event.target).value)">
+                          @for (m of deptMethods; track m) {
+                            <option [value]="m" [selected]="store.prefs().deptMethod === m">
+                              {{localization.targetPlan.methods.dept[m]}}
+                            </option>
+                          }
+                        </select>
+                      </label>
+                    } @else if (step() === 'quarter') {
+                      <label>
+                        {{localization.targetPlan.quarterMethod}}
+                        <select
+                          class="select"
+                          (change)="setQuarterMethod($any($event.target).value)"
+                        >
+                          @for (m of quarterMethods; track m) {
+                            <option [value]="m" [selected]="store.prefs().quarterMethod === m">
+                              {{localization.targetPlan.methods.quarter[m]}}
+                            </option>
+                          }
+                        </select>
+                      </label>
+                    } @else {
+                      <label>
+                        {{localization.targetPlan.monthMethod}}
+                        <select class="select" (change)="setMonthMethod($any($event.target).value)">
+                          @for (m of monthMethods; track m) {
+                            <option [value]="m" [selected]="store.prefs().monthMethod === m">
+                              {{localization.targetPlan.methods.month[m]}}
+                            </option>
+                          }
+                        </select>
                       </label>
                     }
                     <label>
-                      {{localization.targetPlan.deptMethod}}
-                      <select class="select" (change)="setDeptMethod($any($event.target).value)">
-                        @for (m of deptMethods; track m) {
-                          <option [value]="m" [selected]="store.prefs().deptMethod === m">
-                            {{localization.targetPlan.methods.dept[m]}}
+                      {{localization.targetPlan.rounding}}
+                      <select class="select" (change)="setStep($any($event.target).value)">
+                        @for (s of roundSteps; track s) {
+                          <option [value]="s" [selected]="store.prefs().moneyStep === s">
+                            {{roundLabel(s)}}
                           </option>
                         }
                       </select>
                     </label>
-                  } @else {
-                    <label>
-                      {{localization.targetPlan.quarterMethod}}
-                      <select class="select" (change)="setQuarterMethod($any($event.target).value)">
-                        @for (m of quarterMethods; track m) {
-                          <option [value]="m" [selected]="store.prefs().quarterMethod === m">
-                            {{localization.targetPlan.methods.quarter[m]}}
-                          </option>
-                        }
-                      </select>
-                    </label>
-                  }
-                  <label>
-                    {{localization.targetPlan.rounding}}
-                    <select class="select" (change)="setStep($any($event.target).value)">
-                      @for (s of roundSteps; track s) {
-                        <option [value]="s" [selected]="store.prefs().moneyStep === s">
-                          {{roundLabel(s)}}
-                        </option>
-                      }
-                    </select>
-                  </label>
-                  <button type="button" class="button button-primary" (click)="fillEmpty()">
-                    {{localization.targetPlan.fillEmpty}}
-                  </button>
-                </div>
-              }
-            </span>
-            <button
-              type="button"
-              class="tb danger"
-              [disabled]="!suggestedCount() || !store.isDraft()"
-              (click)="clearSuggested()"
-            >
-              ✕ {{localization.targetPlan.clearSuggested}}{{suggestedCount() ? ' (' + suggestedCount() + ')' : ''}}
-            </button>
+                    <button type="button" class="button button-primary" (click)="fillEmpty()">
+                      {{localization.targetPlan.fillEmpty}}
+                    </button>
+                  </div>
+                }
+              </span>
+              <button
+                type="button"
+                class="tb danger"
+                [disabled]="!suggestedCount() || !store.isDraft()"
+                (click)="clearSuggested()"
+              >
+                ✕
+                {{(step() === 'month'
+                    ? localization.targetPlan.monthStep.clearAll
+                    : localization.targetPlan.clearSuggested) +
+                    (suggestedCount() ? ' (' + suggestedCount() + ')' : '')}}
+              </button>
+            }
             <button
               type="button"
               class="tb"
@@ -422,7 +540,7 @@
               [compareTwoYears]="store.prefs().compareTwoYears"
               (notify)="onNotify($event)"
             />
-            @if (store.isDraft()) {
+            @if (store.canShape()) {
               <div class="add-row">
                 <button
                   type="button"
@@ -443,8 +561,19 @@
               (notify)="onNotify($event)"
             />
           }
+          @case ('month') {
+            <app-plan-month
+              [view]="view()"
+              [query]="query()"
+              [filter]="filter()"
+              [compareTwoYears]="store.prefs().compareTwoYears"
+              (notify)="onNotify($event)"
+            />
+          }
           @case ('publish') {
-            @if (setup(); as state) {
+            @if (store.isVersion()) {
+              <app-plan-version-review (applied)="closeVersion()" />
+            } @else if (setup(); as state) {
               <app-publish-step
                 [branchYearId]="state.branchYearId!"
                 [year]="store.year()"
@@ -452,7 +581,7 @@
                 [departments]="departments()"
                 [publishing]="publishing()"
                 [error]="publishError()"
-                (back)="goTo('quarter')"
+                (back)="goTo('month')"
                 (publish)="askPublish()"
               />
             }
@@ -460,9 +589,11 @@
         }
 
         <footer class="plan-foot">
-          <span class="draft">{{store.plan()?.status === 'ACTIVE'
-              ? localization.targetPlan.published
-              : localization.targetPlan.draft}}</span>
+          <span class="draft">{{store.versionDetail()
+              ? localization.targetPlan.list.versionStatus[store.versionDetail()!.status]
+              : store.plan()?.status === 'ACTIVE'
+                ? localization.targetPlan.published
+                : localization.targetPlan.draft}}</span>
           @if (store.saving()) {
             <span class="muted" role="status">{{localization.targetPlan.saving}}</span>
           }
@@ -485,14 +616,36 @@
               type="button"
               class="button button-primary"
               [disabled]="!quarterDone()"
+              (click)="goTo('month')"
+            >
+              {{localization.targetPlan.nextMonth}}
+            </button>
+          } @else if (step() === 'month') {
+            <button type="button" class="button button-secondary" (click)="goTo('quarter')">
+              {{localization.targetPlan.backQuarter}}
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="!monthDone()"
               (click)="goTo('publish')"
             >
-              {{localization.targetPlan.nextPublish}}
+              {{store.isVersion()
+                  ? localization.targetPlan.nextReview
+                  : localization.targetPlan.nextPublish}}
             </button>
           }
         </footer>
       }
 
+      @if (showWizard() && store.plan(); as plan) {
+        <app-plan-setup-wizard
+          [plan]="plan"
+          [moneyStep]="store.prefs().moneyStep"
+          (applied)="store.setPlan($event)"
+          (closed)="showWizard.set(false)"
+        />
+      }
       @if (showAddKpi() && store.plan(); as plan) {
         <app-plan-add-kpi-modal
           [year]="plan.year"

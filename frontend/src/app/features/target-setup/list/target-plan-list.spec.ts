@@ -83,7 +83,25 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
     'deleteDraft',
     'deleteYear',
   ]);
-  api.list.and.returnValue(of([summary(2027, 'DRAFT'), summary(2026, 'ACTIVE')]));
+  api.list.and.returnValue(
+    of([
+      summary(2027, 'DRAFT'),
+      {
+        ...summary(2026, 'ACTIVE'),
+        versions: [
+          {
+            id: 'pv1',
+            number: 1,
+            name: 'Ban hành 2026',
+            status: 'APPLIED',
+            reason: null,
+            appliedAt: '2026-01-05T02:00:00Z',
+            appliedByName: 'BM',
+          },
+        ],
+      },
+    ]),
+  );
   api.listDrafts.and.returnValue(
     of([{ id: 'v1', name: 'Bản 1', updatedAt: '2026-12-07T03:30:00Z', updatedByName: 'BM' }]),
   );
@@ -141,6 +159,25 @@ describe('TargetPlanListPageComponent', () => {
     expect(rows[0].textContent).toContain('Nháp');
     expect(rows[1].textContent).toContain('Đã phát hành');
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('drops down the plans of a year and opens one', () => {
+    const toggles = page.querySelectorAll('button.expand') as NodeListOf<HTMLButtonElement>;
+    toggles[1].click();
+    fixture.detectChanges();
+
+    expect(page.querySelector('.drawer')).toBeNull();
+    const items = page.querySelector('.plan-items') as HTMLElement;
+    expect(items.textContent).toContain('#1 · Ban hành 2026');
+    expect(items.textContent).toContain('Đang áp dụng');
+    (items.querySelector('button') as HTMLButtonElement).click();
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026], {});
+
+    toggles[0].click();
+    fixture.detectChanges();
+    expect((page.querySelector('.plan-items') as HTMLElement).textContent).toContain(
+      'Bản nháp đang soạn',
+    );
   });
 
   it('opens the detail drawer with the saved versions when a row is clicked', () => {
@@ -227,7 +264,7 @@ describe('TargetPlanListPageComponent', () => {
     expect(options.some((o) => o.status === null)).toBeTrue();
 
     dialog.triggerEventHandler('created', 2028);
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028], {});
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028], { queryParams: { wizard: 1 } });
   });
 });
 
@@ -294,5 +331,23 @@ describe('PlanCreateDialogComponent', () => {
     expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
     expect(api.create).toHaveBeenCalledWith('br1', 2028, ['k1']);
     expect(created).toEqual([2028]);
+  });
+
+  it('lists the KPIs by group and creates the plan with the ones ticked', () => {
+    const boxes = fixture.nativeElement.querySelectorAll(
+      '.kpi-pick input',
+    ) as NodeListOf<HTMLInputElement>;
+    expect(boxes.length).toBe(2);
+    expect(boxes[0].checked).toBeTrue();
+    expect(boxes[1].checked).toBeFalse();
+    boxes[1].click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.kpi-pick').textContent).toContain('Đã chọn 2 KPI');
+
+    const submit = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Tạo và bắt đầu chia'))!;
+    submit.click();
+    expect(api.create.calls.mostRecent().args[2].length).toBe(2);
   });
 });

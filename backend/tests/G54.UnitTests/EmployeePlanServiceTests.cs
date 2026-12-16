@@ -183,6 +183,75 @@ public sealed class EmployeePlanServiceTests
     }
 
     [Fact]
+    public async Task SaveCells_PrimaryOverTheDepartment_IsKeptAsADraft()
+    {
+        var f = await CreateAsync();
+
+        // the over part is only blocked at publish, so numbers can be moved between employees one cell at a time
+        var plan = await f.Service.SaveCellsAsync(
+            Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 300m, null), new EmployeePlanCellInput(f.SumKpi, f.EmpB, 150m, null)), UserId, Ct);
+
+        Assert.Equal(450m, plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Sum(e => e.Year.Value ?? 0m));
+    }
+
+    [Fact]
+    public async Task SaveSecondary_AddsAStretchOnTop_SplitLikeThePrimaryQuarters()
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 400m, null)), UserId, Ct);
+        await f.Service.SaveQuartersAsync(
+            new SaveEmployeePlanQuartersRequest(f.DeptId, 2027, [new(f.SumKpi, f.EmpA, [null, 100m, 100m, 100m], null)]), UserId, Ct);
+        SaveEmployeePlanSecondaryRequest Secondary(Guid kpi, decimal? year, IReadOnlyList<decimal>? quarters) =>
+            new(f.DeptId, 2027, [new EmployeePlanSecondaryInput(kpi, f.EmpA, year, quarters)]);
+
+        var plan = await f.Service.SaveSecondaryAsync(Secondary(f.SumKpi, 30m, null), UserId, Ct);
+
+        var kpi = plan.Kpis.Single(k => k.KpiId == f.SumKpi);
+        var secondary = kpi.Employees.Single(e => e.EmployeeId == f.EmpA).Secondary!;
+        Assert.Equal(30m, secondary.Year);
+        Assert.Equal([0m, 10m, 10m, 10m], secondary.Quarters);
+        Assert.Equal(400m, kpi.Employees.Sum(e => e.Year.Value ?? 0m));
+        Assert.Equal(5, await f.Db.TargetAssignments.IgnoreQueryFilters().CountAsync(t => t.TargetKind == TargetKinds.Secondary && t.EmployeeId == f.EmpA));
+
+        plan = await f.Service.SaveSecondaryAsync(Secondary(f.SumKpi, 40m, [0m, 0m, 20m, 20m]), UserId, Ct);
+        Assert.Equal([0m, 0m, 20m, 20m], plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Single(e => e.EmployeeId == f.EmpA).Secondary!.Quarters);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveSecondaryAsync(Secondary(f.SumKpi, 40m, [10m, 10m, 10m, 0m]), UserId, Ct));
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveSecondaryAsync(Secondary(f.AvgKpi, 1m, null), UserId, Ct));
+        var locked = await Assert.ThrowsAsync<ConflictException>(() => f.Service.SaveSecondaryAsync(Secondary(f.SumKpi, 40m, [10m, 10m, 10m, 10m]), UserId, Ct));
+        Assert.Equal(ErrorCodes.PeriodLocked, locked.ErrorCode);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveSecondaryAsync(
+            new SaveEmployeePlanSecondaryRequest(f.DeptId, 2027, [new(f.SumKpi, f.EmpA, 1m, null), new(f.SumKpi, f.EmpA, 2m, null)]), UserId, Ct));
+
+        // no primary target needed: an even split over the open quarters, in whole steps of 10 million VND
+        plan = await f.Service.SaveSecondaryAsync(
+            new SaveEmployeePlanSecondaryRequest(f.DeptId, 2027, [new(f.SumKpi, f.EmpB, 100_000_000m, null)]), UserId, Ct);
+        var other = plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Single(e => e.EmployeeId == f.EmpB).Secondary!;
+        Assert.Equal(0m, other.Quarters[0]);
+        Assert.Equal(100_000_000m, other.Quarters.Sum(q => q ?? 0m));
+        Assert.All(other.Quarters, q => Assert.Equal(0m, q!.Value % 10_000_000m));
+        plan = await f.Service.SaveSecondaryAsync(
+            new SaveEmployeePlanSecondaryRequest(f.DeptId, 2027, [new(f.SumKpi, f.EmpB, 0m, null)]), UserId, Ct);
+        Assert.Null(plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Single(e => e.EmployeeId == f.EmpB).Secondary);
+
+        plan = await f.Service.SaveSecondaryAsync(Secondary(f.SumKpi, null, null), UserId, Ct);
+        Assert.Null(plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Single(e => e.EmployeeId == f.EmpA).Secondary);
+        Assert.Equal(0, await f.Db.TargetAssignments.IgnoreQueryFilters().CountAsync(t => t.TargetKind == TargetKinds.Secondary));
+    }
+
+    [Fact]
+    public async Task Delete_AlsoRemovesTheSecondaryTargets()
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 400m, null)), UserId, Ct);
+        await f.Service.SaveSecondaryAsync(
+            new SaveEmployeePlanSecondaryRequest(f.DeptId, 2027, [new EmployeePlanSecondaryInput(f.SumKpi, f.EmpA, 40m, null)]), UserId, Ct);
+
+        await f.Service.DeleteAsync(f.DeptId, 2027, UserId, Ct);
+
+        Assert.Equal(0, await f.Db.TargetAssignments.IgnoreQueryFilters().CountAsync(t => t.EmployeeId != null));
+    }
+
+    [Fact]
     public async Task SaveCells_AverageKpi_KeepsTheYearInEveryQuarter_AndNullRemovesIt()
     {
         var f = await CreateAsync();

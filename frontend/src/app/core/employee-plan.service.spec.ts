@@ -63,6 +63,84 @@ describe('EmployeePlanService', () => {
     quarters.flush(ok({}));
   });
 
+  it('saves secondary targets', () => {
+    service
+      .saveSecondary('d1', 2027, [{ kpiId: 'k1', employeeId: 'e1', year: 40, quarters: null }])
+      .subscribe();
+    const request = http.expectOne(`${base}/employee-plan/secondary`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({
+      departmentId: 'd1',
+      year: 2027,
+      rows: [{ kpiId: 'k1', employeeId: 'e1', year: 40, quarters: null }],
+    });
+    request.flush(ok({}));
+  });
+
+  it('reads and confirms the re-split of a BM version', () => {
+    let revision: unknown = 'unset';
+    service.getRevision('d1', 2026).subscribe((r) => (revision = r));
+    const get = http.expectOne((r) => r.url === `${base}/employee-plan/revision`);
+    expect(get.request.params.get('departmentId')).toBe('d1');
+    expect(get.request.params.get('year')).toBe('2026');
+    get.flush(ok(null));
+    expect(revision).toBeNull();
+
+    service
+      .confirmRevision('d1', 'v3', [{ kpiId: 'k1', employeeId: 'e1', values: [180] }])
+      .subscribe();
+    const put = http.expectOne(`${base}/employee-plan/revision`);
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({
+      departmentId: 'd1',
+      versionId: 'v3',
+      rows: [{ kpiId: 'k1', employeeId: 'e1', values: [180] }],
+    });
+    put.flush(ok({ status: 'CONFIRMED' }));
+
+    let failed = false;
+    service.getRevision('d1', 2026).subscribe({ error: () => (failed = true) });
+    http
+      .expectOne((r) => r.url === `${base}/employee-plan/revision`)
+      .flush({ success: false, message: 'x' });
+    expect(failed).toBeTrue();
+  });
+
+  it('reads and saves a transfer of targets', () => {
+    service.getTransfer('d1', 2026, null, null).subscribe();
+    const pickers = http.expectOne((r) => r.url === `${base}/employee-plan/transfer`);
+    expect(pickers.request.params.has('fromEmployeeId')).toBeFalse();
+    expect(pickers.request.params.has('fromMonth')).toBeFalse();
+    pickers.flush(ok({ kpis: [] }));
+
+    service.getTransfer('d1', 2026, 'e1', 12).subscribe();
+    const get = http.expectOne((r) => r.url === `${base}/employee-plan/transfer`);
+    expect(get.request.params.get('fromEmployeeId')).toBe('e1');
+    expect(get.request.params.get('fromMonth')).toBe('12');
+    get.flush(ok({ kpis: [] }));
+
+    const request = {
+      departmentId: 'd1',
+      year: 2026,
+      fromEmployeeId: 'e1',
+      fromMonth: 12,
+      reason: 'Nghỉ việc',
+      secondaryMode: null,
+      kpis: [
+        {
+          kpiId: 'k1',
+          moves: [13],
+          receivers: [{ employeeId: 'e2', values: [13] }],
+          secondary: null,
+        },
+      ],
+    };
+    service.saveTransfer(request).subscribe();
+    const put = http.expectOne({ method: 'PUT', url: `${base}/employee-plan/transfer` });
+    expect(put.request.body).toEqual(request);
+    put.flush(ok({ kpis: [] }));
+  });
+
   it('deletes the year draft, publishes and adjusts with a reason', () => {
     service.deleteYear('d1', 2027).subscribe();
     const del = http.expectOne((r) => r.url === `${base}/employee-plan` && r.method === 'DELETE');

@@ -1,0 +1,104 @@
+.state {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #8a5300;
+
+  &[data-status='CONFIRMED'],
+  &[data-status='APPLIED'] {
+    color: #0b7a2a;
+  }
+}
+
+.message {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #e3f5e8;
+  color: #0b7a2a;
+  font-size: 13px;
+
+  &[data-kind='error'] {
+    background: #fde7e6;
+    color: #b42318;
+  }
+}
+
+.card {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+
+  h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  h3 {
+    margin: 12px 0 6px;
+    font-size: 13px;
+  }
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+
+  h2 {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.num {
+  text-align: right;
+
+  .input {
+    width: 110px;
+    text-align: right;
+  }
+}
+
+tfoot tr {
+  font-weight: 600;
+  color: #b42318;
+
+  &[data-ok='true'] {
+    color: #0b7a2a;
+  }
+}
+
+.muted {
+  color: var(--text-muted, #64748b);
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}

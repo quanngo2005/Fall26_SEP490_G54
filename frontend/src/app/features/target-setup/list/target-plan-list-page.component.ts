@@ -9,7 +9,7 @@ import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetPlanDraftItem, YearPlanSummary } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { fetchAllPages } from '../../target-overview/target-overview.utils';
+import { fetchAllPages } from '../../../core/period.utils';
 import { defaultPlanYear } from '../plan/plan-engine';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
 
@@ -48,6 +48,8 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   protected readonly renamingId = signal<string | null>(null);
   protected readonly renameText = signal('');
   protected readonly showCreate = signal(false);
+  /** The year whose plans (published versions, the draft in progress) are dropped down under its row. */
+  protected readonly expanded = signal<number | null>(null);
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   /** Years with a plan (not selectable) plus this year and the next ones, oldest first. */
@@ -121,6 +123,10 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
         },
         error: (error: HttpErrorResponse) => this.fail(error),
       });
+  }
+
+  protected toggle(year: number): void {
+    this.expanded.update((open) => (open === year ? null : year));
   }
 
   // ---------------------------------------------------------------- drawer
@@ -235,9 +241,10 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
 
   // ---------------------------------------------------------------- rows
 
+  /** A new year opens on its setup wizard (KPIs per department, suggested numbers). */
   protected onCreated(year: number): void {
     this.showCreate.set(false);
-    this.openPlan(year);
+    void this.router.navigate(['/target-setup', year], { queryParams: { wizard: 1 } });
   }
 
   /** 'done' when every KPI has it, 'part' when some do, '' when none (or no KPI). */

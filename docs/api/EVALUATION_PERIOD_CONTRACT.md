@@ -109,8 +109,8 @@ Body:
 { "code": "2026-10", "name": "Tháng 10/2026", "periodType": "MONTH", "parentPeriodId": null, "startDate": "2026-10-01", "endDate": "2026-10-31" }
 ```
 
-- `code` ≤ 50 ký tự, duy nhất; `name` ≤ 150; `periodType` ∈ `YEAR | HALF_YEAR | QUARTER | MONTH | WEEK | DAY`; `endDate` ≥ `startDate`. Sai là 400 `VALIDATION_ERROR`.
-- Phân cấp (khớp trigger `validate_evaluation_period`): `YEAR` không có kỳ cha; loại khác bắt buộc có `parentPeriodId`, kỳ cha phải đúng cấp trực tiếp (`HALF_YEAR`→`YEAR`, `QUARTER`→`HALF_YEAR`, `MONTH`→`QUARTER`, `DAY`→`MONTH`; `WEEK` chỉ cần có kỳ cha) và ngày của kỳ nằm trong ngày của kỳ cha. Vi phạm là 400 `VALIDATION_ERROR`.
+- `code` ≤ 50 ký tự, duy nhất; `name` ≤ 150; `periodType` ∈ `YEAR | QUARTER | MONTH | WEEK | DAY`; `endDate` ≥ `startDate`. Sai là 400 `VALIDATION_ERROR`.
+- Phân cấp (khớp trigger `validate_evaluation_period`): `YEAR` không có kỳ cha; `HALF_YEAR` không còn dùng (400); loại khác bắt buộc có `parentPeriodId`, kỳ cha phải đúng cấp trực tiếp (`QUARTER`→`YEAR`, `MONTH`→`QUARTER`, `DAY`→`MONTH`; `WEEK` chỉ cần có kỳ cha) và ngày của kỳ nằm trong ngày của kỳ cha. Vi phạm là 400 `VALIDATION_ERROR`.
 - `parentPeriodId` không tồn tại: 404.
 - Trùng `code`: 409 `CONFLICT`.
 
@@ -118,11 +118,11 @@ Body:
 
 ## 5b. `POST /evaluation-periods/years`
 
-Tạo trọn bộ kỳ của một năm trong một lần (năm, 2 nửa năm, 4 quý, đều `OPEN`) để import chỉ tiêu năm mới. Quyền: `target:manage`, `Branch` (kỳ dùng chung toàn hệ thống nên chỉ cấp chi nhánh trở lên).
+Tạo trọn bộ kỳ của một năm trong một lần (năm, 4 quý, 12 tháng, đều `OPEN`) để import chỉ tiêu năm mới. Quyền: `target:manage`, `Branch` (kỳ dùng chung toàn hệ thống nên chỉ cấp chi nhánh trở lên).
 
-Body: `{ "year": 2027 }` (2000 - 2100, sai là 400 `VALIDATION_ERROR`). Mã kỳ: `2027`, `2027-H1`, `2027-H2`, `2027-Q1..Q4`. Năm đã tồn tại: 409 `CONFLICT`.
+Body: `{ "year": 2027 }` (2000 - 2100, sai là 400 `VALIDATION_ERROR`). Mã kỳ: `2027`, `2027-Q1..Q4`, `2027-01..12`. Từ 13/12/2026 không còn cấp nửa năm: quý nằm trực tiếp dưới năm, tháng dưới quý. Năm đã tồn tại: 409 `CONFLICT`.
 
-201: `data` = `{ "yearPeriodId": "…", "year": 2027, "createdCount": 7 }`.
+201: `data` = `{ "yearPeriodId": "…", "year": 2027, "createdCount": 17 }`.
 
 ## 6. `POST /evaluation-periods/{id}/close`
 

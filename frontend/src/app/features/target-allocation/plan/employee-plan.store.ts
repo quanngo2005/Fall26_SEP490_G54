@@ -10,6 +10,7 @@ import {
   EmployeePlanDraftItem,
   EmployeePlanKpi,
   EmployeePlanQuarterInput,
+  EmployeePlanSecondaryInput,
   EmployeePlanSnapshot,
   EmployeePlanSource,
 } from '../../../core/employee-plan.models';
@@ -134,6 +135,110 @@ export class EmployeePlanStore {
   /** KPIs an employee carries (eligible for). */
   kpisOf(employeeId: string): EmployeePlanKpi[] {
     return this.kpis().filter((k) => k.employees.some((e) => e.employeeId === employeeId));
+  }
+
+  /** Preserves each (kpiId, employeeId) prior-year history so removing and re-adding a row keeps last year's figures. */
+  private readonly historyCache = new Map<string, PlanHistory[]>();
+
+  private historyKey(kpiId: string, employeeId: string): string {
+    return `${kpiId}:${employeeId}`;
+  }
+
+  private cacheHistory(kpiId: string, employeeId: string, history: PlanHistory[]): void {
+    if (history.length > 0) {
+      this.historyCache.set(this.historyKey(kpiId, employeeId), history);
+    }
+  }
+
+  /** Add an employee row to a KPI (or a KPI row to an employee) so DM can assign a target. */
+  addEmployeeToKpi(kpiId: string, employeeId: string): void {
+    const kpi = this.kpis().find((k) => k.kpiId === kpiId);
+    if (!kpi || kpi.employees.some((e) => e.employeeId === employeeId)) {
+      return;
+    }
+    kpi.employees.push({
+      employeeId,
+      year: { value: null, source: null },
+      quarters: [
+        { value: null, source: null },
+        { value: null, source: null },
+        { value: null, source: null },
+        { value: null, source: null },
+      ],
+      history: this.historyCache.get(this.historyKey(kpiId, employeeId)) ?? [],
+    });
+    this.version.update((v) => v + 1);
+  }
+
+  /** Remove an employee row from a KPI (clears their target value if set, then removes the row). */
+  removeEmployeeFromKpi(kpiId: string, employeeId: string): void {
+    const kpi = this.kpis().find((k) => k.kpiId === kpiId);
+    if (!kpi) {
+      return;
+    }
+    const idx = kpi.employees.findIndex((e) => e.employeeId === employeeId);
+    if (idx < 0) {
+      return;
+    }
+    this.cacheHistory(kpiId, employeeId, kpi.employees[idx].history);
+    const hadValue = kpi.employees[idx].year.value !== null;
+    kpi.employees.splice(idx, 1);
+    if (hadValue) {
+      this.saveCells([{ kpiId, employeeId, value: null, source: null }]);
+    } else {
+      this.version.update((v) => v + 1);
+    }
+  }
+
+  /** Remove all employee rows from a KPI (clears every assigned value on that KPI). */
+  removeAllEmployeesFromKpi(kpiId: string): void {
+    const kpi = this.kpis().find((k) => k.kpiId === kpiId);
+    if (!kpi || kpi.employees.length === 0) {
+      return;
+    }
+    for (const e of kpi.employees) {
+      this.cacheHistory(kpiId, e.employeeId, e.history);
+    }
+    const toClear = kpi.employees
+      .filter((e) => e.year.value !== null)
+      .map((e) => ({
+        kpiId,
+        employeeId: e.employeeId,
+        value: null as number | null,
+        source: null,
+      }));
+    kpi.employees.splice(0, kpi.employees.length);
+    if (toClear.length) {
+      this.saveCells(toClear);
+    } else {
+      this.version.update((v) => v + 1);
+    }
+  }
+
+  /** Remove all KPI rows from an employee (clears every assigned value for that employee). */
+  removeAllKpisFromEmployee(employeeId: string): void {
+    const toClear: EmployeePlanCellInput[] = [];
+    let removedAny = false;
+    for (const kpi of this.kpis()) {
+      const idx = kpi.employees.findIndex((e) => e.employeeId === employeeId);
+      if (idx < 0) {
+        continue;
+      }
+      this.cacheHistory(kpi.kpiId, employeeId, kpi.employees[idx].history);
+      if (kpi.employees[idx].year.value !== null) {
+        toClear.push({ kpiId: kpi.kpiId, employeeId, value: null, source: null });
+      }
+      kpi.employees.splice(idx, 1);
+      removedAny = true;
+    }
+    if (!removedAny) {
+      return;
+    }
+    if (toClear.length) {
+      this.saveCells(toClear);
+    } else {
+      this.version.update((v) => v + 1);
+    }
   }
 
   /** Employees with no number: they are not assigned the KPI (not an error). */
@@ -290,6 +395,11 @@ export class EmployeePlanStore {
   }
 
   setPlan(plan: EmployeePlan): void {
+    for (const kpi of plan.kpis) {
+      for (const emp of kpi.employees) {
+        this.cacheHistory(kpi.kpiId, emp.employeeId, emp.history);
+      }
+    }
     this.plan.set(plan);
     this.dirty.set(new Set());
     this.version.update((v) => v + 1);
@@ -322,6 +432,13 @@ export class EmployeePlanStore {
       return;
     }
     this.run(this.api.saveQuarters(this.departmentId()!, this.year(), rows));
+  }
+
+  /** Secondary (stretch) targets on top of the primary split; editable until the year is sent. */
+  saveSecondary(rows: EmployeePlanSecondaryInput[]): void {
+    if (rows.length && !this.isSent()) {
+      this.run(this.api.saveSecondary(this.departmentId()!, this.year(), rows));
+    }
   }
 
   undo(): void {

@@ -121,13 +121,18 @@ export class PlanBarsComponent extends LocalizedComponent {
 
 const TARGET = '#2a78d6';
 const ACTUAL = '#eb6834';
-/** Chart frame (viewBox 640 × 250): plot area and the x of each of the 12 quarters. */
+/** Chart frame (viewBox 640 × 300): plot area and the x of each period. */
 const PLOT_TOP = 34;
-const PLOT_BOTTOM = 196;
-const qx = (i: number) => 64 + (i * 560) / 11;
+const PLOT_BOTTOM = 246;
+const xAt = (i: number, points: number) => 64 + (i * 560) / (points - 1);
 
 /** Polyline point lists of the consecutive non-null values (a null breaks the line). */
-function runs(values: (number | null)[], start: number, y: (v: number) => number): string[] {
+function runs(
+  values: (number | null)[],
+  start: number,
+  y: (v: number) => number,
+  qx: (i: number) => number,
+): string[] {
   const out: string[] = [];
   let run: string[] = [];
   values.forEach((v, i) => {
@@ -166,7 +171,7 @@ function runs(values: (number | null)[], start: number, y: (v: number) => number
       >
     </figcaption>
   </header>
-  <svg viewBox="0 0 640 250" role="img" [attr.aria-label]="label()">
+  <svg viewBox="0 0 640 300" role="img" [attr.aria-label]="label()">
     <rect
       [attr.x]="chart().planX"
       [attr.y]="top - 14"
@@ -182,7 +187,7 @@ function runs(values: (number | null)[], start: number, y: (v: number) => number
       <text x="50" [attr.y]="g.y + 4" class="tick end">{{g.text}}</text>
     }
     @for (b of chart().dividers; track $index) {
-      <line [attr.x1]="b" [attr.x2]="b" [attr.y1]="top - 14" y2="236" class="divider" />
+      <line [attr.x1]="b" [attr.x2]="b" [attr.y1]="top - 14" y2="286" class="divider" />
     }
     @for (p of chart().target; track $index) {
       <polyline [attr.points]="p" fill="none" [attr.stroke]="colors.target" stroke-width="2.5" />
@@ -214,11 +219,11 @@ function runs(values: (number | null)[], start: number, y: (v: number) => number
     @for (v of chart().values; track $index) {
       <text [attr.x]="v.x" [attr.y]="v.y" class="val">{{v.text}}</text>
     }
-    @for (q of chart().quarters; track $index) {
-      <text [attr.x]="q.x" y="214" class="tick mid">{{q.text}}</text>
+    @for (q of chart().periods; track $index) {
+      <text [attr.x]="q.x" y="264" class="tick mid">{{q.text}}</text>
     }
     @for (y of chart().years; track $index) {
-      <text [attr.x]="y.x" y="232" class="year">{{y.text}}</text>
+      <text [attr.x]="y.x" y="282" class="year">{{y.text}}</text>
     }
   </svg>
 </figure>
@@ -230,8 +235,10 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
   readonly target = input.required<(number | null)[]>();
   /** Quarter actuals of the two previous years, oldest first (8 values). */
   readonly actual = input.required<(number | null)[]>();
-  /** The 4 quarters of the plan year. */
+  /** The 4 quarters (or 12 months) of the plan year. */
   readonly plan = input.required<(number | null)[]>();
+  /** Actuals achieved so far in the plan year (4 quarters or 12 months, optional). */
+  readonly planActual = input<(number | null)[]>([]);
   /** The two previous years, oldest first. */
   readonly years = input.required<number[]>();
   readonly heading = input('');
@@ -239,6 +246,8 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
   /** Number without unit (axis, labels); `format` adds the unit (tooltips). */
   readonly tick = input<(v: number) => string>((v) => `${v}`);
   readonly format = input<(v: number) => string>((v) => `${v}`);
+  /** Periods per year: 4 quarters (the series above have 8 / 4 values) or 12 months (24 / 12). */
+  readonly per = input<4 | 12>(4);
 
   protected readonly colors = { target: TARGET, actual: ACTUAL };
   protected readonly top = PLOT_TOP;
@@ -249,18 +258,24 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
     const target = this.target();
     const actual = this.actual();
     const plan = this.plan();
+    const planActual = this.planActual();
+    const allActual = planActual.length ? [...actual, ...planActual] : actual;
     const tick = this.tick();
     const format = this.format();
     const t = this.localization.targetPlan.chart;
-    const values = [...target, ...actual, ...plan].filter((v): v is number => v !== null);
+    const values = [...target, ...allActual, ...plan].filter((v): v is number => v !== null);
     // round axis steps (1, 2, 2.5 or 5 × 10^n) so the y labels read 0 / 3 / 6 / 9, never 2,9333
     const top = Math.max(1, ...values) * 1.05;
     const step = niceStep(top / 3);
     const lines = Math.ceil(top / step);
     const max = step * lines;
     const y = (v: number) => PLOT_BOTTOM - (v / max) * (PLOT_BOTTOM - PLOT_TOP);
+    const per = this.per();
+    const past = 2 * per;
+    const qx = (i: number) => xAt(i, 3 * per);
+    const prefix = per === 4 ? 'Q' : 'T';
     const years = [...this.years(), this.planYear()];
-    const name = (i: number) => `Q${(i % 4) + 1}/${years[Math.floor(i / 4)]}`;
+    const name = (i: number) => `${prefix}${(i % per) + 1}/${years[Math.floor(i / per)]}`;
     const text = (v: number | null) => (v === null ? '—' : format(v));
     const pastTitle = (i: number) => {
       const reach = target[i] && actual[i] !== null ? (100 * actual[i]!) / target[i]! : null;
@@ -272,31 +287,58 @@ export class PlanQuarterChartComponent extends LocalizedComponent {
       ].join(' · ');
     };
     return {
-      planX: (qx(7) + qx(8)) / 2,
-      dividers: [(qx(3) + qx(4)) / 2, (qx(7) + qx(8)) / 2],
+      planX: (qx(past - 1) + qx(past)) / 2,
+      dividers: [(qx(per - 1) + qx(per)) / 2, (qx(past - 1) + qx(past)) / 2],
       grid: Array.from({ length: lines + 1 }, (_, k) => ({ y: y(step * k), text: tick(step * k) })),
-      target: runs(target, 0, y),
+      target: runs(target, 0, y, qx),
       // the dashed plan line starts from the last past target so the two read as one line
-      plan: runs([target[7] ?? null, ...plan], 7, y).filter((p) => p.includes(' ')),
-      actual: runs(actual, 0, y),
+      plan: runs([target[past - 1] ?? null, ...plan], past - 1, y, qx).filter((p) =>
+        p.includes(' '),
+      ),
+      actual: runs(allActual, 0, y, qx),
       dots: [
         ...target.map((v, i) => ({ v, i, color: TARGET, title: pastTitle(i) })),
         ...actual.map((v, i) => ({ v, i, color: ACTUAL, title: pastTitle(i) })),
         ...plan.map((v, i) => ({
           v,
-          i: 8 + i,
+          i: past + i,
           color: TARGET,
-          title: `${name(8 + i)} · ${t.planYear.replace('{year}', `${this.planYear()}`)} ${text(v)}`,
+          title: `${name(past + i)} · ${t.planYear.replace('{year}', `${this.planYear()}`)} ${text(v)}`,
         })),
+        ...planActual.map((v, i) => {
+          const pVal = plan[i] ?? null;
+          const reach = pVal && v !== null ? (100 * v) / pVal : null;
+          return {
+            v,
+            i: past + i,
+            color: ACTUAL,
+            title: [
+              name(past + i),
+              `${t.planYear.replace('{year}', `${this.planYear()}`)} ${text(pVal)}`,
+              `${t.actual} ${text(v)}`,
+              ...(reach === null ? [] : [t.reach.replace('{pct}', `${Math.round(reach)}%`)]),
+            ].join(' · '),
+          };
+        }),
       ]
         .filter((d) => d.v !== null)
         .map((d) => ({ x: qx(d.i), y: y(d.v!), color: d.color, title: d.title })),
-      values: plan
-        .map((v, i) => ({ v, i }))
-        .filter((p) => p.v !== null)
-        .map((p) => ({ x: qx(8 + p.i), y: y(p.v!) - 10, text: tick(p.v!) })),
-      quarters: Array.from({ length: 12 }, (_, i) => ({ x: qx(i), text: `Q${(i % 4) + 1}` })),
-      years: years.map((yr, k) => ({ x: (qx(4 * k) + qx(4 * k + 3)) / 2, text: `${yr}` })),
+      // 12 month values would overlap: only the quarters carry value labels
+      values:
+        per === 4
+          ? plan
+              .map((v, i) => ({ v, i }))
+              .filter((p) => p.v !== null)
+              .map((p) => ({ x: qx(past + p.i), y: y(p.v!) - 10, text: tick(p.v!) }))
+          : [],
+      // months are labelled every quarter (T1, T4, T7, T10) so the axis stays readable
+      periods: Array.from({ length: 3 * per }, (_, i) => i)
+        .filter((i) => per === 4 || i % 3 === 0)
+        .map((i) => ({ x: qx(i), text: `${prefix}${(i % per) + 1}` })),
+      years: years.map((yr, k) => ({
+        x: (qx(per * k) + qx(per * k + per - 1)) / 2,
+        text: `${yr}`,
+      })),
     };
   });
 }

@@ -4,24 +4,6 @@ namespace G54.BLL.Dtos.TargetAllocation;
 // Target Allocation DTOs (docs/api/TARGET_ALLOCATION_CONTRACT.md)
 // =========================================================================
 
-public sealed record DepartmentYearItemDto(
-    Guid DepartmentId,
-    Guid KpiDefinitionId,
-    decimal TargetValue);
-
-public sealed record AllocateDepartmentsDto(
-    List<DepartmentYearItemDto> Items,
-    string? ChangeReason);
-
-public sealed record QuarterItemDto(
-    Guid QuarterPeriodId,
-    Guid KpiDefinitionId,
-    decimal TargetValue);
-
-public sealed record AllocateQuartersDto(
-    List<QuarterItemDto> Items,
-    string? ChangeReason);
-
 public sealed record TargetNodeDto(
     Guid Id,
     Guid? ParentAssignmentId,
@@ -92,16 +74,6 @@ public sealed record QuarterSplitDto(
     List<QuarterDto> Quarters,
     List<QuarterSplitRowDto> Rows);
 
-public sealed record SaveQuarterSplitRequest(
-    List<SaveQuarterSplitRowRequest> Rows);
-
-public sealed record SaveQuarterSplitRowRequest(
-    Guid KpiId,
-    decimal Q1,
-    decimal Q2,
-    decimal Q3,
-    decimal Q4);
-
 // =========================================================================
 // Phase 2: KPI Allocation DTOs (docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A)
 // =========================================================================
@@ -160,17 +132,6 @@ public sealed record KpiAllocationDto(
     AllocationTotalsDto Totals,
     AllocationRemainingDto Remaining,
     List<DepartmentAllocationMetadataDto> HiddenDepartments);
-
-public sealed record SaveKpiAllocationRequest(
-    List<SaveKpiAllocationDepartmentRequest> Departments);
-
-public sealed record SaveKpiAllocationDepartmentRequest(
-    Guid DepartmentId,
-    decimal Year,
-    decimal Q1,
-    decimal Q2,
-    decimal Q3,
-    decimal Q4);
 
 // =========================================================================
 // Phase 2: Publish DTOs (docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A)
@@ -260,9 +221,6 @@ public sealed record EmployeeAllocationDto(
     AllocationRemainingDto Remaining,
     List<EmployeeAllocationMetadataDto> LockedEmployees);
 
-public sealed record SaveEmployeeAllocationRequest(
-    List<SaveEmployeeAllocationEmployeeRequest> Employees);
-
 public sealed record SaveEmployeeAllocationEmployeeRequest(
     Guid EmployeeId,
     decimal Year,
@@ -284,14 +242,6 @@ public sealed record PublishEmployeesResultDto(
 // written rows are versioned (SUPERSEDED + Version+1) instead of updated in place.
 // =========================================================================
 
-public sealed record AdjustQuarterSplitRequest(
-    List<SaveQuarterSplitRowRequest> Rows,
-    string ChangeReason);
-
-public sealed record AdjustKpiAllocationRequest(
-    List<SaveKpiAllocationDepartmentRequest> Departments,
-    string ChangeReason);
-
 public sealed record AdjustEmployeeAllocationRequest(
     List<SaveEmployeeAllocationEmployeeRequest> Employees,
     string ChangeReason);
@@ -306,31 +256,3 @@ public sealed record RemindDepartmentManagerResultDto(
 // only) and how far tier 3 has gotten. Read-only; reuses the branch-year anchor like quarter-split/allocation.
 // =========================================================================
 
-/// <param name="Achieved">Sum of VALID (reconciled) <c>ActualProgress</c> over the department's whole tree for this
-/// KPI and year; never counts a result still IN_REVIEW.</param>
-/// <param name="AllocatedToEmployeesPercent">Σ employee-year targets ÷ department year target x 100 (0 when tier 3
-/// has not been allocated at all for this department/KPI).</param>
-/// <param name="EmployeesConfirmed">Employees assigned this KPI in this department whose own (employee, year) ack
-/// is CONFIRMED — ack is per employee-year, not per KPI, so this reflects their overall-year confirmation.</param>
-public sealed record ProgressRollupDepartmentRowDto(
-    Guid DepartmentId,
-    string DepartmentName,
-    Guid? DeptYearId,
-    decimal Target,
-    decimal Achieved,
-    decimal AchievedPercent,
-    decimal AllocatedToEmployeesPercent,
-    int EmployeesTotal,
-    int EmployeesConfirmed);
-
-public sealed record ProgressRollupKpiDto(
-    Guid KpiId,
-    string KpiCode,
-    string KpiName,
-    string Unit,
-    List<ProgressRollupDepartmentRowDto> Departments);
-
-public sealed record ProgressRollupDto(
-    Guid BranchYearId,
-    int Year,
-    List<ProgressRollupKpiDto> Kpis);

@@ -3,6 +3,7 @@ using G54.DAL.Entities;
 using G54.DAL.Repositories;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -54,6 +55,9 @@ public static class ServiceCollectionExtensions
         // separate NpgsqlDataSource with different CLR enum types in the same DI container.
         services.AddDbContext<AppDbContext>((sp, options) => options
             .UseNpgsql(dataSource)
+            // target_assignment filters out secondary (DM stretch) rows on purpose: actual progress and feedback only
+            // ever hang off primary rows, so their required navigations are not cut by the filter.
+            .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning))
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));

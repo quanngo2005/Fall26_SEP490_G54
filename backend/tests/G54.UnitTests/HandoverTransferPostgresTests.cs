@@ -123,13 +123,12 @@ public sealed class HandoverTransferPostgresTests : IAsyncLifetime
             UpdatedAt = Now,
         });
 
-        // The schema enforces YEAR > HALF_YEAR > QUARTER > MONTH.
+        // The schema enforces YEAR > QUARTER > MONTH.
         var year = Period("2026", PeriodType.Year, null, new(2026, 1, 1), new(2026, 12, 31));
-        var h1 = Period("2026-H1", PeriodType.HalfYear, year.Id, new(2026, 1, 1), new(2026, 6, 30));
-        var q1 = Period("2026-Q1", PeriodType.Quarter, h1.Id, new(2026, 1, 1), new(2026, 3, 31));
+        var q1 = Period("2026-Q1", PeriodType.Quarter, year.Id, new(2026, 1, 1), new(2026, 3, 31));
         var jan = Period("2026-01", PeriodType.Month, q1.Id, new(2026, 1, 1), new(2026, 1, 31));
         var feb = Period("2026-02", PeriodType.Month, q1.Id, new(2026, 2, 1), new(2026, 2, 28));
-        foreach (var period in new[] { year, h1, q1, jan, feb })
+        foreach (var period in new[] { year, q1, jan, feb })
         {
             db.EvaluationPeriods.Add(period);
             await db.SaveChangesAsync();

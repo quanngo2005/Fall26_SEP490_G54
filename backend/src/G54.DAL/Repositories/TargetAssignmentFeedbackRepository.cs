@@ -6,18 +6,6 @@ namespace G54.DAL.Repositories;
 public sealed class TargetAssignmentFeedbackRepository(AppDbContext dbContext)
     : Repository<TargetAssignmentFeedback>(dbContext), ITargetAssignmentFeedbackRepository
 {
-    public Task<TargetAssignmentFeedback?> GetLatestAsync(Guid targetAssignmentId, CancellationToken ct = default) =>
-        DbSet.AsNoTracking()
-            .Where(f => f.TargetAssignmentId == targetAssignmentId)
-            .OrderByDescending(f => f.CreatedAt)
-            .FirstOrDefaultAsync(ct);
-
-    public async Task<IReadOnlyList<TargetAssignmentFeedback>> ListForTargetAsync(Guid targetAssignmentId, CancellationToken ct = default) =>
-        await DbSet.AsNoTracking()
-            .Where(f => f.TargetAssignmentId == targetAssignmentId)
-            .OrderByDescending(f => f.CreatedAt)
-            .ToListAsync(ct);
-
     public async Task<IReadOnlyDictionary<Guid, TargetAssignmentFeedback>> GetLatestForTargetsAsync(
         IReadOnlyCollection<Guid> targetAssignmentIds, CancellationToken ct = default)
     {

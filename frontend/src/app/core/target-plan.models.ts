@@ -15,6 +15,33 @@ export interface PlanHistory {
   actual: number | null;
   actualQuarters: (number | null)[];
   targetQuarters: (number | null)[];
+  /** 12 items, empty where only quarters are loaded. */
+  actualMonths?: (number | null)[];
+  targetMonths?: (number | null)[];
+}
+
+/** A period of the plan year: the year (index 1), a quarter (1-4) or a month (1-12). */
+export interface PlanPeriod {
+  id: string;
+  code: string;
+  type: 'YEAR' | 'QUARTER' | 'MONTH';
+  index: number;
+  startDate: string;
+  endDate: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'LOCKED' | 'CLOSED';
+  state: 'ENDED' | 'CURRENT' | 'UPCOMING';
+  locked: boolean;
+}
+
+/** A published version of the year plan. */
+export interface PlanVersion {
+  id: string;
+  number: number;
+  name: string;
+  status: 'DRAFT' | 'PENDING_DM' | 'APPLIED' | 'SUPERSEDED';
+  reason: string | null;
+  appliedAt: string | null;
+  appliedByName: string | null;
 }
 
 export interface PlanDepartmentCell {
@@ -25,6 +52,10 @@ export interface PlanDepartmentCell {
   year: PlanValue;
   quarters: PlanValue[];
   history: PlanHistory[];
+  /** 12 month targets. */
+  months?: PlanValue[];
+  /** This year's targets and actuals. */
+  progress?: PlanHistory | null;
 }
 
 export interface PlanKpi {
@@ -42,6 +73,8 @@ export interface PlanKpi {
   quarters: PlanValue[];
   history: PlanHistory[];
   departments: PlanDepartmentCell[];
+  months?: PlanValue[];
+  progress?: PlanHistory | null;
 }
 
 export interface PlanDepartment {
@@ -70,6 +103,8 @@ export interface YearPlan {
   departments: PlanDepartment[];
   kpis: PlanKpi[];
   catalog: PlanCatalogKpi[];
+  periods?: PlanPeriod[];
+  versions?: PlanVersion[];
 }
 
 export interface PlanCellInput {
@@ -77,6 +112,14 @@ export interface PlanCellInput {
   departmentId: string | null;
   value: number | null;
   source: PlanValueSource | null;
+}
+
+/** The 3 months of one quarter (1-4) of a SUM KPI; the branch when `departmentId` is null. */
+export interface PlanMonthInput {
+  kpiId: string;
+  departmentId: string | null;
+  quarter: number;
+  months: (number | null)[];
 }
 
 export interface PlanQuarterInput {
@@ -105,6 +148,8 @@ export interface YearPlanSummary {
   quarterDone: number;
   versionCount: number;
   updatedAt: string | null;
+  /** Published versions, newest first. */
+  versions?: PlanVersion[];
 }
 
 /** One saved version with its plan document (`payload` is a JSON object as text). */
@@ -123,4 +168,91 @@ export interface PlanSnapshot {
   kpiIds: string[];
   cells: PlanCellInput[];
   quarters: PlanQuarterInput[];
+}
+
+/** A number of a version: `applied` is the value in effect; `editable` false for a closed period. */
+export interface VersionValue {
+  value: number | null;
+  applied: number | null;
+  editable: boolean;
+}
+
+/** The branch (`departmentId` null) or a department: year, 4 quarters, 12 months. */
+export interface VersionRow {
+  departmentId: string | null;
+  year: VersionValue;
+  quarters: VersionValue[];
+  months: VersionValue[];
+}
+
+export interface VersionKpi {
+  kpiId: string;
+  code: string;
+  name: string;
+  unit: string;
+  aggregationType: PlanAggregation;
+  branch: VersionRow;
+  departments: VersionRow[];
+}
+
+export interface VersionDepartment {
+  departmentId: string;
+  name: string;
+  changed: boolean;
+  hasEmployeeTargets: boolean;
+  status: 'UNCHANGED' | 'WAITING_DM' | 'CONFIRMED';
+}
+
+/** A version of a published plan (`/target-assignments/year-plan/versions/{id}`). */
+export interface PlanVersionDetail {
+  id: string;
+  number: number;
+  name: string;
+  status: PlanVersion['status'];
+  reason: string | null;
+  branchId: string;
+  year: number;
+  branchYearId: string | null;
+  periods: PlanPeriod[];
+  kpis: VersionKpi[];
+  departments: VersionDepartment[];
+}
+
+export interface VersionCellInput {
+  kpiId: string;
+  departmentId: string | null;
+  periodType: 'YEAR' | 'QUARTER' | 'MONTH';
+  index: number;
+  value: number;
+}
+
+export interface VersionChange {
+  kpiId: string;
+  kpiCode: string;
+  departmentId: string | null;
+  departmentName: string;
+  periodCode: string;
+  oldValue: number;
+  newValue: number;
+}
+
+export interface VersionEmployeeImpact {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentId: string;
+  kpiId: string;
+  kpiCode: string;
+  periodCode: string;
+  oldValue: number;
+  newValue: number;
+  actual: number;
+  oldPercent: number | null;
+  newPercent: number | null;
+  belowActual: boolean;
+}
+
+export interface VersionImpact {
+  departments: VersionChange[];
+  employees: VersionEmployeeImpact[];
 }

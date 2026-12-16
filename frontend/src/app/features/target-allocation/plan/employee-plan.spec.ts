@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -17,6 +18,7 @@ import { EmployeePlanCardsComponent } from './employee-plan-cards.component';
 import { EmployeePlanPageComponent } from './employee-plan-page.component';
 import { EmployeePlanReviewComponent } from './employee-plan-review.component';
 import { EmployeePlanStore } from './employee-plan.store';
+import { EmployeeSecondaryModalComponent } from './employee-secondary-modal.component';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -116,6 +118,7 @@ function planApi(initial: EmployeePlan): jasmine.SpyObj<EmployeePlanService> {
     'get',
     'saveCells',
     'saveQuarters',
+    'saveSecondary',
     'deleteYear',
     'publish',
     'adjust',
@@ -128,6 +131,7 @@ function planApi(initial: EmployeePlan): jasmine.SpyObj<EmployeePlanService> {
   api.get.and.returnValue(of(initial));
   api.saveCells.and.returnValue(of(initial));
   api.saveQuarters.and.returnValue(of(initial));
+  api.saveSecondary.and.returnValue(of(initial));
   api.publish.and.returnValue(of(undefined));
   api.adjust.and.returnValue(of(undefined));
   api.listDrafts.and.returnValue(
@@ -478,6 +482,75 @@ describe('EmployeePlanPageComponent', () => {
     expect(page.textContent).toContain('KPI_CSAT');
   });
 
+  it('adds secondary targets on top of the primary split from the dialog', () => {
+    const withPrimary = plan([
+      sumKpi([
+        { ...cell('e1', 40, 40), secondary: { year: 5, quarters: [1, 1, 1, 2] } },
+        cell('e2', 60, 60),
+      ]),
+      avgKpi([cell('e1', 4, 4.5)]),
+      sumKpi([cell('e1', null, 3), cell('e2', 50, 50)], {
+        kpiId: 'k3',
+        code: 'KPI_NEW',
+        deptYearId: 'dy3',
+        department: { year: 50, quarters: [10, 10, 15, 15], previousValue: null, changedAt: null },
+      }),
+    ]);
+    create(withPrimary);
+    buttonWith('+ Chỉ tiêu phụ').click();
+    fixture.detectChanges();
+    const dialog = fixture.debugElement.query(By.directive(EmployeeSecondaryModalComponent))
+      .nativeElement as HTMLElement;
+    expect(dialog.textContent).toContain(
+      'Chính 100 / BM 100 · Phụ 5 · Mục tiêu nội bộ 105 (105% số BM)',
+    );
+    expect(dialog.querySelectorAll('select option').length).toBe(2);
+
+    const inputs = dialog.querySelectorAll<HTMLInputElement>('td input');
+    inputs[1].value = '1.000';
+    inputs[1].dispatchEvent(new Event('change'));
+    inputs[1].value = '-3';
+    inputs[1].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(dialog.textContent).toContain('Phụ 1.005');
+
+    Array.from(dialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Áp dụng'))!
+      .click();
+    fixture.detectChanges();
+    expect(dialog.textContent).toContain('Phụ 10 ');
+
+    // another KPI: someone without a primary target gets one, and the first KPI's edits are kept
+    const select = dialog.querySelector('select') as HTMLSelectElement;
+    select.value = 'k3';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(dialog.textContent).toContain('Nguyễn An');
+    const first = dialog.querySelector<HTMLInputElement>('td input')!;
+    first.value = '7';
+    first.dispatchEvent(new Event('change'));
+    select.value = 'k1';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(dialog.textContent).toContain('Phụ 10 ');
+    Array.from(dialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Lưu chỉ tiêu phụ'))!
+      .click();
+    fixture.detectChanges();
+    expect(api.saveSecondary).toHaveBeenCalledWith('d1', 2027, [
+      { kpiId: 'k1', employeeId: 'e2', year: 6, quarters: null },
+      { kpiId: 'k1', employeeId: 'e1', year: 4, quarters: null },
+      { kpiId: 'k3', employeeId: 'e1', year: 7, quarters: null },
+    ]);
+    expect(page.querySelector('app-employee-secondary-modal')).toBeNull();
+
+    buttonWith('+ Chỉ tiêu phụ').click();
+    fixture.detectChanges();
+    (page.querySelector('.modal-backdrop') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(page.querySelector('app-employee-secondary-modal')).toBeNull();
+  });
+
   it('fills empty cells from the suggest menu and moves between steps', () => {
     create(emptyPlan());
     buttonWith('Gợi ý').click();
@@ -581,6 +654,39 @@ describe('EmployeePlanPageComponent', () => {
       buttonWith('Mở sửa').click();
       fixture.detectChanges();
       expect(page.querySelector<HTMLInputElement>('input.search')?.value).toBe('KPI_ACC');
+    });
+
+    it('opens the transfer of a sent year, for everyone or one employee, and shows its result', () => {
+      const sent = plan(
+        [
+          sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 60, 60, [15, 15, 15, 15])], {
+            status: 'ACTIVE',
+          }),
+        ],
+        { status: 'SENT' },
+      );
+      history.replaceState({ notice: 'Đã chuyển chỉ tiêu của NV1.' }, '');
+      create(sent);
+      expect(page.textContent).toContain('Đã chuyển chỉ tiêu của NV1.');
+      history.replaceState(null, '');
+
+      buttonWith('Chuyển chỉ tiêu…').click();
+      expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2027, 'transfer'], {
+        queryParams: {},
+      });
+      page.querySelector<HTMLButtonElement>('.step')!.click();
+      fixture.detectChanges();
+      buttonWith('Theo nhân viên').click();
+      fixture.detectChanges();
+      page.querySelector<HTMLButtonElement>('article [aria-expanded="false"]')?.click();
+      fixture.detectChanges();
+      const perEmployee = Array.from(page.querySelectorAll('.card-actions button')).find((b) =>
+        b.textContent?.includes('Chuyển chỉ tiêu…'),
+      ) as HTMLButtonElement;
+      perEmployee.click();
+      expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2027, 'transfer'], {
+        queryParams: { from: jasmine.any(String) },
+      });
     });
 
     it('needs a reason to send changes again after publishing', () => {

@@ -20,6 +20,12 @@ export interface GridColumn {
   numeric?: boolean;
   /** Header shown with an edit mark (the input column). */
   editable?: boolean;
+  /** Clickable header button (e.g. Q1 › ↔ ‹ Q1 to expand/collapse months). */
+  toggleable?: boolean;
+  /** Expanded sub-column (e.g. T1, T2, T3 under Q1). */
+  subCol?: boolean;
+  /** Locked period column (read-only with lock indicator). */
+  locked?: boolean;
 }
 
 /** A row: `band` rows are group titles, everything else is a data row identified by `id`. */
@@ -48,6 +54,10 @@ export interface GridCell {
   sub?: string;
   /** Red "not entered" dot before the text. */
   missing?: boolean;
+  /** Pinned lock icon on the left edge of the cell (never shifts with number width). */
+  locked?: boolean;
+  /** Tooltip of the cell. */
+  title?: string;
   /** Status badge instead of a text. */
   badge?: { text: string; tone: 'ok' | 'warn' | 'err' | 'info' } | null;
 }
@@ -87,6 +97,8 @@ interface Pos {
 export class PlanGridComponent extends LocalizedComponent {
   readonly columns = input.required<GridColumn[]>();
   readonly rows = input.required<GridRow[]>();
+  readonly canRemoveRow = input(false);
+  readonly removeRow = output<GridRow>();
   readonly cell = input.required<(row: GridRow, col: GridColumn) => GridCell>();
   readonly parse = input.required<(row: GridRow, col: GridColumn, text: string) => GridParse>();
   readonly address = input<(row: GridRow, col: GridColumn) => string>(
@@ -106,6 +118,8 @@ export class PlanGridComponent extends LocalizedComponent {
   readonly selectRow = output<GridRow>();
   /** A row was clicked (not Shift+click, not the second click of a double click). */
   readonly clickRow = output<GridRow>();
+  /** A toggleable column header was clicked (e.g. expand/collapse quarter months). */
+  readonly headerClick = output<GridColumn>();
 
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly editor = viewChild<ElementRef<HTMLInputElement>>('editor');

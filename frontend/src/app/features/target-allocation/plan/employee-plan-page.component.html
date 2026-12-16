@@ -122,6 +122,9 @@
           <div class="banner" data-tone="info" role="status">
             <b>{{t.sentBanner}}</b>
             <span>{{t.sentBody}}</span>
+            <button type="button" class="button button-secondary" (click)="openTransfer()">
+              {{t.transfer.open}}
+            </button>
             @if (store.dirty().size) {
               <span class="grow"></span>
               <b>{{t.dirtyCount.replace('{n}', '' + store.dirty().size)}}</b>
@@ -317,6 +320,11 @@
             >
               ✕ {{tp.clearSuggested}}{{suggestedCount() ? ' (' + suggestedCount() + ')' : ''}}
             </button>
+            @if (!store.isSent()) {
+              <button type="button" class="tb" (click)="secondaryOpen.set(true)">
+                {{localization.employeePlan.secondary.open}}
+              </button>
+            }
             <button
               type="button"
               class="tb"
@@ -371,7 +379,14 @@
             [query]="query()"
             [filter]="filter()"
             (notify)="onNotify($event)"
+            (transfer)="openTransfer($event)"
           />
+          @if (secondaryOpen()) {
+            <app-employee-secondary-modal
+              (saved)="store.saveSecondary($event); secondaryOpen.set(false)"
+              (closed)="secondaryOpen.set(false)"
+            />
+          }
         } @else {
           <app-employee-plan-review
             (back)="goTo('quarter')"

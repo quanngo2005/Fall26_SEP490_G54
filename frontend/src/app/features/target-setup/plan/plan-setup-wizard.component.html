@@ -1,0 +1,175 @@
+@let text = localization.targetPlan.wizard;
+@let methodText = localization.targetPlan.methods;
+<div class="modal-backdrop" role="presentation" (click)="closed.emit()">
+  <div
+    class="modal-dialog wizard"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="plan-wizard-title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="closed.emit()"
+  >
+    <header class="modal-header">
+      <h2 id="plan-wizard-title">{{text.title.replace('{year}', '' + plan().year)}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="text.close"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </header>
+    <div class="modal-body">
+      <ol class="steps">
+        <li [class.on]="step() === 1">{{text.step1}}</li>
+        <li [class.on]="step() === 2">{{text.step2}}</li>
+        <li [class.on]="step() === 3">{{text.step3}}</li>
+      </ol>
+
+      @if (step() === 1) {
+        <p class="muted">{{text.matrixHint}}</p>
+        <div class="legend">
+          <span><i class="mark PREV">☑</i> {{text.state.PREV}}</span>
+          <span><i class="mark SUGGEST">◐</i> {{text.state.SUGGEST}}</span>
+          <span><i class="mark LOCKED">✗</i> {{text.state.LOCKED}}</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{{localization.targetPlan.progress.kpi}}</th>
+                @for (d of plan().departments; track d.id) {
+                  <th scope="col">{{d.name}}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (k of kpis(); track k.kpiId) {
+                <tr>
+                  <th scope="row">
+                    <b>{{k.code}}</b> <span class="name">{{k.name}}</span>
+                  </th>
+                  @for (d of plan().departments; track d.id) {
+                    @let st = state(k.kpiId, d.id);
+                    <td [attr.data-state]="st">
+                      @if (st === 'LOCKED') {
+                        <span [attr.title]="text.state.LOCKED">✗</span>
+                      } @else {
+                        <input
+                          type="checkbox"
+                          [checked]="ticked(k.kpiId, d.id)"
+                          [attr.title]="text.state[st]"
+                          [attr.aria-label]="k.code + ' · ' + d.name"
+                          (change)="toggle(k.kpiId, d.id)"
+                        />
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else if (step() === 2) {
+        <p class="muted">{{text.methodsHint}}</p>
+        <div class="methods">
+          <label>
+            {{text.branchMethod}}
+            <select class="select" (change)="setMethod('branch', $any($event.target).value)">
+              @for (b of branchMethods; track b) {
+                <option [value]="b" [selected]="methods().branch === b">
+                  {{methodText.branch[b]}}
+                </option>
+              }
+            </select>
+          </label>
+          <label>
+            {{text.pct}}
+            <input
+              class="input"
+              inputmode="decimal"
+              [value]="methods().pct"
+              (change)="setPct($any($event.target).value)"
+            />
+          </label>
+          <label>
+            {{text.deptMethod}}
+            <select class="select" (change)="setMethod('dept', $any($event.target).value)">
+              @for (d of deptMethods; track d) {
+                <option [value]="d" [selected]="methods().dept === d">
+                  {{methodText.dept[d]}}
+                </option>
+              }
+            </select>
+          </label>
+          <label>
+            {{text.quarterMethod}}
+            <select class="select" (change)="setMethod('quarter', $any($event.target).value)">
+              @for (q of quarterMethods; track q) {
+                <option [value]="q" [selected]="methods().quarter === q">
+                  {{methodText.quarter[q]}}
+                </option>
+              }
+            </select>
+          </label>
+          <label>
+            {{text.monthMethod}}
+            <select class="select" (change)="setMethod('month', $any($event.target).value)">
+              @for (mm of monthMethods; track mm) {
+                <option [value]="mm" [selected]="methods().month === mm">
+                  {{methodText.month[mm]}}
+                </option>
+              }
+            </select>
+          </label>
+        </div>
+        <p class="muted">{{text.emptyOnly}}</p>
+      } @else if (result(); as r) {
+        <p role="status">
+          {{text.done
+              .replace('{cells}', '' + r.cells)
+              .replace('{quarters}', '' + r.quarters)
+              .replace('{months}', '' + r.months)}}
+        </p>
+        @if (r.missing.length > 0) {
+          <p class="warn">{{text.missing.replace('{n}', '' + r.missing.length)}}</p>
+          <ul class="missing">
+            @for (x of r.missing; track x.kpiCode + x.scope + x.quarter) {
+              <li>
+                {{x.kpiCode}} – {{scopeName(x.scope)}} –
+                {{localization.targetPlan.progress.quarterCol.replace('{n}', '' + x.quarter)}}
+              </li>
+            }
+          </ul>
+        }
+      }
+
+      @if (error(); as e) {
+        <p class="message" data-kind="error" role="alert">{{e}}</p>
+      }
+    </div>
+    <div class="modal-footer">
+      @if (step() === 1) {
+        <button type="button" class="button button-secondary" (click)="closed.emit()">
+          {{text.skip}}
+        </button>
+        <button type="button" class="button button-primary" (click)="step.set(2)">
+          {{text.next}}
+        </button>
+      } @else if (step() === 2) {
+        <button type="button" class="button button-secondary" (click)="step.set(1)">
+          {{text.back}}
+        </button>
+        <button type="button" class="button button-primary" [disabled]="busy()" (click)="run()">
+          {{text.run}}
+        </button>
+      } @else {
+        <button type="button" class="button button-primary" (click)="closed.emit()">
+          {{text.finish}}
+        </button>
+      }
+    </div>
+  </div>
+</div>

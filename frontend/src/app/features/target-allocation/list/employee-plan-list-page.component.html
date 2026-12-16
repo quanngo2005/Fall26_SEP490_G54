@@ -1,5 +1,6 @@
 @let text = localization.employeePlan.list;
 @let versionsText = localization.targetPlan.versions;
+@let revisionText = localization.employeePlan.revision;
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
@@ -38,6 +39,24 @@
           <p>{{text.empty}}</p>
         </div>
       } @else {
+        @for (plan of plans(); track plan.year) {
+          @if (plan.revision; as r) {
+            <div class="revision" role="status" [attr.data-status]="r.status">
+              <span>
+                <b>{{plan.year}}</b> ·
+                {{revisionText.banner
+                    .replace('{number}', '' + r.number)
+                    .replace('{name}', r.name)
+                    .replace('{reason}', r.reason ?? '')}}
+                –
+                {{r.status === 'WAITING' ? revisionText.waiting : revisionText.confirmedWaiting}}
+              </span>
+              <button type="button" class="button button-primary" (click)="openRevision(plan.year)">
+                {{revisionText.open}}
+              </button>
+            </div>
+          }
+        }
         <div class="table-wrap">
           <table class="plans" [attr.aria-label]="text.tableAria">
             <thead>

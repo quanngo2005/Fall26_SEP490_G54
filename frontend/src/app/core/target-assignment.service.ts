@@ -6,18 +6,11 @@ import { ApiResponse } from './api-response.model';
 import {
   KpiAllocation,
   PublishResult,
-  QuarterSplit,
-  SaveQuarterSplitRequest,
   TargetAssignment,
-  TargetAssignmentFeedback,
   TargetAssignmentFilter,
   TargetImportCommitResult,
   TargetImportPreview,
   TargetSetup,
-  TargetAllocationRequest,
-  TargetBreakdown,
-  SuggestedDailyTarget,
-  TargetReallocationRequest,
 } from './target-assignment.models';
 
 @Injectable({ providedIn: 'root' })
@@ -34,53 +27,6 @@ export class TargetAssignmentService {
     }
     return this.http
       .get<ApiResponse<TargetAssignment[]>>(this.url, { params })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** The caller's own ACTIVE targets, each with `feedbackStatus`. */
-  mine(
-    filter: Pick<TargetAssignmentFilter, 'evaluationPeriodId' | 'kpiDefinitionId'> = {},
-  ): Observable<TargetAssignment[]> {
-    return this.http
-      .get<ApiResponse<TargetAssignment[]>>(`${this.url}/mine`, { params: { ...filter } })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** The owning employee confirms the target (201); 409 when it is already confirmed since the last change. */
-  confirm(id: string): Observable<TargetAssignmentFeedback> {
-    return this.http
-      .post<ApiResponse<TargetAssignmentFeedback>>(
-        `${this.url}/${encodeURIComponent(id)}/feedback/confirm`,
-        null,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** The owning employee comments on the target (1-500 characters). */
-  comment(id: string, comment: string): Observable<TargetAssignmentFeedback> {
-    return this.http
-      .post<ApiResponse<TargetAssignmentFeedback>>(
-        `${this.url}/${encodeURIComponent(id)}/feedback/comments`,
-        { comment },
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** Planned split of an employee's targets in one period (read only). */
-  suggestedDaily(employeeId: string, evaluationPeriodId: string): Observable<SuggestedDailyTarget> {
-    return this.http
-      .get<ApiResponse<SuggestedDailyTarget>>(
-        `${this.url}/employees/${encodeURIComponent(employeeId)}/suggested-daily`,
-        { params: { evaluationPeriodId } },
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  feedback(id: string): Observable<TargetAssignmentFeedback[]> {
-    return this.http
-      .get<ApiResponse<TargetAssignmentFeedback[]>>(
-        `${this.url}/${encodeURIComponent(id)}/feedback`,
-      )
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -106,37 +52,6 @@ export class TargetAssignmentService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** Splits the target `{id}` over its children in one transaction (201). */
-  allocate(id: string, request: TargetAllocationRequest): Observable<TargetAssignment[]> {
-    return this.http
-      .post<ApiResponse<TargetAssignment[]>>(
-        `${this.url}/${encodeURIComponent(id)}/allocations`,
-        request,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** Gives every changed owner a new version (the old one is superseded); returns the new versions. */
-  reallocate(id: string, request: TargetReallocationRequest): Observable<TargetAssignment[]> {
-    return this.http
-      .put<ApiResponse<TargetAssignment[]>>(
-        `${this.url}/${encodeURIComponent(id)}/allocations`,
-        request,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  breakdown(
-    id: string,
-    granularity: 'MONTH' | 'WEEK' | 'DAY' = 'MONTH',
-  ): Observable<TargetBreakdown> {
-    return this.http
-      .get<ApiResponse<TargetBreakdown>>(`${this.url}/${encodeURIComponent(id)}/breakdown`, {
-        params: { granularity },
-      })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
   /** `GET /target-assignments/import/template?year`: downloads the blank workbook. */
   downloadTemplate(year: number): Observable<Blob> {
     return this.http.get(`${this.url}/import/template`, {
@@ -150,28 +65,6 @@ export class TargetAssignmentService {
     const params = new HttpParams().set('branchId', branchId).set('year', year);
     return this.http
       .get<ApiResponse<TargetSetup>>(`${this.url}/setup`, { params })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** `GET /target-assignments/{branchYearId}/quarter-split`: year targets split by quarter. */
-  getQuarterSplit(branchYearId: string): Observable<QuarterSplit> {
-    return this.http
-      .get<ApiResponse<QuarterSplit>>(
-        `${this.url}/${encodeURIComponent(branchYearId)}/quarter-split`,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** `PUT /target-assignments/{branchYearId}/quarter-split`: saves the quarter split and returns its new state. */
-  saveQuarterSplit(
-    branchYearId: string,
-    request: SaveQuarterSplitRequest,
-  ): Observable<QuarterSplit> {
-    return this.http
-      .put<ApiResponse<QuarterSplit>>(
-        `${this.url}/${encodeURIComponent(branchYearId)}/quarter-split`,
-        request,
-      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

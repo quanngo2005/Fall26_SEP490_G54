@@ -173,18 +173,14 @@ public sealed class TargetAssignmentController(
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    // =========================================================================
-    // Phase 2: Quarter split, allocation, and publish (docs/api/TARGET_ALLOCATION_CONTRACT.md, 2.A)
-    // =========================================================================
-
-    [HttpGet("{branchYearId:guid}/quarter-split")]
-    [ProducesResponseType<ApiResponse<QuarterSplitDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<QuarterSplitDto>>> GetQuarters(
-        Guid branchYearId,
-        CancellationToken cancellationToken)
+    [HttpPut("year-plan/months")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> SaveYearPlanMonths(
+        [FromBody] SaveYearPlanMonthsRequest request, CancellationToken cancellationToken)
     {
-        var result = await setupService.GetQuartersAsync(branchYearId, User.GetRequiredUserId(), cancellationToken);
+        var result = await setupService.SaveYearPlanMonthsAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -248,33 +244,6 @@ public sealed class TargetAssignmentController(
         return NoContent();
     }
 
-    [HttpPut("{branchYearId:guid}/quarter-split")]
-    [ProducesResponseType<ApiResponse<QuarterSplitDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<QuarterSplitDto>>> SaveQuarters(
-        Guid branchYearId,
-        [FromBody] SaveQuarterSplitRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.SaveQuartersAsync(branchYearId, request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpGet("{branchYearId:guid}/kpis/{kpiId:guid}/allocation")]
-    [ProducesResponseType<ApiResponse<KpiAllocationDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<KpiAllocationDto>>> GetAllocation(
-        Guid branchYearId,
-        Guid kpiId,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.GetAllocationAsync(branchYearId, kpiId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
     [HttpGet("{branchYearId:guid}/allocations")]
     [ProducesResponseType<ApiResponse<IReadOnlyList<KpiAllocationDto>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
@@ -283,22 +252,6 @@ public sealed class TargetAssignmentController(
         CancellationToken cancellationToken)
     {
         var result = await setupService.GetAllAllocationsAsync(branchYearId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpPut("{branchYearId:guid}/kpis/{kpiId:guid}/allocation")]
-    [ProducesResponseType<ApiResponse<KpiAllocationDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<KpiAllocationDto>>> SaveAllocation(
-        Guid branchYearId,
-        Guid kpiId,
-        [FromBody] SaveKpiAllocationRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.SaveAllocationAsync(branchYearId, kpiId, request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -321,43 +274,6 @@ public sealed class TargetAssignmentController(
     // no separate kpiId route segment here (unlike the branch-year anchor, which covers several KPI rows).
     // =========================================================================
 
-    [HttpGet("{deptYearId:guid}/employee-allocation")]
-    [ProducesResponseType<ApiResponse<EmployeeAllocationDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<EmployeeAllocationDto>>> GetEmployeeAllocation(
-        Guid deptYearId,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.GetEmployeeAllocationAsync(deptYearId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpGet("{deptYearId:guid}/employee-allocations")]
-    [ProducesResponseType<ApiResponse<IReadOnlyList<EmployeeAllocationDto>>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<EmployeeAllocationDto>>>> GetAllEmployeeAllocations(
-        Guid deptYearId,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.GetAllEmployeeAllocationsAsync(deptYearId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpPut("{deptYearId:guid}/employee-allocation")]
-    [ProducesResponseType<ApiResponse<EmployeeAllocationDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<EmployeeAllocationDto>>> SaveEmployeeAllocation(
-        Guid deptYearId,
-        [FromBody] SaveEmployeeAllocationRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.SaveEmployeeAllocationAsync(deptYearId, request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
     [HttpPost("{deptYearId:guid}/publish-employees")]
     [ProducesResponseType<ApiResponse<PublishEmployeesResultDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
@@ -374,37 +290,6 @@ public sealed class TargetAssignmentController(
     // =========================================================================
     // Mid-term adjustment (Target Allocation v3, D12/D13): the only way to change a published target.
     // =========================================================================
-
-    [HttpPut("{branchYearId:guid}/quarter-split/adjust")]
-    [ProducesResponseType<ApiResponse<QuarterSplitDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<QuarterSplitDto>>> AdjustQuarters(
-        Guid branchYearId,
-        [FromBody] AdjustQuarterSplitRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.AdjustQuartersAsync(branchYearId, request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, "Đã điều chỉnh chỉ tiêu theo quý.", HttpContext.TraceIdentifier));
-    }
-
-    [HttpPut("{branchYearId:guid}/kpis/{kpiId:guid}/allocation/adjust")]
-    [ProducesResponseType<ApiResponse<KpiAllocationDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<KpiAllocationDto>>> AdjustAllocation(
-        Guid branchYearId,
-        Guid kpiId,
-        [FromBody] AdjustKpiAllocationRequest request,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.AdjustAllocationAsync(branchYearId, kpiId, request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, "Đã điều chỉnh chỉ tiêu phòng ban.", HttpContext.TraceIdentifier));
-    }
 
     [HttpPut("{deptYearId:guid}/employee-allocation/adjust")]
     [ProducesResponseType<ApiResponse<EmployeeAllocationDto>>(StatusCodes.Status200OK)]
@@ -432,60 +317,6 @@ public sealed class TargetAssignmentController(
     {
         var result = await setupService.RemindDepartmentManagerAsync(branchYearId, departmentId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, "Đã gửi nhắc nhở.", HttpContext.TraceIdentifier));
-    }
-
-    [HttpGet("{branchYearId:guid}/progress")]
-    [ProducesResponseType<ApiResponse<ProgressRollupDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ApiResponse<ProgressRollupDto>>> GetProgressRollup(
-        Guid branchYearId,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.GetProgressRollupAsync(branchYearId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    // =========================================================================
-    // Deprecated endpoints (Phase 2.1+) - marked for future removal
-    // These are kept for backward compatibility but replaced by Phase 2 endpoints above
-    // =========================================================================
-
-    [HttpPut("{branchYearId:guid}/departments")]
-    public async Task<ActionResult<ApiResponse<List<TargetNodeDto>>>> AllocateDepartments(
-        Guid branchYearId,
-        [FromBody] AllocateDepartmentsDto dto,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.AllocateDepartmentsAsync(branchYearId, dto, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpPut("{deptYearId:guid}/quarters")]
-    public async Task<ActionResult<ApiResponse<List<TargetNodeDto>>>> AllocateQuarters(
-        Guid deptYearId,
-        [FromBody] AllocateQuartersDto dto,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.AllocateQuartersAsync(deptYearId, dto, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpPost("{deptYearId:guid}/confirm")]
-    public async Task<ActionResult<ApiResponse<TargetNodeDto>>> Confirm(Guid deptYearId, CancellationToken cancellationToken)
-    {
-        var result = await setupService.ConfirmAsync(deptYearId, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    [HttpGet("tree")]
-    public async Task<ActionResult<ApiResponse<List<TargetNodeDto>>>> GetTree(
-        [FromQuery] Guid branchId,
-        [FromQuery] int year,
-        [FromQuery] int? compareYear,
-        CancellationToken cancellationToken)
-    {
-        var result = await setupService.GetTreeAsync(branchId, year, compareYear, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
     private async Task<bool> IsAcceptedFileAsync(IFormFile? file) =>

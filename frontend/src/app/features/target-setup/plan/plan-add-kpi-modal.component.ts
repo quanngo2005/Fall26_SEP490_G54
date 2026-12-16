@@ -64,14 +64,24 @@ import { PlanCatalogKpi } from '../../../core/target-plan.models';
         </ul>
         <footer class="foot">
           <span class="count">{{text.selected.replace('{n}', '' + picked().length)}}</span>
-          <button
-            type="button"
-            class="button button-primary"
-            [disabled]="!picked().length"
-            (click)="addPicked()"
-          >
-            {{text.addSelected.replace('{n}', '' + picked().length)}}
-          </button>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="!filtered().length"
+              (click)="addAllFiltered()"
+            >
+              Thêm tất cả ({{filtered().length}})
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="!picked().length"
+              (click)="addPicked()"
+            >
+              {{text.addSelected.replace('{n}', '' + picked().length)}}
+            </button>
+          </div>
         </footer>
       </section>
     </div>
@@ -111,6 +121,13 @@ export class PlanAddKpiModalComponent extends LocalizedComponent {
   protected addPicked(): void {
     if (this.picked().length) {
       this.addCatalog.emit(this.picked());
+    }
+  }
+
+  protected addAllFiltered(): void {
+    const ids = this.filtered().map((k) => k.kpiId);
+    if (ids.length) {
+      this.addCatalog.emit(ids);
     }
   }
 }
