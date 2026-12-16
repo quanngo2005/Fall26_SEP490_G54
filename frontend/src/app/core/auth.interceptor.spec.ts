@@ -115,7 +115,6 @@ describe('authInterceptor', () => {
       '/notifications',
       '/transaction-imports',
       '/ranking-slot-quotas',
-      '/call-recordings/r1/stream',
     ]) {
       client.get(`${environment.apiUrl}${path}`).subscribe();
       const request = http.expectOne(`${environment.apiUrl}${path}`);

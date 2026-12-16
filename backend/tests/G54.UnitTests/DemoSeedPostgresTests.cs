@@ -64,7 +64,7 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("""
             UPDATE employee SET job_position_id = (SELECT id FROM job_position WHERE code = 'SALES')
-            WHERE job_position_id IN (SELECT id FROM job_position WHERE code NOT IN ('SALES', 'TELLER'));
+            WHERE job_position_id IN (SELECT id FROM job_position WHERE code <> 'SALES');
             """, connection);
         await command.ExecuteNonQueryAsync();
     }
@@ -621,25 +621,26 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
         Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^1]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^2]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^3]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^4]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^5]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^6]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^7]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^8]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^9]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^10]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^11]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^12]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^13]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^14]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^15]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^16]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^17]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^18]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^19]);
-        var migrations = allMigrations[..^19];
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^2]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^3]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^4]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^5]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^6]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^7]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^8]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^9]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^10]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^11]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^12]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^13]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^14]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^15]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^16]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^17]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^18]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^19]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^20]);
+        var migrations = allMigrations[..^20];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

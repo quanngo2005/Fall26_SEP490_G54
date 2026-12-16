@@ -685,15 +685,15 @@ public sealed class DepartmentServiceTests
     public async Task MembersAreGroupedByJobPositionTitle()
     {
         var world = await World.CreateAsync();
-        var teller = world.AddPosition("TELLER", "Teller");
-        world.AddEmployee("A001", world.Department.Id, teller.Id, null, EmployeeStatus.Active);
+        var salesManager = world.AddPosition("SALES_MANAGER", "Trưởng bộ phận Kinh doanh");
+        world.AddEmployee("A001", world.Department.Id, salesManager.Id, null, EmployeeStatus.Active);
         await world.Db.SaveChangesAsync();
         var service = world.ServiceFor(world.AdminAccount, "All");
 
         var members = await service.GetMembersAsync(
             world.AdminAccount, world.Department.Id, new DepartmentMemberFilterDto { Sort = "CODE" });
 
-        Assert.Equal(["E001", "E002", "E003", "M001", "A001"], members.Items.Select(m => m.EmployeeCode)); // Sales < Teller
+        Assert.Equal(["E001", "E002", "E003", "M001", "A001"], members.Items.Select(m => m.EmployeeCode)); // Sales < Trưởng bộ phận Kinh doanh
     }
 
     [Fact]

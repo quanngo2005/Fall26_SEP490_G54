@@ -122,7 +122,7 @@ public sealed class HandoversControllerTests
 
         var userId = Guid.NewGuid();
         var service = new RecordingService();
-        service.Recipients.Add(new HandoverRecipientDto(Guid.NewGuid(), "NV002", "Trần Thị B", "Giao dịch viên"));
+        service.Recipients.Add(new HandoverRecipientDto(Guid.NewGuid(), "NV002", "Trần Thị B", "RM Khách hàng cá nhân"));
 
         var result = await ControllerFor(service, userId).GetRecipients(CancellationToken.None);
 
@@ -234,7 +234,7 @@ public sealed class HandoversControllerTests
                     Guid.NewGuid(),
                     "NV01",
                     "From",
-                    "Teller",
+                    "QA",
                     Guid.NewGuid(),
                     "NV02",
                     "To",

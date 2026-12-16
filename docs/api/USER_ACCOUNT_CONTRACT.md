@@ -41,14 +41,28 @@ including `suggestedRoleId` (mapped from `JobPosition.Code`) and `suggestedUsern
 Returns `ApiResponse<UserAccountDetail>` including employee metadata, suggested role, creation info,
 last password change timestamp, and merged audit/authentication history (`history`), or `404 NOT_FOUND`.
 
+### 4b. Check email/username availability & suggest free email
+
+`GET /user-accounts/check-availability?email=<email>&fullName=<fullName>`
+
+Returns `200 OK` with `ApiResponse<{ available: boolean, suggestedEmail: string | null }>`.
+- Checks both `accounts.username` and `employees.email` case-insensitively across the full database.
+- When `email` is provided (defaulting domain to `@bpms.com` if omitted): returns `available: true` if free, or `available: false` with the next free numbered `suggestedEmail` (e.g. `manh.truong1@bpms.com`).
+- When only `fullName` is provided: generates `<last>.<first>@bpms.com` from the Vietnamese name and returns the first free `suggestedEmail`.
+
 ### 5. Create account (SCR-ADM-01-M1)
 
 `POST /user-accounts`
 
-Body: `{ employeeId, username, roleId, mustChangePassword }`.
-Returns `201 Created` with `ApiResponse<CreateUserAccountResult>` (`account` + one-time `temporaryPassword`).
-Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`.
-The role must be the one mapped from the employee's job position (`suggestedRoleId`, `PositionMapping`), otherwise `400 ROLE_POSITION_MISMATCH`. A position with no mapping accepts any active role.
+Body:
+- **Existing employee mode**: `{ employeeId, username, roleId, mustChangePassword, initialPassword? }`
+- **Manual creation mode** (`employeeId` omitted or `null`): `{ username, roleId, mustChangePassword, initialPassword?, employeeCode?, fullName, email, departmentId, jobPositionId? }` — creates the `Employee` record and `Account` together in one transaction. When `employeeCode` is omitted/blank, the server auto-generates the next sequential `NV{NNN}` code (e.g. `NV036`). When `jobPositionId` is omitted, the server automatically resolves the default active `JobPosition` mapped from `roleId` (`EMPLOYEE -> SALES`, `DEPT_MANAGER -> SALES_MANAGER`, `BRANCH_MANAGER -> BRANCH_MANAGER`, `VERIFIER -> QA`, `SYSTEM_ADMIN -> SYS_ADMIN`, falling back to the first active position).
+
+Rules:
+- `roleId` can be any active role (admin manual role assignment; no hard `ROLE_POSITION_MISMATCH` block).
+- `initialPassword`: optional. When blank/omitted, the server generates a one-time temporary password; when supplied, must be 8–100 characters.
+- Returns `201 Created` with `ApiResponse<CreateUserAccountResult>` (`account` + `temporaryPassword`).
+- Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`, `409 EMPLOYEE_CODE_EXISTS`, `409 EMAIL_EXISTS`.
 
 ### 6. Update account role (SCR-ADM-02-M1)
 
@@ -56,7 +70,7 @@ The role must be the one mapped from the employee's job position (`suggestedRole
 
 Body: `{ roleId }`.
 Returns `200 OK` with updated `ApiResponse<UserAccountDetail>`.
-Same rule as create: a role other than the one mapped from the job position returns `400 ROLE_POSITION_MISMATCH`. To change the role, change the employee's job position (`PUT /employees/{id}` or the employee import), which moves the account onto the new role.
+Admin may assign any active role directly.
 
 ### 7. Reset password
 

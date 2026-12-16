@@ -16,7 +16,7 @@ import {
 
 const GROUPS = [{ id: 'g1', code: 'KD', name: 'Sales' }] as KpiGroupOption[];
 const POSITIONS = [
-  { id: 'p1', code: 'TELLER', title: 'Teller' },
+  { id: 'p1', code: 'QA', title: 'QA' },
   { id: 'p2', code: 'SALES', title: 'Sales Officer' },
 ] as JobPositionSummary[];
 const PERIODS = [
@@ -56,7 +56,7 @@ const EXISTING = {
   creditRole: 'REFERRER',
   dataSource: 'TRANSACTION',
   productName: 'Thẻ',
-  jobPositions: [{ id: 'p1', code: 'TELLER', title: 'Teller' }],
+  jobPositions: [{ id: 'p1', code: 'QA', title: 'QA' }],
   effectiveFrom: { id: 'q4' },
   effectiveTo: null,
 } as unknown as KpiDefinition;

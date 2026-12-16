@@ -17,7 +17,6 @@ description: Use when running, containerizing, configuring, or deploying the G54
 | `frontend` | `8080 -> 80` | nginx host-based router: `FRONTEND_HOST` serves Angular SPA; `API_HOST` proxies root paths to `api:8080` |
 
 Startup chain: `postgres (healthy) -> migrator (exited 0) -> redis (healthy) -> api (healthy) -> frontend`.
-*(Note: `ai-service/` contains the Python FastAPI call-recording ASR/PII triage service tested with `pytest`.)*
 
 ## Standard Commands
 

@@ -28,7 +28,7 @@ public sealed class AppealServiceTests : IDisposable
 
     private readonly Guid _branchId = Guid.NewGuid();
     private readonly Guid _salesId = Guid.NewGuid();
-    private readonly Guid _tellerId = Guid.NewGuid();
+    private readonly Guid _opsId = Guid.NewGuid();
     private readonly Guid _salesTeamId = Guid.NewGuid();
 
     public void Dispose()
@@ -59,7 +59,7 @@ public sealed class AppealServiceTests : IDisposable
         _db.Departments.AddRange(
             new Department { Id = _branchId, Code = "BR", Name = "Branch", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, UpdatedAt = now },
             new Department { Id = _salesId, Code = "SA", Name = "Sales", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
-            new Department { Id = _tellerId, Code = "TE", Name = "Teller", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
+            new Department { Id = _opsId, Code = "OP", Name = "Operations", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
             new Department { Id = _salesTeamId, Code = "ST", Name = "Sales team", ParentDepartmentId = _salesId, LevelType = DepartmentLevelType.Team, Status = RecordStatus.Active, UpdatedAt = now });
         await _db.SaveChangesAsync();
     }
@@ -468,7 +468,7 @@ public sealed class AppealServiceTests : IDisposable
         var submitter = await SubmitterWithRejectedSubmissionAsync();
         var submission = await AddSubmissionAsync(submitter);
         var appeal = await AddAppealAsync(submitter, submission);
-        var resolver = await AddEmployeeAsync(code, code == "OUTSIDE" ? _tellerId : _salesId);
+        var resolver = await AddEmployeeAsync(code, code == "OUTSIDE" ? _opsId : _salesId);
         await Assert.ThrowsAsync<ForbiddenException>(() => ServiceAt(RejectedAt, ("verification", "decide", scope)).DecideAppealAsync(
             appeal.Id, resolver.Id, new DecideAppealRequestDto { Decision = "ACCEPT" }));
         Assert.Equal(AppealStatus.Open, appeal.Status);
@@ -752,7 +752,7 @@ public sealed class AppealServiceTests : IDisposable
     {
         var submitter = await SubmitterWithRejectedSubmissionAsync();
         var submission = await AddSubmissionAsync(submitter);
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             ServiceAt(RejectedAt.AddHours(1), ("*", "*", "All")).CreateAppealAsync(submission.Id, admin.Id, Request()));
@@ -961,19 +961,19 @@ public sealed class AppealServiceTests : IDisposable
 
     // ----- List / detail ---------------------------------------------------------------------
 
-    /// <summary>Appeals by an employee in the sales team, in the teller department and at the branch root.</summary>
-    private sealed record Org(Employee Seller, Employee Teller, Employee BranchStaff, Appeal SellerAppeal, Appeal TellerAppeal, Appeal BranchAppeal);
+    /// <summary>Appeals by an employee in the sales team, in the operations department and at the branch root.</summary>
+    private sealed record Org(Employee Seller, Employee Ops, Employee BranchStaff, Appeal SellerAppeal, Appeal OpsAppeal, Appeal BranchAppeal);
 
     private async Task<Org> SeedOrgAsync()
     {
         await SeedDepartmentsAsync();
         var seller = await AddEmployeeAsync("SELLER", _salesTeamId);
-        var teller = await AddEmployeeAsync("TELLER", _tellerId);
+        var ops = await AddEmployeeAsync("OPS", _opsId);
         var branchStaff = await AddEmployeeAsync("BRANCH", _branchId);
         var sellerAppeal = await AddAppealAsync(seller, await AddSubmissionAsync(seller), filedAt: RejectedAt.AddHours(1));
-        var tellerAppeal = await AddAppealAsync(teller, await AddSubmissionAsync(teller), filedAt: RejectedAt.AddHours(2));
+        var opsAppeal = await AddAppealAsync(ops, await AddSubmissionAsync(ops), filedAt: RejectedAt.AddHours(2));
         var branchAppeal = await AddAppealAsync(branchStaff, await AddSubmissionAsync(branchStaff), filedAt: RejectedAt.AddHours(3));
-        return new Org(seller, teller, branchStaff, sellerAppeal, tellerAppeal, branchAppeal);
+        return new Org(seller, ops, branchStaff, sellerAppeal, opsAppeal, branchAppeal);
     }
 
     private static List<Guid> Ids(PagedResult<AppealListItemDto> result) => result.Items.Select(i => i.Id).ToList();
@@ -1019,24 +1019,24 @@ public sealed class AppealServiceTests : IDisposable
     public async Task List_WithDepartmentScope_AlwaysIncludesTheirOwnAppeals()
     {
         var org = await SeedOrgAsync();
-        var ownAppeal = await AddAppealAsync(org.Teller, await AddSubmissionAsync(org.Teller), filedAt: RejectedAt.AddHours(4));
+        var ownAppeal = await AddAppealAsync(org.Ops, await AddSubmissionAsync(org.Ops), filedAt: RejectedAt.AddHours(4));
 
         var result = await ServiceAt(RejectedAt.AddHours(5), ("verification", "decide", "Department"))
-            .GetAppealsAsync(org.Teller.Id, new AppealFilterDto());
+            .GetAppealsAsync(org.Ops.Id, new AppealFilterDto());
 
-        Assert.Equal([ownAppeal.Id, org.TellerAppeal.Id], Ids(result));
+        Assert.Equal([ownAppeal.Id, org.OpsAppeal.Id], Ids(result));
     }
 
     [Fact]
     public async Task List_WithBranchScope_SeesTheWholeBranch()
     {
         var org = await SeedOrgAsync();
-        var tellerManager = await AddEmployeeAsync("TELLERMGR", _tellerId);
+        var opsManager = await AddEmployeeAsync("OPSMGR", _opsId);
 
         var result = await ServiceAt(RejectedAt.AddHours(5), ("verification", "decide", "Branch"))
-            .GetAppealsAsync(tellerManager.Id, new AppealFilterDto());
+            .GetAppealsAsync(opsManager.Id, new AppealFilterDto());
 
-        Assert.Equal([org.BranchAppeal.Id, org.TellerAppeal.Id, org.SellerAppeal.Id], Ids(result));
+        Assert.Equal([org.BranchAppeal.Id, org.OpsAppeal.Id, org.SellerAppeal.Id], Ids(result));
     }
 
     [Theory]
@@ -1045,7 +1045,7 @@ public sealed class AppealServiceTests : IDisposable
     public async Task List_WithGlobalScope_SeesEverything(string scope)
     {
         var org = await SeedOrgAsync();
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
         // Even an appeal from a department outside the branch tree.
         var other = await AddEmployeeAsync("OTHER", Guid.NewGuid());
         var otherAppeal = await AddAppealAsync(other, await AddSubmissionAsync(other), filedAt: RejectedAt.AddHours(9));
@@ -1062,7 +1062,7 @@ public sealed class AppealServiceTests : IDisposable
     public async Task List_WithTheAdministratorWildcard_SeesEverything()
     {
         await SeedOrgAsync();
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
 
         var result = await ServiceAt(RejectedAt.AddHours(5), ("*", "*", "All"))
             .GetAppealsAsync(admin.Id, new AppealFilterDto());
@@ -1110,14 +1110,14 @@ public sealed class AppealServiceTests : IDisposable
     {
         var org = await SeedOrgAsync();
         var service = ServiceAt(RejectedAt.AddHours(10), ("verification", "decide", "All"));
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
 
         var first = await service.GetAppealsAsync(admin.Id, new AppealFilterDto { Page = 1, PageSize = 2 });
         var second = await service.GetAppealsAsync(admin.Id, new AppealFilterDto { Page = 2, PageSize = 2 });
         var clamped = await service.GetAppealsAsync(admin.Id, new AppealFilterDto { Page = 0, PageSize = 1000 });
         var tiny = await service.GetAppealsAsync(admin.Id, new AppealFilterDto { PageSize = 0 });
 
-        Assert.Equal([org.BranchAppeal.Id, org.TellerAppeal.Id], Ids(first));
+        Assert.Equal([org.BranchAppeal.Id, org.OpsAppeal.Id], Ids(first));
         Assert.Equal([org.SellerAppeal.Id], Ids(second));
         Assert.Equal(3, first.TotalCount);
         Assert.Equal(2, second.Page);
@@ -1300,7 +1300,7 @@ public sealed class AppealServiceTests : IDisposable
         var org = await SeedOrgAsync();
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
-            ServiceAt(RejectedAt.AddHours(6)).GetAppealByIdAsync(org.SellerAppeal.Id, org.Teller.Id));
+            ServiceAt(RejectedAt.AddHours(6)).GetAppealByIdAsync(org.SellerAppeal.Id, org.Ops.Id));
     }
 
     [Fact]
@@ -1313,7 +1313,7 @@ public sealed class AppealServiceTests : IDisposable
         var inside = await service.GetAppealByIdAsync(org.SellerAppeal.Id, salesManager.Id);
 
         Assert.Equal(org.SellerAppeal.Id, inside.Id);
-        await Assert.ThrowsAsync<ForbiddenException>(() => service.GetAppealByIdAsync(org.TellerAppeal.Id, salesManager.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.GetAppealByIdAsync(org.OpsAppeal.Id, salesManager.Id));
         await Assert.ThrowsAsync<ForbiddenException>(() => service.GetAppealByIdAsync(org.BranchAppeal.Id, salesManager.Id));
     }
 
@@ -1321,7 +1321,7 @@ public sealed class AppealServiceTests : IDisposable
     public async Task Detail_GlobalScope_SeesAnyAppeal()
     {
         var org = await SeedOrgAsync();
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
 
         var result = await ServiceAt(RejectedAt.AddHours(6), ("*", "*", "All")).GetAppealByIdAsync(org.SellerAppeal.Id, admin.Id);
 

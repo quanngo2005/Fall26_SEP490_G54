@@ -360,7 +360,7 @@ public sealed class OrganizationAccessTests : IAsyncLifetime
 
         public Task<JobPositionDetailDto?> GetJobPositionByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<JobPositionDetailDto?>(id == PositionId
-                ? new JobPositionDetailDto(PositionId, "TELLER", "Teller", null, 0, DateTimeOffset.UnixEpoch, "ACTIVE", null, [])
+                ? new JobPositionDetailDto(PositionId, "QA", "Kiểm soát chất lượng", null, 0, DateTimeOffset.UnixEpoch, "ACTIVE", null, [])
                 : null);
 
         public Task<IReadOnlyList<JobPositionWorkTypeDto>> GetWorkTypesAsync(Guid id, CancellationToken cancellationToken = default) =>

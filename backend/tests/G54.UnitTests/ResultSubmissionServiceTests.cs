@@ -75,8 +75,8 @@ public sealed class ResultSubmissionServiceTests
         var jobPosition = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "POS-TELLER",
-            Title = "Teller",
+            Code = "POS-SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
         };
         var assignee = new Employee

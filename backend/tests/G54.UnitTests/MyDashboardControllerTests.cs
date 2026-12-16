@@ -66,7 +66,7 @@ public sealed class MyDashboardControllerTests
             periodId, "2026-11", "Tháng 11/2026", "MONTH", new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
 
         var expectedDto = new MyProgressCardDto(
-            Role: "TELLER",
+            Role: "SALES",
             CardTitle: "Hiệu suất tháng 11",
             Period: expectedPeriod,
             CurrentRate: 82m,

@@ -66,7 +66,7 @@ describe('JobPositionDetailDrawerComponent', () => {
   const text = (el: Element | null | undefined) =>
     (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-  function open(id = 'id-TELLER') {
+  function open(id = 'id-SALES') {
     fixture = TestBed.createComponent(JobPositionDetailDrawerComponent);
     fixture.componentRef.setInput('positionId', id);
     fixture.detectChanges();
@@ -87,11 +87,11 @@ describe('JobPositionDetailDrawerComponent', () => {
   it('calls the detail endpoint for the selected position and renders the response', () => {
     open();
 
-    expect(service.detail).toHaveBeenCalledOnceWith('id-TELLER');
-    expect(text(root().querySelector('.code-badge'))).toBe('TELLER');
-    expect(text(root().querySelector('.drawer-title'))).toBe('Title TELLER');
+    expect(service.detail).toHaveBeenCalledOnceWith('id-SALES');
+    expect(text(root().querySelector('.code-badge'))).toBe('SALES');
+    expect(text(root().querySelector('.drawer-title'))).toBe('Title SALES');
     expect(text(root().querySelector('.status-badge'))).toBe('HOẠT ĐỘNG');
-    expect(text(root().querySelector('.position-desc'))).toBe('About TELLER');
+    expect(text(root().querySelector('.position-desc'))).toBe('About SALES');
     expect(text(root().querySelector('.stat-value'))).toBe('14');
   });
 
@@ -130,7 +130,7 @@ describe('JobPositionDetailDrawerComponent', () => {
   it('uses the number of listed work types, not a stored figure', () => {
     service.detail.and.returnValue(
       of(
-        detail('TELLER', {
+        detail('SALES', {
           workTypes: [detail('x').workTypes[0], { ...detail('y').workTypes[0], id: 'wt-2' }],
         }),
       ),
@@ -172,7 +172,7 @@ describe('JobPositionDetailDrawerComponent', () => {
   it('shows an error with a working retry and clears stale data', () => {
     service.detail.and.returnValues(
       throwError(() => new Error('500')),
-      of(detail('TELLER')),
+      of(detail('SALES')),
     );
     open();
 
@@ -185,7 +185,7 @@ describe('JobPositionDetailDrawerComponent', () => {
 
     expect(service.detail).toHaveBeenCalledTimes(2);
     expect(root().querySelector('[role="alert"]')).toBeNull();
-    expect(text(root().querySelector('.drawer-title'))).toBe('Title TELLER');
+    expect(text(root().querySelector('.drawer-title'))).toBe('Title SALES');
   });
 
   it('reloads when another position is selected and ignores the stale response', () => {

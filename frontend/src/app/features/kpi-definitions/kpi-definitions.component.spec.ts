@@ -87,7 +87,7 @@ const item = (code: string, extra: Partial<KpiDefinition> = {}): KpiDefinition =
     productName: null,
     creditRole: 'PROCESSOR',
     dataSource: 'TRANSACTION',
-    jobPositions: [{ id: 'p1', code: 'TELLER', title: 'Teller' }],
+    jobPositions: [{ id: 'p1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
     effectiveFrom: period('2026-Q1', '2026-03-31'),
     effectiveTo: null,
     submittedAt: null,
@@ -208,7 +208,10 @@ describe('KpiDefinitionsComponent', () => {
         { provide: AuthService, useValue: { currentUser: () => ({ permissions: permissions() }) } },
         {
           provide: JobPositionService,
-          useValue: { list: () => of({ items: [{ id: 'p1', code: 'TELLER', title: 'Teller' }] }) },
+          useValue: {
+            list: () =>
+              of({ items: [{ id: 'p1', code: 'SALES', title: 'RM Khách hàng cá nhân' }] }),
+          },
         },
         { provide: EvaluationService, useValue: { periods: () => of(QUARTERS) } },
       ],
@@ -254,7 +257,7 @@ describe('KpiDefinitionsComponent', () => {
       ]);
       const first = root(fixture).querySelector('.kpi-row')!;
       expect(text(first)).toContain('KPI-CARD-P');
-      expect(text(first)).toContain('Teller');
+      expect(text(first)).toContain('RM Khách hàng cá nhân');
       expect(text(first)).toContain('Xử lý');
       expect(text(first)).toContain('Transaction');
       expect(text(first)).toContain('(VND)');

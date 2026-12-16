@@ -21,7 +21,7 @@ const kpi = (extra: Partial<KpiDefinition> = {}): KpiDefinition =>
     formula: 'COUNT(*) WHERE Sản phẩm = Thẻ AND Refer ID = Nhân viên',
     maxAchievementPercent: null,
     baselineValue: null,
-    jobPositions: [{ id: 'p1', code: 'TELLER', title: 'Teller' }],
+    jobPositions: [{ id: 'p1', code: 'QA', title: 'QA' }],
     effectiveFrom: {
       id: 'q1',
       code: '2027-Q1',
@@ -46,7 +46,7 @@ const USAGE: KpiUsage = {
       name: 'Mở thẻ – xử lý',
       creditRole: 'PROCESSOR',
       dataSource: 'TRANSACTION',
-      jobPositions: ['TELLER', 'SALES'],
+      jobPositions: ['QA', 'SALES'],
     },
     {
       id: 'k1',
@@ -54,7 +54,7 @@ const USAGE: KpiUsage = {
       name: 'Mở thẻ – giới thiệu',
       creditRole: 'REFERRER',
       dataSource: 'TRANSACTION',
-      jobPositions: ['TELLER'],
+      jobPositions: ['QA'],
     },
   ],
 };
@@ -115,7 +115,7 @@ describe('KpiDetailDrawerComponent', () => {
     const facts = text(element.querySelector('.facts'));
     expect(facts).toContain('hợp đồng · Càng cao càng tốt');
     expect(facts).toContain('Core Banking – Transaction');
-    expect(facts).toContain('Teller');
+    expect(facts).toContain('QA');
     expect(facts).toContain('Q1/2027 → vô thời hạn');
   });
 
@@ -133,8 +133,8 @@ describe('KpiDetailDrawerComponent', () => {
           .join(' '),
       ),
     ).toEqual([
-      'KPI-CARD-P TELLER, SALES Xử lý Mã NV trên dòng GD',
-      'KPI-CARD-R TELLER Giới thiệu Cột Refer ID',
+      'KPI-CARD-P QA, SALES Xử lý Mã NV trên dòng GD',
+      'KPI-CARD-R QA Giới thiệu Cột Refer ID',
     ]);
     expect(rows[1].classList).toContain('is-current');
   });

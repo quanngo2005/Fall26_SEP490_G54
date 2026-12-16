@@ -119,7 +119,7 @@ public sealed class QualityAssuranceServiceTests : IDisposable
         _db.Departments.AddRange(
             new Department { Id = branch, Code = $"B{branch:N}"[..8], Name = "Branch", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, UpdatedAt = Now },
             new Department { Id = managerDept, Code = $"D{managerDept:N}"[..8], Name = "Sales", ParentDepartmentId = branch, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = Now },
-            new Department { Id = otherDept, Code = $"O{otherDept:N}"[..8], Name = "Teller", ParentDepartmentId = branch, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = Now });
+            new Department { Id = otherDept, Code = $"O{otherDept:N}"[..8], Name = "Operations", ParentDepartmentId = branch, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = Now });
         await _db.SaveChangesAsync();
         return (managerDept, otherDept);
     }

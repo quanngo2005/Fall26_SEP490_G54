@@ -4,7 +4,7 @@ export interface PhoneUpdate {
 }
 
 export interface ChangePasswordRequest {
-  currentPassword: string;
+  currentPassword?: string | null;
   newPassword: string;
 }
 

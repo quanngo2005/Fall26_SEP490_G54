@@ -445,7 +445,7 @@ public sealed partial class TargetSetupServiceTests
     {
         var deptA = await AddDepartmentAsync(f, "DEPT-A");
         var deptB = await AddDepartmentAsync(f, "DEPT-B");
-        var jobPosition = new JobPosition { Id = Guid.NewGuid(), Code = $"JP-{kpiId:N}"[..12], Title = "Teller", Status = RecordStatus.Active, LastSyncAt = DateTimeOffset.UtcNow };
+        var jobPosition = new JobPosition { Id = Guid.NewGuid(), Code = $"JP-{kpiId:N}"[..12], Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = DateTimeOffset.UtcNow };
         jobPosition.KpiDefinitions.Add(await f.Db.KpiDefinitions.SingleAsync(k => k.Id == kpiId));
         var profile = new EvaluationProfile
         {

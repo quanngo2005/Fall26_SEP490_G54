@@ -14,14 +14,14 @@ const summary = (id: string, username: string, status: UserAccountSummary['statu
   fullName: 'Nguyễn Văn A',
   departmentCode: 'PGD-01',
   departmentName: 'Phòng Giao dịch 1',
-  jobPositionTitle: 'Giao dịch viên',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   roleId: 'r1',
-  roleName: 'Teller',
+  roleName: 'Sales',
   status,
 });
 
 const detail: UserAccountDetail = {
-  ...summary('a1', 'nva.teller', 'ACTIVE'),
+  ...summary('a1', 'nva.sales', 'ACTIVE'),
   employeeId: 'e1',
   departmentName: 'Phòng Giao dịch 1',
   suggestedRoleId: 'r1',
@@ -53,7 +53,7 @@ describe('UserAccountListComponent', () => {
     TestBed.inject(I18nService).setLanguage('vi');
     const fixture = TestBed.createComponent(UserAccountListComponent);
     fixture.detectChanges();
-    flush('/roles', [{ id: 'r1', code: 'TELLER', name: 'Teller', isSystem: true }]);
+    flush('/roles', [{ id: 'r1', code: 'SALES', name: 'Sales', isSystem: true }]);
     flush('/departments', { items: [], totalCount: 0, page: 1, pageSize: 100 });
     flush('/user-accounts/summary', {
       activeCount: 41,
@@ -62,8 +62,8 @@ describe('UserAccountListComponent', () => {
     });
     flush('/user-accounts', {
       items: [
-        summary('a1', 'nva.teller', 'ACTIVE'),
-        summary('a2', 'ntk.teller', 'EMPLOYEE_TERMINATED'),
+        summary('a1', 'nva.sales', 'ACTIVE'),
+        summary('a2', 'ntk.sales', 'EMPLOYEE_TERMINATED'),
       ],
       totalCount: 2,
       page: 1,
@@ -73,11 +73,14 @@ describe('UserAccountListComponent', () => {
     return fixture;
   }
 
-  it('renders rows without per-row action buttons', () => {
+  it('renders 5 columns without Department or duplicate Position/Role column and without per-row action buttons', () => {
     const el: HTMLElement = setup().nativeElement;
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['Username', 'Mã NV', 'Họ tên', 'Vị trí', 'Trạng thái']);
+    expect(el.querySelectorAll('.ui-filter-bar app-ui-select').length).toBe(2);
     const rows = el.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('nva.teller');
+    expect(rows[0].textContent).toContain('nva.sales');
     expect(rows[0].querySelectorAll('button').length).toBe(0);
     expect(el.querySelector('.quick-card strong')?.textContent).toContain('41');
   });
@@ -88,7 +91,7 @@ describe('UserAccountListComponent', () => {
     (el.querySelector('tbody tr') as HTMLElement).click();
     flush('/user-accounts/a1', detail);
     fixture.detectChanges();
-    expect(el.querySelector('.drawer h2')?.textContent).toContain('nva.teller');
+    expect(el.querySelector('.drawer h2')?.textContent).toContain('nva.sales');
     expect(el.querySelector('.history-card')?.textContent).toContain('Reset mật khẩu');
 
     (el.querySelector('tbody tr') as HTMLElement).click();

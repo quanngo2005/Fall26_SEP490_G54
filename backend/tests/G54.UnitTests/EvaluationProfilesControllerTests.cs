@@ -31,12 +31,12 @@ public sealed class EvaluationProfilesControllerTests
 
     private static EvaluationProfileDto SampleProfile(Guid? id = null) => new(
         id ?? Guid.NewGuid(),
-        "TELLER",
-        "Teller profile",
+        "QA",
+        "QA profile",
         null,
         Guid.NewGuid(),
-        "TELLER",
-        "Teller",
+        "QA",
+        "Kiểm soát chất lượng",
         2,
         new DateOnly(2026, 7, 1),
         null,
@@ -111,7 +111,7 @@ public sealed class EvaluationProfilesControllerTests
     {
         var service = new RecordingService();
         var controller = CreateController(service);
-        var filter = new EvaluationProfileFilterDto { Keyword = "teller", Status = "ACTIVE" };
+        var filter = new EvaluationProfileFilterDto { Keyword = "qa", Status = "ACTIVE" };
 
         var result = await controller.GetProfiles(filter, CancellationToken.None);
 
@@ -124,7 +124,7 @@ public sealed class EvaluationProfilesControllerTests
         Assert.Equal("trace-1", root.GetProperty("traceId").GetString());
         var data = root.GetProperty("data");
         Assert.Equal(1, data.GetProperty("totalCount").GetInt32());
-        Assert.Equal("TELLER", data.GetProperty("items")[0].GetProperty("code").GetString());
+        Assert.Equal("QA", data.GetProperty("items")[0].GetProperty("code").GetString());
         Assert.Equal("2026-07-01", data.GetProperty("items")[0].GetProperty("effectiveFrom").GetString());
     }
 
@@ -169,7 +169,7 @@ public sealed class EvaluationProfilesControllerTests
         var created = SampleProfile();
         var service = new RecordingService { Profile = created };
         var controller = CreateController(service);
-        var dto = new CreateEvaluationProfileDto { Code = "TELLER", Name = "Teller profile" };
+        var dto = new CreateEvaluationProfileDto { Code = "QA", Name = "QA profile" };
 
         var result = await controller.CreateProfile(dto, CancellationToken.None);
 
@@ -392,11 +392,11 @@ public sealed class EvaluationProfilesControllerTests
             Filter = filter;
             var item = new EvaluationProfileListItemDto(
                 Guid.NewGuid(),
-                "TELLER",
-                "Teller profile",
+                "QA",
+                "QA profile",
                 Guid.NewGuid(),
-                "TELLER",
-                "Teller",
+                "QA",
+                "Kiểm soát chất lượng",
                 1,
                 new DateOnly(2026, 7, 1),
                 null,

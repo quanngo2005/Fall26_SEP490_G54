@@ -15,12 +15,12 @@ public sealed class QaDashboardServiceTests : IDisposable
         .Options);
 
     private Department _branch = null!;
-    private Department _tellerDept = null!;
+    private Department _qaDept = null!;
     private Department _salesDept = null!;
-    private JobPosition _tellerPos = null!;
+    private JobPosition _qaPos = null!;
     private JobPosition _salesPos = null!;
-    private Employee _teller1 = null!;
-    private Employee _teller2 = null!;
+    private Employee _qa1 = null!;
+    private Employee _qa2 = null!;
     private Employee _sales1 = null!;
     private EvaluationPeriod _period = null!;
 
@@ -40,7 +40,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             Status = RecordStatus.Active,
             LastSyncAt = Now,
         };
-        _tellerDept = new Department
+        _qaDept = new Department
         {
             Id = Guid.NewGuid(),
             Code = "D01",
@@ -60,31 +60,31 @@ public sealed class QaDashboardServiceTests : IDisposable
             Status = RecordStatus.Active,
             LastSyncAt = Now,
         };
-        _db.Departments.AddRange(_branch, _tellerDept, _salesDept);
+        _db.Departments.AddRange(_branch, _qaDept, _salesDept);
 
-        _tellerPos = new JobPosition { Id = Guid.NewGuid(), Code = "TELLER", Title = "Giao dịch viên", Status = RecordStatus.Active, LastSyncAt = Now };
+        _qaPos = new JobPosition { Id = Guid.NewGuid(), Code = "QA", Title = "Kiểm soát chất lượng", Status = RecordStatus.Active, LastSyncAt = Now };
         _salesPos = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "Chuyên viên Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now };
-        _db.JobPositions.AddRange(_tellerPos, _salesPos);
+        _db.JobPositions.AddRange(_qaPos, _salesPos);
 
-        _teller1 = new Employee
+        _qa1 = new Employee
         {
             Id = Guid.NewGuid(),
             EmployeeCode = "NV0231",
             FullName = "Nguyễn Minh Anh",
             Email = "nv0231@progest.bank",
-            DepartmentId = _tellerDept.Id,
-            JobPositionId = _tellerPos.Id,
+            DepartmentId = _qaDept.Id,
+            JobPositionId = _qaPos.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
         };
-        _teller2 = new Employee
+        _qa2 = new Employee
         {
             Id = Guid.NewGuid(),
             EmployeeCode = "NV0244",
             FullName = "Lê Thu Hoa",
             Email = "nv0244@progest.bank",
-            DepartmentId = _tellerDept.Id,
-            JobPositionId = _tellerPos.Id,
+            DepartmentId = _qaDept.Id,
+            JobPositionId = _qaPos.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
         };
@@ -99,7 +99,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
         };
-        _db.Employees.AddRange(_teller1, _teller2, _sales1);
+        _db.Employees.AddRange(_qa1, _qa2, _sales1);
 
         _period = new EvaluationPeriod
         {
@@ -123,9 +123,9 @@ public sealed class QaDashboardServiceTests : IDisposable
         await SeedDataAsync();
 
         // 7 NotMatched transactions (oldest 4 days ago)
-        var work1 = CreateWork(_teller1, "WRK-001");
+        var work1 = CreateWork(_qa1, "WRK-001");
         var work2 = CreateWork(_sales1, "WRK-002");
-        var work3 = CreateWork(_teller2, "WRK-003");
+        var work3 = CreateWork(_qa2, "WRK-003");
         _db.Works.AddRange(work1, work2, work3);
 
         var fourDaysAgo = Now.AddDays(-4);
@@ -163,7 +163,7 @@ public sealed class QaDashboardServiceTests : IDisposable
                 Id = Guid.NewGuid(),
                 CodeNo = i,
                 ResultSubmissionId = Guid.NewGuid(),
-                SubmitterEmployeeId = _teller1.Id,
+                SubmitterEmployeeId = _qa1.Id,
                 Status = QaSampleStatus.Pending,
                 SampledAt = Now.AddDays(-1),
             });
@@ -176,8 +176,8 @@ public sealed class QaDashboardServiceTests : IDisposable
                 Id = Guid.NewGuid(),
                 CodeNo = 100 + i,
                 ResultSubmissionId = Guid.NewGuid(),
-                EmployeeId = i <= 2 ? _sales1.Id : _teller1.Id,
-                FlaggedByEmployeeId = _teller2.Id,
+                EmployeeId = i <= 2 ? _sales1.Id : _qa1.Id,
+                FlaggedByEmployeeId = _qa2.Id,
                 Status = QualityFlagStatus.Open,
                 Severity = QualityFlagSeverity.Medium,
                 Reason = "Sai chứng từ đính kèm",
@@ -192,8 +192,8 @@ public sealed class QaDashboardServiceTests : IDisposable
             Id = Guid.NewGuid(),
             Code = "RSK-01",
             CodeNo = 1,
-            EmployeeId = _teller1.Id,
-            RecordedBy = _teller2.Id,
+            EmployeeId = _qa1.Id,
+            RecordedBy = _qa2.Id,
             EventType = "VIOLATION",
             Description = "Lỗi nghiệp vụ",
             Severity = RiskEventSeverity.Low,
@@ -208,7 +208,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             Code = "RSK-02",
             CodeNo = 2,
             EmployeeId = _sales1.Id,
-            RecordedBy = _teller2.Id,
+            RecordedBy = _qa2.Id,
             EventType = "VIOLATION",
             Description = "Vi phạm quy trình",
             Severity = RiskEventSeverity.Low,
@@ -222,8 +222,8 @@ public sealed class QaDashboardServiceTests : IDisposable
             Id = Guid.NewGuid(),
             Code = "RSK-03",
             CodeNo = 3,
-            EmployeeId = _teller2.Id,
-            RecordedBy = _teller1.Id,
+            EmployeeId = _qa2.Id,
+            RecordedBy = _qa1.Id,
             EventType = "VIOLATION",
             Description = "Chậm xử lý",
             Severity = RiskEventSeverity.Low,
@@ -294,19 +294,19 @@ public sealed class QaDashboardServiceTests : IDisposable
     {
         await SeedDataAsync();
 
-        var workTeller = CreateWork(_teller1, "WRK-T1");
+        var workQa = CreateWork(_qa1, "WRK-T1");
         var workSales = CreateWork(_sales1, "WRK-S1");
-        _db.Works.AddRange(workTeller, workSales);
+        _db.Works.AddRange(workQa, workSales);
 
-        AddWorkTx(workTeller, "TX-T1", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", Now.AddDays(-1));
+        AddWorkTx(workQa, "TX-T1", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", Now.AddDays(-1));
         AddWorkTx(workSales, "TX-S1", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH", Now.AddDays(-1));
 
         await _db.SaveChangesAsync();
 
         var service = CreateService();
 
-        // Filter by Teller Department
-        var result = await service.GetDashboardAsync(new QaDashboardFilterDto(DepartmentId: _tellerDept.Id));
+        // Filter by QA Department
+        var result = await service.GetDashboardAsync(new QaDashboardFilterDto(DepartmentId: _qaDept.Id));
 
         Assert.Equal(1, result.KpiCards.NotMatched.Count);
         Assert.Single(result.TopDiscrepancyEmployees);
@@ -329,7 +329,7 @@ public sealed class QaDashboardServiceTests : IDisposable
     {
         await SeedDataAsync();
 
-        var work = CreateWork(_teller1, "WRK-REC-01");
+        var work = CreateWork(_qa1, "WRK-REC-01");
         _db.Works.Add(work);
 
         for (var i = 1; i <= 25; i++)
@@ -373,7 +373,7 @@ public sealed class QaDashboardServiceTests : IDisposable
         Assert.NotEmpty(options.JobPositions);
         Assert.Contains(options.Periods, p => p.Code == "PER-2026-10");
         Assert.Contains(options.Departments, d => d.Code == "D01");
-        Assert.Contains(options.JobPositions, j => j.Code == "TELLER");
+        Assert.Contains(options.JobPositions, j => j.Code == "QA");
     }
 
     [Fact]
@@ -400,7 +400,7 @@ public sealed class QaDashboardServiceTests : IDisposable
     public async Task GetDashboardAsync_Reasons_UseReconciliationCodesAndLabels()
     {
         await SeedDataAsync();
-        var work = CreateWork(_teller1, "WRK-R");
+        var work = CreateWork(_qa1, "WRK-R");
         _db.Works.Add(work);
         AddWorkTx(work, "TX-R1", WorkTransactionStatus.NotMatched, "CUSTOMER_MISMATCH", Now.AddDays(-1));
         AddWorkTx(work, "TX-R2", WorkTransactionStatus.NotMatched, "CUSTOMER_MISMATCH", Now.AddDays(-1));
@@ -422,7 +422,7 @@ public sealed class QaDashboardServiceTests : IDisposable
     public async Task GetDashboardAsync_Chart_CountsDecidedCodesPerWeek_AndLeavesEmptyWeeksWithoutRate()
     {
         await SeedDataAsync();
-        var work = CreateWork(_teller1, "WRK-C");
+        var work = CreateWork(_qa1, "WRK-C");
         _db.Works.Add(work);
         // Current ISO week of 26/10/2026 is week 44 (Mon 26/10). Two weeks earlier is week 42.
         AddWorkTx(work, "TX-C1", WorkTransactionStatus.Matched, null, Now.AddHours(-1));
@@ -503,17 +503,17 @@ public sealed class QaDashboardServiceTests : IDisposable
     public async Task GetDashboardAsync_FilterByJobPosition_ScopesTransactionsFlagsAndRisks()
     {
         await SeedDataAsync();
-        var workTeller = CreateWork(_teller1, "WRK-JT");
+        var workQa = CreateWork(_qa1, "WRK-JT");
         var workSales = CreateWork(_sales1, "WRK-JS");
-        _db.Works.AddRange(workTeller, workSales);
-        AddWorkTx(workTeller, "TX-JT", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", Now.AddDays(-1));
+        _db.Works.AddRange(workQa, workSales);
+        AddWorkTx(workQa, "TX-JT", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", Now.AddDays(-1));
         AddWorkTx(workSales, "TX-JS", WorkTransactionStatus.InReview, null, Now.AddDays(-1));
-        AddRisk("RSK-T", RiskEventStatus.Open, 1m, Now.AddDays(-1), _teller1);
+        AddRisk("RSK-T", RiskEventStatus.Open, 1m, Now.AddDays(-1), _qa1);
         AddRisk("RSK-S", RiskEventStatus.Open, 1m, Now.AddDays(-1), _sales1);
         await _db.SaveChangesAsync();
 
         var byId = await CreateService().GetDashboardAsync(new QaDashboardFilterDto(JobPositionId: _salesPos.Id));
-        var byCode = await CreateService().GetDashboardAsync(new QaDashboardFilterDto(JobPositionCode: " TELLER "));
+        var byCode = await CreateService().GetDashboardAsync(new QaDashboardFilterDto(JobPositionCode: " QA "));
 
         Assert.Equal(0, byId.KpiCards.NotMatched.Count);
         Assert.Equal(1, byId.KpiCards.InReview.Count);
@@ -544,7 +544,7 @@ public sealed class QaDashboardServiceTests : IDisposable
     public async Task GetDashboardAsync_UnmatchedCodeFromToday_SaysRaisedToday()
     {
         await SeedDataAsync();
-        var work = CreateWork(_teller1, "WRK-TODAY");
+        var work = CreateWork(_qa1, "WRK-TODAY");
         _db.Works.Add(work);
         AddWorkTx(work, "TX-TODAY", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH", Now.AddHours(-2));
         await _db.SaveChangesAsync();
@@ -567,8 +567,8 @@ public sealed class QaDashboardServiceTests : IDisposable
                 EmployeeCode = $"NV9{i:D2}",
                 FullName = $"Nhân viên {i}",
                 Email = $"nv9{i:D2}@progest.bank",
-                DepartmentId = _tellerDept.Id,
-                JobPositionId = _tellerPos.Id,
+                DepartmentId = _qaDept.Id,
+                JobPositionId = _qaPos.Id,
                 Status = EmployeeStatus.Active,
                 LastSyncAt = Now,
             };
@@ -588,7 +588,7 @@ public sealed class QaDashboardServiceTests : IDisposable
         Assert.Equal(10, top.Count);
         Assert.Equal(top.OrderByDescending(e => e.DiscrepancyCount).Select(e => e.EmployeeCode), top.Select(e => e.EmployeeCode));
         Assert.Equal("NV903", top[0].EmployeeCode);
-        Assert.Equal("Giao dịch viên", top[0].JobTitle);
+        Assert.Equal("Kiểm soát chất lượng", top[0].JobTitle);
         Assert.Equal("Phòng Dịch vụ Khách hàng", top[0].DepartmentName);
     }
 
@@ -660,8 +660,8 @@ public sealed class QaDashboardServiceTests : IDisposable
             Id = Guid.NewGuid(),
             Code = code,
             CodeNo = _db.RiskEvents.Local.Count + 1,
-            EmployeeId = (employee ?? _teller1).Id,
-            RecordedBy = _teller2.Id,
+            EmployeeId = (employee ?? _qa1).Id,
+            RecordedBy = _qa2.Id,
             EventType = "VIOLATION",
             Description = code,
             Severity = RiskEventSeverity.Low,
