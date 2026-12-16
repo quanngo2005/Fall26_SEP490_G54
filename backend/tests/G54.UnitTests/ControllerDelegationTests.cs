@@ -29,7 +29,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(36, actions.Count);
+        Assert.Equal(22, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);
@@ -38,14 +38,16 @@ public sealed class ControllerDelegationTests
     [Fact]
     public async Task EmployeePlanController_EveryActionDelegatesAndReturns2xx()
     {
-        var controller = new EmployeePlanController(Stub<IEmployeePlanService>(out var plans), Stub<IEmployeePeriodService>(out var periods));
+        var controller = new EmployeePlanController(
+            Stub<IEmployeePlanService>(out var plans), Stub<IEmployeePeriodService>(out var periods), Stub<ITargetPlanVersionService>(out var versions));
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(12, actions.Count);
+        Assert.Equal(17, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
-        Assert.Equal(10, plans.Calls.Count);
-        Assert.Equal(2, periods.Calls.Count);
+        Assert.Equal(11, plans.Calls.Count);
+        Assert.Equal(4, periods.Calls.Count);
+        Assert.Equal(2, versions.Calls.Count);
     }
 
     [Fact]
@@ -79,18 +81,6 @@ public sealed class ControllerDelegationTests
 
         Assert.All(results, r => Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(r).StatusCode));
         Assert.Empty(import.Calls);
-    }
-
-    [Fact]
-    public async Task TargetSuggestionController_EveryActionDelegatesAndReturns2xx()
-    {
-        var controller = new TargetSuggestionController(Stub<ITargetSuggestionService>(out var suggestion));
-
-        var actions = await RunAllAsync(controller);
-
-        Assert.Single(actions);
-        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
-        Assert.Contains("SuggestAsync", suggestion.Calls);
     }
 
     [Fact]

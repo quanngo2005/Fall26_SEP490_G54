@@ -29,6 +29,60 @@ public sealed class TargetPlanVersion : BaseEntity
     public Department Branch { get; set; } = null!;
 
     public ICollection<TargetPlanVersionLine> Lines { get; set; } = new List<TargetPlanVersionLine>();
+
+    /// <summary>The departments that confirm a <see cref="TargetPlanVersionStatuses.PendingDm"/> version.</summary>
+    public ICollection<TargetPlanVersionDepartment> Departments { get; set; } = new List<TargetPlanVersionDepartment>();
+
+    /// <summary>The employees' new quarter targets the managers confirmed, written when the version is applied.</summary>
+    public ICollection<TargetPlanVersionEmployeeLine> EmployeeLines { get; set; } = new List<TargetPlanVersionEmployeeLine>();
+}
+
+/// <summary>
+/// A department whose employees hold targets and whose numbers a version changes: its manager re-splits the changed
+/// quarters and confirms; the version is applied when every one of them confirmed.
+/// </summary>
+public sealed class TargetPlanVersionDepartment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid VersionId { get; set; }
+
+    public Guid DepartmentId { get; set; }
+
+    /// <summary>One of <see cref="TargetPlanVersionDepartmentStatuses"/>.</summary>
+    public string Status { get; set; } = TargetPlanVersionDepartmentStatuses.Waiting;
+
+    public DateTimeOffset? ConfirmedAt { get; set; }
+
+    public Guid? ConfirmedBy { get; set; }
+
+    public TargetPlanVersion Version { get; set; } = null!;
+}
+
+/// <summary>A confirmed new target of an employee for a quarter of a <see cref="TargetPlanVersion"/>.</summary>
+public sealed class TargetPlanVersionEmployeeLine
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid VersionId { get; set; }
+
+    public Guid DepartmentId { get; set; }
+
+    public Guid KpiDefinitionId { get; set; }
+
+    public Guid EmployeeId { get; set; }
+
+    public Guid EvaluationPeriodId { get; set; }
+
+    public decimal TargetValue { get; set; }
+
+    public TargetPlanVersion Version { get; set; } = null!;
+}
+
+public static class TargetPlanVersionDepartmentStatuses
+{
+    public const string Waiting = "WAITING";
+    public const string Confirmed = "CONFIRMED";
 }
 
 /// <summary>One target of a <see cref="TargetPlanVersion"/>: a KPI, a department (null for the branch) and a period.</summary>

@@ -13,7 +13,11 @@ public sealed record EmployeePlanSummaryDto(
     int QuarterDone,
     int VersionCount,
     bool DepartmentChanged,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt)
+{
+    /// <summary>A BM version waiting for this department to re-split and confirm, null when none.</summary>
+    public EmployeePlanRevisionSummaryDto? Revision { get; init; }
+}
 
 public sealed record EmployeePlanEmployeeDto(Guid Id, string Code, string Name, string? JobPositionName, string? AckStatus);
 
@@ -28,7 +32,14 @@ public sealed record EmployeePlanCellDto(
     Guid EmployeeId,
     YearPlanValueDto Year,
     IReadOnlyList<YearPlanValueDto> Quarters,
-    IReadOnlyList<YearPlanHistoryDto> History);
+    IReadOnlyList<YearPlanHistoryDto> History)
+{
+    /// <summary>The DM stretch target on top of the primary one (SUM KPIs), null when none.</summary>
+    public EmployeePlanSecondaryDto? Secondary { get; init; }
+}
+
+/// <summary>A secondary (stretch) target of one employee: the year and its 4 quarters.</summary>
+public sealed record EmployeePlanSecondaryDto(decimal Year, IReadOnlyList<decimal?> Quarters);
 
 public sealed record EmployeePlanKpiDto(
     Guid KpiId,
@@ -67,6 +78,15 @@ public sealed record SaveEmployeePlanCellsRequest(Guid DepartmentId, int Year, I
 public sealed record EmployeePlanQuarterInput(Guid KpiId, Guid EmployeeId, IReadOnlyList<decimal?> Quarters, IReadOnlyList<string?>? Sources);
 
 public sealed record SaveEmployeePlanQuartersRequest(Guid DepartmentId, int Year, IReadOnlyList<EmployeePlanQuarterInput> Rows);
+
+/// <summary>
+/// A secondary target of one employee for a SUM KPI: the year and optionally its 4 quarters (split by the employee's
+/// primary quarters when omitted). A null year removes it.
+/// </summary>
+public sealed record EmployeePlanSecondaryInput(Guid KpiId, Guid EmployeeId, decimal? Year, IReadOnlyList<decimal>? Quarters);
+
+/// <summary><c>PUT /target-assignments/employee-plan/secondary</c>.</summary>
+public sealed record SaveEmployeePlanSecondaryRequest(Guid DepartmentId, int Year, IReadOnlyList<EmployeePlanSecondaryInput> Rows);
 
 /// <summary>One saved version in the list of a year's employee plan drafts.</summary>
 public sealed record EmployeePlanDraftItemDto(Guid Id, string Name, DateTimeOffset UpdatedAt, string? UpdatedByName);

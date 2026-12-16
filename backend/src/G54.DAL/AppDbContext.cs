@@ -29,6 +29,10 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<TargetPlanVersionLine> TargetPlanVersionLines { get; set; }
 
+    public virtual DbSet<TargetPlanVersionDepartment> TargetPlanVersionDepartments { get; set; }
+
+    public virtual DbSet<TargetPlanVersionEmployeeLine> TargetPlanVersionEmployeeLines { get; set; }
+
     public virtual DbSet<EmployeePlanDraft> EmployeePlanDrafts { get; set; }
 
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
@@ -1806,6 +1810,74 @@ public partial class AppDbContext : DbContext
                 .HasConstraintName("fk_target_plan_version_line_period");
         });
 
+        modelBuilder.Entity<TargetPlanVersionDepartment>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_department_pkey");
+
+            entity.ToTable("target_plan_version_department", table =>
+                table.HasCheckConstraint("ck_target_plan_version_department_status", "status IN ('WAITING', 'CONFIRMED')"));
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
+            entity.Property(e => e.ConfirmedAt).HasColumnName("confirmed_at");
+            entity.Property(e => e.ConfirmedBy).HasColumnName("confirmed_by");
+
+            entity.HasIndex(e => new { e.VersionId, e.DepartmentId }, "uq_target_plan_version_department").IsUnique();
+
+            entity.HasOne(d => d.Version).WithMany(p => p.Departments)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_department_version");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_department_department");
+        });
+
+        modelBuilder.Entity<TargetPlanVersionEmployeeLine>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_employee_line_pkey");
+
+            entity.ToTable("target_plan_version_employee_line");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
+            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
+            entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+
+            entity.HasIndex(
+                    e => new { e.VersionId, e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId },
+                    "uq_target_plan_version_employee_line")
+                .IsUnique();
+            entity.HasIndex(e => new { e.VersionId, e.DepartmentId }, "ix_target_plan_version_employee_line_department");
+
+            entity.HasOne(d => d.Version).WithMany(p => p.EmployeeLines)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_employee_line_version");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_department");
+            entity.HasOne<KpiDefinition>().WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_kpi");
+            entity.HasOne<Employee>().WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_employee");
+            entity.HasOne<EvaluationPeriod>().WithMany()
+                .HasForeignKey(d => d.EvaluationPeriodId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_period");
+        });
+
         modelBuilder.Entity<EmployeePlanDraft>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("employee_plan_draft_pkey");
@@ -1847,7 +1919,11 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_target_assignment_approved_by_time", "approved_at IS NULL OR approved_at >= created_at");
                 table.HasCheckConstraint("ck_target_assignment_assigned_time", "assigned_at IS NULL OR assigned_at >= created_at");
                 table.HasCheckConstraint("ck_target_assignment_effective_range", "effective_to IS NULL OR effective_to >= effective_from");
+                table.HasCheckConstraint("ck_target_assignment_kind", "target_kind IN ('PRIMARY', 'SECONDARY')");
             });
+
+            // Existing queries keep seeing the primary targets only; secondary ones are read with IgnoreQueryFilters.
+            entity.HasQueryFilter(e => e.TargetKind == TargetKinds.Primary);
 
             entity.HasIndex(e => e.BusinessObjectiveId, "ix_target_assignment_objective");
 
@@ -1857,19 +1933,19 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.EvaluationPeriodId, "ix_target_assignment_period");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId }, "uq_target_assignment_active_department")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_department")
                 .IsUnique()
                 .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId }, "uq_target_assignment_active_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_employee")
                 .IsUnique()
                 .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version }, "uq_target_assignment_version_department")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_department")
                 .IsUnique()
                 .HasFilter("(department_id IS NOT NULL)");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version }, "uq_target_assignment_version_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_employee")
                 .IsUnique()
                 .HasFilter("(employee_id IS NOT NULL)");
 
@@ -1935,6 +2011,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ValueSource)
                 .HasMaxLength(16)
                 .HasColumnName("value_source");
+            entity.Property(e => e.TargetKind)
+                .HasMaxLength(10)
+                .HasDefaultValue(TargetKinds.Primary)
+                .HasColumnName("target_kind");
 
             // No database FK for PreviousVersionId (self-referencing): see the doc comment on the property.
             entity.HasIndex(e => e.PreviousVersionId, "ix_target_assignment_previous_version");

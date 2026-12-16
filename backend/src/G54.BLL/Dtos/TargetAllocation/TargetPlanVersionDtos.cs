@@ -62,6 +62,7 @@ public sealed record ApplyTargetPlanVersionRequest(string? Reason);
 public sealed record TargetPlanVersionChangeDto(
     Guid KpiId,
     string KpiCode,
+    string Unit,
     Guid? DepartmentId,
     string DepartmentName,
     string PeriodCode,

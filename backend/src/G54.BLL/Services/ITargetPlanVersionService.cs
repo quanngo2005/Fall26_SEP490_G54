@@ -19,4 +19,10 @@ public interface ITargetPlanVersionService
     Task<TargetPlanVersionImpactDto> GetImpactAsync(Guid versionId, Guid userId, CancellationToken cancellationToken);
 
     Task<TargetPlanVersionDetailDto> ApplyAsync(Guid versionId, ApplyTargetPlanVersionRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /target-assignments/employee-plan/revision</c>: the BM version waiting for this department (null when none).</summary>
+    Task<EmployeeRevisionDto?> GetRevisionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary><c>PUT /target-assignments/employee-plan/revision</c>: the DM confirms the re-split; the last one applies the version.</summary>
+    Task<EmployeeRevisionDto> ConfirmRevisionAsync(ConfirmEmployeeRevisionRequest request, Guid userId, CancellationToken cancellationToken);
 }

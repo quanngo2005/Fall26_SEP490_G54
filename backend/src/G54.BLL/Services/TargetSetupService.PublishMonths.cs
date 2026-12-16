@@ -34,7 +34,7 @@ public sealed partial class TargetSetupService
         foreach (var row in sumRows)
         {
             var kpi = row.KpiDefinition;
-            var unitStep = TargetSuggestionService.StepFor(kpi.Unit, null);
+            var unitStep = SuggestionMath.StepFor(kpi.Unit);
             var deptYears = tree.DeptYearsOf(row.Id).Where(d => !IsUnassigned(d, kpi)).ToList();
             var owners = deptYears.Count > 0
                 ? deptYears.Select(d => (YearRow: d, Dept: (Guid?)d.DepartmentId)).ToList()

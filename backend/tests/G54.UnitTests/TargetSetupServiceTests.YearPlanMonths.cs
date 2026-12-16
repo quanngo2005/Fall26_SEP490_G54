@@ -61,6 +61,11 @@ public sealed partial class TargetSetupServiceTests
         await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanMonthsAsync(Request(null, 4, [1m, 1m, 1m]), f.UserId, CancellationToken.None));
         await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanMonthsAsync(Request(deptA, 5, [1m, 1m, 1m]), f.UserId, CancellationToken.None));
         await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanMonthsAsync(Request(deptA, 4, [1m, -1m, 1m]), f.UserId, CancellationToken.None));
+        // the 3 months must all be given and add up to the quarter (200 here); all null clears them
+        var mismatch = await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanMonthsAsync(Request(deptA, 4, [60m, 70m, 60m]), f.UserId, CancellationToken.None));
+        Assert.Contains("phải bằng số quý (200)", mismatch.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.SaveYearPlanMonthsAsync(Request(deptA, 4, [60m, null, 140m]), f.UserId, CancellationToken.None));
+        await f.Service.SaveYearPlanMonthsAsync(Request(deptA, 4, [null, null, null]), f.UserId, CancellationToken.None);
         var noYear = await AddDepartmentAsync(f, "DEPT-C");
         var notReady = await Assert.ThrowsAsync<ConflictException>(() => f.Service.SaveYearPlanMonthsAsync(Request(noYear, 4, [1m, 1m, 1m]), f.UserId, CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetQuartersNotReady, notReady.ErrorCode);

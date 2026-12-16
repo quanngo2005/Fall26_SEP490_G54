@@ -90,15 +90,6 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'target-overview',
-    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
-    title: 'Tổng quan mục tiêu',
-    loadComponent: () =>
-      import('./features/target-overview/target-overview.component').then(
-        (m) => m.TargetOverviewComponent,
-      ),
-  },
-  {
     path: 'target-setup',
     pathMatch: 'full',
     canActivate: [authGuard, targetManageGuard],
@@ -117,7 +108,6 @@ export const routes: Routes = [
         (m) => m.TargetPlanPageComponent,
       ),
   },
-  { path: 'target-allocation/overview', redirectTo: 'target-overview', pathMatch: 'full' },
   {
     path: 'target-allocation',
     pathMatch: 'full',
@@ -126,6 +116,24 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/target-allocation/list/employee-plan-list-page.component').then(
         (m) => m.EmployeePlanListPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/transfer',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Chuyển chỉ tiêu',
+    loadComponent: () =>
+      import('./features/target-allocation/transfer/employee-transfer-page.component').then(
+        (m) => m.EmployeeTransferPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/revision',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Chia lại theo phiên bản BM',
+    loadComponent: () =>
+      import('./features/target-allocation/revision/employee-revision-page.component').then(
+        (m) => m.EmployeeRevisionPageComponent,
       ),
   },
   {

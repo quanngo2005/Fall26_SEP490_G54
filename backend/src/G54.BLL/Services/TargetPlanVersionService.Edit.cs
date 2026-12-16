@@ -132,7 +132,7 @@ public sealed partial class TargetPlanVersionService
             var current = open.Select(p => Math.Max(Line(p)!.TargetValue, 0m)).ToList();
             var weights = current.Sum() > 0 ? current : open.Select(_ => 1m).ToList();
             var total = value - closed;
-            var unitStep = TargetSuggestionService.StepFor(unit, null);
+            var unitStep = SuggestionMath.StepFor(unit);
             var step = total >= unitStep * open.Count ? unitStep : total == Math.Floor(total) ? 1m : 0m;
             var parts = SuggestionMath.DistributeByShare(total, weights, step, SuggestionRoundingMode.Nearest, SuggestionRemainderMethod.LargestRemainder);
             for (var i = 0; i < open.Count; i++)

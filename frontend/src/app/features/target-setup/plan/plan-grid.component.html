@@ -34,12 +34,20 @@
               scope="col"
               [class.num]="col.numeric"
               [class.fz]="col.frozen"
-              [class.ed-h]="col.editable"
+              [class.ed-h]="col.editable && !col.toggleable"
+              [class.sub-col]="col.subCol"
+              [class.locked-col]="col.locked"
               [style.left.px]="col.frozen ? frozenLeft()[c] : null"
               [style.min-width.px]="col.width"
               [style.max-width.px]="col.width"
             >
-              {{col.label}}
+              @if (col.toggleable) {
+                <button type="button" class="col-toggle" (click)="headerClick.emit(col)">
+                  {{col.label}}
+                </button>
+              } @else {
+                {{col.label}}
+              }
             </th>
           }
         </tr>
@@ -65,10 +73,13 @@
                   [class.num]="col.numeric"
                   [class.fz]="col.frozen"
                   [class.ed]="x.edit"
+                  [class.sub-col]="col.subCol"
+                  [class.locked-col]="col.locked"
                   [class.in-rng]="inRange(item.r, c)"
                   [class.act]="isActive(item.r, c)"
                   [class]="'tone-' + (x.tone ?? (x.edit ? 'user' : 'ro'))"
                   [style.left.px]="col.frozen ? frozenLeft()[c] : null"
+                  [attr.title]="x.title ?? null"
                   (mousedown)="onMouseDown($event, item.r, c)"
                   (mouseenter)="onMouseEnter(item.r, c)"
                   (dblclick)="startEdit()"
@@ -87,6 +98,32 @@
                     <span class="badge" [class]="'badge-' + x.badge.tone">{{x.badge.text}}</span>
                   } @else {
                     <span class="cell-line">
+                      @if (canRemoveRow() && c === 0 && !item.row.kind) {
+                        <button
+                          type="button"
+                          style="
+                            border: 0;
+                            background: transparent;
+                            color: #b91c1c;
+                            font-size: 15px;
+                            font-weight: 700;
+                            line-height: 1;
+                            cursor: pointer;
+                            padding: 2px 4px;
+                            border-radius: 4px;
+                            flex-shrink: 0;
+                          "
+                          title="Xoá dòng này"
+                          aria-label="Xoá dòng này"
+                          (mousedown)="$event.stopPropagation()"
+                          (click)="$event.stopPropagation(); removeRow.emit(item.row)"
+                        >
+                          ×
+                        </button>
+                      }
+                      @if (x.locked) {
+                        <span class="cell-lock" aria-hidden="true">🔒</span>
+                      }
                       @if (x.missing) {
                         <span class="dot" [attr.title]="localization.targetPlan.notEntered"></span>
                       }

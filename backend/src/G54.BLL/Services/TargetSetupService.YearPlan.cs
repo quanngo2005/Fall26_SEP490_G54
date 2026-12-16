@@ -689,9 +689,21 @@ public sealed partial class TargetSetupService
                 throw new ValidationException("KPI đã chia phòng: tháng chi nhánh là tổng các phòng, không nhập trực tiếp.");
             }
 
-            if (parent is null || tree.QuarterOf(parent.Id, quarterPeriods[input.Quarter - 1].Id) is null)
+            if (parent is null || tree.QuarterOf(parent.Id, quarterPeriods[input.Quarter - 1].Id) is not { } quarterRow)
             {
                 throw new ConflictException("Quý này chưa có số, cần nhập quý trước.", ErrorCodes.TargetQuartersNotReady);
+            }
+
+            // the 3 months split the quarter: all or none (clearing), and they add up to the quarter (a locked month counts
+            // with the number it keeps)
+            var months = MonthsOfQuarter(input.Quarter)
+                .Select((m, i) => input.Months[i] ?? (m.Status != PeriodStatus.Open ? tree.MonthOf(quarterRow.Id, m.Id)?.TargetValue : null))
+                .ToList();
+            if (input.Months.Any(v => v is not null)
+                && (months.Any(v => v is null) || months.Sum(v => v!.Value) != quarterRow.TargetValue))
+            {
+                throw new ValidationException(
+                    $"KPI {row.KpiDefinition.Code} Q{input.Quarter}: cần đủ 3 tháng và tổng 3 tháng ({months.Sum(v => v ?? 0m):0.####}) phải bằng số quý ({quarterRow.TargetValue:0.####}).");
             }
 
             var locked = MonthsOfQuarter(input.Quarter).Where((m, i) => m.Status != PeriodStatus.Open && input.Months[i] is not null).ToList();

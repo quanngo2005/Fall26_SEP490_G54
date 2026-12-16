@@ -1,12 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import {
-  PlanHistory,
-  PlanMonthInput,
-  PlanPeriod,
-  PlanValue,
-  YearPlan,
-} from '../../../core/target-plan.models';
-import { PlanMonthsModalComponent } from './plan-months-modal.component';
+import { PlanHistory, PlanPeriod, PlanValue, YearPlan } from '../../../core/target-plan.models';
 import { PlanProgressComponent, progressPct, valueAt } from './plan-progress.component';
 
 const v = (value: number | null): PlanValue => ({ value, source: null });
@@ -214,48 +207,5 @@ describe('PlanProgressComponent versions', () => {
     expect(open.textContent).toContain('Mở phiên bản #2');
     open.click();
     expect(opened).toBe('v2');
-  });
-});
-
-describe('PlanMonthsModalComponent', () => {
-  let fixture: ComponentFixture<PlanMonthsModalComponent>;
-  let saved: PlanMonthInput[] | null;
-
-  beforeEach(() => {
-    saved = null;
-    fixture = TestBed.createComponent(PlanMonthsModalComponent);
-    const draft = plan();
-    draft.status = 'DRAFT';
-    fixture.componentRef.setInput('plan', draft);
-    fixture.componentInstance.saved.subscribe((rows) => (saved = rows));
-    fixture.detectChanges();
-  });
-
-  it('shows the department months of the quarter with last year as a hint', () => {
-    const inputs = fixture.nativeElement.querySelectorAll(
-      'td input',
-    ) as NodeListOf<HTMLInputElement>;
-    expect(Array.from(inputs).map((i) => i.value)).toEqual(['60', '70', '70']);
-    expect(fixture.nativeElement.textContent).toContain('TT năm ngoái: 90');
-  });
-
-  it('emits only the rows that changed, for the picked quarter', () => {
-    const quarter = fixture.nativeElement.querySelectorAll('select')[1] as HTMLSelectElement;
-    quarter.value = '4';
-    quarter.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    const first = fixture.nativeElement.querySelector('td input') as HTMLInputElement;
-    first.value = '120';
-    first.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('td.off')).not.toBeNull();
-
-    (
-      fixture.nativeElement.querySelector('.modal-footer .button-primary') as HTMLButtonElement
-    ).click();
-
-    expect(saved).toEqual([
-      { kpiId: 'k', departmentId: 'd1', quarter: 4, months: [120, 100, 100] },
-    ]);
   });
 });

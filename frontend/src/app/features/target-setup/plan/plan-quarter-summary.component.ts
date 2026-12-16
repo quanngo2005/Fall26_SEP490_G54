@@ -19,28 +19,31 @@ const signed = (pct: number) => `${pct >= 0 ? '+' : ''}${Math.round(pct)}%`;
   imports: [PlanBarsComponent],
   template: `
     @let t = localization.targetPlan.summary;
-<section class="summary" [attr.aria-label]="t.title.replace('{year}', '' + year())">
-  <h4>{{t.title.replace('{year}', '' + year())}}</h4>
-  <app-plan-bars
-    [groups]="view().shareBars"
-    [legend]="[
-      localization.targetPlan.col.actual.replace('{year}', '' + (year() - 2)),
-      localization.targetPlan.col.actual.replace('{year}', '' + (year() - 1)),
-      localization.targetPlan.col.plan.replace('{year}', '' + year()),
-    ]"
-    [palette]="sharePalette"
-    [showValues]="true"
-    [format]="percent"
-    [heading]="t.shareTitle"
-    [label]="t.shareTitle"
-  />
+@let title = (per() === 4 ? t.title : t.monthTitle).replace('{year}', '' + year());
+<section class="summary" [attr.aria-label]="title">
+  <h4>{{title}}</h4>
+  @if (per() === 4) {
+    <app-plan-bars
+      [groups]="view().shareBars"
+      [legend]="[
+        localization.targetPlan.col.actual.replace('{year}', '' + (year() - 2)),
+        localization.targetPlan.col.actual.replace('{year}', '' + (year() - 1)),
+        localization.targetPlan.col.plan.replace('{year}', '' + year()),
+      ]"
+      [palette]="sharePalette"
+      [showValues]="true"
+      [format]="percent"
+      [heading]="t.shareTitle"
+      [label]="t.shareTitle"
+    />
+  }
   @if (view().shift; as shift) {
     <p class="shift">{{shift}}</p>
   }
   <table>
     <thead>
       <tr>
-        <th scope="col">{{t.quarter}}</th>
+        <th scope="col">{{per() === 4 ? t.quarter : t.month}}</th>
         <th scope="col" class="nr">{{t.plan}}</th>
         <th scope="col" [attr.title]="t.shareHint">{{t.share}}</th>
         <th scope="col" class="nr">{{t.vsActual.replace('{year}', '' + (year() - 1))}}</th>
@@ -49,7 +52,7 @@ const signed = (pct: number) => `${pct >= 0 ? '+' : ''}${Math.round(pct)}%`;
     <tbody>
       @for (r of view().rows; track r.q) {
         <tr>
-          <th scope="row">Q{{r.q}}</th>
+          <th scope="row">{{r.label}}</th>
           <td class="nr">{{r.value}}</td>
           <td [attr.title]="t.shareHint">{{r.share === null ? '—' : r.share + '%'}}</td>
           <td class="nr" [class.up]="r.up === true" [class.down]="r.up === false">{{r.vs}}</td>
@@ -88,8 +91,12 @@ const signed = (pct: number) => `${pct >= 0 ? '+' : ''}${Math.round(pct)}%`;
 export class PlanQuarterSummaryComponent extends LocalizedComponent {
   /** The plan year. */
   readonly year = input.required<number>();
-  /** The 4 plan quarters. */
+  /** The 4 plan quarters (or 12 months with `per` 12). */
   readonly plan = input.required<(number | null)[]>();
+  /** 4: quarters with the share bars; 12: months (table and reach only). */
+  readonly per = input<4 | 12>(4);
+  /** Optional selected quarter (0-3) when `per === 12` to show only its 3 months in the side table. */
+  readonly quarter = input<number | null>(null);
   /** History of the scope (branch or department). */
   readonly history = input.required<PlanHistory[]>();
   /** Number without unit. */
@@ -105,7 +112,12 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
     const year = this.year();
     const past = (y: number) => this.history().find((h) => h.year === y);
     const last = past(year - 1);
-    const lastQuarters = last?.actualQuarters ?? [null, null, null, null];
+    const per = this.per();
+    const actualOf = (h: PlanHistory | undefined): (number | null)[] => {
+      const values = per === 4 ? h?.actualQuarters : h?.actualMonths;
+      return values?.length === per ? values : Array.from({ length: per }, () => null);
+    };
+    const lastQuarters = actualOf(last);
     const total = plan.some((v) => v !== null) ? sum(plan) : null;
     const lastTotal = lastQuarters.some((v) => v !== null) ? sum(lastQuarters) : null;
     const change = (now: number | null, base: number | null) => {
@@ -113,16 +125,20 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
       return { vs: pct === null ? '—' : signed(pct), up: pct === null ? null : pct >= 0 };
     };
     const planShares = shares(plan);
-    const rows = plan.map((v, i) => {
+    const allRows = plan.map((v, i) => {
       const c = change(v, lastQuarters[i] ?? null);
       return {
         q: i + 1,
+        label: `${per === 4 ? 'Q' : 'T'}${i + 1}`,
         value: v === null ? '—' : tick(v),
         share: v === null ? null : planShares[i],
         vs: c.vs,
         up: c.up,
       };
     });
+    const selectedQ = this.quarter();
+    const rows =
+      per === 12 && selectedQ !== null ? allRows.slice(selectedQ * 3, selectedQ * 3 + 3) : allRows;
     const totalChange = change(total, lastTotal);
 
     const reach = [year - 2, year - 1].map((y) => {
@@ -140,7 +156,7 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
     });
 
     // share of each quarter in its year: actual of the two previous years, then the plan
-    const before = shares(past(year - 2)?.actualQuarters ?? []);
+    const before = shares(actualOf(past(year - 2)));
     const lastShares = shares(lastQuarters);
     const shift = (q: number) =>
       planShares[q] === null || lastShares[q] === null ? null : planShares[q]! - lastShares[q]!;
@@ -165,25 +181,26 @@ export class PlanQuarterSummaryComponent extends LocalizedComponent {
       totalUp: totalChange.up,
       reach,
       shareBars,
-      shift: moved
-        ? t.shiftNote
-            .replace('{q}', `${moved.q + 1}`)
-            .replace('{plan}', `${planShares[moved.q]}%`)
-            .replace('{year}', `${year - 1}`)
-            .replace('{actual}', `${lastShares[moved.q]}%`)
-        : null,
+      shift:
+        moved && per === 4
+          ? t.shiftNote
+              .replace('{q}', `${moved.q + 1}`)
+              .replace('{plan}', `${planShares[moved.q]}%`)
+              .replace('{year}', `${year - 1}`)
+              .replace('{actual}', `${lastShares[moved.q]}%`)
+          : null,
     };
   });
 }
 
 /**
- * Whole-number shares (%) of 4 quarters in their year, adding up to 100 (largest remainder); nulls when the year
+ * Whole-number shares (%) of the quarters (or months) in their year, adding up to 100 (largest remainder); nulls when the year
  * has no value.
  */
 export function shares(values: (number | null)[]): (number | null)[] {
   const total = sum(values);
-  if (values.length !== 4 || !(total > 0)) {
-    return [null, null, null, null];
+  if (!values.length || !(total > 0)) {
+    return values.map(() => null);
   }
   const exact = values.map((v) => (100 * (v ?? 0)) / total);
   const parts = exact.map(Math.floor);

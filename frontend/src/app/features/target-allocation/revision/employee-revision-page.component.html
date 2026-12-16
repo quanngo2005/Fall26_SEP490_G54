@@ -1,0 +1,176 @@
+@let text = localization.employeePlan.revision;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      @if (loading()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{text.loading}}</p>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{text.loadFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.targetPlan.retry}}
+          </button>
+        </div>
+      } @else if (revision(); as r) {
+        <div class="page-toolbar">
+          <div class="page-heading">
+            <p class="breadcrumb">{{text.breadcrumb}}</p>
+            <h1>
+              {{text.title.replace('{number}', '' + r.number).replace('{year}', '' + year)}}
+            </h1>
+            <p class="subtitle">
+              {{r.name}}
+              @if (r.reason) {
+                · {{text.reason.replace('{reason}', r.reason)}}
+              }
+            </p>
+          </div>
+          <button type="button" class="button button-secondary" (click)="backToList()">
+            {{text.back}}
+          </button>
+        </div>
+
+        <p class="state" [attr.data-status]="r.status">
+          {{text.status[r.status]}} ·
+          {{text.progress
+              .replace('{done}', '' + r.confirmedCount)
+              .replace('{total}', '' + r.departmentCount)}}
+        </p>
+        @if (message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+
+        @if (r.changes.length > 0) {
+          <section class="card">
+            <h2>{{text.changesTitle}}</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{{text.colKpi}}</th>
+                    <th scope="col">{{text.colPeriod}}</th>
+                    <th scope="col" class="num">{{text.colOld}}</th>
+                    <th scope="col" class="num">{{text.colNew}}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of r.changes; track c.kpiId + c.periodCode) {
+                    <tr>
+                      <td>{{c.kpiCode}}</td>
+                      <td>{{c.periodCode}}</td>
+                      <td class="num">{{format(c.oldValue, c.unit)}}</td>
+                      <td class="num">
+                        <b>{{format(c.newValue, c.unit)}}</b>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        @if (r.status !== 'APPLIED') {
+          @for (k of r.kpis; track k.kpiId) {
+            @let kt = totals()[k.kpiId];
+            <section class="card">
+              <div class="card-head">
+                <h2>{{k.code}} · {{k.name}}</h2>
+                <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
+                <button type="button" class="button button-secondary" (click)="suggest(k)">
+                  {{text.suggest}}
+                </button>
+              </div>
+              @for (q of k.quarters; track q.periodId; let i = $index) {
+                <h3>
+                  {{text.quarterHead
+                      .replace('{code}', q.code)
+                      .replace('{old}', format(q.oldValue, k.unit))
+                      .replace('{new}', format(q.newValue, k.unit))}}
+                </h3>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{{text.colEmployee}}</th>
+                        <th scope="col" class="num">{{text.colCurrent}}</th>
+                        <th scope="col" class="num">{{text.colAchieved}}</th>
+                        <th scope="col" class="num">{{text.colPct}}</th>
+                        <th scope="col" class="num">{{text.colNew}}</th>
+                        <th scope="col" class="num">{{text.colRemaining}}</th>
+                        <th scope="col" class="num">{{text.colNewPct}}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (e of k.employees; track e.employeeId) {
+                        @let v = value(k.kpiId, e.employeeId, i);
+                        <tr>
+                          <th scope="row">{{e.code}} · {{e.name}}</th>
+                          <td class="num">{{format(e.current[i], k.unit)}}</td>
+                          <td class="num">{{format(e.achieved[i], k.unit)}}</td>
+                          <td class="num">{{percent(e.achieved[i], e.current[i])}}</td>
+                          <td class="num">
+                            <input
+                              class="input"
+                              inputmode="decimal"
+                              [value]="format(v, k.unit)"
+                              [attr.aria-label]="e.name + ' ' + q.code"
+                              (change)="setValue(k, e.employeeId, i, $any($event.target))"
+                            />
+                          </td>
+                          <td class="num">{{format(v - e.achieved[i], k.unit)}}</td>
+                          <td class="num">{{percent(e.achieved[i], v)}}</td>
+                        </tr>
+                      }
+                    </tbody>
+                    <tfoot>
+                      <tr [attr.data-ok]="kt[i].ok">
+                        <th scope="row">{{text.total}}</th>
+                        <td class="num">{{format(q.oldValue, k.unit)}}</td>
+                        <td colspan="2"></td>
+                        <td class="num">{{format(kt[i].sum, k.unit)}}</td>
+                        <td colspan="2">
+                          {{kt[i].ok
+                              ? '✓ ' + text.matched
+                              : '✗ ' + text.mustEqual.replace('{value}', format(q.newValue, k.unit))}}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              }
+            </section>
+          } @empty {
+            <p class="muted">{{text.noSplit}}</p>
+          }
+
+          <div class="actions">
+            @if (!allMatched()) {
+              <span class="muted">{{text.notMatched}}</span>
+            }
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="saving() || !allMatched()"
+              (click)="confirm()"
+            >
+              {{saving() ? text.saving : r.status === 'CONFIRMED' ? text.confirmAgain : text.confirm}}
+            </button>
+          </div>
+        }
+      } @else {
+        <div class="state-card" role="status">
+          <p>{{text.none}}</p>
+          <button type="button" class="button button-secondary" (click)="backToList()">
+            {{text.back}}
+          </button>
+        </div>
+      }
+    </main>
+  </div>
+</div>

@@ -36,7 +36,7 @@ export type MenuKey =
   | 'teamPerformance'
   | 'targetsAndCampaigns'
   | 'targetPlan'
-  | 'targetOverview'
+  | 'targetAllocation'
   | 'branchWork'
   | 'branchPerformance'
   | 'departmentPerformance'
@@ -108,7 +108,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'teamPerformance',
     'departmentPerformance',
     'businessObjectives',
-    'targetOverview',
+    'targetAllocation',
     'targetsAndCampaigns',
     'appeals',
     'notifications',
@@ -126,7 +126,6 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'departmentPerformance',
     'businessObjectives',
     'targetPlan',
-    'targetOverview',
     'targetsAndCampaigns',
     'kpiDefinitions',
     'evaluationProfiles',
@@ -237,9 +236,10 @@ const ITEMS: readonly NavigationItem[] = [
     permission: 'TARGET_MANAGE',
   },
   {
-    id: 'targetOverview',
+    // The department manager's employee targets (year list → split, re-split, transfer).
+    id: 'targetAllocation',
     icon: 'targetsAndCampaigns',
-    route: '/target-overview',
+    route: '/target-allocation',
     permission: 'TARGET_MANAGE',
   },
   {
@@ -355,7 +355,7 @@ export class NavigationService {
     '/notifications',
     '/kpi-definitions',
     '/campaigns',
-    '/target-overview',
+    '/target-allocation',
     '/target-setup',
     '/sidebar-settings',
     '/system-parameters',

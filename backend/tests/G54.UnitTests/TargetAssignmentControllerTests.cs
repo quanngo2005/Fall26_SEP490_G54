@@ -208,64 +208,6 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
-    public async Task GetQuarters_ReturnsOkWithQuarterSplitDto()
-    {
-        var branchYearId = Guid.NewGuid();
-        var quarters = new QuarterSplitDto(
-            branchYearId, 2026, "DRAFT", null, null, [], []);
-        var setupService = new StubTargetSetupService { QuartersResult = quarters };
-        var controller = CreateController(setupService: setupService);
-
-        var result = await controller.GetQuarters(branchYearId, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<QuarterSplitDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(quarters, envelope.Data);
-    }
-
-    [Fact]
-    public async Task SaveQuarters_ReturnsOkWithUpdatedQuarterSplit()
-    {
-        var branchYearId = Guid.NewGuid();
-        var quarters = new QuarterSplitDto(
-            branchYearId, 2026, "DRAFT", null, null, [], []);
-        var setupService = new StubTargetSetupService { QuartersResult = quarters };
-        var controller = CreateController(setupService: setupService);
-        var request = new SaveQuarterSplitRequest([]);
-
-        var result = await controller.SaveQuarters(branchYearId, request, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<QuarterSplitDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(quarters, envelope.Data);
-    }
-
-    [Fact]
-    public async Task GetAllocation_ReturnsOkWithKpiAllocationDto()
-    {
-        var branchYearId = Guid.NewGuid();
-        var kpiId = Guid.NewGuid();
-        var alloc = new KpiAllocationDto(
-            kpiId, "KPI 1", "VND", "WORK",
-            new BranchTargetValuesDto(100, 25, 25, 25, 25),
-            [],
-            new AllocationTotalsDto(100, 25, 25, 25, 25),
-            new AllocationRemainingDto(0, 0, 0, 0, 0),
-            []);
-        var setupService = new StubTargetSetupService { AllocationResult = alloc };
-        var controller = CreateController(setupService: setupService);
-
-        var result = await controller.GetAllocation(branchYearId, kpiId, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<KpiAllocationDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(alloc, envelope.Data);
-    }
-
-    [Fact]
     public async Task GetAllAllocations_ReturnsOkWithKpiAllocationDtoList()
     {
         var branchYearId = Guid.NewGuid();
@@ -288,30 +230,6 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
-    public async Task SaveAllocation_ReturnsOkWithSavedKpiAllocation()
-    {
-        var branchYearId = Guid.NewGuid();
-        var kpiId = Guid.NewGuid();
-        var alloc = new KpiAllocationDto(
-            kpiId, "KPI 1", "VND", "WORK",
-            new BranchTargetValuesDto(100, 25, 25, 25, 25),
-            [],
-            new AllocationTotalsDto(100, 25, 25, 25, 25),
-            new AllocationRemainingDto(0, 0, 0, 0, 0),
-            []);
-        var setupService = new StubTargetSetupService { AllocationResult = alloc };
-        var controller = CreateController(setupService: setupService);
-        var request = new SaveKpiAllocationRequest([]);
-
-        var result = await controller.SaveAllocation(branchYearId, kpiId, request, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<KpiAllocationDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(alloc, envelope.Data);
-    }
-
-    [Fact]
     public async Task Publish_ReturnsOkWithPublishResult()
     {
         var branchYearId = Guid.NewGuid();
@@ -328,73 +246,6 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
-    public async Task GetEmployeeAllocation_ReturnsOkWithEmployeeAllocationDto()
-    {
-        var deptYearId = Guid.NewGuid();
-        var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
-            new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
-            [],
-            new AllocationTotalsDto(100, 25, 25, 25, 25),
-            new AllocationRemainingDto(0, 0, 0, 0, 0),
-            []);
-        var setupService = new StubTargetSetupService { EmployeeAllocationResult = alloc };
-        var controller = CreateController(setupService: setupService);
-
-        var result = await controller.GetEmployeeAllocation(deptYearId, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<EmployeeAllocationDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(alloc, envelope.Data);
-    }
-
-    [Fact]
-    public async Task GetAllEmployeeAllocations_ReturnsOkWithEmployeeAllocationDtoList()
-    {
-        var deptYearId = Guid.NewGuid();
-        var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
-            new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
-            [],
-            new AllocationTotalsDto(100, 25, 25, 25, 25),
-            new AllocationRemainingDto(0, 0, 0, 0, 0),
-            []);
-        var setupService = new StubTargetSetupService { AllEmployeeAllocationsResult = [alloc] };
-        var controller = CreateController(setupService: setupService);
-
-        var result = await controller.GetAllEmployeeAllocations(deptYearId, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<IReadOnlyList<EmployeeAllocationDto>>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(setupService.AllEmployeeAllocationsResult, envelope.Data);
-    }
-
-    [Fact]
-    public async Task SaveEmployeeAllocation_ReturnsOkWithSavedEmployeeAllocation()
-    {
-        var deptYearId = Guid.NewGuid();
-        var alloc = new EmployeeAllocationDto(
-            deptYearId, Guid.NewGuid(), "KPI 1", "VND", Guid.NewGuid(), "Dept 1", "ACTIVE",
-            new DepartmentTargetValuesDto(100, 25, 25, 25, 25),
-            [],
-            new AllocationTotalsDto(100, 25, 25, 25, 25),
-            new AllocationRemainingDto(0, 0, 0, 0, 0),
-            []);
-        var setupService = new StubTargetSetupService { EmployeeAllocationResult = alloc };
-        var controller = CreateController(setupService: setupService);
-        var request = new SaveEmployeeAllocationRequest([]);
-
-        var result = await controller.SaveEmployeeAllocation(deptYearId, request, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<EmployeeAllocationDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(alloc, envelope.Data);
-    }
-
-    [Fact]
     public async Task PublishEmployees_ReturnsOkWithPublishEmployeesResult()
     {
         var deptYearId = Guid.NewGuid();
@@ -408,74 +259,6 @@ public sealed class TargetAssignmentControllerTests
         var envelope = Assert.IsType<ApiResponse<PublishEmployeesResultDto>>(ok.Value);
         Assert.True(envelope.Success);
         Assert.Same(publishResult, envelope.Data);
-    }
-
-    [Fact]
-    public async Task AllocateDepartments_ReturnsOkWithTargetNodes()
-    {
-        var branchYearId = Guid.NewGuid();
-        var nodes = new List<TargetNodeDto>();
-        var allocService = new StubTargetSetupService { DepartmentNodes = nodes };
-        var controller = CreateController(setupService: allocService);
-        var dto = new AllocateDepartmentsDto([], null);
-
-        var result = await controller.AllocateDepartments(branchYearId, dto, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<List<TargetNodeDto>>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(nodes, envelope.Data);
-    }
-
-    [Fact]
-    public async Task AllocateQuarters_ReturnsOkWithTargetNodes()
-    {
-        var deptYearId = Guid.NewGuid();
-        var nodes = new List<TargetNodeDto>();
-        var allocService = new StubTargetSetupService { QuarterNodes = nodes };
-        var controller = CreateController(setupService: allocService);
-        var dto = new AllocateQuartersDto([], null);
-
-        var result = await controller.AllocateQuarters(deptYearId, dto, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<List<TargetNodeDto>>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(nodes, envelope.Data);
-    }
-
-    [Fact]
-    public async Task Confirm_ReturnsOkWithTargetNode()
-    {
-        var deptYearId = Guid.NewGuid();
-        var node = new TargetNodeDto(
-            Guid.NewGuid(), null, Guid.NewGuid(), "KPI", Guid.NewGuid(), "DEPT",
-            Guid.NewGuid(), "P-2026", "YEAR", 100, 100, null, 1, "CONFIRMED", null, null, []);
-        var allocService = new StubTargetSetupService { ConfirmedNode = node };
-        var controller = CreateController(setupService: allocService);
-
-        var result = await controller.Confirm(deptYearId, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<TargetNodeDto>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(node, envelope.Data);
-    }
-
-    [Fact]
-    public async Task GetTree_ReturnsOkWithTargetNodes()
-    {
-        var branchId = Guid.NewGuid();
-        var tree = new List<TargetNodeDto>();
-        var allocService = new StubTargetSetupService { TreeNodes = tree };
-        var controller = CreateController(setupService: allocService);
-
-        var result = await controller.GetTree(branchId, 2026, 2025, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var envelope = Assert.IsType<ApiResponse<List<TargetNodeDto>>>(ok.Value);
-        Assert.True(envelope.Success);
-        Assert.Same(tree, envelope.Data);
     }
 
     private sealed class StubTargetImportService : ITargetImportService
@@ -505,28 +288,12 @@ public sealed class TargetAssignmentControllerTests
 
     private sealed class StubTargetSetupService : ITargetSetupService
     {
-        public QuarterSplitDto QuartersResult { get; set; } = null!;
-        public KpiAllocationDto AllocationResult { get; set; } = null!;
         public IReadOnlyList<KpiAllocationDto> AllAllocationsResult { get; set; } = [];
         public TargetSetupDto SetupResult { get; set; } = null!;
         public PublishResultDto PublishResult { get; set; } = null!;
 
-        public Task<QuarterSplitDto> GetQuartersAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(QuartersResult);
-
-        public Task<QuarterSplitDto> SaveQuartersAsync(
-            Guid branchYearId, SaveQuarterSplitRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(QuartersResult);
-
-        public Task<KpiAllocationDto> GetAllocationAsync(Guid branchYearId, Guid kpiId, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(AllocationResult);
-
         public Task<IReadOnlyList<KpiAllocationDto>> GetAllAllocationsAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(AllAllocationsResult);
-
-        public Task<KpiAllocationDto> SaveAllocationAsync(
-            Guid branchYearId, Guid kpiId, SaveKpiAllocationRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(AllocationResult);
 
         public Task<TargetSetupDto> GetSetupAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(SetupResult);
@@ -535,32 +302,12 @@ public sealed class TargetAssignmentControllerTests
             Task.FromResult(PublishResult);
 
         public EmployeeAllocationDto EmployeeAllocationResult { get; set; } = null!;
-        public IReadOnlyList<EmployeeAllocationDto> AllEmployeeAllocationsResult { get; set; } = [];
         public PublishEmployeesResultDto PublishEmployeesResult { get; set; } = null!;
-
-        public Task<EmployeeAllocationDto> GetEmployeeAllocationAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(EmployeeAllocationResult);
-
-        public Task<IReadOnlyList<EmployeeAllocationDto>> GetAllEmployeeAllocationsAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(AllEmployeeAllocationsResult);
-
-        public Task<EmployeeAllocationDto> SaveEmployeeAllocationAsync(
-            Guid deptYearId, SaveEmployeeAllocationRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(EmployeeAllocationResult);
 
         public Task<PublishEmployeesResultDto> PublishEmployeesAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(PublishEmployeesResult);
 
         public RemindDepartmentManagerResultDto RemindResult { get; set; } = null!;
-        public ProgressRollupDto ProgressResult { get; set; } = null!;
-
-        public Task<QuarterSplitDto> AdjustQuartersAsync(
-            Guid branchYearId, AdjustQuarterSplitRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(QuartersResult);
-
-        public Task<KpiAllocationDto> AdjustAllocationAsync(
-            Guid branchYearId, Guid kpiId, AdjustKpiAllocationRequest request, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(AllocationResult);
 
         public Task<EmployeeAllocationDto> AdjustEmployeeAllocationAsync(
             Guid deptYearId, AdjustEmployeeAllocationRequest request, Guid userId, CancellationToken cancellationToken) =>
@@ -570,24 +317,7 @@ public sealed class TargetAssignmentControllerTests
             Guid branchYearId, Guid departmentId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(RemindResult);
 
-        public Task<ProgressRollupDto> GetProgressRollupAsync(Guid branchYearId, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(ProgressResult);
-
-        public List<TargetNodeDto> DepartmentNodes { get; set; } = [];
-        public List<TargetNodeDto> QuarterNodes { get; set; } = [];
-        public TargetNodeDto ConfirmedNode { get; set; } = null!;
         public List<TargetNodeDto> TreeNodes { get; set; } = [];
-
-        public Task<List<TargetNodeDto>> AllocateDepartmentsAsync(
-            Guid branchYearId, AllocateDepartmentsDto dto, Guid userId, CancellationToken ct = default) =>
-            Task.FromResult(DepartmentNodes);
-
-        public Task<List<TargetNodeDto>> AllocateQuartersAsync(
-            Guid deptYearId, AllocateQuartersDto dto, Guid userId, CancellationToken ct = default) =>
-            Task.FromResult(QuarterNodes);
-
-        public Task<TargetNodeDto> ConfirmAsync(Guid deptYearId, Guid userId, CancellationToken ct = default) =>
-            Task.FromResult(ConfirmedNode);
 
         public Task<List<TargetNodeDto>> GetTreeAsync(
             Guid branchId, int year, int? compareYear, Guid userId, CancellationToken ct = default) =>

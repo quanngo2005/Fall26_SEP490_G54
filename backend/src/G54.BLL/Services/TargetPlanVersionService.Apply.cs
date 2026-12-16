@@ -24,7 +24,7 @@ public sealed partial class TargetPlanVersionService
 
         var departments = changed
             .Select(c => new TargetPlanVersionChangeDto(
-                c.Line.KpiDefinitionId, kpis[c.Line.KpiDefinitionId].Code, c.Line.DepartmentId,
+                c.Line.KpiDefinitionId, kpis[c.Line.KpiDefinitionId].Code, kpis[c.Line.KpiDefinitionId].Unit, c.Line.DepartmentId,
                 c.Line.DepartmentId is { } d ? names.GetValueOrDefault(d, d.ToString()) : "Chi nhánh",
                 periods[c.Line.EvaluationPeriodId].Period.Code, c.Row!.TargetValue, c.Line.TargetValue))
             .ToList();
@@ -126,8 +126,7 @@ public sealed partial class TargetPlanVersionService
         }
 
         var changedDepartments = changed.Where(c => c.Line.DepartmentId is not null).Select(c => c.Line.DepartmentId!.Value).Distinct().ToList();
-        var withEmployees = await DepartmentsWithEmployeeTargetsAsync(plan, cancellationToken);
-        var waiting = changedDepartments.Where(withEmployees.Contains).ToList();
+        var waiting = await DepartmentsToConfirmAsync(changed, plan, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         version.Reason = reason;
         version.UpdatedAt = now;
@@ -137,43 +136,59 @@ public sealed partial class TargetPlanVersionService
         {
             // the departments that split their targets to employees confirm first (DM side); nothing changes yet
             version.Status = TargetPlanVersionStatuses.PendingDm;
+            foreach (var departmentId in waiting)
+            {
+                db.TargetPlanVersionDepartments.Add(new TargetPlanVersionDepartment { VersionId = version.Id, DepartmentId = departmentId });
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             await NotifyManagersAsync(waiting, version, userId, "BM đổi chỉ tiêu, cần chia lại", cancellationToken);
             return await ToDetailAsync(version, plan, cancellationToken);
         }
 
-        // the change log names a period YEAR, Q1-Q4 or M1-M12
-        var periodCodes = (await LoadPeriodsAsync(plan.YearPeriod, cancellationToken)).ToDictionary(
-            p => p.Period.Id,
-            p => p.Type switch { "YEAR" => "YEAR", "QUARTER" => $"Q{p.Index}", _ => $"M{p.Index}" });
-        await uow.ExecuteInTransactionAsync(async ct =>
-        {
-            foreach (var (line, row) in changed)
-            {
-                var old = row!.TargetValue;
-                row.TargetValue = line.TargetValue;
-                row.ChangeReason = reason;
-                row.UpdatedAt = now;
-                await changeLog.LogAsync(
-                    userId, TargetChangeLogAction.Adjust, tier: line.DepartmentId is null ? 1 : 2, kpiId: line.KpiDefinitionId,
-                    unit: row.KpiDefinition?.Unit ?? string.Empty, period: periodCodes.GetValueOrDefault(line.EvaluationPeriodId, "YEAR"),
-                    oldValue: old, newValue: line.TargetValue, basis: TargetValueSources.User,
-                    departmentId: line.DepartmentId ?? plan.BranchId, year: version.Year, cancellationToken: ct);
-            }
-
-            var previous = await db.TargetPlanVersions
-                .Where(v => v.BranchId == version.BranchId && v.Year == version.Year && v.Status == TargetPlanVersionStatuses.Applied)
-                .ToListAsync(ct);
-            previous.ForEach(v => v.Status = TargetPlanVersionStatuses.Superseded);
-            version.Status = TargetPlanVersionStatuses.Applied;
-            version.AppliedAt = now;
-            version.AppliedBy = userId;
-            await uow.SaveChangesAsync(ct);
-        }, cancellationToken);
+        await uow.ExecuteInTransactionAsync(ct => WriteVersionAsync(version, plan, changed, userId, now, ct), cancellationToken);
 
         await NotifyManagersAsync(changedDepartments, version, userId, "BM đã điều chỉnh chỉ tiêu phòng", cancellationToken);
         return await GetAsync(version.Id, userId, cancellationToken);
     }
+
+    /// <summary>
+    /// Writes the changed branch and department numbers of a version over the targets in effect (with change log), marks
+    /// it APPLIED and the previous one SUPERSEDED. Runs inside the caller's transaction; saves.
+    /// </summary>
+    private async Task WriteVersionAsync(
+        TargetPlanVersion version, PlanRows plan, List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed,
+        Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        var periodCodes = await PeriodCodesAsync(plan, ct);
+        foreach (var (line, row) in changed)
+        {
+            var old = row!.TargetValue;
+            row.TargetValue = line.TargetValue;
+            row.ChangeReason = version.Reason;
+            row.UpdatedAt = now;
+            await changeLog.LogAsync(
+                userId, TargetChangeLogAction.Adjust, tier: line.DepartmentId is null ? 1 : 2, kpiId: line.KpiDefinitionId,
+                unit: row.KpiDefinition?.Unit ?? string.Empty, period: periodCodes.GetValueOrDefault(line.EvaluationPeriodId, "YEAR"),
+                oldValue: old, newValue: line.TargetValue, basis: TargetValueSources.User,
+                departmentId: line.DepartmentId ?? plan.BranchId, year: version.Year, cancellationToken: ct);
+        }
+
+        var previous = await db.TargetPlanVersions
+            .Where(v => v.BranchId == version.BranchId && v.Year == version.Year && v.Status == TargetPlanVersionStatuses.Applied)
+            .ToListAsync(ct);
+        previous.ForEach(v => v.Status = TargetPlanVersionStatuses.Superseded);
+        version.Status = TargetPlanVersionStatuses.Applied;
+        version.AppliedAt = now;
+        version.AppliedBy = userId;
+        await uow.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The change log names a period YEAR, Q1-Q4 or M1-M12.</summary>
+    private async Task<Dictionary<Guid, string>> PeriodCodesAsync(PlanRows plan, CancellationToken ct) =>
+        (await LoadPeriodsAsync(plan.YearPeriod, ct)).ToDictionary(
+            p => p.Period.Id,
+            p => p.Type switch { "YEAR" => "YEAR", "QUARTER" => $"Q{p.Index}", _ => $"M{p.Index}" });
 
     /// <summary>Best effort: a department with no resolvable manager is skipped, never blocking the version.</summary>
     private async Task NotifyManagersAsync(IEnumerable<Guid> departmentIds, TargetPlanVersion version, Guid userId, string title, CancellationToken ct)

@@ -76,10 +76,13 @@ public sealed class SidebarConfigurationServiceTests
     }
 
     [Fact]
-    public void BranchManagerOpensTheYearPlanRightBeforeTheTargetOverview()
+    public void BranchManagerOpensTheYearPlan_DepartmentManagerTheEmployeeTargets()
     {
-        var bm = SidebarCatalog.Defaults["branchManager"].ToList();
-        Assert.Equal(bm.IndexOf("targetOverview") - 1, bm.IndexOf("targetPlan"));
+        Assert.Contains("targetPlan", SidebarCatalog.Defaults["branchManager"]);
+        Assert.DoesNotContain("targetAllocation", SidebarCatalog.Defaults["branchManager"]);
+        Assert.Contains("targetAllocation", SidebarCatalog.Defaults["departmentManager"]);
+        Assert.Contains("/target-allocation", SidebarCatalog.Routes);
+        Assert.DoesNotContain("targetOverview", SidebarCatalog.ItemIds);
         Assert.DoesNotContain("targetPlan", SidebarCatalog.Defaults["departmentManager"]);
         Assert.Contains("targetPlan", SidebarCatalog.ItemIds);
         Assert.Contains("/target-setup", SidebarCatalog.Routes);

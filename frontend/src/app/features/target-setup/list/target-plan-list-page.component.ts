@@ -9,7 +9,7 @@ import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetPlanDraftItem, YearPlanSummary } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { fetchAllPages } from '../../target-overview/target-overview.utils';
+import { fetchAllPages } from '../../../core/period.utils';
 import { defaultPlanYear } from '../plan/plan-engine';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
 

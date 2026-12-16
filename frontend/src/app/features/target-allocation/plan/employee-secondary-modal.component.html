@@ -1,0 +1,112 @@
+@let text = localization.employeePlan.secondary;
+<div class="modal-backdrop" role="presentation" (click)="closed.emit()">
+  <div
+    class="modal-dialog secondary"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="secondary-title"
+    tabindex="-1"
+    (click)="$event.stopPropagation()"
+    (keydown.escape)="closed.emit()"
+  >
+    <header class="modal-header">
+      <h2 id="secondary-title">{{text.title}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="text.cancel"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </header>
+    <div class="modal-body">
+      <p class="muted">{{text.hint}}</p>
+      @if (kpis().length === 0) {
+        <p class="muted">{{text.noKpi}}</p>
+      } @else {
+        <div class="pickers">
+          <label>
+            {{text.kpi}}
+            <select class="select" (change)="kpiId.set($any($event.target).value)">
+              @for (k of kpis(); track k.kpiId) {
+                <option [value]="k.kpiId" [selected]="k.kpiId === kpi()?.kpiId">
+                  {{k.code}} · {{k.name}}
+                </option>
+              }
+            </select>
+          </label>
+          <label>
+            {{text.pct}}
+            <span class="pct">
+              <input
+                class="input"
+                inputmode="decimal"
+                [value]="pct()"
+                (change)="pct.set(+$any($event.target).value || 0)"
+              />
+              <button type="button" class="button button-secondary" (click)="addPct()">
+                {{text.addPct}}
+              </button>
+            </span>
+          </label>
+        </div>
+        @let t = totals();
+        @let unit = kpi()?.unit ?? '';
+        <p class="totals" role="status">
+          {{text.totals
+              .replace('{primary}', store.format(t.primary, unit))
+              .replace('{bm}', store.format(t.bm, unit))
+              .replace('{secondary}', store.format(t.secondary, unit))
+              .replace('{goal}', store.format(t.goal, unit))
+              .replace('{pct}', t.pct === null ? '—' : '' + t.pct)}}
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{{text.employee}}</th>
+                <th scope="col">{{text.primary}} · {{store.unitLabel(unit)}}</th>
+                <th scope="col">{{text.secondaryCol}} · {{store.unitLabel(unit)}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (e of rows(); track e.employeeId) {
+                <tr>
+                  <th scope="row">{{store.employeeName(e.employeeId)}}</th>
+                  <td>{{store.format(e.year.value, unit)}}</td>
+                  <td>
+                    <input
+                      class="input"
+                      inputmode="decimal"
+                      [value]="store.format(secondaryOf(e.employeeId), unit)"
+                      [attr.aria-label]="text.secondaryCol"
+                      (change)="setValue(e.employeeId, $any($event.target).value)"
+                    />
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="3" class="muted">{{text.noPrimary}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="button button-secondary" (click)="closed.emit()">
+        {{text.cancel}}
+      </button>
+      <button
+        type="button"
+        class="button button-primary"
+        [disabled]="kpis().length === 0"
+        (click)="save()"
+      >
+        {{text.save}}
+      </button>
+    </div>
+  </div>
+</div>

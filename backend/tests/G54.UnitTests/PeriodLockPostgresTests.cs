@@ -207,14 +207,6 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         UpdatedAt = now,
     };
 
-    private async Task SetStatusAsync(Guid periodId, PeriodStatus status)
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        (await db.EvaluationPeriods.SingleAsync(p => p.Id == periodId)).Status = status;
-        await db.SaveChangesAsync();
-    }
-
     private async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -229,111 +221,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
 
     // ----- target-assignments: create / allocations / period-allocations ------------------------------------
 
-    [PostgresFact]
-    public async Task CreateRoot_InALockedYear_Throws409AndStoresNothing_ThenSucceedsAfterReopening()
-    {
-        await SetStatusAsync(_yearId, PeriodStatus.Closed);
-        var dto = new CreateTargetAssignmentDto { KpiDefinitionId = _kpiId, EvaluationPeriodId = _yearId, DepartmentId = _branchId, TargetValue = 1000 };
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(_adminAccount, dto)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments));
-
-        await SetStatusAsync(_yearId, PeriodStatus.Open);
-        var created = await RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(_adminAccount, dto));
-        Assert.Equal("ACTIVE", created.Status);
-    }
-
-    [PostgresFact]
-    public async Task Allocate_AndPeriodAllocate_WhenTheirPeriodIsLocked_Throw409AndAddNoRows()
-    {
-        var root = await RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(
-            _adminAccount,
-            new CreateTargetAssignmentDto { KpiDefinitionId = _kpiId, EvaluationPeriodId = _yearId, DepartmentId = _branchId, TargetValue = 1000 }));
-        var split = new AllocateTargetDto { Allocations = [new() { DepartmentId = _deptId, TargetValue = 1000 }] };
-        var byPeriod = new AllocateTargetByPeriodDto { Allocations = [new() { EvaluationPeriodId = _q1Id, TargetValue = 1000 }] };
-
-        // A locked target period blocks period-allocations even though the parent year is still open.
-        await SetStatusAsync(_q1Id, PeriodStatus.Locked);
-        var ex1 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateByPeriodAsync(_adminAccount, root.Id, byPeriod)));
-        Assert.Equal(ErrorCodes.PeriodLocked, ex1.ErrorCode);
-
-        // A locked parent period blocks both splits.
-        await SetStatusAsync(_q1Id, PeriodStatus.Open);
-        await SetStatusAsync(_yearId, PeriodStatus.Locked);
-        var ex2 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateAsync(_adminAccount, root.Id, split)));
-        var ex3 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateByPeriodAsync(_adminAccount, root.Id, byPeriod)));
-        Assert.Equal(ErrorCodes.PeriodLocked, ex2.ErrorCode);
-        Assert.Equal(ErrorCodes.PeriodLocked, ex3.ErrorCode);
-
-        Assert.Equal(1, await CountAsync(db => db.TargetAssignments));
-    }
-
     // ----- confirm ---------------------------------------------------------------------------------------
-
-    private async Task<Guid> PrepareDraftDepartmentYearAsync()
-    {
-        var branchYear = await RunAsync(async sp =>
-        {
-            var db = sp.GetRequiredService<AppDbContext>();
-            var row = new TargetAssignment
-            {
-                Id = Guid.NewGuid(),
-                DepartmentId = _branchId,
-                KpiDefinitionId = _kpiId,
-                EvaluationPeriodId = _yearId,
-                TargetValue = 1000,
-                Version = 1,
-                Status = TargetAssignmentStatus.Draft,
-            };
-            db.TargetAssignments.Add(row);
-            await db.SaveChangesAsync();
-            return row.Id;
-        });
-        await RunAsync(sp => sp.GetRequiredService<ITargetSetupService>()
-            .AllocateDepartmentsAsync(branchYear, new([new(_deptId, _kpiId, 1000m)], null), _adminAccount));
-        var deptYear = await RunAsync(async sp =>
-            (await sp.GetRequiredService<AppDbContext>().TargetAssignments.SingleAsync(t => t.ParentAssignmentId == branchYear)).Id);
-        await RunAsync(sp => sp.GetRequiredService<ITargetSetupService>()
-            .AllocateQuartersAsync(deptYear, new([new(_q1Id, _kpiId, 1000m)], null), _adminAccount));
-        return deptYear;
-    }
-
-    [PostgresFact]
-    public async Task Confirm_WhenAGeneratedMonthIsLocked_Throws409AndLeavesTheDraftTreeUntouched_ThenConfirmsWhenOpen()
-    {
-        var deptYear = await PrepareDraftDepartmentYearAsync();
-        await SetStatusAsync(_monthPeriodId, PeriodStatus.Closed);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetSetupService>().ConfirmAsync(deptYear, _adminAccount)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month)));
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments.Where(t => t.Status == TargetAssignmentStatus.Active)));
-
-        await SetStatusAsync(_monthPeriodId, PeriodStatus.Open);
-        await RunAsync(sp => sp.GetRequiredService<ITargetSetupService>().ConfirmAsync(deptYear, _adminAccount));
-        Assert.Equal(1, await CountAsync(db => db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month)));
-    }
-
-    [PostgresFact]
-    public async Task Confirm_WhenTheYearIsLockedAfterAllocating_Throws409()
-    {
-        var deptYear = await PrepareDraftDepartmentYearAsync();
-        await SetStatusAsync(_yearId, PeriodStatus.Locked);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetSetupService>().ConfirmAsync(deptYear, _adminAccount)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-    }
 
     // ----- verification: approved result into a locked period ----------------------------------------------
 

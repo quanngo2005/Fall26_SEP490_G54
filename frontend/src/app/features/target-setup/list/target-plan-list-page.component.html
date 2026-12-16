@@ -88,7 +88,64 @@
                     </span>
                   </td>
                   <td class="num">{{plan.kpiCount}}</td>
-                  <td class="num">{{plan.versionCount}}</td>
+                  <td class="num ver-cell" (click)="$event.stopPropagation()">
+                    <span class="ver-dropdown-anchor">
+                      <button
+                        type="button"
+                        class="ver-trigger"
+                        [class.is-open]="expanded() === plan.year"
+                        [attr.aria-expanded]="expanded() === plan.year"
+                        (click)="toggle(plan.year)"
+                      >
+                        <span class="ver-count">
+                          {{(plan.versions?.length ?? 0) || plan.versionCount}}
+                        </span>
+                        <span class="ver-caret" aria-hidden="true">{{expanded() === plan.year ? '▴' : '▾'}}</span>
+                      </button>
+                      @if (expanded() === plan.year) {
+                        <div class="ver-menu" role="menu">
+                          @if (plan.status === 'DRAFT') {
+                            <button
+                              type="button"
+                              class="ver-option"
+                              role="menuitem"
+                              (click)="openPlan(plan.year)"
+                            >
+                              <span class="ver-opt-title">{{text.draftItem}}</span>
+                              <span class="badge" data-status="DRAFT">{{text.status.DRAFT}}</span>
+                            </button>
+                          }
+                          @for (version of plan.versions ?? []; track version.id) {
+                            <button
+                              type="button"
+                              class="ver-option"
+                              role="menuitem"
+                              (click)="openPlan(plan.year)"
+                            >
+                              <span class="ver-opt-main">
+                                <span class="ver-opt-title">
+                                  {{text.versionItem
+                                      .replace('{n}', '' + version.number)
+                                      .replace('{name}', version.name)}}
+                                </span>
+                                <small class="muted">
+                                  {{formatTime(version.appliedAt)}} ·
+                                  {{version.appliedByName ?? '—'}}
+                                </small>
+                              </span>
+                              <span class="badge" [attr.data-version]="version.status">
+                                {{text.versionStatus[version.status]}}
+                              </span>
+                            </button>
+                          } @empty {
+                            @if (plan.status !== 'DRAFT') {
+                              <p class="ver-empty muted">{{text.noVersion}}</p>
+                            }
+                          }
+                        </div>
+                      }
+                    </span>
+                  </td>
                   <td class="muted">{{formatTime(plan.updatedAt)}}</td>
                   <td class="end">
                     <button

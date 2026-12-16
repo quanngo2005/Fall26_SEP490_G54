@@ -75,13 +75,16 @@ public sealed partial class TargetPlanVersionService(
     public async Task DeleteAsync(Guid versionId, Guid userId, CancellationToken cancellationToken)
     {
         var version = await LoadVersionAsync(versionId, userId, true, cancellationToken);
-        if (version.Status != TargetPlanVersionStatuses.Draft)
+        if (version.Status is not (TargetPlanVersionStatuses.Draft or TargetPlanVersionStatuses.PendingDm))
         {
-            throw new ConflictException("Chỉ xoá được phiên bản nháp.", ErrorCodes.TargetInvalidState);
+            throw new ConflictException("Chỉ xoá được phiên bản nháp hoặc huỷ phiên bản đang chờ DM.", ErrorCodes.TargetInvalidState);
         }
 
+        // a version waiting for the managers is cancelled: nothing was written, their splits go with it
+        var waiting = version.Departments.Select(d => d.DepartmentId).ToList();
         db.TargetPlanVersions.Remove(version);
         await db.SaveChangesAsync(cancellationToken);
+        await NotifyManagersAsync(waiting, version, userId, "BM đã huỷ phiên bản, không cần chia lại", cancellationToken);
     }
 
     // ---------------------------------------------------------------- loading
@@ -150,7 +153,7 @@ public sealed partial class TargetPlanVersionService(
 
     private async Task<TargetPlanVersion> LoadVersionAsync(Guid versionId, Guid userId, bool tracked, CancellationToken ct)
     {
-        var query = db.TargetPlanVersions.Include(v => v.Lines).Where(v => v.Id == versionId && !v.IsDeleted);
+        var query = db.TargetPlanVersions.Include(v => v.Lines).Include(v => v.Departments).Where(v => v.Id == versionId && !v.IsDeleted);
         var version = await (tracked ? query : query.AsNoTracking()).FirstOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy phiên bản.");
         await EnsureBranchAccessAsync(version.BranchId, userId, ct);
@@ -266,14 +269,19 @@ public sealed partial class TargetPlanVersionService(
                 .Select(id => Row(k.Id, id)).ToList())).ToList();
 
         var changedDepartments = ChangedLines(version, plan).Where(c => c.Line.DepartmentId is not null).Select(c => c.Line.DepartmentId!.Value).ToHashSet();
+        var toConfirm = version.Status == TargetPlanVersionStatuses.Draft
+            ? await DepartmentsToConfirmAsync(ChangedLines(version, plan).Where(c => c.Row is not null).ToList(), plan, ct)
+            : [];
         var departments = plan.Departments
             .Where(d => version.Lines.Any(l => l.DepartmentId == d.Id))
             .Select(d =>
             {
                 var changed = changedDepartments.Contains(d.Id);
                 var hasEmployees = withEmployees.Contains(d.Id);
+                var confirmation = version.Departments.FirstOrDefault(x => x.DepartmentId == d.Id);
                 var status = !changed ? "UNCHANGED"
-                    : hasEmployees && version.Status is TargetPlanVersionStatuses.Draft or TargetPlanVersionStatuses.PendingDm ? "WAITING_DM"
+                    : confirmation is not null ? confirmation.Status == TargetPlanVersionDepartmentStatuses.Waiting ? "WAITING_DM" : "CONFIRMED"
+                    : toConfirm.Contains(d.Id) ? "WAITING_DM"
                     : "CONFIRMED";
                 return new TargetPlanVersionDepartmentDto(d.Id, d.Name, changed, hasEmployees, status);
             })
@@ -293,6 +301,34 @@ public sealed partial class TargetPlanVersionService(
             .Select(l => (Line: l, Row: plan.Find(l.KpiDefinitionId, l.DepartmentId, l.EvaluationPeriodId)))
             .Where(x => x.Row is null || x.Row.TargetValue != x.Line.TargetValue)
             .ToList();
+
+    /// <summary>
+    /// The departments whose managers re-split the version: a changed quarter of a SUM KPI already split to employees
+    /// (an ACTIVE ORG row under that KPI's department-year). Other changes are written as they are.
+    /// </summary>
+    private async Task<List<Guid>> DepartmentsToConfirmAsync(
+        List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed, PlanRows plan, CancellationToken ct)
+    {
+        var quarters = (await LoadPeriodsAsync(plan.YearPeriod, ct)).Where(p => p.Type == "QUARTER").Select(p => p.Period.Id).ToHashSet();
+        var lines = changed.Where(c => c.Line.DepartmentId is not null && quarters.Contains(c.Line.EvaluationPeriodId)).Select(c => c.Line).ToList();
+        var kpiIds = lines.Select(l => l.KpiDefinitionId).Distinct().ToList();
+        var sumKpis = await uow.KpiDefinitions.Query(false).AsNoTracking()
+            .Where(k => kpiIds.Contains(k.Id) && k.AggregationType == KpiAggregationType.Sum)
+            .Select(k => k.Id)
+            .ToListAsync(ct);
+        var deptYearIds = lines.Where(l => sumKpis.Contains(l.KpiDefinitionId))
+            .Select(l => plan.Find(l.KpiDefinitionId, l.DepartmentId, plan.YearPeriod.Id)?.Id)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        var split = await uow.TargetAssignments.Query(false).AsNoTracking()
+            .Where(t => t.ParentAssignmentId != null && deptYearIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Org && t.Status == TargetAssignmentStatus.Active)
+            .Select(t => t.ParentAssignmentId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+        return plan.Rows.Where(r => split.Contains(r.Id)).Select(r => r.DepartmentId!.Value).Distinct().ToList();
+    }
 
     /// <summary>Departments whose targets were already split to employees (an ACTIVE ORG row under a department-year).</summary>
     private async Task<HashSet<Guid>> DepartmentsWithEmployeeTargetsAsync(PlanRows plan, CancellationToken ct)

@@ -16,6 +16,9 @@ public interface IEmployeePlanService
 
     Task<EmployeePlanDto> SaveQuartersAsync(SaveEmployeePlanQuartersRequest request, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary><c>PUT /target-assignments/employee-plan/secondary</c>: secondary (stretch) targets of SUM KPIs.</summary>
+    Task<EmployeePlanDto> SaveSecondaryAsync(SaveEmployeePlanSecondaryRequest request, Guid userId, CancellationToken cancellationToken);
+
     Task DeleteAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<EmployeePlanDraftItemDto>> ListDraftsAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);

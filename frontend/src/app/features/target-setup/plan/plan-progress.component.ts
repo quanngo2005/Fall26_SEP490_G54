@@ -71,7 +71,7 @@ export const progressPct = (target: number | null, actual: number | null): numbe
   selector: 'app-plan-progress',
   imports: [NgTemplateOutlet, TargetMoneyPipe],
   templateUrl: './plan-progress.component.html',
-  styleUrl: './plan-progress.component.scss',
+  styleUrls: ['./plan-progress.component.scss', './plan-progress.component.part2.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanProgressComponent extends LocalizedComponent {
@@ -91,6 +91,86 @@ export class PlanProgressComponent extends LocalizedComponent {
   protected readonly quarter = signal<number | null>(null);
   protected readonly compareYears = signal<0 | 1 | 2>(1);
   protected readonly byDepartment = signal(false);
+  protected readonly query = signal('');
+  protected readonly statusFilter = signal<'all' | 'done' | 'low'>('all');
+  protected readonly expandedKpis = signal<ReadonlySet<string>>(new Set());
+
+  protected readonly summary = computed(() => {
+    const col = this.columns()[0];
+    const kpis = this.plan().kpis;
+    let done = 0;
+    let low = 0;
+    let pctSum = 0;
+    let pctCount = 0;
+    for (const k of kpis) {
+      const p = col ? this.cell(k, col, k.unit).pct : null;
+      if (p !== null) {
+        pctSum += p;
+        pctCount++;
+        if (p >= 100) {
+          done++;
+        } else {
+          low++;
+        }
+      }
+    }
+    return {
+      total: kpis.length,
+      done,
+      low,
+      avgPct: pctCount ? Math.round((pctSum / pctCount) * 10) / 10 : null,
+    };
+  });
+
+  protected readonly kpiGroups = computed(() => {
+    const q = this.query().trim().toLowerCase();
+    const filter = this.statusFilter();
+    const mainCol = this.columns()[0];
+    const groups: { name: string; kpis: PlanKpi[] }[] = [];
+    for (const k of this.plan().kpis) {
+      if (q && !`${k.code} ${k.name}`.toLowerCase().includes(q)) {
+        continue;
+      }
+      if (filter !== 'all' && mainCol) {
+        const p = this.cell(k, mainCol, k.unit).pct;
+        if (filter === 'done' && (p === null || p < 100)) {
+          continue;
+        }
+        if (filter === 'low' && (p === null || p >= 100)) {
+          continue;
+        }
+      }
+      const g = groups.find((x) => x.name === k.groupName);
+      if (g) {
+        g.kpis.push(k);
+      } else {
+        groups.push({ name: k.groupName, kpis: [k] });
+      }
+    }
+    return groups;
+  });
+
+  protected isKpiExpanded(kpiId: string): boolean {
+    return this.byDepartment() || this.expandedKpis().has(kpiId);
+  }
+
+  protected toggleKpi(kpiId: string): void {
+    this.expandedKpis.update((set) => {
+      const next = new Set(set);
+      if (next.has(kpiId)) {
+        next.delete(kpiId);
+      } else {
+        next.add(kpiId);
+      }
+      return next;
+    });
+  }
+
+  protected visibleRowsOf(kpi: PlanKpi): PlanDepartmentCell[] {
+    return this.isKpiExpanded(kpi.kpiId)
+      ? kpi.departments.filter((d) => d.eligible || d.year.value !== null)
+      : [];
+  }
 
   protected readonly applied = computed<PlanVersion | null>(
     () => this.plan().versions?.find((v) => v.status === 'APPLIED') ?? null,

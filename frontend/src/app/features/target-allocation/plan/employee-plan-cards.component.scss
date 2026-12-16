@@ -7,16 +7,16 @@
   overflow-x: auto;
 }
 .ep-year-cols {
-  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px 104px 88px 150px 128px;
-  min-width: 860px;
+  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px 104px 88px 150px 128px 22px;
+  min-width: 882px;
 }
 .ep-quarter-cols {
-  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px repeat(4, 80px) 150px 128px;
-  min-width: 980px;
+  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px repeat(4, 80px) 150px 128px 22px;
+  min-width: 1002px;
 }
 .ep-emp-cols {
-  grid-template-columns: 18px minmax(220px, 2fr) 160px 170px 130px 150px;
-  min-width: 860px;
+  grid-template-columns: 18px minmax(220px, 2fr) 160px 170px 130px 150px 22px;
+  min-width: 882px;
 }
 .warn {
   color: #a15c00;

@@ -108,7 +108,6 @@ describe('authInterceptor', () => {
       '/roles',
       '/job-positions',
       '/audit-logs',
-      '/target-suggestions/2027',
       '/my-targets/2026',
       '/data-imports',
       '/my-dashboard',

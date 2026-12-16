@@ -10,8 +10,13 @@ import {
   PlanMonthInput,
   PlanQuarterInput,
   PlanSnapshot,
+  PlanValue,
   PlanValueSource,
+  PlanVersionDetail,
   TargetPlanDraftItem,
+  VersionCellInput,
+  VersionRow,
+  VersionValue,
   YearPlan,
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
@@ -20,14 +25,17 @@ import {
   DeptBasis,
   DeptMethod,
   distribute,
+  MonthMethod,
   QuarterMethod,
   splitDepartments,
+  splitMonths,
   splitQuarters,
   stepOf,
   suggestAverage,
   suggestBranch,
 } from './plan-engine';
 import { evaluate, fromInput, isFormula, MoneyUnit, scaleOf, toInput } from './plan-number';
+import { GridCell } from './plan-grid.component';
 
 /** Settings the BM picks on the toolbar menus, remembered per browser (D5 / D6). */
 export interface PlanPrefs {
@@ -35,6 +43,7 @@ export interface PlanPrefs {
   pct: number;
   deptMethod: DeptMethod;
   quarterMethod: QuarterMethod;
+  monthMethod: MonthMethod;
   money: MoneyUnit;
   moneyStep: number;
   compareTwoYears: boolean;
@@ -46,6 +55,7 @@ const DEFAULT_PREFS: PlanPrefs = {
   pct: 10,
   deptMethod: 'MOMENTUM_FLOOR',
   quarterMethod: 'SEASON_PREV',
+  monthMethod: 'MONTH_PREV',
   money: 'trieu',
   moneyStep: 1e7,
   compareTwoYears: false,
@@ -64,6 +74,47 @@ function parseSnapshot(payload: string): PlanSnapshot {
     kpiIds: parsed.kpiIds ?? [],
     cells: parsed.cells ?? [],
     quarters: parsed.quarters ?? [],
+  };
+}
+
+export type VersionPeriod = VersionCellInput['periodType'];
+
+const rowKey = (kpiId: string, scope: Scope) => `${kpiId}:${scope ?? ''}`;
+const asPlanValue = (v: VersionValue | undefined): PlanValue => ({
+  value: v?.value ?? null,
+  source: v?.value == null ? null : 'USER',
+});
+
+/**
+ * The published plan with the numbers of a version on top: the same KPIs, keeping only the departments the version
+ * has, so the year, quarter and month steps read a version like a new year.
+ */
+export function overlayVersion(plan: YearPlan, version: PlanVersionDetail): YearPlan {
+  const byKpi = new Map(version.kpis.map((k) => [k.kpiId, k]));
+  const fill = <T extends { year: PlanValue; quarters: PlanValue[]; months?: PlanValue[] }>(
+    target: T,
+    row: VersionRow,
+  ): T => ({
+    ...target,
+    year: asPlanValue(row.year),
+    quarters: [0, 1, 2, 3].map((i) => asPlanValue(row.quarters[i])),
+    months: Array.from({ length: 12 }, (_, i) => asPlanValue(row.months[i])),
+  });
+  return {
+    ...plan,
+    periods: version.periods,
+    kpis: plan.kpis
+      .filter((k) => byKpi.has(k.kpiId))
+      .map((k) => {
+        const v = byKpi.get(k.kpiId)!;
+        const rows = new Map(v.departments.map((r) => [r.departmentId, r]));
+        return {
+          ...fill(k, v.branch),
+          departments: k.departments
+            .filter((d) => rows.has(d.departmentId))
+            .map((d) => ({ ...fill(d, rows.get(d.departmentId)!), eligible: true })),
+        };
+      }),
   };
 }
 
@@ -101,7 +152,32 @@ export class TargetPlanStore {
   readonly prevYear = computed(() => this.year() - 1);
   readonly kpis = computed(() => this.plan()?.kpis ?? []);
   readonly departments = computed(() => this.plan()?.departments ?? []);
-  readonly isDraft = computed(() => this.plan()?.status === 'DRAFT');
+  private readonly addedDeptPairs = signal<ReadonlySet<string>>(new Set());
+  private readonly hiddenDeptPairs = signal<ReadonlySet<string>>(new Set());
+
+  private pairKey(kpiId: string, departmentId: string): string {
+    return `${kpiId}:${departmentId}`;
+  }
+  /** A version of the published plan being edited in the year / quarter / month steps (null: the plan itself). */
+  readonly versionDetail = signal<PlanVersionDetail | null>(null);
+  /** The published plan the version is laid over. */
+  private basePlan: YearPlan | null = null;
+  readonly isVersion = computed(() => this.versionDetail() !== null);
+  /** Numbers can be typed: a year being set up, or a version still in draft. */
+  readonly isDraft = computed(() => {
+    const version = this.versionDetail();
+    return version ? version.status === 'DRAFT' : this.plan()?.status === 'DRAFT';
+  });
+  /** KPIs and departments can be added or removed: only while setting up a new year. */
+  readonly canShape = computed(() => this.isDraft() && !this.isVersion());
+  private readonly versionRows = computed(
+    () =>
+      new Map(
+        (this.versionDetail()?.kpis ?? []).flatMap((k) =>
+          [k.branch, ...k.departments].map((r) => [rowKey(k.kpiId, r.departmentId), r] as const),
+        ),
+      ),
+  );
 
   // ---------------------------------------------------------------- reading helpers
 
@@ -109,9 +185,90 @@ export class TargetPlanStore {
     return this.departments().find((d) => d.id === id)?.name ?? id;
   }
 
-  /** Departments a KPI is set for: eligible ones, plus any with a number already (none for NO_AGGREGATION). */
+  /** Departments a KPI is set for: eligible ones, plus any with a number or manually added (excluding hidden). */
   deptCells(kpi: PlanKpi) {
-    return kpi.departments.filter((d) => d.eligible || d.year.value !== null);
+    const added = this.addedDeptPairs();
+    const hidden = this.hiddenDeptPairs();
+    return kpi.departments.filter((d) => {
+      const key = this.pairKey(kpi.kpiId, d.departmentId);
+      if (hidden.has(key)) {
+        return false;
+      }
+      return d.eligible || d.year.value !== null || added.has(key);
+    });
+  }
+
+  /** Add a department row to a KPI card (or a KPI row to a department card). */
+  addDepartmentToKpi(kpiId: string, departmentId: string): void {
+    const key = this.pairKey(kpiId, departmentId);
+    this.hiddenDeptPairs.update((s) => {
+      const next = new Set(s);
+      next.delete(key);
+      return next;
+    });
+    this.addedDeptPairs.update((s) => new Set(s).add(key));
+    this.version.update((v) => v + 1);
+  }
+
+  /** Remove a department row from a KPI (clears its value if set, and hides the row). */
+  removeDepartmentFromKpi(kpiId: string, departmentId: string): void {
+    const key = this.pairKey(kpiId, departmentId);
+    this.addedDeptPairs.update((s) => {
+      const next = new Set(s);
+      next.delete(key);
+      return next;
+    });
+    this.hiddenDeptPairs.update((s) => new Set(s).add(key));
+    const kpi = this.kpis().find((k) => k.kpiId === kpiId);
+    const cell = kpi?.departments.find((d) => d.departmentId === departmentId);
+    if (cell && cell.year.value !== null) {
+      this.saveCells([{ kpiId, departmentId, value: null, source: null }]);
+    } else {
+      this.version.update((v) => v + 1);
+    }
+  }
+
+  /** Remove all KPIs of a department (clears every assigned value and hides every row for that department). */
+  removeAllKpisForDepartment(departmentId: string): void {
+    if (departmentId === '__branch') {
+      const branchOnly = this.kpis()
+        .filter((k) => this.deptCells(k).length === 0)
+        .map((k) => k.kpiId);
+      if (branchOnly.length) {
+        this.updateKpis([], branchOnly);
+      }
+      return;
+    }
+    const keysToHide: string[] = [];
+    const cellsToClear: PlanCellInput[] = [];
+    for (const kpi of this.kpis()) {
+      const cell = kpi.departments.find((d) => d.departmentId === departmentId);
+      if (!cell) {
+        continue;
+      }
+      keysToHide.push(this.pairKey(kpi.kpiId, departmentId));
+      if (cell.year.value !== null) {
+        cellsToClear.push({ kpiId: kpi.kpiId, departmentId, value: null, source: null });
+      }
+    }
+    if (!keysToHide.length) {
+      return;
+    }
+    this.addedDeptPairs.update((s) => {
+      const next = new Set(s);
+      keysToHide.forEach((k) => next.delete(k));
+      return next;
+    });
+    this.hiddenDeptPairs.update((s) => {
+      const next = new Set(s);
+      keysToHide.forEach((k) => next.add(k));
+      return next;
+    });
+    if (cellsToClear.length) {
+      this.saveCells(cellsToClear);
+    } else {
+      this.version.update((v) => v + 1);
+    }
   }
 
   isSum(kpi: PlanKpi): boolean {
@@ -174,10 +331,92 @@ export class TargetPlanStore {
       : (kpi.departments.find((d) => d.departmentId === scope)?.quarters ?? []);
   }
 
+  monthsOf(kpi: PlanKpi, scope: Scope) {
+    return scope === null
+      ? (kpi.months ?? [])
+      : (kpi.departments.find((d) => d.departmentId === scope)?.months ?? []);
+  }
+
+  isQuarterLocked(quarterNumber: number): boolean {
+    const period = (this.plan()?.periods ?? []).find(
+      (p) => p.type === 'QUARTER' && p.index === quarterNumber,
+    );
+    if (!period) {
+      return false;
+    }
+    return (
+      period.locked ||
+      period.state === 'ENDED' ||
+      period.status === 'LOCKED' ||
+      period.status === 'CLOSED' ||
+      (!this.isVersion() && period.status !== 'OPEN')
+    );
+  }
+
+  isMonthLocked(monthNumber: number): boolean {
+    const quarterNumber = Math.ceil(monthNumber / 3);
+    if (this.isQuarterLocked(quarterNumber)) {
+      return true;
+    }
+    const period = (this.plan()?.periods ?? []).find(
+      (p) => p.type === 'MONTH' && p.index === monthNumber,
+    );
+    if (!period) {
+      return false;
+    }
+    return (
+      period.locked ||
+      period.state === 'ENDED' ||
+      period.status === 'LOCKED' ||
+      period.status === 'CLOSED' ||
+      (!this.isVersion() && period.status !== 'OPEN')
+    );
+  }
+
+  /** True when the 3 months of quarter `qIndex` (0..3) are explicitly filled and add up to the quarter target. */
+  monthQuarterEntered(kpi: PlanKpi, scope: Scope, qIndex: number): boolean {
+    // a version of a plan published without months has nothing to split by month
+    if (
+      this.isVersion() &&
+      [1, 2, 3].every(
+        (m) => this.versionValue(kpi.kpiId, scope, 'MONTH', qIndex * 3 + m)?.value == null,
+      )
+    ) {
+      return true;
+    }
+    const qVal = this.quartersOf(kpi, scope)[qIndex]?.value ?? null;
+    if (qVal === null) {
+      return false;
+    }
+    const ms = this.monthsOf(kpi, scope)
+      .slice(qIndex * 3, qIndex * 3 + 3)
+      .map((v) => v.value);
+    if (ms.length === 3 && ms.every((v) => v !== null)) {
+      const sum = ms.reduce<number>((s, v) => s + (v ?? 0), 0);
+      return Math.abs(sum - qVal) <= 1e-6;
+    }
+    return false;
+  }
+
+  monthRowEntered(kpi: PlanKpi, scope: Scope): boolean {
+    return [0, 1, 2, 3].every((q) => this.monthQuarterEntered(kpi, scope, q));
+  }
+
+  unenteredMonthScopes(kpi: PlanKpi): Scope[] {
+    return this.quarterScopes(kpi).filter((s) => !this.monthRowEntered(kpi, s));
+  }
+
   historyOf(kpi: PlanKpi, scope: Scope) {
     return scope === null
       ? kpi.history
       : (kpi.departments.find((d) => d.departmentId === scope)?.history ?? []);
+  }
+
+  /** Current plan year's actuals achieved so far (quarters & months), for the branch or a department. */
+  progressOf(kpi: PlanKpi, scope: Scope) {
+    return scope === null
+      ? (kpi.progress ?? null)
+      : (kpi.departments.find((d) => d.departmentId === scope)?.progress ?? null);
   }
 
   /** A quarter row is done when its 4 quarters add up to its year. */
@@ -198,7 +437,8 @@ export class TargetPlanStore {
 
   readonly counts = computed(() => {
     const kpis = this.kpis();
-    const sums = kpis.filter((k) => this.isSum(k) && this.deptCells(k).length);
+    const sums = kpis.filter((k) => this.isSum(k) && this.quarterScopes(k).length);
+    const deptSums = kpis.filter((k) => this.isSum(k) && this.deptCells(k).length);
     return {
       kpis: kpis.length,
       branchSet: kpis.filter((k) => k.year.value !== null).length,
@@ -208,8 +448,13 @@ export class TargetPlanStore {
         0,
       ),
       suggested: this.suggestedCells().length,
-      quarterRows: sums.reduce((n, k) => n + this.quarterScopes(k).length, 0),
-      quarterOpen: sums.reduce((n, k) => n + this.openQuarterScopes(k).length, 0),
+      quarterRows: deptSums.reduce((n, k) => n + this.quarterScopes(k).length, 0),
+      quarterOpen: deptSums.reduce((n, k) => n + this.openQuarterScopes(k).length, 0),
+      monthRows: sums.reduce((n, k) => n + this.quarterScopes(k).length, 0),
+      monthEntered: sums.reduce(
+        (n, k) => n + this.quarterScopes(k).filter((s) => this.monthRowEntered(k, s)).length,
+        0,
+      ),
     };
   });
 
@@ -287,6 +532,191 @@ export class TargetPlanStore {
     this.version.update((v) => v + 1);
   }
 
+  // ---------------------------------------------------------------- version mode
+
+  /** Opens a version in the steps, over the published plan on screen. */
+  openPlanVersion(version: PlanVersionDetail): void {
+    this.basePlan ??= this.plan();
+    this.showVersion(version);
+  }
+
+  /** Back to the published plan. */
+  closePlanVersion(): void {
+    if (this.basePlan) {
+      this.versionDetail.set(null);
+      this.setPlan(this.basePlan);
+      this.basePlan = null;
+      this.undoStack.length = 0;
+      this.canUndo.set(false);
+    }
+  }
+
+  private showVersion(version: PlanVersionDetail): void {
+    this.versionDetail.set(version);
+    this.setPlan(overlayVersion(this.basePlan!, version));
+  }
+
+  private versionValue(kpiId: string, scope: Scope, type: VersionPeriod, index: number) {
+    const row = this.versionRows().get(rowKey(kpiId, scope));
+    return type === 'YEAR'
+      ? row?.year
+      : type === 'QUARTER'
+        ? row?.quarters[index - 1]
+        : row?.months[index - 1];
+  }
+
+  /**
+   * A cell of the steps in version mode: closed periods and the branch total of a KPI split by department are read
+   * only (🔒 for a closed period); a number that differs from the one in effect gets a dot and its old value as a
+   * tooltip. Outside version mode the cell is returned as it is.
+   */
+  versionCell(
+    cell: GridCell,
+    kpi: PlanKpi,
+    scope: Scope,
+    type: VersionPeriod,
+    index: number,
+  ): GridCell {
+    if (!this.isVersion()) {
+      return cell;
+    }
+    const value = this.versionValue(kpi.kpiId, scope, type, index);
+    if (!value || value.value === null) {
+      const locked =
+        (type === 'MONTH' && this.isMonthLocked(index)) ||
+        (type === 'QUARTER' && this.isQuarterLocked(index));
+      return {
+        ...cell,
+        edit: false,
+        tone: 'ro',
+        locked: locked || cell.locked,
+        title: locked ? this.i18n.localization.targetPlan.progress.locked : cell.title,
+      };
+    }
+    const follows = scope === null && this.isSum(kpi) && kpi.departments.length > 0;
+    const edit = !!cell.edit && value.editable && !follows;
+    const changed = value.value !== value.applied;
+    const t = this.i18n.localization.targetPlan.version;
+    return {
+      ...cell,
+      edit,
+      tone: edit ? (changed ? 'imp' : 'user') : 'ro',
+      locked: !value.editable,
+      text: `${changed ? '● ' : ''}${cell.text}`,
+      title: changed
+        ? t.was.replace('{value}', this.format(value.applied, kpi.unit))
+        : value.editable
+          ? undefined
+          : this.i18n.localization.targetPlan.progress.locked,
+    };
+  }
+
+  /** The branch number of a KPI can be typed on its card (a version: not when it is the sum of its departments). */
+  branchEditable(kpi: PlanKpi): boolean {
+    if (!this.isVersion()) {
+      return kpi.status === 'DRAFT';
+    }
+    const follows = this.isSum(kpi) && kpi.departments.length > 0;
+    return this.isDraft() && !follows && !!this.versionValue(kpi.kpiId, null, 'YEAR', 1)?.editable;
+  }
+
+  /** Changed numbers of a version as cells of its API, keeping only open periods that really change. */
+  private versionInputs(
+    rows: {
+      kpiId: string;
+      departmentId: Scope;
+      type: VersionPeriod;
+      index: number;
+      value: number | null;
+    }[],
+  ): VersionCellInput[] {
+    return rows
+      .filter((r) => {
+        const kpi = this.kpis().find((k) => k.kpiId === r.kpiId);
+        const current = this.versionValue(r.kpiId, r.departmentId, r.type, r.index);
+        const follows =
+          r.departmentId === null && !!kpi && this.isSum(kpi) && kpi.departments.length > 0;
+        return r.value !== null && !follows && !!current?.editable && current.value !== r.value;
+      })
+      .map((r) => ({
+        kpiId: r.kpiId,
+        departmentId: r.departmentId,
+        periodType: r.type,
+        index: r.index,
+        value: r.value!,
+      }));
+  }
+
+  private runVersion(cells: VersionCellInput[]): void {
+    const version = this.versionDetail();
+    if (!version || !cells.length) {
+      this.version.update((v) => v + 1);
+      return;
+    }
+    this.saving.set(true);
+    this.api.saveVersionCells(version.id, cells).subscribe({
+      next: (detail) => {
+        this.saving.set(false);
+        this.showVersion(detail);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.set(false);
+        this.notifyError(error);
+        this.version.update((v) => v + 1);
+      },
+    });
+  }
+
+  private writeCells(cells: PlanCellInput[]): void {
+    if (this.isVersion()) {
+      this.runVersion(
+        this.versionInputs(cells.map((c) => ({ ...c, type: 'YEAR' as const, index: 1 }))),
+      );
+    } else {
+      this.run(this.api.saveCells(this.branchId()!, this.year(), cells));
+    }
+  }
+
+  private writeQuarters(rows: PlanQuarterInput[]): void {
+    if (this.isVersion()) {
+      this.runVersion(
+        this.versionInputs(
+          rows.flatMap((r) =>
+            r.quarters.map((value, i) => ({
+              kpiId: r.kpiId,
+              departmentId: r.departmentId,
+              type: 'QUARTER' as const,
+              index: i + 1,
+              value,
+            })),
+          ),
+        ),
+      );
+    } else {
+      this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
+    }
+  }
+
+  private writeMonths(rows: PlanMonthInput[]): void {
+    if (this.isVersion()) {
+      this.runVersion(
+        this.versionInputs(
+          rows.flatMap((r) =>
+            r.months.map((value, m) => ({
+              kpiId: r.kpiId,
+              departmentId: r.departmentId,
+              type: 'MONTH' as const,
+              index: (r.quarter - 1) * 3 + m + 1,
+              value,
+            })),
+          ),
+        ),
+      );
+    } else {
+      this.run(this.api.saveMonths(this.branchId()!, this.year(), rows));
+    }
+  }
+
   updateKpis(add: string[], remove: string[]): void {
     this.run(this.api.updateKpis(this.branchId()!, this.year(), add, remove));
   }
@@ -299,7 +729,7 @@ export class TargetPlanStore {
     if (label) {
       this.remember(label, cells, []);
     }
-    this.run(this.api.saveCells(this.branchId()!, this.year(), cells));
+    this.writeCells(cells);
   }
 
   saveQuarters(rows: PlanQuarterInput[], label?: string): void {
@@ -309,14 +739,130 @@ export class TargetPlanStore {
     if (label) {
       this.remember(label, [], rows);
     }
-    this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
+    this.writeQuarters(rows);
   }
 
   /** The 3 months of some quarters (no undo entry: changing a quarter clears its months on the server). */
   saveMonths(rows: PlanMonthInput[]): void {
     if (rows.length) {
-      this.run(this.api.saveMonths(this.branchId()!, this.year(), rows));
+      this.writeMonths(rows);
     }
+  }
+
+  /**
+   * Auto-fills empty month rows (for all SUM KPIs or a single KPI, all 4 quarters or one quarter) using last year's
+   * same-period monthly actuals as weights (falling back to equal 1/3 split when no history exists). Respects locked
+   * months by keeping their existing values and distributing the remainder over open months.
+   */
+  fillEmptyMonths(onlyKpi?: PlanKpi, onlyQuarter?: number): number {
+    const kpis = onlyKpi ? [onlyKpi] : this.kpis().filter((k) => this.isSum(k));
+    const quartersToFill = onlyQuarter !== undefined ? [onlyQuarter - 1] : [0, 1, 2, 3];
+    const inputs: PlanMonthInput[] = [];
+    for (const kpi of kpis) {
+      const unitStep = stepOf(kpi.unit, this.prefs().moneyStep);
+      for (const scope of this.quarterScopes(kpi)) {
+        const hist = this.historyOf(kpi, scope).find((h) => h.year === this.prevYear());
+        for (const qIndex of quartersToFill) {
+          const qVal = this.quartersOf(kpi, scope)[qIndex]?.value ?? null;
+          if (qVal === null || this.monthQuarterEntered(kpi, scope, qIndex)) {
+            continue;
+          }
+          const serverMonths = this.monthsOf(kpi, scope)
+            .slice(qIndex * 3, qIndex * 3 + 3)
+            .map((v) => v.value);
+          const lockedFlags = [0, 1, 2].map((m) => this.isMonthLocked(qIndex * 3 + m + 1));
+          const openIndices = [0, 1, 2].filter((m) => !lockedFlags[m]);
+          if (openIndices.length === 0) {
+            continue;
+          }
+          const lockedSum = [0, 1, 2].reduce(
+            (sum, m) => sum + (lockedFlags[m] ? (serverMonths[m] ?? 0) : 0),
+            0,
+          );
+          const remaining = qVal - lockedSum;
+          if (remaining < 0) {
+            continue;
+          }
+          const rawWeights = openIndices.map((m) =>
+            Math.max(hist?.actualMonths?.[qIndex * 3 + m] ?? 0, 0),
+          );
+          const weights =
+            rawWeights.reduce((s, w) => s + w, 0) > 0 ? rawWeights : openIndices.map(() => 1);
+          const step =
+            remaining >= unitStep * openIndices.length
+              ? unitStep
+              : remaining === Math.floor(remaining)
+                ? 1
+                : 0;
+          // a quarter with no locked month follows the month method of the toolbar
+          const byMethod =
+            openIndices.length === 3 && remaining > 0
+              ? splitMonths(
+                  remaining,
+                  qIndex + 1,
+                  this.historyOf(kpi, scope),
+                  this.prevYear(),
+                  this.prefs().monthMethod,
+                  step,
+                )
+              : null;
+          const parts =
+            remaining === 0
+              ? openIndices.map(() => 0)
+              : (byMethod ?? distribute(remaining, weights, step));
+          const months: (number | null)[] = [null, null, null];
+          openIndices.forEach((m, idx) => {
+            months[m] = parts[idx];
+          });
+          inputs.push({
+            kpiId: kpi.kpiId,
+            departmentId: scope,
+            quarter: qIndex + 1,
+            months,
+          });
+        }
+      }
+    }
+    if (inputs.length) {
+      this.saveMonths(inputs);
+    }
+    return inputs.length;
+  }
+
+  /** Month rows (KPI, scope, quarter) with an open month entered that `match` picks. */
+  private monthRowsToClear(match: QuarterMatch): PlanMonthInput[] {
+    const rows: PlanMonthInput[] = [];
+    for (const kpi of this.kpis().filter((k) => this.isSum(k))) {
+      for (const scope of this.quarterScopes(kpi).filter((s) => match(kpi, s))) {
+        const months = this.monthsOf(kpi, scope);
+        [0, 1, 2, 3]
+          .filter((q) =>
+            [0, 1, 2].some(
+              (m) => !this.isMonthLocked(q * 3 + m + 1) && months[q * 3 + m]?.value != null,
+            ),
+          )
+          .forEach((q) =>
+            rows.push({
+              kpiId: kpi.kpiId,
+              departmentId: scope,
+              quarter: q + 1,
+              months: [null, null, null],
+            }),
+          );
+      }
+    }
+    return rows;
+  }
+
+  monthClearCount(match: QuarterMatch): number {
+    return this.monthRowsToClear(match).length;
+  }
+
+  /** Clears the open months of the picked rows, quarter by quarter. */
+  clearMonths(match: QuarterMatch): number {
+    const rows = this.monthRowsToClear(match);
+    this.saveMonths(rows);
+    return rows.length;
   }
 
   // ---------------------------------------------------------------- saved versions
@@ -498,10 +1044,10 @@ export class TargetPlanStore {
       return;
     }
     if (entry.cells.length) {
-      this.run(this.api.saveCells(this.branchId()!, this.year(), entry.cells));
+      this.writeCells(entry.cells);
     }
     if (entry.quarters.length) {
-      this.run(this.api.saveQuarters(this.branchId()!, this.year(), entry.quarters));
+      this.writeQuarters(entry.quarters);
     }
     this.notify('ok', this.i18n.localization.targetPlan.undone.replace('{label}', entry.label));
   }

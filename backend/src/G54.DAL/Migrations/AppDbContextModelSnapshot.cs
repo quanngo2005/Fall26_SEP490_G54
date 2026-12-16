@@ -3393,6 +3393,14 @@ namespace G54.DAL.Migrations
                         .HasColumnType("target_assignment_status")
                         .HasColumnName("status");
 
+                    b.Property<string>("TargetKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("PRIMARY")
+                        .HasColumnName("target_kind");
+
                     b.Property<decimal>("TargetValue")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -3434,19 +3442,19 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex(new[] { "PreviousVersionId" }, "ix_target_assignment_previous_version");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId" }, "uq_target_assignment_active_department")
+                    b.HasIndex(new[] { "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId", "TargetKind" }, "uq_target_assignment_active_department")
                         .IsUnique()
                         .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId" }, "uq_target_assignment_active_employee")
+                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "TargetKind" }, "uq_target_assignment_active_employee")
                         .IsUnique()
                         .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId", "Version" }, "uq_target_assignment_version_department")
+                    b.HasIndex(new[] { "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId", "Version", "TargetKind" }, "uq_target_assignment_version_department")
                         .IsUnique()
                         .HasFilter("(department_id IS NOT NULL)");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "Version" }, "uq_target_assignment_version_employee")
+                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "Version", "TargetKind" }, "uq_target_assignment_version_employee")
                         .IsUnique()
                         .HasFilter("(employee_id IS NOT NULL)");
 
@@ -3459,6 +3467,8 @@ namespace G54.DAL.Migrations
                             t.HasCheckConstraint("ck_target_assignment_assigned_time", "assigned_at IS NULL OR assigned_at >= created_at");
 
                             t.HasCheckConstraint("ck_target_assignment_effective_range", "effective_to IS NULL OR effective_to >= effective_from");
+
+                            t.HasCheckConstraint("ck_target_assignment_kind", "target_kind IN ('PRIMARY', 'SECONDARY')");
 
                             t.HasCheckConstraint("ck_target_assignment_owner_xor", "(department_id IS NOT NULL) <> (employee_id IS NOT NULL)");
 
@@ -3794,6 +3804,100 @@ namespace G54.DAL.Migrations
 
                             t.HasCheckConstraint("ck_target_plan_version_year", "year >= 2000");
                         });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionDepartment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("target_plan_version_department_pkey");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex(new[] { "VersionId", "DepartmentId" }, "uq_target_plan_version_department")
+                        .IsUnique();
+
+                    b.ToTable("target_plan_version_department", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_target_plan_version_department_status", "status IN ('WAITING', 'CONFIRMED')");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionEmployeeLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<Guid>("EvaluationPeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evaluation_period_id");
+
+                    b.Property<Guid>("KpiDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("kpi_definition_id");
+
+                    b.Property<decimal>("TargetValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("target_value");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("target_plan_version_employee_line_pkey");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("EvaluationPeriodId");
+
+                    b.HasIndex("KpiDefinitionId");
+
+                    b.HasIndex(new[] { "VersionId", "DepartmentId" }, "ix_target_plan_version_employee_line_department");
+
+                    b.HasIndex(new[] { "VersionId", "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId" }, "uq_target_plan_version_employee_line")
+                        .IsUnique();
+
+                    b.ToTable("target_plan_version_employee_line", (string)null);
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionLine", b =>
@@ -5766,6 +5870,65 @@ namespace G54.DAL.Migrations
                     b.Navigation("Branch");
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionDepartment", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_department_department");
+
+                    b.HasOne("G54.DAL.Entities.TargetPlanVersion", "Version")
+                        .WithMany("Departments")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_department_version");
+
+                    b.Navigation("Version");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionEmployeeLine", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_employee_line_department");
+
+                    b.HasOne("G54.DAL.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_employee_line_employee");
+
+                    b.HasOne("G54.DAL.Entities.EvaluationPeriod", null)
+                        .WithMany()
+                        .HasForeignKey("EvaluationPeriodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_employee_line_period");
+
+                    b.HasOne("G54.DAL.Entities.KpiDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("KpiDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_employee_line_kpi");
+
+                    b.HasOne("G54.DAL.Entities.TargetPlanVersion", "Version")
+                        .WithMany("EmployeeLines")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_target_plan_version_employee_line_version");
+
+                    b.Navigation("Version");
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersionLine", b =>
                 {
                     b.HasOne("G54.DAL.Entities.Department", null)
@@ -6320,6 +6483,10 @@ namespace G54.DAL.Migrations
 
             modelBuilder.Entity("G54.DAL.Entities.TargetPlanVersion", b =>
                 {
+                    b.Navigation("Departments");
+
+                    b.Navigation("EmployeeLines");
+
                     b.Navigation("Lines");
                 });
 
