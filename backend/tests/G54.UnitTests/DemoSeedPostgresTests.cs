@@ -771,7 +771,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             statuses);
 
         var sources = await QueryAsync("SELECT conversion_basis || '=' || count(*) FROM kpi_definition k JOIN work_type_kpi m ON m.kpi_definition_id = k.id GROUP BY conversion_basis ORDER BY conversion_basis");
-        Assert.Equal(["AMOUNT=5", "COUNT=11"], sources);
+        Assert.Equal(["AMOUNT=5", "COUNT=12"], sources);
 
         var mappings = await QueryAsync("""
             SELECT wt.code || '=' || k.code || '=' || trim_scale(m.multiplier)::text || '=' || k.conversion_basis

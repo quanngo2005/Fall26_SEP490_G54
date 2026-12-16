@@ -2,9 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
-import { AppealDetail, AppealListItem } from '../../core/appeal.models';
+import { AppealListItem } from '../../core/appeal.models';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { MyAppealsComponent } from './my-appeals.component';
@@ -45,48 +45,6 @@ const listItem = (over: Partial<AppealListItem> = {}): AppealListItem => ({
   resolvedByEmployeeName: null,
   note: null,
   ...over,
-});
-
-const detailOf = (item: AppealListItem): AppealDetail => ({
-  id: item.id,
-  performanceEvaluationId: item.performanceEvaluationId,
-  evaluationPeriodId: item.evaluationPeriodId,
-  evaluationPeriodName: item.evaluationPeriodName,
-  appealType: item.appealType,
-  workId: item.workId,
-  workCode: item.workCode,
-  workTitle: item.workTitle,
-  workStatus: 'COMPLETED',
-  workTypeName: 'Thẻ tín dụng',
-  workProductCode: 'CC-GOLD',
-  workCustomerName: 'KH A',
-  workCustomerCif: 'CIF-001',
-  workTargetValue: 50000000,
-  riskEventId: null,
-  riskEvent: null,
-  employeeId: item.employeeId,
-  employeeCode: item.employeeCode,
-  employeeName: item.employeeName,
-  status: item.status,
-  filedAt: item.filedAt,
-  forwardedByEmployeeId: null,
-  forwardedByEmployeeName: null,
-  forwardedAt: null,
-  dmNote: null,
-  decidedAt: null,
-  submittedToHoAt: null,
-  updatedAt: item.updatedAt,
-  reason: 'Lệch mã CIF trên Core Banking',
-  note: null,
-  resolvedByEmployeeId: null,
-  resolvedByEmployeeName: null,
-  evidences: [],
-  responseEvidences: [],
-  transactions: [],
-  discrepancyCodes: ['CUSTOMER_CIF_MISMATCH'],
-  canDmReview: false,
-  canQaDecide: false,
-  canBmAct: false,
 });
 
 describe('MyAppealsComponent', () => {
@@ -149,8 +107,9 @@ describe('MyAppealsComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Forwarded to QA');
   });
 
-  it('opens drawer on row click and withdraws an OPEN appeal', () => {
-    spyOn(window, 'confirm').and.returnValue(true);
+  it('navigates to /appeals/detail on row click', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
     const fixture = TestBed.createComponent(MyAppealsComponent);
     fixture.detectChanges();
     const row = listItem();
@@ -158,24 +117,6 @@ describe('MyAppealsComponent', () => {
     fixture.detectChanges();
 
     fixture.nativeElement.querySelector('tbody tr').click();
-    http.expectOne(`${base}/${row.id}`).flush(envelope(detailOf(row)));
-    fixture.detectChanges();
-
-    const withdrawBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.withdraw-button');
-    expect(withdrawBtn.disabled).toBeFalse();
-    withdrawBtn.click();
-
-    const withdrawReq = http.expectOne(`${base}/${row.id}/withdraw`);
-    expect(withdrawReq.request.method).toBe('POST');
-    withdrawReq.flush(envelope({ ...detailOf(row), status: 'WITHDRAWN' }));
-
-    // Reload list + detail after withdraw
-    const reloadCalls = http.match((r) => r.url === base);
-    for (const c of reloadCalls) {
-      c.flush(envelope({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
-    }
-    http.expectOne(`${base}/${row.id}`).flush(envelope({ ...detailOf(row), status: 'WITHDRAWN' }));
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Đã rút khiếu nại.');
+    expect(navSpy).toHaveBeenCalledWith(['/appeals/detail'], { state: { appealId: row.id } });
   });
 });

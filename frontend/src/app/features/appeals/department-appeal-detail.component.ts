@@ -110,7 +110,10 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
   }
 
   protected goBack(): void {
-    void this.router.navigate(['/appeals/department']);
+    const target = this.router.url.startsWith('/appeals/detail')
+      ? '/appeals'
+      : '/appeals/department';
+    void this.router.navigate([target]);
   }
 
   protected openAction(kind: AppealActionKind): void {

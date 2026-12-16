@@ -143,25 +143,16 @@
                     <tr>
                       <th scope="col">{{localization.appeals.code}}</th>
                       <th scope="col">{{localization.appeals.typeLabel}}</th>
-                      @if (!selectedAppeal()) {
-                        <th scope="col">{{localization.appeals.subject}}</th>
-                      }
+                      <th scope="col">{{localization.appeals.subject}}</th>
                       <th scope="col">{{localization.appeals.filedAt}}</th>
-                      @if (!selectedAppeal()) {
-                        <th scope="col">{{localization.appeals.handler}}</th>
-                      }
+                      <th scope="col">{{localization.appeals.handler}}</th>
                       <th scope="col">{{localization.appeals.statusLabel}}</th>
-                      @if (!selectedAppeal()) {
-                        <th scope="col">{{localization.appeals.outcome}}</th>
-                      }
                     </tr>
                   </thead>
                   <tbody>
                     @for (item of filteredItems(); track item.id) {
                       <tr
                         class="is-clickable"
-                        [class.is-selected]="selectedId() === item.id"
-                        [class.selected-row]="selectedId() === item.id"
                         [class.is-muted]="item.status === 'WITHDRAWN'"
                         tabindex="0"
                         (click)="selectAppeal(item)"
@@ -173,31 +164,22 @@
                             {{typeLabel(item.appealType)}}
                           </app-status-badge>
                         </td>
-                        @if (!selectedAppeal()) {
-                          <td class="col-mono">{{subject(item)}}</td>
-                        }
+                        <td class="col-mono">{{subject(item)}}</td>
                         <td class="col-nowrap">{{item.filedAt | appDate: 'DD/MM/YYYY HH:mm'}}</td>
-                        @if (!selectedAppeal()) {
-                          <td>
-                            {{item.resolvedByEmployeeName ??
-                                item.forwardedByEmployeeName ??
-                                localization.appeals.notAvailable}}
-                          </td>
-                        }
+                        <td>
+                          {{item.resolvedByEmployeeName ??
+                              item.forwardedByEmployeeName ??
+                              localization.appeals.notAvailable}}
+                        </td>
                         <td>
                           <app-status-badge [tone]="statusTone(item.status)">
                             {{statusLabel(item.status)}}
                           </app-status-badge>
                         </td>
-                        @if (!selectedAppeal()) {
-                          <td [class.muted-text]="item.status === 'WITHDRAWN'">
-                            {{outcome(item)}}
-                          </td>
-                        }
                       </tr>
                     } @empty {
                       <tr>
-                        <td [attr.colspan]="selectedAppeal() ? 4 : 7" class="ui-empty-cell">
+                        <td colspan="6" class="ui-empty-cell">
                           {{loading() ? localization.appeals.loading : localization.appeals.empty}}
                         </td>
                       </tr>
@@ -218,29 +200,11 @@
             </div>
           }
 
-          @if (!selectedAppeal()) {
-            <div class="ui-callout">
-              <h4>{{localization.appeals.deadlineHintTitle}}</h4>
-              <p>{{localization.appeals.deadlineHint}}</p>
-            </div>
-          }
-        </div>
-
-        @if (selectedAppeal(); as selected) {
-          <div class="ui-drawer-backdrop" aria-hidden="true" (click)="closeDrawer()"></div>
-          <div class="drawer">
-            <app-my-appeal-drawer
-              [appeal]="selected"
-              [detail]="detail()"
-              [loading]="detailLoading()"
-              [failed]="detailFailed()"
-              (closeDrawer)="closeDrawer()"
-              (withdraw)="onWithdraw($event)"
-              (selectNext)="selectNext()"
-              (selectPrev)="selectPrev()"
-            />
+          <div class="ui-callout">
+            <h4>{{localization.appeals.deadlineHintTitle}}</h4>
+            <p>{{localization.appeals.deadlineHint}}</p>
           </div>
-        }
+        </div>
       </div>
     </main>
   </div>

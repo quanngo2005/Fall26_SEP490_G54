@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
 import { AppealDetail, AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
@@ -28,7 +28,6 @@ import {
   OPEN_STATUSES,
   RESOLVED_STATUSES,
 } from './appeal-display';
-import { MyAppealDrawerComponent } from './my-appeal-drawer.component';
 
 type MineTab = 'ALL' | 'OPEN' | 'FORWARDED' | 'RESOLVED';
 
@@ -50,7 +49,6 @@ const TAB_STATUSES: Readonly<Record<MineTab, readonly AppealStatus[]>> = {
     StatusBadgeComponent,
     TablePaginationComponent,
     UiSelectComponent,
-    MyAppealDrawerComponent,
     AppDatePipe,
   ],
   templateUrl: './my-appeals.component.html',
@@ -72,6 +70,7 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   protected readonly activeTab = signal<MineTab>('ALL');
   protected readonly searchQuery = signal('');
   protected readonly periodFilter = signal('ALL');
+  private readonly router = inject(Router);
   protected readonly typeFilter = signal<AppealType | 'ALL'>('ALL');
   protected readonly page = signal(1);
 
@@ -252,12 +251,7 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   }
 
   protected selectAppeal(item: AppealListItem): void {
-    if (this.selectedId() === item.id) {
-      this.closeDrawer();
-      return;
-    }
-    this.selectedId.set(item.id);
-    this.loadDetail.next(item.id);
+    void this.router.navigate(['/appeals/detail'], { state: { appealId: item.id } });
   }
 
   protected closeDrawer(): void {

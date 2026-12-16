@@ -503,7 +503,7 @@ describe('MyEvaluationComponent', () => {
       isStaticSnapshot: true,
     });
     fixture.detectChanges();
-    expect(fixture.debugElement.query(By.css('.appeal-btn'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))?.nativeElement.disabled).toBeTrue();
   });
 
   it('opens and closes drilldown ledger modal for clickable KPI rows', () => {

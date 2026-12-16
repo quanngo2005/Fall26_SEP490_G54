@@ -334,9 +334,6 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     () => !!this.evaluation()?.evaluationId && this.isCalculatedOrAbove(),
   );
 
-  /** The appeal button stays visible on every calculated evaluation; it is only disabled outside the appeal window. */
-  readonly showAppealButton = computed(() => !!this.evaluation()?.evaluationId && this.isCalculatedOrAbove());
-
   readonly canSubmitEvaluationAppeal = computed(() => {
     const evalData = this.evaluation();
     if (!evalData || evalData.isStaticSnapshot) return false;
