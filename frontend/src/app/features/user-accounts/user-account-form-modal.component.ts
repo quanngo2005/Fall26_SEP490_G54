@@ -90,6 +90,7 @@ export class UserAccountFormModalComponent extends LocalizedComponent implements
   protected readonly emailTouched = signal(false);
   protected readonly availabilityState = signal<AvailabilityState>('idle');
   protected readonly suggestedEmail = signal<string | null>(null);
+  protected readonly branchId = signal('');
   protected readonly departmentId = signal('');
   protected readonly username = signal('');
   protected readonly usernameTouched = signal(false);
@@ -122,10 +123,28 @@ export class UserAccountFormModalComponent extends LocalizedComponent implements
       sublabel: item.departmentName,
     })),
   ]);
+  protected readonly branches = computed(() =>
+    this.departments().filter((dept) => dept.levelType === 'BRANCH'),
+  );
+  protected readonly branchSelectOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.localization.userAccounts.branchPlaceholder },
+    ...this.branches().map((branch) => ({ value: branch.id, label: branch.name })),
+  ]);
+  protected readonly filteredDepartments = computed(() => {
+    const selectedBranch = this.branchId();
+    const all = this.departments();
+    if (!selectedBranch) return all;
+    return all.filter(
+      (dept) => dept.id === selectedBranch || this.resolveBranchId(dept.id) === selectedBranch,
+    );
+  });
   protected readonly departmentSelectOptions = computed<SelectOption[]>(() => [
     { value: '', label: this.localization.userAccounts.departmentPlaceholder },
-    ...this.departments().map((dept) => ({ value: dept.id, label: dept.name })),
+    ...this.filteredDepartments().map((dept) => ({ value: dept.id, label: dept.name })),
   ]);
+  protected readonly isBranchManagerRole = computed(
+    () => this.roles().find((role) => role.id === this.roleId())?.code === 'BRANCH_MANAGER',
+  );
   protected readonly roleSelectOptions = computed<SelectOption[]>(() => [
     { value: '', label: this.localization.userAccounts.rolePlaceholder },
     ...this.roles().map((role) => ({ value: role.id, label: role.name })),
@@ -164,11 +183,12 @@ export class UserAccountFormModalComponent extends LocalizedComponent implements
     return USERNAME_PATTERN.test(value) ? null : this.localization.userAccounts.usernameFormat;
   });
 
-  protected readonly departmentError = computed(() =>
-    this.submitted() && this.isManual() && !this.departmentId()
-      ? this.localization.userAccounts.required
-      : null,
-  );
+  protected readonly departmentError = computed(() => {
+    if (!this.submitted() || !this.isManual()) return null;
+    if (this.departmentId()) return null;
+    if (this.isBranchManagerRole() && this.branchId()) return null;
+    return this.localization.userAccounts.required;
+  });
 
   protected readonly initialPasswordError = computed(() => {
     if (!this.submitted() || this.isEdit()) return null;
@@ -342,6 +362,46 @@ export class UserAccountFormModalComponent extends LocalizedComponent implements
     if (this.serverError() === 'usernameExists') this.serverError.set(null);
   }
 
+  protected onBranchChange(id: string): void {
+    this.branchId.set(id);
+    const currentDept = this.departmentId();
+    if (currentDept && id && currentDept !== id && this.resolveBranchId(currentDept) !== id) {
+      this.departmentId.set('');
+    }
+    if (id && this.isBranchManagerRole() && !this.departmentId()) {
+      this.departmentId.set(id);
+    }
+  }
+
+  protected onDepartmentChange(id: string): void {
+    this.departmentId.set(id);
+    if (!id) return;
+    const resolvedBranch = this.resolveBranchId(id);
+    if (resolvedBranch && this.branchId() !== resolvedBranch) {
+      this.branchId.set(resolvedBranch);
+    }
+  }
+
+  protected onRoleChange(id: string): void {
+    this.roleId.set(id);
+    const role = this.roles().find((item) => item.id === id);
+    if (role?.code === 'BRANCH_MANAGER' && this.branchId() && !this.departmentId()) {
+      this.departmentId.set(this.branchId());
+    }
+  }
+
+  private resolveBranchId(departmentId: string): string {
+    const byId = new Map(this.departments().map((dept) => [dept.id, dept]));
+    let current = byId.get(departmentId);
+    const visited = new Set<string>();
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
+      if (current.levelType === 'BRANCH') return current.id;
+      current = current.parentDepartmentId ? byId.get(current.parentDepartmentId) : undefined;
+    }
+    return '';
+  }
+
   protected close(): void {
     if (this.saving() || this.created()) return;
     this.closed.emit();
@@ -391,7 +451,8 @@ export class UserAccountFormModalComponent extends LocalizedComponent implements
           initialPassword,
           fullName: this.fullName().trim(),
           email: manualEmail,
-          departmentId: this.departmentId(),
+          ...(this.branchId() ? { branchId: this.branchId() } : {}),
+          departmentId: this.departmentId() || this.branchId(),
         }
       : {
           employeeId: this.employeeId(),

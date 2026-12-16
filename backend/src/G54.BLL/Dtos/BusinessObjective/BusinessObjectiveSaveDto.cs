@@ -9,6 +9,8 @@ public sealed record BusinessObjectiveSaveDto
 {
     public Guid? ParentObjectiveId { get; init; }
 
+    public Guid? BranchId { get; init; }
+
     public string? Code { get; init; }
 
     [Required]

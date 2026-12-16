@@ -352,4 +352,106 @@ describe('UserAccountFormModalComponent', () => {
     expect(submitBtn().disabled).toBe(false);
     expect(el.querySelector('.field-success')?.textContent).toContain('Có thể sử dụng');
   }));
+
+  it('cascades branch selection to child departments and sends branchId in manual mode', async () => {
+    const fixture = TestBed.createComponent(UserAccountFormModalComponent);
+    fixture.componentRef.setInput('account', null);
+    fixture.componentRef.setInput('roles', [
+      ...roles,
+      { id: 'r3', code: 'BRANCH_MANAGER', name: 'Giám đốc chi nhánh', isSystem: true },
+    ]);
+    fixture.componentRef.setInput('departments', [
+      {
+        id: 'b-pc',
+        code: 'CN-HN',
+        name: 'Chi nhánh Phố Cổ',
+        levelType: 'BRANCH',
+        parentDepartmentId: null,
+      },
+      {
+        id: 'd-pc',
+        code: 'CN-HN-TS',
+        name: 'Phòng KD Phố Cổ',
+        levelType: 'DEPARTMENT',
+        parentDepartmentId: 'b-pc',
+      },
+      {
+        id: 'b-hl',
+        code: 'CN-HL',
+        name: 'Chi nhánh Hoà Lạc',
+        levelType: 'BRANCH',
+        parentDepartmentId: null,
+      },
+      {
+        id: 'd-hl',
+        code: 'CN-HL-TS',
+        name: 'Phòng KD Hoà Lạc',
+        levelType: 'DEPARTMENT',
+        parentDepartmentId: 'b-hl',
+      },
+    ]);
+    fixture.detectChanges();
+    http.expectOne(`${url}/eligible-employees`).flush({ success: true, status: 200, data: [] });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('#manual-branch')).not.toBeNull();
+    await chooseOption(fixture, '#manual-branch', 'Chi nhánh Hoà Lạc');
+
+    // Department dropdown now lists only Hoà Lạc units (excludes Phố Cổ)
+    const deptHost = el.querySelector('#manual-department') as HTMLElement;
+    (deptHost.querySelector('.ui-select-trigger') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const deptOptionsText = Array.from(deptHost.querySelectorAll('.ui-select-option')).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(deptOptionsText.some((text) => text?.includes('Phòng KD Hoà Lạc'))).toBe(true);
+    expect(deptOptionsText.some((text) => text?.includes('Phòng KD Phố Cổ'))).toBe(false);
+    (
+      Array.from(deptHost.querySelectorAll('.ui-select-option')).find((li) =>
+        li.textContent?.includes('Phòng KD Hoà Lạc'),
+      ) as HTMLElement
+    ).click();
+    fixture.detectChanges();
+
+    const setInput = (selector: string, value: string) => {
+      const input = el.querySelector(selector) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    setInput('#manual-full-name', 'Nguyễn Hoà Lạc');
+    setInput('#manual-email', 'nguyen.hl');
+    await chooseOption(fixture, '#account-role', 'Sales Officer');
+    http
+      .match((r) => r.url === `${url}/check-availability`)
+      .forEach((r) =>
+        r.flush({
+          success: true,
+          status: 200,
+          data: { available: true, suggestedEmail: 'nguyen.hl@bpms.com' },
+        }),
+      );
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const req = http.expectOne(url);
+    expect(req.request.body.branchId).toBe('b-hl');
+    expect(req.request.body.departmentId).toBe('d-hl');
+    req.flush({
+      success: true,
+      status: 201,
+      data: { account: { username: 'nguyen.hl@bpms.com' }, temporaryPassword: 'Tmp#2' },
+    });
+    http
+      .match((r) => r.url === `${url}/check-availability`)
+      .forEach((r) =>
+        r.flush({
+          success: true,
+          status: 200,
+          data: { available: true, suggestedEmail: 'nguyen.hl@bpms.com' },
+        }),
+      );
+  });
 });

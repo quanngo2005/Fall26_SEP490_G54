@@ -6,6 +6,9 @@ export type BusinessObjectiveStatus = 'DRAFT' | 'ACTIVE' | 'CLOSED' | 'CANCELLED
 
 export interface BusinessObjective extends CampaignObjective {
   parentObjectiveId: string | null;
+  branchId?: string | null;
+  branchCode?: string | null;
+  branchName?: string | null;
   /** Date-only, YYYY-MM-DD. */
   startDate: string;
   /** Date-only, YYYY-MM-DD. */
@@ -17,6 +20,7 @@ export interface BusinessObjective extends CampaignObjective {
 export interface BusinessObjectiveFilter {
   keyword?: string;
   status?: BusinessObjectiveStatus | '';
+  branchId?: string;
 }
 
 export interface BusinessObjectiveSaveRequest {
@@ -28,6 +32,7 @@ export interface BusinessObjectiveSaveRequest {
   /** Date-only, YYYY-MM-DD. */
   endDate: string;
   parentObjectiveId?: string | null;
+  branchId?: string | null;
 }
 
 export interface BusinessObjectiveUsage {

@@ -223,6 +223,8 @@ public sealed class RankingSlotQuotaServiceTests : IDisposable
     {
         var branch = new Department { Id = Guid.NewGuid(), Code = "BR-01", Name = "Chi nhánh", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
         var period = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-P1", Name = "Kỳ 1", PeriodType = PeriodType.Month, StartDate = DateOnly.FromDateTime(DateTime.UtcNow), EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddMonths(1)), Status = PeriodStatus.Open };
+        var dept = await _db.Departments.SingleAsync(d => d.Id == _departmentId);
+        dept.ParentDepartmentId = branch.Id;
         _db.Departments.Add(branch);
         _db.EvaluationPeriods.Add(period);
         await _db.SaveChangesAsync();
@@ -252,6 +254,8 @@ public sealed class RankingSlotQuotaServiceTests : IDisposable
         var pos = new JobPosition { Id = Guid.NewGuid(), Code = "POS-R", Title = "NV", Status = RecordStatus.Active };
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var period = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-11", Name = "Tháng 11/2026", StartDate = today.AddDays(-15), EndDate = today.AddDays(14), Status = PeriodStatus.Open };
+        var dept = await _db.Departments.SingleAsync(d => d.Id == _departmentId);
+        dept.ParentDepartmentId = branch.Id;
         _db.Departments.Add(branch);
         _db.JobPositions.Add(pos);
         _db.EvaluationPeriods.Add(period);
@@ -286,6 +290,58 @@ public sealed class RankingSlotQuotaServiceTests : IDisposable
             new("A1", 1), new("A2", 1), new("A3", 0), new("B", 6), new("C", 2),
         ]);
         Assert.Equal(new int?[] { 1, 1, 0, 6, 2 }, valid.Slots.Select(s => s.Headcount).ToArray());
+    }
+
+    [Fact]
+    public async Task UpdateBranchQuota_IsolatesMultipleBranchesByBranchIdAndCaller()
+    {
+        var phoCo = new Department { Id = Guid.NewGuid(), Code = "CN-PC", Name = "Chi nhánh Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
+        var hoaLac = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Chi nhánh Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active };
+        var hlDept = new Department { Id = Guid.NewGuid(), Code = "CN-HL-TS", Name = "Phòng KD Hoà Lạc", ParentDepartmentId = hoaLac.Id, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "POS-MB", Title = "Sales", Status = RecordStatus.Active };
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var period = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-12", Name = "Tháng 12/2026", StartDate = today.AddDays(-10), EndDate = today.AddDays(10), Status = PeriodStatus.Open };
+        _db.Departments.AddRange(phoCo, hoaLac, hlDept);
+        _db.JobPositions.Add(pos);
+        _db.EvaluationPeriods.Add(period);
+
+        // 10 employees in Phố Cổ, 5 employees in Hoà Lạc
+        for (var i = 0; i < 10; i++)
+        {
+            _db.Employees.Add(new Employee { Id = Guid.NewGuid(), EmployeeCode = $"PC-{i}", FullName = $"PC {i}", Email = $"pc{i}@bank.local", DepartmentId = phoCo.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active });
+        }
+        Employee? hlBm = null;
+        for (var i = 0; i < 5; i++)
+        {
+            var emp = new Employee { Id = Guid.NewGuid(), EmployeeCode = $"HL-{i}", FullName = $"HL {i}", Email = $"hl{i}@bank.local", DepartmentId = hlDept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active };
+            _db.Employees.Add(emp);
+            hlBm ??= emp;
+        }
+        var hlAccount = new Account { Id = Guid.NewGuid(), EmployeeId = hlBm!.Id, Username = "bm.hola", PasswordHash = "h" };
+        _db.Accounts.Add(hlAccount);
+        await _db.SaveChangesAsync();
+
+        var service = new RankingSlotQuotaService(_db);
+
+        // Hoà Lạc has only 5 employees -> requesting total 8 slots must fail even though total across both branches is 15!
+        await Assert.ThrowsAsync<ValidationException>(() => service.UpdateBranchQuotaAsync(
+            period.Id,
+            [new("A1", 1), new("A2", 1), new("A3", 0), new("B", 5), new("C", 1)],
+            branchId: null,
+            accountId: hlAccount.Id));
+
+        // Saving valid Hoà Lạc quota via caller account resolves Hoà Lạc (not Phố Cổ)
+        var hlSaved = await service.UpdateBranchQuotaAsync(
+            period.Id,
+            [new("A1", 1), new("A2", 0), new("A3", 0), new("B", 3), new("C", 1)],
+            branchId: null,
+            accountId: hlAccount.Id);
+        Assert.Equal(hoaLac.Id, hlSaved.DepartmentId);
+
+        // Explicitly fetching Phố Cổ returns its own empty quota
+        var pcQuota = await service.GetBranchQuotaAsync(period.Id, branchId: phoCo.Id);
+        Assert.Equal(phoCo.Id, pcQuota.DepartmentId);
+        Assert.All(pcQuota.Slots, s => Assert.Null(s.Headcount));
     }
 
     private UpdateRankingSlotQuotasDto Request(int a1, int a2, int a3, int b, int c = 5) => new(_departmentId,

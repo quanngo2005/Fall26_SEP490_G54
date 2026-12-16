@@ -359,6 +359,42 @@ public sealed class BusinessObjectiveServiceTests
         Assert.Equal(parent.Id, created.ParentObjectiveId);
     }
 
+    [Fact]
+    public async Task MultiBranch_ScopesReadsAndValidatesBranchOnCreate()
+    {
+        using var db = CreateDb();
+        var world = await CreateWorldAsync(db);
+        var otherBranch = NewDepartment("CN-HL", DepartmentLevelType.Branch, null);
+        db.Departments.Add(otherBranch);
+        var hqObj = NewObjective("OBJ-HQ");
+        var ownObj = NewObjective("OBJ-OWN");
+        ownObj.BranchId = world.Branch.Id;
+        var otherObj = NewObjective("OBJ-HL");
+        otherObj.BranchId = otherBranch.Id;
+        db.BusinessObjectives.AddRange(hqObj, ownObj, otherObj);
+        await db.SaveChangesAsync();
+
+        var branchService = ServiceFor(db, Grant("Branch"));
+        var branchList = await branchService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto());
+        Assert.Equal(["OBJ-HQ", "OBJ-OWN"], branchList.Select(o => o.Code).ToArray());
+        await Assert.ThrowsAsync<ForbiddenException>(() => branchService.GetObjectiveAsync(world.CallerAccount.Id, otherObj.Id));
+
+        var allService = ServiceFor(db, Grant("All"));
+        var allList = await allService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto());
+        Assert.Equal(["OBJ-HL", "OBJ-HQ", "OBJ-OWN"], allList.Select(o => o.Code).ToArray());
+
+        var filtered = await allService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto { BranchId = otherBranch.Id });
+        var onlyHl = Assert.Single(filtered);
+        Assert.Equal("OBJ-HL", onlyHl.Code);
+        Assert.Equal(otherBranch.Id, onlyHl.BranchId);
+
+        // Child inherits parent's branch when omitted; rejects mismatched branch
+        var child = await allService.CreateObjectiveAsync(Save("OBJ-HL-CHILD") with { ParentObjectiveId = otherObj.Id, BranchId = null });
+        Assert.Equal(otherBranch.Id, child.BranchId);
+        await Assert.ThrowsAsync<ValidationException>(
+            () => allService.CreateObjectiveAsync(Save("OBJ-HL-BAD") with { ParentObjectiveId = otherObj.Id, BranchId = world.Branch.Id }));
+    }
+
     // ---- update ---------------------------------------------------------------------------------------
 
     [Fact]

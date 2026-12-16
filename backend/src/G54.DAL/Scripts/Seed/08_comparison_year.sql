@@ -52,7 +52,7 @@ WITH branch_year AS (
         ('KPI_COMPLAINT', 0), ('KPI_DOC_COMPLIANCE', 98)
     ) v(kpi_code, base_value)
     JOIN kpi_definition k ON k.code = v.kpi_code
-    CROSS JOIN (VALUES ('CN-HN', 1.6, 'OBJ-2026-TT')) b(code, scale, objective_code)
+    CROSS JOIN (VALUES ('CN-HN', 1.6, 'OBJ-2026-TT'), ('CN-HL', 0.9, 'OBJ-2026-HL')) b(code, scale, objective_code)
     JOIN department d ON d.code = b.code
     JOIN business_objective o ON o.code = b.objective_code
     CROSS JOIN (VALUES (2025, 0.85), (2026, 1.0)) y(year_no, scale)
@@ -81,7 +81,7 @@ WITH branch_year AS (
            mod(b.target_value * s.weight, 100) AS remainder
     FROM branch_quarter b
     JOIN department d ON d.parent_department_id = b.branch_id
-    JOIN (VALUES ('CN-HN-TS', 35), ('CN-HN-PGD-CB', 25), ('CN-HN-PGD-CL', 20), ('CN-HN-PGD-HD', 20)) s(code, weight)
+    JOIN (VALUES ('CN-HN-TS', 35), ('CN-HN-PGD-CB', 25), ('CN-HN-PGD-CL', 20), ('CN-HN-PGD-HD', 20), ('CN-HL-TS', 60), ('CN-HL-PGD-ST', 40)) s(code, weight)
       ON s.code = d.code
 ), department_quarter AS (
     SELECT dept_id, dept_code, branch_code, year_no, kpi_id, kpi_code, aggregation_type, objective_id, n,
@@ -218,7 +218,7 @@ JOIN target_assignment annual
 JOIN evaluation_period qp ON qp.code = q.period_code
 JOIN evaluation_period m ON m.parent_period_id = qp.id AND m.period_type = 'MONTH'
 WHERE q.row_no = 5
-  AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
+  AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD', 'CN-HL-TS', 'CN-HL-PGD-ST')
       AND q.kpi_code IN ('KPI_NFI', 'KPI_FEE_CARD')))
 ON CONFLICT DO NOTHING;
 
@@ -233,7 +233,7 @@ SELECT md5('seed-sales-actual:' || t.id || ':' || m.code)::uuid, t.id, m.end_dat
        'VALID'::actual_progress_status
 FROM target_assignment t
 JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code IN ('KPI_CHURN', 'KPI_ACTIVE_CUST')
-JOIN department d ON d.id = t.department_id AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
+JOIN department d ON d.id = t.department_id AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD', 'CN-HL-TS', 'CN-HL-PGD-ST')
 JOIN evaluation_period y ON y.id = t.evaluation_period_id AND y.code = '2026'
 JOIN evaluation_period m ON m.period_type = 'MONTH' AND m.start_date BETWEEN y.start_date AND y.end_date
 ON CONFLICT DO NOTHING;

@@ -9,6 +9,8 @@ public partial class BusinessObjective
 
     public Guid? ParentObjectiveId { get; set; }
 
+    public Guid? BranchId { get; set; }
+
     public string Code { get; set; } = null!;
 
     public string Name { get; set; } = null!;
@@ -28,6 +30,8 @@ public partial class BusinessObjective
     public virtual ICollection<ObjectiveKpi> ObjectiveKpis { get; set; } = new List<ObjectiveKpi>();
 
     public virtual ICollection<BusinessObjective> InverseParentObjective { get; set; } = new List<BusinessObjective>();
+
+    public virtual Department? Branch { get; set; }
 
     public virtual BusinessObjective? ParentObjective { get; set; }
 

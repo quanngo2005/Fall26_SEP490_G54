@@ -8,7 +8,7 @@ public interface IRankingSlotQuotaService
 
     Task<RankingSlotQuotasDto> UpdateAsync(UpdateRankingSlotQuotasDto request, CancellationToken ct = default);
 
-    Task<RankingSlotQuotasDto> GetBranchQuotaAsync(Guid periodId, CancellationToken ct = default);
+    Task<RankingSlotQuotasDto> GetBranchQuotaAsync(Guid periodId, Guid? branchId = null, Guid? accountId = null, CancellationToken ct = default);
 
-    Task<RankingSlotQuotasDto> UpdateBranchQuotaAsync(Guid periodId, List<RankingSlotQuotaDto> slots, CancellationToken ct = default);
+    Task<RankingSlotQuotasDto> UpdateBranchQuotaAsync(Guid periodId, List<RankingSlotQuotaDto> slots, Guid? branchId = null, Guid? accountId = null, CancellationToken ct = default);
 }

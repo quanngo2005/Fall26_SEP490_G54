@@ -1,6 +1,4 @@
 .objective-table {
-  min-width: 0;
-
   .nowrap {
     white-space: nowrap;
   }
@@ -20,11 +18,8 @@
   }
 }
 
-.workspace-content.has-drawer .objective-table {
-  .col-parent,
-  .col-updated-col {
-    display: none;
-  }
+.workspace-content.has-drawer .objective-table :is(.col-branch, .col-parent, .col-updated-col) {
+  display: none;
 }
 
 @media (max-width: 1080px) {
@@ -279,8 +274,7 @@
 }
 
 @media (max-width: 767px) {
-  .ui-filter-bar app-ui-search-input,
-  .ui-filter-bar app-ui-select {
+  .ui-filter-bar :is(app-ui-search-input, app-ui-select) {
     width: 100%;
     max-width: none;
   }

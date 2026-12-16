@@ -99,6 +99,13 @@
               }
             </div>
             <app-ui-select
+              [options]="branchOptions()"
+              [value]="branchId()"
+              [placeholder]="t.branchAll"
+              [ariaLabel]="t.branch"
+              (valueChange)="onBranchFilter($event)"
+            />
+            <app-ui-select
               [options]="roleOptions()"
               [value]="roleId()"
               [placeholder]="t.roleAll"
@@ -143,6 +150,7 @@
                       <th scope="col">{{t.username}}</th>
                       <th scope="col">{{t.employeeCode}}</th>
                       <th scope="col">{{t.fullName}}</th>
+                      <th scope="col" class="col-branch">{{t.branch}}</th>
                       <th scope="col">{{t.role}}</th>
                       <th scope="col">{{t.status}}</th>
                     </tr>
@@ -161,6 +169,7 @@
                         <td>{{account.username}}</td>
                         <td class="col-mono">{{account.employeeCode}}</td>
                         <td class="col-primary">{{account.fullName}}</td>
+                        <td class="col-branch">{{branchLabel(account.branchName)}}</td>
                         <td>
                           <span class="ui-chip">{{account.roleName}}</span>
                         </td>
@@ -172,7 +181,7 @@
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="5" class="ui-empty-cell">{{t.empty}}</td>
+                        <td colspan="6" class="ui-empty-cell">{{t.empty}}</td>
                       </tr>
                     }
                   </tbody>
@@ -271,6 +280,10 @@
 
                   <h3 class="section-title">{{t.account}}</h3>
                   <dl class="info-grid">
+                    <div>
+                      <dt>{{t.branch}}</dt>
+                      <dd>{{branchLabel(account.branchName)}}</dd>
+                    </div>
                     <div>
                       <dt>{{t.role}}</dt>
                       <dd>{{account.roleName}}</dd>

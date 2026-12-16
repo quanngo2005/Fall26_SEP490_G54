@@ -499,11 +499,12 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     [HasPermission("evaluation", "read", "Branch")]
     public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> GetBranchPeriodSlotQuotas(
         [FromQuery] Guid periodId,
+        [FromQuery] Guid? branchId,
         [FromServices] IRankingSlotQuotaService quotaService,
         CancellationToken cancellationToken)
     {
         RequireIds(("periodId", periodId));
-        var result = await quotaService.GetBranchQuotaAsync(periodId, cancellationToken);
+        var result = await quotaService.GetBranchQuotaAsync(periodId, branchId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -518,12 +519,13 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     [HasPermission("evaluation", "finalize", "Branch")]
     public async Task<ActionResult<ApiResponse<RankingSlotQuotasDto>>> UpdateBranchPeriodSlotQuotas(
         [FromQuery] Guid periodId,
+        [FromQuery] Guid? branchId,
         [FromBody] UpdateRankingSlotQuotasDto request,
         [FromServices] IRankingSlotQuotaService quotaService,
         CancellationToken cancellationToken)
     {
         RequireIds(("periodId", periodId));
-        var result = await quotaService.UpdateBranchQuotaAsync(periodId, request.Slots.ToList(), cancellationToken);
+        var result = await quotaService.UpdateBranchQuotaAsync(periodId, request.Slots.ToList(), branchId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

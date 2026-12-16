@@ -447,6 +447,10 @@ namespace G54.DAL.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -487,6 +491,8 @@ namespace G54.DAL.Migrations
 
                     b.HasKey("Id")
                         .HasName("business_objective_pkey");
+
+                    b.HasIndex(new[] { "BranchId" }, "ix_business_objective_branch");
 
                     b.HasIndex(new[] { "ParentObjectiveId" }, "ix_business_objective_parent");
 
@@ -4628,11 +4634,19 @@ namespace G54.DAL.Migrations
 
             modelBuilder.Entity("G54.DAL.Entities.BusinessObjective", b =>
                 {
+                    b.HasOne("G54.DAL.Entities.Department", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_business_objective_branch");
+
                     b.HasOne("G54.DAL.Entities.BusinessObjective", "ParentObjective")
                         .WithMany("InverseParentObjective")
                         .HasForeignKey("ParentObjectiveId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_business_objective_parent");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("ParentObjective");
                 });

@@ -9,6 +9,8 @@ import {
   BusinessObjectiveStatus,
 } from '../../core/business-objective.models';
 import { BusinessObjectiveService } from '../../core/business-objective.service';
+import { DepartmentSummary } from '../../core/department.models';
+import { DepartmentService } from '../../core/department.service';
 import { ObjectiveDialogComponent } from './objective-dialog.component';
 import { KpiPickerComponent } from './kpi-picker.component';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -47,9 +49,11 @@ import {
 })
 export class BusinessObjectivesPageComponent extends LocalizedComponent {
   private readonly api = inject(BusinessObjectiveService);
+  private readonly departmentApi = inject(DepartmentService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly items = signal<BusinessObjective[]>([]);
+  protected readonly branches = signal<DepartmentSummary[]>([]);
   protected readonly detail = signal<BusinessObjectiveDetail | null>(null);
   protected readonly loading = signal(false);
   protected readonly detailLoading = signal(false);
@@ -99,6 +103,7 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
   }
   protected keyword = '';
   protected status: BusinessObjectiveStatus | '' = '';
+  protected branchId = '';
   protected page = 1;
   protected pageSize = 10;
   private requestId = 0;
@@ -106,6 +111,13 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    this.departmentApi
+      .list({ levelType: 'BRANCH', status: 'ACTIVE', pageSize: 100 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => this.branches.set(result.items),
+        error: () => this.branches.set([]),
+      });
     this.load();
   }
   protected get canManage(): boolean {
@@ -118,6 +130,16 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
     return (this.auth.currentUser()?.permissions ?? []).some((permission) =>
       ['FULL_ACCESS', expected].includes(normalizePermission(permission)),
     );
+  }
+  protected get branchOptions() {
+    const t = this.localization.businessObjectives;
+    return [
+      { value: '', label: t.branchAll },
+      ...this.branches().map((branch) => ({ value: branch.id, label: branch.name })),
+    ];
+  }
+  protected branchLabel(branchName?: string | null): string {
+    return branchName || this.localization.businessObjectives.branchHqShort;
   }
   protected get statusOptions() {
     const t = this.localization.businessObjectives;
@@ -186,7 +208,7 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
     this.loading.set(true);
     this.failed.set(0);
     this.api
-      .list({ keyword: this.keyword.trim(), status: this.status })
+      .list({ keyword: this.keyword.trim(), status: this.status, branchId: this.branchId })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (items) => {
@@ -207,6 +229,10 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
   }
   protected selectStatus(value: string): void {
     this.status = value as BusinessObjectiveStatus | '';
+    this.filter();
+  }
+  protected selectBranch(value: string): void {
+    this.branchId = value;
     this.filter();
   }
   protected toggleRow(id: string): void {
