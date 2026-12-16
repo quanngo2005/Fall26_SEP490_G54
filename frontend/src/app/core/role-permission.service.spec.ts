@@ -26,13 +26,55 @@ describe('RolePermissionService', () => {
     expect(result).toEqual([{ id: 'r1' }]);
   });
 
+  it('fetches role accounts and role audit history', () => {
+    let accounts: unknown;
+    let history: unknown;
+    service.accounts('r1').subscribe((data) => (accounts = data));
+    service.history('r1').subscribe((data) => (history = data));
+
+    http.expectOne(`${url}/r1/accounts`).flush({
+      success: true,
+      status: 200,
+      data: [
+        {
+          id: 'a1',
+          username: 'a@bpms.com',
+          employeeCode: 'NV001',
+          fullName: 'Nguyễn Văn A',
+          departmentName: 'Phòng KD',
+          status: 'ACTIVE',
+        },
+      ],
+    });
+    http.expectOne(`${url}/r1/history`).flush({
+      success: true,
+      status: 200,
+      data: [
+        {
+          id: 'h1',
+          action: 'Update',
+          actorName: 'Admin',
+          occurredAt: '2026-12-16T09:00:00Z',
+          changes: [],
+        },
+      ],
+    });
+
+    expect(Array.isArray(accounts)).toBeTrue();
+    expect(Array.isArray(history)).toBeTrue();
+  });
+
   it('encodes the role id and PUTs changes', () => {
-    const payload = { version: 1, changes: [] };
+    const payload = { version: 1, changes: [{ permissionId: 'p1', scope: 'Branch' as const }] };
     service.save('a/b', payload).subscribe();
     const req = http.expectOne(`${url}/a%2Fb/permission-matrix`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual(payload);
-    req.flush({ success: true, status: 200, data: { roleId: 'a/b', version: 2, modules: [] } });
+    req.flush({
+      success: true,
+      status: 200,
+      data: { roleId: 'a/b', roleCode: 'DM', roleName: 'Trưởng phòng', version: 2, modules: [] },
+    });
   });
 
   it('errors when the envelope is unsuccessful', () => {

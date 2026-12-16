@@ -222,8 +222,8 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             adminRole = new Role
             {
                 Code = "SYSTEM_ADMIN",
-                Name = "System Administrator",
-                Description = "Full access for local development only.",
+                Name = "Quản trị hệ thống",
+                Description = "Quản trị hệ thống",
                 UpdatedAt = DateTimeOffset.UtcNow,
                 Status = RecordStatus.Active,
             };

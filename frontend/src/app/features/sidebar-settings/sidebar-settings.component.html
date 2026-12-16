@@ -53,9 +53,14 @@
                 }
               </select>
             </div>
-            <button type="button" class="btn" (click)="restoreDefaults()" [disabled]="saving()">
-              {{t.defaults}}
-            </button>
+            <div class="role-actions">
+              <button type="button" class="btn" (click)="openPermissions()" [disabled]="saving()">
+                {{t.editPermissions}}
+              </button>
+              <button type="button" class="btn" (click)="restoreDefaults()" [disabled]="saving()">
+                {{t.defaults}}
+              </button>
+            </div>
           </div>
 
           @if (changes().length) {
@@ -98,7 +103,11 @@
               />
               <div class="catalog">
                 @for (item of visibleItems(); track item.id) {
-                  <label class="catalog-item" [class.is-child]="isChild(item.id)">
+                  <label
+                    class="catalog-item"
+                    [class.is-child]="isChild(item.id)"
+                    [class.is-highlighted]="highlightedItem() === item.id"
+                  >
                     <input
                       type="checkbox"
                       [checked]="draft().includes(item.id)"
@@ -109,10 +118,27 @@
                     @if (required(item.id)) {
                       <small class="tag">{{t.required}}</small>
                     }
+                    @let missing = missingPermissionCodes(item.id);
+                    @if (missing.length) {
+                      <button
+                        type="button"
+                        class="perm-warn"
+                        [title]="missingPermissionHint(item.id)"
+                        (click)="
+                          openPermissions(missing[0]);
+                          $event.preventDefault();
+                          $event.stopPropagation()
+                        "
+                      >
+                        {{t.missingPermission}}
+                      </button>
+                    }
                   </label>
                 }
               </div>
-              <a class="link" routerLink="/roles">{{t.editPermissions}}</a>
+              <button type="button" class="link link-btn" (click)="openPermissions()">
+                {{t.editPermissions}}
+              </button>
             </section>
 
             <section class="card" aria-labelledby="nav-order">
@@ -135,7 +161,12 @@
                   let first = $first;
                   let last = $last
                 ) {
-                  <li cdkDrag [cdkDragDisabled]="saving()" [class.is-changed]="badge(id)">
+                  <li
+                    cdkDrag
+                    [cdkDragDisabled]="saving()"
+                    [class.is-changed]="badge(id)"
+                    [class.is-highlighted]="highlightedItem() === id"
+                  >
                     <div class="order-main">
                       <button
                         cdkDragHandle
@@ -155,6 +186,17 @@
                       </span>
                       @if (badge(id); as text) {
                         <span class="badge" [class.is-new]="text === t.badgeNew">{{text}}</span>
+                      }
+                      @let orderMissing = missingPermissionCodes(id);
+                      @if (orderMissing.length) {
+                        <button
+                          type="button"
+                          class="perm-warn"
+                          [title]="missingPermissionHint(id)"
+                          (click)="openPermissions(orderMissing[0])"
+                        >
+                          {{t.missingPermission}}
+                        </button>
                       }
                     </div>
                     <div class="order-controls">
@@ -233,21 +275,32 @@
                   </span>
                 </div>
                 @for (item of preview(); track item.id; let first = $first) {
+                  @let previewMissing = missingPermissionCodes(item.id).length > 0;
                   <div
                     class="mock-item"
-                    [class.is-active]="first"
-                    [class.is-soon]="!item.route && !item.children?.length"
+                    [class.is-active]="first && !previewMissing"
+                    [class.is-soon]="(!item.route && !item.children?.length) || previewMissing"
+                    [class.is-highlighted]="highlightedItem() === item.id"
                   >
                     <app-layout-icon [name]="item.icon" />
                     <span>{{localization.menu[item.id]}}</span>
-                    @if (!item.route && !item.children?.length) {
+                    @if (previewMissing) {
+                      <small class="soon is-warn">{{t.hiddenNoPermission}}</small>
+                    } @else if (!item.route && !item.children?.length) {
                       <small class="soon">{{localization.layout.comingSoon}}</small>
                     }
                   </div>
                   @for (child of item.children ?? []; track child.id) {
-                    <div class="mock-item is-child" [class.is-soon]="!child.route">
+                    @let childMissing = missingPermissionCodes(child.id).length > 0;
+                    <div
+                      class="mock-item is-child"
+                      [class.is-soon]="!child.route || childMissing"
+                      [class.is-highlighted]="highlightedItem() === child.id"
+                    >
                       <span>{{localization.menu[child.id]}}</span>
-                      @if (!child.route) {
+                      @if (childMissing) {
+                        <small class="soon is-warn">{{t.hiddenNoPermission}}</small>
+                      } @else if (!child.route) {
                         <small class="soon">{{localization.layout.comingSoon}}</small>
                       }
                     </div>
