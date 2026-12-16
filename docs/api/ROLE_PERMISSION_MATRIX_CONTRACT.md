@@ -44,13 +44,6 @@ All endpoints require `[HasPermission("role", "update", "System")]` (SYSTEM_ADMI
 - `locked`: business-fixed cell; server must reject changes to it.
 - `allowedScopes`: optional subset the admin may pick; null = all.
 
-Matrix resources include the AI call triage permissions (`CALL_RECORDING_AI_TRIAGE_CONTRACT.md` §2):
-
-| Resource | Actions | Seeded for |
-|---|---|---|
-| `ai_review_flag` | `read`, `review` | `VERIFIER`, `SYSTEM_ADMIN` (`All`) |
-| `call_recording` | `play` | `VERIFIER`, `SYSTEM_ADMIN` (`All`) |
-
 ## PUT body
 
 ```json
@@ -136,7 +129,6 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | RISK_EVENT_READ | | Dept | Branch | | All | All |
 | RISK_EVENT_CREATE / CONFIRM / DISMISS / RESOLVE / REVERSE | | | | | All | All |
 | RECONCILIATION_READ | | Dept | Branch | | All | All |
-| AI_REVIEW_FLAG_READ, AI_REVIEW_FLAG_REVIEW, CALL_RECORDING_PLAY | | | | | All | All |
 | TRANSACTION_IMPORT_MANAGE, SERVICE_RATING_IMPORT_MANAGE | | All | All | | All | All |
 | DATA_IMPORT, AUDIT_LOG_VIEW, ROLE_UPDATE, SYSTEM_PARAMETER_VIEW, SYSTEM_PARAMETER_UPDATE | | | | | | All |
 

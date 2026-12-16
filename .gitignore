@@ -82,11 +82,6 @@ uploads/
 /docs/diagrams
 /docs/test-reports
 
-# ai-service
-.venv/
-__pycache__/
-.pytest_cache/
-
 # Local MCP config (machine-specific paths)
 /.mcp.json
 /docs/excels
