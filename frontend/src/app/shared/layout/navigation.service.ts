@@ -47,6 +47,7 @@ export type MenuKey =
   | 'reportsAnalytics'
   | 'accounts'
   | 'rolesPermissions'
+  | 'permissionSetup'
   | 'accessPolicies'
   | 'systemConfiguration'
   | 'systemParameters'
@@ -82,6 +83,38 @@ const ROLE_CODES: Readonly<Record<RoleCode, WorkspaceRole>> = {
   [ROLE.verifier]: 'qa',
   [ROLE.systemAdmin]: 'admin',
 };
+
+const WORKSPACE_TO_ROLE_CODE: Readonly<Record<WorkspaceRole, RoleCode>> = {
+  employee: ROLE.employee,
+  departmentManager: ROLE.deptManager,
+  branchManager: ROLE.branchManager,
+  qa: ROLE.verifier,
+  admin: ROLE.systemAdmin,
+};
+
+export function workspaceForRoleCode(code: string): WorkspaceRole | null {
+  return ROLE_CODES[code.trim().toUpperCase() as RoleCode] ?? null;
+}
+
+export function roleCodeForWorkspace(workspace: WorkspaceRole): RoleCode {
+  return WORKSPACE_TO_ROLE_CODE[workspace];
+}
+
+export function menuItemsForPermission(permissionCode: string): MenuKey[] {
+  const normalized = permissionCode.trim().toUpperCase();
+  const matches: MenuKey[] = [];
+  for (const item of ITEMS) {
+    const all = [item, ...(item.children ?? [])];
+    for (const candidate of all) {
+      if (!candidate.permission) continue;
+      const required = [candidate.permission].flat().map((code) => code.toUpperCase());
+      if (required.includes(normalized)) {
+        matches.push(candidate.id);
+      }
+    }
+  }
+  return matches;
+}
 
 export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
   employee: [
@@ -147,6 +180,7 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'overview',
     'accounts',
     'rolesPermissions',
+    'permissionSetup',
     'accessPolicies',
     'businessObjectives',
     'workTypes',
@@ -258,7 +292,13 @@ const ITEMS: readonly NavigationItem[] = [
   { id: 'riskEvents', icon: 'riskEvents', route: '/risk-events', permission: 'RISK_EVENT_READ' },
   { id: 'reportsAnalytics', icon: 'reportsAnalytics', permission: 'EVALUATION_READ' },
   { id: 'accounts', icon: 'people', route: '/user-accounts' },
-  { id: 'rolesPermissions', icon: 'people', route: '/roles' },
+  { id: 'rolesPermissions', icon: 'people', route: '/roles', permission: 'ROLE_UPDATE' },
+  {
+    id: 'permissionSetup',
+    icon: 'shield',
+    route: '/role-permissions',
+    permission: 'ROLE_UPDATE',
+  },
   { id: 'accessPolicies', icon: 'accessPolicies' },
   { id: 'systemConfiguration', icon: 'systemConfiguration', route: '/sidebar-settings' },
   { id: 'systemParameters', icon: 'sliders', route: '/system-parameters' },
@@ -315,6 +355,7 @@ export class NavigationService {
     '/system-parameters',
     '/ranking-studio',
     '/roles',
+    '/role-permissions',
     '/user-accounts',
     '/audit-logs',
   ];
@@ -350,6 +391,7 @@ export class NavigationService {
     '/system-parameters',
     '/ranking-studio',
     '/roles',
+    '/role-permissions',
     '/user-accounts',
     '/audit-logs',
   ];
@@ -441,7 +483,9 @@ export class NavigationService {
     );
     return this.buildItems(ids, routes).filter(
       (item) =>
-        (!['systemConfiguration', 'systemParameters', 'rankingStudio'].includes(item.id) ||
+        (!['systemConfiguration', 'systemParameters', 'rankingStudio', 'permissionSetup'].includes(
+          item.id,
+        ) ||
           this.isAdmin()) &&
         (!item.permission || [item.permission].flat().some((code) => permissions.has(code))),
     );

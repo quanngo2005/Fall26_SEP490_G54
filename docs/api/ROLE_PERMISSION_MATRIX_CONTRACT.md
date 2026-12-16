@@ -1,84 +1,111 @@
-# Role Permission Matrix Contract (SCR-ADM-03-M2)
+# Role Permission Matrix Contract (SCR-ADM-03 / SCR-ADM-03-M2)
 
-Status: **partially implemented** — `GET /roles` is available from the backend;
-the permission-matrix routes remain planned.
+Status: **implemented** — all role listing, accounts, permission-matrix read/write, and audit history endpoints are served by the backend.
 
-All endpoints require `[HasPermission("role", "update", "System")]` (SYSTEM_ADMIN) and use the standard `ApiResponse<T>` envelope (see `API_CONVENTIONS.md`).
+All endpoints require `[HasPermission("role", "update", "System")]` (`SYSTEM_ADMIN`) and use the standard `ApiResponse<T>` envelope (see `API_CONVENTIONS.md`).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/roles` | List roles for the selector |
-| GET | `/roles/{roleId}/permission-matrix` | Matrix of resource × action → scope for a role |
-| PUT | `/roles/{roleId}/permission-matrix` | Apply changed cells (optimistic concurrency) |
+| GET | `/roles` | List all roles (`RoleSummary[]`) |
+| GET | `/roles/{roleId}/accounts` | List accounts assigned to a role (`RoleAccount[]`) |
+| GET | `/roles/{roleId}/permission-matrix` | Grouped list of all system permissions and their granted scope for a role |
+| PUT | `/roles/{roleId}/permission-matrix` | Apply changed permission scopes (optimistic concurrency + audit log + cache invalidation) |
+| GET | `/roles/{roleId}/history` | Audit history of permission changes for a role (`RoleAuditHistoryItem[]`) |
 
 ## Models
 
 ```jsonc
-// RoleOption
-{ "id": "uuid", "code": "DM", "name": "Trưởng phòng", "isSystem": true }
+// RoleSummary (GET /roles)
+{
+  "id": "uuid",
+  "code": "DEPT_MANAGER",
+  "name": "Trưởng phòng",
+  "isSystem": true,
+  "description": "Quản lý phòng ban của mình",
+  "accountCount": 4,
+  "status": "Active" // Active | Inactive
+}
 
-// RolePermissionMatrix
+// RoleAccount (GET /roles/{roleId}/accounts)
+{
+  "id": "uuid",
+  "username": "manager@bpms.com",
+  "employeeCode": "NV002",
+  "fullName": "Nguyễn Văn A",
+  "departmentName": "Phòng Kinh doanh",
+  "status": "ACTIVE" // ACTIVE | LOCKED | EMPLOYEE_TERMINATED
+}
+
+// RolePermissionMatrix (GET / PUT /roles/{roleId}/permission-matrix)
 {
   "roleId": "uuid",
-  "version": 3,
+  "roleCode": "DEPT_MANAGER",
+  "roleName": "Trưởng phòng",
+  "version": 1734340000000,
   "modules": [
     {
-      "module": "kpi", "name": "KPI & Mục tiêu",
-      "resources": [
+      "module": "work",
+      "permissions": [
         {
-          "resource": "target", "name": "Mục tiêu nhân viên",
-          "cells": [
-            { "action": "view", "applicable": true, "scope": "Dept", "locked": false, "allowedScopes": null },
-            { "action": "create", "applicable": true, "scope": null, "locked": true, "lockReason": "Chỉ System Admin tạo KPI" },
-            { "action": "approve", "applicable": false, "scope": null, "locked": false }
-          ]
+          "permissionId": "uuid",
+          "code": "WORK_READ",
+          "name": "Xem công việc",
+          "resource": "work",
+          "action": "read",
+          "scope": "Dept", // Own | Dept | Branch | All | null (not granted)
+          "locked": false,
+          "lockReasonCode": null, // ROLE_UPDATE_ADMIN_LOCKED | SYSTEM_ADMIN_EXCLUDED | null
+          "allowedScopes": ["Own", "Dept", "Branch", "All"]
         }
       ]
     }
   ]
 }
+
+// RoleAuditHistoryItem (GET /roles/{roleId}/history)
+{
+  "id": "uuid",
+  "action": "Update",
+  "actorName": "Development Administrator",
+  "occurredAt": "2026-12-16T09:50:00Z",
+  "changes": [
+    {
+      "permissionCode": "WORK_READ",
+      "permissionName": "Xem công việc",
+      "oldScope": "Dept",
+      "newScope": "Branch"
+    }
+  ]
+}
 ```
 
-- `action`: `view | create | update | approve | import | export`. Missing cell = not applicable.
-- `scope`: `Own | Dept | Branch | All | null` (null = not granted), matching `PermissionScopes`.
-- `locked`: business-fixed cell; server must reject changes to it.
-- `allowedScopes`: optional subset the admin may pick; null = all.
+- `module`: `work | kpi | evaluation | qaRisk | campaignOrg | system | other`. Frontend localizes module labels in VI/EN.
+- `scope`: `Own | Dept | Branch | All | null` (`null` = not granted), matching `PermissionScopes`.
+- `locked`: business-fixed permission for this role (e.g., `ROLE_UPDATE` and excluded permissions on `SYSTEM_ADMIN`); server rejects changes to locked permissions with `403 FORBIDDEN`.
+- `version`: optimistic concurrency token derived from `role.UpdatedAt` (Unix epoch milliseconds).
 
 ## PUT body
 
 ```json
-{ "version": 3, "changes": [{ "resource": "target", "action": "view", "scope": "Branch" }] }
+{
+  "version": 1734340000000,
+  "changes": [
+    { "permissionId": "uuid", "scope": "Branch" },
+    { "permissionId": "uuid2", "scope": null }
+  ]
+}
 ```
 
-Only changed cells are sent. `scope: null` revokes. Returns the updated `RolePermissionMatrix` with a new `version`.
+Only changed permissions are sent. `scope: null` revokes the permission. Returns the updated `RolePermissionMatrix` with a new `version`, invalidates cached user permissions for all accounts holding the role, and writes an `AuditLog` entry (`entityName = "RolePermissions"`, `entityId = roleId`).
 
 ## Errors
 
 | Status | errorCode | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Unknown resource/action, non-applicable cell, scope outside `allowedScopes` |
-| 403 | `FORBIDDEN` | Caller not SYSTEM_ADMIN, or a locked cell was changed |
+| 400 | `VALIDATION_ERROR` | Empty/duplicate changes, unknown/excluded `permissionId`, or unsupported `scope` |
+| 403 | `FORBIDDEN` | Caller not SYSTEM_ADMIN, or a locked permission was changed |
 | 404 | `ROLE_NOT_FOUND` | Unknown `roleId` |
 | 409 | `VERSION_CONFLICT` | `version` is stale; the FE asks the user to reload |
-
-## Role list (SCR-ADM-03)
-
-Status: **implemented** for the list endpoint.
-
-`GET /roles` returns `RoleSummary[]`, a superset of `RoleOption` (the matrix selector ignores the extra fields):
-
-```jsonc
-{ "id": "uuid", "code": "TELLER", "name": "Giao dịch viên", "isSystem": true,
-  "description": null, "accountCount": 14, "status": "Active" } // status: Active | Inactive
-```
-
-`GET /roles/{roleId}/accounts` returns the accounts holding the role:
-
-```jsonc
-[{ "id": "uuid", "employeeCode": "NV001", "fullName": "Nguyễn Văn A", "departmentName": "Phòng GD 1" }]
-```
-
-The drawer's Permissions tab reuses `GET /roles/{roleId}/permission-matrix` and shows granted cells only. The History tab waits for a role audit endpoint.
 
 ## Standard matrix (as of 01/12/2026)
 

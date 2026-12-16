@@ -34,6 +34,7 @@ public static class SidebarCatalog
         "/system-parameters",
         "/ranking-studio",
         "/roles",
+        "/role-permissions",
         "/user-accounts",
         "/audit-logs",
     };
@@ -44,6 +45,7 @@ public static class SidebarCatalog
         "/system-parameters",
         "/ranking-studio",
         "/roles",
+        "/role-permissions",
         "/user-accounts",
         "/audit-logs",
     };
@@ -54,7 +56,7 @@ public static class SidebarCatalog
         ["departmentManager"] = ["overview", "employees", "teamWork", "handoverDelegation", "reviewVerify", "reconciliation", "myPerformance", "teamPerformance", "departmentPerformance", "businessObjectives", "targetAllocation", "targetsAndCampaigns", "appeals", "notifications", "myProfile"],
         ["branchManager"] = ["overview", "organization", "departments", "jobPositions", "reportingLines", "myWork", "branchWork", "handoverDelegation", "reviewVerify", "reconciliation", "branchPerformance", "departmentPerformance", "businessObjectives", "targetPlan", "targetsAndCampaigns", "kpiDefinitions", "evaluationProfiles", "workTypes", "appeals", "notifications", "myProfile"],
         ["qa"] = ["overview", "dataImport", "importHistory", "reconciliation", "verificationQueue", "appeals", "riskEvents", "notifications", "myProfile"],
-        ["admin"] = ["overview", "accounts", "rolesPermissions", "accessPolicies", "businessObjectives", "workTypes", "kpiDefinitions", "evaluationProfiles", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "dataImport", "importHistory", "notifications", "myProfile"],
+        ["admin"] = ["overview", "accounts", "rolesPermissions", "permissionSetup", "accessPolicies", "businessObjectives", "workTypes", "kpiDefinitions", "evaluationProfiles", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "dataImport", "importHistory", "notifications", "myProfile"],
     };
 
     public static IReadOnlySet<string> ItemIds { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -63,7 +65,7 @@ public static class SidebarCatalog
         "departments", "jobPositions", "reportingLines", "employeeData", "teamWork", "handoverDelegation",
         "reviewVerify", "reconciliation", "dataImport", "importHistory", "teamPerformance", "targetsAndCampaigns", "targetPlan", "targetAllocation", "branchWork", "branchPerformance", "departmentPerformance",
         "appeals", "reportingStructure", "verificationQueue", "escalatedCases", "auditReview", "riskEvents", "reportsAnalytics", "accounts",
-        "rolesPermissions", "accessPolicies", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "tasks", "personalKpis", "review", "positions",
+        "rolesPermissions", "permissionSetup", "accessPolicies", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "tasks", "personalKpis", "review", "positions",
         "kpiDefinitions", "evaluationProfiles", "workTypes", "businessObjectives", "targets", "reports", "audit", "users", "settings",
     };
 
