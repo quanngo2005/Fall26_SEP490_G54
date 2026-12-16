@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   RoleAccount,
+  RoleAuditHistoryItem,
   RoleOption,
   RolePermissionMatrix,
   RolePermissionMatrixSavePayload,
@@ -32,6 +33,12 @@ export class RolePermissionService {
   accounts(roleId: string): Observable<RoleAccount[]> {
     return this.http
       .get<ApiResponse<RoleAccount[]>>(`${this.url}/${encodeURIComponent(roleId)}/accounts`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  history(roleId: string): Observable<RoleAuditHistoryItem[]> {
+    return this.http
+      .get<ApiResponse<RoleAuditHistoryItem[]>>(`${this.url}/${encodeURIComponent(roleId)}/history`)
       .pipe(map((response) => this.unwrap(response)));
   }
 

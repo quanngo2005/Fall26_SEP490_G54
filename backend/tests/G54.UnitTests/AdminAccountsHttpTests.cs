@@ -169,7 +169,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         var roles = body.GetProperty("data").EnumerateArray().ToList();
         // The migrations seed their own roles, so assert ordering and the roles this test created.
         var names = roles.Select(r => r.GetProperty("name").GetString()!).ToList();
-        Assert.Contains("System Administrator", names);
+        Assert.Contains("Quản trị hệ thống", names);
         var staff = roles.Single(r => r.GetProperty("code").GetString() == "STAFF");
         Assert.Equal(1, staff.GetProperty("accountCount").GetInt32());
         Assert.False(staff.GetProperty("isSystem").GetBoolean());
@@ -191,7 +191,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
         Assert.Equal(["ADMIN1", "OUTSIDE", "STAFF1"], items.Select(i => i.GetProperty("employeeCode").GetString()));
         var admin = items[0];
         Assert.Equal("Department", admin.GetProperty("departmentName").GetString());
-        Assert.Equal("System Administrator", admin.GetProperty("roleName").GetString());
+        Assert.Equal("Quản trị hệ thống", admin.GetProperty("roleName").GetString());
         Assert.Equal("ACTIVE", admin.GetProperty("status").GetString());
         Assert.False(admin.TryGetProperty("lastLoginAt", out _));
         Assert.False(admin.TryGetProperty("EmployeeCode", out _));
@@ -364,7 +364,7 @@ public sealed class AdminAccountsHttpTests : IAsyncLifetime, IAsyncDisposable
 
         var updated = await ExchangeAsync("GB-912-07", HttpMethod.Put, $"/user-accounts/{createdId}", new { roleId = adminRoleId });
         Assert.Equal(HttpStatusCode.OK, updated.Status);
-        Assert.Equal("System Administrator", updated.Root.GetProperty("data").GetProperty("roleName").GetString());
+        Assert.Equal("Quản trị hệ thống", updated.Root.GetProperty("data").GetProperty("roleName").GetString());
 
         // 8. Reset password (POST /user-accounts/{id}/reset-password)
         var reset = await ExchangeAsync("GB-912-08", HttpMethod.Post, $"/user-accounts/{createdId}/reset-password");

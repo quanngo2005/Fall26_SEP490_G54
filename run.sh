@@ -343,9 +343,10 @@ if is_up "$API_URL"; then
 else
   if [ "$(uname -s)" = "Darwin" ]; then
     # Avoid .NET 10 SDK dotnet-watch mixed-slash bug (obj\Debug/.../staticwebassets.development.json) on macOS
-    ASPNETCORE_URLS="$API_BASE" dotnet run --project "$ROOT/backend/src/G54.Api/G54.Api.csproj" &
+    # Use --no-launch-profile so launchSettings.json (http://localhost:5000) does not override ASPNETCORE_URLS
+    ASPNETCORE_URLS="$API_BASE" dotnet run --no-launch-profile --project "$ROOT/backend/src/G54.Api/G54.Api.csproj" &
   else
-    ASPNETCORE_URLS="$API_BASE" dotnet watch --project "$ROOT/backend/src/G54.Api/G54.Api.csproj" run &
+    ASPNETCORE_URLS="$API_BASE" dotnet watch --no-launch-profile --project "$ROOT/backend/src/G54.Api/G54.Api.csproj" run &
   fi
   API_PID=$!
 fi

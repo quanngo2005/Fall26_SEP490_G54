@@ -148,13 +148,15 @@ public static class ErrorCodes
     public const string WorkTransactionDuplicate = "WORK_TRANSACTION_DUPLICATE";
     public const string MetricTypeMismatch = "METRIC_TYPE_MISMATCH";
 
-    // User account administration (docs/api/USER_ACCOUNT_CONTRACT.md)
+    // User account & role administration (docs/api/USER_ACCOUNT_CONTRACT.md, ROLE_PERMISSION_MATRIX_CONTRACT.md)
     public const string UsernameExists = "USERNAME_EXISTS";
     public const string AccountExists = "ACCOUNT_EXISTS";
     public const string EmployeeCodeExists = "EMPLOYEE_CODE_EXISTS";
     public const string EmailExists = "EMAIL_EXISTS";
     public const string CannotLockSelf = "CANNOT_LOCK_SELF";
     public const string RolePositionMismatch = "ROLE_POSITION_MISMATCH";
+    public const string RoleNotFound = "ROLE_NOT_FOUND";
+    public const string VersionConflict = "VERSION_CONFLICT";
 
     // Campaign customers (docs/api/CAMPAIGN_CONTRACT.md §5)
     public const string CampaignCustomerClosed = "CAMPAIGN_CUSTOMER_CLOSED";
@@ -260,6 +262,8 @@ public static class ErrorCodes
         [EmailExists] = ("Email nhân sự đã tồn tại trong hệ thống.", "The employee email already exists in the system."),
         [CannotLockSelf] = ("Bạn không thể khóa chính tài khoản đang đăng nhập.", "You cannot lock the account you are signed in with."),
         [RolePositionMismatch] = ("Vai trò phải khớp với vị trí công việc của nhân sự.", "The role must match the employee's job position."),
+        [RoleNotFound] = ("Không tìm thấy vai trò yêu cầu.", "The requested role was not found."),
+        [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
         [CampaignCustomerClosed] = ("Khách hàng này đã chốt và không thể cập nhật thêm.", "This customer is already closed and cannot be updated further."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),
         [WorkTypeNotInCampaign] = ("Sản phẩm đã chọn không thuộc danh mục sản phẩm của chiến dịch.", "The selected product is not one of the campaign's work types."),
