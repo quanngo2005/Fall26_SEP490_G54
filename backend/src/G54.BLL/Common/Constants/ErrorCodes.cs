@@ -151,6 +151,8 @@ public static class ErrorCodes
     // User account administration (docs/api/USER_ACCOUNT_CONTRACT.md)
     public const string UsernameExists = "USERNAME_EXISTS";
     public const string AccountExists = "ACCOUNT_EXISTS";
+    public const string EmployeeCodeExists = "EMPLOYEE_CODE_EXISTS";
+    public const string EmailExists = "EMAIL_EXISTS";
     public const string CannotLockSelf = "CANNOT_LOCK_SELF";
     public const string RolePositionMismatch = "ROLE_POSITION_MISMATCH";
 
@@ -258,6 +260,8 @@ public static class ErrorCodes
         [TargetAckInvalidState] = ("Trạng thái xác nhận hiện tại không cho phép thao tác này.", "The current confirmation state does not allow this action."),
         [UsernameExists] = ("Tên đăng nhập đã tồn tại trong hệ thống.", "The username already exists in the system."),
         [AccountExists] = ("Nhân sự được chọn đã có tài khoản đăng nhập.", "The selected employee already has a user account."),
+        [EmployeeCodeExists] = ("Mã nhân viên đã tồn tại trong hệ thống.", "The employee code already exists in the system."),
+        [EmailExists] = ("Email nhân sự đã tồn tại trong hệ thống.", "The employee email already exists in the system."),
         [CannotLockSelf] = ("Bạn không thể khóa chính tài khoản đang đăng nhập.", "You cannot lock the account you are signed in with."),
         [RolePositionMismatch] = ("Vai trò phải khớp với vị trí công việc của nhân sự.", "The role must match the employee's job position."),
         [CampaignCustomerClosed] = ("Khách hàng này đã chốt và không thể cập nhật thêm.", "This customer is already closed and cannot be updated further."),

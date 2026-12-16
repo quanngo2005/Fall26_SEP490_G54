@@ -82,14 +82,24 @@ public sealed record EligibleEmployeeDto(
     string? SuggestedUsername);
 
 public sealed record CreateUserAccountRequestDto(
-    Guid EmployeeId,
+    Guid? EmployeeId,
     string Username,
     Guid RoleId,
-    bool MustChangePassword = true);
+    bool MustChangePassword = true,
+    string? InitialPassword = null,
+    string? EmployeeCode = null,
+    string? FullName = null,
+    string? Email = null,
+    Guid? DepartmentId = null,
+    Guid? JobPositionId = null);
 
 public sealed record CreateUserAccountResultDto(
     UserAccountDetailDto Account,
     string TemporaryPassword);
+
+public sealed record AccountAvailabilityDto(
+    bool Available,
+    string? SuggestedEmail);
 
 public sealed record UpdateUserAccountRequestDto(
     Guid RoleId);

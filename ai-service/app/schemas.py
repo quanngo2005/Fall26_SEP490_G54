@@ -10,7 +10,7 @@ from typing_extensions import Self
 
 
 class Speaker(str, Enum):
-    TELLER = "TELLER"
+    EMPLOYEE = "EMPLOYEE"
     CUSTOMER = "CUSTOMER"
     UNKNOWN = "UNKNOWN"
 

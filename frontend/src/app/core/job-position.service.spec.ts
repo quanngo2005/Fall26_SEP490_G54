@@ -22,16 +22,16 @@ describe('JobPositionService', () => {
 
   it('sends every list filter as a query parameter and unwraps the paged data', () => {
     service
-      .list({ keyword: 'TELLER', status: 'ACTIVE', page: 2, pageSize: 10 })
+      .list({ keyword: 'SALES', status: 'ACTIVE', page: 2, pageSize: 10 })
       .subscribe((data) => {
         expect(data.totalCount).toBe(1);
-        expect(data.items[0].code).toBe('TELLER');
+        expect(data.items[0].code).toBe('SALES');
         expect(data.items[0].evaluationProfileName).toBeNull();
       });
 
     const request = http.expectOne((r) => r.url === url);
     expect(request.request.method).toBe('GET');
-    expect(request.request.params.get('keyword')).toBe('TELLER');
+    expect(request.request.params.get('keyword')).toBe('SALES');
     expect(request.request.params.get('status')).toBe('ACTIVE');
     expect(request.request.params.get('page')).toBe('2');
     expect(request.request.params.get('pageSize')).toBe('10');
@@ -42,8 +42,8 @@ describe('JobPositionService', () => {
         items: [
           {
             id,
-            code: 'TELLER',
-            title: 'Teller',
+            code: 'SALES',
+            title: 'RM Khách hàng cá nhân',
             description: null,
             employeeCount: 3,
             evaluationProfileId: null,
@@ -82,7 +82,7 @@ describe('JobPositionService', () => {
 
   it('reads one position by its GUID and keeps a missing profile null', () => {
     service.detail(id).subscribe((data) => {
-      expect(data.code).toBe('TELLER');
+      expect(data.code).toBe('SALES');
       expect(data.evaluationProfile).toBeNull();
       expect(data.workTypes).toEqual([]);
     });
@@ -94,8 +94,8 @@ describe('JobPositionService', () => {
       status: 200,
       data: {
         id,
-        code: 'TELLER',
-        title: 'Teller',
+        code: 'SALES',
+        title: 'RM Khách hàng cá nhân',
         description: null,
         employeeCount: 3,
         lastSyncAt: '2026-10-24T08:15:00+07:00',

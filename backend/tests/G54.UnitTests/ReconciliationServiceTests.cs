@@ -35,7 +35,7 @@ public sealed class ReconciliationServiceTests : IDisposable
     private Department _branch = null!;
     private Department _sales = null!;
     private Department _other = null!;
-    private JobPosition _teller = null!;
+    private JobPosition _salesPosition = null!;
     private WorkType _cardType = null!;
     private WorkType _depositType = null!;
     private Employee _qa = null!;
@@ -60,8 +60,8 @@ public sealed class ReconciliationServiceTests : IDisposable
         _sales = NewDepartment("D1", DepartmentLevelType.Department, _branch.Id);
         _other = NewDepartment("D2", DepartmentLevelType.Department, null);
         _db.Departments.AddRange(_branch, _sales, _other);
-        _teller = new JobPosition { Id = Guid.NewGuid(), Code = "TELLER", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
-        _db.JobPositions.Add(_teller);
+        _salesPosition = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        _db.JobPositions.Add(_salesPosition);
         _cardType = new WorkType { Id = Guid.NewGuid(), Code = "CARD", Name = "Thẻ ghi nợ", ProductCode = "DEBIT_CARD", Status = RecordStatus.Active, UpdatedAt = Now };
         _depositType = new WorkType { Id = Guid.NewGuid(), Code = "DEP", Name = "Tiền gửi", ProductCode = "TERM_DEPOSIT", Status = RecordStatus.Active, UpdatedAt = Now };
         _db.WorkTypes.AddRange(_cardType, _depositType);
@@ -106,7 +106,7 @@ public sealed class ReconciliationServiceTests : IDisposable
             FullName = $"Name {code}",
             Email = $"{code}@bank.test",
             DepartmentId = department.Id,
-            JobPositionId = _teller.Id,
+            JobPositionId = _salesPosition.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
             UpdatedAt = Now,

@@ -124,7 +124,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                     WorkId = workId,
                     FromEmployeeId = employees[Referrer],
                     ToEmployeeId = employees[Assignee],
-                    Reason = "Khách hàng do giao dịch viên giới thiệu",
+                    Reason = "Khách hàng do nhân viên giới thiệu",
                     Status = HandoverStatus.Accepted,
                     HandoverAt = handoverAt?.ToUniversalTime() ?? now,
                     AcceptedAt = handoverAt?.ToUniversalTime() ?? now,
@@ -437,7 +437,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         Assert.Equal(0.3m, await ProgressAsync(agreed.ReferrerTargetId!.Value));
     }
 
-    // C14: a referrer without a target for the product's KPI (a Teller referring a term deposit) no longer blocks the
+    // C14: a referrer without a target for the product's KPI (a QA staff referring a term deposit) no longer blocks the
     // processor: the processor gets 70 %, the referrer's share is not credited, the code is MATCHED with a reason.
     [ImportIntegrationFact]
     public async Task C14_ReferrerWithoutTarget_StillCreditsTheProcessor()

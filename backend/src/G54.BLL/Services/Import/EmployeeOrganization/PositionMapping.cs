@@ -44,4 +44,15 @@ public static class PositionMapping
 
         return null;
     }
+
+    /// <summary>Default <c>job_position.code</c> for a system role when an Admin creates an account manually by role.</summary>
+    public static string? DefaultJobPositionCodeForRole(string roleCode) => roleCode.Trim().ToUpperInvariant() switch
+    {
+        RoleCodes.Employee => JobPositionCodes.Sales,
+        RoleCodes.DeptManager => JobPositionCodes.SalesManager,
+        RoleCodes.BranchManager => JobPositionCodes.BranchManager,
+        RoleCodes.Verifier => JobPositionCodes.Qa,
+        RoleCodes.SystemAdmin => JobPositionCodes.SysAdmin,
+        _ => null,
+    };
 }

@@ -98,9 +98,9 @@ describe('WorkWorkloadMonitorComponent', () => {
   ];
 
   const defaultMembers: DepartmentMember[] = [
-    memberItem('emp-1', 'Hoàng Thị E', 'Giao dịch viên'),
+    memberItem('emp-1', 'Hoàng Thị E', 'Kiểm soát chất lượng'),
     memberItem('emp-2', 'Phạm Văn D', 'CV bán hàng'),
-    memberItem('emp-3', 'Nguyễn Văn A', 'Giao dịch viên'),
+    memberItem('emp-3', 'Nguyễn Văn A', 'Kiểm soát chất lượng'),
   ];
 
   const defaultWorks: WorkListItem[] = [

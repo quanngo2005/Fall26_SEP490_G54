@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import { PagedResult } from './paged-result.model';
 import {
+  AccountAvailability,
   CreateUserAccountPayload,
   CreateUserAccountResult,
   EligibleEmployee,
@@ -36,6 +37,15 @@ export class UserAccountService {
   eligibleEmployees(): Observable<EligibleEmployee[]> {
     return this.http
       .get<ApiResponse<EligibleEmployee[]>>(`${this.url}/eligible-employees`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  checkAvailability(query: { email?: string; fullName?: string }): Observable<AccountAvailability> {
+    let params = new HttpParams();
+    if (query.email) params = params.set('email', query.email);
+    if (query.fullName) params = params.set('fullName', query.fullName);
+    return this.http
+      .get<ApiResponse<AccountAvailability>>(`${this.url}/check-availability`, { params })
       .pipe(map((response) => this.unwrap(response)));
   }
 

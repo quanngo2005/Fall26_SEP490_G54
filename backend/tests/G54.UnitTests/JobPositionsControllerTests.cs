@@ -114,7 +114,7 @@ public sealed class JobPositionsControllerTests
     {
         var stub = new StubJobPositionService();
         stub.SummaryItems.Add(
-            new(Guid.NewGuid(), "TELLER", "Giao dịch viên", "Mô tả", 14, null, "Teller", 12, SampleKpis, DateTimeOffset.UtcNow, "ACTIVE"));
+            new(Guid.NewGuid(), "QA", "Kiểm soát chất lượng", "Mô tả", 14, null, "QA", 12, SampleKpis, DateTimeOffset.UtcNow, "ACTIVE"));
         var filter = new JobPositionFilterDto(Keyword: "tel", Status: "ACTIVE", Page: 2, PageSize: 10);
 
         var result = await CreateController(stub).GetJobPositions(filter, CancellationToken.None);
@@ -124,7 +124,7 @@ public sealed class JobPositionsControllerTests
         Assert.True(envelope.Success);
         Assert.Equal("trace-1", envelope.TraceId);
         Assert.Equal(1, envelope.Data?.TotalCount);
-        Assert.Equal("TELLER", envelope.Data?.Items[0].Code);
+        Assert.Equal("QA", envelope.Data?.Items[0].Code);
         Assert.Same(filter, stub.LastFilter);
     }
 
@@ -134,7 +134,7 @@ public sealed class JobPositionsControllerTests
         var id = Guid.NewGuid();
         var stub = new StubJobPositionService
         {
-            DetailToReturn = new(id, "TELLER", "Giao dịch viên", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
+            DetailToReturn = new(id, "QA", "Kiểm soát chất lượng", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
         };
 
         var result = await CreateController(stub).GetJobPosition(id, CancellationToken.None);
@@ -174,7 +174,7 @@ public sealed class JobPositionsControllerTests
         var workTypeId = Guid.NewGuid();
         var stub = new StubJobPositionService
         {
-            DetailToReturn = new(id, "TELLER", "Teller", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
+            DetailToReturn = new(id, "QA", "QA", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
         };
 
         var result = await CreateController(stub).AssignWorkType(id, new AssignJobPositionWorkTypeDto(workTypeId), CancellationToken.None);
@@ -198,7 +198,7 @@ public sealed class JobPositionsControllerTests
         var workTypeId = Guid.NewGuid();
         var stub = new StubJobPositionService
         {
-            DetailToReturn = new(id, "TELLER", "Teller", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
+            DetailToReturn = new(id, "QA", "QA", null, 1, DateTimeOffset.UtcNow, "ACTIVE", null, []),
         };
 
         var result = await CreateController(stub).RemoveWorkType(id, workTypeId, CancellationToken.None);

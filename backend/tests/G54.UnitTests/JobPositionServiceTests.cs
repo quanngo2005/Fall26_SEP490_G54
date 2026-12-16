@@ -16,7 +16,7 @@ public sealed class JobPositionServiceTests
     public async Task ListReturnsRealPositionsExcludingTheDevelopmentBootstrapOne()
     {
         var world = new World();
-        world.AddPosition("TELLER", "Giao dịch viên", "Giao dịch tại quầy");
+        world.AddPosition("QA", "Kiểm soát chất lượng", "Kiểm soát chất lượng dịch vụ");
         world.AddPosition("SALES", "Chuyên viên Kinh doanh", "Bán hàng");
         world.AddPosition("DEV_ADMIN", "Development Administrator", null);
         await world.SaveAsync();
@@ -24,7 +24,7 @@ public sealed class JobPositionServiceTests
         var result = await world.Service().GetJobPositionsAsync(new JobPositionFilterDto());
 
         Assert.Equal(2, result.TotalCount);
-        Assert.Equal(["SALES", "TELLER"], result.Items.Select(i => i.Code)); // ordered by code, codes untouched
+        Assert.Equal(["QA", "SALES"], result.Items.Select(i => i.Code)); // ordered by code, codes untouched
         Assert.DoesNotContain(result.Items, i => i.Code == "DEV_ADMIN");
         var sales = result.Items.Single(i => i.Code == "SALES");
         Assert.Equal("Chuyên viên Kinh doanh", sales.Title);
@@ -37,17 +37,17 @@ public sealed class JobPositionServiceTests
     public async Task ListCountsOnlyActiveEmployeesAndNeverInventsFigures()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER", "Teller", null);
-        world.AddEmployee("E1", teller.Id, EmployeeStatus.Active);
-        world.AddEmployee("E2", teller.Id, EmployeeStatus.Active);
-        world.AddEmployee("E3", teller.Id, EmployeeStatus.OnLeave);
-        world.AddEmployee("E4", teller.Id, EmployeeStatus.Terminated);
+        var qa = world.AddPosition("QA", "QA", null);
+        world.AddEmployee("E1", qa.Id, EmployeeStatus.Active);
+        world.AddEmployee("E2", qa.Id, EmployeeStatus.Active);
+        world.AddEmployee("E3", qa.Id, EmployeeStatus.OnLeave);
+        world.AddEmployee("E4", qa.Id, EmployeeStatus.Terminated);
         world.AddPosition("EMPTY", "Empty", null);
         await world.SaveAsync();
 
         var result = await world.Service().GetJobPositionsAsync(new JobPositionFilterDto());
 
-        var row = result.Items.Single(i => i.Code == "TELLER");
+        var row = result.Items.Single(i => i.Code == "QA");
         Assert.Equal(2, row.EmployeeCount);
         Assert.Null(row.Description);
         Assert.Null(row.EvaluationProfileId);
@@ -62,16 +62,16 @@ public sealed class JobPositionServiceTests
     public async Task ListUsesTheCurrentActiveProfileAndRealWorkTypeAndKpiNames()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER", "Teller", null);
-        world.AddProfile(teller.Id, "EP-OLD", "Old profile", 1, new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), EvaluationProfileStatus.Active);
-        var current = world.AddProfile(teller.Id, "EP-NOW", "Current profile", 2, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
-        world.AddProfile(teller.Id, "EP-DRAFT", "Draft profile", 3, new DateOnly(2026, 6, 1), null, EvaluationProfileStatus.Draft);
-        world.AddProfile(teller.Id, "EP-FUTURE", "Future profile", 4, new DateOnly(2027, 1, 1), null, EvaluationProfileStatus.Active);
+        var qa = world.AddPosition("QA", "QA", null);
+        world.AddProfile(qa.Id, "EP-OLD", "Old profile", 1, new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), EvaluationProfileStatus.Active);
+        var current = world.AddProfile(qa.Id, "EP-NOW", "Current profile", 2, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
+        world.AddProfile(qa.Id, "EP-DRAFT", "Draft profile", 3, new DateOnly(2026, 6, 1), null, EvaluationProfileStatus.Draft);
+        world.AddProfile(qa.Id, "EP-FUTURE", "Future profile", 4, new DateOnly(2027, 1, 1), null, EvaluationProfileStatus.Active);
 
         var accounts = world.AddWorkType("MO_TK", "Mở tài khoản", RecordStatus.Active);
         var retired = world.AddWorkType("OLD", "Ngừng dùng", RecordStatus.Inactive);
-        world.Link(teller.Id, accounts);
-        world.Link(teller.Id, retired);
+        world.Link(qa.Id, accounts);
+        world.Link(qa.Id, retired);
         world.AddKpi(accounts, "KH_MOI", "Khách hàng mới", "TK", true, new DateOnly(2026, 1, 1), null);
         world.AddKpi(accounts, "CSAT", "Điểm hài lòng", "Điểm", false, new DateOnly(2026, 1, 1), null);
         world.AddKpi(accounts, "EXPIRED", "KPI hết hạn", "%", false, new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31));
@@ -90,14 +90,14 @@ public sealed class JobPositionServiceTests
     public async Task ListFiltersByKeywordCaseInsensitivelyAndByStatus()
     {
         var world = new World();
-        world.AddPosition("TELLER", "Giao dịch viên", null);
+        world.AddPosition("QA", "Kiểm soát chất lượng", null);
         world.AddPosition("SALES", "Chuyên viên Kinh doanh", null);
         world.AddPosition("OLD", "Vị trí cũ", null, RecordStatus.Inactive);
         await world.SaveAsync();
         var service = world.Service();
 
-        var byCode = await service.GetJobPositionsAsync(new JobPositionFilterDto(Keyword: "  teller "));
-        Assert.Equal(["TELLER"], byCode.Items.Select(i => i.Code));
+        var byCode = await service.GetJobPositionsAsync(new JobPositionFilterDto(Keyword: "  qa "));
+        Assert.Equal(["QA"], byCode.Items.Select(i => i.Code));
 
         var byTitle = await service.GetJobPositionsAsync(new JobPositionFilterDto(Keyword: "KINH DOANH"));
         Assert.Equal(["SALES"], byTitle.Items.Select(i => i.Code));
@@ -115,7 +115,7 @@ public sealed class JobPositionServiceTests
     public async Task ListRejectsAnUnknownStatusInsteadOfIgnoringIt()
     {
         var world = new World();
-        world.AddPosition("TELLER", "Teller", null);
+        world.AddPosition("QA", "QA", null);
         await world.SaveAsync();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
@@ -164,35 +164,35 @@ public sealed class JobPositionServiceTests
     public async Task DetailReturnsTheRealProfileWorkTypesAndKpis()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER", "Giao dịch viên", "Giao dịch tại quầy");
-        world.AddEmployee("E1", teller.Id, EmployeeStatus.Active);
-        world.AddEmployee("E2", teller.Id, EmployeeStatus.Terminated);
-        var profile = world.AddProfile(teller.Id, "EP-TELLER", "Hồ sơ Giao dịch viên", 3, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
+        var qa = world.AddPosition("QA", "Kiểm soát chất lượng", "Kiểm soát chất lượng dịch vụ");
+        world.AddEmployee("E1", qa.Id, EmployeeStatus.Active);
+        world.AddEmployee("E2", qa.Id, EmployeeStatus.Terminated);
+        var profile = world.AddProfile(qa.Id, "EP-QA", "Hồ sơ Kiểm soát chất lượng", 3, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
         var quality = world.AddGroup("CLDV", "Chất lượng dịch vụ");
         var business = world.AddGroup("KD", "Kinh doanh");
         world.AddProfileItem(profile, quality, 50m, 2);
         world.AddProfileItem(profile, business, 20.5m, 1);
 
         var accounts = world.AddWorkType("MO_TK", "Mở tài khoản", RecordStatus.Active, "Mở tài khoản thanh toán");
-        world.Link(teller.Id, accounts);
+        world.Link(qa.Id, accounts);
         world.AddKpi(accounts, "KH_MOI", "Khách hàng mới", "Tài khoản", true, new DateOnly(2026, 1, 1), null);
         world.AddKpi(accounts, "CSAT", "Điểm hài lòng", "Điểm", false, new DateOnly(2026, 1, 1), null);
         world.AddKpi(accounts, "OLD", "KPI hết hạn", "%", false, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31));
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         Assert.NotNull(detail);
-        Assert.Equal("TELLER", detail.Code);
-        Assert.Equal("Giao dịch viên", detail.Title);
-        Assert.Equal("Giao dịch tại quầy", detail.Description);
+        Assert.Equal("QA", detail.Code);
+        Assert.Equal("Kiểm soát chất lượng", detail.Title);
+        Assert.Equal("Kiểm soát chất lượng dịch vụ", detail.Description);
         Assert.Equal(1, detail.EmployeeCount);
         Assert.Equal("ACTIVE", detail.Status);
         Assert.Equal(Now, detail.LastSyncAt);
 
         var profileDto = Assert.IsType<JobPositionEvaluationProfileDto>(detail.EvaluationProfile);
-        Assert.Equal("EP-TELLER", profileDto.Code);
-        Assert.Equal("Hồ sơ Giao dịch viên", profileDto.Name);
+        Assert.Equal("EP-QA", profileDto.Code);
+        Assert.Equal("Hồ sơ Kiểm soát chất lượng", profileDto.Name);
         Assert.Equal(3, profileDto.Version);
         Assert.Equal("ACTIVE", profileDto.Status);
         Assert.Equal(new DateOnly(2026, 1, 1), profileDto.EffectiveFrom);
@@ -213,8 +213,8 @@ public sealed class JobPositionServiceTests
     public async Task DetailProfileGroupCodeIsTheCatalogGroupOfItsFirstKpiInDisplayOrder()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER", "Giao dịch viên", null);
-        var profile = world.AddProfile(teller.Id, "EP-TELLER", "Hồ sơ", 1, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
+        var qa = world.AddPosition("QA", "Kiểm soát chất lượng", null);
+        var profile = world.AddProfile(qa.Id, "EP-QA", "Hồ sơ", 1, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
         var business = world.AddGroup("KD", "Kinh doanh");
         var service = world.AddGroup("CLDV", "Chất lượng dịch vụ");
         var mixed = world.AddProfileItem(profile, world.AddGroup("MIX", "Nhóm hỗn hợp"), 100m, 1);
@@ -222,7 +222,7 @@ public sealed class JobPositionServiceTests
         world.AddProfileLeaf(mixed, business, "LEAF_FIRST", 1);
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         var item = Assert.Single(Assert.IsType<JobPositionEvaluationProfileDto>(detail!.EvaluationProfile).Items);
         Assert.Equal("Nhóm hỗn hợp", item.GroupName);
@@ -233,12 +233,12 @@ public sealed class JobPositionServiceTests
     public async Task DetailProfileGroupCodeIsEmptyWhenTheGroupHasNoKpi()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER", "Giao dịch viên", null);
-        var profile = world.AddProfile(teller.Id, "EP-TELLER", "Hồ sơ", 1, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
+        var qa = world.AddPosition("QA", "Kiểm soát chất lượng", null);
+        var profile = world.AddProfile(qa.Id, "EP-QA", "Hồ sơ", 1, new DateOnly(2026, 1, 1), null, EvaluationProfileStatus.Active);
         world.AddProfileItem(profile, world.AddGroup("KD", "Kinh doanh"), 100m, 1);
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         var item = Assert.Single(Assert.IsType<JobPositionEvaluationProfileDto>(detail!.EvaluationProfile).Items);
         Assert.Equal(string.Empty, item.GroupCode);

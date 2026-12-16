@@ -45,30 +45,37 @@ public sealed class PasswordPolicyTests
         Assert.NotEmpty(PasswordPolicy.Validate(password, "old", Email));
 
     [Theory]
-    [InlineData("Short1aA")]
-    [InlineData("abcdefghij1")]
+    [InlineData("Short1!")]
+    [InlineData("Abcdef!")]
     public void ATooShortPassword_IsRejected(string password) =>
-        Assert.Contains(PasswordPolicy.Validate(password, "old", Email), error => error.Contains("12", StringComparison.Ordinal));
+        Assert.Contains(PasswordPolicy.Validate(password, "old", Email), error => error.Contains('8', StringComparison.Ordinal));
 
     [Fact]
     public void ThePasswordAtExactlyTheMinimumAndMaximumLength_IsAccepted()
     {
-        Assert.Empty(PasswordPolicy.Validate("abcdefghij1k", "old", Email));
-        Assert.Empty(PasswordPolicy.Validate(new string('a', PasswordPolicy.MaxLength - 1) + "1", "old", Email));
+        Assert.Empty(PasswordPolicy.Validate("Abcdefg!", "old", Email));
+        Assert.Empty(PasswordPolicy.Validate("A" + new string('a', PasswordPolicy.MaxLength - 2) + "!", "old", Email));
     }
 
     [Fact]
     public void ATooLongPassword_IsRejected() =>
-        Assert.NotEmpty(PasswordPolicy.Validate(new string('a', PasswordPolicy.MaxLength) + "1", "old", Email));
+        Assert.NotEmpty(PasswordPolicy.Validate("A" + new string('a', PasswordPolicy.MaxLength - 1) + "!", "old", Email));
 
     [Theory]
-    [InlineData("onlylettersandmore")]
-    [InlineData("1234567890123456")]
-    [InlineData("!!!!!!!!!!!!!!!!")]
-    public void APasswordWithoutBothALetterAndADigit_IsRejected(string password) =>
+    [InlineData("lowercase!only")]
+    [InlineData("12345678!@#$")]
+    public void APasswordWithoutUppercase_IsRejected(string password) =>
         Assert.Contains(
             PasswordPolicy.Validate(password, "old", Email),
-            error => error.Contains("chữ cái", StringComparison.Ordinal));
+            error => error.Contains("viết hoa", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData("NoSpecialChar1")]
+    [InlineData("ABCDEFGH1234")]
+    public void APasswordWithoutSpecialCharacter_IsRejected(string password) =>
+        Assert.Contains(
+            PasswordPolicy.Validate(password, "old", Email),
+            error => error.Contains("đặc biệt", StringComparison.Ordinal));
 
     [Fact]
     public void ThePasswordEqualToTheCurrentOne_IsRejected() =>
@@ -80,17 +87,9 @@ public sealed class PasswordPolicyTests
     public void ThePasswordDifferingOnlyByCaseFromTheCurrentOne_IsStillADifferentPassword() =>
         Assert.Empty(PasswordPolicy.Validate("Correct-Horse-9-Battery", "correct-horse-9-battery", Email));
 
-    [Theory]
-    [InlineData("chau.le-Password-2026")]
-    [InlineData("My-CHAU.LE-secret-99")]
-    public void APasswordContainingTheEmailName_IsRejected(string password) =>
-        Assert.Contains(
-            PasswordPolicy.Validate(password, "old", Email),
-            error => error.Contains("email", StringComparison.Ordinal));
-
     [Fact]
-    public void AVeryShortEmailName_DoesNotRejectOtherwiseGoodPasswords() =>
-        Assert.Empty(PasswordPolicy.Validate("Aa-correct-horse-9-battery", "old", "a@x.test"));
+    public void ForcedChangeWithoutCurrentPassword_IsAcceptedWhenPolicyMet() =>
+        Assert.Empty(PasswordPolicy.Validate("Abcdefg!", null, Email));
 
     [Fact]
     public void EveryBrokenRule_IsReportedAtOnce()
@@ -461,10 +460,29 @@ public sealed class ChangePasswordTests : IDisposable
         Assert.Equal(PlainEncoder.Hash(NewPassword), after.PasswordHash);
     }
 
+    [Fact]
+    public async Task ForcedChange_DoesNotRequireCurrentPassword()
+    {
+        var (account, refresh) = await SeedAsync();
+        var tracked = await _db.Accounts.SingleAsync(a => a.Id == account.Id);
+        tracked.MustChangePassword = true;
+        await _db.SaveChangesAsync();
+
+        var response = await Service().ChangePasswordAsync(
+            account.Id,
+            new ChangePasswordRequestDto(null, "Abcdefg!", refresh),
+            null,
+            CancellationToken.None);
+
+        Assert.False(response.User.MustChangePassword);
+        Assert.False((await Reload(account.Id)).MustChangePassword);
+        Assert.Equal(PlainEncoder.Hash("Abcdefg!"), (await Reload(account.Id)).PasswordHash);
+    }
+
     [Theory]
-    [InlineData("short1A")]
-    [InlineData("nodigitsatallhere")]
-    [InlineData("chau.le-Password-2026")]
+    [InlineData("Short1!")]
+    [InlineData("lowercase!only")]
+    [InlineData("NoSpecialChar1")]
     public async Task ANewPasswordBreakingThePolicy_Is400AndChangesNothing(string weak)
     {
         var (account, refresh) = await SeedAsync();

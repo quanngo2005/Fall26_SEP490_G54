@@ -17,10 +17,8 @@ import { AuthService } from '../../core/auth.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { INVALID_CURRENT_PASSWORD } from '../../core/profile.models';
 
-const MIN_PASSWORD_LENGTH = 12;
+const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
-/** Shorter local parts would reject far too many otherwise good passwords (same threshold as the backend). */
-const MIN_EMAIL_NAME_LENGTH = 3;
 
 /** Popup to change the signed-in user's own password. Every other session is signed out by the backend. */
 @Component({
@@ -62,7 +60,8 @@ export class ChangePasswordDialogComponent extends LocalizedComponent implements
   protected readonly errorText = signal<string | null>(null);
 
   ngOnInit(): void {
-    afterNextRender(() => document.getElementById('current-password')?.focus(), {
+    const focusId = this.forced() ? 'new-password' : 'current-password';
+    afterNextRender(() => document.getElementById(focusId)?.focus(), {
       injector: this.injector,
     });
   }
@@ -74,21 +73,16 @@ export class ChangePasswordDialogComponent extends LocalizedComponent implements
     );
   }
 
-  protected get ruleMix(): boolean {
-    return /\p{L}/u.test(this.newPassword) && /\p{Nd}/u.test(this.newPassword);
+  protected get ruleUppercase(): boolean {
+    return /\p{Lu}/u.test(this.newPassword);
+  }
+
+  protected get ruleSpecial(): boolean {
+    return /[^\p{L}\p{N}\s]/u.test(this.newPassword);
   }
 
   protected get ruleDifferent(): boolean {
     return this.newPassword !== '' && this.newPassword !== this.currentPassword;
-  }
-
-  protected get ruleEmail(): boolean {
-    const name = this.email().split('@')[0];
-    return (
-      this.newPassword !== '' &&
-      (name.length < MIN_EMAIL_NAME_LENGTH ||
-        !this.newPassword.toLowerCase().includes(name.toLowerCase()))
-    );
   }
 
   protected get confirmMismatch(): boolean {
@@ -97,11 +91,11 @@ export class ChangePasswordDialogComponent extends LocalizedComponent implements
 
   protected get canSubmit(): boolean {
     return (
-      this.currentPassword !== '' &&
+      (this.forced() || this.currentPassword !== '') &&
       this.ruleLength &&
-      this.ruleMix &&
-      this.ruleDifferent &&
-      this.ruleEmail &&
+      this.ruleUppercase &&
+      this.ruleSpecial &&
+      (this.forced() || this.ruleDifferent) &&
       this.confirmPassword === this.newPassword &&
       !this.saving()
     );
@@ -126,7 +120,10 @@ export class ChangePasswordDialogComponent extends LocalizedComponent implements
     this.saving.set(true);
     this.errorText.set(null);
     this.auth
-      .changePassword({ currentPassword: this.currentPassword, newPassword: this.newPassword })
+      .changePassword({
+        currentPassword: this.forced() ? null : this.currentPassword,
+        newPassword: this.newPassword,
+      })
       .pipe(finalize(() => this.saving.set(false)))
       .subscribe({
         next: () => {

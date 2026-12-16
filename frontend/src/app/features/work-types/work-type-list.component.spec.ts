@@ -80,8 +80,8 @@ describe('WorkTypeListComponent', () => {
             items: [
               {
                 id: 'p1',
-                code: 'TELLER',
-                title: 'Teller',
+                code: 'SALES',
+                title: 'RM Khách hàng cá nhân',
                 description: null,
                 employeeCount: 3,
                 evaluationProfileId: null,
@@ -133,7 +133,7 @@ describe('WorkTypeListComponent', () => {
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('WT-T-001');
-    expect(text).toContain('Teller');
+    expect(text).toContain('RM Khách hàng cá nhân');
     expect(text).toContain('42');
   });
 

@@ -25,7 +25,7 @@ describe('DepartmentViewComponent', () => {
   const items = [
     { id: 'id-branch', code: 'CN-HN', name: 'Chi nhánh', levelType: 'BRANCH' },
     { id: 'id-sales', code: 'CN-HN-KD', name: 'Phòng Kinh doanh', levelType: 'DEPARTMENT' },
-    { id: 'id-teller', code: 'CN-HN-GD', name: 'Phòng Giao dịch', levelType: 'DEPARTMENT' },
+    { id: 'id-qa', code: 'CN-HN-GD', name: 'Phòng Giao dịch', levelType: 'DEPARTMENT' },
   ];
   const page = (list = [memberFixture()]) => ({
     items: list,
@@ -207,13 +207,13 @@ describe('DepartmentViewComponent', () => {
       query = { department: 'CN-HN-GD', compare: 'SAME_LAST_YEAR' };
       routeState.set({ periodId: 'p-9' });
       open();
-      expect(api.overview).toHaveBeenCalledWith('id-teller', 'p-9', 'SAME_LAST_YEAR');
+      expect(api.overview).toHaveBeenCalledWith('id-qa', 'p-9', 'SAME_LAST_YEAR');
     });
 
     it('still honours a link from before URLs used codes (?departmentId=<guid>)', () => {
-      query = { departmentId: 'id-teller' };
+      query = { departmentId: 'id-qa' };
       open();
-      expect(api.overview).toHaveBeenCalledWith('id-teller', undefined, 'PREVIOUS');
+      expect(api.overview).toHaveBeenCalledWith('id-qa', undefined, 'PREVIOUS');
     });
 
     it('ignores an unknown comparison and falls back to the first department', () => {

@@ -7,7 +7,7 @@ namespace G54.BLL.Services;
 
 /// <summary>
 /// Service powering the Personal / Home Dashboard (SCR-HOME-01).
-/// Provides operational KPI progress card metrics for Teller and Sales Officer roles.
+/// Provides operational KPI progress card metrics for employee roles.
 /// Contract: docs/api/MY_DASHBOARD_PROGRESS_CARD_CONTRACT.md.
 /// </summary>
 public interface IMyDashboardService

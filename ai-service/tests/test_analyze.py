@@ -178,13 +178,13 @@ def test_analyze_bad_meta(client: TestClient, auth_headers: dict[str, str], make
     assert resp.json()["error_code"] == "INVALID_META"
     assert set(resp.json().keys()) == {"error_code", "message"}
 
-    # 3. Extra teller_channel (forbidden extra field)
+    # 3. Extra staff_channel (forbidden extra field)
     with open(audio_path, "rb") as f:
         resp = client.post(
             "/v1/analyze",
             headers=auth_headers,
             files={"audio": ("test.wav", f, "audio/wav")},
-            data={"meta": json.dumps({"recording_id": str(uuid4()), "teller_channel": 1})},
+            data={"meta": json.dumps({"recording_id": str(uuid4()), "staff_channel": 1})},
         )
     assert resp.status_code == 422
     assert resp.json()["error_code"] == "INVALID_META"

@@ -23,13 +23,13 @@ public sealed class JobPositionWorkTypeTests
     public async Task DetailListsOnlyActiveWorkTypesOrderedByCode()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
-        world.Link(teller, world.AddWorkType("C_LAST", RecordStatus.Active));
-        world.Link(teller, world.AddWorkType("A_FIRST", RecordStatus.Active));
-        world.Link(teller, world.AddWorkType("B_RETIRED", RecordStatus.Inactive));
+        var qa = world.AddPosition("QA");
+        world.Link(qa, world.AddWorkType("C_LAST", RecordStatus.Active));
+        world.Link(qa, world.AddWorkType("A_FIRST", RecordStatus.Active));
+        world.Link(qa, world.AddWorkType("B_RETIRED", RecordStatus.Inactive));
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         Assert.NotNull(detail);
         Assert.Equal(["A_FIRST", "C_LAST"], detail.WorkTypes.Select(w => w.Code));
@@ -39,20 +39,20 @@ public sealed class JobPositionWorkTypeTests
     public async Task DetailKeepsEachPositionsLinksSeparateWhileSharingOneWorkType()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var sales = world.AddPosition("SALES");
         var shared = world.AddWorkType("SHARED", RecordStatus.Active);
-        var tellerOnly = world.AddWorkType("TELLER_ONLY", RecordStatus.Active);
-        world.Link(teller, shared);
-        world.Link(teller, tellerOnly);
+        var qaOnly = world.AddWorkType("QA_ONLY", RecordStatus.Active);
+        world.Link(qa, shared);
+        world.Link(qa, qaOnly);
         world.Link(sales, shared);
         await world.SaveAsync();
         var service = world.Service();
 
-        var tellerDetail = await service.GetJobPositionByIdAsync(teller.Id);
+        var qaDetail = await service.GetJobPositionByIdAsync(qa.Id);
         var salesDetail = await service.GetJobPositionByIdAsync(sales.Id);
 
-        Assert.Equal(["SHARED", "TELLER_ONLY"], tellerDetail!.WorkTypes.Select(w => w.Code));
+        Assert.Equal(["QA_ONLY", "SHARED"], qaDetail!.WorkTypes.Select(w => w.Code));
         Assert.Equal(["SHARED"], salesDetail!.WorkTypes.Select(w => w.Code));
     }
 
@@ -60,20 +60,20 @@ public sealed class JobPositionWorkTypeTests
     public async Task GetWorkTypesListsOnlyThisPositionsActiveWorkTypesOrderedByCodeWithTheirCurrentKpis()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var sales = world.AddPosition("SALES");
         var last = world.AddWorkType("C_LAST", RecordStatus.Active);
         var first = world.AddWorkType("A_FIRST", RecordStatus.Active);
         var retired = world.AddWorkType("B_RETIRED", RecordStatus.Inactive);
         var salesOnly = world.AddWorkType("D_SALES", RecordStatus.Active);
-        world.Link(teller, last);
-        world.Link(teller, first);
-        world.Link(teller, retired);
+        world.Link(qa, last);
+        world.Link(qa, first);
+        world.Link(qa, retired);
         world.Link(sales, salesOnly);
         world.MapKpi(first, world.AddKpi("KH_MOI", "Khach hang moi"), true, Today.AddDays(-1), null);
         await world.SaveAsync();
 
-        var workTypes = await world.Service().GetWorkTypesAsync(teller.Id);
+        var workTypes = await world.Service().GetWorkTypesAsync(qa.Id);
 
         Assert.Equal(["A_FIRST", "C_LAST"], workTypes.Select(w => w.Code));
         Assert.Equal(1, workTypes[0].KpiCount);
@@ -86,14 +86,14 @@ public sealed class JobPositionWorkTypeTests
     {
         var world = new World();
         var bare = world.AddPosition("BARE");
-        var teller = world.AddPosition("TELLER");
-        world.Link(teller, world.AddWorkType("MO_TK", RecordStatus.Active));
+        var qa = world.AddPosition("QA");
+        world.Link(qa, world.AddWorkType("MO_TK", RecordStatus.Active));
         await world.SaveAsync();
         var service = world.Service();
 
         Assert.Empty(await service.GetWorkTypesAsync(bare.Id));
-        var list = await service.GetWorkTypesAsync(teller.Id);
-        var detail = await service.GetJobPositionByIdAsync(teller.Id);
+        var list = await service.GetWorkTypesAsync(qa.Id);
+        var detail = await service.GetJobPositionByIdAsync(qa.Id);
         Assert.Equal(detail!.WorkTypes.Select(w => w.Code), list.Select(w => w.Code));
     }
 
@@ -117,11 +117,11 @@ public sealed class JobPositionWorkTypeTests
     public async Task AssignWorkTypeLinksItAndReturnsTheUpdatedDetail()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var workType = world.AddWorkType("MO_TK", RecordStatus.Active);
         await world.SaveAsync();
 
-        var detail = await world.Service().AssignWorkTypeAsync(teller.Id, new AssignJobPositionWorkTypeDto(workType.Id));
+        var detail = await world.Service().AssignWorkTypeAsync(qa.Id, new AssignJobPositionWorkTypeDto(workType.Id));
 
         Assert.Equal(["MO_TK"], detail.WorkTypes.Select(w => w.Code));
     }
@@ -147,17 +147,17 @@ public sealed class JobPositionWorkTypeTests
     public async Task AssignWorkTypeRejectsAMissingOrInactiveWorkType()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var inactive = world.AddWorkType("OLD", RecordStatus.Inactive);
         await world.SaveAsync();
         var service = world.Service();
 
         var empty = await Assert.ThrowsAsync<ValidationException>(() =>
-            service.AssignWorkTypeAsync(teller.Id, new AssignJobPositionWorkTypeDto(Guid.Empty)));
+            service.AssignWorkTypeAsync(qa.Id, new AssignJobPositionWorkTypeDto(Guid.Empty)));
         var unknown = await Assert.ThrowsAsync<ValidationException>(() =>
-            service.AssignWorkTypeAsync(teller.Id, new AssignJobPositionWorkTypeDto(Guid.NewGuid())));
+            service.AssignWorkTypeAsync(qa.Id, new AssignJobPositionWorkTypeDto(Guid.NewGuid())));
         var retired = await Assert.ThrowsAsync<ValidationException>(() =>
-            service.AssignWorkTypeAsync(teller.Id, new AssignJobPositionWorkTypeDto(inactive.Id)));
+            service.AssignWorkTypeAsync(qa.Id, new AssignJobPositionWorkTypeDto(inactive.Id)));
 
         Assert.All([empty, unknown, retired], error => Assert.Equal(400, error.StatusCode));
     }
@@ -166,13 +166,13 @@ public sealed class JobPositionWorkTypeTests
     public async Task AssignWorkTypeRejectsAnAlreadyLinkedWorkTypeWithConflict()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var workType = world.AddWorkType("MO_TK", RecordStatus.Active);
-        world.Link(teller, workType);
+        world.Link(qa, workType);
         await world.SaveAsync();
 
         var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            world.Service().AssignWorkTypeAsync(teller.Id, new AssignJobPositionWorkTypeDto(workType.Id)));
+            world.Service().AssignWorkTypeAsync(qa.Id, new AssignJobPositionWorkTypeDto(workType.Id)));
 
         Assert.Equal(409, error.StatusCode);
     }
@@ -181,17 +181,17 @@ public sealed class JobPositionWorkTypeTests
     public async Task RemoveWorkTypeUnlinksOnlyThatPairAndReturnsTheUpdatedDetail()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var sales = world.AddPosition("SALES");
         var shared = world.AddWorkType("SHARED", RecordStatus.Active);
         var other = world.AddWorkType("OTHER", RecordStatus.Active);
-        world.Link(teller, shared);
-        world.Link(teller, other);
+        world.Link(qa, shared);
+        world.Link(qa, other);
         world.Link(sales, shared);
         await world.SaveAsync();
         var service = world.Service();
 
-        var detail = await service.RemoveWorkTypeAsync(teller.Id, shared.Id);
+        var detail = await service.RemoveWorkTypeAsync(qa.Id, shared.Id);
 
         Assert.Equal(["OTHER"], detail.WorkTypes.Select(w => w.Code));
         Assert.Equal(["SHARED"], (await service.GetJobPositionByIdAsync(sales.Id))!.WorkTypes.Select(w => w.Code));
@@ -201,12 +201,12 @@ public sealed class JobPositionWorkTypeTests
     public async Task RemoveWorkTypeStillUnlinksAnInactiveWorkType()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var retired = world.AddWorkType("OLD", RecordStatus.Inactive);
-        world.Link(teller, retired);
+        world.Link(qa, retired);
         await world.SaveAsync();
 
-        await world.Service().RemoveWorkTypeAsync(teller.Id, retired.Id);
+        await world.Service().RemoveWorkTypeAsync(qa.Id, retired.Id);
 
         Assert.Empty(await world.LinksAsync());
     }
@@ -233,15 +233,15 @@ public sealed class JobPositionWorkTypeTests
     public async Task RemoveWorkTypeRejectsAWorkTypeThatIsNotAssignedWith404()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var sales = world.AddPosition("SALES");
         var workType = world.AddWorkType("MO_TK", RecordStatus.Active);
         world.Link(sales, workType);
         await world.SaveAsync();
         var service = world.Service();
 
-        var notAssigned = await Assert.ThrowsAsync<NotFoundException>(() => service.RemoveWorkTypeAsync(teller.Id, workType.Id));
-        var unknownWorkType = await Assert.ThrowsAsync<NotFoundException>(() => service.RemoveWorkTypeAsync(teller.Id, Guid.NewGuid()));
+        var notAssigned = await Assert.ThrowsAsync<NotFoundException>(() => service.RemoveWorkTypeAsync(qa.Id, workType.Id));
+        var unknownWorkType = await Assert.ThrowsAsync<NotFoundException>(() => service.RemoveWorkTypeAsync(qa.Id, Guid.NewGuid()));
 
         Assert.Equal(404, notAssigned.StatusCode);
         Assert.Equal(404, unknownWorkType.StatusCode);
@@ -252,15 +252,15 @@ public sealed class JobPositionWorkTypeTests
     public async Task DetailShowsAWorkTypeWithoutAnyCurrentKpiAsEmpty()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var bare = world.AddWorkType("BARE", RecordStatus.Active);
         var expiredOnly = world.AddWorkType("EXPIRED_ONLY", RecordStatus.Active);
-        world.Link(teller, bare);
-        world.Link(teller, expiredOnly);
+        world.Link(qa, bare);
+        world.Link(qa, expiredOnly);
         world.MapKpi(expiredOnly, world.AddKpi("OLD", "Cũ"), true, Today.AddDays(-30), Today.AddDays(-1));
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         Assert.Equal(2, detail!.WorkTypes.Count);
         Assert.All(detail.WorkTypes, workType =>
@@ -274,16 +274,16 @@ public sealed class JobPositionWorkTypeTests
     public async Task DetailKpiWindowIncludesTheBoundaryDaysAndExcludesFutureAndExpiredMappings()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var workType = world.AddWorkType("MO_TK", RecordStatus.Active);
-        world.Link(teller, workType);
+        world.Link(qa, workType);
         world.MapKpi(workType, world.AddKpi("STARTS_TODAY", "Bắt đầu hôm nay"), false, Today, null);
         world.MapKpi(workType, world.AddKpi("ENDS_TODAY", "Hết hạn hôm nay"), true, Today.AddDays(-10), Today);
         world.MapKpi(workType, world.AddKpi("STARTS_TOMORROW", "Bắt đầu ngày mai"), false, Today.AddDays(1), null);
         world.MapKpi(workType, world.AddKpi("ENDED_YESTERDAY", "Hết hạn hôm qua"), false, Today.AddDays(-10), Today.AddDays(-1));
         await world.SaveAsync();
 
-        var detail = await world.Service().GetJobPositionByIdAsync(teller.Id);
+        var detail = await world.Service().GetJobPositionByIdAsync(qa.Id);
 
         var shown = Assert.Single(detail!.WorkTypes);
         Assert.Equal(2, shown.KpiCount);
@@ -296,16 +296,16 @@ public sealed class JobPositionWorkTypeTests
     public async Task ListCountsEachPositionsActiveWorkTypesAndNamesEverySharedKpiOnce()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var sales = world.AddPosition("SALES");
         var accounts = world.AddWorkType("MO_TK", RecordStatus.Active);
         var cards = world.AddWorkType("MO_THE", RecordStatus.Active);
         var retired = world.AddWorkType("OLD", RecordStatus.Inactive);
         var csat = world.AddKpi("CSAT", "Điểm hài lòng");
         var newCustomers = world.AddKpi("KH_MOI", "Khách hàng mới");
-        world.Link(teller, accounts);
-        world.Link(teller, cards);
-        world.Link(teller, retired);
+        world.Link(qa, accounts);
+        world.Link(qa, cards);
+        world.Link(qa, retired);
         world.Link(sales, cards);
         world.MapKpi(accounts, newCustomers, true, Today, null);
         world.MapKpi(accounts, csat, false, Today, null);
@@ -314,9 +314,9 @@ public sealed class JobPositionWorkTypeTests
 
         var result = await world.Service().GetJobPositionsAsync(new JobPositionFilterDto());
 
-        var tellerRow = result.Items.Single(i => i.Code == "TELLER");
-        Assert.Equal(2, tellerRow.WorkTypeCount); // the inactive link is not counted
-        Assert.Equal(["Điểm hài lòng", "Khách hàng mới"], tellerRow.KpiItems); // distinct and sorted
+        var qaRow = result.Items.Single(i => i.Code == "QA");
+        Assert.Equal(2, qaRow.WorkTypeCount); // the inactive link is not counted
+        Assert.Equal(["Điểm hài lòng", "Khách hàng mới"], qaRow.KpiItems); // distinct and sorted
         var salesRow = result.Items.Single(i => i.Code == "SALES");
         Assert.Equal(1, salesRow.WorkTypeCount);
         Assert.Equal(["Điểm hài lòng"], salesRow.KpiItems);
@@ -326,9 +326,9 @@ public sealed class JobPositionWorkTypeTests
     public async Task ListSkipsAKpiNameThatOnlyAnInactiveWorkTypeCarries()
     {
         var world = new World();
-        var teller = world.AddPosition("TELLER");
+        var qa = world.AddPosition("QA");
         var retired = world.AddWorkType("OLD", RecordStatus.Inactive);
-        world.Link(teller, retired);
+        world.Link(qa, retired);
         world.MapKpi(retired, world.AddKpi("HIDDEN", "KPI ẩn"), false, Today, null);
         await world.SaveAsync();
 

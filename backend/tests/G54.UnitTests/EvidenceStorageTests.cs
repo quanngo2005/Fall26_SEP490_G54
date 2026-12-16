@@ -256,7 +256,7 @@ public sealed class EvidenceServiceTests : IDisposable
 
     private readonly Guid _branchId = Guid.NewGuid();
     private readonly Guid _salesId = Guid.NewGuid();
-    private readonly Guid _tellerId = Guid.NewGuid();
+    private readonly Guid _opsId = Guid.NewGuid();
     private readonly Guid _salesTeamId = Guid.NewGuid();
 
     public void Dispose()
@@ -308,14 +308,14 @@ public sealed class EvidenceServiceTests : IDisposable
     private async Task<Guid> AccountIdOf(Employee employee) =>
         (await _db.Accounts.SingleAsync(a => a.EmployeeId == employee.Id)).Id;
 
-    /// <summary>Branch -> Sales -> Sales team, and Branch -> Teller; a submitter in the sales team with one stored PDF.</summary>
+    /// <summary>Branch -> Sales -> Sales team, and Branch -> Operations; a submitter in the sales team with one stored PDF.</summary>
     private async Task<(Employee Submitter, Guid EvidenceId)> SeedAsync(string fileName = "ho so.pdf", bool storeFile = true)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         _db.Departments.AddRange(
             new Department { Id = _branchId, Code = "BR", Name = "Branch", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, UpdatedAt = now },
             new Department { Id = _salesId, Code = "SA", Name = "Sales", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
-            new Department { Id = _tellerId, Code = "TE", Name = "Teller", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
+            new Department { Id = _opsId, Code = "OP", Name = "Operations", ParentDepartmentId = _branchId, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, UpdatedAt = now },
             new Department { Id = _salesTeamId, Code = "ST", Name = "Sales team", ParentDepartmentId = _salesId, LevelType = DepartmentLevelType.Team, Status = RecordStatus.Active, UpdatedAt = now });
         var submitter = await AddEmployeeAsync("SUBMITTER", _salesTeamId);
 
@@ -406,7 +406,7 @@ public sealed class EvidenceServiceTests : IDisposable
     public async Task AVerifierWithDepartmentScope_CannotOpenEvidenceFromASiblingDepartment()
     {
         var (_, evidenceId) = await SeedAsync();
-        var verifier = await AddEmployeeAsync("VERIFIER", _tellerId);
+        var verifier = await AddEmployeeAsync("VERIFIER", _opsId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             ServiceFor(("verification", "decide", "Department")).OpenAsync(verifier.Id, evidenceId));
@@ -431,7 +431,7 @@ public sealed class EvidenceServiceTests : IDisposable
     public async Task AVerifierWithBranchScope_CanOpenEvidenceFromAnyDepartmentOfTheBranch()
     {
         var (_, evidenceId) = await SeedAsync();
-        var verifier = await AddEmployeeAsync("VERIFIER", _tellerId);
+        var verifier = await AddEmployeeAsync("VERIFIER", _opsId);
 
         var file = await ServiceFor(("verification", "decide", "Branch")).OpenAsync(verifier.Id, evidenceId);
 
@@ -442,8 +442,8 @@ public sealed class EvidenceServiceTests : IDisposable
     public async Task AdministratorsAndGlobalScope_CanOpenAnyEvidence()
     {
         var (_, evidenceId) = await SeedAsync();
-        var admin = await AddEmployeeAsync("ADMIN", _tellerId);
-        var global = await AddEmployeeAsync("GLOBAL", _tellerId);
+        var admin = await AddEmployeeAsync("ADMIN", _opsId);
+        var global = await AddEmployeeAsync("GLOBAL", _opsId);
 
         var viaWildcard = await ServiceFor(("*", "*", "All")).OpenAsync(admin.Id, evidenceId);
         var viaAllScope = await ServiceFor(("verification", "decide", "All")).OpenAsync(global.Id, evidenceId);
@@ -592,16 +592,16 @@ public sealed class EvidenceServiceTests : IDisposable
         var (submitter, _) = await SeedAsync();
         var evidenceId = await SeedAppealEvidenceAsync(submitter);
         var salesManager = await AddEmployeeAsync("SALESMGR", _salesId);
-        var tellerManager = await AddEmployeeAsync("TELLERMGR", _tellerId);
+        var opsManager = await AddEmployeeAsync("OPSMGR", _opsId);
         var colleague = await AddEmployeeAsync("COLLEAGUE", _salesTeamId);
 
         var inside = await ServiceFor(("verification", "decide", "Department")).OpenAsync(salesManager.Id, evidenceId);
         await inside.Content.DisposeAsync();
-        var branchWide = await ServiceFor(("verification", "decide", "Branch")).OpenAsync(tellerManager.Id, evidenceId);
+        var branchWide = await ServiceFor(("verification", "decide", "Branch")).OpenAsync(opsManager.Id, evidenceId);
         await branchWide.Content.DisposeAsync();
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
-            ServiceFor(("verification", "decide", "Department")).OpenAsync(tellerManager.Id, evidenceId));
+            ServiceFor(("verification", "decide", "Department")).OpenAsync(opsManager.Id, evidenceId));
         await Assert.ThrowsAsync<ForbiddenException>(() => ServiceFor().OpenAsync(colleague.Id, evidenceId));
     }
 
@@ -610,7 +610,7 @@ public sealed class EvidenceServiceTests : IDisposable
     {
         var (submitter, _) = await SeedAsync();
         var evidenceId = await SeedAppealEvidenceAsync(submitter);
-        var other = await AddEmployeeAsync("OTHER", _tellerId);
+        var other = await AddEmployeeAsync("OTHER", _opsId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => ServiceFor().OpenAsync(other.Id, evidenceId));
     }

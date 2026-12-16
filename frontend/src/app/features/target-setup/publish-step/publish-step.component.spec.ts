@@ -11,7 +11,7 @@ function allocation(kpiId: string, d1Year: number, d1Previous: number | null): K
     kpiId,
     kpiName: kpiId,
     unit: 'VND',
-    workType: 'Teller',
+    workType: 'Sales',
     branch: { year: 300, q1: 75, q2: 75, q3: 75, q4: 75 },
     departments: [
       {

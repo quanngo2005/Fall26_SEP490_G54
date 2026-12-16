@@ -11,7 +11,7 @@ namespace G54.Api.Controllers;
 /// Employee-facing target assignment routes: own targets, breakdown, confirm/comment feedback.
 /// Deliberately [Authorize]-only (not [HasPermission]): the caller's employeeId is always derived
 /// server-side from the authenticated account, never trusted from the request, so no extra
-/// resource-scoped permission needs to be seeded for employees (Teller/SO) to use their own data.
+/// resource-scoped permission needs to be seeded for employees to use their own data.
 /// Contract: docs/api/TARGET_ASSIGNMENT_CONTRACT.md.
 /// </summary>
 [ApiController]

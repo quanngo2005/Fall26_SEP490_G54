@@ -9,11 +9,11 @@ import { EvaluationProfileListComponent } from './evaluation-profile-list.compon
 
 const profile = (over: Partial<EvaluationProfileListItem>): EvaluationProfileListItem => ({
   id: 'p1',
-  code: 'EP-TELLER',
-  name: 'Teller profile',
+  code: 'EP-SALES',
+  name: 'Sales profile',
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 1,
   effectiveFrom: '2026-10-01',
   effectiveTo: '2026-12-31',
@@ -79,8 +79,8 @@ describe('EvaluationProfileListComponent', () => {
   it('loads the profiles from the API and renders their code and job position', () => {
     const { http, element } = setup([profile({})]);
 
-    expect(element.textContent).toContain('Teller profile');
-    expect(element.textContent).toContain('Teller');
+    expect(element.textContent).toContain('Sales profile');
+    expect(element.textContent).toContain('RM Khách hàng cá nhân');
     http.verify();
   });
 
