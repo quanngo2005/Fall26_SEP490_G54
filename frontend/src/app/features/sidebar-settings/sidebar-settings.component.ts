@@ -6,9 +6,13 @@ import {
   CdkDropList,
   moveItemInArray,
 } from '@angular/cdk/drag-drop';
-import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, DestroyRef, ElementRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { RoleOption } from '../../core/role-permission.models';
+import { RolePermissionService } from '../../core/role-permission.service';
+import { RouteStateService } from '../../core/route-state.service';
 import {
   SidebarConfiguration,
   SidebarConfigurationService,
@@ -17,8 +21,10 @@ import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
 import {
   MenuKey,
+  NavigationItem,
   NavigationService,
   ROLE_MENUS,
+  roleCodeForWorkspace,
   WorkspaceRole,
 } from '../../shared/layout/navigation.service';
 import { ConfirmSaveDialogComponent } from '../../shared/ui/confirm-save-dialog.component';
@@ -54,8 +60,17 @@ export interface NavigationChange {
 export class SidebarSettingsComponent extends LocalizedComponent {
   readonly navigation = inject(NavigationService);
   private readonly api = inject(SidebarConfigurationService);
+  private readonly roleApi = inject(RolePermissionService);
+  private readonly router = inject(Router);
+  private readonly routeState = inject(RouteStateService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   readonly selectedRole = signal<WorkspaceRole>('employee');
   readonly configurations = signal<SidebarConfiguration[]>([]);
+  readonly roles = signal<RoleOption[]>([]);
+  readonly grantedPermissions = signal<ReadonlySet<string> | null>(null);
+  readonly highlightedItem = signal<MenuKey | null>(null);
   readonly draft = signal<MenuKey[]>([]);
   readonly draftRoutes = signal<Partial<Record<MenuKey, string>>>({});
   readonly search = signal('');
@@ -117,7 +132,17 @@ export class SidebarSettingsComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    const requested = this.routeState.value('role');
+    const initialRole = this.navigation.workspaceRoles.find((role) => role === requested);
+    if (initialRole) this.selectedRole.set(initialRole);
+    const requestedItem = this.routeState.value('highlightItem');
+    const validItem = this.available().find((item) => item.id === requestedItem)?.id ?? null;
+    if (validItem) this.setHighlightedItem(validItem);
+    this.destroyRef.onDestroy(() => {
+      if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    });
     this.load();
+    this.loadRoles();
   }
 
   isChild(id: MenuKey): boolean {
@@ -145,6 +170,7 @@ export class SidebarSettingsComponent extends LocalizedComponent {
         this.draft.set([...(this.current()?.itemIds ?? [])]);
         this.draftRoutes.set({ ...(this.current()?.routes ?? {}) });
         this.loading.set(false);
+        this.scrollToHighlighted();
       },
       error: () => {
         this.error.set('loadFailed');
@@ -162,10 +188,110 @@ export class SidebarSettingsComponent extends LocalizedComponent {
       return;
     }
     this.selectedRole.set(role);
+    this.highlightedItem.set(null);
     this.draft.set([...(this.current()?.itemIds ?? [])]);
     this.draftRoutes.set({ ...(this.current()?.routes ?? {}) });
     this.error.set(null);
     this.saved.set(false);
+    this.loadRolePermissions(role);
+  }
+
+  openPermissions(keyword?: string): void {
+    const roleCode = roleCodeForWorkspace(this.selectedRole());
+    const role = this.roles().find((r) => r.code.toUpperCase() === roleCode.toUpperCase());
+    if (this.dirty() && !window.confirm(this.localization.sidebarSettings.discardConfirm)) {
+      return;
+    }
+    this.router.navigate(['/role-permissions'], {
+      state: {
+        ...(role ? { roleId: role.id } : { roleCode }),
+        ...(keyword ? { keyword } : {}),
+      },
+    });
+  }
+
+  missingPermissionCodes(id: MenuKey): string[] {
+    const granted = this.grantedPermissions();
+    if (!granted) return [];
+    const item = this.findItem(id);
+    if (!item?.permission) return [];
+    const required = [item.permission].flat().map((code) => code.toUpperCase());
+    return required.some((code) => granted.has(code)) ? [] : required;
+  }
+
+  missingPermissionHint(id: MenuKey): string {
+    const missing = this.missingPermissionCodes(id);
+    if (!missing.length) return '';
+    const labels = missing
+      .map((code) => {
+        const key = `permissionMatrix.permissionNames.${code}`;
+        const translated = this.i18n.translate(key);
+        return translated === key ? code : `${translated} (${code})`;
+      })
+      .join(' / ');
+    return this.i18n.translate('sidebarSettings.missingPermissionTooltip', { permissions: labels });
+  }
+
+  private findItem(id: MenuKey): NavigationItem | undefined {
+    return this.available().find((item) => item.id === id);
+  }
+
+  private setHighlightedItem(id: MenuKey): void {
+    this.highlightedItem.set(id);
+    if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    this.highlightTimer = setTimeout(() => this.highlightedItem.set(null), 4000);
+  }
+
+  private scrollToHighlighted(): void {
+    const id = this.highlightedItem();
+    if (!id) return;
+    setTimeout(() => {
+      const target = this.host.nativeElement.querySelector<HTMLElement>('.is-highlighted');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 0);
+  }
+
+  private loadRoles(): void {
+    this.roleApi
+      .roles()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (roles) => {
+          this.roles.set(roles);
+          this.loadRolePermissions(this.selectedRole());
+        },
+        error: () => {
+          this.grantedPermissions.set(null);
+        },
+      });
+  }
+
+  private loadRolePermissions(workspace: WorkspaceRole): void {
+    const roleCode = roleCodeForWorkspace(workspace);
+    const role = this.roles().find((r) => r.code.toUpperCase() === roleCode.toUpperCase());
+    if (!role) {
+      this.grantedPermissions.set(null);
+      return;
+    }
+    this.grantedPermissions.set(null);
+    this.roleApi
+      .matrix(role.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (matrix) => {
+          if (this.selectedRole() !== workspace) return;
+          const granted = new Set<string>();
+          for (const module of matrix.modules) {
+            for (const item of module.permissions) {
+              if (item.scope !== null) granted.add(item.code.toUpperCase());
+            }
+          }
+          this.grantedPermissions.set(granted);
+        },
+        error: () => {
+          if (this.selectedRole() === workspace) this.grantedPermissions.set(null);
+        },
+      });
   }
 
   required(id: MenuKey): boolean {

@@ -10,18 +10,20 @@ import { RoleListComponent } from './role-list.component';
 const roles: RoleSummary[] = [
   {
     id: 'r1',
-    code: 'SALES',
-    name: 'RM Khách hàng cá nhân',
+    code: 'DEPT_MANAGER',
+    name: 'Trưởng phòng',
+    description: 'Quản lý phòng ban của mình',
     isSystem: true,
-    accountCount: 14,
+    accountCount: 4,
     status: 'Active',
   },
   {
     id: 'r2',
-    code: 'AUDIT_VIEW',
-    name: 'Xem báo cáo kiểm toán',
-    isSystem: false,
-    accountCount: 0,
+    code: 'SYSTEM_ADMIN',
+    name: 'Quản trị hệ thống',
+    description: 'Quản trị hệ thống',
+    isSystem: true,
+    accountCount: 2,
     status: 'Active',
   },
 ];
@@ -49,44 +51,61 @@ describe('RoleListComponent', () => {
     return fixture;
   }
 
-  it('renders roles and filters by type', () => {
+  it('renders roles without Type column, shows Số tài khoản, and filters by keyword', () => {
     const fixture = setup();
     const el: HTMLElement = fixture.nativeElement;
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['Mã vai trò', 'Tên vai trò', 'Mô tả', 'Số tài khoản', 'Trạng thái']);
     expect(el.querySelectorAll('tbody tr').length).toBe(2);
-    const trigger = el.querySelector('.type-select .ui-select-trigger') as HTMLButtonElement;
-    trigger.click();
+
+    const input = el.querySelector('input[type="search"]') as HTMLInputElement;
+    input.value = 'SYSTEM_ADMIN';
+    input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    const customOption = el.querySelectorAll<HTMLElement>('.ui-select-option')[2];
-    customOption.click();
-    fixture.detectChanges();
+
     expect(el.querySelectorAll('tbody tr').length).toBe(1);
-    expect(el.textContent).toContain('AUDIT_VIEW');
+    expect(el.textContent).toContain('Quản trị hệ thống');
   });
 
-  it('opens the drawer and shows granted permissions only', () => {
+  it('opens the drawer and loads granted permissions, accounts, and audit history', () => {
     const fixture = setup();
     const el: HTMLElement = fixture.nativeElement;
     (el.querySelector('tbody tr') as HTMLElement).click();
     fixture.detectChanges();
+
     http.expectOne(`${rolesUrl}/r1/permission-matrix`).flush({
       success: true,
       status: 200,
       data: {
         roleId: 'r1',
-        version: 1,
+        roleCode: 'DEPT_MANAGER',
+        roleName: 'Trưởng phòng',
+        version: 100,
         modules: [
           {
             module: 'work',
-            name: 'Công việc',
-            resources: [
+            permissions: [
               {
+                permissionId: 'p1',
+                code: 'WORK_READ',
+                name: 'Xem công việc',
                 resource: 'work',
-                name: 'Công việc',
-                cells: [
-                  { action: 'view', applicable: true, scope: 'Own', locked: false },
-                  { action: 'create', applicable: true, scope: 'Own', locked: false },
-                  { action: 'approve', applicable: true, scope: null, locked: false },
-                ],
+                action: 'read',
+                scope: 'Dept',
+                locked: false,
+                lockReasonCode: null,
+                allowedScopes: ['Own', 'Dept', 'Branch', 'All'],
+              },
+              {
+                permissionId: 'p2',
+                code: 'WORK_CREATE',
+                name: 'Tạo công việc',
+                resource: 'work',
+                action: 'create',
+                scope: null,
+                locked: false,
+                lockReasonCode: null,
+                allowedScopes: ['Own', 'Dept', 'Branch', 'All'],
               },
             ],
           },
@@ -94,8 +113,63 @@ describe('RoleListComponent', () => {
       },
     });
     fixture.detectChanges();
-    const rows = el.querySelectorAll('.drawer .perm-row:not(.perm-head)');
-    expect(rows.length).toBe(1);
-    expect(rows[0].textContent).toContain('Xem, Tạo');
+
+    const permRows = el.querySelectorAll('.drawer .perm-row:not(.perm-head)');
+    expect(permRows.length).toBe(1);
+    expect(permRows[0].textContent).toContain('Xem công việc');
+    expect(permRows[0].textContent).toContain('Phòng');
+
+    const tabs = Array.from(el.querySelectorAll<HTMLButtonElement>('.drawer [role="tab"]'));
+    tabs[2].click();
+    fixture.detectChanges();
+    http.expectOne(`${rolesUrl}/r1/accounts`).flush({
+      success: true,
+      status: 200,
+      data: [
+        {
+          id: 'acc1',
+          username: 'manager@bpms.com',
+          employeeCode: 'NV002',
+          fullName: 'Nguyễn Văn B',
+          departmentName: 'Phòng Kinh doanh',
+          status: 'ACTIVE',
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('NV002');
+    expect(el.textContent).toContain('Nguyễn Văn B');
+
+    tabs[3].click();
+    fixture.detectChanges();
+    http.expectOne(`${rolesUrl}/r1/history`).flush({
+      success: true,
+      status: 200,
+      data: [
+        {
+          id: 'h1',
+          action: 'Update',
+          actorName: 'Development Administrator',
+          occurredAt: '2026-12-16T09:00:00Z',
+          changes: [
+            {
+              permissionCode: 'WORK_READ',
+              permissionName: 'Xem công việc',
+              oldScope: 'Own',
+              newScope: 'Dept',
+            },
+          ],
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Development Administrator');
+    expect(el.textContent).toContain('Xem công việc');
+
+    // Live EN switch updates headers and permission labels
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Roles & permissions');
+    expect(el.textContent).toContain('View work');
   });
 });

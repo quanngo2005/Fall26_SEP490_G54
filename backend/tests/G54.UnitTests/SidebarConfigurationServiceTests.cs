@@ -265,4 +265,18 @@ public sealed class SidebarConfigurationServiceTests
         }, CancellationToken.None);
         Assert.Equal("/evaluation-profiles", saved.Routes!["evaluationProfiles"]);
     }
+
+    [Fact]
+    public void AdminSidebarHasDedicatedPermissionSetupItemRightAfterRolesPermissions()
+    {
+        var admin = SidebarCatalog.Defaults["admin"].ToList();
+        Assert.Equal(admin.IndexOf("rolesPermissions") + 1, admin.IndexOf("permissionSetup"));
+        Assert.Contains("permissionSetup", SidebarCatalog.ItemIds);
+        Assert.Contains("/role-permissions", SidebarCatalog.Routes);
+        Assert.Contains("/role-permissions", SidebarCatalog.AdminOnlyRoutes);
+        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "qa" })
+        {
+            Assert.DoesNotContain("permissionSetup", SidebarCatalog.Defaults[role]);
+        }
+    }
 }

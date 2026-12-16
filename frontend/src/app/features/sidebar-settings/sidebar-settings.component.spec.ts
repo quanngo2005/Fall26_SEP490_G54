@@ -2,11 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { CdkDropList } from '@angular/cdk/drag-drop';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/auth.service';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { RolePermissionService } from '../../core/role-permission.service';
 import {
   SidebarConfiguration,
   SidebarConfigurationService,
@@ -44,6 +45,45 @@ describe('SidebarSettingsComponent', () => {
         {
           provide: SidebarConfigurationService,
           useValue: { all: () => of(configs), current: () => of([configs[1]]), save },
+        },
+        {
+          provide: RolePermissionService,
+          useValue: {
+            roles: () =>
+              of([
+                { id: 'role-emp', code: 'EMPLOYEE', name: 'Nhân viên', isSystem: true },
+                {
+                  id: 'role-admin',
+                  code: 'SYSTEM_ADMIN',
+                  name: 'Quản trị hệ thống',
+                  isSystem: true,
+                },
+              ]),
+            matrix: (roleId: string) =>
+              of({
+                roleId,
+                roleCode: roleId === 'role-admin' ? 'SYSTEM_ADMIN' : 'EMPLOYEE',
+                roleName: roleId === 'role-admin' ? 'Quản trị hệ thống' : 'Nhân viên',
+                version: 1,
+                modules: [
+                  {
+                    module: 'work',
+                    permissions: [
+                      {
+                        permissionId: 'p-work',
+                        code: 'WORK_READ',
+                        name: 'Xem công việc',
+                        resource: 'work',
+                        action: 'read',
+                        scope: 'Own',
+                        locked: false,
+                        allowedScopes: ['Own', 'Dept', 'Branch', 'All'],
+                      },
+                    ],
+                  },
+                ],
+              }),
+          },
         },
       ],
     });
@@ -177,6 +217,24 @@ describe('SidebarSettingsComponent', () => {
     fixture.detectChanges();
     expect(save).toHaveBeenCalledTimes(1);
     expect(component.confirming()).toBeFalse();
+    fixture.destroy();
+  });
+
+  it('flags menu items missing required permissions and links to /role-permissions with role & keyword', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
+    const fixture = TestBed.createComponent(SidebarSettingsComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    // EMPLOYEE has WORK_READ but not RISK_EVENT_READ
+    expect(component.missingPermissionCodes('myWork')).toEqual([]);
+    expect(component.missingPermissionCodes('riskEvents')).toEqual(['RISK_EVENT_READ']);
+
+    component.openPermissions('RISK_EVENT_READ');
+    expect(navSpy).toHaveBeenCalledWith(['/role-permissions'], {
+      state: { roleId: 'role-emp', keyword: 'RISK_EVENT_READ' },
+    });
     fixture.destroy();
   });
 });

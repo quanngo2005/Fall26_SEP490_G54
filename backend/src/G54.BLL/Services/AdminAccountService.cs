@@ -31,18 +31,30 @@ public sealed partial class AdminAccountService(
 
     public async Task<IReadOnlyList<RoleSummaryDto>> GetRolesAsync(CancellationToken cancellationToken = default)
     {
-        return await dbContext.Roles
+        var rows = await dbContext.Roles
             .AsNoTracking()
             .OrderBy(role => role.Name)
+            .Select(role => new
+            {
+                role.Id,
+                role.Code,
+                role.Name,
+                role.Description,
+                AccountCount = role.UserRoles.Count,
+                role.Status,
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows
             .Select(role => new RoleSummaryDto(
                 role.Id,
                 role.Code,
                 role.Name,
-                role.Code == RoleCodes.SystemAdmin,
+                RoleCodes.All.Contains(role.Code, StringComparer.OrdinalIgnoreCase),
                 role.Description,
-                role.UserRoles.Count,
+                role.AccountCount,
                 role.Status == RecordStatus.Active ? "Active" : "Inactive"))
-            .ToListAsync(cancellationToken);
+            .ToList();
     }
 
     public async Task<PagedResult<UserAccountSummaryDto>> GetAccountsAsync(

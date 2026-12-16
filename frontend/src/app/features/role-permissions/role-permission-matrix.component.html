@@ -7,7 +7,11 @@
       @if (loading() && matrix()) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
-      <p class="breadcrumb">{{t.breadcrumb}}</p>
+      <p class="ui-breadcrumb">
+        {{t.breadcrumbPrefix}}
+        <a routerLink="/roles" class="breadcrumb-link">{{t.breadcrumbRoles}}</a> /
+        {{t.breadcrumbCurrent}}
+      </p>
 
       <div class="matrix-toolbar">
         <div class="matrix-title">
@@ -23,11 +27,17 @@
               <option [value]="role.id">{{role.code}} · {{role.name}}</option>
             }
           </select>
-          @if (selectedRole()?.isSystem) {
-            <span class="role-tag">{{t.systemRole}}</span>
+          @if (selectedWorkspace()) {
+            <button
+              type="button"
+              class="button button-secondary nav-link-btn"
+              (click)="openSidebarSettings()"
+            >
+              {{t.openNavigation}}
+            </button>
           }
         </div>
-        <div class="toolbar-actions">
+        <div class="matrix-actions">
           @if (dirtyCount()) {
             <span class="dirty-count" role="status"
               ><strong>{{dirtyCount()}}</strong> {{t.unsaved}}</span
@@ -70,14 +80,28 @@
       }
 
       <div class="matrix-filters">
-        <input
-          type="search"
-          class="input search-input"
-          [ngModel]="keyword()"
-          (ngModelChange)="keyword.set($event)"
-          [placeholder]="t.searchResource"
-          [attr.aria-label]="t.searchResource"
-        />
+        <div class="ui-search-field search-input">
+          <app-layout-icon name="search" />
+          <input
+            type="search"
+            class="input"
+            [class.has-clear]="keyword()"
+            [ngModel]="keyword()"
+            (ngModelChange)="keyword.set($event)"
+            [placeholder]="t.searchPermission"
+            [attr.aria-label]="t.searchPermission"
+          />
+          @if (keyword()) {
+            <button
+              type="button"
+              class="ui-search-clear"
+              [attr.aria-label]="t.clearSearch"
+              (click)="keyword.set('')"
+            >
+              ×
+            </button>
+          }
+        </div>
         <select
           class="select module-select"
           [ngModel]="moduleFilter()"
@@ -86,24 +110,50 @@
         >
           <option value="">{{t.moduleAll}}</option>
           @for (module of modules(); track module.module) {
-            <option [value]="module.module">{{t.modulePrefix}}{{module.name}}</option>
+            <option [value]="module.module">
+              {{t.modulePrefix}}{{moduleLabel(module.module)}}
+            </option>
           }
         </select>
         <label class="checkbox">
           <input
             type="checkbox"
             [ngModel]="grantedOnly()"
-            (ngModelChange)="grantedOnly.set($event)"
+            (ngModelChange)="onGrantedOnlyChange($event)"
           />
           {{t.grantedOnly}}
         </label>
-        <div class="scope-legend" aria-hidden="true">
+        <div class="scope-legend" role="group" [attr.aria-label]="t.scopeLegend">
           <span>{{t.scopeLegend}}</span>
-          <span class="chip">{{t.scopes.none}}</span>
-          <span class="chip scope-Own">{{t.scopes.Own}}</span>
-          <span class="chip scope-Dept">{{t.scopes.Dept}}</span>
-          <span class="chip scope-Branch">{{t.scopes.Branch}}</span>
-          <span class="chip is-locked">🔒 {{t.locked}}</span>
+          <button
+            type="button"
+            class="chip"
+            [class.is-active]="scopeFilter() === 'none'"
+            [attr.aria-pressed]="scopeFilter() === 'none'"
+            (click)="toggleScopeFilter('none')"
+          >
+            {{t.scopes.none}}
+          </button>
+          @for (scope of scopes; track scope) {
+            <button
+              type="button"
+              [class]="'chip scope-' + scope"
+              [class.is-active]="scopeFilter() === scope"
+              [attr.aria-pressed]="scopeFilter() === scope"
+              (click)="toggleScopeFilter(scope)"
+            >
+              {{t.scopes[scope]}}
+            </button>
+          }
+          <button
+            type="button"
+            class="chip is-locked"
+            [class.is-active]="scopeFilter() === 'locked'"
+            [attr.aria-pressed]="scopeFilter() === 'locked'"
+            (click)="toggleScopeFilter('locked')"
+          >
+            🔒 {{t.locked}}
+          </button>
         </div>
       </div>
 
@@ -121,98 +171,103 @@
           <table class="matrix">
             <thead>
               <tr>
-                <th scope="col" class="col-resource">{{t.resource}}</th>
-                @for (action of actions; track action) {
-                  <th scope="col">{{t.actions[action]}}</th>
-                }
+                <th scope="col" class="col-permission">{{t.permission}}</th>
+                <th scope="col" class="col-scope">{{t.scope}}</th>
               </tr>
             </thead>
-            @for (module of expandedModules(); track module.module) {
+            @for (module of visibleModules(); track module.module) {
+              @let collapsed = isCollapsed(module.module);
               <tbody>
-                <tr class="group-row">
-                  <th [attr.colspan]="actions.length + 1" scope="rowgroup">
-                    <button
-                      type="button"
-                      class="group-toggle"
-                      (click)="toggleModule(module.module)"
-                      aria-expanded="true"
-                      [attr.aria-label]="t.collapse + ' ' + module.name"
-                    >
-                      {{module.name}}
-                    </button>
+                <tr class="group-row" [class.is-collapsed]="collapsed">
+                  <th colspan="2" scope="rowgroup">
+                    <div class="group-head">
+                      <button
+                        type="button"
+                        class="group-toggle"
+                        (click)="toggleModule(module.module)"
+                        [attr.aria-expanded]="!collapsed"
+                        [attr.aria-label]="
+                          (collapsed ? t.expand : t.collapse) + ' ' + moduleLabel(module.module)
+                        "
+                      >
+                        <span class="group-chevron" aria-hidden="true">{{collapsed ? '▸' : '▾'}}</span>
+                        {{moduleLabel(module.module)}}
+                      </button>
+                      <span class="group-count">{{moduleCountText(module)}}</span>
+                    </div>
                   </th>
                 </tr>
-                @for (row of module.resources; track row.resource) {
-                  <tr [class.is-dirty]="rowDirty(row.resource)">
-                    <th scope="row" class="col-resource">{{row.name}}</th>
-                    @for (action of actions; track action) {
-                      @let c = cell(row, action);
-                      <td>
-                        @if (!c || !c.applicable) {
-                          <span class="na" [title]="t.notApplicable">—</span>
-                        } @else if (c.locked) {
+                @if (!collapsed) {
+                  @for (item of module.permissions; track item.permissionId) {
+                    <tr [class.is-dirty]="isDirty(item.permissionId)">
+                      <th scope="row" class="col-permission">
+                        <div class="perm-cell">
+                          <span class="perm-name">{{permissionLabel(item)}}</span>
+                          <div class="perm-sub">
+                            <span class="perm-code">{{item.code}}</span>
+                            @let menus = linkedMenus(item.code);
+                            @if (menus.length) {
+                              <span class="menu-prefix">{{t.menuPrefix}}</span>
+                              @for (menuId of menus; track menuId) {
+                                <button
+                                  type="button"
+                                  class="menu-tag"
+                                  [class.is-muted]="scopeOf(item) === null"
+                                  [title]="
+                                    scopeOf(item) === null ? t.menuHiddenHint : t.openNavigation
+                                  "
+                                  (click)="openSidebarSettings(menuId)"
+                                >
+                                  {{localization.menu[menuId]}}
+                                </button>
+                              }
+                            }
+                          </div>
+                        </div>
+                      </th>
+                      <td class="col-scope">
+                        @if (item.locked) {
                           <span
                             class="scope-cell is-locked"
-                            [title]="c.lockReason ?? t.locked"
+                            [title]="lockReasonLabel(item.lockReasonCode)"
                             [attr.aria-label]="
-                              row.name +
-                              ' ' +
-                              t.actions[action] +
+                              permissionLabel(item) +
                               ': ' +
-                              scopeLabel(c.scope) +
+                              scopeLabel(item.scope) +
                               ' (' +
-                              (c.lockReason ?? t.locked) +
+                              lockReasonLabel(item.lockReasonCode) +
                               ')'
                             "
                             tabindex="0"
                           >
-                            <span>{{scopeLabel(c.scope)}}</span>
+                            <span>{{scopeLabel(item.scope)}}</span>
                             <span aria-hidden="true">🔒</span>
                           </span>
                         } @else {
-                          @let scope = scopeOf(row.resource, c);
+                          @let scope = scopeOf(item);
                           <select
                             [class]="'scope-cell scope-' + (scope ?? 'none')"
-                            [class.is-dirty]="isDirty(row.resource, action)"
+                            [class.is-dirty]="isDirty(item.permissionId)"
                             [ngModel]="scope ?? ''"
-                            (ngModelChange)="setScope(row.resource, c, $event)"
+                            (ngModelChange)="setScope(item, $event)"
                             [disabled]="saving()"
-                            [attr.aria-label]="row.name + ' ' + t.actions[action]"
+                            [attr.aria-label]="permissionLabel(item)"
                           >
                             <option value="">{{t.scopes.none}}</option>
-                            @for (option of optionsFor(c); track option) {
+                            @for (option of optionsFor(item); track option) {
                               <option [value]="option">{{t.scopes[option]}}</option>
                             }
                           </select>
                         }
                       </td>
-                    }
-                  </tr>
+                    </tr>
+                  }
                 }
               </tbody>
             } @empty {
-              @if (!collapsedModules().length) {
-                <tbody>
-                  <tr>
-                    <td class="empty-cell" [attr.colspan]="actions.length + 1">{{t.empty}}</td>
-                  </tr>
-                </tbody>
-              }
-            }
-            @if (collapsedModules().length) {
               <tbody>
-                <tr class="group-row collapsed-row">
-                  <th scope="rowgroup">{{collapsedTitle()}}</th>
-                  <td [attr.colspan]="actions.length">
-                    <button
-                      type="button"
-                      class="group-toggle"
-                      (click)="expandAll()"
-                      aria-expanded="false"
-                    >
-                      {{collapsedModules().length}} {{t.collapsedGroups}}
-                    </button>
-                  </td>
+                <tr>
+                  <td class="empty-cell" colspan="2">{{t.empty}}</td>
                 </tr>
               </tbody>
             }
