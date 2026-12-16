@@ -1,6 +1,5 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/auth.service';
 import {
@@ -27,7 +26,6 @@ import {
   selector: 'app-business-objectives-page',
   standalone: true,
   imports: [
-    DatePipe,
     ObjectiveDialogComponent,
     KpiPickerComponent,
     HeaderComponent,
@@ -41,7 +39,9 @@ import {
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/workspace-page.part2.scss',
     '../../shared/ui/drawer.scss',
+    '../../shared/ui/modal.scss',
     './business-objectives-page.component.scss',
   ],
 })
@@ -155,6 +155,29 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
       this.items().find((item) => item.id === id)?.code ?? this.localization.businessObjectives.none
     );
   }
+  protected hasParent(id: string | null): boolean {
+    return !!id && this.items().some((item) => item.id === id);
+  }
+  protected get isErrorNotice(): boolean {
+    return ['kpiInUse', 'conflict', 'notFound', 'actionError'].includes(this.notice());
+  }
+  protected formatPeriodDate(iso: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    const date = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : iso;
+    return this.i18n.formatDate(date, this.i18n.currentFormatConfig().date);
+  }
+  protected formatTimestamp(value: string): string {
+    return this.i18n.formatDate(value, this.i18n.currentFormatConfig().dateTime);
+  }
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.formOpen || this.pickerOpen) return;
+    if (this.dialog()) {
+      if (!this.saving()) this.dialog.set(null);
+      return;
+    }
+    if (this.selectedId()) this.close();
+  }
   protected get visibleItems(): BusinessObjective[] {
     return this.items().slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
   }
@@ -185,6 +208,13 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
   protected selectStatus(value: string): void {
     this.status = value as BusinessObjectiveStatus | '';
     this.filter();
+  }
+  protected toggleRow(id: string): void {
+    if (this.selectedId() === id) {
+      this.close();
+      return;
+    }
+    this.open(id);
   }
   protected open(id: string): void {
     this.selectedId.set(id);

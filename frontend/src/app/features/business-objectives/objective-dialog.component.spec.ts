@@ -6,7 +6,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { ObjectiveDialogComponent } from './objective-dialog.component';
 
 describe('ObjectiveDialogComponent', () => {
-  it('validates dates and sends a new objective with no status', async () => {
+  it('auto-generates code on create without requiring manual code input and validates dates', async () => {
     TestBed.configureTestingModule({
       imports: [ObjectiveDialogComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -18,12 +18,12 @@ describe('ObjectiveDialogComponent', () => {
     const url = `${environment.apiUrl}/business-objectives`;
     http.expectOne(url).flush({ success: true, data: [] });
     const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('#objective-code')).toBeNull();
     function enter(selector: string, value: string): void {
       const input = root.querySelector(selector) as HTMLInputElement;
       input.value = value;
       input.dispatchEvent(new Event('input'));
     }
-    enter('#objective-code', 'OBJ-TEST');
     enter('#objective-name', 'Test');
     enter('#objective-start', '2026-12-31');
     enter('#objective-end', '2026-01-01');
@@ -56,9 +56,9 @@ describe('ObjectiveDialogComponent', () => {
     const request = http.expectOne({ method: 'POST', url });
     fixture.detectChanges();
     expect(root.querySelector('button[type="submit"]')?.textContent?.trim()).toBe('Saving…');
-    expect(request.request.body.code).toBe('OBJ-TEST');
+    expect(request.request.body.code).toBe('');
     expect(request.request.body.status).toBeUndefined();
-    request.flush({ success: true, data: { id: '1' } });
+    request.flush({ success: true, data: { id: '1', code: 'OBJ-2026-001' } });
     http.verify();
   });
 });

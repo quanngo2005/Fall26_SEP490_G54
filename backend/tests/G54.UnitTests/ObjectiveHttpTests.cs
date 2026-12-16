@@ -43,6 +43,19 @@ public sealed class ObjectiveHttpTests(ObjectiveKpiTargetFixture api)
     }
 
     [Fact]
+    public async Task UC35_01b_CreateObjective_WithoutCode_AutoGeneratesCode()
+    {
+        var result = await api.SendAsync(
+            "UC35-01b",
+            HttpMethod.Post,
+            "/business-objectives",
+            "admin",
+            new { name = "Mục tiêu tự sinh mã", description = "Auto code", startDate = "2032-01-01", endDate = "2032-12-31" });
+        Assert.Equal(201, result.Code);
+        Assert.Matches("^OBJ-2032-\\d{3}$", result.Data.GetProperty("code").GetString()!);
+    }
+
+    [Fact]
     public async Task UC35_02_CreateObjective_DuplicateCode_Returns409()
     {
         var code = NewCode();

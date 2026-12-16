@@ -9,8 +9,7 @@ public sealed record BusinessObjectiveSaveDto
 {
     public Guid? ParentObjectiveId { get; init; }
 
-    [Required]
-    public string Code { get; init; } = string.Empty;
+    public string? Code { get; init; }
 
     [Required]
     public string Name { get; init; } = string.Empty;

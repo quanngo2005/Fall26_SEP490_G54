@@ -58,5 +58,10 @@ describe('Business objectives list and drawer', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Không thể xóa');
     http.expectNone({ method: 'DELETE', url: `${base}/test` });
+
+    // Clicking the selected row a second time collapses the detail drawer.
+    row.click();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('aside.ui-drawer')).toBeNull();
   });
 });
