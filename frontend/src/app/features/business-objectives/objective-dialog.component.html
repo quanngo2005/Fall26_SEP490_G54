@@ -33,37 +33,39 @@
           <p class="objective-note">{{localization.businessObjectives.createHint}}</p>
         }
         <fieldset class="objective-fields" [disabled]="saving">
-          <div class="objective-identity">
-            <div class="field">
-              <label for="objective-code"
-                >{{localization.businessObjectives.code}}
-                <span class="required" aria-hidden="true">*</span></label
-              >
-              <input
-                id="objective-code"
-                name="code"
-                class="input col-mono"
-                maxlength="50"
-                (input)="codeError = false"
-                [(ngModel)]="form.code"
-                required
-                [attr.aria-invalid]="(attempted && !form.code.trim()) || codeError"
-                [attr.aria-describedby]="
-                  (attempted && !form.code.trim()) || codeError ? 'objective-code-error' : null
-                "
-                cdkFocusInitial
-              />
-              <small class="field-count">{{form.code.length}} / 50</small>
-              @if (attempted && !form.code.trim()) {
-                <p id="objective-code-error" class="field-error" role="alert">
-                  {{localization.businessObjectives.required}}
-                </p>
-              } @else if (codeError) {
-                <p id="objective-code-error" class="field-error" role="alert">
-                  {{localization.businessObjectives.duplicate}}
-                </p>
-              }
-            </div>
+          <div class="objective-identity" [class.is-create]="!objective">
+            @if (objective) {
+              <div class="field">
+                <label for="objective-code"
+                  >{{localization.businessObjectives.code}}
+                  <span class="required" aria-hidden="true">*</span></label
+                >
+                <input
+                  id="objective-code"
+                  name="code"
+                  class="input col-mono"
+                  maxlength="50"
+                  (input)="codeError = false"
+                  [(ngModel)]="form.code"
+                  required
+                  [attr.aria-invalid]="(attempted && !form.code.trim()) || codeError"
+                  [attr.aria-describedby]="
+                    (attempted && !form.code.trim()) || codeError ? 'objective-code-error' : null
+                  "
+                  cdkFocusInitial
+                />
+                <small class="field-count">{{form.code.length}} / 50</small>
+                @if (attempted && !form.code.trim()) {
+                  <p id="objective-code-error" class="field-error" role="alert">
+                    {{localization.businessObjectives.required}}
+                  </p>
+                } @else if (codeError) {
+                  <p id="objective-code-error" class="field-error" role="alert">
+                    {{localization.businessObjectives.duplicate}}
+                  </p>
+                }
+              </div>
+            }
             <div class="field objective-name">
               <label for="objective-name"
                 >{{localization.businessObjectives.name}}
@@ -80,6 +82,7 @@
                 [attr.aria-describedby]="
                   attempted && !form.name.trim() ? 'objective-name-error' : null
                 "
+                [attr.cdkFocusInitial]="!objective ? '' : null"
               />
               <small class="field-count">{{form.name.length}} / 255</small>
               @if (attempted && !form.name.trim()) {

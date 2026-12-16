@@ -276,7 +276,6 @@ public sealed class BusinessObjectiveServiceTests
 
         var invalid = new[]
         {
-            Save() with { Code = " " },
             Save() with { Name = "" },
             Save() with { Code = new string('c', codeMax + 1) },
             Save() with { Name = new string('n', nameMax + 1) },
@@ -307,6 +306,33 @@ public sealed class BusinessObjectiveServiceTests
 
         Assert.Contains(codeMax.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message, StringComparison.Ordinal);
         Assert.Contains(nameMax.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Create_BlankCode_GeneratesSequentialYearCode()
+    {
+        using var db = CreateDb();
+        db.BusinessObjectives.Add(NewObjective("OBJ-2026-TT"));
+        await db.SaveChangesAsync();
+        var service = ServiceFor(db);
+
+        var first = await service.CreateObjectiveAsync(Save("") with { Code = null });
+        var second = await service.CreateObjectiveAsync(Save("   "));
+
+        Assert.Equal("OBJ-2026-001", first.Code);
+        Assert.Equal("OBJ-2026-002", second.Code);
+    }
+
+    [Fact]
+    public async Task Update_BlankCode_IsValidationError()
+    {
+        using var db = CreateDb();
+        var objective = NewObjective("OBJ-1");
+        db.BusinessObjectives.Add(objective);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => ServiceFor(db).UpdateObjectiveAsync(objective.Id, Save(" ")));
     }
 
     [Fact]

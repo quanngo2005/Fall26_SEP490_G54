@@ -149,6 +149,16 @@ public sealed class BusinessObjectivePostgresTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Create_BlankCode_GeneratesSequentialCodeOnPostgres()
+    {
+        var first = await RunAsync((service, _) => service.CreateObjectiveAsync(Save("") with { Code = null }));
+        var second = await RunAsync((service, _) => service.CreateObjectiveAsync(Save("   ")));
+
+        Assert.Equal("OBJ-2026-001", first.Code);
+        Assert.Equal("OBJ-2026-002", second.Code);
+    }
+
+    [PostgresFact]
     public async Task Create_ThenDelete_PersistsAndRemoves()
     {
         var created = await RunAsync((service, _) => service.CreateObjectiveAsync(Save(UniqueCode())));

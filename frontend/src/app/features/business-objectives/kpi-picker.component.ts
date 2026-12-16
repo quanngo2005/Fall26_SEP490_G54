@@ -22,7 +22,11 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
   standalone: true,
   imports: [FormsModule],
   templateUrl: './kpi-picker.component.html',
-  styleUrl: './objective-dialog.component.scss',
+  styleUrls: [
+    '../../shared/ui/ui-controls.scss',
+    '../../shared/ui/modal.scss',
+    './objective-dialog.component.scss',
+  ],
 })
 export class KpiPickerComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(BusinessObjectiveService);

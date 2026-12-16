@@ -123,7 +123,7 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
     this.banner = '';
     this.trace = '';
     if (
-      !this.form.code.trim() ||
+      (this.objective && !this.form.code.trim()) ||
       !this.form.name.trim() ||
       !this.form.startDate ||
       !this.form.endDate ||

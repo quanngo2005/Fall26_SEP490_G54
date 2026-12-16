@@ -41,13 +41,12 @@ parsed with `EnumApiFormat.ParseEnum()`; an unknown value or an ordinal is 400 `
 `childObjectiveCount`) and `kpis[]`
 (`kpiDefinitionId`, `kpiCode`, `kpiName`, `unit`, the KPIs linked through `/business-objectives/{id}/kpis`).
 
-`BusinessObjectiveSave`: `code` (required), `name` (required), `description` (nullable), `startDate`, `endDate`
+`BusinessObjectiveSave`: `code` (optional on `POST`, auto-generated as `OBJ-{startDate.Year}-{NNN}` when omitted/blank; required on `PUT`), `name` (required), `description` (nullable), `startDate`, `endDate`
 (required), `parentObjectiveId` (nullable). The status is not client-supplied.
 
 ## Rules
 
-- `code` and `name` are trimmed, required and limited to the length of their database columns; the message states
-  the real limit. A duplicate `code` is 409 `CONFLICT` (also when two requests race: the unique index is caught).
+- `name` is trimmed, required and limited to the length of its database column; `code` is trimmed and limited to its database column length (optional on `POST` — generated sequentially per `startDate` year as `OBJ-{YYYY}-{NNN}` when blank; required on `PUT`). The validation message states the real limits. A duplicate explicit `code` is 409 `CONFLICT` (also when two requests race: the unique index is caught).
 - `endDate` must not be before `startDate` (400).
 - `parentObjectiveId` must exist (404) and must not be the objective itself or one of its descendants (400).
 - A new objective is created `ACTIVE`. There is no endpoint that changes the status (no use case asks for one).
