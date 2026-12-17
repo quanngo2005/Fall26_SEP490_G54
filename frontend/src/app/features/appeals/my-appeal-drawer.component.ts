@@ -4,15 +4,19 @@ import { AppealDetail, AppealEvidence, AppealListItem } from '../../core/appeal.
 import { AppealService } from '../../core/appeal.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { displayBytes } from '../../shared/ui/display';
-import { AppDatePipe } from '../../shared/pipes';
-import { appealCode, appealSubject, openBlob } from './appeal-display';
+import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
+import { appealCode, appealSubject, OPEN_STATUSES, openBlob } from './appeal-display';
 
 @Component({
   selector: 'app-my-appeal-drawer',
   standalone: true,
-  imports: [AppDatePipe],
+  imports: [AppDatePipe, AppNumberPipe],
   templateUrl: './my-appeal-drawer.component.html',
-  styleUrls: ['./my-appeal-drawer.component.scss', './my-appeal-drawer-history.scss'],
+  styleUrls: [
+    './appeals-shared.scss',
+    './my-appeal-drawer.component.scss',
+    './my-appeal-drawer-history.scss',
+  ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
   },
@@ -53,6 +57,19 @@ export class MyAppealDrawerComponent extends LocalizedComponent {
     return appealSubject(this.appeal());
   }
 
+  protected typeLabel(): string {
+    return this.localization.appeals.type[this.appeal().appealType];
+  }
+
+  protected isOpenStatus(): boolean {
+    return OPEN_STATUSES.includes(this.appeal().status);
+  }
+
+  protected discrepancyLabel(code: string): string {
+    const map = this.localization.appeals.discrepancy as Record<string, string>;
+    return map[code] ?? code;
+  }
+
   protected transactionCodesText(): string {
     const txs = this.detail()?.transactions;
     if (!txs || txs.length === 0) return this.localization.appeals.notAvailable;
@@ -77,7 +94,10 @@ export class MyAppealDrawerComponent extends LocalizedComponent {
     const appeal = this.appeal();
     return this.i18n.translate('appeals.filedOn', {
       time: this.i18n.formatDate(appeal.filedAt, 'DD/MM/YYYY HH:mm'),
-      handler: appeal.resolvedByEmployeeName ?? this.localization.appeals.notAvailable,
+      handler:
+        appeal.resolvedByEmployeeName ??
+        appeal.forwardedByEmployeeName ??
+        this.localization.appeals.notAvailable,
     });
   }
 

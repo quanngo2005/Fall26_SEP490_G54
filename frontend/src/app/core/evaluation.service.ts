@@ -29,12 +29,17 @@ import {
   SaveRankingBoardRequest,
   AutoAssignRankingBoardRequest,
   SubmitEvaluationRequest,
-  RankingSlotQuotas,
-  RankingSlotQuotaItem,
-  UpdateRankingSlotQuotasRequest,
   PeriodFocusKpis,
   SubmitCalibrationRequest,
   CalibrationSubmitResult,
+  BulkCalculateRankingBoardRequest,
+  BulkCalculateResult,
+  PublishDepartmentNumbersRequest,
+  PublishDepartmentNumbersResult,
+  PublishPeriodRequest,
+  PeriodRankingRatioConfig,
+  UpdatePeriodRankingRatioConfigRequest,
+  PublishPeriodResult,
 } from './evaluation.models';
 
 @Injectable({ providedIn: 'root' })
@@ -98,6 +103,12 @@ export class EvaluationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  publishPeriodResults(request: PublishPeriodRequest): Observable<PublishPeriodResult> {
+    return this.http
+      .post<ApiResponse<PublishPeriodResult>>(`${this.url}/approvals/publish`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   getBranchApprovals(periodId: string): Observable<BranchApprovalOverview> {
     const params = new HttpParams().set('periodId', periodId);
     return this.http
@@ -152,52 +163,18 @@ export class EvaluationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  getDepartmentSlotQuotas(
-    departmentId: string,
-    periodId?: string | null,
-  ): Observable<RankingSlotQuotas> {
-    let params = new HttpParams();
-    if (periodId) {
-      params = params.set('periodId', periodId);
-    }
-    return this.http
-      .get<ApiResponse<RankingSlotQuotas>>(
-        `${this.url}/approvals/departments/${departmentId}/quotas`,
-        { params },
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  updateDepartmentSlotQuotas(
-    departmentId: string,
-    request: UpdateRankingSlotQuotasRequest,
-  ): Observable<RankingSlotQuotas> {
-    return this.http
-      .put<ApiResponse<RankingSlotQuotas>>(
-        `${this.url}/approvals/departments/${departmentId}/quotas`,
-        request,
-      )
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  getBranchPeriodQuota(periodId: string): Observable<RankingSlotQuotas> {
+  getPeriodRankingRatioConfig(periodId: string): Observable<PeriodRankingRatioConfig> {
     const params = new HttpParams().set('periodId', periodId);
     return this.http
-      .get<ApiResponse<RankingSlotQuotas>>(`${this.url}/approvals/period-quota`, { params })
+      .get<ApiResponse<PeriodRankingRatioConfig>>(`${this.url}/approvals/ratio-config`, { params })
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  updateBranchPeriodQuota(
-    periodId: string,
-    slots: RankingSlotQuotaItem[],
-  ): Observable<RankingSlotQuotas> {
-    const params = new HttpParams().set('periodId', periodId);
+  updatePeriodRankingRatioConfig(
+    request: UpdatePeriodRankingRatioConfigRequest,
+  ): Observable<PeriodRankingRatioConfig> {
     return this.http
-      .put<ApiResponse<RankingSlotQuotas>>(
-        `${this.url}/approvals/period-quota`,
-        { departmentId: '00000000-0000-0000-0000-000000000000', periodId, slots },
-        { params },
-      )
+      .put<ApiResponse<PeriodRankingRatioConfig>>(`${this.url}/approvals/ratio-config`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -363,6 +340,25 @@ export class EvaluationService {
   autoAssignRankingBoard(request: AutoAssignRankingBoardRequest): Observable<RankingBoardOverview> {
     return this.http
       .post<ApiResponse<RankingBoardOverview>>(`${this.url}/ranking-board/auto-assign`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  bulkCalculateRankingBoard(
+    request: BulkCalculateRankingBoardRequest,
+  ): Observable<BulkCalculateResult> {
+    return this.http
+      .post<ApiResponse<BulkCalculateResult>>(`${this.url}/ranking-board/bulk-calculate`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  publishDepartmentNumbers(
+    request: PublishDepartmentNumbersRequest,
+  ): Observable<PublishDepartmentNumbersResult> {
+    return this.http
+      .post<ApiResponse<PublishDepartmentNumbersResult>>(
+        `${this.url}/ranking-board/publish-numbers`,
+        request,
+      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

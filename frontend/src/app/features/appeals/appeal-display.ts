@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { AppealListItem, AppealStatus } from '../../core/appeal.models';
+import { AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
+import { StatusBadgeTone } from '../../shared/ui';
 
 /** Maps the stable `errorCode` (or HTTP status) of a failed appeal call to a key under `appeals.errors`. */
 export function appealErrorKey(error: unknown): string {
@@ -41,13 +42,61 @@ export function appealCode(id: string): string {
   return id.split('-')[0].toUpperCase();
 }
 
-/** What the appeal is about: the work and the submission of the rejected result. */
-export function appealSubject(item: Pick<AppealListItem, 'workCode' | 'submissionNo'>): string {
-  return `${item.workCode} · v${item.submissionNo}`;
+/** Human-readable target summary of a WORK or RISK_EVENT appeal. */
+export function appealSubject(
+  item: Pick<
+    AppealListItem,
+    | 'appealType'
+    | 'workCode'
+    | 'workTitle'
+    | 'riskEventCode'
+    | 'riskEventType'
+    | 'evaluationPeriodName'
+  >,
+): string {
+  if (item.appealType === 'RISK_EVENT') {
+    const parts = [item.riskEventCode, item.riskEventType].filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : item.evaluationPeriodName;
+  }
+  const parts = [item.workCode, item.workTitle].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : item.evaluationPeriodName;
 }
 
-export const RESOLVED_STATUSES: readonly AppealStatus[] = ['ACCEPTED', 'REJECTED', 'WITHDRAWN'];
-export const OPEN_STATUSES: readonly AppealStatus[] = ['OPEN', 'UNDER_REVIEW'];
+export const OPEN_STATUSES: readonly AppealStatus[] = [
+  'OPEN',
+  'UNDER_REVIEW',
+  'FORWARDED_TO_BM',
+  'FORWARDED_TO_QA',
+];
+
+export const FORWARDED_STATUSES: readonly AppealStatus[] = [
+  'UNDER_REVIEW',
+  'FORWARDED_TO_BM',
+  'FORWARDED_TO_QA',
+];
+
+export const RESOLVED_STATUSES: readonly AppealStatus[] = [
+  'RETURNED',
+  'ACCEPTED',
+  'REJECTED',
+  'WITHDRAWN',
+];
+
+export const APPEAL_STATUS_TONE: Readonly<Record<AppealStatus, StatusBadgeTone>> = {
+  OPEN: 'warning',
+  UNDER_REVIEW: 'info',
+  FORWARDED_TO_BM: 'info',
+  FORWARDED_TO_QA: 'info',
+  RETURNED: 'warning',
+  ACCEPTED: 'success',
+  REJECTED: 'danger',
+  WITHDRAWN: 'neutral',
+};
+
+export const APPEAL_TYPE_TONE: Readonly<Record<AppealType, StatusBadgeTone>> = {
+  WORK: 'info',
+  RISK_EVENT: 'warning',
+};
 
 /** Technical, not business: how long the opened tab may keep reading the object URL before it is released. */
 const OBJECT_URL_LIFETIME_MS = 60_000;

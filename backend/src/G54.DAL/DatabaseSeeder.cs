@@ -77,11 +77,21 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
 
         if (!string.IsNullOrEmpty(demoPasswordHash))
         {
+            var now = DateTimeOffset.UtcNow;
+            var existingDemoAccounts = await _dbContext.Accounts
+                .Where(account => account.Employee.EmployeeCode.StartsWith("NV")
+                    && account.PasswordHash != demoPasswordHash)
+                .ToListAsync(cancellationToken);
+            foreach (var account in existingDemoAccounts)
+            {
+                account.PasswordHash = demoPasswordHash;
+                account.UpdatedAt = now;
+            }
+
             var employees = await _dbContext.Employees
                 .Where(item => item.EmployeeCode.StartsWith("NV")
                     && !_dbContext.Accounts.Any(account => account.EmployeeId == item.Id))
                 .ToListAsync(cancellationToken);
-            var now = DateTimeOffset.UtcNow;
             foreach (var employee in employees)
             {
                 _dbContext.Accounts.Add(new Account

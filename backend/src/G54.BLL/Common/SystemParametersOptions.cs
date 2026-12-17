@@ -21,7 +21,7 @@ public sealed class SystemParametersOptions
 
     // Group 2: Appeals & Disputes (APPEALS)
     public int AppealRejectedHours { get; set; } = 48;
-    public int AppealWindowDays { get; set; } = 7;
+    public int AppealWindowDays { get; set; } = 5;
     public int MinReasonLength { get; set; } = 10;
     public int MaxEvidenceFiles { get; set; } = 10;
 
@@ -43,6 +43,7 @@ public sealed class SystemParametersOptions
     public decimal TierBTargetPercent { get; set; } = 60m;
     public decimal TierCTargetPercent { get; set; } = 15m;
     public decimal TierDTargetPercent { get; set; } = 5m;
+    public decimal RankingRatioTolerancePercent { get; set; } = 5m;
     public int MinDeptSizeForOwnQuota { get; set; } = 5;
 
     // Group 5: Import, Transactions & Handover (IMPORT_HANDOVER)

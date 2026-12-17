@@ -542,18 +542,16 @@ public sealed class ReconciliationServiceTests : IDisposable
         await _db.SaveChangesAsync();
 
         var available = (await Service(QaGrants).GetDetailAsync(_qa.Id, seeded.Mismatch.Id)).Appeal;
-        Assert.Equal("AVAILABLE", available.State);
-        Assert.Equal(rejectedAt.AddHours(48), available.Deadline);
+        Assert.Equal("NOT_APPLICABLE", available.State);
         Assert.Equal(submission.Id, available.SubmissionId);
-
-        var expired = (await Service(Now.AddDays(5), QaGrants).GetDetailAsync(_qa.Id, seeded.Mismatch.Id)).Appeal;
-        Assert.Equal("EXPIRED", expired.State);
 
         var appeal = new Appeal
         {
             Id = Guid.NewGuid(),
             EmployeeId = _anh.Id,
-            ResultSubmissionId = submission.Id,
+            PerformanceEvaluationId = Guid.NewGuid(),
+            AppealType = AppealTargetTypes.Work,
+            WorkId = submission.WorkId,
             Reason = "Mã GD đúng, xin xem lại.",
             FiledAt = Now.AddHours(-2),
             Status = AppealStatus.Open,

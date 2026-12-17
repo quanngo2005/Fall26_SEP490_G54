@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace G54.Api.Controllers;
 
 /// <summary>
-/// Appeal API. Contract: docs/api/APPEAL_CONTRACT.md.
+/// Appeal API (2-type, 2-level workflow: Employee -> DM -> BM / QA). Contract: docs/api/APPEAL_CONTRACT.md.
 /// Errors are raised as AppException by the service and mapped by GlobalExceptionHandler.
 /// </summary>
 [ApiController]
@@ -18,27 +18,38 @@ namespace G54.Api.Controllers;
 [ProducesResponseType<ApiResponse>(StatusCodes.Status401Unauthorized)]
 public sealed class AppealsController(IAppealService appealService) : ControllerBase
 {
-    /// <summary>10 files of up to 25 MB plus room for the other form fields; raised only for the appeal upload.</summary>
+    /// <summary>10 files of up to 25 MB plus room for the other form fields; raised only for appeal uploads.</summary>
     private const long MaxAppealRequestBytes = (10 * StorageService.DefaultMaxFileSizeBytes) + (1024 * 1024);
 
-    [HttpPost("appeals/{id:guid}/decision")]
-    [HasPermission("verification", "decide", PermissionScopes.Dept)]
-    [ProducesResponseType<ApiResponse<AppealDecisionResultDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [HttpGet("evaluations/{evaluationId:guid}/appeals/eligible-works")]
+    [HasPermission("evaluation", "read", PermissionScopes.Own)]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<EligibleAppealWorkDto>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<AppealDecisionResultDto>>> DecideAppeal(
-        Guid id,
-        [FromBody] DecideAppealRequestDto request,
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<EligibleAppealWorkDto>>>> GetEligibleWorks(
+        Guid evaluationId,
+        [FromQuery] string? search,
         CancellationToken cancellationToken)
     {
-        var result = await appealService.DecideAppealAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+        var result = await appealService.GetEligibleWorksAsync(evaluationId, User.GetRequiredUserId(), search, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
-    [HttpPost("submissions/{submissionId:guid}/appeals")]
+    [HttpGet("evaluations/{evaluationId:guid}/appeals/eligible-risk-events")]
+    [HasPermission("evaluation", "read", PermissionScopes.Own)]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<AppealRiskEventDto>>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AppealRiskEventDto>>>> GetEligibleRiskEvents(
+        Guid evaluationId,
+        CancellationToken cancellationToken)
+    {
+        var result = await appealService.GetEligibleRiskEventsAsync(evaluationId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("evaluations/{evaluationId:guid}/appeals")]
+    [HasPermission("evaluation", "read", PermissionScopes.Own)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxAppealRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxAppealRequestBytes)]
@@ -48,12 +59,12 @@ public sealed class AppealsController(IAppealService appealService) : Controller
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<ApiResponse<AppealDetailDto>>> CreateAppeal(
-        Guid submissionId,
-        [FromForm] CreateAppealRequestDto request,
+    public async Task<ActionResult<ApiResponse<AppealDetailDto>>> CreateEvaluationAppeal(
+        Guid evaluationId,
+        [FromForm] CreateEvaluationAppealRequestDto request,
         CancellationToken cancellationToken)
     {
-        var result = await appealService.CreateAppealAsync(submissionId, User.GetRequiredUserId(), request, cancellationToken);
+        var result = await appealService.CreateEvaluationAppealAsync(evaluationId, User.GetRequiredUserId(), request, cancellationToken);
         var response = ApiResponse.Ok(
             result,
             SuccessMessages.GetMessage(SuccessMessages.Created),
@@ -72,6 +83,77 @@ public sealed class AppealsController(IAppealService appealService) : Controller
         CancellationToken cancellationToken)
     {
         var result = await appealService.WithdrawAppealAsync(id, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("appeals/{id:guid}/dm-review")]
+    [HasPermission("verification", "decide", PermissionScopes.Dept)]
+    [ProducesResponseType<ApiResponse<AppealDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<AppealDetailDto>>> DmReviewAppeal(
+        Guid id,
+        [FromBody] DmReviewAppealRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await appealService.DmReviewAppealAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("appeals/{id:guid}/qa-decision")]
+    [HasPermission("risk_event", "reverse", PermissionScopes.All)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxAppealRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxAppealRequestBytes)]
+    [ProducesResponseType<ApiResponse<AppealDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<AppealDetailDto>>> QaDecideAppeal(
+        Guid id,
+        [FromForm] QaDecideAppealRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await appealService.QaDecideAppealAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("appeals/{id:guid}/bm-reject")]
+    [HasPermission("verification", "decide", PermissionScopes.Branch)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxAppealRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxAppealRequestBytes)]
+    [ProducesResponseType<ApiResponse<AppealDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<AppealDetailDto>>> BmRejectAppeal(
+        Guid id,
+        [FromForm] BmRejectAppealRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await appealService.BmRejectAppealAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("appeals/work/submit-to-head-office")]
+    [HasPermission("verification", "decide", PermissionScopes.Branch)]
+    [ProducesResponseType<ApiResponse<HeadOfficeSyncResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<HeadOfficeSyncResultDto>>> SubmitWorkAppealsToHeadOffice(
+        [FromBody] SubmitWorkAppealsToHeadOfficeRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var result = await appealService.SubmitWorkAppealsToHeadOfficeAsync(User.GetRequiredUserId(), request, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

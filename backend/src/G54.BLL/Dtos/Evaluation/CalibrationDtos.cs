@@ -69,7 +69,10 @@ public sealed record CalibrationEmployeeRowDto(
     Guid? EvaluationId,
     DateTimeOffset? CalculatedAt,
     IReadOnlyList<string>? ProposedTierExplanation = null,
-    decimal? RiskPenalty = null);
+    decimal? RiskPenalty = null,
+    bool IsOnPip = false,
+    bool IsDepartmentManager = false,
+    DateTimeOffset? NumbersPublishedAt = null);
 
 public sealed record CalibrationOverviewDto(
     CalibrationDepartmentDto Department,
@@ -80,7 +83,8 @@ public sealed record CalibrationOverviewDto(
     bool CanSubmit,
     string? OverallStatus,
     int DisputedPendingCount = 0,
-    IReadOnlyList<FocusKpiSummaryDto>? DepartmentFocusKpis = null);
+    IReadOnlyList<FocusKpiSummaryDto>? DepartmentFocusKpis = null,
+    bool IsStaticSnapshot = false);
 
 public sealed record CalibrationAdjustmentItemDto(
     Guid EmployeeId,
@@ -128,7 +132,9 @@ public sealed record DepartmentApprovalSummaryDto(
     DateTimeOffset? SubmittedAt,
     int TierA1Count = 0,
     int TierA2Count = 0,
-    int TierA3Count = 0);
+    int TierA3Count = 0,
+    string? DepartmentDeviationReason = null,
+    IReadOnlyList<string>? ExceededRatioTiers = null);
 
 public sealed record BranchApprovalOverviewDto(
     EvaluationPeriodDto Period,
@@ -142,7 +148,16 @@ public sealed record BranchApprovalOverviewDto(
     List<DepartmentApprovalSummaryDto> Departments,
     int DisputedPendingCount = 0,
     decimal TierBTargetPercent = 60m,
-    decimal TierCTargetPercent = 15m);
+    decimal TierCTargetPercent = 15m,
+    bool IsPublished = false,
+    bool IsStaticSnapshot = false,
+    int TotalStaffEmployees = 0,
+    int TotalDmEmployees = 0,
+    int RankedDmCount = 0,
+    bool CanPublish = false,
+    bool CanClosePeriod = false,
+    IReadOnlyList<string>? PublishBlockers = null,
+    IReadOnlyList<string>? CloseBlockers = null);
 
 public sealed record RejectCalibrationRequestDto(
     Guid PeriodId,
@@ -233,3 +248,40 @@ public sealed record PreCloseCheckOverviewDto(
     bool CanPublish,
     int TotalUnresolvedCount,
     List<PreCloseCheckItemDto> Items);
+
+public sealed record PublishPeriodRequestDto(
+    Guid PeriodId,
+    string? ApprovalComments = null);
+
+public sealed record PublishPeriodResultDto(
+    Guid PeriodId,
+    string PeriodStatus,
+    DateTimeOffset PublishedAt,
+    int TotalPublishedEvaluations,
+    string Message);
+
+public sealed record PeriodTierRatioSetDto(
+    decimal A1Percent,
+    decimal A2Percent,
+    decimal A3Percent,
+    decimal BPercent,
+    decimal CPercent);
+
+public sealed record PeriodRankingRatioConfigDto(
+    Guid PeriodId,
+    PeriodTierRatioSetDto ConfiguredRatios,
+    decimal DeviationTolerancePercent,
+    DateTimeOffset? PublishedAt,
+    PeriodTierRatioSetDto RealtimeRatios,
+    int RealtimeStaffCount,
+    Dictionary<string, int> RealtimeCounts);
+
+public sealed record UpdatePeriodRankingRatioConfigRequestDto(
+    Guid PeriodId,
+    decimal A1Percent,
+    decimal A2Percent,
+    decimal A3Percent,
+    decimal BPercent,
+    decimal CPercent,
+    decimal DeviationTolerancePercent,
+    bool PublishToDepartments = true);

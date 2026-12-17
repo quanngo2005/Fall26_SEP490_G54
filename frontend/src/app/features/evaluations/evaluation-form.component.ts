@@ -24,9 +24,9 @@ import {
   StatusBadgeComponent,
   RiskSummaryCardComponent,
   CompareSliderComponent,
-  KpiFocusComponent,
   ComparePeriodMode,
 } from '../../shared/ui';
+import { RankingFocusKpiCardComponent } from './department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
 import { findPreviousPeriod, findSameLastYearPeriod } from '../../core/period-options';
 import { serverMessage } from '../campaigns/campaign.utils';
 import { saveFile } from '../performance-dashboard/performance-page';
@@ -51,7 +51,7 @@ const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
     MetricCardComponent,
     RiskSummaryCardComponent,
     CompareSliderComponent,
-    KpiFocusComponent,
+    RankingFocusKpiCardComponent,
   ],
   templateUrl: './evaluation-form.component.html',
   styleUrls: [

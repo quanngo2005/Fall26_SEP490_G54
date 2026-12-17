@@ -187,10 +187,6 @@
             <span class="metric-value font-mono" [ngClass]="criteriaToneClass()">{{criteriaValueText()}}</span>
           </app-metric-card>
 
-          <app-metric-card [label]="localization.evaluationForm.metricSlaTitle">
-            <span class="metric-value font-mono" [ngClass]="slaToneClass()">{{slaValueText()}}</span>
-          </app-metric-card>
-
           <app-metric-card [label]="localization.evaluationForm.metricRiskTitle">
             <span class="metric-value font-mono" [class.text-danger]="data.riskEvents.length > 0">{{data.riskEvents.length}}</span>
             <span class="metric-scale">{{localization.evaluationForm.metricRiskUnit}}</span>
@@ -330,8 +326,9 @@
           </section>
 
           <aside class="side-column">
-            <app-kpi-focus
+            <app-ranking-focus-kpi-card
               [title]="localization.evaluationForm.focusKpiTitle"
+              [badgeText]="focusKpis().length + ' KPI'"
               [kpis]="focusKpis()"
             />
 

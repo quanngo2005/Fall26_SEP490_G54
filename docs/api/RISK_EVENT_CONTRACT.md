@@ -62,6 +62,7 @@ Body (`CreateRiskEventRequestDto`), mọi trường bắt buộc:
 | `description` | string | không rỗng, tối đa 2000 ký tự |
 | `severity` | string | `LOW / MEDIUM / HIGH / CRITICAL`, không phân biệt hoa thường |
 | `occurredAt` | ISO 8601 có offset | không được ở tương lai |
+| `workCode` | string | mã công việc liên kết, bắt buộc, tối đa 50 ký tự và phải tồn tại trong hệ thống |
 
 Thành công: **201** với `Location: /risk-events/{id}`, envelope `status: 201`, `data` là `RiskEventDto` ở trạng thái `OPEN`, `recordedBy` là người gọi.
 

@@ -407,4 +407,44 @@ describe('EvaluationService', () => {
     expect(exportReq.request.responseType).toBe('blob');
     exportReq.flush(expectedBlob);
   });
+
+  it('loads and updates period ranking ratio config on /approvals/ratio-config', () => {
+    const mockResp = {
+      periodId: 'p11',
+      configuredRatios: { a1Percent: 10, a2Percent: 15, a3Percent: 15, bPercent: 45, cPercent: 15 },
+      deviationTolerancePercent: 5,
+      publishedAt: '2026-11-20T10:00:00Z',
+      realtimeRatios: { a1Percent: 12, a2Percent: 18, a3Percent: 10, bPercent: 45, cPercent: 15 },
+      realtimeStaffCount: 31,
+      realtimeCounts: { A1: 4, A2: 6, A3: 3, B: 14, C: 4 },
+    };
+
+    service.getPeriodRankingRatioConfig('p11').subscribe((cfg) => {
+      expect(cfg.realtimeStaffCount).toBe(31);
+      expect(cfg.deviationTolerancePercent).toBe(5);
+    });
+
+    const getReq = http.expectOne((r) => r.url === `${url}/approvals/ratio-config`);
+    expect(getReq.request.method).toBe('GET');
+    expect(getReq.request.params.get('periodId')).toBe('p11');
+    getReq.flush({ success: true, status: 200, data: mockResp });
+
+    service
+      .updatePeriodRankingRatioConfig({
+        periodId: 'p11',
+        a1Percent: 12,
+        a2Percent: 18,
+        a3Percent: 10,
+        bPercent: 45,
+        cPercent: 15,
+        deviationTolerancePercent: 5,
+      })
+      .subscribe((cfg) => {
+        expect(cfg.configuredRatios.a1Percent).toBe(10);
+      });
+
+    const putReq = http.expectOne(`${url}/approvals/ratio-config`);
+    expect(putReq.request.method).toBe('PUT');
+    putReq.flush({ success: true, status: 200, data: mockResp });
+  });
 });

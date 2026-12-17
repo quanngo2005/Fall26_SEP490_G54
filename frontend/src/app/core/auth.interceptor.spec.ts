@@ -115,7 +115,6 @@ describe('authInterceptor', () => {
       '/my-campaigns/c1/customers',
       '/notifications',
       '/transaction-imports',
-      '/ranking-slot-quotas',
     ]) {
       client.get(`${environment.apiUrl}${path}`).subscribe();
       const request = http.expectOne(`${environment.apiUrl}${path}`);

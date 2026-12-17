@@ -4,10 +4,11 @@
       <tr>
         <th class="stt-col">{{localization.evaluations.departmentRanking.colStt}}</th>
         <th class="id-col">{{localization.evaluations.departmentRanking.colId}}</th>
-        <th>{{localization.evaluations.departmentRanking.colName}}</th>
-        <th>{{localization.evaluations.departmentRanking.colStatus}}</th>
-        <th class="num-col">{{localization.evaluations.departmentRanking.colSla}}</th>
-        <th class="num-col">{{localization.evaluations.departmentRanking.colTarget}}</th>
+        <th class="name-col">{{localization.evaluations.departmentRanking.colName}}</th>
+        <th class="status-col">{{localization.evaluations.departmentRanking.colStatus}}</th>
+        <th class="num-col target-col">
+          {{localization.evaluations.departmentRanking.colTarget}}
+        </th>
         <th class="num-col incentive-col">
           {{localization.evaluations.departmentRanking.colIncentive}}
         </th>
@@ -21,7 +22,7 @@
         }
         <th class="tier-col">{{localization.evaluations.departmentRanking.colFinalTier}}</th>
         @if (adjusting()) {
-          <th>{{localization.evaluations.departmentRanking.colReason}}</th>
+          <th class="reason-col">{{localization.evaluations.departmentRanking.colReason}}</th>
         }
       </tr>
     </thead>
@@ -30,16 +31,25 @@
         <tr>
           <td class="stt-col font-mono">{{item.row.rank}}</td>
           <td class="id-col font-mono">{{item.row.employeeCode}}</td>
-          <td>
+          <td class="name-col">
             <button
               type="button"
               class="staff-name staff-link"
+              [class.staff-name-dm]="item.row.isDepartmentManager"
+              [title]="
+                item.row.isDepartmentManager
+                  ? localization.evaluations.departmentRanking.badgeDm
+                  : ''
+              "
               (click)="openEmployee.emit(item.row)"
             >
               {{item.row.fullName}}
             </button>
+            @if (item.row.isOnPip) {
+              <app-status-badge tone="warning">{{localization.evaluations.departmentRanking.badgePip}}</app-status-badge>
+            }
           </td>
-          <td>
+          <td class="status-col">
             @switch (item.row.evaluationStatus) {
               @case ('DRAFT') {
                 <app-status-badge tone="warning">{{localization.evaluationForm.statusDraft}}</app-status-badge>
@@ -50,31 +60,34 @@
               @case ('DISPUTED') {
                 <app-status-badge tone="danger">{{localization.evaluationForm.statusDisputed}}</app-status-badge>
               }
+              @case ('SUBMITTED') {
+                <app-status-badge tone="info">{{localization.evaluationForm.statusSubmitted}}</app-status-badge>
+              }
+              @case ('FINAL') {
+                <app-status-badge tone="success">{{localization.evaluationForm.statusFinal}}</app-status-badge>
+              }
+              @default {
+                <app-status-badge tone="neutral">{{localization.evaluationForm.statusNotStarted}}</app-status-badge>
+              }
             }
           </td>
-          <td class="num-col">
-            <div class="metric hover-card" (mouseenter)="placePopup($event, onTimeTip)">
-              <span class="font-mono hover-trigger">
-                {{item.row.onTimeSla.value === null
-                    ? emptyValue
-                    : formatNumber(item.row.onTimeSla.value, 1) + '%'}}
-              </span>
-              <div #onTimeTip class="hover-popup" role="tooltip">{{onTimeText(item.row)}}</div>
-              @if (item.row.onTimeSla.change !== null && item.row.onTimeSla.change !== 0) {
-                <span
-                  class="delta font-mono"
-                  [class.delta-good]="deltaTone(item.row.onTimeSla.change, true) === 'good'"
-                  [class.delta-bad]="deltaTone(item.row.onTimeSla.change, true) === 'bad'"
-                >
-                  {{item.row.onTimeSla.change > 0 ? '▲' : '▼'}}
-                  {{formatNumber(item.row.onTimeSla.change, 1)}}
-                </span>
-              }
-            </div>
-          </td>
-          <td class="num-col">
+          <td class="num-col target-col">
             <div class="hover-card" (mouseenter)="placePopup($event, criteriaTip)">
-              <span class="font-mono hover-trigger">
+              <span
+                class="font-mono hover-trigger"
+                [class.criteria-met]="
+                  item.row.achievedCriteria !== null &&
+                  item.row.totalCriteria !== null &&
+                  item.row.totalCriteria > 0 &&
+                  item.row.achievedCriteria >= item.row.totalCriteria
+                "
+                [class.criteria-unmet]="
+                  item.row.achievedCriteria !== null &&
+                  item.row.totalCriteria !== null &&
+                  item.row.totalCriteria > 0 &&
+                  item.row.achievedCriteria < item.row.totalCriteria
+                "
+              >
                 {{item.row.achievedCriteria === null
                     ? emptyValue
                     : item.row.achievedCriteria + '/' + item.row.totalCriteria}}
@@ -84,12 +97,30 @@
                 <table class="popup-table">
                   <tbody>
                     @for (criterion of item.row.criteria; track criterion.kpiName) {
-                      <tr>
-                        <td>{{criterion.kpiName}}</td>
+                      <tr [class.popup-focus-row]="isFocusCriterion(item.row, criterion)">
+                        <td>
+                          @if (isFocusCriterion(item.row, criterion)) {
+                            <span
+                              class="popup-focus-star"
+                              [title]="localization.evaluationForm.focusKpiTitle"
+                              aria-label="KPI trọng tâm"
+                              >★</span
+                            >
+                          }
+                          {{criterion.kpiName}}
+                        </td>
                         <td
                           class="num-col font-mono"
-                          [class.popup-good]="criterion.isAchieved"
+                          [class.popup-incentive]="criterion.isIncentiveEligible"
+                          [class.popup-good]="
+                            !criterion.isIncentiveEligible && criterion.isAchieved
+                          "
                           [class.popup-bad]="!criterion.isAchieved"
+                          [title]="
+                            criterion.isIncentiveEligible
+                              ? localization.evaluations.departmentRanking.colIncentive
+                              : ''
+                          "
                         >
                           {{criterion.actualValue === null
                               ? emptyValue
@@ -231,7 +262,6 @@
                     <option
                       [value]="tier"
                       [selected]="tier === item.finalTier"
-                      [disabled]="isTierLocked(item.row, tier)"
                       [title]="isTierLocked(item.row, tier) ? focusGateTooltip(item.row) : ''"
                     >
                       {{tier}}
@@ -248,21 +278,25 @@
             }
           </td>
           @if (adjusting()) {
-            <td>
+            <td class="reason-col">
               @if (item.isChanged) {
-                <input
-                  type="text"
-                  class="reason-input"
-                  [class.reason-missing]="item.isReasonMissing"
-                  [value]="item.reason"
+                <button
+                  type="button"
+                  class="reason-trigger-btn"
+                  [class.reason-trigger-missing]="item.isReasonMissing"
+                  [class.reason-trigger-filled]="!item.isReasonMissing && !!item.reason.trim()"
+                  [title]="item.reason || localization.evaluations.departmentRanking.reasonRequired"
                   [attr.aria-label]="localization.evaluations.departmentRanking.colReason"
-                  [placeholder]="
-                    item.isReasonMissing
-                      ? localization.evaluations.departmentRanking.reasonRequired
-                      : ''
-                  "
-                  (input)="onReasonInput(item.row, $event)"
-                />
+                  (click)="openReasonModal(item)"
+                >
+                  <span>
+                    {{item.reason.trim()
+                        ? 'Đã nhập'
+                        : item.isReasonMissing
+                          ? 'Thiếu lý do'
+                          : 'Nhập lý do'}}
+                  </span>
+                </button>
               }
             </td>
           }
@@ -271,3 +305,55 @@
     </tbody>
   </table>
 </div>
+
+@if (editingReasonItem(); as activeItem) {
+  <div
+    class="confirm-backdrop"
+    role="presentation"
+    (click)="closeReasonModal()"
+    (keydown.escape)="closeReasonModal()"
+  >
+    <div
+      class="confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reason-modal-title"
+      (click)="$event.stopPropagation()"
+      (keydown)="$event.stopPropagation()"
+    >
+      <h3 id="reason-modal-title" class="reason-modal-title">
+        {{localization.evaluations.departmentRanking.colReason}}
+      </h3>
+      <p class="reason-modal-subtitle">
+        <strong>{{activeItem.row.fullName}}</strong> ({{activeItem.row.employeeCode}}) ·
+        {{activeItem.row.systemTier || emptyValue}} → {{activeItem.finalTier || emptyValue}}
+      </p>
+      <textarea
+        class="reason-modal-textarea"
+        rows="4"
+        [readonly]="!editable()"
+        [value]="reasonDraft()"
+        [placeholder]="localization.evaluations.departmentRanking.reasonRequired"
+        (input)="onReasonDraftInput($any($event.target).value)"
+      ></textarea>
+      <div class="confirm-actions">
+        <button
+          type="button"
+          class="button button-secondary button-sm"
+          (click)="closeReasonModal()"
+        >
+          <span>Hủy</span>
+        </button>
+        @if (editable()) {
+          <button
+            type="button"
+            class="button button-primary button-sm"
+            (click)="confirmReasonModal()"
+          >
+            <span>Xong</span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}

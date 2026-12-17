@@ -96,46 +96,6 @@
   }
 }
 
-/* Position Filter Tabs */
-.position-tabs-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-
-  .position-tab-btn {
-    padding: 4px 10px;
-    background: #f8fafc;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #64748b;
-    cursor: pointer;
-    transition: all 0.15s ease;
-
-    &:hover {
-      background: #f1f5f9;
-      color: #0f172a;
-    }
-
-    &.active {
-      background: #002b49;
-      border-color: #002b49;
-      color: #fff;
-    }
-
-    .dispute-hidden-tag {
-      font-size: 11px;
-      background: #fef3c7;
-      color: #92400e;
-      padding: 1px 4px;
-      border-radius: 4px;
-      margin-left: 4px;
-    }
-  }
-}
-
 .staff-scroll {
   max-height: 640px;
   overflow-y: auto;

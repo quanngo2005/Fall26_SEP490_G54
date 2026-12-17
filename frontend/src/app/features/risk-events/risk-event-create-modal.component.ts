@@ -35,6 +35,7 @@ export interface RiskEventPreset {
 }
 
 const MAX_PENALTY = 100;
+const MAX_WORK_CODE = 50;
 const MAX_DESCRIPTION = 2000;
 
 /**
@@ -110,6 +111,10 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
     const points = this.penalty();
     return points !== null && points > 0 && points <= MAX_PENALTY;
   });
+  protected readonly workValid = computed(() => {
+    const length = this.workCode().trim().length;
+    return length > 0 && length <= MAX_WORK_CODE;
+  });
   protected readonly descriptionValid = computed(() => {
     const length = this.description().trim().length;
     return length > 0 && length <= MAX_DESCRIPTION;
@@ -121,6 +126,7 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
       this.typeValid() &&
       this.severityValid() &&
       this.penaltyValid() &&
+      this.workValid() &&
       this.descriptionValid(),
   );
 
@@ -193,7 +199,7 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
         severity: this.severity() as RiskSeverity,
         occurredAt: occurredAtOf(this.occurredOn()),
         penaltyPoints: this.penalty() as number,
-        ...(work ? { workCode: work } : {}),
+        workCode: work,
         record: this.recordNow(),
       })
       .pipe(

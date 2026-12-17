@@ -13,7 +13,6 @@ import {
   switchMap,
   tap,
 } from 'rxjs';
-import { AppealSubmitModalComponent } from '../appeals/appeal-submit-modal.component';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
 import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -55,7 +54,6 @@ const BADGE_TONE: Readonly<Record<BadgeTone, StatusBadgeTone>> = {
     TablePaginationComponent,
     UiSelectComponent,
     MySubmissionDrawerComponent,
-    AppealSubmitModalComponent,
     AppDatePipe,
   ],
   templateUrl: './my-submissions.component.html',
@@ -90,7 +88,6 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
   protected readonly detail = signal<MySubmissionDetail | null>(null);
   protected readonly detailLoading = signal(false);
   protected readonly detailFailed = signal(false);
-  protected readonly appealFor = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
 
   protected readonly selectedItem = computed(
@@ -251,18 +248,6 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
   /** Shows an earlier version of the selected work; the list keeps pointing at the latest one. */
   protected viewVersion(submissionId: string): void {
     this.loadDetail.next(submissionId);
-  }
-
-  protected openAppeal(submissionId: string): void {
-    this.appealFor.set(submissionId);
-  }
-
-  protected onAppealed(): void {
-    const appealedId = this.appealFor() ?? this.selectedId();
-    this.appealFor.set(null);
-    this.notice.set(this.localization.submissions.appealSent);
-    this.reload.next();
-    if (appealedId) this.loadDetail.next(appealedId);
   }
 
   protected badge(item: MySubmissionListItem): { tone: StatusBadgeTone; label: string } {

@@ -285,21 +285,6 @@ FROM seed_work_verification v
 WHERE s.id = v.submission_id AND s.status = 'SUBMITTED'
   AND v.decision IN ('APPROVED', 'REJECTED', 'NEED_MORE_INFO');
 
-INSERT INTO appeal (id, employee_id, result_submission_id, status, reason, filed_at, resolved_by, decided_at, note, updated_at)
-SELECT md5('seed-sales-appeal:' || v.submission_id)::uuid, v.employee_id, v.submission_id, v.appeal_status::appeal_status,
-       'Đề nghị kiểm tra lại chứng từ đã nộp.', v.verified_at + clock.filed_offset,
-       CASE WHEN v.appeal_status IN ('ACCEPTED', 'REJECTED') THEN bm.id END,
-       CASE WHEN v.appeal_status IN ('ACCEPTED', 'REJECTED') THEN v.verified_at + clock.decided_offset END,
-       CASE v.appeal_status WHEN 'ACCEPTED' THEN 'Đã xác nhận lại chứng từ.'
-            WHEN 'REJECTED' THEN 'Giữ nguyên kết quả thẩm định.' END,
-       v.verified_at + clock.decided_offset
-FROM seed_work_verification v
-JOIN employee bm ON bm.employee_code = 'NV001'
-CROSS JOIN LATERAL (SELECT CASE WHEN v.appeal_status = 'ACCEPTED' THEN interval '-15 minutes' ELSE interval '1 hour' END AS filed_offset,
-                           CASE WHEN v.appeal_status = 'ACCEPTED' THEN interval '0 hours' ELSE interval '2 hours' END AS decided_offset) clock
-WHERE v.appeal_status IS NOT NULL
-ON CONFLICT DO NOTHING;
-
 CREATE TEMP TABLE seed_approved_work ON COMMIT DROP AS
 SELECT v.*, md5('seed-sales-result:' || v.verification_id)::uuid AS result_id,
        md5('seed-sales-import:' || v.period_code || ':' || v.verifier_code)::uuid AS batch_id,
@@ -467,30 +452,34 @@ WITH totals AS (
 ), ranked AS (
     SELECT c.*, row_number() OVER (PARTITION BY c.department_id, c.period_id ORDER BY c.score DESC, c.employee_code) AS rank
     FROM candidates c
-), department_slots AS (
-    SELECT q.department_id, q.tier_code,
-           row_number() OVER (PARTITION BY q.department_id ORDER BY q.tier_code, n) AS slot
-    FROM ranking_slot_quota q CROSS JOIN LATERAL generate_series(1, q.headcount) n
-    WHERE q.evaluation_period_id IS NULL AND NOT q.is_deleted
 ), assigned AS (
-    SELECT c.*, slot.tier_code,
-           row_number() OVER (PARTITION BY c.unit_id, c.period_id, slot.tier_code ORDER BY c.rank) AS unit_slot
+    SELECT c.*,
+           COALESCE(
+               (SELECT t.tier_code FROM ranking_tier_threshold t
+                WHERE c.score >= t.min_score
+                ORDER BY t.min_score DESC LIMIT 1),
+               CASE WHEN c.score >= 95 THEN 'A1'
+                    WHEN c.score >= 88 THEN 'A2'
+                    WHEN c.score >= 80 THEN 'A3'
+                    WHEN c.score >= 65 THEN 'B'
+                    ELSE 'C' END) AS tier_code
     FROM ranked c
-    LEFT JOIN department_slots slot ON slot.department_id = c.department_id AND slot.slot = c.rank
 ), inserted AS (
     INSERT INTO performance_evaluation (id, employee_id, evaluation_period_id, evaluation_profile_id,
         total_score, status, calculated_at, approved_at, comment, updated_at)
     SELECT c.evaluation_id, c.employee_id, c.period_id, c.profile_id, c.score, c.status, c.calculated_at,
            CASE WHEN c.status = 'FINAL' THEN c.calculated_at + interval '1 day' END,
            'Đánh giá Sales mẫu / ' || c.period_code ||
-           CASE WHEN c.tier_code IS NOT NULL AND (c.unit_id = c.department_id OR c.unit_slot <= q.headcount)
+           CASE WHEN c.tier_code IS NOT NULL
                 THEN E'\n<!-- CALIBRATION_JSON: ' || json_build_object('CalibratedTier', c.tier_code,
-                     'Reason', 'Xếp hạng mẫu theo điểm và suất của đơn vị.', 'CoachingFlag', false)::text || ' -->'
+                     'Reason', 'Xếp hạng mẫu theo điểm và ma trận ngưỡng của kỳ.', 'CoachingFlag', false)::text || ' -->'
+                ELSE '' END ||
+           CASE WHEN c.period_code = '2026-11'
+                     AND c.department_id = (SELECT id FROM department WHERE code = 'CN-HN-TS' LIMIT 1)
+                THEN E'\n<!-- RECALIBRATION_REASON: Tỷ lệ hạng A của phòng vượt ngưỡng cho phép, đề nghị Trưởng phòng rà soát lại tiêu chí KPI trọng tâm và giải trình rõ trước khi gửi lại. -->'
                 ELSE '' END,
            c.calculated_at
     FROM assigned c
-    LEFT JOIN ranking_slot_quota q ON q.department_id = c.unit_id AND q.tier_code = c.tier_code
-        AND q.evaluation_period_id IS NULL AND NOT q.is_deleted
     ON CONFLICT DO NOTHING RETURNING id
 ) INSERT INTO seed_evaluation_inserted SELECT id FROM inserted;
 
@@ -541,5 +530,46 @@ JOIN performance_evaluation pe ON pe.id = c.evaluation_id
 CROSS JOIN (VALUES ('CALCULATED', 'DRAFT', 'CALCULATED', interval '0 days'),
                    ('STATUS_CHANGED', 'CALCULATED', 'FINAL', interval '1 day')) h(action, from_status, to_status, offset_time)
 WHERE h.action = 'CALCULATED' OR c.status = 'FINAL'
+ON CONFLICT DO NOTHING;
+
+-- Seed sample 2-level evaluation appeals (WORK & RISK_EVENT) for demo period 2026-10
+INSERT INTO appeal (
+    id, employee_id, performance_evaluation_id, appeal_type, work_id, risk_event_id,
+    status, reason, filed_at, forwarded_by, forwarded_at, dm_note,
+    resolved_by, decided_at, submitted_to_ho_at, note, updated_at)
+SELECT md5('seed-eval-work-appeal:' || c.evaluation_id)::uuid,
+       c.employee_id, c.evaluation_id, 'WORK', w.id, NULL,
+       'ACCEPTED'::appeal_status,
+       'Đối chiếu mã CIF và kết quả giao dịch Core Banking bị lệch với chứng từ thực tế.',
+       c.calculated_at + interval '1 hour',
+       c.manager_id, c.calculated_at + interval '2 hours', 'Đã kiểm tra chứng từ, đề nghị BM gửi Hội sở đồng bộ.',
+       bm.id, c.calculated_at + interval '4 hours', c.calculated_at + interval '4 hours',
+       'Đã gửi Hội sở đồng bộ lại kết quả Core Banking.', c.calculated_at + interval '4 hours'
+FROM seed_evaluation_case c
+JOIN employee bm ON bm.employee_code = 'NV001'
+JOIN LATERAL (
+    SELECT wk.id FROM work wk
+    WHERE wk.assignee_employee_id = c.employee_id
+    ORDER BY wk.assigned_at DESC LIMIT 1
+) w ON TRUE
+WHERE c.period_code = '2026-10' AND c.employee_code = 'NV003'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO appeal (
+    id, employee_id, performance_evaluation_id, appeal_type, work_id, risk_event_id,
+    status, reason, filed_at, forwarded_by, forwarded_at, dm_note,
+    resolved_by, decided_at, submitted_to_ho_at, note, updated_at)
+SELECT md5('seed-eval-risk-appeal:' || c.evaluation_id)::uuid,
+       c.employee_id, c.evaluation_id, 'RISK_EVENT', NULL, r.id,
+       'REJECTED'::appeal_status,
+       'Đề nghị QA rà soát lại sự kiện rủi ro vì đã bổ sung hồ sơ khách hàng đúng hạn.',
+       c.calculated_at + interval '1 hour',
+       c.manager_id, c.calculated_at + interval '2 hours', 'Chuyển QA kiểm tra lại chứng từ khắc phục.',
+       qa.id, c.calculated_at + interval '5 hours', NULL,
+       'Hồ sơ bổ sung sau thời điểm chốt kiểm tra, giữ nguyên sự kiện rủi ro.', c.calculated_at + interval '5 hours'
+FROM seed_evaluation_case c
+JOIN risk_event r ON r.code = 'EVL-RISK-' || c.period_code || '-' || c.employee_code
+JOIN employee qa ON qa.employee_code = 'NV002'
+WHERE c.period_code = '2026-10' AND c.employee_code = 'NV020'
 ON CONFLICT DO NOTHING;
 

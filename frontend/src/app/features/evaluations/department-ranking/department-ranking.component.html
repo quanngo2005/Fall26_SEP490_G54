@@ -51,25 +51,43 @@
           >
             {{localization.evaluations.departmentRanking.exportExcel}}
           </button>
-          <button
-            type="button"
-            [class]="isTeam() ? 'button button-primary' : 'button button-secondary'"
-            [disabled]="saving() || !board()"
-            (click)="saveDraft()"
-          >
-            {{isTeam()
-                ? localization.evaluations.departmentRanking.saveProposal
-                : localization.evaluations.departmentRanking.saveDraft}}
-          </button>
-          @if (!isTeam()) {
+          @if (!isPeriodLocked() && !isAllFinal()) {
             <button
               type="button"
-              class="button button-primary"
-              [disabled]="sending() || !board()"
-              (click)="openConfirmSend()"
+              class="button button-secondary"
+              [disabled]="bulkCalculating() || !canBulkCalculate()"
+              (click)="bulkCalculate()"
             >
-              {{localization.evaluations.departmentRanking.sendToDirector}}
+              {{localization.evaluations.departmentRanking.bulkCalculate}}
             </button>
+            <button
+              type="button"
+              [class]="isTeam() ? 'button button-primary' : 'button button-secondary'"
+              [disabled]="saving() || !board()"
+              (click)="saveDraft()"
+            >
+              {{isTeam()
+                  ? localization.evaluations.departmentRanking.saveProposal
+                  : localization.evaluations.departmentRanking.saveDraft}}
+            </button>
+            @if (!isTeam()) {
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="publishingNumbers() || !canPublishNumbers()"
+                (click)="publishNumbers()"
+              >
+                {{localization.evaluations.departmentRanking.publishNumbers}}
+              </button>
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="sending() || !board()"
+                (click)="openConfirmSend()"
+              >
+                {{localization.evaluations.departmentRanking.sendToDirector}}
+              </button>
+            }
           }
         </div>
       </header>
@@ -96,14 +114,20 @@
           (modeChange)="onCompareModeChanged($event)"
         />
         @if (board(); as data) {
-          <div
-            class="lock-notice"
-            [class.lock-notice-sent]="lockNoticeTone() === 'sent'"
-            [class.lock-notice-locked]="lockNoticeTone() === 'locked'"
-            role="status"
-          >
-            {{lockNoticeText()}}
-          </div>
+          @if (isPeriodLocked()) {
+            <div class="lock-notice lock-notice-locked" role="status">
+              {{localization.evaluations.departmentRanking.staticLockedBanner}}
+            </div>
+          } @else {
+            <div
+              class="lock-notice"
+              [class.lock-notice-sent]="lockNoticeTone() === 'sent'"
+              [class.lock-notice-locked]="lockNoticeTone() === 'locked'"
+              role="status"
+            >
+              {{lockNoticeText()}}
+            </div>
+          }
         }
       </div>
 
@@ -147,24 +171,26 @@
                     (valueChange)="onCompositeSortSelected($event)"
                   />
                 </div>
-                <button
-                  type="button"
-                  class="button"
-                  [class.button-primary]="!adjusting()"
-                  [class.button-secondary]="adjusting()"
-                  [disabled]="!lockReached() || !isCurrentPeriod() || saving()"
-                  (click)="toggleAdjusting()"
-                >
-                  {{adjusting()
-                      ? localization.evaluations.departmentRanking.cancelAdjust
-                      : localization.evaluations.departmentRanking.adjust}}
-                </button>
+                @if (!isPeriodLocked() && !isAllFinal()) {
+                  <button
+                    type="button"
+                    class="button"
+                    [class.button-primary]="!adjusting()"
+                    [class.button-secondary]="adjusting()"
+                    [disabled]="!lockReached() || !isCurrentPeriod() || saving()"
+                    (click)="toggleAdjusting()"
+                  >
+                    {{adjusting()
+                        ? localization.evaluations.departmentRanking.cancelAdjust
+                        : localization.evaluations.departmentRanking.adjust}}
+                  </button>
+                }
               </div>
             </div>
             <app-department-ranking-staff-table
               [rows]="staffTableRows()"
-              [adjusting]="adjusting()"
-              [editable]="isCurrentPeriod()"
+              [adjusting]="adjusting() && !isPeriodLocked() && !isAllFinal()"
+              [editable]="isCurrentPeriod() && !isPeriodLocked() && !isAllFinal()"
               (tierChange)="onStaffTierChange($event)"
               (reasonChange)="onStaffReasonChange($event)"
               (openEmployee)="openEmployeeForm($event)"
@@ -173,14 +199,31 @@
           </article>
 
           <div class="side-panels">
-            <app-kpi-focus
+            @if (data.bmRejectionReason; as bmReason) {
+              <section class="bm-rejection-card" role="alert">
+                <div class="bm-rejection-head">
+                  <app-layout-icon name="riskEvents" class="bm-rejection-icon" />
+                  <h3 class="bm-rejection-title">
+                    {{localization.evaluations.departmentRanking.bmRejectionTitle}}
+                  </h3>
+                </div>
+                <p class="bm-rejection-body">{{bmReason}}</p>
+                <p class="bm-rejection-hint">
+                  {{localization.evaluations.departmentRanking.bmRejectionHint}}
+                </p>
+              </section>
+            }
+
+            <app-ranking-focus-kpi-card
               [title]="localization.evaluationForm.focusKpiTitle"
+              [badgeText]="(data.focusKpis?.length ?? 0) + ' KPI'"
               [kpis]="data.focusKpis ?? []"
+              [emptyText]="'Phòng ban này chưa được giao target cho KPI trọng tâm nào trong kỳ.'"
             />
 
             <article class="panel tier-panel">
               <app-department-ranking-tier-table
-                [title]="localization.evaluations.departmentRanking.tierCardTitle"
+                [title]="'Phân bố xếp hạng phòng'"
                 [tierTableRows]="tierTableRows()"
                 [totalSlots]="totalSlots()"
                 [totalActual]="totalActual()"
@@ -190,6 +233,35 @@
                 [showBlockers]="!!board()"
                 [emptyValue]="emptyValue"
               />
+
+              @if (needsDepartmentDeviationReason()) {
+                <div class="alert-banner warning" role="alert">
+                  <span>
+                    {{i18n.translate('evaluations.departmentRanking.ratioDeviationWarning', {
+                        tiers: liveExceededRatioTiers().join(', '),
+                        tolerance: data.deviationTolerancePercent ?? 0,
+                      })}}
+                  </span>
+                </div>
+              }
+              @if (needsDepartmentDeviationReason() || departmentDeviationReason()) {
+                <div class="deviation-reason-box">
+                  <label for="dept-deviation-reason" class="meta">
+                    {{localization.evaluations.departmentRanking.departmentDeviationReasonLabel}}
+                  </label>
+                  <textarea
+                    id="dept-deviation-reason"
+                    rows="3"
+                    [disabled]="!isCurrentPeriod() || data.isSentToDirector"
+                    [placeholder]="
+                      localization.evaluations.departmentRanking
+                        .departmentDeviationReasonPlaceholder
+                    "
+                    [value]="departmentDeviationReason()"
+                    (input)="departmentDeviationReason.set($any($event.target).value)"
+                  ></textarea>
+                </div>
+              }
             </article>
           </div>
         </section>

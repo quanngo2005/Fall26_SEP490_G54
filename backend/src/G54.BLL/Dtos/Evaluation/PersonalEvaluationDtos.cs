@@ -56,7 +56,12 @@ public sealed record PersonalEvaluationViewDto(
     EvaluationSlaSummaryDto? SlaSummary = null,
     int RiskCount = 0,
     IReadOnlyList<EvaluationRiskEventDto>? RiskEvents = null,
-    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null);
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null,
+    Guid? EvaluationId = null,
+    string PeriodStatus = "OPEN",
+    bool IsStaticSnapshot = false,
+    DateTimeOffset? NumbersPublishedAt = null,
+    int AppealWindowDays = 0);
 
 public sealed record PersonalCriteriaLedgerItemDto(
     Guid Id,

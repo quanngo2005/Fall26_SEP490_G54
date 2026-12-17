@@ -91,6 +91,14 @@ describe('DepartmentRankingStaffTableComponent', () => {
     } as unknown as Event);
     expect(reasonSpy).toHaveBeenCalledWith({ row: sampleStaff, reason: 'Lý do mới' });
 
+    // Reason modal open -> draft -> confirm
+    component.openReasonModal(tableRows[0]);
+    expect(component.editingReasonItem()).toBe(tableRows[0]);
+    component.onReasonDraftInput('  Lý do qua popup  ');
+    component.confirmReasonModal();
+    expect(reasonSpy).toHaveBeenCalledWith({ row: sampleStaff, reason: 'Lý do qua popup' });
+    expect(component.editingReasonItem()).toBeNull();
+
     expect(component.isTierLocked(sampleStaff, 'A1')).toBeTrue();
     expect(component.isTierLocked(sampleStaff, 'A2')).toBeFalse();
     expect(component.isTierLocked(sampleStaff, 'B')).toBeFalse();

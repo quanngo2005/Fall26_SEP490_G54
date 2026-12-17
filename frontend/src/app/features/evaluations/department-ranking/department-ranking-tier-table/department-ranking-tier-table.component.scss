@@ -105,23 +105,6 @@
   }
 }
 
-.quota-input {
-  width: 54px;
-  padding: 3px 6px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font-size: 13px;
-  text-align: right;
-  background: #ffffff;
-  color: #0f172a;
-
-  &:focus {
-    outline: none;
-    border-color: #2563eb;
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
-  }
-}
-
 .quota-input-group,
 .quota-display-group {
   display: inline-flex;
@@ -169,6 +152,16 @@
 
 .text-over-quota {
   color: #dc2626;
+  font-weight: 700;
+}
+
+.ratio-ok {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.ratio-over {
+  color: #ea580c;
   font-weight: 700;
 }
 

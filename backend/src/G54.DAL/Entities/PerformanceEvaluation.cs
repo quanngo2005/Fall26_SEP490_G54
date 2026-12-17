@@ -36,6 +36,24 @@ public partial class PerformanceEvaluation
     /// <summary>When the score became disputed (pending); null otherwise.</summary>
     public DateTimeOffset? DisputedAt { get; set; }
 
+    /// <summary>When DM published locked numbers for employee review &amp; appeal window.</summary>
+    public DateTimeOffset? NumbersPublishedAt { get; set; }
+
+    /// <summary>Persisted final ranking tier (A1, A2, A3, B, C, D) set on BM Publish/Finalize.</summary>
+    public string? FinalTier { get; set; }
+
+    /// <summary>Department ID at the time of evaluation (supports mid-period transfer/appointment in Quarter/Year periods).</summary>
+    public Guid? DepartmentId { get; set; }
+
+    /// <summary>Static JSON snapshot frozen on period hard-lock so locked periods never recalculate dynamically.</summary>
+    public string? SnapshotJson { get; set; }
+
+    /// <summary>Department-level justification recorded by DM when department tier ratios exceed the branch tolerance band.</summary>
+    public string? DepartmentDeviationReason { get; set; }
+
+    public virtual Department? Department { get; set; }
+
+    public virtual ICollection<Appeal> Appeals { get; set; } = new List<Appeal>();
 
     public virtual Employee Employee { get; set; } = null!;
 

@@ -1,0 +1,251 @@
+.modal-dialog.appeal-dialog {
+  max-width: 1180px;
+  width: min(1180px, 96vw);
+  height: min(880px, 94vh);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+
+  .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    padding: 18px 24px;
+  }
+}
+
+.appeal-type-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.appeal-type-btn {
+  flex: 1;
+  padding: 11px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: #94a3b8;
+    background: #f1f5f9;
+  }
+
+  &.is-active {
+    background: #eff6ff;
+    border-color: #1a73e8;
+    color: #1d4ed8;
+    box-shadow: 0 0 0 1px rgba(26, 115, 232, 0.15);
+  }
+}
+
+.appeal-search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.appeal-work-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 14px;
+}
+
+.appeal-work-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover {
+    border-color: #94a3b8;
+    background: #f8fafc;
+  }
+
+  &.is-selected {
+    border-color: #1a73e8;
+    background: #eff6ff;
+  }
+}
+
+.appeal-work-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.appeal-work-code {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.appeal-work-title {
+  font-size: 13px;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.appeal-work-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.appeal-work-option .appeal-work-badges {
+  margin-bottom: 0;
+}
+
+.appeal-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+
+  &.chip-warn {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  &.chip-ok {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  &.chip-danger {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+
+  &.chip-neutral {
+    background: #f1f5f9;
+    color: #475569;
+  }
+}
+
+.appeal-compare-card,
+.appeal-risk-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: #f8fafc;
+}
+
+.appeal-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 10px;
+}
+
+.appeal-compare-wrap {
+  overflow-x: auto;
+}
+
+.appeal-compare-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 13px;
+
+  th,
+  td {
+    width: 33.333%;
+    padding: 9px 12px;
+    border: 1px solid #e2e8f0;
+    text-align: left;
+    word-break: break-word;
+  }
+
+  th {
+    background: #f1f5f9;
+    color: #475569;
+    font-weight: 600;
+  }
+
+  tr.is-match td.compare-val {
+    background: #f0fdf4;
+    color: #15803d;
+    font-weight: 600;
+  }
+
+  tr.is-mismatch td.compare-val {
+    background: #fef2f2;
+    color: #b91c1c;
+    font-weight: 600;
+  }
+}
+
+.appeal-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 14px;
+  font-size: 13px;
+}
+
+.appeal-risk-desc {
+  margin: 0;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.appeal-info-banner {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 13px;
+}
+
+.appeal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.appeal-textarea {
+  height: auto;
+  padding: 10px 12px;
+  resize: vertical;
+}

@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AuthenticatedUser } from '../../core/auth.models';
+import { AppealService } from '../../core/appeal.service';
 import { AuthService } from '../../core/auth.service';
 import { EvaluationService } from '../../core/evaluation.service';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -274,11 +275,87 @@ describe('MyEvaluationComponent', () => {
     getPeriodFocusKpis: () => of({ periodId: '', focusKpis: [] }),
   };
 
+  const mockAppealService = {
+    getEligibleWorks: jasmine.createSpy('getEligibleWorks').and.returnValue(
+      of([
+        {
+          workId: 'w-1',
+          workCode: 'WK-1001',
+          workTitle: 'Mở thẻ tín dụng',
+          workStatus: 'COMPLETED',
+          workTypeName: 'Thẻ tín dụng',
+          productCode: 'CC-GOLD',
+          customerName: 'Nguyễn Văn A',
+          customerCif: 'CIF-001',
+          targetValue: 50000000,
+          latestSubmissionValue: 50000000,
+          hasDiscrepancy: true,
+          discrepancyCodes: ['CUSTOMER_CIF_MISMATCH'],
+          hasOpenAppeal: false,
+          transactions: [
+            {
+              transactionCode: 'TX-01',
+              status: 'NOT_MATCHED',
+              reason: 'CUSTOMER_CIF_MISMATCH',
+              productCode: 'CC-GOLD',
+              amount: 50000000,
+              coreCustomerCif: 'CIF-999',
+            },
+          ],
+        },
+        {
+          workId: 'w-2',
+          workCode: 'WK-1002',
+          workTitle: 'Huy động tiền gửi',
+          workStatus: 'COMPLETED',
+          workTypeName: 'Tiền gửi',
+          productCode: 'DEP-01',
+          customerName: 'Trần Thị B',
+          customerCif: 'CIF-002',
+          targetValue: 100000000,
+          latestSubmissionValue: 100000000,
+          hasDiscrepancy: false,
+          discrepancyCodes: [],
+          hasOpenAppeal: false,
+          transactions: [
+            {
+              transactionCode: 'TX-02',
+              status: 'MATCHED',
+              reason: null,
+              productCode: 'DEP-01',
+              amount: 100000000,
+              coreCustomerCif: 'CIF-002',
+            },
+          ],
+        },
+      ]),
+    ),
+    getEligibleRiskEvents: jasmine.createSpy('getEligibleRiskEvents').and.returnValue(
+      of([
+        {
+          riskEventId: 'r-1',
+          code: 'RE-2026-01',
+          eventType: 'COMPLIANCE',
+          severity: 'MEDIUM',
+          status: 'ACTIVE',
+          description: 'Thiếu chữ ký khách hàng trên phụ lục',
+          penaltyPoints: 5,
+          occurredAt: '2026-10-12T00:00:00+07:00',
+          recordedAt: '2026-10-13T09:00:00+07:00',
+          recordedByName: 'QA Officer',
+          hasOpenAppeal: false,
+        },
+      ]),
+    ),
+    createForEvaluation: jasmine.createSpy('createForEvaluation').and.returnValue(of({})),
+  };
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MyEvaluationComponent],
       providers: [
         provideRouter([]),
+        { provide: AppealService, useValue: mockAppealService },
         {
           provide: AuthService,
           useValue: {
@@ -310,21 +387,20 @@ describe('MyEvaluationComponent', () => {
     expect(badgeEl.nativeElement.textContent).toContain('Đã công bố');
   });
 
-  it('renders 5 summary metric cards with initial Q2 values matching /form plus peer ranking in side column', () => {
+  it('renders 5 summary metric cards (without SLA) with peer ranking to the left of tier', () => {
     const cards = fixture.debugElement.queryAll(By.css('.metric-grid app-metric-card'));
     expect(cards.length).toBe(5);
 
     const sideRankingCard = fixture.debugElement.query(By.css('.side-column app-metric-card'));
-    expect(sideRankingCard).toBeTruthy();
+    expect(sideRankingCard).toBeNull();
 
     const values = fixture.debugElement.queryAll(By.css('.metric-value'));
     expect(values[0].nativeElement.textContent.trim()).toBe('82,00');
     expect(values[1].nativeElement.textContent.trim()).toBe('3 / 4');
-    expect(values[2].nativeElement.textContent.trim()).toBe('85,0%');
-    expect(values[3].nativeElement.textContent.trim()).toBe('0');
+    expect(values[2].nativeElement.textContent.trim()).toBe('0');
+    expect(values[3].nativeElement.textContent.trim()).toBe('Top 40%');
     expect(values[4].nativeElement.textContent.trim()).toBe('Hạng A2');
     expect(values[4].classes['tier-a']).toBeTrue();
-    expect(values[5].nativeElement.textContent.trim()).toBe('Top 40%');
   });
 
   it('renders all KPI criteria table rows, 6 ordered columns, and modifiers', () => {
@@ -362,9 +438,72 @@ describe('MyEvaluationComponent', () => {
     expect(values[4].classes['tier-b']).toBeTrue();
   });
 
-  it('does not render an appeal button on the personal evaluation page', () => {
+  it('renders appeal button when evaluationId and canAppeal are true, supports WORK & RISK_EVENT appeals, and hides when static locked', () => {
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))).toBeNull();
+    mockAppealService.createForEvaluation.calls.reset();
+
+    component['evaluation'].set({
+      ...mockEvalData,
+      status: 'CALCULATED',
+      canAppeal: true,
+      evaluationId: 'eval-1',
+      isStaticSnapshot: false,
+    });
+    fixture.detectChanges();
     const appealBtn = fixture.debugElement.query(By.css('.appeal-btn'));
-    expect(appealBtn).toBeNull();
+    expect(appealBtn).toBeTruthy();
+
+    component.openAppealModal();
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.appeal-dialog'))).toBeTruthy();
+    expect(mockAppealService.getEligibleWorks).toHaveBeenCalledWith('eval-1', undefined);
+    expect(mockAppealService.getEligibleRiskEvents).toHaveBeenCalledWith('eval-1');
+
+    // Selecting a matched work disables submit and shows matched notice
+    component.selectAppealWork('w-2');
+    fixture.detectChanges();
+    expect(component.canSubmitSelectedAppeal()).toBeFalse();
+
+    // Selecting a work with discrepancy enables submit
+    component.selectAppealWork('w-1');
+    fixture.detectChanges();
+    expect(component.canSubmitSelectedAppeal()).toBeTrue();
+    component.appealReason.set('Sai mã CIF trên Core Banking');
+    component.submitEvaluationAppeal();
+    expect(mockAppealService.createForEvaluation).toHaveBeenCalledTimes(1);
+    const workForm: FormData = mockAppealService.createForEvaluation.calls.mostRecent().args[1];
+    expect(workForm.get('appealType')).toBe('WORK');
+    expect(workForm.get('workId')).toBe('w-1');
+
+    // Switch to RISK_EVENT appeal (restore evaluationId after mock loadEvaluation)
+    component['evaluation'].set({
+      ...mockEvalData,
+      status: 'CALCULATED',
+      canAppeal: true,
+      evaluationId: 'eval-1',
+      isStaticSnapshot: false,
+    });
+    component.openAppealModal();
+    component.selectAppealType('RISK_EVENT');
+    component.selectAppealRiskEvent('r-1');
+    fixture.detectChanges();
+    expect(component.canSubmitSelectedAppeal()).toBeTrue();
+    component.appealReason.set('Đã bổ sung chữ ký khách hàng');
+    component.submitEvaluationAppeal();
+    expect(mockAppealService.createForEvaluation).toHaveBeenCalledTimes(2);
+    const riskForm: FormData = mockAppealService.createForEvaluation.calls.mostRecent().args[1];
+    expect(riskForm.get('appealType')).toBe('RISK_EVENT');
+    expect(riskForm.get('riskEventId')).toBe('r-1');
+
+    component['evaluation'].set({
+      ...mockEvalData,
+      status: 'FINAL',
+      canAppeal: false,
+      evaluationId: 'eval-1',
+      isStaticSnapshot: true,
+    });
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))?.nativeElement.disabled).toBeTrue();
   });
 
   it('opens and closes drilldown ledger modal for clickable KPI rows', () => {
@@ -548,10 +687,10 @@ describe('MyEvaluationComponent', () => {
     fixture.detectChanges();
 
     const values = fixture.debugElement.queryAll(By.css('.metric-value'));
+    expect(values[3].nativeElement.textContent.trim()).toBe('-');
     expect(values[4].nativeElement.textContent.trim()).toBe('-');
     expect(values[4].classes['tier-a']).toBeFalsy();
     expect(component.tierPillText()).toBeNull();
-    expect(values[5].nativeElement.textContent.trim()).toBe('-');
     expect(component.departmentRankingDetail()).toBeNull();
   });
 
@@ -678,17 +817,21 @@ describe('MyEvaluationComponent', () => {
     );
     expect(notice.nativeElement.textContent).toContain('25/11/2026');
 
-    // 2. DISPUTED
+    // 2. DISPUTED (appeal button remains visible while appeal window is active)
     (evalService.getPersonalEvaluation as jasmine.Spy).and.returnValue(
       of({
         ...mockEvalData,
+        evaluationId: 'eval-1',
         status: 'DISPUTED',
+        canAppeal: true,
+        appealRemainingDays: 3,
       }),
     );
     component.loadEvaluation('2026-11');
     fixture.detectChanges();
     notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
     expect(notice.nativeElement.textContent).toContain('Đang xử lý khiếu nại');
+    expect(fixture.debugElement.query(By.css('.appeal-btn'))).not.toBeNull();
 
     // 3. SUBMITTED
     (evalService.getPersonalEvaluation as jasmine.Spy).and.returnValue(
@@ -713,5 +856,127 @@ describe('MyEvaluationComponent', () => {
     fixture.detectChanges();
     notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
     expect(notice.nativeElement.textContent).toContain('ghi nhận chính thức vào hồ sơ nhân sự');
+  });
+
+  it('renders 5 metric cards in the evaluation summary grid', () => {
+    const evalService = TestBed.inject(EvaluationService);
+    spyOn(evalService, 'getPersonalEvaluation').and.returnValue(of(mockEvalData));
+    component.loadEvaluation('2026-11');
+    fixture.detectChanges();
+
+    const cards = fixture.debugElement.queryAll(By.css('.metric-grid app-metric-card'));
+    expect(cards.length).toBe(5);
+  });
+
+  it('shows linked KPIs for selected work and single risk-event list with evidence files in appeal modal', () => {
+    const evalService = TestBed.inject(EvaluationService);
+    spyOn(evalService, 'getPersonalEvaluation').and.returnValue(
+      of({
+        ...mockEvalData,
+        evaluationId: 'eval-1',
+        canAppeal: true,
+        appealRemainingDays: 3,
+      }),
+    );
+    mockAppealService.getEligibleWorks.and.returnValue(
+      of([
+        {
+          workId: 'w-1',
+          workCode: 'TSK-01',
+          workTitle: 'Mở TK CASA',
+          workStatus: 'SUBMITTED',
+          workTypeName: 'CASA',
+          productCode: 'CASA',
+          customerName: 'Nguyễn A',
+          customerCif: 'CIF-1',
+          targetValue: 100,
+          latestSubmissionValue: 100,
+          hasDiscrepancy: true,
+          discrepancyCodes: ['CUSTOMER_CIF_MISMATCH'],
+          hasOpenAppeal: false,
+          transactions: [],
+          kpis: [
+            {
+              kpiDefinitionId: 'k-1',
+              kpiCode: 'KPI-CASA-01',
+              kpiName: 'Mở tài khoản CASA mới',
+              unit: 'tài khoản',
+              isRequired: true,
+              multiplier: 1,
+            },
+            {
+              kpiDefinitionId: 'k-2',
+              kpiCode: 'KPI-CASA-02',
+              kpiName: 'Số dư bình quân',
+              unit: 'tỷ VND',
+              isRequired: false,
+              multiplier: 1.5,
+            },
+          ],
+        },
+      ]),
+    );
+    mockAppealService.getEligibleRiskEvents.and.returnValue(
+      of([
+        {
+          riskEventId: 'r-1',
+          code: 'RSK-0001',
+          eventType: 'KYC_VIOLATION',
+          severity: 'HIGH',
+          status: 'CONFIRMED',
+          description: 'Thiếu chữ ký KYC',
+          penaltyPoints: 10,
+          occurredAt: '2026-11-15T00:00:00Z',
+          recordedAt: '2026-11-16T00:00:00Z',
+          recordedByName: 'QA Minh',
+          workCode: 'TSK-01',
+          workTitle: 'Mở TK CASA',
+          hasOpenAppeal: false,
+          evidences: [
+            {
+              id: 'ev-1',
+              fileName: 'bien-ban-kyc.pdf',
+              fileSize: 2048,
+              mimeType: 'application/pdf',
+              previewUrl: '/evidence/ev-1/preview',
+              downloadUrl: '/evidence/ev-1/download',
+              isResponseEvidence: false,
+            },
+          ],
+        },
+      ]),
+    );
+
+    component.loadEvaluation('2026-11');
+    fixture.detectChanges();
+
+    component.openAppealModal();
+    fixture.detectChanges();
+
+    component.selectAppealWork('w-1');
+    fixture.detectChanges();
+    const optionKpis = fixture.debugElement.queryAll(
+      By.css('.appeal-work-option .appeal-kpi-section'),
+    );
+    expect(optionKpis.length).toBe(0);
+    const compareCard = fixture.debugElement.query(By.css('.appeal-compare-card'));
+    expect(compareCard.queryAll(By.css('.appeal-kpi-section')).length).toBe(1);
+    expect(compareCard.queryAll(By.css('tr.is-mismatch')).length).toBeGreaterThan(0);
+    const textWork = compareCard.nativeElement.textContent as string;
+    expect(textWork).toContain('KPI-CASA-01');
+    expect(textWork).toContain('Mở tài khoản CASA mới');
+    expect(textWork).toContain('KPI-CASA-02');
+
+    component.selectAppealType('RISK_EVENT');
+    fixture.detectChanges();
+    const listboxes = fixture.debugElement.queryAll(By.css('.appeal-work-list[role="listbox"]'));
+    expect(listboxes.length).toBe(1);
+
+    component.selectAppealRiskEvent('r-1');
+    fixture.detectChanges();
+    const textRisk = fixture.nativeElement.textContent as string;
+    expect(textRisk).toContain('bien-ban-kyc.pdf');
+    expect(textRisk).toContain('TSK-01');
+    expect(textRisk).toContain('Mở TK CASA');
   });
 });

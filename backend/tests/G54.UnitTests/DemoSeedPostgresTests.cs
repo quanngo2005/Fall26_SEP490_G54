@@ -168,6 +168,30 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
+    public async Task ReseedingSyncsDemoAccountPasswordsToConfiguredHash()
+    {
+        const string rotatedHash = "rotated-demo-password-hash";
+        try
+        {
+            await using var scope = fixture.Provider!.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync(rotatedHash);
+
+            var distinctHashes = await QueryAsync("""
+                SELECT DISTINCT a.password_hash
+                FROM account a
+                JOIN employee e ON e.id = a.employee_id
+                WHERE e.employee_code LIKE 'NV%'
+                """);
+            Assert.Equal([rotatedHash], distinctHashes);
+        }
+        finally
+        {
+            await using var restoreScope = fixture.Provider!.CreateAsyncScope();
+            await restoreScope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        }
+    }
+
+    [PostgresFact]
     public async Task PeriodsGoYearQuarterMonthWithNoHalfYear()
     {
         var halfYears = await QueryAsync("SELECT code FROM evaluation_period WHERE period_type = 'HALF_YEAR'");
@@ -555,15 +579,6 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal(
             ["OBJ-2026-HL=CN-HL", "OBJ-2026-HL-HDV=CN-HL", "OBJ-2026-TT=CN-HN", "OBJ-2027-PLAN=HQ"],
             branchObjectives);
-
-        var hlQuotas = await QueryAsync("""
-            SELECT DISTINCT d.code
-            FROM ranking_slot_quota q
-            JOIN department d ON d.id = q.department_id
-            WHERE d.code LIKE 'CN-HL-%'
-            ORDER BY d.code
-            """);
-        Assert.Equal(["CN-HL-PGD-ST", "CN-HL-TS"], hlQuotas);
     }
 
     [PostgresFact]
@@ -673,27 +688,31 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^1]);
         Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^2]);
         Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^3]);
-        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^4]);
-        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^5]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^6]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^7]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^8]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^9]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^10]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^11]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^12]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^13]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^14]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^15]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^16]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^17]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^18]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^19]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^20]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^21]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^22]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^23]);
-        var migrations = allMigrations[..^23];
+        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^4]);
+        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^5]);
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^6]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^7]);
+        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^8]);
+        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^9]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^10]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^11]);
+        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^12]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^13]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^14]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^15]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^16]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^17]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^18]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^19]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^20]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^21]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^22]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^23]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^24]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^25]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^26]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^27]);
+        var migrations = allMigrations[..^27];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);
@@ -823,7 +842,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             statuses);
 
         var sources = await QueryAsync("SELECT conversion_basis || '=' || count(*) FROM kpi_definition k JOIN work_type_kpi m ON m.kpi_definition_id = k.id GROUP BY conversion_basis ORDER BY conversion_basis");
-        Assert.Equal(["AMOUNT=5", "COUNT=11"], sources);
+        Assert.Equal(["AMOUNT=5", "COUNT=12"], sources);
 
         var mappings = await QueryAsync("""
             SELECT wt.code || '=' || k.code || '=' || trim_scale(m.multiplier)::text || '=' || k.conversion_basis
@@ -836,6 +855,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
                 "GIAI_NGAN=KPI_LOAN_DISB=1=AMOUNT",
                 "THE_TD_CLASSIC=KPI_CARD_CREDIT=1=COUNT", "THE_TD_GOLD=KPI_CARD_CREDIT=1.2=COUNT",
                 "THE_TD_PLATINUM=KPI_CARD_CREDIT=1.5=COUNT", "WT_ACCOUNT_OPEN=KPI_ACC_OPEN=1=COUNT",
+                "WT_ACCOUNT_OPEN=KPI_NEW_CUST=1=COUNT",
                 "WT_AUTO_SAVING=KPI_AUTO_SAVING=1=COUNT", "WT_CARD_DEBIT_GOLD=KPI_CARD_DEBIT=1=COUNT",
                 "WT_CARD_DEBIT_STD=KPI_CARD_DEBIT=1=COUNT", "WT_DEPOSIT=KPI_CASA=1=AMOUNT",
                 "WT_EBANKING=KPI_EBANK_ACTIVE=1=COUNT", "WT_FX=KPI_FX_FEE=1=AMOUNT",
