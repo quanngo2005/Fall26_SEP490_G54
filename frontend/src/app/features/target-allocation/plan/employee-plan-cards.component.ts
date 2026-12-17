@@ -26,6 +26,10 @@ import {
 } from '../../target-setup/plan/plan-grid.component';
 import { pctOf } from '../../target-setup/plan/plan-number';
 import { PlanQuarterSummaryComponent } from '../../target-setup/plan/plan-quarter-summary.component';
+import {
+  PlanRowPickerComponent,
+  RowPickerOption,
+} from '../../target-setup/plan/plan-row-picker.component';
 import { BalanceMethod, CellMatch, EmployeePlanStore } from './employee-plan.store';
 
 export type EmployeePlanStep = 'year' | 'quarter';
@@ -67,6 +71,7 @@ const QUARTERS = [0, 1, 2, 3];
     PlanBarsComponent,
     PlanQuarterChartComponent,
     PlanQuarterSummaryComponent,
+    PlanRowPickerComponent,
   ],
   templateUrl: './employee-plan-cards.component.html',
   styleUrls: ['../../target-setup/plan/plan-cards.scss', './employee-plan-cards.component.scss'],
@@ -79,6 +84,8 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   readonly query = input('');
   readonly filter = input<EmployeePlanFilter>('all');
   readonly notify = output<GridNotice>();
+  /** A sent year: the employee whose targets the manager moves to colleagues. */
+  readonly transfer = output<string>();
 
   private readonly open = signal<ReadonlySet<string>>(new Set());
   private readonly picked = signal<Record<string, string>>({});
@@ -530,6 +537,69 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
 
   // ---------------------------------------------------------------- grids
 
+  protected addableEmployeeOptions(kpi: EmployeePlanKpi): RowPickerOption[] {
+    const shownIds = new Set(kpi.employees.map((e) => e.employeeId));
+    return this.store
+      .employees()
+      .filter((e) => !shownIds.has(e.id))
+      .map((e) => ({
+        id: e.id,
+        label: e.name,
+        sub: e.code,
+        category: e.jobPositionName ?? undefined,
+      }));
+  }
+
+  protected addEmployee(kpi: EmployeePlanKpi, employeeId: string): void {
+    this.store.addEmployeeToKpi(kpi.kpiId, employeeId);
+  }
+
+  protected pickedEmployeeInKpi(kpi: EmployeePlanKpi): string | null {
+    const id = this.pickedId(kpi.kpiId);
+    if (!id || id === SUM_ROW || id === DEPT_ROW || id === GAP_ROW) {
+      return null;
+    }
+    return id;
+  }
+
+  protected removePickedEmployee(kpi: EmployeePlanKpi): void {
+    const empId = this.pickedEmployeeInKpi(kpi);
+    if (!empId) {
+      return;
+    }
+    this.store.removeEmployeeFromKpi(kpi.kpiId, empId);
+  }
+
+  protected addableKpiOptionsForEmployee(employeeId: string): RowPickerOption[] {
+    const shownIds = new Set(this.kpisOf(employeeId).map((k) => k.kpiId));
+    return this.store
+      .kpis()
+      .filter((k) => !shownIds.has(k.kpiId))
+      .map((k) => ({
+        id: k.kpiId,
+        label: `${k.code} · ${k.name}`,
+        sub: this.store.unitLabel(k.unit),
+        category: k.groupName,
+      }));
+  }
+
+  protected addKpiToEmployee(employeeId: string, kpiId: string): void {
+    this.store.addEmployeeToKpi(kpiId, employeeId);
+  }
+
+  protected pickedKpiInEmployee(employeeId: string): string | null {
+    const id = this.pickedId(employeeId);
+    return id && !id.startsWith('band:') ? id : null;
+  }
+
+  protected removePickedKpiFromEmployee(employeeId: string): void {
+    const kpiId = this.pickedKpiInEmployee(employeeId);
+    if (!kpiId) {
+      return;
+    }
+    this.store.removeEmployeeFromKpi(kpiId, employeeId);
+  }
+
   protected kpiGrid(kpiId: string): GridConfig {
     const key = `k:${kpiId}:${this.step()}`;
     const cached = this.grids.get(key);
@@ -616,7 +686,8 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
           numeric: true,
           editable: true,
         })),
-        { key: 'check', label: e.check, width: 130 },
+        { key: 'total', label: t.quarterTotal, width: 100, numeric: true },
+        { key: 'diff', label: t.gap, width: 92, numeric: true },
       ];
     }
     return [
@@ -735,8 +806,10 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
           tone: 'ro',
           missing: false,
         };
-      case 'check':
-        return this.rowCheck(kpi, employeeId);
+      case 'total':
+        return this.rowQuarterTotal(kpi, employeeId);
+      case 'diff':
+        return this.rowQuarterDiff(kpi, employeeId);
       default: {
         const i = Number(col.key.slice(1));
         const q = cell?.quarters[i];
@@ -758,36 +831,40 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
     }
   }
 
-  private rowCheck(kpi: EmployeePlanKpi, employeeId: string): GridCell {
-    const e = this.localization.employeePlan.check;
+  private rowQuarterTotal(kpi: EmployeePlanKpi, employeeId: string): GridCell {
+    const cell = this.store.cell(kpi, employeeId);
+    const q = cell?.quarters.map((v) => v.value) ?? [];
+    const total =
+      q.length === 4 && q.every((v) => v !== null)
+        ? q.reduce<number>((s, v) => s + (v ?? 0), 0)
+        : null;
+    return {
+      text: total === null ? '' : this.store.format(total, kpi.unit),
+      value: total,
+      unit: kpi.unit,
+      tone: 'ro',
+    };
+  }
+
+  private rowQuarterDiff(kpi: EmployeePlanKpi, employeeId: string): GridCell {
     const cell = this.store.cell(kpi, employeeId);
     const year = cell?.year.value ?? null;
-    if (year === null) {
-      return { text: '', badge: { text: e.noYear, tone: 'warn' } };
+    const q = cell?.quarters.map((v) => v.value) ?? [];
+    const total =
+      q.length === 4 && q.every((v) => v !== null)
+        ? q.reduce<number>((s, v) => s + (v ?? 0), 0)
+        : null;
+    const gap = total === null || year === null ? null : total - year;
+    if (gap === null) {
+      return { text: '', tone: 'ro' };
     }
-    const q = cell!.quarters.map((v) => v.value);
-    if (q.some((v) => v === null)) {
-      return {
-        text: '',
-        badge: {
-          text: e.empty.replace('{n}', `${q.filter((v) => v === null).length}`),
-          tone: 'warn',
-        },
-      };
-    }
-    const diff = q.reduce<number>((s, v) => s + (v ?? 0), 0) - year;
-    return diff === 0
-      ? { text: '', badge: { text: e.match, tone: 'ok' } }
-      : {
-          text: '',
-          badge: {
-            text: (diff > 0 ? e.over : e.short).replace(
-              '{n}',
-              this.store.format(Math.abs(diff), kpi.unit),
-            ),
-            tone: 'err',
-          },
-        };
+    const text =
+      gap === 0 ? '0' : `${gap > 0 ? '+' : '−'}${this.store.format(Math.abs(gap), kpi.unit)}`;
+    return {
+      text,
+      tone: 'ro',
+      badge: gap !== 0 ? { text, tone: 'err' } : undefined,
+    };
   }
 
   /** Total row (employees) and department row (the BM number and the gap) of a KPI card. */

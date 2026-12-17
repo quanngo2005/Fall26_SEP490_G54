@@ -64,6 +64,34 @@ public sealed class EmployeePeriodServiceTests
         await Assert.ThrowsAsync<ValidationException>(() => Service().SaveAsync(request, Guid.NewGuid(), Ct));
     }
 
+    public static TheoryData<SaveEmployeeTransferRequest> InvalidTransfers()
+    {
+        var department = Guid.NewGuid();
+        var kpi = new EmployeeTransferKpiInput(Guid.NewGuid(), [new EmployeeTransferValuesInput(Guid.NewGuid(), [1m])], null);
+        return new TheoryData<SaveEmployeeTransferRequest>
+        {
+            new(department, 2026, Guid.NewGuid(), 12, null, null, [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, new string('x', 501), null, [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, []),
+            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, [new EmployeeTransferKpiInput(Guid.NewGuid(), null!, null)]),
+            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", "KEEP", [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, [kpi, kpi]),
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidTransfers))]
+    public async Task SaveTransfer_InvalidRequests_AreRejectedBeforeLoading(SaveEmployeeTransferRequest request)
+    {
+        await Assert.ThrowsAsync<ValidationException>(() => Service().SaveTransferAsync(request, Guid.NewGuid(), Ct));
+    }
+
+    [Fact]
+    public async Task GetTransfer_UnknownDepartment_IsNotFound()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() => Service().GetTransferAsync(Guid.NewGuid(), 2026, null, null, Guid.NewGuid(), Ct));
+    }
+
     [Fact]
     public async Task Save_ATooLongReason_IsRejected()
     {

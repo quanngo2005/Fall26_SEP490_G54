@@ -12,7 +12,12 @@ import {
   EmployeePlanDraft,
   EmployeePlanDraftItem,
   EmployeePlanQuarterInput,
+  EmployeePlanSecondaryInput,
   EmployeePlanSummary,
+  EmployeeRevision,
+  EmployeeRevisionRowInput,
+  EmployeeTransfer,
+  SaveEmployeeTransferRequest,
 } from './employee-plan.models';
 
 /** `/target-assignments/employee-plan…`: the DM employee plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan"). */
@@ -63,6 +68,77 @@ export class EmployeePlanService {
         year,
         rows,
       })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Secondary (stretch) targets of SUM KPIs, on top of the primary split. */
+  saveSecondary(
+    departmentId: string,
+    year: number,
+    rows: EmployeePlanSecondaryInput[],
+  ): Observable<EmployeePlan> {
+    return this.http
+      .put<ApiResponse<EmployeePlan>>(`${this.url}/employee-plan/secondary`, {
+        departmentId,
+        year,
+        rows,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** The BM version waiting for the department to re-split its employees (null when none). */
+  getRevision(departmentId: string, year: number): Observable<EmployeeRevision | null> {
+    const params = new HttpParams().set('departmentId', departmentId).set('year', year);
+    return this.http
+      .get<ApiResponse<EmployeeRevision | null>>(`${this.url}/employee-plan/revision`, { params })
+      .pipe(
+        map((response) => {
+          if (!response.success) {
+            throw new Error(response.message ?? 'Request failed');
+          }
+          return response.data ?? null;
+        }),
+      );
+  }
+
+  /** Confirms the re-split; the last department to confirm puts the version in effect. */
+  confirmRevision(
+    departmentId: string,
+    versionId: string,
+    rows: EmployeeRevisionRowInput[],
+  ): Observable<EmployeeRevision> {
+    return this.http
+      .put<ApiResponse<EmployeeRevision>>(`${this.url}/employee-plan/revision`, {
+        departmentId,
+        versionId,
+        rows,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** What leaves an employee from a month on, per KPI, and who can take it (no employee: the pickers only). */
+  getTransfer(
+    departmentId: string,
+    year: number,
+    fromEmployeeId: string | null,
+    fromMonth: number | null,
+  ): Observable<EmployeeTransfer> {
+    let params = new HttpParams().set('departmentId', departmentId).set('year', year);
+    if (fromEmployeeId) {
+      params = params.set('fromEmployeeId', fromEmployeeId);
+    }
+    if (fromMonth) {
+      params = params.set('fromMonth', fromMonth);
+    }
+    return this.http
+      .get<ApiResponse<EmployeeTransfer>>(`${this.url}/employee-plan/transfer`, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Moves the employee's targets to the receivers; the department totals stay. */
+  saveTransfer(request: SaveEmployeeTransferRequest): Observable<EmployeeTransfer> {
+    return this.http
+      .put<ApiResponse<EmployeeTransfer>>(`${this.url}/employee-plan/transfer`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 

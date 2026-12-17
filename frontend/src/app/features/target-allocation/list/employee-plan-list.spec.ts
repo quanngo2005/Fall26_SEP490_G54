@@ -99,6 +99,29 @@ describe('EmployeePlanListPageComponent', () => {
     );
   });
 
+  it('shows a waiting BM version and opens its re-split', () => {
+    api.list.and.returnValue(
+      of([
+        summary(2026, {
+          status: 'SENT',
+          revision: {
+            versionId: 'v3',
+            number: 3,
+            name: 'Dời Q4',
+            reason: 'Thị trường chậm',
+            status: 'WAITING',
+          },
+        }),
+      ]),
+    );
+    create();
+    const banner = page.querySelector('.revision') as HTMLElement;
+    expect(banner.textContent).toContain('BM phiên bản #3 "Dời Q4": Thị trường chậm');
+    expect(banner.textContent).toContain('Cần chia lại cho nhân viên');
+    buttonWith('Chia lại').click();
+    expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'revision']);
+  });
+
   it('lists the years of the DM department with BM and DM status', () => {
     create();
     expect(api.list).toHaveBeenCalledWith('d1');

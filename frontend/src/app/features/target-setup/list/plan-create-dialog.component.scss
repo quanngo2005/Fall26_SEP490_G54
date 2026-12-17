@@ -102,3 +102,25 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.kpi-pick {
+  display: grid;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  h3 {
+    margin: 6px 0 0;
+    font-size: 13px;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  label {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 13px;
+  }
+}

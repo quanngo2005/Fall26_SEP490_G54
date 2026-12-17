@@ -39,7 +39,7 @@
           [class.on]="set() === option.id"
           [attr.aria-checked]="set() === option.id"
           [disabled]="catalog() === null"
-          (click)="set.set(option.id)"
+          (click)="pickSet(option.id)"
         >
           <b>
             {{localization.targetPlan.sets[option.id].replace('{year}', '' + (year() - 1))}}
@@ -51,6 +51,31 @@
         </button>
       }
     </div>
+
+    @if (catalog() !== null && set() !== 'empty') {
+      <div class="kpi-pick">
+        <span class="label">{{text.kpiPick.replace('{n}', '' + picked().length)}}</span>
+        @for (group of [previousKpis(), newKpis()]; track $index) {
+          @if (group.length > 0) {
+            <h3>{{$index === 0 ? text.kpiPrevious : text.kpiNew}}</h3>
+            <ul>
+              @for (k of group; track k.kpiId) {
+                <li>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [checked]="picked().includes(k.kpiId)"
+                      (change)="toggleKpi(k.kpiId)"
+                    />
+                    <b>{{k.code}}</b> {{k.name}}
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+        }
+      </div>
+    }
 
     @if (error(); as message) {
       <p class="error" role="alert">{{message}}</p>

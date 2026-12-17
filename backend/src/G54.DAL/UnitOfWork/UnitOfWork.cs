@@ -133,7 +133,7 @@ public sealed class UnitOfWork(AppDbContext dbContext) : IUnitOfWork
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await RollbackQuietlyAsync(transaction, cancellationToken);
                 throw;
             }
         });
@@ -156,10 +156,26 @@ public sealed class UnitOfWork(AppDbContext dbContext) : IUnitOfWork
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await RollbackQuietlyAsync(transaction, cancellationToken);
                 throw;
             }
         });
+    }
+
+    /// <summary>
+    /// Rolls back after a failure. A commit that failed (for example a deferred constraint trigger raising at commit) has
+    /// already completed the transaction; rolling back again would throw and hide the real error, so that is ignored.
+    /// </summary>
+    private static async Task RollbackQuietlyAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await transaction.RollbackAsync(cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // already completed by the failed commit
+        }
     }
 
     private async Task DisposeTransactionAsync()

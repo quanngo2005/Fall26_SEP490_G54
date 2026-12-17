@@ -18,6 +18,7 @@ import {
   BusinessObjectiveSaveRequest,
 } from '../../core/business-objective.models';
 import { BusinessObjectiveService } from '../../core/business-objective.service';
+import { DepartmentSummary } from '../../core/department.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 
 @Component({
@@ -36,6 +37,7 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
   @Input() objective: BusinessObjective | null = null;
+  @Input() branches: DepartmentSummary[] = [];
   @Output() dismissed = new EventEmitter<void>();
   @Output() saved = new EventEmitter<BusinessObjective>();
   @Output() stateChanged = new EventEmitter<void>();
@@ -46,6 +48,7 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
     startDate: '',
     endDate: '',
     parentObjectiveId: null,
+    branchId: null,
   };
   protected parents: BusinessObjective[] = [];
   protected initial = '';
@@ -60,8 +63,17 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
 
   ngOnInit(): void {
     if (this.objective) {
-      const { code, name, description, startDate, endDate, parentObjectiveId } = this.objective;
-      this.form = { code, name, description, startDate, endDate, parentObjectiveId };
+      const { code, name, description, startDate, endDate, parentObjectiveId, branchId } =
+        this.objective;
+      this.form = {
+        code,
+        name,
+        description,
+        startDate,
+        endDate,
+        parentObjectiveId,
+        branchId: branchId ?? null,
+      };
     }
     this.initial = JSON.stringify(this.form);
     this.api
@@ -98,6 +110,13 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
   protected get invalidDates(): boolean {
     return !!this.form.startDate && !!this.form.endDate && this.form.endDate < this.form.startDate;
   }
+  protected onParentChange(): void {
+    this.parentError = false;
+    const parent = this.parents.find((item) => item.id === this.form.parentObjectiveId);
+    if (parent?.branchId) {
+      this.form.branchId = parent.branchId;
+    }
+  }
   @HostListener('document:keydown', ['$event'])
   protected keydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
@@ -123,7 +142,7 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
     this.banner = '';
     this.trace = '';
     if (
-      !this.form.code.trim() ||
+      (this.objective && !this.form.code.trim()) ||
       !this.form.name.trim() ||
       !this.form.startDate ||
       !this.form.endDate ||

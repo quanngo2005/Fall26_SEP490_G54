@@ -13,12 +13,12 @@ permission (`[HasPermission("role", "update", "System")]`) and return the standa
 Query parameters:
 
 - `keyword` (optional): username, employee code, or full-name search.
-- `roleId` and `departmentId` (optional UUID filters).
+- `branchId`, `roleId`, and `departmentId` (optional UUID filters). `branchId` filters all accounts whose employee belongs to that branch or any descendant department/unit within its subtree.
 - `status` (optional): `ACTIVE`, `LOCKED`, or `EMPLOYEE_TERMINATED`.
 - `page` (default `1`) and `pageSize` (default `20`, maximum `100`).
 
 Returns `ApiResponse<PagedResult<UserAccountSummary>>` (`items`, `totalCount`, `page`, `pageSize`).
-Each item carries `departmentCode` and `departmentName`; the UI shows the name. There is no
+Each item carries `departmentCode`, `departmentName`, and derived branch metadata (`branchId`, `branchCode`, `branchName` resolved via `DepartmentHierarchy.BranchRoot`, `null` for Head Office / system accounts without a parent `BRANCH`). There is no
 `lastLoginAt` field (removed: the screen does not use it).
 
 ### 2. Summary counts
@@ -56,7 +56,7 @@ Returns `200 OK` with `ApiResponse<{ available: boolean, suggestedEmail: string 
 
 Body:
 - **Existing employee mode**: `{ employeeId, username, roleId, mustChangePassword, initialPassword? }`
-- **Manual creation mode** (`employeeId` omitted or `null`): `{ username, roleId, mustChangePassword, initialPassword?, employeeCode?, fullName, email, departmentId, jobPositionId? }` — creates the `Employee` record and `Account` together in one transaction. When `employeeCode` is omitted/blank, the server auto-generates the next sequential `NV{NNN}` code (e.g. `NV036`). When `jobPositionId` is omitted, the server automatically resolves the default active `JobPosition` mapped from `roleId` (`EMPLOYEE -> SALES`, `DEPT_MANAGER -> SALES_MANAGER`, `BRANCH_MANAGER -> BRANCH_MANAGER`, `VERIFIER -> QA`, `SYSTEM_ADMIN -> SYS_ADMIN`, falling back to the first active position).
+- **Manual creation mode** (`employeeId` omitted or `null`): `{ username, roleId, mustChangePassword, initialPassword?, employeeCode?, fullName, email, branchId?, departmentId?, jobPositionId? }` — creates the `Employee` record and `Account` together in one transaction. When `branchId` is provided, it must reference an active `BRANCH` department; if both `branchId` and `departmentId` are provided, `departmentId` must belong to `branchId`'s subtree (`400 VALIDATION_ERROR` otherwise). For `BRANCH_MANAGER` accounts, omitting `departmentId` when `branchId` is provided assigns the employee directly to the branch. When `employeeCode` is omitted/blank, the server auto-generates the next sequential `NV{NNN}` code (e.g. `NV046`). When `jobPositionId` is omitted, the server automatically resolves the default active `JobPosition` mapped from `roleId` (`EMPLOYEE -> SALES`, `DEPT_MANAGER -> SALES_MANAGER`, `BRANCH_MANAGER -> BRANCH_MANAGER`, `VERIFIER -> QA`, `SYSTEM_ADMIN -> SYS_ADMIN`, falling back to the first active position).
 
 Rules:
 - `roleId` can be any active role (admin manual role assignment; no hard `ROLE_POSITION_MISMATCH` block).

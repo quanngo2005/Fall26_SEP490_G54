@@ -1,0 +1,259 @@
+@let text = localization.targetPlan.progress;
+@let s = summary();
+<section class="progress" [attr.aria-label]="text.title">
+  <div class="summary-tiles">
+    <div class="tile">
+      <small>Tổng số KPI</small>
+      <b>{{s.total}}</b>
+    </div>
+    <div class="tile tile-ok">
+      <small>Đạt ≥ 100%</small>
+      <b
+        >{{s.done}} <span class="tile-sub">/ {{s.total}}</span></b
+      >
+    </div>
+    <div class="tile tile-warn">
+      <small>Chưa đạt (&lt; 100%)</small>
+      <b>{{s.low}}</b>
+    </div>
+    <div class="tile tile-info">
+      <small>Tiến độ trung bình</small>
+      <b>{{s.avgPct === null ? '—' : s.avgPct + '%'}}</b>
+    </div>
+  </div>
+
+  <header class="head">
+    <div class="head-top">
+      <div class="head-info">
+        <div class="crumbs">
+          <button
+            type="button"
+            class="crumb-btn"
+            [disabled]="quarter() === null"
+            (click)="quarter.set(null)"
+          >
+            {{text.yearCol.replace('{year}', '' + plan().year)}}
+          </button>
+          @if (quarter(); as q) {
+            <span class="crumb-sep" aria-hidden="true">›</span>
+            <b class="crumb-cur">{{text.quarterCol.replace('{n}', '' + q)}}</b>
+          }
+        </div>
+        @if (applied(); as v) {
+          <span class="applied-pill">
+            <i class="dot-ok" aria-hidden="true"></i>
+            {{text.applied
+                .replace('{n}', '' + v.number)
+                .replace('{name}', v.name)
+                .replace('{date}', v.appliedAt ? v.appliedAt.slice(0, 10) : '—')}}
+          </span>
+        }
+      </div>
+      <div class="version-group controls">
+        @if (openOne(); as v) {
+          <button type="button" class="button button-primary" (click)="openVersion.emit(v.id)">
+            {{localization.targetPlan.version.open
+                .replace('{n}', '' + v.number)
+                .replace('{status}', localization.targetPlan.list.versionStatus[v.status])}}
+          </button>
+        } @else {
+          <input
+            class="input ver-input"
+            [placeholder]="localization.targetPlan.version.namePlaceholder"
+            [attr.aria-label]="localization.targetPlan.version.namePlaceholder"
+            [value]="versionName()"
+            (input)="versionName.set($any($event.target).value)"
+          />
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="!versionName().trim()"
+            (click)="create()"
+          >
+            {{localization.targetPlan.version.create}}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="filter-left">
+        <input
+          type="search"
+          class="input search-input"
+          placeholder="Tìm KPI theo mã hoặc tên..."
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+        />
+        <div class="seg-filter" role="group" aria-label="Lọc tiến độ">
+          <button
+            type="button"
+            [class.on]="statusFilter() === 'all'"
+            (click)="statusFilter.set('all')"
+          >
+            Tất cả ({{s.total}})
+          </button>
+          <button
+            type="button"
+            [class.on]="statusFilter() === 'done'"
+            (click)="statusFilter.set('done')"
+          >
+            Đạt ≥ 100% ({{s.done}})
+          </button>
+          <button
+            type="button"
+            [class.on]="statusFilter() === 'low'"
+            (click)="statusFilter.set('low')"
+          >
+            Chưa đạt ({{s.low}})
+          </button>
+        </div>
+      </div>
+      <div class="control-group">
+        <label class="field-inline">
+          <span>{{text.compare}}</span>
+          <select class="select" (change)="setCompare($any($event.target).value)">
+            <option value="0" [selected]="compareYears() === 0">{{text.compareNone}}</option>
+            <option value="1" [selected]="compareYears() === 1">{{text.compareOne}}</option>
+            <option value="2" [selected]="compareYears() === 2">{{text.compareTwo}}</option>
+          </select>
+        </label>
+        <label class="check-pill" [class.is-on]="byDepartment()">
+          <input
+            type="checkbox"
+            [checked]="byDepartment()"
+            (change)="byDepartment.set($any($event.target).checked)"
+          />
+          <span>{{text.byDepartment}}</span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{text.kpi}}</th>
+          @for (column of columns(); track column.type + column.index) {
+            <th scope="col">
+              <div class="col-head-cell">
+                @if (column.type === 'QUARTER') {
+                  <button
+                    type="button"
+                    class="link"
+                    (click)="quarter() === column.index ? quarter.set(null) : openQuarter(column)"
+                  >
+                    {{quarter() === column.index
+                        ? '‹ ' + columnLabel(column)
+                        : columnLabel(column) + ' ›'}}
+                  </button>
+                } @else {
+                  <span>{{columnLabel(column)}}</span>
+                }
+                @if (column.period?.locked) {
+                  <span class="lock" [attr.title]="text.locked">🔒</span>
+                } @else if (column.period?.state === 'CURRENT') {
+                  <small class="now">{{text.current}}</small>
+                }
+              </div>
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (group of kpiGroups(); track group.name) {
+          <tr class="group-row">
+            <td [attr.colspan]="columns().length + 1">{{group.name}}</td>
+          </tr>
+          @for (kpi of group.kpis; track kpi.kpiId) {
+            @let hasDepts = kpi.departments.length > 0;
+            @let open = isKpiExpanded(kpi.kpiId);
+            <tr
+              class="kpi"
+              [class.is-open]="open && hasDepts"
+              (click)="hasDepts && toggleKpi(kpi.kpiId)"
+            >
+              <th scope="row">
+                <div class="kpi-head-row">
+                  <span class="caret" aria-hidden="true">{{hasDepts ? (open ? '▾' : '▸') : ''}}</span>
+                  <div class="kpi-meta">
+                    <div class="kpi-code-line">
+                      <b class="kpi-code">{{kpi.code}}</b>
+                      <span class="unit-pill">{{kpi.unit}}</span>
+                    </div>
+                    <span class="name" [attr.title]="kpi.name">{{kpi.name}}</span>
+                  </div>
+                </div>
+              </th>
+              @for (column of columns(); track column.type + column.index) {
+                @let c = cell(kpi, column, kpi.unit);
+                <td>
+                  <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
+                </td>
+              }
+            </tr>
+            @for (dept of visibleRowsOf(kpi); track dept.departmentId) {
+              <tr class="dept">
+                <th scope="row">
+                  {{departmentNames().get(dept.departmentId) ?? dept.departmentId}}
+                </th>
+                @for (column of columns(); track column.type + column.index) {
+                  @let c = cell(dept, column, kpi.unit);
+                  <td>
+                    <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
+                  </td>
+                }
+              </tr>
+            }
+          }
+        } @empty {
+          <tr>
+            <td [attr.colspan]="columns().length + 1" class="empty-cell">
+              Không có KPI nào khớp bộ lọc.
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<ng-template #value let-c>
+  <div class="metric-cell">
+    <div class="metric-nums">
+      <span class="tt">{{c.actual === null ? '—' : c.money ? (c.actual | targetMoney) : plain(c.actual)}}</span>
+      <span class="kh"
+        >/
+        {{c.target === null ? '—' : c.money ? (c.target | targetMoney) : plain(c.target)}}</span
+      >
+    </div>
+    @if (c.pct !== null) {
+      <div class="metric-bar-row">
+        <span class="mini-bar" aria-hidden="true">
+          <i
+            [style.width.%]="c.pct > 100 ? 100 : c.pct < 0 ? 0 : c.pct"
+            [class.ok]="c.pct >= 100"
+            [class.mid]="c.pct >= 70 && c.pct < 100"
+            [class.low]="c.pct < 70"
+          ></i>
+        </span>
+        <span
+          class="pct-pill"
+          [class.ok]="c.pct >= 100"
+          [class.mid]="c.pct >= 70 && c.pct < 100"
+          [class.low]="c.pct < 70"
+        >
+          {{c.pct}}%
+        </span>
+      </div>
+    }
+    @for (old of c.compare; track old.year) {
+      <small class="old">
+        {{old.year}}:
+        {{old.actual === null ? '—' : c.money ? (old.actual | targetMoney) : plain(old.actual)}} /
+        {{old.target === null ? '—' : c.money ? (old.target | targetMoney) : plain(old.target)}}
+      </small>
+    }
+  </div>
+</ng-template>

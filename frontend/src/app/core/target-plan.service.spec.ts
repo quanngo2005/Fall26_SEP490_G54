@@ -94,6 +94,55 @@ describe('TargetPlanService', () => {
     quarters.flush({ success: true, data: plan });
   });
 
+  it('saves the months of a quarter', () => {
+    service
+      .saveMonths('b', 2027, [{ kpiId: 'k', departmentId: 'd', quarter: 4, months: [1, 2, 3] }])
+      .subscribe();
+    const request = http.expectOne(`${base}/year-plan/months`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({
+      branchId: 'b',
+      year: 2027,
+      rows: [{ kpiId: 'k', departmentId: 'd', quarter: 4, months: [1, 2, 3] }],
+    });
+    request.flush({ success: true, data: plan });
+  });
+
+  it('creates, reads, edits, previews, applies and deletes a version', () => {
+    service.createVersion('b', 2026, 'V2').subscribe();
+    const create = http.expectOne(`${base}/year-plan/versions`);
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual({ branchId: 'b', year: 2026, name: 'V2' });
+    create.flush({ success: true, data: { id: 'v' } });
+
+    service.getVersion('v').subscribe();
+    http.expectOne(`${base}/year-plan/versions/v`).flush({ success: true, data: { id: 'v' } });
+
+    service
+      .saveVersionCells('v', [
+        { kpiId: 'k', departmentId: 'd', periodType: 'MONTH', index: 12, value: 30 },
+      ])
+      .subscribe();
+    const cells = http.expectOne(`${base}/year-plan/versions/v/cells`);
+    expect(cells.request.method).toBe('PUT');
+    cells.flush({ success: true, data: { id: 'v' } });
+
+    service.versionImpact('v').subscribe();
+    http
+      .expectOne(`${base}/year-plan/versions/v/impact`)
+      .flush({ success: true, data: { departments: [], employees: [] } });
+
+    service.applyVersion('v', 'Lý do').subscribe();
+    const apply = http.expectOne(`${base}/year-plan/versions/v/apply`);
+    expect(apply.request.body).toEqual({ reason: 'Lý do' });
+    apply.flush({ success: true, data: { id: 'v' } });
+
+    service.deleteVersion('v').subscribe();
+    const remove = http.expectOne(`${base}/year-plan/versions/v`);
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush(null);
+  });
+
   it('adds and removes KPIs', () => {
     service.updateKpis('b', 2027, ['a'], ['r']).subscribe();
     const request = http.expectOne(`${base}/year-plan/kpis`);

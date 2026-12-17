@@ -276,7 +276,6 @@ public sealed class BusinessObjectiveServiceTests
 
         var invalid = new[]
         {
-            Save() with { Code = " " },
             Save() with { Name = "" },
             Save() with { Code = new string('c', codeMax + 1) },
             Save() with { Name = new string('n', nameMax + 1) },
@@ -310,6 +309,33 @@ public sealed class BusinessObjectiveServiceTests
     }
 
     [Fact]
+    public async Task Create_BlankCode_GeneratesSequentialYearCode()
+    {
+        using var db = CreateDb();
+        db.BusinessObjectives.Add(NewObjective("OBJ-2026-TT"));
+        await db.SaveChangesAsync();
+        var service = ServiceFor(db);
+
+        var first = await service.CreateObjectiveAsync(Save("") with { Code = null });
+        var second = await service.CreateObjectiveAsync(Save("   "));
+
+        Assert.Equal("OBJ-2026-001", first.Code);
+        Assert.Equal("OBJ-2026-002", second.Code);
+    }
+
+    [Fact]
+    public async Task Update_BlankCode_IsValidationError()
+    {
+        using var db = CreateDb();
+        var objective = NewObjective("OBJ-1");
+        db.BusinessObjectives.Add(objective);
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => ServiceFor(db).UpdateObjectiveAsync(objective.Id, Save(" ")));
+    }
+
+    [Fact]
     public async Task Create_ParentMustExist()
     {
         using var db = CreateDb();
@@ -331,6 +357,42 @@ public sealed class BusinessObjectiveServiceTests
         var created = await ServiceFor(db).CreateObjectiveAsync(Save() with { ParentObjectiveId = parent.Id });
 
         Assert.Equal(parent.Id, created.ParentObjectiveId);
+    }
+
+    [Fact]
+    public async Task MultiBranch_ScopesReadsAndValidatesBranchOnCreate()
+    {
+        using var db = CreateDb();
+        var world = await CreateWorldAsync(db);
+        var otherBranch = NewDepartment("CN-HL", DepartmentLevelType.Branch, null);
+        db.Departments.Add(otherBranch);
+        var hqObj = NewObjective("OBJ-HQ");
+        var ownObj = NewObjective("OBJ-OWN");
+        ownObj.BranchId = world.Branch.Id;
+        var otherObj = NewObjective("OBJ-HL");
+        otherObj.BranchId = otherBranch.Id;
+        db.BusinessObjectives.AddRange(hqObj, ownObj, otherObj);
+        await db.SaveChangesAsync();
+
+        var branchService = ServiceFor(db, Grant("Branch"));
+        var branchList = await branchService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto());
+        Assert.Equal(["OBJ-HQ", "OBJ-OWN"], branchList.Select(o => o.Code).ToArray());
+        await Assert.ThrowsAsync<ForbiddenException>(() => branchService.GetObjectiveAsync(world.CallerAccount.Id, otherObj.Id));
+
+        var allService = ServiceFor(db, Grant("All"));
+        var allList = await allService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto());
+        Assert.Equal(["OBJ-HL", "OBJ-HQ", "OBJ-OWN"], allList.Select(o => o.Code).ToArray());
+
+        var filtered = await allService.GetObjectivesAsync(world.CallerAccount.Id, new BusinessObjectiveFilterDto { BranchId = otherBranch.Id });
+        var onlyHl = Assert.Single(filtered);
+        Assert.Equal("OBJ-HL", onlyHl.Code);
+        Assert.Equal(otherBranch.Id, onlyHl.BranchId);
+
+        // Child inherits parent's branch when omitted; rejects mismatched branch
+        var child = await allService.CreateObjectiveAsync(Save("OBJ-HL-CHILD") with { ParentObjectiveId = otherObj.Id, BranchId = null });
+        Assert.Equal(otherBranch.Id, child.BranchId);
+        await Assert.ThrowsAsync<ValidationException>(
+            () => allService.CreateObjectiveAsync(Save("OBJ-HL-BAD") with { ParentObjectiveId = otherObj.Id, BranchId = world.Branch.Id }));
     }
 
     // ---- update ---------------------------------------------------------------------------------------

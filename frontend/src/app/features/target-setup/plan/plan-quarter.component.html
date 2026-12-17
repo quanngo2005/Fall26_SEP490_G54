@@ -13,6 +13,7 @@
     }
     <span>{{localization.targetPlan.col.departments}}</span>
     <span>{{localization.targetPlan.col.status}}</span>
+    <span></span>
   </div>
   @for (group of kpiGroups(); track group.name) {
     <h3 class="group">{{group.name}}</h3>
@@ -62,6 +63,19 @@
             }
           </span>
           <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
+          <span>
+            @if (store.canShape()) {
+              <button
+                type="button"
+                class="icon-btn"
+                [attr.aria-label]="localization.targetPlan.removeKpi.replace('{kpi}', kpi.code)"
+                [attr.title]="localization.targetPlan.removeKpi.replace('{kpi}', kpi.code)"
+                (click)="$event.stopPropagation(); store.updateKpis([], [kpi.kpiId])"
+              >
+                ✕
+              </button>
+            }
+          </span>
         </div>
         @if (open) {
           @let grid = kpiGrid(kpi.kpiId);
@@ -79,14 +93,21 @@
               (commit)="grid.commit($event)"
               (notify)="notify.emit($event)"
               [pickedRow]="pickedId(kpi.kpiId)"
+              [canRemoveRow]="store.canShape()"
               (selectRow)="pick(kpi.kpiId, $event)"
               (clickRow)="togglePick(kpi.kpiId, $event)"
+              (removeRow)="
+                $event.id === branchKey
+                  ? store.updateKpis([], [kpi.kpiId])
+                  : store.removeDepartmentFromKpi(kpi.kpiId, $event.id)
+              "
             />
             <div class="body-grid quarter-body">
               <app-plan-quarter-chart
                 [target]="pastSeries(kpi, scope, 'targetQuarters')"
                 [actual]="pastSeries(kpi, scope, 'actualQuarters')"
                 [plan]="planSeries(kpi, scope)"
+                [planActual]="planActualSeries(kpi, scope)"
                 [years]="[prevYear() - 1, prevYear()]"
                 [heading]="chartHeading(kpi, scope)"
                 [label]="localization.targetPlan.chart.quarters.replace('{kpi}', kpi.code)"
@@ -132,6 +153,7 @@
     <span>{{localization.targetPlan.col.kpisSplit}}</span>
     <span></span>
     <span>{{localization.targetPlan.col.status}}</span>
+    <span></span>
   </div>
   @for (s of scopes(); track s.id) {
     @let open = openScopes().has(s.id);
@@ -170,6 +192,19 @@
               ? localization.targetPlan.status.kpisLeft.replace('{n}', '' + missing)
               : localization.targetPlan.status.complete}}
         </span>
+        <span>
+          @if (store.canShape()) {
+            <button
+              type="button"
+              class="icon-btn"
+              [attr.aria-label]="'Xoá tất cả KPI của ' + s.name"
+              [attr.title]="'Xoá tất cả KPI của ' + s.name"
+              (click)="$event.stopPropagation(); store.removeAllKpisForDepartment(s.id)"
+            >
+              ✕
+            </button>
+          }
+        </span>
       </div>
       @if (open) {
         @let grid = scopeGrid(s.id);
@@ -187,8 +222,14 @@
             (commit)="grid.commit($event)"
             (notify)="notify.emit($event)"
             [pickedRow]="pickedId(s.id)"
+            [canRemoveRow]="store.canShape()"
             (selectRow)="pick(s.id, $event)"
             (clickRow)="togglePick(s.id, $event)"
+            (removeRow)="
+              s.id === branchKey
+                ? store.updateKpis([], [$event.id])
+                : store.removeDepartmentFromKpi($event.id, s.id)
+            "
           />
           @let sc = s.id === branchKey ? null : s.id;
           <div class="body-grid quarter-body">
@@ -196,6 +237,7 @@
               [target]="pastSeries(ck, sc, 'targetQuarters')"
               [actual]="pastSeries(ck, sc, 'actualQuarters')"
               [plan]="planSeries(ck, sc)"
+              [planActual]="planActualSeries(ck, sc)"
               [years]="[prevYear() - 1, prevYear()]"
               [heading]="chartHeading(ck, sc)"
               [label]="localization.targetPlan.chart.quarters.replace('{kpi}', ck.code)"

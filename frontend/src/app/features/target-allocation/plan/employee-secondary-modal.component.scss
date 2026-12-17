@@ -1,0 +1,61 @@
+.secondary {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.muted {
+  color: var(--text-muted, #64748b);
+}
+
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+}
+
+.pct {
+  display: flex;
+  gap: 6px;
+
+  .input {
+    width: 80px;
+  }
+}
+
+.totals {
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  max-height: 50vh;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  text-align: right;
+}
+
+th[scope='row'],
+thead th:first-child {
+  text-align: left;
+}
+
+td .input {
+  width: 120px;
+  text-align: right;
+}

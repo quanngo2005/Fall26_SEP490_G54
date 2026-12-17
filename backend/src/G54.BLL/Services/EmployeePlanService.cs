@@ -48,6 +48,10 @@ public sealed partial class EmployeePlanService(
             .GroupBy(d => d.Year)
             .Select(g => new { Year = g.Key, Count = g.Count(), UpdatedAt = g.Max(d => d.UpdatedAt ?? d.CreatedAt) })
             .ToDictionaryAsync(g => g.Year, cancellationToken);
+        var revisions = await db.TargetPlanVersionDepartments.AsNoTracking()
+            .Where(d => d.DepartmentId == departmentId && d.Version.Status == TargetPlanVersionStatuses.PendingDm && !d.Version.IsDeleted)
+            .Select(d => new { d.Version.Year, Dto = new EmployeePlanRevisionSummaryDto(d.VersionId, d.Version.Number, d.Version.Name, d.Version.Reason, d.Status) })
+            .ToDictionaryAsync(d => d.Year, d => d.Dto, cancellationToken);
 
         var result = new List<EmployeePlanSummaryDto>();
         foreach (var year in rowYears.Union(versions.Keys).OrderByDescending(y => y))
@@ -65,7 +69,10 @@ public sealed partial class EmployeePlanService(
             result.Add(new EmployeePlanSummaryDto(
                 year, dto.DepartmentStatus, status, dto.AnchorDeptYearId, dto.Kpis.Count,
                 dto.Kpis.Count(YearDone), dto.Kpis.Count(QuarterDone), version?.Count ?? 0,
-                dto.Kpis.Any(DepartmentChanged), updated));
+                dto.Kpis.Any(DepartmentChanged), updated)
+            {
+                Revision = revisions.GetValueOrDefault(year),
+            });
         }
 
         return result;
@@ -153,6 +160,7 @@ public sealed partial class EmployeePlanService(
             .ToDictionaryAsync(t => t.Id, t => t.TargetValue, ct);
         var historyYears = HistoryYears(year);
         var history = await LoadHistoryAsync(departmentId, historyYears, data, ct);
+        var secondary = await LoadSecondaryAsync(data.DeptYears.Select(d => d.Id).ToList(), false, ct);
 
         var kpis = new List<EmployeePlanKpiDto>();
         foreach (var deptYear in data.DeptYears)
@@ -168,7 +176,10 @@ public sealed partial class EmployeePlanService(
                 var empYear = empYears.FirstOrDefault(r => r.EmployeeId == employee.Id);
                 var quarters = data.QuarterPeriods.Select(q =>
                     empYear is null ? NoValue : Value(data.QuarterOf(empYear.Id, q.Id))).ToList();
-                return new EmployeePlanCellDto(employee.Id, Value(empYear), quarters, history.For(kpi, employee.Id, historyYears));
+                return new EmployeePlanCellDto(employee.Id, Value(empYear), quarters, history.For(kpi, employee.Id, historyYears))
+                {
+                    Secondary = SecondaryOf(secondary, deptYear.Id, employee.Id, data.QuarterPeriods),
+                };
             }).ToList();
             var status = empYears.Any(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : empYears.Count > 0 ? "DRAFT" : "NONE";
             decimal? previousValue = deptYear.PreviousVersionId is { } prev && previousValues.TryGetValue(prev, out var pv) ? pv : null;
@@ -389,8 +400,9 @@ public sealed partial class EmployeePlanService(
                 throw new ConflictException($"Chỉ tiêu nhân viên năm {year} đã gửi, không thể xoá bản nháp.", ErrorCodes.TargetInvalidState);
             }
 
-            var quarters = data.EmployeeQuarters.ToList();
-            var years = data.EmployeeYears.ToList();
+            var secondary = await LoadSecondaryAsync(data.DeptYears.Select(d => d.Id).ToList(), true, cancellationToken);
+            var quarters = data.EmployeeQuarters.Concat(secondary.Quarters).ToList();
+            var years = data.EmployeeYears.Concat(secondary.Years).ToList();
             await uow.ExecuteInTransactionAsync(async ct =>
             {
                 uow.TargetAssignments.RemoveRange(quarters);

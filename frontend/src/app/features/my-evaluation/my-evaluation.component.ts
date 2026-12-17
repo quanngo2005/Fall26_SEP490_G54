@@ -40,7 +40,7 @@ import {
   findYearPeriod,
   periodQuarter,
   periodYear,
-} from '../target-overview/target-overview.utils';
+} from '../../core/period.utils';
 import {
   EvaluationPeriodOption,
   PersonalCriteriaLedgerItem,

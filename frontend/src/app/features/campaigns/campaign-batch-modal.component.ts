@@ -9,13 +9,14 @@ import {
 } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { BillionPipe } from '../../shared/pipes';
 import { serverMessage } from './campaign.utils';
 
 const MAX_WORKS = 1000;
 
 @Component({
   selector: 'app-campaign-batch-modal',
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, BillionPipe],
   templateUrl: './campaign-batch-modal.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -58,6 +59,11 @@ export class CampaignBatchModalComponent extends LocalizedComponent implements O
       this.campaign().workTypes.find((type) => type.workTypeId === this.workTypeId)?.targetUnit ??
       ''
     );
+  }
+
+  protected get isVndTarget(): boolean {
+    const unit = this.targetUnit.toUpperCase();
+    return unit === 'VND' || unit === 'VNĐ';
   }
 
   protected get averagePerPerson(): number | null {

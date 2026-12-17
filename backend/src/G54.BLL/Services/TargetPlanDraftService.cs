@@ -181,6 +181,46 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
             draft.UpdatedAt ?? draft.CreatedAt, NameOf(names, editor));
     }
 
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<TargetPlanVersionDto>>> ListPublishedAsync(Guid branchId, CancellationToken cancellationToken)
+    {
+        var versions = await db.TargetPlanVersions.AsNoTracking()
+            .Where(v => !v.IsDeleted && v.BranchId == branchId)
+            .OrderByDescending(v => v.Number)
+            .ToListAsync(cancellationToken);
+        var names = await EditorNamesAsync(versions.Select(v => v.AppliedBy), cancellationToken);
+        return versions.GroupBy(v => v.Year).ToDictionary(
+            g => g.Key,
+            g => (IReadOnlyList<TargetPlanVersionDto>)g.Select(v => new TargetPlanVersionDto(
+                v.Id, v.Number, v.Name, v.Status, v.Reason, v.AppliedAt, NameOf(names, v.AppliedBy))).ToList());
+    }
+
+    public async Task AddPublishedAsync(
+        Guid branchId, int year, string name, IReadOnlyList<TargetPlanVersionLine> lines, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var last = await db.TargetPlanVersions
+            .Where(v => v.BranchId == branchId && v.Year == year)
+            .MaxAsync(v => (int?)v.Number, cancellationToken) ?? 0;
+        var version = new TargetPlanVersion
+        {
+            BranchId = branchId,
+            Year = year,
+            Number = last + 1,
+            Name = name,
+            Status = TargetPlanVersionStatuses.Applied,
+            AppliedAt = now,
+            AppliedBy = userId,
+            CreatedAt = now,
+            CreatedBy = userId,
+        };
+        foreach (var line in lines)
+        {
+            version.Lines.Add(line);
+        }
+
+        db.TargetPlanVersions.Add(version);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>Full name of each editor (the account id is the employee id or the employee's account id).</summary>
     private async Task<Dictionary<Guid, string>> EditorNamesAsync(IEnumerable<Guid?> editors, CancellationToken cancellationToken)
     {

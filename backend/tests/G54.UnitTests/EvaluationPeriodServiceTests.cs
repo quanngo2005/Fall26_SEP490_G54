@@ -125,7 +125,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
 
     [Fact]
     public async Task Create_NonYearWithoutParent_IsRejected() =>
-        await Assert.ThrowsAsync<ValidationException>(() => Service.CreateAsync(ValidRequest("HALF_YEAR")));
+        await Assert.ThrowsAsync<ValidationException>(() => Service.CreateAsync(ValidRequest("QUARTER")));
 
     [Fact]
     public async Task Create_WrongParentType_IsRejected()
@@ -137,12 +137,21 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_HalfYear_IsRejected()
+    {
+        var year = await AddPeriodAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id }));
+    }
+
+    [Fact]
     public async Task Create_OutsideParentDates_IsRejected()
     {
         var year = await AddPeriodAsync();
 
         await Assert.ThrowsAsync<ValidationException>(() =>
-            Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id, EndDate = End.AddDays(1) }));
+            Service.CreateAsync(ValidRequest("QUARTER") with { ParentPeriodId = year.Id, EndDate = End.AddDays(1) }));
     }
 
     [Fact]
@@ -150,7 +159,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     {
         var year = await AddPeriodAsync();
 
-        var result = await Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id });
+        var result = await Service.CreateAsync(ValidRequest("QUARTER") with { ParentPeriodId = year.Id });
 
         Assert.Equal(year.Id, result.ParentPeriodId);
     }
@@ -539,18 +548,24 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateYear_CreatesYearHalvesAndQuartersAllOpen()
+    public async Task CreateYear_CreatesYearQuartersAndMonthsAllOpen()
     {
         var result = await Service.CreateYearAsync(new CreateYearPeriodsRequestDto(2027));
 
-        Assert.Equal(7, result.CreatedCount);
+        Assert.Equal(17, result.CreatedCount);
         var periods = await _db.EvaluationPeriods.Where(p => p.StartDate.Year == 2027).ToListAsync();
-        Assert.Equal(7, periods.Count);
+        Assert.Equal(17, periods.Count);
         Assert.All(periods, p => Assert.Equal(PeriodStatus.Open, p.Status));
+        Assert.DoesNotContain(periods, p => p.PeriodType == PeriodType.HalfYear);
+        var year = periods.Single(p => p.Code == "2027");
         var q4 = periods.Single(p => p.Code == "2027-Q4");
         Assert.Equal(new DateOnly(2027, 10, 1), q4.StartDate);
         Assert.Equal(new DateOnly(2027, 12, 31), q4.EndDate);
-        Assert.Equal(periods.Single(p => p.Code == "2027-H2").Id, q4.ParentPeriodId);
+        Assert.Equal(year.Id, q4.ParentPeriodId);
+        var feb = periods.Single(p => p.Code == "2027-02");
+        Assert.Equal(new DateOnly(2027, 2, 28), feb.EndDate);
+        Assert.Equal(periods.Single(p => p.Code == "2027-Q1").Id, feb.ParentPeriodId);
+        Assert.Equal(q4.Id, periods.Single(p => p.Code == "2027-12").ParentPeriodId);
     }
 
     [Fact]

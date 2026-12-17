@@ -64,6 +64,15 @@
                   (keydown.enter)="select(plan)"
                 >
                   <td>
+                    <button
+                      type="button"
+                      class="expand"
+                      [attr.aria-expanded]="expanded() === plan.year"
+                      [attr.aria-label]="text.expand.replace('{year}', '' + plan.year)"
+                      (click)="$event.stopPropagation(); toggle(plan.year)"
+                    >
+                      {{expanded() === plan.year ? '▾' : '▸'}}
+                    </button>
                     <b>{{plan.year}}</b>
                   </td>
                   <td>
@@ -79,7 +88,64 @@
                     </span>
                   </td>
                   <td class="num">{{plan.kpiCount}}</td>
-                  <td class="num">{{plan.versionCount}}</td>
+                  <td class="num ver-cell" (click)="$event.stopPropagation()">
+                    <span class="ver-dropdown-anchor">
+                      <button
+                        type="button"
+                        class="ver-trigger"
+                        [class.is-open]="expanded() === plan.year"
+                        [attr.aria-expanded]="expanded() === plan.year"
+                        (click)="toggle(plan.year)"
+                      >
+                        <span class="ver-count">
+                          {{(plan.versions?.length ?? 0) || plan.versionCount}}
+                        </span>
+                        <span class="ver-caret" aria-hidden="true">{{expanded() === plan.year ? '▴' : '▾'}}</span>
+                      </button>
+                      @if (expanded() === plan.year) {
+                        <div class="ver-menu" role="menu">
+                          @if (plan.status === 'DRAFT') {
+                            <button
+                              type="button"
+                              class="ver-option"
+                              role="menuitem"
+                              (click)="openPlan(plan.year)"
+                            >
+                              <span class="ver-opt-title">{{text.draftItem}}</span>
+                              <span class="badge" data-status="DRAFT">{{text.status.DRAFT}}</span>
+                            </button>
+                          }
+                          @for (version of plan.versions ?? []; track version.id) {
+                            <button
+                              type="button"
+                              class="ver-option"
+                              role="menuitem"
+                              (click)="openPlan(plan.year)"
+                            >
+                              <span class="ver-opt-main">
+                                <span class="ver-opt-title">
+                                  {{text.versionItem
+                                      .replace('{n}', '' + version.number)
+                                      .replace('{name}', version.name)}}
+                                </span>
+                                <small class="muted">
+                                  {{formatTime(version.appliedAt)}} ·
+                                  {{version.appliedByName ?? '—'}}
+                                </small>
+                              </span>
+                              <span class="badge" [attr.data-version]="version.status">
+                                {{text.versionStatus[version.status]}}
+                              </span>
+                            </button>
+                          } @empty {
+                            @if (plan.status !== 'DRAFT') {
+                              <p class="ver-empty muted">{{text.noVersion}}</p>
+                            }
+                          }
+                        </div>
+                      }
+                    </span>
+                  </td>
                   <td class="muted">{{formatTime(plan.updatedAt)}}</td>
                   <td class="end">
                     <button
@@ -91,6 +157,41 @@
                     </button>
                   </td>
                 </tr>
+                @if (expanded() === plan.year) {
+                  <tr class="plan-items">
+                    <td colspan="7">
+                      <ul>
+                        @if (plan.status === 'DRAFT') {
+                          <li>
+                            <button type="button" class="link" (click)="openPlan(plan.year)">
+                              {{text.draftItem}}
+                            </button>
+                          </li>
+                        }
+                        @for (version of plan.versions ?? []; track version.id) {
+                          <li>
+                            <button type="button" class="link" (click)="openPlan(plan.year)">
+                              {{text.versionItem
+                                  .replace('{n}', '' + version.number)
+                                  .replace('{name}', version.name)}}
+                            </button>
+                            <span class="badge" [attr.data-version]="version.status">
+                              {{text.versionStatus[version.status]}}
+                            </span>
+                            <small class="muted">
+                              {{formatTime(version.appliedAt)}} ·
+                              {{version.appliedByName ?? '—'}}
+                            </small>
+                          </li>
+                        } @empty {
+                          @if (plan.status !== 'DRAFT') {
+                            <li class="muted">{{text.noVersion}}</li>
+                          }
+                        }
+                      </ul>
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>

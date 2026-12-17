@@ -24,6 +24,7 @@
       }
       <span>{{t.col.employees}}</span>
       <span>{{col.status}}</span>
+      <span></span>
     </div>
     @for (group of kpiGroups(); track group.name) {
       <h3 class="group">{{group.name}}</h3>
@@ -71,6 +72,19 @@
                   .replace('{total}', '' + kpi.employees.length)}}</small>
             </span>
             <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
+            <span>
+              @if (store.editable()) {
+                <button
+                  type="button"
+                  class="icon-btn"
+                  [attr.aria-label]="'Xoá tất cả nhân viên của ' + kpi.code"
+                  [attr.title]="'Xoá tất cả nhân viên của ' + kpi.code"
+                  (click)="$event.stopPropagation(); store.removeAllEmployeesFromKpi(kpi.kpiId)"
+                >
+                  ✕
+                </button>
+              }
+            </span>
           </div>
           @if (open) {
             @let grid = kpiGrid(kpi.kpiId);
@@ -131,10 +145,12 @@
                   [fxHint]="step() === 'year' ? t.formulaHint : t.quarterFormulaHint"
                   [fxHelp]="step() === 'year' ? t.formulaHelp : t.quarterFormulaHelp"
                   [pickedRow]="pickedId(kpi.kpiId)"
+                  [canRemoveRow]="store.editable()"
                   (commit)="grid.commit($event)"
                   (notify)="notify.emit($event)"
                   (selectRow)="pick(kpi.kpiId, $event)"
                   (clickRow)="togglePick(kpi.kpiId, $event)"
+                  (removeRow)="store.removeEmployeeFromKpi(kpi.kpiId, $event.id)"
                 />
                 @if (step() === 'year') {
                   <app-plan-bars
@@ -173,6 +189,24 @@
               @if (store.editable()) {
                 @let target = kpiClear(kpi);
                 <div class="card-actions">
+                  @if (step() === 'year') {
+                    <app-plan-row-picker
+                      [buttonLabel]="localization.targetPlan.rowPicker.addEmployee"
+                      [searchPlaceholder]="localization.targetPlan.rowPicker.searchEmployee"
+                      [allCategoriesLabel]="localization.targetPlan.rowPicker.allEmployeeCats"
+                      [emptyLabel]="localization.targetPlan.rowPicker.empty"
+                      [options]="addableEmployeeOptions(kpi)"
+                      (pick)="addEmployee(kpi, $event)"
+                    />
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      [disabled]="!pickedEmployeeInKpi(kpi)"
+                      (click)="removePickedEmployee(kpi)"
+                    >
+                      {{localization.targetPlan.rowPicker.removeEmployee}}
+                    </button>
+                  }
                   <button type="button" class="button button-secondary" (click)="fillKpi(kpi)">
                     {{step() === 'year' ? t.fillKpi : t.fillQuarters}}
                   </button>
@@ -202,6 +236,7 @@
       <span>{{t.col.kpis}}</span>
       <span class="nr">{{t.col.growth.replace('{year}', '' + prevYear())}}</span>
       <span>{{col.status}}</span>
+      <span></span>
     </div>
     @for (person of employeeCards(); track person.id) {
       @let open = isOpen(person.id);
@@ -248,6 +283,19 @@
             }
           </span>
           <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
+          <span>
+            @if (store.editable()) {
+              <button
+                type="button"
+                class="icon-btn"
+                [attr.aria-label]="'Xoá tất cả KPI của ' + person.name"
+                [attr.title]="'Xoá tất cả KPI của ' + person.name"
+                (click)="$event.stopPropagation(); store.removeAllKpisFromEmployee(person.id)"
+              >
+                ✕
+              </button>
+            }
+          </span>
         </div>
         @if (open) {
           @let grid = employeeGrid(person.id);
@@ -263,10 +311,12 @@
                 [fxHint]="step() === 'year' ? t.formulaHint : t.quarterFormulaHint"
                 [fxHelp]="step() === 'year' ? t.formulaHelp : t.quarterFormulaHelp"
                 [pickedRow]="pickedId(person.id)"
+                [canRemoveRow]="store.editable()"
                 (commit)="grid.commit($event)"
                 (notify)="notify.emit($event)"
                 (selectRow)="pick(person.id, $event)"
                 (clickRow)="togglePick(person.id, $event)"
+                (removeRow)="store.removeEmployeeFromKpi($event.id, person.id)"
               />
               @if (step() === 'year') {
                 <app-plan-bars
@@ -307,6 +357,24 @@
             @if (store.editable()) {
               @let target = employeeClear(person.id);
               <div class="card-actions">
+                @if (step() === 'year') {
+                  <app-plan-row-picker
+                    [buttonLabel]="localization.targetPlan.rowPicker.addKpi"
+                    [searchPlaceholder]="localization.targetPlan.rowPicker.searchKpi"
+                    [allCategoriesLabel]="localization.targetPlan.rowPicker.allKpiCats"
+                    [emptyLabel]="localization.targetPlan.rowPicker.empty"
+                    [options]="addableKpiOptionsForEmployee(person.id)"
+                    (pick)="addKpiToEmployee(person.id, $event)"
+                  />
+                  <button
+                    type="button"
+                    class="button button-secondary"
+                    [disabled]="!pickedKpiInEmployee(person.id)"
+                    (click)="removePickedKpiFromEmployee(person.id)"
+                  >
+                    {{localization.targetPlan.rowPicker.removeKpi}}
+                  </button>
+                }
                 <button
                   type="button"
                   class="button button-secondary"
@@ -323,6 +391,17 @@
                   {{target.label}}
                 </button>
                 <small class="muted">{{t.pickHintEmployee}}</small>
+              </div>
+            }
+            @if (store.isSent()) {
+              <div class="card-actions">
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  (click)="transfer.emit(person.id)"
+                >
+                  {{t.transfer.open}}
+                </button>
               </div>
             }
           </div>

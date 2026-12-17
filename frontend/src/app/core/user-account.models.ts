@@ -12,6 +12,9 @@ export interface UserAccountSummary {
   roleId: string;
   roleName: string;
   status: UserAccountStatus;
+  branchId?: string | null;
+  branchCode?: string | null;
+  branchName?: string | null;
 }
 
 export interface UserAccountHistoryEntry {
@@ -31,6 +34,7 @@ export interface UserAccountDetail extends UserAccountSummary {
 
 export interface UserAccountFilter {
   keyword?: string;
+  branchId?: string;
   roleId?: string;
   departmentId?: string;
   status?: UserAccountStatus;
@@ -55,6 +59,9 @@ export interface EligibleEmployee {
   source: string;
   suggestedRoleId: string | null;
   suggestedUsername: string | null;
+  branchId?: string | null;
+  branchCode?: string | null;
+  branchName?: string | null;
 }
 
 export interface CreateUserAccountPayload {
@@ -66,6 +73,7 @@ export interface CreateUserAccountPayload {
   employeeCode?: string | null;
   fullName?: string | null;
   email?: string | null;
+  branchId?: string | null;
   departmentId?: string | null;
   jobPositionId?: string | null;
 }

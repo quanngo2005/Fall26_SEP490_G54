@@ -287,6 +287,12 @@ export class PlanQuarterComponent extends LocalizedComponent {
     return this.store.quartersOf(kpi, scope).map((v) => v.value);
   }
 
+  /** Actual quarters achieved so far in the current plan year (4 values). */
+  protected planActualSeries(kpi: PlanKpi, scope: Scope): (number | null)[] {
+    const actuals = this.store.progressOf(kpi, scope)?.actualQuarters ?? [];
+    return [0, 1, 2, 3].map((i) => actuals[i] ?? null);
+  }
+
   protected chartHeading(kpi: PlanKpi, scope: Scope): string {
     const t = this.localization.targetPlan.chart;
     const scopeName = scope === null ? t.branch : this.store.departmentName(scope);
@@ -309,10 +315,10 @@ export class PlanQuarterComponent extends LocalizedComponent {
       const rows = (): GridRow[] => {
         const k = kpi();
         const scopes = this.store.quarterScopes(k);
-        // a KPI split by department shows the branch totals first (read only)
+        // a KPI split by department shows the branch totals at the bottom (unified with DM)
         return [
-          ...(scopes[0] === null ? [] : [{ id: `total:${BRANCH}` }]),
           ...scopes.map((s) => ({ id: s ?? BRANCH })),
+          ...(scopes[0] === null ? [] : [{ id: `total:${BRANCH}`, kind: 'first' as const }]),
         ];
       };
       return this.buildGrid(
@@ -475,16 +481,19 @@ export class PlanQuarterComponent extends LocalizedComponent {
           };
         }
         const i = Number(a);
+        const locked = this.store.isQuarterLocked(i + 1);
         const v = values[i]?.value ?? null;
         const prev =
           this.store
             .historyOf(k, isTotal(row) ? null : scopeOf(row))
             .find((x) => x.year === this.prevYear())?.actualQuarters[i] ?? null;
         const p = pctOf(v, prev);
-        const editable = !isTotal(row) && year !== null && this.store.isDraft();
-        return {
-          text: this.store.format(v, k.unit),
+        const editable = !isTotal(row) && year !== null && this.store.isDraft() && !locked;
+        const formatted = this.store.format(v, k.unit);
+        const cell: GridCell = {
+          text: formatted,
           edit: editable,
+          locked,
           value: v,
           unit: k.unit,
           tone: !editable
@@ -504,6 +513,13 @@ export class PlanQuarterComponent extends LocalizedComponent {
                   good: k.direction === 'LOWER_BETTER' ? p <= 0 : p >= 0,
                 },
         };
+        return this.store.versionCell(
+          cell,
+          k,
+          isTotal(row) ? null : scopeOf(row),
+          'QUARTER',
+          i + 1,
+        );
       },
       parse: (row, _col, text) => {
         const k = kpiOf(row);
@@ -511,25 +527,30 @@ export class PlanQuarterComponent extends LocalizedComponent {
       },
       address,
       commit: (changes) => {
-        const byRow = new Map<string, GridChange[]>();
-        for (const c of changes) {
-          byRow.set(c.rowId, [...(byRow.get(c.rowId) ?? []), c]);
-        }
-        const inputs: PlanQuarterInput[] = [];
-        for (const [rowId, list] of byRow) {
-          const row = { id: rowId };
-          const k = kpiOf(row);
-          const current = quarters(k, row);
-          const next = current.map((v) => v.value);
-          const sources = current.map((v) => v.source) as (PlanValueSource | null)[];
-          for (const c of list) {
-            const i = Number(c.colKey.split(':')[1]);
-            next[i] = c.value;
-            sources[i] = c.value === null ? null : 'USER';
+        const quarterChanges = changes.filter((c) => c.colKey.startsWith('q:'));
+
+        if (quarterChanges.length) {
+          const byRow = new Map<string, GridChange[]>();
+          for (const c of quarterChanges) {
+            byRow.set(c.rowId, [...(byRow.get(c.rowId) ?? []), c]);
           }
-          inputs.push({ kpiId: k.kpiId, departmentId: scopeOf(row), quarters: next, sources });
+          const inputs: PlanQuarterInput[] = [];
+          for (const [rowId, list] of byRow) {
+            const row = { id: rowId };
+            const k = kpiOf(row);
+            const scope = scopeOf(row);
+            const current = quarters(k, row);
+            const next = current.map((v) => v.value);
+            const sources = current.map((v) => v.source) as (PlanValueSource | null)[];
+            for (const c of list) {
+              const i = Number(c.colKey.split(':')[1]);
+              next[i] = c.value;
+              sources[i] = c.value === null ? null : 'USER';
+            }
+            inputs.push({ kpiId: k.kpiId, departmentId: scope, quarters: next, sources });
+          }
+          this.store.saveQuarters(inputs);
         }
-        this.store.saveQuarters(inputs);
       },
     };
   }

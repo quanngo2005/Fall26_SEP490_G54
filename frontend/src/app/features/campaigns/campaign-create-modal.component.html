@@ -13,13 +13,14 @@
     aria-labelledby="campaign-create-title"
     tabindex="-1"
     (click)="$event.stopPropagation()"
-    (keydown)="$event.stopPropagation()"
+    (keydown.escape)="close(); $event.stopPropagation()"
   >
     <div class="modal-header">
       <h2 id="campaign-create-title">{{localization.campaign.form.title}}</h2>
       <button
         type="button"
         class="modal-close"
+        [disabled]="saving()"
         (click)="close()"
         [attr.aria-label]="localization.common.close"
       >
@@ -36,7 +37,10 @@
         <h3 class="section-title">{{localization.campaign.form.sectionGeneral}}</h3>
         <div class="form-grid">
           <div class="field">
-            <label for="campaign-code">{{localization.campaign.form.code}} *</label>
+            <label for="campaign-code">
+              {{localization.campaign.form.code}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <input
               id="campaign-code"
               class="input mono"
@@ -46,7 +50,10 @@
             />
           </div>
           <div class="field">
-            <label for="campaign-objective">{{localization.campaign.form.objective}} *</label>
+            <label for="campaign-objective">
+              {{localization.campaign.form.objective}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <select
               id="campaign-objective"
               class="select"
@@ -60,7 +67,10 @@
             </select>
           </div>
           <div class="field full">
-            <label for="campaign-name">{{localization.campaign.form.name}} *</label>
+            <label for="campaign-name">
+              {{localization.campaign.form.name}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <input
               id="campaign-name"
               class="input"
@@ -70,7 +80,10 @@
             />
           </div>
           <div class="field">
-            <label for="campaign-start">{{localization.campaign.form.from}} *</label>
+            <label for="campaign-start">
+              {{localization.campaign.form.from}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <input
               id="campaign-start"
               type="date"
@@ -80,7 +93,10 @@
             />
           </div>
           <div class="field">
-            <label for="campaign-end">{{localization.campaign.form.to}} *</label>
+            <label for="campaign-end">
+              {{localization.campaign.form.to}}
+              <span class="req" aria-hidden="true">*</span>
+            </label>
             <input
               id="campaign-end"
               type="date"
@@ -104,24 +120,43 @@
 
         <h3 class="section-title">{{localization.campaign.form.sectionScope}}</h3>
         <div class="scope-grid">
-          <fieldset class="field scope-box">
-            <legend>{{localization.campaign.form.workTypes}} *</legend>
-            @for (workType of workTypes(); track workType.id) {
-              <label class="check-row">
-                <input
-                  type="checkbox"
-                  [checked]="workTypeIds().includes(workType.id)"
-                  (change)="toggleWorkType(workType.id)"
-                />
-                <span class="mono">{{workType.code}}</span>
-                <span>{{workType.name}}</span>
+          <div class="scope-box" role="group" aria-labelledby="campaign-worktypes-label">
+            <div class="scope-head">
+              <span id="campaign-worktypes-label" class="scope-label">
+                {{localization.campaign.form.workTypes}}
+                <span class="req" aria-hidden="true">*</span>
+              </span>
+              <span class="scope-count" [class.has-value]="workTypeIds().length > 0">
+                {{workTypeIds().length}}
+              </span>
+            </div>
+            <div class="check-list">
+              @for (workType of workTypes(); track workType.id) {
+                <label class="check-row" [class.is-checked]="workTypeIds().includes(workType.id)">
+                  <input
+                    type="checkbox"
+                    [checked]="workTypeIds().includes(workType.id)"
+                    (change)="toggleWorkType(workType.id)"
+                  />
+                  <span class="wt-meta">
+                    <span class="wt-name">{{workType.name}}</span>
+                    <span class="mono wt-code">{{workType.code}}</span>
+                  </span>
+                </label>
+              }
+            </div>
+          </div>
+
+          <div class="scope-box">
+            <div class="scope-head">
+              <label for="campaign-participants" class="scope-label">
+                {{localization.campaign.form.participants}}
+                <span class="req" aria-hidden="true">*</span>
               </label>
-            }
-          </fieldset>
-          <div class="field scope-box">
-            <label for="campaign-participants"
-              >{{localization.campaign.form.participants}} *</label
-            >
+              <span class="scope-count" [class.has-value]="participants().length > 0">
+                {{participants().length}}
+              </span>
+            </div>
             <input
               id="campaign-participants"
               type="search"
@@ -151,36 +186,40 @@
                 }
               </ul>
             }
-            <ul class="chips">
-              @for (employee of participants(); track employee.id) {
-                <li class="chip">
-                  {{employee.fullName}}
-                  <button
-                    type="button"
-                    (click)="removeParticipant(employee.id)"
-                    [attr.aria-label]="localization.common.close + ' ' + employee.fullName"
-                  >
-                    ×
-                  </button>
-                </li>
-              }
-            </ul>
+            @if (participants().length) {
+              <ul class="chips">
+                @for (employee of participants(); track employee.id) {
+                  <li class="chip">
+                    <span class="chip-text">{{employee.fullName}}</span>
+                    <button
+                      type="button"
+                      (click)="removeParticipant(employee.id)"
+                      [attr.aria-label]="localization.common.close + ' ' + employee.fullName"
+                    >
+                      ×
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <span class="footer-hint">{{localization.campaign.form.submitHint}}</span>
-        <button
-          type="button"
-          class="button button-secondary"
-          [disabled]="saving()"
-          (click)="close()"
-        >
-          {{localization.common.cancel}}
-        </button>
-        <button type="submit" class="button button-primary" [disabled]="saving()">
-          {{saving() ? localization.campaign.form.submitting : localization.campaign.form.submit}}
-        </button>
+        <div class="footer-actions">
+          <button
+            type="button"
+            class="button button-secondary"
+            [disabled]="saving()"
+            (click)="close()"
+          >
+            {{localization.common.cancel}}
+          </button>
+          <button type="submit" class="button button-primary" [disabled]="saving()">
+            {{saving() ? localization.campaign.form.submitting : localization.campaign.form.submit}}
+          </button>
+        </div>
       </div>
     </form>
   </div>

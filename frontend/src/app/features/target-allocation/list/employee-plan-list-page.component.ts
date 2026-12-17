@@ -13,7 +13,8 @@ import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 /**
  * SCR-STRAT-05 year list (`/target-allocation`): one row per year of the DM's department with the BM's department
  * numbers and the DM's split for the employees. A row opens a drawer: progress, continue, saved versions (open, rename,
- * delete) and "delete the employee split draft", which keeps the BM numbers and is not offered once sent.
+ * delete) and "delete the employee split draft", which keeps the BM numbers and is not offered once sent. A BM version
+ * waiting for the department shows a banner opening its re-split (`/target-allocation/:year/revision`).
  */
 @Component({
   selector: 'app-employee-plan-list-page',
@@ -24,6 +25,7 @@ import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
     '../../../shared/ui/workspace-page.scss',
     '../../target-setup/list/target-plan-list-page.component.scss',
     '../../target-setup/list/target-plan-list-drawer.scss',
+    './employee-plan-list-page.component.scss',
   ],
 })
 export class EmployeePlanListPageComponent extends LocalizedComponent implements OnInit {
@@ -75,6 +77,11 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
           this.loading.set(false);
         },
       });
+  }
+
+  /** Opens the re-split of the BM version waiting for the department. */
+  protected openRevision(year: number): void {
+    void this.router.navigate(['/target-allocation', year, 'revision']);
   }
 
   private refresh(): void {

@@ -48,7 +48,7 @@
               inputmode="decimal"
               [value]="store.format(kpi.year.value, kpi.unit)"
               [placeholder]="localization.targetPlan.enter"
-              [readOnly]="kpi.status !== 'DRAFT'"
+              [readOnly]="!store.branchEditable(kpi)"
               [attr.aria-label]="localization.targetPlan.branchInputAria.replace('{kpi}', kpi.name)"
               [attr.title]="localization.targetPlan.formulaHint"
               (click)="$event.stopPropagation()"
@@ -85,7 +85,7 @@
                 : (gap > 0 ? '+' : '−') + store.format(gap > 0 ? gap : -gap, kpi.unit)}}</span>
           <span class="status"><i [class]="'st st-' + status.tone"></i>{{status.text}}</span>
           <span>
-            @if (store.isDraft()) {
+            @if (store.canShape()) {
               <button
                 type="button"
                 class="icon-btn"
@@ -114,8 +114,10 @@
                 (commit)="grid.commit($event)"
                 (notify)="notify.emit($event)"
                 [pickedRow]="pickedId(kpi.kpiId)"
+                [canRemoveRow]="store.canShape()"
                 (selectRow)="pick(kpi.kpiId, $event)"
                 (clickRow)="togglePick(kpi.kpiId, $event)"
+                (removeRow)="store.removeDepartmentFromKpi(kpi.kpiId, $event.id)"
               />
               <app-plan-bars
                 [groups]="barGroups(kpi)"
@@ -128,8 +130,24 @@
                 [format]="formatter(kpi)"
               />
             </div>
-            @if (store.isDraft()) {
+            @if (store.canShape()) {
               <div class="card-actions">
+                <app-plan-row-picker
+                  [buttonLabel]="localization.targetPlan.rowPicker.addDept"
+                  [searchPlaceholder]="localization.targetPlan.rowPicker.searchDept"
+                  [allCategoriesLabel]="localization.targetPlan.rowPicker.allDeptCats"
+                  [emptyLabel]="localization.targetPlan.rowPicker.empty"
+                  [options]="addableDeptOptions(kpi)"
+                  (pick)="addDept(kpi, $event)"
+                />
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  [disabled]="!pickedDeptInKpi(kpi)"
+                  (click)="removePickedDept(kpi)"
+                >
+                  {{localization.targetPlan.rowPicker.removeDept}}
+                </button>
                 <button type="button" class="button button-secondary" (click)="splitKpi(kpi)">
                   {{localization.targetPlan.splitKpi}}
                 </button>
@@ -141,6 +159,9 @@
                   (click)="clear(target)"
                 >
                   {{target.label}}
+                </button>
+                <button type="button" class="button button-secondary" (click)="removeKpi(kpi)">
+                  {{localization.targetPlan.rowPicker.removeKpi}}
                 </button>
                 <small class="muted">{{localization.targetPlan.pickHint}}</small>
               </div>
@@ -159,6 +180,7 @@
     <span>{{localization.targetPlan.col.kpisEntered}}</span>
     <span class="nr">{{localization.targetPlan.col.medianGrowth.replace('{year}', '' + prevYear())}}</span>
     <span>{{localization.targetPlan.col.status}}</span>
+    <span></span>
   </div>
   @for (scope of scopes(); track scope.id) {
     @let missing = missingInScope(scope.id);
@@ -206,6 +228,19 @@
               ? localization.targetPlan.status.kpisLeft.replace('{n}', '' + missing)
               : localization.targetPlan.status.complete}}
         </span>
+        <span>
+          @if (store.canShape()) {
+            <button
+              type="button"
+              class="icon-btn"
+              [attr.aria-label]="'Xoá tất cả KPI của ' + scope.name"
+              [attr.title]="'Xoá tất cả KPI của ' + scope.name"
+              (click)="$event.stopPropagation(); store.removeAllKpisForDepartment(scope.id)"
+            >
+              ✕
+            </button>
+          }
+        </span>
       </div>
       @if (open) {
         @let grid = scopeGrid(scope.id);
@@ -224,8 +259,14 @@
               (commit)="grid.commit($event)"
               (notify)="notify.emit($event)"
               [pickedRow]="pickedId(scope.id)"
+              [canRemoveRow]="store.canShape()"
               (selectRow)="pick(scope.id, $event)"
               (clickRow)="togglePick(scope.id, $event)"
+              (removeRow)="
+                scope.id === '__branch'
+                  ? store.updateKpis([], [$event.id])
+                  : store.removeDepartmentFromKpi($event.id, scope.id)
+              "
             />
             <div class="scope-side">
               <app-plan-bars
@@ -255,9 +296,27 @@
               </div>
             </div>
           </div>
-          @if (store.isDraft()) {
+          @if (store.canShape()) {
             @let target = scopeClear(scope.id, scope.name);
             <div class="card-actions">
+              @if (scope.id !== '__branch') {
+                <app-plan-row-picker
+                  [buttonLabel]="localization.targetPlan.rowPicker.addKpi"
+                  [searchPlaceholder]="localization.targetPlan.rowPicker.searchKpi"
+                  [allCategoriesLabel]="localization.targetPlan.rowPicker.allKpiCats"
+                  [emptyLabel]="localization.targetPlan.rowPicker.empty"
+                  [options]="addableKpiOptions(scope.id)"
+                  (pick)="addKpiToScope(scope.id, $event)"
+                />
+                <button
+                  type="button"
+                  class="button button-secondary"
+                  [disabled]="!pickedKpiInScope(scope.id)"
+                  (click)="removePickedKpiFromScope(scope.id)"
+                >
+                  {{localization.targetPlan.rowPicker.removeKpi}}
+                </button>
+              }
               <button
                 type="button"
                 class="button button-secondary"

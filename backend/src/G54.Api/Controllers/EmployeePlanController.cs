@@ -11,7 +11,8 @@ namespace G54.Api.Controllers;
 [ApiController]
 [Route("target-assignments")]
 [HasPermission("target", "manage", PermissionScopes.Dept)]
-public sealed class EmployeePlanController(IEmployeePlanService planService, IEmployeePeriodService periodService) : ControllerBase
+public sealed class EmployeePlanController(
+    IEmployeePlanService planService, IEmployeePeriodService periodService, ITargetPlanVersionService versionService) : ControllerBase
 {
     [HttpGet("employee-plan/period")]
     [ProducesResponseType<ApiResponse<EmployeePeriodDto>>(StatusCodes.Status200OK)]
@@ -81,6 +82,65 @@ public sealed class EmployeePlanController(IEmployeePlanService planService, IEm
     {
         var result = await planService.SaveQuartersAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse<EmployeePlanDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("employee-plan/secondary")]
+    [ProducesResponseType<ApiResponse<EmployeePlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<EmployeePlanDto>>> SaveEmployeePlanSecondary(
+        [FromBody] SaveEmployeePlanSecondaryRequest request, CancellationToken cancellationToken)
+    {
+        var result = await planService.SaveSecondaryAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeePlanDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("employee-plan/revision")]
+    [ProducesResponseType<ApiResponse<EmployeeRevisionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<EmployeeRevisionDto?>>> GetEmployeePlanRevision(
+        [FromQuery] Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await versionService.GetRevisionAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeRevisionDto?>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("employee-plan/revision")]
+    [ProducesResponseType<ApiResponse<EmployeeRevisionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<EmployeeRevisionDto>>> ConfirmEmployeePlanRevision(
+        [FromBody] ConfirmEmployeeRevisionRequest request, CancellationToken cancellationToken)
+    {
+        var result = await versionService.ConfirmRevisionAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeRevisionDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("employee-plan/transfer")]
+    [ProducesResponseType<ApiResponse<EmployeeTransferDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<EmployeeTransferDto>>> GetEmployeePlanTransfer(
+        [FromQuery] Guid departmentId, [FromQuery] int year, [FromQuery] Guid? fromEmployeeId, [FromQuery] int? fromMonth,
+        CancellationToken cancellationToken)
+    {
+        var result = await periodService.GetTransferAsync(departmentId, year, fromEmployeeId, fromMonth, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeTransferDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("employee-plan/transfer")]
+    [ProducesResponseType<ApiResponse<EmployeeTransferDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<EmployeeTransferDto>>> SaveEmployeePlanTransfer(
+        [FromBody] SaveEmployeeTransferRequest request, CancellationToken cancellationToken)
+    {
+        var result = await periodService.SaveTransferAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<EmployeeTransferDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
     [HttpDelete("employee-plan")]

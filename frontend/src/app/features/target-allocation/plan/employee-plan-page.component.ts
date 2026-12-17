@@ -25,6 +25,7 @@ import {
   EmployeePlanView,
 } from './employee-plan-cards.component';
 import { EmployeePlanReviewComponent } from './employee-plan-review.component';
+import { EmployeeSecondaryModalComponent } from './employee-secondary-modal.component';
 import {
   EMPLOYEE_METHODS,
   EMPLOYEE_QUARTER_METHODS,
@@ -48,6 +49,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     SidebarComponent,
     EmployeePlanCardsComponent,
     EmployeePlanReviewComponent,
+    EmployeeSecondaryModalComponent,
   ],
   providers: [EmployeePlanStore],
   templateUrl: './employee-plan-page.component.html',
@@ -78,6 +80,7 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
   protected readonly query = signal('');
   protected readonly filter = signal<EmployeePlanFilter>('all');
   protected readonly menu = signal<'save' | 'suggest' | 'display' | null>(null);
+  protected readonly secondaryOpen = signal(false);
 
   protected readonly stepIds = STEPS;
   protected readonly employeeMethods = EMPLOYEE_METHODS;
@@ -158,6 +161,12 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
         next: () => {
           this.loading.set(false);
           this.store.loadDrafts();
+          // back from a transfer: its result is shown once
+          const notice = (history.state as { notice?: unknown } | null)?.notice;
+          if (typeof notice === 'string') {
+            this.store.notify('ok', notice);
+            history.replaceState({ ...(history.state as object), notice: undefined }, '');
+          }
           const version = this.route.snapshot.queryParamMap.get('version');
           if (version && !this.store.isSent()) {
             this.store.openVersion(version);
@@ -181,6 +190,13 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
 
   protected backToList(): void {
     void this.router.navigate(['/target-allocation']);
+  }
+
+  /** Moves an employee's targets to colleagues (sent year), with that employee picked when given. */
+  protected openTransfer(employeeId?: string): void {
+    void this.router.navigate(['/target-allocation', this.year(), 'transfer'], {
+      queryParams: employeeId ? { from: employeeId } : {},
+    });
   }
 
   protected goTo(step: EmployeePlanPageStep): void {

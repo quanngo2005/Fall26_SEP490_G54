@@ -200,7 +200,8 @@ public sealed partial class EmployeePeriodService(
 
     // ---------------------------------------------------------------- loading
 
-    private async Task<PeriodModel> LoadAsync(Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct)
+    /// <param name="anyStatus">Also employees no longer ACTIVE (a leaver whose targets are transferred).</param>
+    private async Task<PeriodModel> LoadAsync(Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct, bool anyStatus = false)
     {
         var department = await uow.Departments.Query(false)
             .AsNoTracking()
@@ -240,7 +241,7 @@ public sealed partial class EmployeePeriodService(
             .AsNoTracking()
             .Include(e => e.JobPosition)
             .Include(e => e.Department)
-            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Where(e => subtree.Contains(e.DepartmentId) && (anyStatus || e.Status == EmployeeStatus.Active))
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(ct);
         var employeeIds = employees.Select(e => e.Id).ToList();

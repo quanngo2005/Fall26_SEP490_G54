@@ -1,0 +1,22 @@
+.revision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fff4e0;
+  color: #8a5300;
+  font-size: 13px;
+
+  span {
+    min-width: 0;
+  }
+
+  &[data-status='CONFIRMED'] {
+    background: #e8f1ff;
+    color: #1d4f9c;
+  }
+}

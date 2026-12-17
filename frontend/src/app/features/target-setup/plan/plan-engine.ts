@@ -5,15 +5,17 @@
  */
 import { PlanDirection, PlanHistory } from '../../../core/target-plan.models';
 
-export type BranchMethod = 'PCT_ACTUAL' | 'PCT_TARGET' | 'TREND' | 'MANUAL';
+export type BranchMethod = 'PCT_ACTUAL' | 'PCT_TARGET' | 'TREND' | 'AVG2' | 'MANUAL';
 export type DeptMethod =
   'MOMENTUM_FLOOR' | 'MOMENTUM' | 'MULTI_YEAR' | 'BLEND' | 'PREV_ACTUAL' | 'PREV_TARGET';
-export type QuarterMethod = 'SEASON_PREV' | 'SEASON_AVG' | 'EVEN';
+export type QuarterMethod = 'SEASON_PREV' | 'SEASON_AVG' | 'TARGET_PREV' | 'EVEN';
+export type MonthMethod = 'MONTH_PREV' | 'MONTH_AVG' | 'MONTH_TARGET_PREV';
 
 export const BRANCH_METHODS: readonly BranchMethod[] = [
   'PCT_ACTUAL',
   'PCT_TARGET',
   'TREND',
+  'AVG2',
   'MANUAL',
 ];
 export const DEPT_METHODS: readonly DeptMethod[] = [
@@ -24,7 +26,17 @@ export const DEPT_METHODS: readonly DeptMethod[] = [
   'PREV_ACTUAL',
   'PREV_TARGET',
 ];
-export const QUARTER_METHODS: readonly QuarterMethod[] = ['SEASON_PREV', 'SEASON_AVG', 'EVEN'];
+export const QUARTER_METHODS: readonly QuarterMethod[] = [
+  'SEASON_PREV',
+  'SEASON_AVG',
+  'TARGET_PREV',
+  'EVEN',
+];
+export const MONTH_METHODS: readonly MonthMethod[] = [
+  'MONTH_PREV',
+  'MONTH_AVG',
+  'MONTH_TARGET_PREV',
+];
 
 const sum = (values: readonly (number | null | undefined)[]): number =>
   values.reduce<number>((s, v) => s + (v ?? 0), 0);
@@ -84,6 +96,9 @@ export function suggestBranch(
     v = base === null ? null : base * (1 + (sign * pct) / 100);
   } else if (method === 'PCT_TARGET') {
     v = prev?.target == null ? null : prev.target * (1 + (sign * pct) / 100);
+  } else if (method === 'AVG2') {
+    const years = [prev?.actual, before?.actual].filter((a): a is number => a != null);
+    v = years.length ? (sum(years) / years.length) * (1 + (sign * pct) / 100) : null;
   } else if (method === 'TREND') {
     const a = prev?.actual ?? null;
     const b = before?.actual ?? null;
@@ -232,6 +247,9 @@ export function splitQuarters(
   let weights: number[] | null = null;
   if (method === 'SEASON_PREV') {
     weights = quarters(prevYear);
+  } else if (method === 'TARGET_PREV') {
+    const t = historyOf(history, prevYear)?.targetQuarters ?? [];
+    weights = t.length === 4 && sum(t) > 0 ? t.map((v) => v ?? 0) : null;
   } else if (method === 'SEASON_AVG') {
     const a = quarters(prevYear);
     const b = quarters(prevYear - 1);
@@ -242,6 +260,39 @@ export function splitQuarters(
   }
   // no history at all: the current engine's progressive 1:2:3:4 shape
   return distribute(year, weights ?? quarters(prevYear) ?? [1, 2, 3, 4], step);
+}
+
+// ---------------------------------------------------------------- months
+
+/**
+ * Splits a SUM quarter (1-4) over its 3 months by the share of the same months last year ("tỷ trọng cùng kỳ năm
+ * ngoái"): actuals, the two-year average of the shares, or last year's month targets. Null when that history has
+ * nothing for the quarter: the BM types those months (publishing is blocked until then).
+ */
+export function splitMonths(
+  value: number,
+  quarter: number,
+  history: readonly PlanHistory[],
+  prevYear: number,
+  method: MonthMethod,
+  step: number,
+): number[] | null {
+  const pick = (y: number, kind: 'actualMonths' | 'targetMonths') => {
+    const m = (historyOf(history, y)?.[kind] ?? []).slice((quarter - 1) * 3, quarter * 3);
+    return m.length === 3 && sum(m) > 0 ? m.map((v) => v ?? 0) : null;
+  };
+  let weights: number[] | null;
+  if (method === 'MONTH_TARGET_PREV') {
+    weights = pick(prevYear, 'targetMonths');
+  } else if (method === 'MONTH_AVG') {
+    const a = pick(prevYear, 'actualMonths');
+    const b = pick(prevYear - 1, 'actualMonths');
+    const share = (m: number[]) => m.map((v) => v / sum(m));
+    weights = a && b ? share(a).map((v, i) => 0.5 * v + 0.5 * share(b)[i]) : (a ?? b);
+  } else {
+    weights = pick(prevYear, 'actualMonths');
+  }
+  return weights ? distribute(value, weights, step) : null;
 }
 
 /** Year the plan menu opens: next year from October (the BM sets it up in Q4), else the current year. */

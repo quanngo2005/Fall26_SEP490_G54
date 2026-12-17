@@ -20,6 +20,7 @@ import {
   PlanGridComponent,
 } from './plan-grid.component';
 import { pctOf } from './plan-number';
+import { PlanRowPickerComponent, RowPickerOption } from './plan-row-picker.component';
 import { TargetPlanStore } from './target-plan.store';
 
 export type PlanView = 'kpi' | 'dept';
@@ -42,6 +43,9 @@ interface YearClear {
 }
 
 const BRANCH = '__branch';
+const DEPT_SUM_ROW = '__dept_sum';
+const BRANCH_ROW = '__branch_target';
+const BRANCH_GAP_ROW = '__branch_gap';
 
 /**
  * Step 1 of the year plan: one collapsible card per KPI (the branch number on the card line, the departments
@@ -50,7 +54,7 @@ const BRANCH = '__branch';
 @Component({
   selector: 'app-plan-year',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanBarsComponent],
+  imports: [PlanGridComponent, PlanBarsComponent, PlanRowPickerComponent],
   templateUrl: './plan-year.component.html',
   styleUrls: ['./plan-cards.scss', './plan-year.component.scss'],
 })
@@ -292,6 +296,89 @@ export class PlanYearComponent extends LocalizedComponent {
     this.store.updateKpis([], [kpi.kpiId]);
   }
 
+  protected addableDeptOptions(kpi: PlanKpi): RowPickerOption[] {
+    const shownIds = new Set(this.store.deptCells(kpi).map((d) => d.departmentId));
+    return this.store
+      .departments()
+      .filter((d) => !shownIds.has(d.id))
+      .map((d) => ({
+        id: d.id,
+        label: d.name,
+        sub: d.code,
+        category: d.code.includes('PGD')
+          ? this.localization.targetPlan.rowPicker.deptCatPgd
+          : this.localization.targetPlan.rowPicker.deptCatOther,
+      }));
+  }
+
+  protected addDept(kpi: PlanKpi, deptId: string): void {
+    this.store.addDepartmentToKpi(kpi.kpiId, deptId);
+  }
+
+  protected pickedDeptInKpi(kpi: PlanKpi): string | null {
+    const id = this.pickedRow(kpi.kpiId);
+    if (!id || id === DEPT_SUM_ROW || id === BRANCH_ROW || id === BRANCH_GAP_ROW) {
+      return null;
+    }
+    return id;
+  }
+
+  protected removePickedDept(kpi: PlanKpi): void {
+    const deptId = this.pickedDeptInKpi(kpi);
+    if (!deptId) {
+      return;
+    }
+    this.store.removeDepartmentFromKpi(kpi.kpiId, deptId);
+    this.picked.update((m) => {
+      const next = { ...m };
+      delete next[kpi.kpiId];
+      return next;
+    });
+  }
+
+  protected addableKpiOptions(scopeId: string): RowPickerOption[] {
+    if (scopeId === BRANCH) {
+      return [];
+    }
+    const shownIds = new Set(this.kpisOfScope(scopeId).map((k) => k.kpiId));
+    return this.store
+      .kpis()
+      .filter(
+        (k) => !shownIds.has(k.kpiId) && k.departments.some((d) => d.departmentId === scopeId),
+      )
+      .map((k) => ({
+        id: k.kpiId,
+        label: `${k.code} · ${k.name}`,
+        sub: this.store.unitLabel(k.unit),
+        category: k.groupName,
+      }));
+  }
+
+  protected addKpiToScope(scopeId: string, kpiId: string): void {
+    this.store.addDepartmentToKpi(kpiId, scopeId);
+  }
+
+  protected pickedKpiInScope(scopeId: string): string | null {
+    if (scopeId === BRANCH) {
+      return null;
+    }
+    const id = this.pickedRow(scopeId);
+    return id && !id.startsWith('band:') ? id : null;
+  }
+
+  protected removePickedKpiFromScope(scopeId: string): void {
+    const kpiId = this.pickedKpiInScope(scopeId);
+    if (!kpiId) {
+      return;
+    }
+    this.store.removeDepartmentFromKpi(kpiId, scopeId);
+    this.picked.update((m) => {
+      const next = { ...m };
+      delete next[scopeId];
+      return next;
+    });
+  }
+
   // ---------------------------------------------------------------- card line helpers
 
   protected prev(kpi: PlanKpi) {
@@ -470,9 +557,15 @@ export class PlanYearComponent extends LocalizedComponent {
         },
         { key: 'share', label: t.col.share, width: 140, numeric: true },
       ],
-      rows: () => this.store.deptCells(kpi()).map((d) => ({ id: d.departmentId })),
+      rows: () => [
+        ...this.store.deptCells(kpi()).map((d) => ({ id: d.departmentId })),
+        ...this.kpiTotalRows(kpi()),
+      ],
       cell: (row, col) => {
         const k = kpi();
+        if (row.id === DEPT_SUM_ROW || row.id === BRANCH_ROW || row.id === BRANCH_GAP_ROW) {
+          return this.kpiTotalCell(k, row.id, col);
+        }
         const d = dept(row);
         const value = d?.year.value ?? null;
         const prev = d?.history.find((h) => h.year === this.prevYear());
@@ -484,13 +577,19 @@ export class PlanYearComponent extends LocalizedComponent {
               sub: t.headcount.replace('{n}', `${d?.headcount ?? 0}`),
             };
           case 'plan':
-            return {
-              text: this.store.format(value, k.unit),
-              edit: true,
-              value,
-              unit: k.unit,
-              tone: value === null ? 'empty' : sourceTone(d?.year.source),
-            };
+            return this.store.versionCell(
+              {
+                text: this.store.format(value, k.unit),
+                edit: true,
+                value,
+                unit: k.unit,
+                tone: value === null ? 'empty' : sourceTone(d?.year.source),
+              },
+              k,
+              row.id,
+              'YEAR',
+              1,
+            );
           case 'vsActual':
             return {
               text: '',
@@ -514,16 +613,98 @@ export class PlanYearComponent extends LocalizedComponent {
       address: (row) => `${kpi().code} › ${this.store.departmentName(row.id)}`,
       commit: (changes) =>
         this.store.saveCells(
-          changes.map((c) => ({
-            kpiId: kpiId,
-            departmentId: c.rowId,
-            value: c.value,
-            source: 'USER',
-          })),
+          changes
+            .filter(
+              (c) =>
+                c.rowId !== DEPT_SUM_ROW && c.rowId !== BRANCH_ROW && c.rowId !== BRANCH_GAP_ROW,
+            )
+            .map((c) => ({
+              kpiId: kpiId,
+              departmentId: c.rowId,
+              value: c.value,
+              source: 'USER',
+            })),
         ),
     };
     this.grids.set(key, config);
     return config;
+  }
+
+  /** Bold footer rows under departments (unified with DM Step 1): total, branch target, and gap. */
+  private kpiTotalRows(kpi: PlanKpi): GridRow[] {
+    if (!this.store.deptCells(kpi).length) {
+      return [];
+    }
+    const rows: GridRow[] = [
+      { id: DEPT_SUM_ROW, kind: 'first' },
+      { id: BRANCH_ROW, kind: 'total' },
+    ];
+    if (this.store.isSum(kpi)) {
+      const off = (this.store.deptGap(kpi) ?? 0) !== 0;
+      rows.push({ id: BRANCH_GAP_ROW, kind: off ? 'bad' : 'total' });
+    }
+    return rows;
+  }
+
+  private kpiTotalCell(kpi: PlanKpi, rowId: string, col: GridColumn): GridCell {
+    const t = this.localization.targetPlan;
+    const isSum = this.store.isSum(kpi);
+    const depts = this.store.deptCells(kpi);
+    const agg = (values: (number | null)[]) => {
+      const set = values.filter((v): v is number => v !== null);
+      return set.length
+        ? isSum
+          ? set.reduce((s, v) => s + v, 0)
+          : set.reduce((s, v) => s + v, 0) / set.length
+        : null;
+    };
+    const shown = (v: number | null): GridCell => ({
+      text: v === null ? '—' : this.store.format(v, kpi.unit),
+      value: v,
+      unit: kpi.unit,
+      tone: 'ro',
+    });
+    if (rowId === BRANCH_GAP_ROW) {
+      if (col.key === 'name') {
+        return { text: t.branchGapRow, tone: 'ro' };
+      }
+      if (col.key === 'plan') {
+        const gap = this.store.deptGap(kpi);
+        return {
+          text:
+            gap === null
+              ? ''
+              : `${gap > 0 ? '+' : gap < 0 ? '−' : ''}${this.store.format(Math.abs(gap), kpi.unit)}`,
+          tone: 'ro',
+        };
+      }
+      return { text: '', tone: 'ro' };
+    }
+    if (col.key === 'name') {
+      return {
+        text: rowId === DEPT_SUM_ROW ? (isSum ? t.deptSumRow : t.deptAvgRow) : t.branchRow,
+        tone: 'ro',
+      };
+    }
+    if (rowId === DEPT_SUM_ROW) {
+      if (col.key === 'plan') {
+        return shown(agg(depts.map((d) => d.year.value)));
+      }
+      if (col.key === 'share' && isSum) {
+        return {
+          text: this.percent(agg(depts.map((d) => d.year.value)), kpi.year.value),
+          tone: 'ro',
+        };
+      }
+      return { text: '', tone: 'ro' };
+    }
+    if (col.key === 'plan') {
+      return this.store.versionCell(shown(kpi.year.value), kpi, null, 'YEAR', 1);
+    }
+    if (col.key === 'share' && isSum) {
+      return { text: '100,0%', tone: 'ro' };
+    }
+    return { text: '', tone: 'ro' };
   }
 
   /** Grid of a department card (or the branch card): one row per KPI. */
@@ -592,13 +773,19 @@ export class PlanYearComponent extends LocalizedComponent {
           case 'unit':
             return { text: this.store.unitLabel(k.unit) };
           case 'plan':
-            return {
-              text: this.store.format(value, k.unit),
-              edit: true,
-              value,
-              unit: k.unit,
-              tone: value === null ? 'empty' : sourceTone(sourceOf(k)),
-            };
+            return this.store.versionCell(
+              {
+                text: this.store.format(value, k.unit),
+                edit: true,
+                value,
+                unit: k.unit,
+                tone: value === null ? 'empty' : sourceTone(sourceOf(k)),
+              },
+              k,
+              isBranch ? null : scope,
+              'YEAR',
+              1,
+            );
           case 'vsActual':
             return {
               text: '',
