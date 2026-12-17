@@ -3,7 +3,9 @@
   <div class="workspace-main">
     <app-header />
     <main class="workspace-content">
-      @if (showQaDashboard()) {
+      @if (showAdminDashboard()) {
+        <app-admin-dashboard />
+      } @else if (showQaDashboard()) {
         <app-qa-dashboard />
       } @else {
         <section class="welcome-card">

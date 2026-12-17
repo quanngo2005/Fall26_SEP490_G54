@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { UserAccountDetail, UserAccountSummary } from '../../core/user-account.models';
@@ -155,6 +155,32 @@ describe('UserAccountListComponent', () => {
     // The drawer stays mounted for its exit animation, flagged as leaving.
     expect(el.querySelector('.drawer')?.classList.contains('is-leaving')).toBe(true);
     expect(el.querySelector('.ui-master-detail')?.classList.contains('has-drawer')).toBe(false);
+  });
+
+  it('initializes the role and branch filters from query parameters', () => {
+    spyOn(TestBed.inject(ActivatedRoute).snapshot.queryParamMap, 'get').and.callFake((key) =>
+      key === 'roleId' ? 'r1' : key === 'branchId' ? 'b2' : null,
+    );
+    TestBed.inject(I18nService).setLanguage('vi');
+    const fixture = TestBed.createComponent(UserAccountListComponent);
+    fixture.detectChanges();
+    flush('/roles', [{ id: 'r1', code: 'SALES', name: 'Sales', isSystem: true }]);
+    flush('/departments', { items: [], totalCount: 0, page: 1, pageSize: 100 });
+    flush('/user-accounts/summary', {
+      activeCount: 1,
+      lockedCount: 0,
+      employeesWithoutAccountCount: 0,
+    });
+    const listReq = http.expectOne((r) => r.url === `${base}/user-accounts`);
+    expect(listReq.request.params.get('roleId')).toBe('r1');
+    expect(listReq.request.params.get('branchId')).toBe('b2');
+    listReq.flush({
+      success: true,
+      status: 200,
+      data: { items: [summary('a1', 'nva.sales', 'ACTIVE')], totalCount: 1, page: 1, pageSize: 20 },
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr').length).toBe(1);
   });
 
   it('shows an error state with retry when the list fails', () => {

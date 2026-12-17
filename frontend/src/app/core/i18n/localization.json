@@ -508,6 +508,69 @@
           "empty": "Chưa có mã giao dịch nào trong {weeks} tuần gần nhất."
         }
       },
+      "adminDashboard": {
+        "title": "Tổng quan quản trị hệ thống",
+        "subtitle": "Theo dõi tài khoản, danh mục cấu hình và nhật ký thay đổi toàn hệ thống",
+        "asOf": "Cập nhật lúc {time}",
+        "refresh": "Làm mới dữ liệu",
+        "loading": "Đang tải tổng quan hệ thống…",
+        "loadError": "Không tải được tổng quan quản trị hệ thống.",
+        "retry": "Thử lại",
+        "attention": {
+          "title": "Mục cần xử lý:",
+          "unassignedEmployees": "{count} nhân sự chưa cấp tài khoản",
+          "lockedAccounts": "{count} tài khoản đang bị khóa",
+          "pendingKpis": "{count} KPI cần hoàn tất / gửi duyệt",
+          "pendingProfiles": "{count} hồ sơ đánh giá cần hoàn tất / gửi duyệt",
+          "unassignedWorkTypes": "{count} loại công việc chưa gán vị trí",
+          "actionLink": "Xử lý ngay →"
+        },
+        "cards": {
+          "ariaLabel": "Tóm tắt trạng thái hệ thống",
+          "accounts": "Tài khoản đang hoạt động",
+          "accountsWithout": "{count} chưa cấp TK",
+          "accountsLocked": "{count} bị khóa",
+          "kpis": "KPI đang áp dụng",
+          "workTypes": "Loại công việc đang áp dụng",
+          "draftCount": "{count} nháp",
+          "pendingCount": "{count} chờ duyệt",
+          "rejectedCount": "{count} bị từ chối",
+          "unassignedPositions": "{count} chưa gán vị trí",
+          "imports": "Lô nhập dữ liệu",
+          "importsWithErrors": "{count} lô có dòng lỗi"
+        },
+        "audit": {
+          "title": "Nhật ký kiểm toán gần đây",
+          "viewAll": "Xem tất cả",
+          "empty": "Chưa có bản ghi nhật ký kiểm toán nào.",
+          "systemActor": "Hệ thống",
+          "colTime": "Thời điểm",
+          "colActor": "Người thực hiện",
+          "colAction": "Hành động",
+          "colEntity": "Đối tượng",
+          "actions": {
+            "Create": "Tạo mới",
+            "Update": "Cập nhật",
+            "Delete": "Xóa",
+            "SoftDelete": "Xóa mềm"
+          }
+        },
+        "organization": {
+          "title": "Phân bổ tài khoản",
+          "colRole": "Vai trò",
+          "empty": "Chưa có dữ liệu phân bổ."
+        },
+        "catalog": {
+          "title": "Tình trạng danh mục cấu hình",
+          "kpis": "Danh mục KPI",
+          "profiles": "Hồ sơ đánh giá",
+          "workTypes": "Loại công việc",
+          "activeOfTotal": "{active} / {total} đang áp dụng",
+          "latestImport": "Lô nhập gần nhất",
+          "latestImportSummary": "{file} ({imported}/{total} dòng, {errors} lỗi)",
+          "noImport": "Chưa có dữ liệu nhập"
+        }
+      },
       "home": {
         "workspace": "KHÔNG GIAN LÀM VIỆC",
         "welcome": "Xin chào",
@@ -7389,6 +7452,69 @@
           "chartAria": "Unmatched transaction codes by week",
           "barAria": "Week {week}: {open} / {total} codes unmatched",
           "empty": "No transaction codes in the last {weeks} weeks."
+        }
+      },
+      "adminDashboard": {
+        "title": "System Administration Overview",
+        "subtitle": "Monitor accounts, configuration catalogs, and recent system audit activity",
+        "asOf": "Updated at {time}",
+        "refresh": "Refresh data",
+        "loading": "Loading system overview…",
+        "loadError": "Could not load the system administration overview.",
+        "retry": "Retry",
+        "attention": {
+          "title": "Needs attention:",
+          "unassignedEmployees": "{count} employees without an account",
+          "lockedAccounts": "{count} locked accounts",
+          "pendingKpis": "{count} KPIs to finish or submit",
+          "pendingProfiles": "{count} evaluation profiles to finish or submit",
+          "unassignedWorkTypes": "{count} work types without a job position",
+          "actionLink": "Review now →"
+        },
+        "cards": {
+          "ariaLabel": "System status summary",
+          "accounts": "Active user accounts",
+          "accountsWithout": "{count} without account",
+          "accountsLocked": "{count} locked",
+          "kpis": "Active KPIs",
+          "workTypes": "Active work types",
+          "draftCount": "{count} draft",
+          "pendingCount": "{count} pending",
+          "rejectedCount": "{count} rejected",
+          "unassignedPositions": "{count} unassigned position",
+          "imports": "Data import batches",
+          "importsWithErrors": "{count} batches with errors"
+        },
+        "audit": {
+          "title": "Recent audit logs",
+          "viewAll": "View all",
+          "empty": "No audit log records yet.",
+          "systemActor": "System",
+          "colTime": "Timestamp",
+          "colActor": "Actor",
+          "colAction": "Action",
+          "colEntity": "Entity",
+          "actions": {
+            "Create": "Create",
+            "Update": "Update",
+            "Delete": "Delete",
+            "SoftDelete": "Soft delete"
+          }
+        },
+        "organization": {
+          "title": "Account distribution",
+          "colRole": "Role",
+          "empty": "No distribution data yet."
+        },
+        "catalog": {
+          "title": "Configuration catalog status",
+          "kpis": "KPI catalog",
+          "profiles": "Evaluation profiles",
+          "workTypes": "Work types",
+          "activeOfTotal": "{active} / {total} active",
+          "latestImport": "Latest import batch",
+          "latestImportSummary": "{file} ({imported}/{total} rows, {errors} errors)",
+          "noImport": "No imports yet"
         }
       },
       "home": {
