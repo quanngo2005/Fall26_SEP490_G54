@@ -2628,7 +2628,11 @@
         "checkingAvailability": "Đang kiểm tra khả dụng...",
         "emailAvailable": "Có thể sử dụng",
         "emailTakenSuggestion": "Đã tồn tại — gợi ý: {email}",
-        "useSuggestion": "Dùng gợi ý"
+        "useSuggestion": "Dùng gợi ý",
+        "branch": "Chi nhánh",
+        "branchAll": "Chi nhánh: Tất cả",
+        "branchPlaceholder": "Chọn chi nhánh",
+        "noBranch": "Hội sở / Hệ thống"
       },
       "systemParameters": {
         "description": "Toàn bộ trọng số, hạn mức, thời hạn đóng kỳ và bảo mật vận hành. Lưu trực tiếp vào cơ sở dữ liệu, đồng bộ tức thời qua Redis và ghi nhật ký kiểm toán.",
@@ -4840,7 +4844,11 @@
         "linkedNotice": "Đã gắn KPI.",
         "kpiLoadError": "Không thể tải KPI. Mã truy vết:",
         "failedLabel": "lỗi",
-        "confirmDiscard": "Xác nhận bỏ thay đổi"
+        "confirmDiscard": "Xác nhận bỏ thay đổi",
+        "branch": "Chi nhánh",
+        "branchAll": "Chi nhánh: Tất cả",
+        "branchHq": "Hội sở (dùng chung)",
+        "branchHqShort": "Hội sở"
       },
       "workTypeMultiplier": {
         "queueTitle": "Chờ duyệt hệ số",
@@ -8958,7 +8966,11 @@
         "checkingAvailability": "Checking availability...",
         "emailAvailable": "Available",
         "emailTakenSuggestion": "Already exists — suggestion: {email}",
-        "useSuggestion": "Use suggestion"
+        "useSuggestion": "Use suggestion",
+        "branch": "Branch",
+        "branchAll": "Branch: All",
+        "branchPlaceholder": "Select a branch",
+        "noBranch": "Head Office / System"
       },
       "systemParameters": {
         "description": "Branch-wide weights, thresholds, period closing deadlines, and security limits. Persisted in PostgreSQL, synced instantly via Redis, and audit logged.",
@@ -11714,7 +11726,11 @@
         "linkedNotice": "KPIs attached.",
         "kpiLoadError": "Could not load KPIs. Trace ID:",
         "failedLabel": "failed",
-        "confirmDiscard": "Confirm discarding changes"
+        "confirmDiscard": "Confirm discarding changes",
+        "branch": "Branch",
+        "branchAll": "Branch: All",
+        "branchHq": "Head Office (shared)",
+        "branchHqShort": "Head Office"
       },
       "workTypeMultiplier": {
         "queueTitle": "Multiplier approvals",

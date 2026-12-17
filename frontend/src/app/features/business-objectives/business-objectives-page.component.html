@@ -53,6 +53,14 @@
           [clearLabel]="localization.businessObjectives.clearSearch"
           (valueChange)="keyword = $event; filter()"
         />
+        @if (branches().length > 0) {
+          <app-ui-select
+            [options]="branchOptions"
+            [value]="branchId"
+            [ariaLabel]="localization.businessObjectives.branch"
+            (valueChange)="selectBranch($event)"
+          />
+        }
         <app-ui-select
           [options]="statusOptions"
           [value]="status"
@@ -79,7 +87,7 @@
         </div>
       } @else if (!items().length) {
         <div class="state-card">
-          {{keyword || status
+          {{keyword || status || branchId
               ? localization.businessObjectives.noResults
               : localization.businessObjectives.empty}}
         </div>
@@ -91,6 +99,9 @@
                 <tr>
                   <th scope="col">{{localization.businessObjectives.code}}</th>
                   <th scope="col">{{localization.businessObjectives.name}}</th>
+                  <th scope="col" class="col-branch">
+                    {{localization.businessObjectives.branch}}
+                  </th>
                   <th scope="col" class="col-parent">
                     {{localization.businessObjectives.parent}}
                   </th>
@@ -114,6 +125,9 @@
                   >
                     <td class="col-mono nowrap">{{item.code}}</td>
                     <td class="col-primary col-name">{{item.name}}</td>
+                    <td class="col-branch nowrap">
+                      <span class="parent-chip">{{branchLabel(item.branchName)}}</span>
+                    </td>
                     <td class="col-parent nowrap">
                       @if (hasParent(item.parentObjectiveId)) {
                         <span class="parent-chip">{{parent(item.parentObjectiveId)}}</span>
@@ -165,6 +179,9 @@
                 </app-status-badge>
               </div>
               <strong class="card-name">{{item.name}}</strong>
+              <span class="card-meta">
+                {{localization.businessObjectives.branch}}: {{branchLabel(item.branchName)}}
+              </span>
               <span class="card-meta">
                 {{localization.businessObjectives.parent}}: {{parent(item.parentObjectiveId)}}
               </span>
@@ -255,6 +272,10 @@
         <section class="drawer-section">
           <h3 class="ui-section-title">{{localization.businessObjectives.information}}</h3>
           <dl class="ui-info-grid">
+            <div>
+              <dt>{{localization.businessObjectives.branch}}</dt>
+              <dd>{{d.objective.branchName || localization.businessObjectives.branchHq}}</dd>
+            </div>
             <div>
               <dt>{{localization.businessObjectives.period}}</dt>
               <dd class="col-period">
@@ -467,6 +488,7 @@
 @if (formOpen) {
   <app-objective-dialog
     [objective]="editing ? (detail()?.objective ?? null) : null"
+    [branches]="branches()"
     (dismissed)="formOpen = false"
     (saved)="formSaved($event)"
     (stateChanged)="formStateChanged()"

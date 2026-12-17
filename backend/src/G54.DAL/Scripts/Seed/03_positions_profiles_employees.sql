@@ -125,10 +125,39 @@ FROM (VALUES
  ('5eed0000-0000-0000-0007-000000000020', 'NV032', 'Phạm Thu Hương', 'huong.pham@progest.local', '0901000032', '5eed0000-0000-0000-0001-00000000000d', 'SALES', '5eed0000-0000-0000-0007-00000000001f'),
  ('5eed0000-0000-0000-0007-000000000021', 'NV033', 'Lê Hoàng Sơn', 'son.le@progest.local', '0901000033', '5eed0000-0000-0000-0001-00000000000d', 'SALES', '5eed0000-0000-0000-0007-00000000001f'),
  ('5eed0000-0000-0000-0007-000000000022', 'NV034', 'Vũ Thị Thảo', 'thao.vu@progest.local', '0901000034', '5eed0000-0000-0000-0001-00000000000d', 'SALES', '5eed0000-0000-0000-0007-00000000001f'),
- ('5eed0000-0000-0000-0007-000000000023', 'NV035', 'Đỗ Quang Vinh', 'vinh.do@progest.local', '0901000035', '5eed0000-0000-0000-0001-00000000000d', 'SALES', '5eed0000-0000-0000-0007-00000000001f')
+ ('5eed0000-0000-0000-0007-000000000023', 'NV035', 'Đỗ Quang Vinh', 'vinh.do@progest.local', '0901000035', '5eed0000-0000-0000-0001-00000000000d', 'SALES', '5eed0000-0000-0000-0007-00000000001f'),
+ ('5eed0000-0000-0000-0007-000000000024', 'NV036', 'Nguyễn Hoàng Minh', 'bm.hola@bpms.com', '0901000036', '5eed0000-0000-0000-0001-000000000020', 'BRANCH_MANAGER', NULL),
+ ('5eed0000-0000-0000-0007-000000000025', 'NV037', 'Trần Thị Lan Anh', 'dm.hola@bpms.com', '0901000037', '5eed0000-0000-0000-0001-000000000021', 'SALES_MANAGER', '5eed0000-0000-0000-0007-000000000024'),
+ ('5eed0000-0000-0000-0007-000000000026', 'NV038', 'Lê Quốc Bảo', 'pgd.sontay@progest.local', '0901000038', '5eed0000-0000-0000-0001-000000000022', 'PGD_DIRECTOR', '5eed0000-0000-0000-0007-000000000024'),
+ ('5eed0000-0000-0000-0007-000000000027', 'NV039', 'Phạm Hải Yến', 'qa.hola@bpms.com', '0901000039', '5eed0000-0000-0000-0001-000000000020', 'QA', '5eed0000-0000-0000-0007-000000000024'),
+ ('5eed0000-0000-0000-0007-000000000028', 'NV040', 'Vũ Đình Phong', 'phong.vu@progest.local', '0901000040', '5eed0000-0000-0000-0001-000000000021', 'SALES', '5eed0000-0000-0000-0007-000000000025'),
+ ('5eed0000-0000-0000-0007-000000000029', 'NV041', 'Đặng Thu Thảo', 'thao.dang@progest.local', '0901000041', '5eed0000-0000-0000-0001-000000000021', 'SALES', '5eed0000-0000-0000-0007-000000000025'),
+ ('5eed0000-0000-0000-0007-00000000002a', 'NV042', 'Bùi Minh Khôi', 'khoi.bui@progest.local', '0901000042', '5eed0000-0000-0000-0001-000000000021', 'SALES', '5eed0000-0000-0000-0007-000000000025'),
+ ('5eed0000-0000-0000-0007-00000000002b', 'NV043', 'Hoàng Ngọc Mai', 'mai.hoang@progest.local', '0901000043', '5eed0000-0000-0000-0001-000000000022', 'SALES', '5eed0000-0000-0000-0007-000000000026'),
+ ('5eed0000-0000-0000-0007-00000000002c', 'NV044', 'Ngô Văn Tùng', 'tung.ngo@progest.local', '0901000044', '5eed0000-0000-0000-0001-000000000022', 'SALES', '5eed0000-0000-0000-0007-000000000026'),
+ ('5eed0000-0000-0000-0007-00000000002d', 'NV045', 'Đỗ Thanh Huyền', 'huyen.do@progest.local', '0901000045', '5eed0000-0000-0000-0001-000000000022', 'SALES', '5eed0000-0000-0000-0007-000000000026')
 ) AS e(id, code, full_name, email, phone, department_id, position_code, manager_id)
 JOIN job_position p ON p.code = e.position_code
 ON CONFLICT DO NOTHING;
+
+-- Keep Hoà Lạc demo emails/usernames aligned with .hola@bpms.com on re-seed.
+UPDATE employee
+SET email = replace(email, '.hoalac@bpms.com', '.hola@bpms.com'), updated_at = NOW()
+WHERE id IN (
+    '5eed0000-0000-0000-0007-000000000024',
+    '5eed0000-0000-0000-0007-000000000025',
+    '5eed0000-0000-0000-0007-000000000027'
+)
+  AND email LIKE '%.hoalac@bpms.com';
+
+UPDATE account
+SET username = replace(username, '.hoalac@bpms.com', '.hola@bpms.com'), updated_at = NOW()
+WHERE employee_id IN (
+    '5eed0000-0000-0000-0007-000000000024',
+    '5eed0000-0000-0000-0007-000000000025',
+    '5eed0000-0000-0000-0007-000000000027'
+)
+  AND username LIKE '%.hoalac@bpms.com';
 
 -- Manual account-creation demo. Reseeding must not modify an account created by an admin.
 INSERT INTO employee (id, employee_code, full_name, email, department_id, job_position_id, manager_id)

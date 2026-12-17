@@ -422,6 +422,8 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.ParentObjectiveId, "ix_business_objective_parent");
 
+            entity.HasIndex(e => e.BranchId, "ix_business_objective_branch");
+
             entity.Property(e => e.Id)
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("id");
@@ -434,6 +436,7 @@ public partial class AppDbContext : DbContext
                 .HasMaxLength(255)
                 .HasColumnName("name");
             entity.Property(e => e.ParentObjectiveId).HasColumnName("parent_objective_id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.StartDate).HasColumnName("start_date");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
@@ -443,6 +446,11 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ParentObjectiveId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_business_objective_parent");
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_business_objective_branch");
 
             entity.Property(e => e.Status)
                 .HasColumnType("business_objective_status")

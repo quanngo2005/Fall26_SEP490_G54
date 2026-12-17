@@ -165,28 +165,29 @@ public sealed class RankingSlotQuotaService(AppDbContext db, SystemParameterStor
         }
     }
 
-    public async Task<RankingSlotQuotasDto> GetBranchQuotaAsync(Guid periodId, CancellationToken ct = default)
+    public async Task<RankingSlotQuotasDto> GetBranchQuotaAsync(
+        Guid periodId,
+        Guid? branchId = null,
+        Guid? accountId = null,
+        CancellationToken ct = default)
     {
-        var branch = await db.Departments
-            .AsNoTracking()
-            .FirstOrDefaultAsync(d => d.LevelType == DepartmentLevelType.Branch && d.Status == RecordStatus.Active, ct)
-            ?? await db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.LevelType == DepartmentLevelType.Branch, ct)
-            ?? throw new NotFoundException("Không tìm thấy chi nhánh đang hoạt động.");
-
+        var (branch, _) = await ResolveBranchAsync(branchId, accountId, ct);
         return await GetAsync(branch.Id, periodId, ct);
     }
 
-    public async Task<RankingSlotQuotasDto> UpdateBranchQuotaAsync(Guid periodId, List<RankingSlotQuotaDto> slots, CancellationToken ct = default)
+    public async Task<RankingSlotQuotasDto> UpdateBranchQuotaAsync(
+        Guid periodId,
+        List<RankingSlotQuotaDto> slots,
+        Guid? branchId = null,
+        Guid? accountId = null,
+        CancellationToken ct = default)
     {
-        var branch = await db.Departments
-            .AsNoTracking()
-            .FirstOrDefaultAsync(d => d.LevelType == DepartmentLevelType.Branch && d.Status == RecordStatus.Active, ct)
-            ?? await db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.LevelType == DepartmentLevelType.Branch, ct)
-            ?? throw new NotFoundException("Không tìm thấy chi nhánh đang hoạt động.");
+        var (branch, hierarchy) = await ResolveBranchAsync(branchId, accountId, ct);
+        var branchSubtree = hierarchy.Subtree(branch.Id);
 
         var activeEmployeeCount = await db.Employees
             .AsNoTracking()
-            .CountAsync(e => e.Status == EmployeeStatus.Active, ct);
+            .CountAsync(e => e.Status == EmployeeStatus.Active && branchSubtree.Contains(e.DepartmentId), ct);
 
         if (activeEmployeeCount > 0 && slots is { Count: > 0 })
         {
@@ -225,6 +226,51 @@ public sealed class RankingSlotQuotaService(AppDbContext db, SystemParameterStor
         }
 
         return await UpdateAsync(new UpdateRankingSlotQuotasDto(branch.Id, slots, periodId), ct);
+    }
+
+    private async Task<(DepartmentNode Branch, DepartmentHierarchy Hierarchy)> ResolveBranchAsync(
+        Guid? requestedBranchId,
+        Guid? accountId,
+        CancellationToken ct)
+    {
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments, ct);
+
+        if (requestedBranchId is { } explicitId && explicitId != Guid.Empty)
+        {
+            if (hierarchy.Nodes.TryGetValue(explicitId, out var explicitNode) && explicitNode.Level == DepartmentLevelType.Branch)
+            {
+                return (explicitNode, hierarchy);
+            }
+
+            throw new NotFoundException("Chi nhánh", explicitId);
+        }
+
+        if (accountId is { } callerAccountId && callerAccountId != Guid.Empty)
+        {
+            var callerDeptId = await db.Accounts
+                .AsNoTracking()
+                .Where(a => a.Id == callerAccountId)
+                .Select(a => (Guid?)a.Employee.DepartmentId)
+                .SingleOrDefaultAsync(ct);
+
+            if (callerDeptId.HasValue && hierarchy.Nodes.ContainsKey(callerDeptId.Value))
+            {
+                var rootId = hierarchy.BranchRoot(callerDeptId.Value);
+                if (hierarchy.Nodes.TryGetValue(rootId, out var callerBranch) && callerBranch.Level == DepartmentLevelType.Branch)
+                {
+                    return (callerBranch, hierarchy);
+                }
+            }
+        }
+
+        var fallback = hierarchy.Nodes.Values
+            .Where(d => d.Level == DepartmentLevelType.Branch)
+            .OrderByDescending(d => d.Status == RecordStatus.Active)
+            .ThenBy(d => d.Code, StringComparer.Ordinal)
+            .FirstOrDefault()
+            ?? throw new NotFoundException("Không tìm thấy chi nhánh đang hoạt động.");
+
+        return (fallback, hierarchy);
     }
 
     private async Task EnsureDepartmentExistsAsync(Guid departmentId, CancellationToken ct)

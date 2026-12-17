@@ -27,7 +27,10 @@ public sealed record UserAccountSummaryDto(
     string? JobPositionTitle,
     Guid RoleId,
     string RoleName,
-    string Status);
+    string Status,
+    Guid? BranchId = null,
+    string? BranchCode = null,
+    string? BranchName = null);
 
 public sealed record UserAccountHistoryEntryDto(
     DateTimeOffset OccurredAt,
@@ -50,7 +53,10 @@ public sealed record UserAccountDetailDto(
     DateTimeOffset CreatedAt,
     string CreatedBy,
     DateTimeOffset? PasswordChangedAt,
-    IReadOnlyList<UserAccountHistoryEntryDto> History);
+    IReadOnlyList<UserAccountHistoryEntryDto> History,
+    Guid? BranchId = null,
+    string? BranchCode = null,
+    string? BranchName = null);
 
 public sealed record UserAccountFilterDto(
     string? Keyword = null,
@@ -58,7 +64,8 @@ public sealed record UserAccountFilterDto(
     Guid? DepartmentId = null,
     string? Status = null,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = 20,
+    Guid? BranchId = null);
 
 public sealed record UserAccountSummaryCountsDto(
     int ActiveCount,
@@ -79,7 +86,10 @@ public sealed record EligibleEmployeeDto(
     string Email,
     string Source,
     Guid? SuggestedRoleId,
-    string? SuggestedUsername);
+    string? SuggestedUsername,
+    Guid? BranchId = null,
+    string? BranchCode = null,
+    string? BranchName = null);
 
 public sealed record CreateUserAccountRequestDto(
     Guid? EmployeeId,
@@ -91,7 +101,8 @@ public sealed record CreateUserAccountRequestDto(
     string? FullName = null,
     string? Email = null,
     Guid? DepartmentId = null,
-    Guid? JobPositionId = null);
+    Guid? JobPositionId = null,
+    Guid? BranchId = null);
 
 public sealed record CreateUserAccountResultDto(
     UserAccountDetailDto Account,

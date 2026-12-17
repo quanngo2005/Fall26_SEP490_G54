@@ -162,6 +162,12 @@
                     <dt>{{t.email}}</dt>
                     <dd>{{item.email}}</dd>
                   </div>
+                  @if (item.branchName) {
+                    <div>
+                      <dt>{{t.branch}}</dt>
+                      <dd>{{item.branchName}}</dd>
+                    </div>
+                  }
                   <div>
                     <dt>{{t.department}}</dt>
                     <dd>{{item.departmentName}}</dd>
@@ -224,19 +230,23 @@
                         {{t.useSuggestion}}
                       </button>
                     </p>
-                  } @else if (availabilityState() === 'checking') {
-                    <p class="field-hint">{{t.checkingAvailability}}</p>
-                  } @else if (availabilityState() === 'available') {
-                    <p class="field-success" role="status">✓ {{t.emailAvailable}}</p>
-                  } @else if (emailTakenMessage(); as takenMsg) {
-                    <p class="field-error availability-row" role="alert">
-                      <span>{{takenMsg}}</span>
-                      <button type="button" class="link-button" (click)="applySuggestedEmail()">
-                        {{t.useSuggestion}}
-                      </button>
-                    </p>
                   }
                 </div>
+                @if (branches().length > 0) {
+                  <div class="field full">
+                    <label for="manual-branch-trigger">{{t.branch}}</label>
+                    <app-ui-select
+                      id="manual-branch"
+                      triggerId="manual-branch-trigger"
+                      class="full-select"
+                      [options]="branchSelectOptions()"
+                      [value]="branchId()"
+                      [placeholder]="t.branchPlaceholder"
+                      [ariaLabel]="t.branch"
+                      (valueChange)="onBranchChange($event)"
+                    />
+                  </div>
+                }
                 <div class="field full">
                   <label for="manual-department-trigger"
                     >{{t.department}} <span class="req">*</span></label
@@ -249,7 +259,7 @@
                     [value]="departmentId()"
                     [placeholder]="t.departmentPlaceholder"
                     [ariaLabel]="t.department"
-                    (valueChange)="departmentId.set($event)"
+                    (valueChange)="onDepartmentChange($event)"
                   />
                   @if (departmentError(); as message) {
                     <p class="field-error" role="alert">{{message}}</p>
@@ -288,7 +298,7 @@
                 [value]="roleId()"
                 [placeholder]="t.rolePlaceholder"
                 [ariaLabel]="t.role"
-                (valueChange)="roleId.set($event)"
+                (valueChange)="onRoleChange($event)"
               />
               @if (roleError(); as message) {
                 <p class="field-error" role="alert">{{message}}</p>

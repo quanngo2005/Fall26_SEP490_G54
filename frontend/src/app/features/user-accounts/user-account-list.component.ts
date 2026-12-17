@@ -83,6 +83,7 @@ export class UserAccountListComponent extends LocalizedComponent {
   protected readonly notice = signal<string | null>(null);
 
   protected readonly keyword = signal('');
+  protected readonly branchId = signal('');
   protected readonly roleId = signal('');
   protected readonly status = signal<UserAccountStatus | ''>('');
   protected readonly page = signal(1);
@@ -104,8 +105,18 @@ export class UserAccountListComponent extends LocalizedComponent {
   );
 
   protected readonly hasFilters = computed(
-    () => !!(this.keyword().trim() || this.roleId() || this.status()),
+    () => !!(this.keyword().trim() || this.branchId() || this.roleId() || this.status()),
   );
+
+  protected readonly branchOptions = computed<SelectOption[]>(() => {
+    const t = this.localization.userAccounts;
+    return [
+      { value: '', label: t.branchAll },
+      ...this.departments()
+        .filter((department) => department.levelType === 'BRANCH')
+        .map((branch) => ({ value: branch.id, label: branch.name })),
+    ];
+  });
 
   protected readonly roleOptions = computed<SelectOption[]>(() => {
     const t = this.localization.userAccounts;
@@ -159,6 +170,7 @@ export class UserAccountListComponent extends LocalizedComponent {
     this.failed.set(false);
     const filter: UserAccountFilter = {
       keyword: this.keyword().trim(),
+      branchId: this.branchId(),
       roleId: this.roleId(),
       status: this.status() || undefined,
       page: this.page(),
@@ -206,8 +218,14 @@ export class UserAccountListComponent extends LocalizedComponent {
   protected clearFilters(): void {
     clearTimeout(this.searchTimer);
     this.keyword.set('');
+    this.branchId.set('');
     this.roleId.set('');
     this.status.set('');
+    this.filterChanged();
+  }
+
+  protected onBranchFilter(id: string): void {
+    this.branchId.set(id);
     this.filterChanged();
   }
 
@@ -345,6 +363,10 @@ export class UserAccountListComponent extends LocalizedComponent {
 
   protected initials(name: string): string {
     return initials(name);
+  }
+
+  protected branchLabel(branchName?: string | null): string {
+    return branchName || this.localization.userAccounts.noBranch;
   }
 
   private loadCounts(): void {

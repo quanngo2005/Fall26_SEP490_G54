@@ -24,7 +24,7 @@ missing) with 403, for the list and the detail alike.
 
 | Method | Route | Body | Success |
 | --- | --- | --- | --- |
-| GET | `/business-objectives` | query `keyword`, `status` | 200 `BusinessObjective[]` |
+| GET | `/business-objectives` | query `keyword`, `status`, `branchId` | 200 `BusinessObjective[]` |
 | GET | `/business-objectives/{id}` | — | 200 `BusinessObjectiveDetail` (403, 404) |
 | POST | `/business-objectives` | `BusinessObjectiveSave` | 201 `BusinessObjective`, `Location` header |
 | PUT | `/business-objectives/{id}` | `BusinessObjectiveSave` (full replacement) | 200 `BusinessObjective` (400, 404, 409) |
@@ -35,14 +35,14 @@ The list is not paged and is ordered by `code`. `keyword` matches code or name, 
 parsed with `EnumApiFormat.ParseEnum()`; an unknown value or an ordinal is 400 `VALIDATION_ERROR`.
 
 `BusinessObjective`: `id`, `parentObjectiveId` (nullable), `code`, `name`, `description` (nullable), `startDate`,
-`endDate` (`YYYY-MM-DD`), `status`, `updatedAt`.
+`endDate` (`YYYY-MM-DD`), `status`, `updatedAt`, `branchId` (nullable — `null` means HQ shared), `branchCode` (nullable), `branchName` (nullable).
 
 `BusinessObjectiveDetail`: `objective` (a `BusinessObjective`), `usage` (`kpiCount`, `targetCount`, `campaignCount`,
 `childObjectiveCount`) and `kpis[]`
 (`kpiDefinitionId`, `kpiCode`, `kpiName`, `unit`, the KPIs linked through `/business-objectives/{id}/kpis`).
 
 `BusinessObjectiveSave`: `code` (optional on `POST`, auto-generated as `OBJ-{startDate.Year}-{NNN}` when omitted/blank; required on `PUT`), `name` (required), `description` (nullable), `startDate`, `endDate`
-(required), `parentObjectiveId` (nullable). The status is not client-supplied.
+(required), `parentObjectiveId` (nullable), `branchId` (nullable — active `BRANCH` department id; inherits parent's `branchId` if omitted on child). The status is not client-supplied.
 
 ## Rules
 

@@ -32,14 +32,44 @@ describe('Business objectives list and drawer', () => {
       name: 'Example',
       description: null,
       parentObjectiveId: null,
+      branchId: 'b-hl',
+      branchCode: 'CN-HL',
+      branchName: 'Chi nhánh Hoà Lạc',
       startDate: '2026-01-01',
       endDate: '2026-12-31',
       status: 'ACTIVE',
       updatedAt: '2026-01-01T00:00:00Z',
     };
+    http
+      .expectOne((r) => r.url === `${environment.apiUrl}/departments`)
+      .flush({
+        success: true,
+        data: {
+          items: [
+            {
+              id: 'b-pc',
+              code: 'CN-HN',
+              name: 'Chi nhánh Phố Cổ',
+              levelType: 'BRANCH',
+              status: 'ACTIVE',
+            },
+            {
+              id: 'b-hl',
+              code: 'CN-HL',
+              name: 'Chi nhánh Hoà Lạc',
+              levelType: 'BRANCH',
+              status: 'ACTIVE',
+            },
+          ],
+          totalCount: 2,
+          page: 1,
+          pageSize: 100,
+        },
+      });
     http.expectOne(base).flush({ success: true, data: [objective] });
     fixture.detectChanges();
     const row = fixture.nativeElement.querySelector('tbody tr') as HTMLTableRowElement;
+    expect(row.textContent).toContain('Chi nhánh Hoà Lạc');
     row.click();
     http.expectOne(`${base}/test`).flush({
       success: true,

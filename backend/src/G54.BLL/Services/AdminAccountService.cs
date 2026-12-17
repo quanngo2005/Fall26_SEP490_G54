@@ -87,6 +87,19 @@ public sealed partial class AdminAccountService(
             query = query.Where(account => account.UserRoles.Any(userRole => userRole.RoleId == filter.RoleId));
         }
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(dbContext.Departments, cancellationToken);
+
+        if (filter.BranchId.HasValue)
+        {
+            if (!hierarchy.Nodes.ContainsKey(filter.BranchId.Value))
+            {
+                return new PagedResult<UserAccountSummaryDto>([], 0, page, pageSize);
+            }
+
+            var branchSubtree = hierarchy.Subtree(filter.BranchId.Value);
+            query = query.Where(account => branchSubtree.Contains(account.Employee.DepartmentId));
+        }
+
         if (filter.DepartmentId.HasValue)
         {
             query = query.Where(account => account.Employee.DepartmentId == filter.DepartmentId);
@@ -118,6 +131,7 @@ public sealed partial class AdminAccountService(
                 .Select(userRole => userRole.Role)
                 .OrderBy(candidate => candidate.Name)
                 .FirstOrDefault();
+            var (branchId, branchCode, branchName) = ResolveBranch(account.Employee.DepartmentId, hierarchy);
             return new UserAccountSummaryDto(
                 account.Id,
                 account.Username,
@@ -128,7 +142,10 @@ public sealed partial class AdminAccountService(
                 account.Employee.JobPosition.Title,
                 role?.Id ?? Guid.Empty,
                 role?.Name ?? string.Empty,
-                ResolveStatus(account));
+                ResolveStatus(account),
+                branchId,
+                branchCode,
+                branchName);
         }).ToList();
 
         return new PagedResult<UserAccountSummaryDto>(items, totalCount, page, pageSize);
@@ -166,11 +183,14 @@ public sealed partial class AdminAccountService(
             .OrderBy(employee => employee.EmployeeCode)
             .ToListAsync(cancellationToken);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(dbContext.Departments, cancellationToken);
+
         return employees.Select(employee =>
         {
             var roleCode = PositionMapping.RoleCodeFor(employee.JobPosition.Code);
             Guid? suggestedRoleId = roleCode is not null && rolesByCode.TryGetValue(roleCode, out var rId) ? rId : null;
             var suggestedUsername = SuggestUsername(employee.Email, employee.EmployeeCode);
+            var (branchId, branchCode, branchName) = ResolveBranch(employee.DepartmentId, hierarchy);
             return new EligibleEmployeeDto(
                 employee.Id,
                 employee.EmployeeCode,
@@ -181,7 +201,10 @@ public sealed partial class AdminAccountService(
                 employee.Email,
                 "HRM Sync",
                 suggestedRoleId,
-                suggestedUsername);
+                suggestedUsername,
+                branchId,
+                branchCode,
+                branchName);
         }).ToList();
     }
 
@@ -378,6 +401,9 @@ public sealed partial class AdminAccountService(
             .Take(25)
             .ToList();
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(dbContext.Departments, cancellationToken);
+        var (branchId, branchCode, branchName) = ResolveBranch(account.Employee.DepartmentId, hierarchy);
+
         return new UserAccountDetailDto(
             account.Id,
             account.Username,
@@ -394,7 +420,10 @@ public sealed partial class AdminAccountService(
             createLog?.OccurredAt ?? account.LastSyncAt,
             string.IsNullOrWhiteSpace(createLog?.ActorName) ? "System / HRM Sync" : createLog.ActorName,
             passwordChangeLog?.OccurredAt,
-            history);
+            history,
+            branchId,
+            branchCode,
+            branchName);
     }
 
     public async Task<CreateUserAccountResultDto> CreateAccountAsync(
@@ -511,18 +540,39 @@ public sealed partial class AdminAccountService(
             throw new ValidationException("Email nhân sự không hợp lệ.");
         }
 
-        if (request.DepartmentId is not { } departmentId || departmentId == Guid.Empty)
+        var resolvedDepartmentId = request.DepartmentId is { } explicitDept && explicitDept != Guid.Empty
+            ? explicitDept
+            : (request.BranchId is { } fallbackBranch && fallbackBranch != Guid.Empty && roleCode.Equals(RoleCodes.BranchManager, StringComparison.OrdinalIgnoreCase)
+                ? fallbackBranch
+                : Guid.Empty);
+
+        if (resolvedDepartmentId == Guid.Empty)
         {
             throw new ValidationException("Phòng ban là bắt buộc khi tạo tài khoản thủ công.");
         }
 
-        var departmentExists = await dbContext.Departments
-            .AsNoTracking()
-            .AnyAsync(dept => dept.Id == departmentId && dept.Status == RecordStatus.Active, cancellationToken);
-        if (!departmentExists)
+        var hierarchy = await DepartmentHierarchy.LoadAsync(dbContext.Departments, cancellationToken);
+        if (!hierarchy.Nodes.TryGetValue(resolvedDepartmentId, out var deptNode) || deptNode.Status != RecordStatus.Active)
         {
-            throw new NotFoundException("Phòng ban", departmentId);
+            throw new NotFoundException("Phòng ban", resolvedDepartmentId);
         }
+
+        if (request.BranchId is { } requestedBranchId && requestedBranchId != Guid.Empty)
+        {
+            if (!hierarchy.Nodes.TryGetValue(requestedBranchId, out var branchNode)
+                || branchNode.Status != RecordStatus.Active
+                || branchNode.Level != DepartmentLevelType.Branch)
+            {
+                throw new NotFoundException("Chi nhánh", requestedBranchId);
+            }
+
+            if (hierarchy.BranchRoot(resolvedDepartmentId) != requestedBranchId)
+            {
+                throw new ValidationException("Phòng ban đã chọn không thuộc chi nhánh tương ứng.");
+            }
+        }
+
+        var departmentId = resolvedDepartmentId;
 
         Guid jobPositionId;
         if (request.JobPositionId is { } explicitPositionId && explicitPositionId != Guid.Empty)
@@ -742,6 +792,21 @@ public sealed partial class AdminAccountService(
         account.Employee.Status == EmployeeStatus.Terminated
             ? "EMPLOYEE_TERMINATED"
             : account.IsLocked ? "LOCKED" : "ACTIVE";
+
+    private static (Guid? BranchId, string? BranchCode, string? BranchName) ResolveBranch(
+        Guid departmentId,
+        DepartmentHierarchy hierarchy)
+    {
+        if (!hierarchy.Nodes.ContainsKey(departmentId))
+        {
+            return (null, null, null);
+        }
+
+        var rootId = hierarchy.BranchRoot(departmentId);
+        return hierarchy.Nodes.TryGetValue(rootId, out var root) && root.Level == DepartmentLevelType.Branch
+            ? (root.Id, root.Code, root.Name)
+            : (null, null, null);
+    }
 
     private static string SuggestUsername(string email, string employeeCode)
     {

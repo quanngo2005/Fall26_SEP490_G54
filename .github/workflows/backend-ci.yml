@@ -9,6 +9,29 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: public.ecr.aws/docker/library/redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -21,8 +44,10 @@ jobs:
       - name: Review backend
         shell: pwsh
         env:
-          # Makes the database tests fail instead of skip when Postgres/Redis (Testcontainers) cannot start.
+          # Makes the database tests fail instead of skip when Postgres/Redis cannot start.
           CI: "true"
+          G54_TEST_POSTGRES: "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres;Timeout=60;CommandTimeout=120"
+          G54_TEST_REDIS: "localhost:6379"
         run: ./scripts/codereview-backend.ps1
       - uses: actions/upload-artifact@v4
         if: always()

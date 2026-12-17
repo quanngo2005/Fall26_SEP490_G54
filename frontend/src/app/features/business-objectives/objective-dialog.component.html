@@ -159,6 +159,22 @@
               }
             </div>
           </div>
+          @if (branches.length > 0) {
+            <div class="field">
+              <label for="objective-branch">{{localization.businessObjectives.branch}}</label>
+              <select
+                id="objective-branch"
+                name="branch"
+                class="select"
+                [(ngModel)]="form.branchId"
+              >
+                <option [ngValue]="null">{{localization.businessObjectives.branchHq}}</option>
+                @for (branch of branches; track branch.id) {
+                  <option [ngValue]="branch.id">{{branch.name}}</option>
+                }
+              </select>
+            </div>
+          }
           <div class="field">
             <label for="objective-parent">{{localization.businessObjectives.parent}}</label>
             <select
@@ -166,7 +182,7 @@
               name="parent"
               class="select"
               [(ngModel)]="form.parentObjectiveId"
-              (change)="parentError = false"
+              (change)="onParentChange()"
               [disabled]="loading"
               [attr.aria-invalid]="parentError"
               [attr.aria-describedby]="parentError ? 'objective-parent-error' : null"
