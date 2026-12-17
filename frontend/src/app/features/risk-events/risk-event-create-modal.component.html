@@ -141,7 +141,7 @@
         </div>
 
         <div class="field">
-          <label for="risk-work">{{localization.riskEvents.form.work}}</label>
+          <label for="risk-work">{{localization.riskEvents.form.work}} <b>*</b></label>
           <input
             id="risk-work"
             class="input"
@@ -149,8 +149,14 @@
             maxlength="50"
             [ngModel]="workCode()"
             (ngModelChange)="workCode.set($event)"
+            [class.invalid]="showValidation() && !workValid()"
             [placeholder]="localization.riskEvents.form.workPlaceholder"
           />
+          @if (showValidation() && !workValid()) {
+            <p class="field-error" role="alert">
+              {{localization.riskEvents.form.errors.work}}
+            </p>
+          }
         </div>
 
         <div class="field full">

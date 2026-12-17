@@ -159,6 +159,9 @@ public enum AppealStatus
 {
     [PgName("OPEN")] Open,
     [PgName("UNDER_REVIEW")] UnderReview,
+    [PgName("RETURNED")] Returned,
+    [PgName("FORWARDED_TO_BM")] ForwardedToBm,
+    [PgName("FORWARDED_TO_QA")] ForwardedToQa,
     [PgName("ACCEPTED")] Accepted,
     [PgName("REJECTED")] Rejected,
     [PgName("WITHDRAWN")] Withdrawn,

@@ -241,6 +241,8 @@ public static class SystemParameterCatalog
             o => o.TierCTargetPercent, (o, v) => o.TierCTargetPercent = v),
         Pct("tierDTargetPercent", SystemParameterGroups.QuotaRanking, 0, 100,
             o => o.TierDTargetPercent, (o, v) => o.TierDTargetPercent = v),
+        Pct("rankingRatioTolerancePercent", SystemParameterGroups.QuotaRanking, 0, 100,
+            o => o.RankingRatioTolerancePercent, (o, v) => o.RankingRatioTolerancePercent = v),
         Int("minDeptSizeForOwnQuota", SystemParameterGroups.QuotaRanking, 1, 50,
             o => o.MinDeptSizeForOwnQuota, (o, v) => o.MinDeptSizeForOwnQuota = v),
 

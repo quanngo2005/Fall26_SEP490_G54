@@ -38,7 +38,10 @@ public sealed record RankingBoardStaffRowDto(
     int FocusKpisTotal = 0,
     string? MaxAllowedTier = null,
     IReadOnlyList<RankingBoardCriterionDto>? FocusKpiDetails = null,
-    int IncentiveKpiCount = 0);
+    int IncentiveKpiCount = 0,
+    bool IsOnPip = false,
+    bool IsDepartmentManager = false,
+    DateTimeOffset? NumbersPublishedAt = null);
 
 /// <summary>One KPI of the criteria count: its target, its actual value and whether it reached the threshold.</summary>
 public sealed record RankingBoardCriterionDto(
@@ -73,7 +76,17 @@ public sealed record RankingBoardOverviewDto(
     IReadOnlyList<RankingBoardStaffRowDto> StaffRows,
     DateTimeOffset GeneratedAt,
     bool IsTeam = false,
-    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null);
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null,
+    string PeriodStatus = "OPEN",
+    bool IsStaticSnapshot = false,
+    DateTimeOffset? NumbersPublishedAt = null,
+    bool HasDraftEvaluations = false,
+    PeriodTierRatioSetDto? TargetRatios = null,
+    decimal DeviationTolerancePercent = 0m,
+    PeriodTierRatioSetDto? ActualRatios = null,
+    IReadOnlyList<string>? ExceededRatioTiers = null,
+    string? DepartmentDeviationReason = null,
+    string? BmRejectionReason = null);
 
 public sealed record RankingBoardAdjustmentItemDto(
     Guid EmployeeId,
@@ -83,11 +96,36 @@ public sealed record RankingBoardAdjustmentItemDto(
 public sealed record SaveRankingBoardRequestDto(
     Guid DepartmentId,
     Guid PeriodId,
-    IReadOnlyList<RankingBoardAdjustmentItemDto> Adjustments);
+    IReadOnlyList<RankingBoardAdjustmentItemDto> Adjustments,
+    string? DepartmentDeviationReason = null);
 
 public sealed record AutoAssignRankingBoardRequestDto(
     Guid DepartmentId,
     Guid PeriodId);
+
+public sealed record BulkCalculateRankingBoardRequestDto(
+    Guid DepartmentId,
+    Guid PeriodId);
+
+public sealed record BulkCalculateResultDto(
+    Guid DepartmentId,
+    Guid PeriodId,
+    int CalculatedCount,
+    int SkippedDisputedCount,
+    int SkippedFinalCount,
+    string Message);
+
+public sealed record PublishDepartmentNumbersRequestDto(
+    Guid DepartmentId,
+    Guid PeriodId);
+
+public sealed record PublishDepartmentNumbersResultDto(
+    Guid DepartmentId,
+    Guid PeriodId,
+    DateTimeOffset PublishedAt,
+    int PublishedCount,
+    int AppealWindowDays,
+    string Message);
 
 public sealed record RankingBoardSendResultDto(
     Guid DepartmentId,

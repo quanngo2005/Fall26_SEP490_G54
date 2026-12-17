@@ -4,27 +4,21 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize, Subject, switchMap, tap } from 'rxjs';
-import { AppealDecision, AppealDetail, AppealEvidence } from '../../core/appeal.models';
+import { AppealDetail, AppealEvidence } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
 import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { AppDatePipe } from '../../shared/pipes';
+import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
 import { displayBytes } from '../../shared/ui/display';
-import {
-  appealCode,
-  appealErrorKey,
-  appealSubject,
-  OPEN_STATUSES,
-  openBlob,
-} from './appeal-display';
+import { appealCode, appealErrorKey, appealSubject, openBlob } from './appeal-display';
 
-/** The decisions the API accepts (docs/api/APPEAL_CONTRACT.md). */
-const DECISIONS: readonly AppealDecision[] = ['ACCEPT', 'ADJUST', 'REJECT'];
+export type AppealActionKind =
+  'DM_RETURN' | 'DM_FORWARD' | 'QA_ACCEPT' | 'QA_REJECT' | 'BM_SUBMIT_HO' | 'BM_REJECT';
 
 @Component({
   selector: 'app-department-appeal-detail',
-  imports: [FormsModule, SidebarComponent, HeaderComponent, AppDatePipe],
+  imports: [FormsModule, SidebarComponent, HeaderComponent, AppDatePipe, AppNumberPipe],
   templateUrl: './department-appeal-detail.component.html',
   styleUrls: [
     './appeals-shared.scss',
@@ -47,9 +41,9 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
   protected readonly notFound = signal(false);
   protected readonly previewFailed = signal(false);
 
-  protected readonly showDecisionModal = signal(false);
-  protected readonly decisionType = signal<AppealDecision | null>(null);
-  protected readonly decisionNote = signal('');
+  protected readonly activeAction = signal<AppealActionKind | null>(null);
+  protected readonly actionNote = signal('');
+  protected readonly actionFiles = signal<File[]>([]);
   protected readonly showValidation = signal(false);
   protected readonly submitting = signal(false);
   protected readonly errorKey = signal<string | null>(null);
@@ -59,12 +53,20 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
     const id = this.id();
     return id ? appealCode(id) : '';
   });
-  protected readonly decisions = DECISIONS;
-  protected readonly canDecide = computed(() => {
-    const appeal = this.appeal();
-    return appeal !== null && OPEN_STATUSES.includes(appeal.status) && !this.submitting();
+
+  protected readonly noteRequired = computed(() => {
+    const kind = this.activeAction();
+    return kind === 'DM_RETURN' || kind === 'QA_REJECT' || kind === 'BM_REJECT';
   });
-  protected readonly noteValid = computed(() => this.decisionNote().trim().length > 0);
+
+  protected readonly supportsFiles = computed(() => {
+    const kind = this.activeAction();
+    return kind === 'QA_REJECT' || kind === 'BM_REJECT';
+  });
+
+  protected readonly noteValid = computed(
+    () => !this.noteRequired() || this.actionNote().trim().length > 0,
+  );
 
   constructor() {
     super();
@@ -89,7 +91,6 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
       )
       .subscribe();
 
-    // The appeal id comes in the navigation state, never in the URL.
     this.routeState
       .watch('appealId')
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -109,50 +110,128 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
   }
 
   protected goBack(): void {
-    void this.router.navigate(['/appeals/department']);
+    const target = this.router.url.startsWith('/appeals/detail')
+      ? '/appeals'
+      : '/appeals/department';
+    void this.router.navigate([target]);
   }
 
-  protected openDecision(): void {
-    this.decisionType.set(null);
-    this.decisionNote.set('');
+  protected openAction(kind: AppealActionKind): void {
+    this.activeAction.set(kind);
+    this.actionNote.set('');
+    this.actionFiles.set([]);
     this.showValidation.set(false);
     this.errorKey.set(null);
-    this.showDecisionModal.set(true);
   }
 
-  protected closeDecision(): void {
-    if (!this.submitting()) this.showDecisionModal.set(false);
+  protected closeAction(): void {
+    if (!this.submitting()) this.activeAction.set(null);
   }
 
-  protected selectDecision(decision: AppealDecision): void {
-    this.decisionType.set(decision);
-    this.errorKey.set(null);
+  protected onActionFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.actionFiles.set(input.files ? Array.from(input.files) : []);
   }
 
-  protected confirmDecision(): void {
+  protected confirmAction(): void {
     this.showValidation.set(true);
     const appeal = this.appeal();
-    const decision = this.decisionType();
-    if (!appeal || !decision || !this.noteValid() || this.submitting()) {
+    const kind = this.activeAction();
+    if (!appeal || !kind || !this.noteValid() || this.submitting()) {
       return;
     }
 
+    const note = this.actionNote().trim();
     this.errorKey.set(null);
     this.submitting.set(true);
+
+    if (kind === 'DM_RETURN' || kind === 'DM_FORWARD') {
+      this.api
+        .dmReview(appeal.id, {
+          action: kind === 'DM_RETURN' ? 'RETURN' : 'FORWARD',
+          note: note || null,
+        })
+        .pipe(
+          finalize(() => this.submitting.set(false)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe({
+          next: (updated) => {
+            this.appeal.set(updated);
+            this.activeAction.set(null);
+            this.notice.set(this.i18n.translate('appeals.decided', { code: this.code() }));
+          },
+          error: (error: unknown) => this.errorKey.set(appealErrorKey(error)),
+        });
+      return;
+    }
+
+    if (kind === 'QA_ACCEPT' || kind === 'QA_REJECT') {
+      const form = new FormData();
+      form.append('decision', kind === 'QA_ACCEPT' ? 'ACCEPT' : 'REJECT');
+      if (note) form.append('note', note);
+      for (const file of this.actionFiles()) {
+        form.append('files', file, file.name);
+      }
+      this.api
+        .qaDecide(appeal.id, form)
+        .pipe(
+          finalize(() => this.submitting.set(false)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe({
+          next: (updated) => {
+            this.appeal.set(updated);
+            this.activeAction.set(null);
+            this.notice.set(this.i18n.translate('appeals.decided', { code: this.code() }));
+          },
+          error: (error: unknown) => this.errorKey.set(appealErrorKey(error)),
+        });
+      return;
+    }
+
+    if (kind === 'BM_REJECT') {
+      const form = new FormData();
+      form.append('note', note);
+      for (const file of this.actionFiles()) {
+        form.append('files', file, file.name);
+      }
+      this.api
+        .bmReject(appeal.id, form)
+        .pipe(
+          finalize(() => this.submitting.set(false)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe({
+          next: (updated) => {
+            this.appeal.set(updated);
+            this.activeAction.set(null);
+            this.notice.set(this.i18n.translate('appeals.decided', { code: this.code() }));
+          },
+          error: (error: unknown) => this.errorKey.set(appealErrorKey(error)),
+        });
+      return;
+    }
+
+    // BM_SUBMIT_HO
     this.api
-      .decide(appeal.id, {
-        decision,
-        note: this.decisionNote().trim(),
-      })
+      .submitWorkAppealsToHeadOffice({ appealIds: [appeal.id], note: note || null })
       .pipe(
         finalize(() => this.submitting.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: (result) => {
-          this.appeal.set(result.appeal);
-          this.showDecisionModal.set(false);
-          this.notice.set(this.i18n.translate('appeals.decided', { code: this.code() }));
+          const updated = result.appeals.find((item) => item.id === appeal.id);
+          if (updated) {
+            this.appeal.set(updated);
+          } else {
+            this.retry();
+          }
+          this.activeAction.set(null);
+          this.notice.set(
+            this.i18n.translate('appeals.headOfficeSubmitted', { count: result.processedCount }),
+          );
         },
         error: (error: unknown) => this.errorKey.set(appealErrorKey(error)),
       });
@@ -171,84 +250,56 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
 
   protected headline(): string {
     const appeal = this.appeal();
+    const kind = appeal
+      ? this.localization.appeals.type[appeal.appealType]
+      : this.localization.appeals.resultAppeal;
     return this.i18n.translate('appeals.detailHeadline', {
-      kind: this.localization.appeals.resultAppeal,
+      kind,
       employee: appeal?.employeeName ?? '',
     });
   }
 
   protected subject(): string {
     const appeal = this.appeal();
-    return appeal ? appealSubject(appeal) : this.localization.appeals.notAvailable;
-  }
-
-  protected referrerText(): string {
-    const appeal = this.appeal();
-    if (!appeal?.referrerEmployeeCode) return this.localization.appeals.notAvailable;
-    return appeal.referrerEmployeeName
-      ? `${appeal.referrerEmployeeCode} · ${appeal.referrerEmployeeName}`
-      : appeal.referrerEmployeeCode;
-  }
-
-  protected transactionCodesText(): string {
-    const txs = this.appeal()?.transactions;
-    if (!txs || txs.length === 0) return this.localization.appeals.notAvailable;
-    return txs.map((t) => t.transactionCode).join(', ');
-  }
-
-  protected coreBankingFileText(): string {
-    const txs = this.appeal()?.transactions;
-    const files = [
-      ...new Set(
-        (txs ?? [])
-          .map((t) => t.importBatchFileName)
-          .filter((name): name is string => Boolean(name)),
-      ),
-    ];
-    return files.length > 0 ? files.join(', ') : this.localization.appeals.notAvailable;
-  }
-
-  protected reconciliationText(): string {
-    const txs = this.appeal()?.transactions;
-    if (!txs || txs.length === 0) return this.localization.appeals.notAvailable;
-    const labels = this.localization.qaQueue.transactionStatus;
-    return txs
-      .map((t) => {
-        const status = labels[t.status] ?? t.status;
-        return t.reason
-          ? `${t.transactionCode}: ${status} (${t.reason})`
-          : `${t.transactionCode}: ${status}`;
-      })
-      .join(' · ');
-  }
-
-  protected decisionTitle(): string {
-    return this.i18n.translate('appeals.decisionTitle', {
-      kind: this.localization.appeals.resultAppeal,
+    if (!appeal) return this.localization.appeals.notAvailable;
+    return appealSubject({
+      appealType: appeal.appealType,
+      workCode: appeal.workCode,
+      workTitle: appeal.workTitle,
+      riskEventCode: appeal.riskEvent?.code ?? null,
+      riskEventType: appeal.riskEvent?.eventType ?? null,
+      evaluationPeriodName: appeal.evaluationPeriodName,
     });
   }
 
-  protected decisionLabel(decision: AppealDecision): string {
-    const text = this.localization.appeals;
-    switch (decision) {
-      case 'ACCEPT':
-        return text.decisionAccept;
-      case 'ADJUST':
-        return text.decisionAdjust;
-      case 'REJECT':
-        return text.decisionReject;
-    }
+  protected discrepancyLabel(code: string): string {
+    const map = this.localization.appeals.discrepancy as Record<string, string>;
+    return map[code] ?? code;
   }
 
-  protected decisionHint(decision: AppealDecision): string {
-    const text = this.localization.appeals;
-    switch (decision) {
-      case 'ACCEPT':
-        return text.decisionAcceptHint;
-      case 'ADJUST':
-        return text.decisionAdjustHint;
-      case 'REJECT':
-        return text.decisionRejectHint;
+  protected forwardButtonLabel(): string {
+    return this.appeal()?.appealType === 'RISK_EVENT'
+      ? this.localization.appeals.dmForwardToQa
+      : this.localization.appeals.dmForwardToBm;
+  }
+
+  protected actionModalTitle(): string {
+    const t = this.localization.appeals;
+    switch (this.activeAction()) {
+      case 'DM_RETURN':
+        return t.dmReturnToEmployee;
+      case 'DM_FORWARD':
+        return this.forwardButtonLabel();
+      case 'QA_ACCEPT':
+        return t.qaAcceptAndReverse;
+      case 'QA_REJECT':
+        return t.rejectAppeal;
+      case 'BM_SUBMIT_HO':
+        return t.submitToHeadOffice;
+      case 'BM_REJECT':
+        return t.rejectAppeal;
+      default:
+        return '';
     }
   }
 
@@ -263,14 +314,14 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
 
   @HostListener('document:keydown', ['$event'])
   protected handleKeyboard(event: KeyboardEvent): void {
-    if (!this.showDecisionModal()) return;
+    if (!this.activeAction()) return;
 
     if (event.key === 'Escape') {
       event.preventDefault();
-      this.closeDecision();
+      this.closeAction();
     } else if (event.key === 'Enter' && event.ctrlKey) {
       event.preventDefault();
-      this.confirmDecision();
+      this.confirmAction();
     }
   }
 }

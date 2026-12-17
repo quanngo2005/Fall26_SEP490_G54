@@ -6,6 +6,7 @@ import {
   appealQueueGuard,
   appealsHomeRedirect,
   canDecideAppeals,
+  canSubmitWorkAppealsToHeadOffice,
   ownAppealsGuard,
 } from './appeal-queue.guard';
 import { AuthenticatedUser } from './auth.models';
@@ -36,6 +37,8 @@ describe('appeal queue guard', () => {
   for (const permissions of [
     ['VERIFICATION_DECIDE'],
     ['verification:decide'],
+    ['RISK_EVENT_REVERSE'],
+    ['risk_event:reverse'],
     ['WORK_READ', 'VERIFICATION_DECIDE'],
     ['FULL_ACCESS'],
   ]) {
@@ -55,6 +58,15 @@ describe('appeal queue guard', () => {
       expect(own()).toBeTrue();
     });
   }
+
+  it('identifies branch head-office submission permission', () => {
+    expect(canSubmitWorkAppealsToHeadOffice(['EVALUATION_FINALIZE'])).toBeTrue();
+    expect(canSubmitWorkAppealsToHeadOffice(['evaluation:finalize'])).toBeTrue();
+    expect(canSubmitWorkAppealsToHeadOffice(['FULL_ACCESS'])).toBeTrue();
+    expect(canSubmitWorkAppealsToHeadOffice(['VERIFICATION_DECIDE'])).toBeFalse();
+    expect(canSubmitWorkAppealsToHeadOffice(['RISK_EVENT_REVERSE'])).toBeFalse();
+    expect(canSubmitWorkAppealsToHeadOffice(null)).toBeFalse();
+  });
 
   it('treats a missing user as unable to decide', () => {
     expect(canDecideAppeals(null)).toBeFalse();

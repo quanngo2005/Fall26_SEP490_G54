@@ -1,3 +1,19 @@
+.evaluation-form-page .metric-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1200px) {
+  .evaluation-form-page .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .evaluation-form-page .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .breadcrumb-link {
   font-size: 13px;
   color: #64748b;
@@ -95,6 +111,21 @@
   &:hover {
     text-decoration: underline;
   }
+}
+
+.appeal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.appeal-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
 }
 
 .manager-body {

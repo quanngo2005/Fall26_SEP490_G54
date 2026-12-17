@@ -395,8 +395,8 @@ describe('EvaluationsComponent', () => {
     ).toBeNull();
     expect(component.staffChartBars().length).toBe(2);
     expect(fixture.nativeElement.querySelectorAll('.staff-col-bar').length).toBe(2);
-    expect(component.taskDistributionSegments().length).toBe(3);
-    expect(fixture.nativeElement.querySelectorAll('.task-bar-row').length).toBe(3);
+    expect(component.staffTaskStackedBars().length).toBe(3);
+    expect(fixture.nativeElement.querySelectorAll('.staff-task-col').length).toBe(3);
     component.toggleAllKpiGroups();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-kpi-focus')).toBeTruthy();
@@ -407,11 +407,6 @@ describe('EvaluationsComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('.item-row').length).toBe(2);
     expect(fixture.nativeElement.querySelectorAll('.focus-kpi-row').length).toBe(1);
     expect(fixture.nativeElement.querySelectorAll('.total-row').length).toBe(1);
-
-    component.setTaskViewMode('staff');
-    fixture.detectChanges();
-    expect(component.staffTaskStackedBars().length).toBe(3);
-    expect(fixture.nativeElement.querySelectorAll('.staff-task-col').length).toBe(3);
   });
 
   it('reloads dashboard when compare period changes', () => {
@@ -485,7 +480,7 @@ describe('EvaluationsComponent', () => {
 
     // Check cells with .cell-metric
     const metricCells = firstRow.querySelectorAll('.cell-metric');
-    expect(metricCells.length).toBeGreaterThanOrEqual(5); // 3 groups + SLA + Total
+    expect(metricCells.length).toBeGreaterThanOrEqual(4); // 3 groups + Total
 
     // Total score delta for Lê Minh Châu is +5.5 => tone 'up', text '+5,5'
     const deltas = Array.from(firstRow.querySelectorAll('.cell-delta')) as HTMLElement[];

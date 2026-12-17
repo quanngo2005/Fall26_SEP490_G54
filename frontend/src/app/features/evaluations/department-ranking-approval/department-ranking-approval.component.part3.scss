@@ -65,56 +65,119 @@
   gap: 6px;
 }
 
-.period-quota-table {
-  width: 100%;
-  border-collapse: collapse;
+.tolerance-config-row {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
 
-  th.tier-th {
-    padding: 6px 10px;
-    background: #e2e8f0;
-    font-size: 12px;
-    font-weight: 700;
-    color: #334155;
-    text-align: center;
-    border: 1px solid #cbd5e1;
+.tolerance-config-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.tolerance-static-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.tolerance-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tolerance-input {
+  width: 48px;
+  padding: 3px 4px;
+  border: 1px solid #0284c7;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 12px;
+  font-family: monospace;
+  text-align: center;
+  color: #0f172a;
+  background: #f0f9ff;
+  outline: none;
+
+  &:focus {
+    border-color: #0369a1;
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
   }
+}
 
-  td.tier-td {
-    padding: 8px 10px;
-    text-align: center;
-    border: 1px solid #e2e8f0;
-    background: #ffffff;
+.tolerance-suffix {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.ratio-vertical-table {
+  margin-top: 8px;
+
+  th,
+  td {
+    padding: 5px 6px;
   }
+}
 
-  .period-quota-val {
-    font-weight: 700;
-    font-size: 14px;
-    color: #0f172a;
+.ratio-input-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.ratio-vertical-input {
+  width: 52px;
+  padding: 3px 5px;
+  border: 1px solid #0284c7;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 12px;
+  font-family: monospace;
+  text-align: right;
+  color: #0f172a;
+  background: #f0f9ff;
+  outline: none;
+
+  &:focus {
+    border-color: #0369a1;
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
   }
+}
 
-  .period-quota-input {
-    width: 100%;
-    max-width: 65px;
-    padding: 4px 6px;
-    border: 1px solid #0284c7;
-    border-radius: 4px;
-    font-weight: 700;
-    font-size: 13px;
-    font-family: monospace;
-    text-align: center;
-    color: #0f172a;
-    background: #f0f9ff;
-    outline: none;
+.settings-footer-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
 
-    &:focus {
-      border-color: #0369a1;
-      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
-    }
-  }
+.settings-divider {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 14px 0;
+}
+
+.settings-subsection-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1e293b;
 }
 
 .quota-indicator-badge {

@@ -407,7 +407,9 @@ public sealed class MySubmissionServiceTests
         {
             Id = Guid.NewGuid(),
             EmployeeId = s.Me.Employee.Id,
-            ResultSubmissionId = appealed.Id,
+            PerformanceEvaluationId = Guid.NewGuid(),
+            AppealType = AppealTargetTypes.Work,
+            WorkId = appealed.WorkId,
             Reason = "Dữ liệu nhập sai, đã gửi bằng chứng.",
             Status = AppealStatus.Open,
             FiledAt = Now,
@@ -421,10 +423,8 @@ public sealed class MySubmissionServiceTests
             (await service.GetDetailAsync(x.Id, s.Me.Account.Id)).Appeal;
 
         Assert.Equal("NOT_APPLICABLE", (await AppealOfAsync(approved)).State);
-        var open = await AppealOfAsync(available);
-        Assert.Equal("AVAILABLE", open.State);
-        Assert.Equal(Now.AddHours(47), open.Deadline);
-        Assert.Equal("EXPIRED", (await AppealOfAsync(expired)).State);
+        Assert.Equal("NOT_APPLICABLE", (await AppealOfAsync(available)).State);
+        Assert.Equal("NOT_APPLICABLE", (await AppealOfAsync(expired)).State);
         var inProgress = await AppealOfAsync(appealed);
         Assert.Equal("IN_PROGRESS", inProgress.State);
         Assert.Equal(appeal.Id, inProgress.AppealId);

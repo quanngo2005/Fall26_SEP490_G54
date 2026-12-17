@@ -218,25 +218,57 @@
 .staff-scroll {
   max-height: 640px;
   overflow-y: auto;
+  overflow-x: hidden;
   border-top: 1px solid #e2e8f0;
 }
 
 .staff-table {
+  width: 100%;
+  table-layout: auto;
+
   th {
     position: sticky;
     top: 0;
     z-index: 1;
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 11.5px;
+    padding: 7px 5px;
+  }
+
+  td {
+    padding: 7px 5px;
+    font-size: 12.5px;
   }
 }
 
 .stt-col {
-  width: 44px;
+  width: 30px;
+  white-space: nowrap;
 }
 
 .id-col {
-  width: 78px;
-  max-width: 90px;
-  word-break: break-word;
+  width: 56px;
+  white-space: nowrap;
+}
+
+.name-col {
+  min-width: 110px;
+  white-space: normal;
+}
+
+.status-col {
+  white-space: nowrap;
+}
+
+.target-col {
+  white-space: nowrap;
+}
+
+.reason-col {
+  width: 74px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .ranking-table th.incentive-col {
@@ -270,13 +302,19 @@
 }
 
 .tier-col {
-  width: 90px;
+  width: 64px;
+  white-space: nowrap;
 }
 
 .staff-name {
   font:
-    600 13.5px 'Nunito Sans',
+    600 13px 'Nunito Sans',
     sans-serif;
+}
+
+.staff-name-dm {
+  color: #b45309 !important;
+  font-weight: 700 !important;
 }
 
 .delta {

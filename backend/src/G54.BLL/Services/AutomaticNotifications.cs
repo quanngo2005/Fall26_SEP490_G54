@@ -429,6 +429,77 @@ internal static class AutomaticNotifications
             resolver.Id);
     }
 
+    /// <summary>An employee filed an appeal on their calculated period evaluation.</summary>
+    public static NotificationDraft? EvaluationAppealFiled(Appeal appeal, EvaluationPeriod period, Employee filer)
+    {
+        if (filer.ManagerId is not { } managerId || managerId == filer.Id)
+        {
+            return null;
+        }
+
+        return new NotificationDraft(
+            managerId,
+            NotificationType.AppealFiled,
+            "Khiếu nại đánh giá kỳ mới cần xử lý",
+            ClampBody($"{filer.FullName} đã gửi khiếu nại đánh giá kỳ {period.Code} - {period.Name}: {appeal.Reason}"),
+            NotificationSeverity.Important,
+            NotificationRelatedType.Appeal,
+            appeal.Id,
+            filer.Id);
+    }
+
+    /// <summary>An evaluation appeal was returned by DM, forwarded, accepted/rejected by QA/BM, or synced to Head Office.</summary>
+    public static NotificationDraft EvaluationAppealDecided(Appeal appeal, EvaluationPeriod period, Employee resolver, string decision, string? note)
+    {
+        var (title, outcome) = decision switch
+        {
+            "ACCEPT" => ("Khiếu nại đánh giá được chấp nhận", "đã được chấp nhận"),
+            "RETURN" => ("Khiếu nại đánh giá được DM trả về", "được Trưởng phòng trả về"),
+            "FORWARD_BM" => ("Khiếu nại đã được chuyển tiếp lên Giám đốc chi nhánh", "đã được chuyển tiếp lên Giám đốc chi nhánh"),
+            "FORWARD_QA" => ("Khiếu nại đã được chuyển tiếp cho QA", "đã được chuyển tiếp cho bộ phận QA"),
+            "HEAD_OFFICE_SYNCED" => ("Khiếu nại công việc đã được gửi Hội sở & đồng bộ Core Banking", "đã được Giám đốc chi nhánh gửi Hội sở đồng bộ Core Banking"),
+            _ => ("Khiếu nại đánh giá bị từ chối", "đã bị từ chối"),
+        };
+
+        var body = $"Khiếu nại đánh giá kỳ {period.Code} {outcome} bởi {resolver.FullName}.";
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            body += $" Ghi chú: {note}";
+        }
+
+        return new NotificationDraft(
+            appeal.EmployeeId,
+            NotificationType.AppealDecided,
+            title,
+            ClampBody(body),
+            NotificationSeverity.Important,
+            NotificationRelatedType.Appeal,
+            appeal.Id,
+            resolver.Id);
+    }
+
+    /// <summary>DM published locked numbers for employee review &amp; appeal window.</summary>
+    public static List<NotificationDraft> EvaluationNumbersPublished(
+        EvaluationPeriod period,
+        Employee publisher,
+        IEnumerable<Guid> employeeIds,
+        int appealWindowDays)
+    {
+        return employeeIds
+            .Where(id => id != publisher.Id)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.EvaluationCalculated,
+                "Đã chốt số liệu đánh giá kỳ",
+                ClampBody($"{publisher.FullName} đã công bố số liệu đánh giá kỳ {period.Code} - {period.Name}. Bạn có {appealWindowDays} ngày để kiểm tra và khiếu nại nếu có sai sót."),
+                NotificationSeverity.Important,
+                NotificationRelatedType.EvaluationPeriod,
+                period.Id,
+                publisher.Id))
+            .ToList();
+    }
+
     /// <summary>Department calibration submitted to Branch Manager for executive approval.</summary>
     public static List<NotificationDraft> CalibrationSubmitted(
         Department department,

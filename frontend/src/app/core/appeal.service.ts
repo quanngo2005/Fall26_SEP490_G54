@@ -3,11 +3,14 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
-  AppealDecisionResult,
   AppealDetail,
   AppealFilter,
   AppealListItem,
-  DecideAppealRequest,
+  AppealRiskEvent,
+  DmReviewAppealRequest,
+  EligibleAppealWork,
+  HeadOfficeSyncResult,
+  SubmitWorkAppealsToHeadOfficeRequest,
 } from './appeal.models';
 import { ApiResponse } from './api-response.model';
 import { PagedResult } from './paged-result.model';
@@ -29,11 +32,32 @@ export class AppealService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** Files an appeal against a rejected result submission (multipart: `reason`, `files[]`). */
-  createForSubmission(submissionId: string, form: FormData): Observable<AppealDetail> {
+  getEligibleWorks(evaluationId: string, search?: string): Observable<EligibleAppealWork[]> {
+    let params = new HttpParams();
+    if (search && search.trim().length > 0) {
+      params = params.set('search', search.trim());
+    }
+    return this.http
+      .get<ApiResponse<EligibleAppealWork[]>>(
+        `${environment.apiUrl}/evaluations/${encodeURIComponent(evaluationId)}/appeals/eligible-works`,
+        { params },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getEligibleRiskEvents(evaluationId: string): Observable<AppealRiskEvent[]> {
+    return this.http
+      .get<ApiResponse<AppealRiskEvent[]>>(
+        `${environment.apiUrl}/evaluations/${encodeURIComponent(evaluationId)}/appeals/eligible-risk-events`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Files a WORK or RISK_EVENT appeal against a period evaluation (multipart). */
+  createForEvaluation(evaluationId: string, form: FormData): Observable<AppealDetail> {
     return this.http
       .post<ApiResponse<AppealDetail>>(
-        `${environment.apiUrl}/submissions/${encodeURIComponent(submissionId)}/appeals`,
+        `${environment.apiUrl}/evaluations/${encodeURIComponent(evaluationId)}/appeals`,
         form,
       )
       .pipe(map((response) => this.unwrap(response)));
@@ -45,12 +69,31 @@ export class AppealService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  decide(id: string, request: DecideAppealRequest): Observable<AppealDecisionResult> {
+  dmReview(id: string, request: DmReviewAppealRequest): Observable<AppealDetail> {
     return this.http
-      .post<ApiResponse<AppealDecisionResult>>(
-        `${this.url}/${encodeURIComponent(id)}/decision`,
-        request,
-      )
+      .post<ApiResponse<AppealDetail>>(`${this.url}/${encodeURIComponent(id)}/dm-review`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Multipart form: `decision` ('ACCEPT' | 'REJECT'), `note`, optional `files[]`. */
+  qaDecide(id: string, form: FormData): Observable<AppealDetail> {
+    return this.http
+      .post<ApiResponse<AppealDetail>>(`${this.url}/${encodeURIComponent(id)}/qa-decision`, form)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Multipart form: `note`, optional `files[]`. */
+  bmReject(id: string, form: FormData): Observable<AppealDetail> {
+    return this.http
+      .post<ApiResponse<AppealDetail>>(`${this.url}/${encodeURIComponent(id)}/bm-reject`, form)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  submitWorkAppealsToHeadOffice(
+    request: SubmitWorkAppealsToHeadOfficeRequest = {},
+  ): Observable<HeadOfficeSyncResult> {
+    return this.http
+      .post<ApiResponse<HeadOfficeSyncResult>>(`${this.url}/work/submit-to-head-office`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 

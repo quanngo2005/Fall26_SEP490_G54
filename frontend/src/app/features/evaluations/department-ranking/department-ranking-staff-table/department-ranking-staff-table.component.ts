@@ -1,8 +1,29 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RankingBoardStaffRow, RankingTierCode } from '../../../../core/evaluation.models';
+import {
+  RankingBoardCriterion,
+  RankingBoardStaffRow,
+  RankingTierCode,
+} from '../../../../core/evaluation.models';
 import { LocalizedComponent } from '../../../../core/i18n/localized.component';
 import { StatusBadgeComponent } from '../../../../shared/ui';
+
+export type ScoreOrder = 'desc' | 'asc';
+
+export type CompositeSort = 'none' | 'scoreChange' | 'criteria' | 'risk';
+
+export function compositeSortKey(row: RankingBoardStaffRow, sort: CompositeSort): number | null {
+  switch (sort) {
+    case 'none':
+      return null;
+    case 'scoreChange':
+      return row.quantitativeScore.change === null ? null : Math.abs(row.quantitativeScore.change);
+    case 'criteria':
+      return row.achievedCriteria;
+    case 'risk':
+      return row.riskEventCount.value;
+  }
+}
 
 export interface StaffTableRow {
   row: RankingBoardStaffRow;
@@ -45,6 +66,8 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   readonly openEmployee = output<RankingBoardStaffRow>();
 
   readonly tierOptions: RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
+  readonly editingReasonItem = signal<StaffTableRow | null>(null);
+  readonly reasonDraft = signal<string>('');
 
   get emptyValue(): string {
     return this.localization.evaluations.emptyValue;
@@ -62,6 +85,27 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   onReasonInput(row: RankingBoardStaffRow, event: Event): void {
     const reason = (event.target as HTMLInputElement).value;
     this.reasonChange.emit({ row, reason });
+  }
+
+  openReasonModal(item: StaffTableRow): void {
+    this.editingReasonItem.set(item);
+    this.reasonDraft.set(item.reason ?? '');
+  }
+
+  closeReasonModal(): void {
+    this.editingReasonItem.set(null);
+    this.reasonDraft.set('');
+  }
+
+  onReasonDraftInput(value: string): void {
+    this.reasonDraft.set(value);
+  }
+
+  confirmReasonModal(): void {
+    const item = this.editingReasonItem();
+    if (!item) return;
+    this.reasonChange.emit({ row: item.row, reason: this.reasonDraft().trim() });
+    this.closeReasonModal();
   }
 
   onTimeText(row: RankingBoardStaffRow): string {
@@ -101,10 +145,27 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
     );
   }
 
+  isFocusCriterion(row: RankingBoardStaffRow, criterion: RankingBoardCriterion): boolean {
+    return (row.focusKpiDetails ?? []).some((f) => f.kpiName === criterion.kpiName);
+  }
+
   placePopup(event: MouseEvent, popup: HTMLElement): void {
     const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    popup.style.top = `${anchor.bottom + 6}px`;
-    popup.style.left = `${anchor.right}px`;
+    const maxPopupHeight = Math.min(360, window.innerHeight * 0.65);
+    const spaceBelow = window.innerHeight - anchor.bottom - 8;
+    const spaceAbove = anchor.top - 8;
+
+    let top = anchor.bottom + 2;
+    if (spaceBelow < maxPopupHeight && spaceAbove > spaceBelow) {
+      top = Math.max(8, anchor.top - Math.min(maxPopupHeight, spaceAbove) - 2);
+    } else {
+      top = Math.min(top, Math.max(8, window.innerHeight - maxPopupHeight - 8));
+    }
+
+    const popupWidth = popup.classList.contains('hover-popup-wide') ? 420 : 240;
+    const clampedRight = Math.max(popupWidth + 12, Math.min(anchor.right, window.innerWidth - 12));
+    popup.style.top = `${top}px`;
+    popup.style.left = `${clampedRight}px`;
     popup.style.transform = 'translateX(-100%)';
   }
 
@@ -132,6 +193,9 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   focusGateTooltip(row: RankingBoardStaffRow): string {
     const met = row.focusKpisMet ?? 0;
     const total = row.focusKpisTotal ?? 0;
-    return `Chưa đạt đủ KPI trọng tâm kỳ (${met}/${total}), tối đa hạng ${row.maxAllowedTier ?? 'A3'}`;
+    return this.i18n.translate('evaluations.departmentRanking.focusOverrideWarning', {
+      met,
+      total,
+    });
   }
 }

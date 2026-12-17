@@ -89,8 +89,6 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<RankingTierThreshold> RankingTierThresholds { get; set; }
 
-    public virtual DbSet<RankingSlotQuota> RankingSlotQuotas { get; set; }
-
     public virtual DbSet<SystemParameter> SystemParameters { get; set; }
 
     public virtual DbSet<EvaluationComparisonSetting> EvaluationComparisonSettings { get; set; }
@@ -250,9 +248,18 @@ public partial class AppDbContext : DbContext
             entity.ToTable("appeal", table =>
             {
                 table.HasCheckConstraint("ck_appeal_decided_at", "decided_at IS NULL OR decided_at >= filed_at");
+                table.HasCheckConstraint(
+                    "ck_appeal_target_type",
+                    "(appeal_type = 'WORK' AND work_id IS NOT NULL AND risk_event_id IS NULL) OR (appeal_type = 'RISK_EVENT' AND risk_event_id IS NOT NULL AND work_id IS NULL)");
             });
 
-            entity.HasIndex(e => e.ResultSubmissionId, "ix_appeal_submission");
+            entity.HasIndex(e => e.PerformanceEvaluationId, "ix_appeal_evaluation");
+
+            entity.HasIndex(e => e.WorkId, "ix_appeal_work");
+
+            entity.HasIndex(e => e.RiskEventId, "ix_appeal_risk_event");
+
+            entity.HasIndex(e => e.ForwardedBy, "ix_appeal_forwarded_by");
 
             entity.HasIndex(e => e.ResolvedBy, "ix_appeal_resolved_by");
 
@@ -266,8 +273,17 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("filed_at");
             entity.Property(e => e.Note).HasColumnName("note");
             entity.Property(e => e.Reason).HasColumnName("reason");
+            entity.Property(e => e.AppealType)
+                .HasMaxLength(20)
+                .HasColumnName("appeal_type");
+            entity.Property(e => e.WorkId).HasColumnName("work_id");
+            entity.Property(e => e.RiskEventId).HasColumnName("risk_event_id");
+            entity.Property(e => e.ForwardedBy).HasColumnName("forwarded_by");
+            entity.Property(e => e.ForwardedAt).HasColumnName("forwarded_at");
+            entity.Property(e => e.DmNote).HasColumnName("dm_note");
+            entity.Property(e => e.SubmittedToHoAt).HasColumnName("submitted_to_ho_at");
             entity.Property(e => e.ResolvedBy).HasColumnName("resolved_by");
-            entity.Property(e => e.ResultSubmissionId).HasColumnName("result_submission_id");
+            entity.Property(e => e.PerformanceEvaluationId).HasColumnName("performance_evaluation_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -277,15 +293,30 @@ public partial class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_employee");
 
+            entity.HasOne(d => d.ForwardedByNavigation).WithMany(p => p.AppealForwardedByNavigations)
+                .HasForeignKey(d => d.ForwardedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_forwarded_by");
+
             entity.HasOne(d => d.ResolvedByNavigation).WithMany(p => p.AppealResolvedByNavigations)
                 .HasForeignKey(d => d.ResolvedBy)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_resolved_by");
 
-            entity.HasOne(d => d.ResultSubmission).WithMany(p => p.Appeals)
-                .HasForeignKey(d => d.ResultSubmissionId)
+            entity.HasOne(d => d.PerformanceEvaluation).WithMany(p => p.Appeals)
+                .HasForeignKey(d => d.PerformanceEvaluationId)
                 .OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_appeal_submission");
+                .HasConstraintName("fk_appeal_evaluation");
+
+            entity.HasOne(d => d.Work).WithMany()
+                .HasForeignKey(d => d.WorkId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_work");
+
+            entity.HasOne(d => d.RiskEvent).WithMany()
+                .HasForeignKey(d => d.RiskEventId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_risk_event");
 
             entity.Property(e => e.Status)
                 .HasColumnType("appeal_status")
@@ -561,6 +592,9 @@ public partial class AppDbContext : DbContext
                 .HasMaxLength(200)
                 .HasColumnName("full_name");
             entity.Property(e => e.HireDate).HasColumnName("hire_date");
+            entity.Property(e => e.IsOnPip)
+                .HasDefaultValue(false)
+                .HasColumnName("is_on_pip");
             entity.Property(e => e.JobPositionId).HasColumnName("job_position_id");
             entity.Property(e => e.LastSyncAt)
                 .HasDefaultValueSql("now()")
@@ -626,6 +660,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.FocusKpiIds)
                 .HasColumnType("jsonb")
                 .HasColumnName("focus_kpi_ids");
+            entity.Property(e => e.RankingRatioConfigJson)
+                .HasColumnType("jsonb")
+                .HasColumnName("ranking_ratio_config_json");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -769,6 +806,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("id");
             entity.Property(e => e.AppealId).HasColumnName("appeal_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.IsResponseEvidence)
+                .HasDefaultValue(false)
+                .HasColumnName("is_response_evidence");
             entity.Property(e => e.FileName)
                 .HasMaxLength(255)
                 .HasColumnName("file_name");
@@ -1277,6 +1317,24 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("performance_evaluation_status")
                 .HasColumnName("pre_dispute_status");
             entity.Property(e => e.DisputedAt).HasColumnName("disputed_at");
+            entity.Property(e => e.NumbersPublishedAt).HasColumnName("numbers_published_at");
+            entity.Property(e => e.FinalTier)
+                .HasMaxLength(10)
+                .HasColumnName("final_tier");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.SnapshotJson)
+                .HasColumnType("jsonb")
+                .HasColumnName("snapshot_json");
+            entity.Property(e => e.DepartmentDeviationReason)
+                .HasMaxLength(1000)
+                .HasColumnName("department_deviation_reason");
+
+            entity.HasIndex(e => e.DepartmentId, "ix_performance_evaluation_department");
+
+            entity.HasOne(d => d.Department).WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_performance_evaluation_department");
         });
 
         modelBuilder.Entity<PerformanceEvaluationHistory>(entity =>
@@ -1561,48 +1619,6 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
-        });
-
-        modelBuilder.Entity<RankingSlotQuota>(entity =>
-        {
-            entity.HasKey(e => e.Id).HasName("ranking_slot_quota_pkey");
-
-            entity.ToTable("ranking_slot_quota", table =>
-            {
-                table.HasCheckConstraint("ck_ranking_slot_quota_headcount", "headcount >= 0");
-                table.HasCheckConstraint("ck_ranking_slot_quota_tier_code", "tier_code IN ('A1', 'A2', 'A3', 'B', 'C')");
-            });
-
-            entity.HasIndex(e => new { e.EvaluationPeriodId, e.DepartmentId, e.TierCode }, "uq_ranking_slot_quota_period_department_tier")
-                .IsUnique()
-                .HasFilter("evaluation_period_id IS NOT NULL");
-
-            entity.HasIndex(e => new { e.DepartmentId, e.TierCode }, "uq_ranking_slot_quota_department_tier")
-                .IsUnique()
-                .HasFilter("evaluation_period_id IS NULL");
-
-            entity.Property(e => e.Id).HasColumnName("id");
-            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
-            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
-            entity.Property(e => e.TierCode)
-                .HasMaxLength(10)
-                .HasColumnName("tier_code");
-            entity.Property(e => e.Headcount).HasColumnName("headcount");
-            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
-            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
-            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
-            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
-            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
-
-            entity.HasOne(d => d.Department).WithMany()
-                .HasForeignKey(d => d.DepartmentId)
-                .OnDelete(DeleteBehavior.Cascade)
-                .HasConstraintName("fk_ranking_slot_quota_department");
-
-            entity.HasOne(d => d.EvaluationPeriod).WithMany()
-                .HasForeignKey(d => d.EvaluationPeriodId)
-                .OnDelete(DeleteBehavior.Cascade)
-                .HasConstraintName("fk_ranking_slot_quota_evaluation_period");
         });
 
         modelBuilder.Entity<Downgrade>(entity =>

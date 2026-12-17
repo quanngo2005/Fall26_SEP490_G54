@@ -2,6 +2,8 @@ import { Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LayoutIconComponent } from '../../../../shared/layout/layout-icon.component';
 import {
+  buildDepartmentTierRows,
+  countTiersFromList,
   DepartmentRankingTierTableComponent,
   RankingBoardTierRow,
 } from './department-ranking-tier-table.component';
@@ -65,5 +67,32 @@ describe('DepartmentRankingTierTableComponent', () => {
       target: { value: '' },
     } as unknown as Event);
     expect(emitSpy).toHaveBeenCalledWith({ tier: 'A1', headcount: null });
+  });
+
+  it('builds standardized department tier distribution rows from target ratios and actuals', () => {
+    const counts = countTiersFromList(['A1', 'B', 'B', 'B', 'C', null, undefined]);
+    expect(counts).toEqual({ A1: 1, A2: 0, A3: 0, B: 3, C: 1 });
+
+    const built = buildDepartmentTierRows(
+      { a1Percent: 7, a2Percent: 7, a3Percent: 7, bPercent: 60, cPercent: 15 },
+      counts,
+      5,
+      5,
+    );
+    expect(
+      built.map((r) => ({
+        tier: r.tier,
+        share: r.share,
+        actualCount: r.actualCount,
+        actualPercent: r.actualPercent,
+        isOverTolerance: r.isOverTolerance,
+      })),
+    ).toEqual([
+      { tier: 'A1', share: 7, actualCount: 1, actualPercent: 20, isOverTolerance: true },
+      { tier: 'A2', share: 7, actualCount: 0, actualPercent: 0, isOverTolerance: false },
+      { tier: 'A3', share: 7, actualCount: 0, actualPercent: 0, isOverTolerance: false },
+      { tier: 'B', share: 60, actualCount: 3, actualPercent: 60, isOverTolerance: false },
+      { tier: 'C', share: 15, actualCount: 1, actualPercent: 20, isOverTolerance: false },
+    ]);
   });
 });

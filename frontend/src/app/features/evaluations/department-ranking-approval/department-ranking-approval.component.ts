@@ -15,7 +15,10 @@ import {
   DepartmentApprovalSummary,
   EvaluationPeriodOption,
   FocusKpiSummary,
-  RankingSlotQuotaItem,
+  PeriodRankingRatioConfig,
+  PeriodTierRatioSet,
+  RankingBoardOverview,
+  RankingBoardStaffRow,
   RankingTierCode,
   SubmitCalibrationRequest,
 } from '../../../core/evaluation.models';
@@ -26,23 +29,32 @@ import {
   ComparePeriodMode,
   CompareSliderComponent,
   SelectOption,
-  StatusBadgeComponent,
   UiSelectComponent,
 } from '../../../shared/ui';
 import { findPreviousPeriod, findSameLastYearPeriod } from '../../../core/period-options';
 import {
+  CompositeSort,
+  compositeSortKey,
+  DepartmentRankingStaffTableComponent,
+  ScoreOrder,
+  StaffTableRow,
+} from '../department-ranking/department-ranking-staff-table/department-ranking-staff-table.component';
+import {
+  buildDepartmentTierRows,
+  countTiersFromList,
   DepartmentRankingTierTableComponent,
   RankingBoardTierRow,
 } from '../department-ranking/department-ranking-tier-table/department-ranking-tier-table.component';
-
-export interface PositionTabItem {
-  id: string | null;
-  title: string;
-  count: number;
-  hiddenCount: number;
-}
+import { RankingFocusKpiCardComponent } from '../department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
+import {
+  DepartmentRankingSummaryTableComponent,
+  SummaryStatusLabels,
+  SummaryTableEmployeeItem,
+} from './department-ranking-summary-table/department-ranking-summary-table.component';
 
 import { RouteStateService } from '../../../core/route-state.service';
+
+export type AllDepartmentSort = 'scoreDesc' | 'scoreAsc' | 'deltaDesc';
 @Component({
   selector: 'app-department-ranking-approval',
   standalone: true,
@@ -53,10 +65,12 @@ import { RouteStateService } from '../../../core/route-state.service';
     HeaderComponent,
     SidebarComponent,
     LayoutIconComponent,
-    StatusBadgeComponent,
     UiSelectComponent,
     CompareSliderComponent,
+    DepartmentRankingStaffTableComponent,
     DepartmentRankingTierTableComponent,
+    RankingFocusKpiCardComponent,
+    DepartmentRankingSummaryTableComponent,
   ],
   templateUrl: './department-ranking-approval.component.html',
   styleUrls: [
@@ -87,30 +101,129 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   periods = signal<EvaluationPeriodOption[]>([]);
 
   selectedDepartmentId = signal<string | null>(null);
-  selectedPositionId = signal<string | null>(null);
+  allDeptSort = signal<AllDepartmentSort>('scoreDesc');
 
   branchOverview = signal<BranchApprovalOverview | null>(null);
   calibrationData = signal<CalibrationOverview | null>(null);
-  departmentQuotas = signal<RankingSlotQuotaItem[]>([]);
-  savingQuota = signal<boolean>(false);
 
   // View Mode: 'all' (tất cả phòng - mặc định) vs 'single' (từng phòng)
   viewMode = signal<'single' | 'all'>('all');
   expandedDeptIds = signal<Set<string>>(new Set<string>());
   deptCalibrations = signal<Map<string, CalibrationOverview>>(new Map());
+  deptRankingBoards = signal<Map<string, RankingBoardOverview>>(new Map());
   loadingDeptCalibrations = signal<Set<string>>(new Set<string>());
 
-  // Period Total Quota (Quota tổng của kỳ)
-  periodQuota = signal<RankingSlotQuotaItem[]>([]);
-  periodQuotaDraft = signal<Record<string, number | null>>({
-    A1: null,
-    A2: null,
-    A3: null,
-    B: null,
-    C: null,
+  // Single-department full ranking board (reusing DM staff table & filters)
+  singleRankingBoard = signal<RankingBoardOverview | null>(null);
+  loadingSingleBoard = signal<boolean>(false);
+  savingSingleDept = signal<boolean>(false);
+  singlePendingTier = signal<ReadonlyMap<string, RankingTierCode>>(new Map());
+  singlePendingReason = signal<ReadonlyMap<string, string>>(new Map());
+  statusFilter = signal<string>('all');
+  scoreOrder = signal<ScoreOrder>('desc');
+  compositeSort = signal<CompositeSort>('none');
+  publishingPeriod = signal<boolean>(false);
+
+  savingRatioConfig = signal<boolean>(false);
+  ratioConfig = signal<PeriodRankingRatioConfig | null>(null);
+  allocationCountDraft = signal<Record<'A1' | 'A2' | 'A3' | 'B' | 'C', number>>({
+    A1: 0,
+    A2: 0,
+    A3: 0,
+    B: 0,
+    C: 0,
   });
-  isEditingPeriodQuota = signal<boolean>(false);
-  savingPeriodQuota = signal<boolean>(false);
+  toleranceDraft = signal<number>(5);
+
+  ratioSumError = computed<string | null>(() => {
+    const d = this.allocationCountDraft();
+    const vals = [d.A1, d.A2, d.A3, d.B, d.C];
+    if (vals.some((v) => v < 0 || v > 100)) {
+      return this.t()['allocationRangeError'] || 'Số lượng phân bổ mỗi hạng phải từ 0 đến 100.';
+    }
+    const sum = d.A1 + d.A2 + d.A3 + d.B + d.C;
+    if (sum <= 0) {
+      return this.t()['allocationCountZeroError'] || 'Tổng số lượng phân bổ phải lớn hơn 0.';
+    }
+    const tol = this.toleranceDraft();
+    if (tol < 5 || tol > 10) {
+      return this.t()['toleranceRangeError'] || 'Ngưỡng chênh lệch cho phép phải từ 5% đến 10%.';
+    }
+    return null;
+  });
+
+  convertedRatios = computed<PeriodTierRatioSet>(() =>
+    this.ratiosFromCounts(this.allocationCountDraft()),
+  );
+
+  convertedRatioTotal = computed<number>(() => {
+    const r = this.convertedRatios();
+    return (
+      Math.round((r.a1Percent + r.a2Percent + r.a3Percent + r.bPercent + r.cPercent) * 10) / 10
+    );
+  });
+
+  ratioTierRows = computed(() => {
+    const rc = this.ratioConfig()?.realtimeCounts;
+    const d = this.allocationCountDraft();
+    const cv = this.convertedRatios();
+    return [
+      {
+        tier: 'A1' as const,
+        badgeClass: 'tier-a',
+        realtimeCount: rc?.['A1'] ?? 0,
+        draftCount: d.A1,
+        convertedPercent: cv.a1Percent,
+      },
+      {
+        tier: 'A2' as const,
+        badgeClass: 'tier-a',
+        realtimeCount: rc?.['A2'] ?? 0,
+        draftCount: d.A2,
+        convertedPercent: cv.a2Percent,
+      },
+      {
+        tier: 'A3' as const,
+        badgeClass: 'tier-a',
+        realtimeCount: rc?.['A3'] ?? 0,
+        draftCount: d.A3,
+        convertedPercent: cv.a3Percent,
+      },
+      {
+        tier: 'B' as const,
+        badgeClass: 'tier-b',
+        realtimeCount: rc?.['B'] ?? 0,
+        draftCount: d.B,
+        convertedPercent: cv.bPercent,
+      },
+      {
+        tier: 'C' as const,
+        badgeClass: 'tier-c',
+        realtimeCount: rc?.['C'] ?? 0,
+        draftCount: d.C,
+        convertedPercent: cv.cPercent,
+      },
+    ];
+  });
+
+  realtimeStaffTotal = computed<number>(() => {
+    const cfg = this.ratioConfig();
+    if (!cfg) return 0;
+    if (cfg.realtimeStaffCount > 0) return cfg.realtimeStaffCount;
+    const rc = cfg.realtimeCounts;
+    return (
+      (rc?.['A1'] ?? 0) +
+      (rc?.['A2'] ?? 0) +
+      (rc?.['A3'] ?? 0) +
+      (rc?.['B'] ?? 0) +
+      (rc?.['C'] ?? 0)
+    );
+  });
+
+  allocationCountTotal = computed<number>(() => {
+    const d = this.allocationCountDraft();
+    return d.A1 + d.A2 + d.A3 + d.B + d.C;
+  });
 
   // Focus KPIs (KPI trọng tâm của kỳ)
   focusKpis = signal<FocusKpiSummary[]>([]);
@@ -122,6 +235,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   availableKpis = signal<KpiDefinition[]>([]);
   isEditingFocusKpis = signal<boolean>(false);
   focusKpiDraftIds = signal<string[]>([]);
+  focusKpisDirty = signal<boolean>(false);
   savingFocusKpis = signal<boolean>(false);
 
   currentPeriod = computed<EvaluationPeriodOption | undefined>(() => {
@@ -130,16 +244,20 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   });
 
   isPeriodLocked = computed<boolean>(() => {
+    const ov = this.branchOverview();
+    if (ov?.isStaticSnapshot) return true;
+    const ovStatus = ov?.period?.status;
+    if (ovStatus === 'LOCKED' || ovStatus === 'CLOSED') return true;
     const period = this.currentPeriod();
     if (!period) return false;
-    if (period.status === 'LOCKED' || period.status === 'CLOSED') {
-      return true;
-    }
-    if (period.endDate) {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      return period.endDate < todayStr;
-    }
-    return false;
+    return period.status === 'LOCKED' || period.status === 'CLOSED';
+  });
+
+  isPeriodPublished = computed<boolean>(() => {
+    const ov = this.branchOverview();
+    if (ov?.isPublished) return true;
+    const depts = ov?.departments ?? [];
+    return depts.length > 0 && depts.every((d) => d.status === 'FINAL');
   });
 
   loadingOverview = signal<boolean>(false);
@@ -172,7 +290,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   isAdjustingBranch = signal<boolean>(false);
   branchDraftTier = signal<Map<string, RankingTierCode>>(new Map());
   branchDraftReason = signal<Map<string, string>>(new Map());
-  savingBranchDraft = signal<boolean>(false);
   approvePopoverOpen = signal<boolean>(false);
   approvingDept = signal<boolean>(false);
   compareOverview = signal<BranchApprovalOverview | null>(null);
@@ -271,51 +388,41 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   });
 
   tierTableRows = computed<RankingBoardTierRow[]>(() => {
-    const slots = this.departmentQuotas();
+    const singleBoard = this.singleRankingBoard();
+    const targetRatios = this.ratioConfig()?.configuredRatios ?? singleBoard?.targetRatios ?? null;
+    const tolerance =
+      this.ratioConfig()?.deviationTolerancePercent ??
+      singleBoard?.deviationTolerancePercent ??
+      this.toleranceDraft();
+
+    if (singleBoard && singleBoard.staffRows.length > 0) {
+      const counts = countTiersFromList(this.singleStaffTableRows().map((r) => r.finalTier));
+      return buildDepartmentTierRows(targetRatios, counts, singleBoard.staffRows.length, tolerance);
+    }
+
     const roster = this.calibrationData()?.rankedRoster ?? [];
-    const total = roster.length;
-    const isSubmitted = this.isDepartmentSubmitted();
-
-    const tierCodes = ['A1', 'A2', 'A3', 'B', 'C'];
-    return tierCodes.map((tier) => {
-      const slot = slots.find((s) => s.tierCode === tier);
-      const headcount = slot ? slot.headcount : null;
-      const actualCount = isSubmitted ? roster.filter((r) => r.calibratedTier === tier).length : 0;
-      const share = headcount != null && total > 0 ? (headcount / total) * 100 : null;
-
-      const isTierA = tier.startsWith('A');
-      const isFilled = isTierA ? (headcount != null ? actualCount <= headcount : true) : true;
-
-      const periodQuotaMax = this.getPeriodQuotaHeadcount(tier);
-      const isOverPeriodQuota =
-        headcount != null && periodQuotaMax != null && headcount > periodQuotaMax;
-
-      return {
-        tier,
-        share,
-        headcount,
-        actualCount,
-        isFilled,
-        periodQuotaMax,
-        isOverPeriodQuota,
-        isFlex: false,
-      };
-    });
+    const counts = this.isDepartmentSubmitted()
+      ? countTiersFromList(roster.map((r) => r.calibratedTier))
+      : {};
+    return buildDepartmentTierRows(targetRatios, counts, roster.length, tolerance);
   });
 
   totalQuotaSlots = computed<number | string>(() => {
-    const slots = this.departmentQuotas();
-    const total = slots.reduce((sum, s) => sum + (s.headcount ?? 0), 0);
+    const total =
+      this.singleRankingBoard()?.staffRows?.length ??
+      this.calibrationData()?.rankedRoster?.length ??
+      0;
     return total > 0 ? total : '-';
   });
 
   totalQuotaActual = computed<number | string>(() => {
+    const singleCount = this.singleRankingBoard()?.staffRows?.length;
+    if (singleCount != null && singleCount > 0) return singleCount;
     return this.calibrationData()?.rankedRoster?.length ?? '-';
   });
 
   allSlotsFilled = computed<boolean>(() => {
-    const rows = this.tierTableRows();
-    return rows.length > 0 && rows.filter((r) => !r.isFlex).every((r) => r.isFilled);
+    return this.tierTableRows().length > 0;
   });
 
   tierBlockers = computed<string[]>(() => {
@@ -327,67 +434,138 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return [];
   });
 
-  positionTabs = computed<PositionTabItem[]>(() => {
-    const roster = this.calibrationData()?.rankedRoster ?? [];
-    const hidden = this.calibrationData()?.disputedPendingCount ?? 0;
+  allDeptSortOptions = computed<SelectOption[]>(() => [
+    { value: 'scoreDesc', label: this.t()['sortDeptScoreDesc'] || 'Điểm cao → thấp' },
+    { value: 'scoreAsc', label: this.t()['sortDeptScoreAsc'] || 'Điểm thấp → cao' },
+    { value: 'deltaDesc', label: this.t()['sortDeptDeltaDesc'] || 'Chênh lệch lớn nhất' },
+  ]);
 
-    const map = new Map<string, { title: string; count: number }>();
-    for (const emp of roster) {
-      if (emp.jobPositionId) {
-        const cur = map.get(emp.jobPositionId);
-        if (cur) {
-          cur.count++;
-        } else {
-          map.set(emp.jobPositionId, {
-            title: emp.jobPositionTitle || 'Khác',
-            count: 1,
-          });
-        }
-      }
-    }
-
-    if (map.size <= 1) return [];
-
-    const tabs: PositionTabItem[] = [
-      {
-        id: null,
-        title: this.t()['allPositions'] || 'Tất cả vị trí',
-        count: roster.length,
-        hiddenCount: hidden,
-      },
-    ];
-    for (const [id, val] of map.entries()) {
-      tabs.push({
-        id,
-        title: val.title,
-        count: val.count,
-        hiddenCount: 0,
+  sortedAllDepartments = computed<DepartmentApprovalSummary[]>(() => {
+    const depts = [...(this.branchOverview()?.departments ?? [])];
+    const mode = this.allDeptSort();
+    if (mode === 'scoreAsc') {
+      return depts.sort((a, b) => {
+        const sa = a.evaluatedEmployees > 0 ? a.averageScore : Number.POSITIVE_INFINITY;
+        const sb = b.evaluatedEmployees > 0 ? b.averageScore : Number.POSITIVE_INFINITY;
+        return sa - sb;
       });
     }
-
-    return tabs;
+    if (mode === 'deltaDesc') {
+      return depts.sort((a, b) => {
+        const da = this.getDeptScoreDelta(a);
+        const db = this.getDeptScoreDelta(b);
+        const absA = da === null ? -1 : Math.abs(da);
+        const absB = db === null ? -1 : Math.abs(db);
+        if (absA !== absB) return absB - absA;
+        return b.averageScore - a.averageScore;
+      });
+    }
+    return depts.sort((a, b) => {
+      const sa = a.evaluatedEmployees > 0 ? a.averageScore : Number.NEGATIVE_INFINITY;
+      const sb = b.evaluatedEmployees > 0 ? b.averageScore : Number.NEGATIVE_INFINITY;
+      return sb - sa;
+    });
   });
 
-  filteredRoster = computed<CalibrationEmployeeRow[]>(() => {
-    const roster = this.calibrationData()?.rankedRoster ?? [];
-    const posId = this.selectedPositionId();
-    if (!posId) return roster;
-    return roster.filter((r) => r.jobPositionId === posId);
+  statusFilterOptions = computed<SelectOption[]>(() => {
+    const dict = this.localization.evaluations.departmentRanking;
+    return [
+      { value: 'all', label: dict.statusFilterAll || 'Tất cả trạng thái' },
+      { value: 'DRAFT', label: this.localization.evaluationForm.statusDraft },
+      { value: 'CALCULATED', label: this.localization.evaluationForm.statusCalculated },
+      { value: 'SUBMITTED', label: this.localization.evaluationForm.statusSubmitted },
+      { value: 'DISPUTED', label: this.localization.evaluationForm.statusDisputed },
+      { value: 'FINAL', label: this.localization.evaluationForm.statusFinal },
+    ];
+  });
+
+  scoreOrderOptions = computed<SelectOption[]>(() => {
+    const dict = this.localization.evaluations.departmentRanking;
+    return [
+      { value: 'desc', label: dict.sortScoreDesc || 'Điểm cao → thấp' },
+      { value: 'asc', label: dict.sortScoreAsc || 'Điểm thấp → cao' },
+    ];
+  });
+
+  compositeSortOptions = computed<SelectOption[]>(() => {
+    const dict = this.localization.evaluations.departmentRanking;
+    return [
+      { value: 'none', label: dict.sortComposite || 'Sắp xếp tổng hợp' },
+      { value: 'scoreChange', label: dict.sortScoreChange || 'Thay đổi điểm' },
+      { value: 'criteria', label: dict.sortCriteria || 'Tiêu chí đạt' },
+      { value: 'risk', label: dict.sortRisk || 'Sự kiện rủi ro' },
+    ];
+  });
+
+  singleDisplayRows = computed<RankingBoardStaffRow[]>(() => {
+    const rows = this.singleRankingBoard()?.staffRows ?? [];
+    const status = this.statusFilter();
+    const filtered = rows.filter((row) => status === 'all' || row.evaluationStatus === status);
+    const composite = this.compositeSort();
+    if (composite === 'none') {
+      const direction = this.scoreOrder() === 'desc' ? -1 : 1;
+      return [...filtered].sort((a, b) => {
+        const diff = (a.quantitativeScore.value ?? 0) - (b.quantitativeScore.value ?? 0);
+        return diff === 0 ? a.rank - b.rank : diff * direction;
+      });
+    }
+    const direction = composite === 'risk' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const keyA = compositeSortKey(a, composite);
+      const keyB = compositeSortKey(b, composite);
+      if (keyA === keyB) return a.rank - b.rank;
+      if (keyA === null) return 1;
+      if (keyB === null) return -1;
+      return (keyA - keyB) * direction;
+    });
+  });
+
+  singleStaffTableRows = computed<StaffTableRow[]>(() => {
+    const pendingTier = this.singlePendingTier();
+    const pendingReason = this.singlePendingReason();
+    const locked = this.isPeriodLocked();
+    return this.singleDisplayRows().map((row) => {
+      const finalTier = pendingTier.get(row.employeeId) ?? row.finalTier ?? row.systemTier;
+      const reason = pendingReason.get(row.employeeId) ?? row.adjustmentReason ?? '';
+      const isChanged =
+        finalTier !== null &&
+        ((row.systemTier !== null && finalTier !== row.systemTier) ||
+          (row.finalTier !== null && finalTier !== row.finalTier));
+      return {
+        row,
+        finalTier,
+        reason,
+        isChanged,
+        isReasonMissing: isChanged && !reason.trim(),
+        canAdjust: !locked && row.evaluationStatus !== 'DISPUTED',
+      };
+    });
+  });
+
+  hasSinglePendingChanges = computed<boolean>(
+    () => this.singlePendingTier().size > 0 || this.singlePendingReason().size > 0,
+  );
+
+  isCurrentDeptDmRanked = computed<boolean>(() => {
+    const rows = this.singleRankingBoard()?.staffRows ?? [];
+    const dmRows = rows.filter((r) => r.isDepartmentManager);
+    if (dmRows.length === 0) return true;
+    const pending = this.singlePendingTier();
+    return dmRows.every(
+      (dm) =>
+        dm.finalTier !== null && dm.evaluationStatus !== 'DRAFT' && !pending.has(dm.employeeId),
+    );
   });
 
   canApproveCurrentDept = computed<boolean>(() => {
     if (this.isBranchFinalized()) return false;
     const dept = this.selectedDepartment();
-    return dept != null && dept.status === 'IN_REVIEW';
-  });
-
-  isCurrentDeptFinalized = computed<boolean>(() => {
-    const dept = this.selectedDepartment();
-    return dept != null && (dept.status === 'FINAL' || dept.status === 'APPROVED');
-  });
-
-  isDeptQuotaLocked = computed<boolean>(() => {
-    return this.isPeriodLocked() || this.isCurrentDeptFinalized();
+    return (
+      dept != null &&
+      dept.status === 'IN_REVIEW' &&
+      this.isCurrentDeptDmRanked() &&
+      !this.hasSinglePendingChanges()
+    );
   });
 
   isDepartmentSubmitted = computed<boolean>(() => {
@@ -418,9 +596,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   });
 
   isBranchFinalized = computed<boolean>(() => {
-    if (this.isPeriodLocked()) return true;
-    const depts = this.branchOverview()?.departments ?? [];
-    return depts.length > 0 && depts.every((d) => d.status === 'FINAL');
+    return this.isPeriodLocked();
   });
 
   hasSubmittedDepartments = computed<boolean>(() => {
@@ -435,45 +611,31 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   branchFinalizeWarnings = computed<string[]>(() => {
     const warnings: string[] = [];
     const ov = this.branchOverview();
-    if (!ov) return warnings;
+    if (!ov || this.isPeriodLocked()) return warnings;
 
-    const depts = ov.departments ?? [];
-    const unsubmitted = depts.filter((d) => !this.isDeptSubmitted(d.status));
-    if (unsubmitted.length > 0) {
-      const names = unsubmitted.map((d) => d.departmentName).join(', ');
-      warnings.push(`Còn ${unsubmitted.length} phòng ban chưa gửi xếp hạng: ${names}.`);
-    }
-
-    if ((ov.disputedPendingCount ?? 0) > 0) {
-      warnings.push(`Còn ${ov.disputedPendingCount} khiếu nại điểm đang chờ xử lý.`);
-    }
-
-    if (this.periodQuota().length === 0) {
-      warnings.push('Chưa thiết lập Tổng Quota của kỳ.');
-    } else {
-      const ratioErr = this.periodQuotaRatioError();
-      if (ratioErr) {
-        warnings.push(ratioErr);
+    if (ov.publishBlockers !== undefined) {
+      for (const backendBlocker of ov.publishBlockers) {
+        if (!warnings.includes(backendBlocker)) {
+          warnings.push(backendBlocker);
+        }
       }
-    }
+    } else {
+      const depts = ov.departments ?? [];
+      const unsubmitted = depts.filter((d) => !this.isDeptSubmitted(d.status));
+      if (unsubmitted.length > 0) {
+        const names = unsubmitted.map((d) => d.departmentName).join(', ');
+        warnings.push(`Còn ${unsubmitted.length} phòng ban chưa gửi xếp hạng: ${names}.`);
+      }
 
-    const totalActualA =
-      this.getBranchActualTierCount('A1') +
-      this.getBranchActualTierCount('A2') +
-      this.getBranchActualTierCount('A3');
-    const maxA = this.recommendedTierASlots();
-    if (maxA > 0 && totalActualA > maxA) {
-      warnings.push(
-        `Tổng hạng A thực tế (${totalActualA}) vượt trần ${this.tierAPercent()}% chi nhánh (tối đa ${maxA} slot).`,
-      );
-    }
+      if ((ov.disputedPendingCount ?? 0) > 0) {
+        warnings.push(`Còn ${ov.disputedPendingCount} khiếu nại điểm đang chờ xử lý.`);
+      }
 
-    for (const tier of this.tierChoices) {
-      const periodMax = this.getPeriodQuotaHeadcount(tier);
-      const actual = this.getBranchActualTierCount(tier);
-      if (periodMax != null && actual > periodMax) {
+      const totalDms = this.totalDmEmployees();
+      const rankedDms = this.rankedDmCount();
+      if (totalDms > 0 && rankedDms < totalDms) {
         warnings.push(
-          `Hạng ${tier}: ${actual} nhân sự vượt Tổng Quota của kỳ (${periodMax} slot).`,
+          `Còn ${totalDms - rankedDms}/${totalDms} Trưởng phòng (DM) chưa được BM xếp hạng.`,
         );
       }
     }
@@ -483,122 +645,63 @@ export class DepartmentRankingApprovalComponent implements OnInit {
       warnings.push(`Có ${missingReasonCount} nhân sự đã điều chỉnh hạng nhưng chưa nhập lý do.`);
     }
 
-    if (warnings.length === 0 && !ov.canFinalize) {
-      warnings.push('Chưa đủ điều kiện chốt toàn bộ kỳ đánh giá.');
-    }
-
     return warnings;
   });
 
-  totalBranchEmployees = computed<number>(() => {
-    return this.branchOverview()?.totalEmployees ?? 0;
-  });
+  closePeriodWarnings = computed<string[]>(() => {
+    const warnings: string[] = [];
+    const ov = this.branchOverview();
+    if (!ov || this.isPeriodLocked()) return warnings;
 
-  tierAPercent = computed<number>(() => this.branchOverview()?.branchCapPercent ?? 20);
-  tierBPercent = computed<number>(() => this.branchOverview()?.tierBTargetPercent ?? 60);
-  tierCPercent = computed<number>(() => this.branchOverview()?.tierCTargetPercent ?? 15);
-
-  recommendedTierASlots = computed<number>(() => {
-    const total = this.totalBranchEmployees();
-    return total > 0 ? Math.max(1, Math.ceil((total * this.tierAPercent()) / 100)) : 0;
-  });
-
-  recommendedTierBSlots = computed<number>(() => {
-    const total = this.totalBranchEmployees();
-    return total > 0 ? Math.ceil((total * this.tierBPercent()) / 100) : 0;
-  });
-
-  recommendedTierCSlots = computed<number>(() => {
-    const total = this.totalBranchEmployees();
-    return total > 0 ? Math.ceil((total * this.tierCPercent()) / 100) : 0;
-  });
-
-  totalBranchTierBSlots = computed<number>(() => {
-    if (this.isEditingPeriodQuota()) {
-      return this.periodQuotaDraft()['B'] ?? 0;
+    if ((ov.disputedPendingCount ?? 0) > 0) {
+      warnings.push(`Còn ${ov.disputedPendingCount} khiếu nại điểm đang chờ xử lý.`);
     }
-    return this.periodQuota().find((s) => s.tierCode === 'B')?.headcount ?? 0;
-  });
-
-  totalBranchTierCSlots = computed<number>(() => {
-    if (this.isEditingPeriodQuota()) {
-      return this.periodQuotaDraft()['C'] ?? 0;
+    if (!this.isPeriodPublished()) {
+      warnings.push(
+        this.t()['closeRequiresFinalHint'] ||
+          'Chỉ mở khi 100% xếp hạng (phòng ban & DM) đã Publish sang trạng thái Final.',
+      );
     }
-    return this.periodQuota().find((s) => s.tierCode === 'C')?.headcount ?? 0;
-  });
-
-  isPeriodTierAOverCap = computed<boolean>(() => {
-    const total = this.totalBranchEmployees();
-    return total > 0 && this.totalBranchTierASlots() > this.recommendedTierASlots();
-  });
-
-  periodQuotaRatioError = computed<string | null>(() => {
-    const total = this.totalBranchEmployees();
-    if (total <= 0) return null;
-
-    if (this.totalBranchTierASlots() > this.recommendedTierASlots()) {
-      return `Tổng hạng A (${this.totalBranchTierASlots()}) vượt tỉ lệ ${this.tierAPercent()}% (tối đa ${this.recommendedTierASlots()} slot).`;
-    }
-    if (this.totalBranchTierBSlots() > this.recommendedTierBSlots()) {
-      return `Hạng B (${this.totalBranchTierBSlots()}) vượt tỉ lệ ${this.tierBPercent()}% (tối đa ${this.recommendedTierBSlots()} slot).`;
-    }
-    if (this.totalBranchTierCSlots() > this.recommendedTierCSlots()) {
-      return `Hạng C (${this.totalBranchTierCSlots()}) vượt tỉ lệ ${this.tierCPercent()}% (tối đa ${this.recommendedTierCSlots()} slot).`;
-    }
-    if (this.totalBranchQuotaSlots() > total) {
-      return `Tổng quota A/B/C (${this.totalBranchQuotaSlots()}) vượt tổng nhân viên (${total} NV).`;
-    }
-    return null;
-  });
-
-  totalBranchTierASlots = computed<number>(() => {
-    if (this.isEditingPeriodQuota()) {
-      const draft = this.periodQuotaDraft();
-      return ['A1', 'A2', 'A3'].reduce((sum, tier) => sum + (draft[tier] ?? 0), 0);
-    }
-    return this.periodQuota()
-      .filter((s) => s.tierCode.startsWith('A'))
-      .reduce((sum, s) => sum + (s.headcount ?? 0), 0);
-  });
-
-  totalBranchQuotaSlots = computed<number>(() => {
-    if (this.isEditingPeriodQuota()) {
-      const draft = this.periodQuotaDraft();
-      return ['A1', 'A2', 'A3', 'B', 'C'].reduce((sum, tier) => sum + (draft[tier] ?? 0), 0);
-    }
-    return this.periodQuota().reduce((sum, s) => sum + (s.headcount ?? 0), 0);
-  });
-
-  totalDeptQuotaHeadcount = computed<number>(() => {
-    return this.departmentQuotas().reduce((sum, s) => sum + (s.headcount ?? 0), 0);
-  });
-
-  selectedDeptEmployeesCount = computed<number>(() => {
-    return (
-      this.selectedDepartment()?.totalEmployees ?? this.calibrationData()?.rankedRoster?.length ?? 0
-    );
-  });
-
-  deptQuotaTierExceededErrors = computed<string[]>(() => {
-    const errors: string[] = [];
-    const rows = this.tierTableRows();
-    for (const r of rows) {
-      if (r.isOverPeriodQuota && r.headcount != null && r.periodQuotaMax != null) {
-        errors.push(
-          `Hạng ${r.tier}: ${r.headcount} slot vượt trần Quota tổng (${r.periodQuotaMax} slot).`,
-        );
+    for (const blocker of ov.closeBlockers ?? []) {
+      if (!warnings.includes(blocker)) {
+        warnings.push(blocker);
       }
     }
-    return errors;
+    return warnings;
   });
 
-  isDeptQuotaExceeded = computed<boolean>(() => {
-    return this.deptQuotaTierExceededErrors().length > 0;
+  canPublishPeriod = computed<boolean>(() => {
+    if (this.isPeriodLocked()) return false;
+    const ov = this.branchOverview();
+    if (!ov) return false;
+    if (ov.canPublish !== undefined) {
+      return ov.canPublish && this.countBranchMissingReasons() === 0;
+    }
+    return this.branchFinalizeWarnings().length === 0;
   });
 
-  deptQuotaIndicatorState = computed<'balanced' | 'under' | 'over'>(() => {
-    if (this.isDeptQuotaExceeded()) return 'over';
-    return 'balanced';
+  canClosePeriod = computed<boolean>(() => {
+    if (this.isPeriodLocked()) return false;
+    const ov = this.branchOverview();
+    if (!ov || !this.isPeriodPublished()) return false;
+    if (this.branchFinalizeWarnings().length > 0) return false;
+    if (ov.canClosePeriod !== undefined) {
+      return ov.canClosePeriod;
+    }
+    return this.closePeriodWarnings().length === 0;
+  });
+
+  totalBranchEmployees = computed<number>(() => {
+    const ov = this.branchOverview();
+    return ov?.totalStaffEmployees ?? ov?.totalEmployees ?? 0;
+  });
+
+  totalDmEmployees = computed<number>(() => {
+    return this.branchOverview()?.totalDmEmployees ?? 0;
+  });
+
+  rankedDmCount = computed<number>(() => {
+    return this.branchOverview()?.rankedDmCount ?? 0;
   });
 
   onPeriodTypeSelected(type: string): void {
@@ -611,7 +714,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   onPeriodValueSelected(newPeriodId: string): void {
     if (!newPeriodId || newPeriodId === this.periodId()) return;
-    this.isEditingPeriodQuota.set(false);
     this.periodId.set(newPeriodId);
     this.compareOverview.set(null);
     this.compareCalibrations.set(new Map());
@@ -649,6 +751,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     const selectedDept = this.selectedDepartmentId();
     if (this.viewMode() === 'single' && selectedDept) {
       this.loadCompareCalibration(comparePid, selectedDept);
+      this.loadSingleRankingBoard(selectedDept);
     }
     for (const deptId of this.expandedDeptIds()) {
       this.loadCompareCalibration(comparePid, deptId);
@@ -760,7 +863,9 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
     this.loadingOverview.set(true);
     this.errorMessage.set(null);
-    this.loadBranchPeriodQuota(pid);
+    this.deptCalibrations.set(new Map());
+    this.deptRankingBoards.set(new Map());
+    this.loadPeriodRatioConfig(pid);
     this.loadPeriodFocusKpis(pid);
 
     const comparePid = this.selectedComparePeriodId();
@@ -780,7 +885,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
           this.selectDepartment(overview.departments[0].departmentId);
         } else if (this.selectedDepartmentId()) {
           this.loadDepartmentCalibration(this.selectedDepartmentId()!);
-          this.loadDepartmentQuotas(this.selectedDepartmentId()!);
+          this.loadSingleRankingBoard(this.selectedDepartmentId()!);
         }
       },
       error: () => {
@@ -792,74 +897,133 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   selectDepartment(deptId: string): void {
     this.selectedDepartmentId.set(deptId);
-    this.selectedPositionId.set(null);
+    this.singlePendingTier.set(new Map());
+    this.singlePendingReason.set(new Map());
     this.loadDepartmentCalibration(deptId);
-    this.loadDepartmentQuotas(deptId);
+    this.loadSingleRankingBoard(deptId);
   }
 
-  loadDepartmentQuotas(departmentId: string): void {
-    const pid = this.periodId() || null;
-    this.evaluationService.getDepartmentSlotQuotas(departmentId, pid).subscribe({
-      next: (res) => {
-        if (res?.slots && res.slots.length > 0) {
-          this.departmentQuotas.set(res.slots);
-        } else {
-          this.departmentQuotas.set([
-            { tierCode: 'A1', headcount: null },
-            { tierCode: 'A2', headcount: null },
-            { tierCode: 'A3', headcount: null },
-            { tierCode: 'B', headcount: null },
-            { tierCode: 'C', headcount: null },
-          ]);
-        }
+  onAllDeptSortSelected(value: string): void {
+    if (value === 'scoreAsc' || value === 'deltaDesc' || value === 'scoreDesc') {
+      this.allDeptSort.set(value);
+    }
+  }
+
+  onStatusFilterSelected(value: string): void {
+    this.statusFilter.set(value || 'all');
+  }
+
+  onScoreOrderSelected(value: string): void {
+    this.scoreOrder.set(value === 'asc' ? 'asc' : 'desc');
+    this.compositeSort.set('none');
+  }
+
+  onCompositeSortSelected(value: string): void {
+    this.compositeSort.set((value as CompositeSort) || 'none');
+  }
+
+  loadSingleRankingBoard(deptId: string): void {
+    const pid = this.periodId();
+    if (!pid || !deptId) return;
+
+    this.loadingSingleBoard.set(true);
+    this.evaluationService.rankingBoard(pid, deptId, this.selectedComparePeriodId()).subscribe({
+      next: (board) => {
+        this.singleRankingBoard.set(board);
+        this.loadingSingleBoard.set(false);
       },
       error: () => {
-        this.departmentQuotas.set([
-          { tierCode: 'A1', headcount: null },
-          { tierCode: 'A2', headcount: null },
-          { tierCode: 'A3', headcount: null },
-          { tierCode: 'B', headcount: null },
-          { tierCode: 'C', headcount: null },
-        ]);
+        this.singleRankingBoard.set(null);
+        this.loadingSingleBoard.set(false);
       },
     });
   }
 
-  onQuotaHeadcountChange(event: { tier: string; headcount: number | null }): void {
-    if (this.isDeptQuotaLocked()) return;
-    this.departmentQuotas.update((slots) =>
-      slots.map((s) => (s.tierCode === event.tier ? { ...s, headcount: event.headcount } : s)),
-    );
+  canEditSingleDepartment = computed<boolean>(() => {
+    return !this.isPeriodLocked() && this.isDepartmentSubmitted();
+  });
+
+  onSingleTierChange(event: { row: RankingBoardStaffRow; tier: RankingTierCode }): void {
+    if (!this.canEditSingleDepartment()) return;
+    this.singlePendingTier.update((m) => {
+      const next = new Map(m);
+      next.set(event.row.employeeId, event.tier);
+      return next;
+    });
   }
 
-  submitDepartmentQuota(): void {
-    const deptId = this.selectedDepartmentId();
-    if (!deptId || this.savingQuota() || this.isDeptQuotaLocked() || this.isDeptQuotaExceeded())
-      return;
-    this.savingQuota.set(true);
+  onSingleReasonChange(event: { row: RankingBoardStaffRow; reason: string }): void {
+    if (!this.canEditSingleDepartment()) return;
+    this.singlePendingReason.update((m) => {
+      const next = new Map(m);
+      next.set(event.row.employeeId, event.reason);
+      return next;
+    });
+  }
 
-    const slots = this.departmentQuotas();
-    const pid = this.periodId() || null;
+  saveSingleDepartmentRanking(): void {
+    const pid = this.periodId();
+    const deptId = this.selectedDepartmentId();
+    const board = this.singleRankingBoard();
+    if (!pid || !deptId || !board || !this.canEditSingleDepartment() || this.savingSingleDept()) {
+      return;
+    }
+
+    const rows = this.singleStaffTableRows();
+    if (rows.some((r) => r.isReasonMissing)) {
+      this.showToast('Vui lòng nhập lý do điều chỉnh cho các nhân sự đã đổi hạng.', 'error');
+      return;
+    }
+
+    const pendingTier = this.singlePendingTier();
+    const pendingReason = this.singlePendingReason();
+    const adjustments = rows
+      .filter(
+        (r) =>
+          r.finalTier !== null &&
+          (pendingTier.has(r.row.employeeId) ||
+            pendingReason.has(r.row.employeeId) ||
+            r.row.isDepartmentManager),
+      )
+      .map((r) => ({
+        employeeId: r.row.employeeId,
+        calibratedTier: r.finalTier!,
+        reason: r.reason.trim() || null,
+      }));
+
+    if (adjustments.length === 0) {
+      this.showToast('Chưa có thay đổi nào để lưu.', 'success');
+      return;
+    }
+
+    this.savingSingleDept.set(true);
     this.evaluationService
-      .updateDepartmentSlotQuotas(deptId, { departmentId: deptId, slots, periodId: pid })
+      .saveBranchAdjustments({
+        departmentId: deptId,
+        periodId: pid,
+        adjustments,
+        isDraft: false,
+      })
       .subscribe({
         next: (res) => {
-          this.savingQuota.set(false);
-          if (res?.slots) {
-            this.departmentQuotas.set(res.slots);
-          }
-          this.showToast('Cập nhật quota thành công cho Trưởng phòng.', 'success');
+          this.savingSingleDept.set(false);
+          this.singlePendingTier.set(new Map());
+          this.singlePendingReason.set(new Map());
+          this.showToast(
+            this.t()['saveSingleDeptSuccess'] ||
+              res.message ||
+              'Đã lưu xếp hạng phòng ban thành công.',
+            'success',
+          );
+          this.loadSingleRankingBoard(deptId);
           this.loadDepartmentCalibration(deptId);
+          this.loadBranchOverview();
         },
         error: (err: { error?: { message?: string } }) => {
-          this.savingQuota.set(false);
-          this.showToast(err?.error?.message || 'Lỗi khi cập nhật quota.', 'error');
+          this.savingSingleDept.set(false);
+          this.showToast(err?.error?.message || 'Lỗi khi lưu xếp hạng phòng ban.', 'error');
         },
       });
-  }
-
-  selectPosition(posId: string | null): void {
-    this.selectedPositionId.set(posId);
   }
 
   loadDepartmentCalibration(deptId: string): void {
@@ -887,13 +1051,15 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   setViewMode(mode: 'single' | 'all'): void {
     this.viewMode.set(mode);
     const comparePid = this.selectedComparePeriodId();
-    if (!comparePid) return;
     if (mode === 'single') {
       const deptId = this.selectedDepartmentId();
-      if (deptId && !this.compareCalibrations().has(deptId)) {
-        this.loadCompareCalibration(comparePid, deptId);
+      if (deptId) {
+        this.loadSingleRankingBoard(deptId);
+        if (comparePid && !this.compareCalibrations().has(deptId)) {
+          this.loadCompareCalibration(comparePid, deptId);
+        }
       }
-    } else {
+    } else if (mode === 'all' && comparePid) {
       for (const deptId of this.expandedDeptIds()) {
         if (!this.compareCalibrations().has(deptId)) {
           this.loadCompareCalibration(comparePid, deptId);
@@ -925,6 +1091,43 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   getDeptRoster(deptId: string): CalibrationEmployeeRow[] {
     return this.deptCalibrations().get(deptId)?.rankedRoster ?? [];
+  }
+
+  get summaryStatusLabels(): SummaryStatusLabels {
+    const f = this.localization.evaluationForm;
+    return {
+      draft: f.statusDraft,
+      calculated: f.statusCalculated,
+      submitted: f.statusSubmitted,
+      disputed: f.statusDisputed,
+      final: f.statusFinal,
+      notStarted: f.statusNotStarted,
+    };
+  }
+
+  getDeptSummaryItems(deptId: string): SummaryTableEmployeeItem[] {
+    const staffRows = this.deptRankingBoards().get(deptId)?.staffRows ?? [];
+    const staffById = new Map(staffRows.map((r) => [r.employeeId, r]));
+    return this.getDeptRoster(deptId).map((emp) => {
+      const staff = staffById.get(emp.employeeId);
+      return {
+        emp,
+        scoreDelta: this.getEmpScoreDelta(deptId, emp),
+        draftTier: this.getEmpDraftTier(emp),
+        draftReason: this.getEmpDraftReason(emp),
+        isTierChanged: this.isEmpTierChanged(emp),
+        lockedTiers: this.tierChoices.filter((tier) => this.isBranchEmpTierLocked(emp, tier)),
+        achievedCriteria: staff?.achievedCriteria ?? null,
+        totalCriteria: staff?.totalCriteria ?? null,
+        incentiveKpiCount: staff?.incentiveKpiCount ?? null,
+        riskEventCount: staff?.riskEventCount?.value ?? null,
+      };
+    });
+  }
+
+  openDepartmentDetail(deptId: string): void {
+    this.selectDepartment(deptId);
+    this.setViewMode('single');
   }
 
   isDeptRosterLoading(deptId: string): boolean {
@@ -1019,11 +1222,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     }
   }
 
-  getBranchActualTierCount(tier: RankingTierCode): number {
-    const depts = this.branchOverview()?.departments ?? [];
-    return depts.reduce((sum, d) => sum + this.getDeptTierCount(d, tier), 0);
-  }
-
   private countBranchMissingReasons(): number {
     let missing = 0;
     const depts = this.branchOverview()?.departments ?? [];
@@ -1074,41 +1272,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return requests;
   }
 
-  saveBranchDraft(): void {
-    if (this.isBranchFinalized() || this.savingBranchDraft()) return;
-    if (this.countBranchMissingReasons() > 0) {
-      this.showToast('Vui lòng nhập lý do điều chỉnh cho các nhân sự đã đổi hạng.', 'error');
-      return;
-    }
-
-    const requests = this.buildBranchAdjustmentRequests();
-    if (requests.length === 0) {
-      this.isAdjustingBranch.set(false);
-      this.showToast('Đã lưu tiến độ xếp hạng (trạng thái Đã gửi).', 'success');
-      return;
-    }
-
-    this.savingBranchDraft.set(true);
-    forkJoin(requests.map((req) => this.evaluationService.saveBranchAdjustments(req))).subscribe({
-      next: () => {
-        this.savingBranchDraft.set(false);
-        this.isAdjustingBranch.set(false);
-        this.branchDraftTier.set(new Map());
-        this.branchDraftReason.set(new Map());
-        this.deptCalibrations.set(new Map());
-        this.showToast('Đã lưu tiến độ xếp hạng (trạng thái Đã gửi).', 'success');
-        this.loadBranchOverview();
-        for (const deptId of this.expandedDeptIds()) {
-          this.loadDepartmentCalibrationForExpand(deptId);
-        }
-      },
-      error: (err: { error?: { message?: string } }) => {
-        this.savingBranchDraft.set(false);
-        this.showToast(err?.error?.message || 'Lỗi khi lưu điều chỉnh xếp hạng.', 'error');
-      },
-    });
-  }
-
   openApprovePopover(): void {
     if (this.isBranchFinalized() || this.lockSubmitting()) return;
     this.approvePopoverOpen.set(true);
@@ -1116,6 +1279,50 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   closeApprovePopover(): void {
     this.approvePopoverOpen.set(false);
+  }
+
+  publishPeriodResults(): void {
+    const pid = this.periodId();
+    if (!pid || this.isPeriodLocked() || this.publishingPeriod() || this.lockSubmitting()) return;
+    if (this.countBranchMissingReasons() > 0) {
+      this.showToast('Vui lòng nhập lý do điều chỉnh cho các nhân sự đã đổi hạng.', 'error');
+      return;
+    }
+
+    this.publishingPeriod.set(true);
+    const requests = this.buildBranchAdjustmentRequests();
+    const save$ =
+      requests.length > 0
+        ? forkJoin(requests.map((req) => this.evaluationService.saveBranchAdjustments(req)))
+        : of([]);
+
+    save$
+      .pipe(switchMap(() => this.evaluationService.publishPeriodResults({ periodId: pid })))
+      .subscribe({
+        next: (res) => {
+          this.publishingPeriod.set(false);
+          this.approvePopoverOpen.set(false);
+          this.isAdjustingBranch.set(false);
+          this.branchDraftTier.set(new Map());
+          this.branchDraftReason.set(new Map());
+          this.deptCalibrations.set(new Map());
+          this.deptRankingBoards.set(new Map());
+          this.showToast(
+            this.t()['publishPeriodSuccess'] ||
+              res.message ||
+              'Đã Publish toàn kỳ sang trạng thái Final.',
+            'success',
+          );
+          this.loadBranchOverview();
+          for (const deptId of this.expandedDeptIds()) {
+            this.loadDepartmentCalibrationForExpand(deptId);
+          }
+        },
+        error: (err: { error?: { message?: string } }) => {
+          this.publishingPeriod.set(false);
+          this.showToast(err?.error?.message || 'Chưa thể Publish toàn kỳ.', 'error');
+        },
+      });
   }
 
   confirmFinalApprove(): void {
@@ -1142,6 +1349,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         this.branchDraftTier.set(new Map());
         this.branchDraftReason.set(new Map());
         this.deptCalibrations.set(new Map());
+        this.deptRankingBoards.set(new Map());
         this.showToast(
           res.message || 'Đã ghi nhận kết quả cuối cùng và khóa kỳ đánh giá.',
           'success',
@@ -1189,6 +1397,16 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     });
 
     const comparePid = this.selectedComparePeriodId();
+    this.evaluationService.rankingBoard(pid, deptId, comparePid)?.subscribe({
+      next: (board) => {
+        if (board) {
+          this.deptRankingBoards.update((map) => new Map(map).set(deptId, board));
+        }
+      },
+      error: () => {
+        // Optional enrichment for summary metrics; calibration roster remains primary.
+      },
+    });
     if (comparePid && !this.compareCalibrations().has(deptId)) {
       this.loadCompareCalibration(comparePid, deptId);
     }
@@ -1240,112 +1458,185 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return `${delta > 0 ? '▲' : '▼'} ${this.formatNumber(Math.abs(delta), 1)}`;
   }
 
-  loadBranchPeriodQuota(periodId: string): void {
+  loadPeriodRatioConfig(periodId: string): void {
     if (!periodId) return;
-    this.evaluationService.getBranchPeriodQuota(periodId).subscribe({
-      next: (res) => {
-        if (res?.slots && res.slots.length > 0) {
-          this.periodQuota.set(res.slots);
-          const draft: Record<string, number | null> = {};
-          res.slots.forEach((s) => {
-            draft[s.tierCode] = s.headcount;
-          });
-          this.periodQuotaDraft.set(draft);
-        } else {
-          this.periodQuota.set([]);
-          this.periodQuotaDraft.set({ A1: null, A2: null, A3: null, B: null, C: null });
-        }
+    this.evaluationService.getPeriodRankingRatioConfig(periodId).subscribe({
+      next: (cfg) => {
+        this.ratioConfig.set(cfg);
+        this.allocationCountDraft.set(
+          this.countsFromRatios(cfg.configuredRatios, cfg.realtimeStaffCount),
+        );
+        this.toleranceDraft.set(cfg.deviationTolerancePercent);
       },
       error: () => {
-        this.periodQuota.set([]);
-        this.periodQuotaDraft.set({ A1: null, A2: null, A3: null, B: null, C: null });
+        this.ratioConfig.set(null);
       },
     });
   }
 
-  startEditPeriodQuota(): void {
-    if (this.isPeriodLocked()) return;
-    const current = this.periodQuota();
-    const draft: Record<string, number | null> = { A1: null, A2: null, A3: null, B: null, C: null };
-    current.forEach((s) => {
-      draft[s.tierCode] = s.headcount;
-    });
-    this.periodQuotaDraft.set(draft);
-    this.isEditingPeriodQuota.set(true);
-  }
-
-  cancelEditPeriodQuota(): void {
-    this.isEditingPeriodQuota.set(false);
-  }
-
-  suggestPeriodQuotaFromRatios(): void {
-    const total = this.totalBranchEmployees();
-    if (total <= 0) return;
-
-    const maxA = this.recommendedTierASlots();
-    const totalA = Math.min(maxA, Math.max(1, Math.round((total * this.tierAPercent()) / 100)));
-    let a1 = 0;
-    let a2 = 0;
-    let a3 = 0;
-    if (totalA === 1) {
-      a1 = 1;
-    } else if (totalA === 2) {
-      a1 = 1;
-      a2 = 1;
-    } else {
-      a1 = Math.max(1, Math.floor(totalA * 0.25));
-      a2 = Math.max(1, Math.floor(totalA * 0.35));
-      a3 = Math.max(0, totalA - a1 - a2);
+  onAllocationKeyDown(event: KeyboardEvent): void {
+    if (['-', '+', 'e', 'E', '.', ','].includes(event.key)) {
+      event.preventDefault();
     }
-
-    const b = Math.min(
-      total - totalA,
-      Math.max(0, Math.round((total * this.tierBPercent()) / 100)),
-    );
-    const remaining = Math.max(0, total - totalA - b);
-    const c = Math.min(remaining, Math.max(0, Math.round((total * this.tierCPercent()) / 100)));
-
-    this.periodQuotaDraft.set({ A1: a1, A2: a2, A3: a3, B: b, C: c });
   }
 
-  onPeriodQuotaInputChange(tier: string, value: string): void {
-    const val = value.trim() === '' ? null : Math.max(0, parseInt(value, 10) || 0);
-    this.periodQuotaDraft.update((d) => ({ ...d, [tier]: val }));
+  onAllocationCountChange(
+    tier: 'A1' | 'A2' | 'A3' | 'B' | 'C',
+    inputEl: HTMLInputElement | string,
+  ): void {
+    const raw = typeof inputEl === 'string' ? inputEl : inputEl.value;
+    const parsed = Number(raw);
+    const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(100, Math.floor(parsed))) : 0;
+    if (typeof inputEl !== 'string' && raw !== '' && Number(raw) !== clamped) {
+      inputEl.value = String(clamped);
+    }
+    this.allocationCountDraft.update((cur) => ({ ...cur, [tier]: clamped }));
   }
 
-  getPeriodQuotaHeadcount(tier: string): number | null {
-    const slot = this.periodQuota().find((s) => s.tierCode === tier);
-    return slot?.headcount ?? null;
-  }
-
-  savePeriodQuota(): void {
-    const pid = this.periodId();
-    if (!pid || this.savingPeriodQuota() || this.isPeriodLocked()) return;
-    const ratioErr = this.periodQuotaRatioError();
-    if (ratioErr) {
-      this.showToast(ratioErr, 'error');
+  onToleranceChange(inputEl: HTMLInputElement | string): void {
+    const raw = typeof inputEl === 'string' ? inputEl : inputEl.value;
+    if (raw === '') {
+      this.toleranceDraft.set(0);
       return;
     }
-    this.savingPeriodQuota.set(true);
+    const parsed = Number(raw);
+    const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(10, Math.floor(parsed))) : 5;
+    if (typeof inputEl !== 'string' && Number(raw) !== clamped) {
+      inputEl.value = String(clamped);
+    }
+    this.toleranceDraft.set(clamped);
+  }
 
-    const draft = this.periodQuotaDraft();
-    const slots: RankingSlotQuotaItem[] = ['A1', 'A2', 'A3', 'B', 'C'].map((tier) => ({
-      tierCode: tier,
-      headcount: draft[tier] != null && draft[tier]! >= 0 ? Number(draft[tier]) : 0,
+  onToleranceBlur(inputEl: HTMLInputElement | string): void {
+    const raw = typeof inputEl === 'string' ? inputEl : inputEl.value;
+    const parsed = Number(raw);
+    const clamped = Number.isFinite(parsed) ? Math.max(5, Math.min(10, Math.floor(parsed))) : 5;
+    if (typeof inputEl !== 'string') {
+      inputEl.value = String(clamped);
+    }
+    this.toleranceDraft.set(clamped);
+  }
+
+  countsFromRatios(
+    ratios: PeriodTierRatioSet,
+    totalStaff: number,
+  ): Record<'A1' | 'A2' | 'A3' | 'B' | 'C', number> {
+    if (totalStaff <= 0) {
+      return { A1: 0, A2: 0, A3: 0, B: 0, C: 0 };
+    }
+    const tiers: Array<{ key: 'A1' | 'A2' | 'A3' | 'B' | 'C'; pct: number }> = [
+      { key: 'A1', pct: ratios.a1Percent },
+      { key: 'A2', pct: ratios.a2Percent },
+      { key: 'A3', pct: ratios.a3Percent },
+      { key: 'B', pct: ratios.bPercent },
+      { key: 'C', pct: ratios.cPercent },
+    ];
+    const exact = tiers.map((t) => ({
+      key: t.key,
+      raw: (Math.max(0, t.pct) / 100) * totalStaff,
+      floor: Math.floor((Math.max(0, t.pct) / 100) * totalStaff),
     }));
+    let remainder = totalStaff - exact.reduce((acc, x) => acc + x.floor, 0);
+    const byFrac = [...exact].sort((a, b) => b.raw - b.floor - (a.raw - a.floor));
+    const result: Record<'A1' | 'A2' | 'A3' | 'B' | 'C', number> = {
+      A1: 0,
+      A2: 0,
+      A3: 0,
+      B: 0,
+      C: 0,
+    };
+    for (const item of exact) {
+      result[item.key] = Math.min(100, item.floor);
+    }
+    for (const item of byFrac) {
+      if (remainder <= 0) break;
+      if (result[item.key] < 100) {
+        result[item.key] += 1;
+        remainder -= 1;
+      }
+    }
+    return result;
+  }
 
-    this.evaluationService.updateBranchPeriodQuota(pid, slots).subscribe({
-      next: (res) => {
-        this.savingPeriodQuota.set(false);
-        this.isEditingPeriodQuota.set(false);
-        if (res?.slots) {
-          this.periodQuota.set(res.slots);
+  ratiosFromCounts(counts: Record<'A1' | 'A2' | 'A3' | 'B' | 'C', number>): PeriodTierRatioSet {
+    const total = counts.A1 + counts.A2 + counts.A3 + counts.B + counts.C;
+    if (total <= 0) {
+      return { a1Percent: 0, a2Percent: 0, a3Percent: 0, bPercent: 0, cPercent: 0 };
+    }
+    const entries: Array<{ key: keyof PeriodTierRatioSet; count: number; pct: number }> = [
+      { key: 'a1Percent', count: counts.A1, pct: Math.round((counts.A1 / total) * 1000) / 10 },
+      { key: 'a2Percent', count: counts.A2, pct: Math.round((counts.A2 / total) * 1000) / 10 },
+      { key: 'a3Percent', count: counts.A3, pct: Math.round((counts.A3 / total) * 1000) / 10 },
+      { key: 'bPercent', count: counts.B, pct: Math.round((counts.B / total) * 1000) / 10 },
+      { key: 'cPercent', count: counts.C, pct: Math.round((counts.C / total) * 1000) / 10 },
+    ];
+    const sum = Math.round(entries.reduce((acc, e) => acc + e.pct, 0) * 10) / 10;
+    const diff = Math.round((100 - sum) * 10) / 10;
+    if (diff !== 0) {
+      const largest = [...entries].filter((e) => e.count > 0).sort((a, b) => b.count - a.count)[0];
+      if (largest) {
+        largest.pct = Math.max(0, Math.round((largest.pct + diff) * 10) / 10);
+      }
+    }
+    const map = Object.fromEntries(entries.map((e) => [e.key, e.pct])) as Record<
+      keyof PeriodTierRatioSet,
+      number
+    >;
+    return {
+      a1Percent: map.a1Percent,
+      a2Percent: map.a2Percent,
+      a3Percent: map.a3Percent,
+      bPercent: map.bPercent,
+      cPercent: map.cPercent,
+    };
+  }
+
+  saveRatioConfig(publishToDepartments = true): void {
+    const pid = this.periodId();
+    if (!pid || this.savingRatioConfig() || this.isPeriodLocked() || this.ratioSumError()) return;
+
+    this.savingRatioConfig.set(true);
+    const ratios = this.ratiosFromCounts(this.allocationCountDraft());
+    const ratioReq$ = this.evaluationService.updatePeriodRankingRatioConfig({
+      periodId: pid,
+      a1Percent: ratios.a1Percent,
+      a2Percent: ratios.a2Percent,
+      a3Percent: ratios.a3Percent,
+      bPercent: ratios.bPercent,
+      cPercent: ratios.cPercent,
+      deviationTolerancePercent: this.toleranceDraft(),
+      publishToDepartments,
+    });
+    const focusReq$ = this.focusKpisDirty()
+      ? this.evaluationService.updatePeriodFocusKpis(
+          pid,
+          this.focusKpis().map((k) => k.id),
+        )
+      : of(null);
+
+    forkJoin({ cfg: ratioReq$, focusRes: focusReq$ }).subscribe({
+      next: ({ cfg, focusRes }) => {
+        this.savingRatioConfig.set(false);
+        this.ratioConfig.set(cfg);
+        this.toleranceDraft.set(cfg.deviationTolerancePercent);
+        if (focusRes) {
+          this.focusKpis.set(focusRes.focusKpis ?? []);
+          this.focusKpisDirty.set(false);
         }
-        this.showToast('Lưu tổng Quota của kỳ thành công.', 'success');
+        this.showToast(
+          publishToDepartments
+            ? this.t()['ratioConfigSaveSuccess'] ||
+                'Đã gửi tỷ lệ xếp hạng chuẩn và ngưỡng chênh lệch cho các phòng ban.'
+            : this.t()['ratioDraftSaveSuccess'] || 'Đã lưu cài đặt xếp hạng.',
+          'success',
+        );
+        if (publishToDepartments) {
+          this.loadBranchOverview();
+        }
       },
       error: (err: { error?: { message?: string } }) => {
-        this.savingPeriodQuota.set(false);
-        this.showToast(err?.error?.message || 'Lỗi khi lưu tổng Quota của kỳ.', 'error');
+        this.savingRatioConfig.set(false);
+        this.showToast(err?.error?.message || 'Lỗi khi lưu cài đặt xếp hạng.', 'error');
       },
     });
   }
@@ -1355,6 +1646,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     this.evaluationService.getPeriodFocusKpis(periodId).subscribe({
       next: (res) => {
         this.focusKpis.set(res?.focusKpis ?? []);
+        this.focusKpisDirty.set(false);
       },
       error: () => {
         this.focusKpis.set([]);
@@ -1378,10 +1670,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     this.isEditingFocusKpis.set(false);
   }
 
-  isFocusKpiSelected(kpiId: string): boolean {
-    return this.focusKpiDraftIds().includes(kpiId);
-  }
-
   toggleFocusKpiDraft(kpiId: string): void {
     const current = this.focusKpiDraftIds();
     if (current.includes(kpiId)) {
@@ -1396,22 +1684,28 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   }
 
   saveFocusKpis(): void {
-    const pid = this.periodId();
-    if (!pid || this.savingFocusKpis() || this.isPeriodLocked()) return;
-    this.savingFocusKpis.set(true);
-    this.evaluationService.updatePeriodFocusKpis(pid, this.focusKpiDraftIds()).subscribe({
-      next: (res) => {
-        this.savingFocusKpis.set(false);
-        this.isEditingFocusKpis.set(false);
-        this.focusKpis.set(res?.focusKpis ?? []);
-        this.showToast('Lưu KPI trọng tâm của kỳ thành công.', 'success');
-        this.loadBranchOverview();
-      },
-      error: (err: { error?: { message?: string } }) => {
-        this.savingFocusKpis.set(false);
-        this.showToast(err?.error?.message || 'Lỗi khi lưu KPI trọng tâm của kỳ.', 'error');
-      },
-    });
+    if (this.isPeriodLocked()) return;
+    const draftIds = this.focusKpiDraftIds();
+    const existingById = new Map(this.focusKpis().map((k) => [k.id, k]));
+    const availById = new Map(this.availableKpis().map((k) => [k.id, k]));
+    const nextKpis: FocusKpiSummary[] = [];
+    for (const id of draftIds) {
+      const fromAvail = availById.get(id);
+      if (fromAvail) {
+        nextKpis.push({
+          id: fromAvail.id,
+          code: fromAvail.code,
+          name: fromAvail.name,
+          unit: fromAvail.unit,
+        });
+      } else {
+        const fromExisting = existingById.get(id);
+        if (fromExisting) nextKpis.push(fromExisting);
+      }
+    }
+    this.focusKpis.set(nextKpis);
+    this.focusKpisDirty.set(true);
+    this.isEditingFocusKpis.set(false);
   }
 
   openApproveModal(): void {
@@ -1521,6 +1815,9 @@ export class DepartmentRankingApprovalComponent implements OnInit {
             this.tLock().lockSuccess || res.message || 'Khóa kỳ đánh giá thành công.',
             'success',
           );
+          this.evaluationService.periods().subscribe({
+            next: (list) => this.periods.set(list ?? []),
+          });
           this.loadBranchOverview();
         },
         error: (err: { error?: { message?: string } }) => {

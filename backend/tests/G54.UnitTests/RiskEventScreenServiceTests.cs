@@ -65,6 +65,19 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         _db.EvaluationPeriods.Add(_period);
         await _db.SaveChangesAsync();
         _qa = await AddEmployeeAsync("QA-USER", _elsewhere);
+        _db.Works.Add(new Work
+        {
+            Id = Guid.NewGuid(),
+            AssigneeEmployeeId = _qa.Id,
+            CreatedBy = _qa.Id,
+            Code = "WK-DEFAULT",
+            Title = "Default Work",
+            Status = WorkStatus.InProgress,
+            Priority = WorkPriority.Medium,
+            AssignedAt = OccurredAt,
+            UpdatedAt = Now,
+        });
+        await _db.SaveChangesAsync();
     }
 
     private static Department NewDepartment(string code, DepartmentLevelType level, Guid? parent) => new()
@@ -106,7 +119,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         return employee;
     }
 
-    private static CreateRiskEventRequestDto Request(Employee employee, bool record = true, decimal? points = null, string? workCode = null) => new()
+    private static CreateRiskEventRequestDto Request(Employee employee, bool record = true, decimal? points = null, string? workCode = "WK-DEFAULT") => new()
     {
         EmployeeId = employee.Id,
         EventType = "WRONG_CUSTOMER_INFO",
@@ -118,7 +131,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         Record = record,
     };
 
-    private async Task<RiskEventDto> RecordAsync(Employee employee, decimal? points = 3m, string? workCode = null) =>
+    private async Task<RiskEventDto> RecordAsync(Employee employee, decimal? points = 3m, string? workCode = "WK-DEFAULT") =>
         await Events.CreateAsync(Request(employee, true, points, workCode), _qa.Id);
 
     // ----- Record at once ---------------------------------------------------------------------

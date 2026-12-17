@@ -122,6 +122,33 @@ public sealed partial class EvaluationService
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
+        if (period is not null)
+        {
+            var currentEmpIds = activeEmployees.Select(e => e.Id).ToHashSet();
+            var transferredEmpIds = await db.PerformanceEvaluations
+                .AsNoTracking()
+                .Where(pe => pe.EvaluationPeriodId == period.Id
+                    && pe.DepartmentId.HasValue
+                    && subtree.Contains(pe.DepartmentId.Value)
+                    && !currentEmpIds.Contains(pe.EmployeeId))
+                .Select(pe => pe.EmployeeId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            if (transferredEmpIds.Count > 0)
+            {
+                var transferredEmployees = await db.Employees
+                    .AsNoTracking()
+                    .Include(e => e.JobPosition)
+                    .Where(e => transferredEmpIds.Contains(e.Id))
+                    .ToListAsync(cancellationToken);
+                activeEmployees = activeEmployees
+                    .Concat(transferredEmployees)
+                    .OrderBy(e => e.EmployeeCode)
+                    .ToList();
+            }
+        }
+
         var managerName = ResolveDepartmentManagerName(activeEmployees) ?? reviewer.FullName;
         var isTeamDept = deptNode.Level == DepartmentLevelType.Team;
         var departmentDto = new DepartmentEvaluationDepartmentDto(
@@ -241,6 +268,7 @@ public sealed partial class EvaluationService
             ? await DepartmentsInSubmitScopeAsync(currentUserId, reviewer, hierarchy, cancellationToken)
             : null;
 
+        var isPeriodLocked = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
         var staffRows = new List<DepartmentEvaluationStaffRowDto>(activeEmployees.Count);
         var rankableCurrentScores = new List<decimal>();
         var rankableTiers = new List<string>();
@@ -252,18 +280,19 @@ public sealed partial class EvaluationService
         foreach (var emp in activeEmployees)
         {
             evalDict.TryGetValue(emp.Id, out var pe);
+            var snapshot = isPeriodLocked ? TryDeserializeSnapshot(pe?.SnapshotJson) : null;
             var scored = pe is null ? null : scoredMap.GetValueOrDefault(emp.Id);
             previousScoredMap.TryGetValue(emp.Id, out var previousScored);
 
             var (_, coachingPlan, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
             var hasOpenDispute = pe?.IsDisputedPending() == true || openAppealSet.Contains(emp.Id);
             var keepsStored = KeepsStoredScore(pe);
-            var rawTotalScore = keepsStored ? pe!.TotalScore : scored?.TotalScore;
+            var rawTotalScore = snapshot?.TotalScore ?? (keepsStored ? pe!.TotalScore : scored?.TotalScore);
             var totalScore = RoundDashboardOrNull(rawTotalScore);
 
             var isFinal = pe is not null && pe.Status == PerformanceEvaluationStatus.Final;
-            var tierCode = isFinal && !hasOpenDispute ? ResolveFinalTierCode(pe!) : null;
-            var isPip = calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D");
+            var tierCode = snapshot?.FinalTier ?? (isFinal && !hasOpenDispute ? ResolveFinalTierCode(pe!) : null);
+            var isPip = emp.IsOnPip || (calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D"));
 
             string rowStatus;
             if (hasOpenDispute)
@@ -306,13 +335,14 @@ public sealed partial class EvaluationService
             var empGroupScores = profileGroups
                 .Select(col =>
                 {
+                    var snapMatch = snapshot?.CriteriaGroups.FirstOrDefault(g => string.Equals(g.GroupName, col.Name, StringComparison.Ordinal));
                     var groupMatch = scored?.Groups.FirstOrDefault(g => string.Equals(g.Name, col.Name, StringComparison.Ordinal));
                     var previousMatch = previousScored?.Groups.FirstOrDefault(g => string.Equals(g.Name, col.Name, StringComparison.Ordinal));
                     return new DepartmentEvaluationStaffGroupScoreDto(
                         col.Name,
                         col.DisplayOrder,
-                         groupMatch?.WeightPercent ?? col.WeightPercent,
-                        RoundDashboardOrNull(groupMatch?.Score),
+                        snapMatch?.WeightPercent ?? groupMatch?.WeightPercent ?? col.WeightPercent,
+                        RoundDashboardOrNull(snapMatch?.GroupScore ?? groupMatch?.Score),
                         RoundDashboardOrNull(previousMatch?.Score));
                 })
                 .ToList();
@@ -334,13 +364,13 @@ public sealed partial class EvaluationService
                 prevScore,
                 scoreDelta,
                 hasOpenDispute ? null : tierCode,
-                empOps?.OnTimeSlaPercent,
+                snapshot?.SlaSummary?.OnTimeRatePercent ?? empOps?.OnTimeSlaPercent,
                 rowStatus,
                 evalStatus,
                 canOpenForm,
-                empOps?.OnTimeCompletedCount ?? 0,
-                empOps?.InProgressCount ?? 0,
-                empOps?.OverdueCount ?? 0,
+                snapshot?.SlaSummary?.OnTimeCompletedCount ?? empOps?.OnTimeCompletedCount ?? 0,
+                snapshot?.SlaSummary?.InProgressCount ?? empOps?.InProgressCount ?? 0,
+                snapshot?.SlaSummary?.OverdueCount ?? empOps?.OverdueCount ?? 0,
                 previousEmpOps?.OnTimeSlaPercent));
         }
 

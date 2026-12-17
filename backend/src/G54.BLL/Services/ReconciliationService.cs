@@ -18,9 +18,10 @@ public sealed partial class ReconciliationService(
     AppDbContext db,
     TimeProvider time,
     IPermissionService permissions,
-    IOptions<SystemParametersOptions> parameters) : IReconciliationService
+    IOptions<SystemParametersOptions>? parameters = null) : IReconciliationService
 {
     public const string NoImportedTransaction = "NO_IMPORTED_TRANSACTION";
+    private readonly IOptions<SystemParametersOptions>? _parameters = parameters;
 
     private const int MaxPageSize = 100;
     private const int MaxExportRows = 10_000;
@@ -157,13 +158,18 @@ public sealed partial class ReconciliationService(
             .AsNoTracking()
             .Include(s => s.SubmitterEmployee)
             .Include(s => s.Verifications)
-            .Include(s => s.Appeals)
             .Where(s => s.WorkId == work.Id && s.Status != SubmissionStatus.Draft)
             .OrderByDescending(s => s.SubmissionNo)
             .ToListAsync(cancellationToken);
         var latest = submissions.FirstOrDefault();
 
-        var history = await HistoryAsync(tx, work, assignee, imported, importer, submissions, cancellationToken);
+        var workAppeals = await db.Appeals
+            .AsNoTracking()
+            .Where(a => a.WorkId == work.Id)
+            .OrderByDescending(a => a.FiledAt)
+            .ToListAsync(cancellationToken);
+
+        var history = await HistoryAsync(tx, work, assignee, imported, importer, workAppeals, cancellationToken);
         var actions = await ActionsAsync(userId, work, submissions, cancellationToken);
 
         return new ReconciliationDetailDto(
@@ -194,7 +200,7 @@ public sealed partial class ReconciliationService(
             matched,
             siblings,
             history,
-            AppealOf(latest, time.GetUtcNow()),
+            AppealOf(latest, workAppeals),
             actions);
     }
 
@@ -527,7 +533,7 @@ public sealed partial class ReconciliationService(
         Employee assignee,
         ImportedTransaction? imported,
         string? importer,
-        IReadOnlyList<ResultSubmission> submissions,
+        IReadOnlyList<Appeal> workAppeals,
         CancellationToken cancellationToken)
     {
         var history = new List<ReconciliationHistoryDto>
@@ -565,7 +571,7 @@ public sealed partial class ReconciliationService(
             r.RecordedByNavigation.FullName,
             $"RSK-{r.CodeNo.ToString("D4", CultureInfo.InvariantCulture)}")));
 
-        history.AddRange(submissions.SelectMany(s => s.Appeals).Select(a => new ReconciliationHistoryDto(
+        history.AddRange(workAppeals.Select(a => new ReconciliationHistoryDto(
             ReconciliationHistoryKind.Appeal,
             a.FiledAt,
             a.Status.ToEnumString(),
@@ -577,43 +583,21 @@ public sealed partial class ReconciliationService(
     }
 
     /// <summary>
-    /// The appeal window of the work's latest submission. An appeal exists only for a rejected submission (APPEAL_CONTRACT.md),
-    /// so a code that did not match has no appeal of its own: the employee fixes the code instead.
+    /// Appeal status of the work (post-cutoff evaluation appeals).
     /// </summary>
-    private ReconciliationAppealDto AppealOf(ResultSubmission? latest, DateTimeOffset now)
+    private static ReconciliationAppealDto AppealOf(ResultSubmission? latest, IReadOnlyList<Appeal> workAppeals)
     {
-        if (latest is null)
-        {
-            return new ReconciliationAppealDto(ReconciliationAppealState.NotApplicable, null, null, null, null);
-        }
-
-        var open = latest.Appeals.FirstOrDefault(a => a.Status is AppealStatus.Open or AppealStatus.UnderReview);
-        var rejectedAt = latest.Verifications
-            .Where(v => v.Decision == VerificationDecision.Rejected)
-            .Max(v => v.VerifiedAt);
-        var deadline = latest.Status == SubmissionStatus.Rejected
-            ? (rejectedAt ?? latest.UpdatedAt).AddHours(parameters.Value.AppealRejectedHours)
-            : (DateTimeOffset?)null;
-
+        var open = workAppeals.FirstOrDefault(a =>
+            a.Status is AppealStatus.Open or AppealStatus.UnderReview or AppealStatus.ForwardedToBm or AppealStatus.ForwardedToQa);
         if (open is not null)
         {
-            return new ReconciliationAppealDto(ReconciliationAppealState.InProgress, deadline, open.Id, open.Status.ToEnumString(), latest.Id);
+            return new ReconciliationAppealDto(ReconciliationAppealState.InProgress, null, open.Id, open.Status.ToEnumString(), latest?.Id);
         }
 
-        if (deadline is { } limit)
-        {
-            return new ReconciliationAppealDto(
-                now <= limit ? ReconciliationAppealState.Available : ReconciliationAppealState.Expired,
-                limit,
-                null,
-                null,
-                latest.Id);
-        }
-
-        var decided = latest.Appeals.OrderByDescending(a => a.FiledAt).FirstOrDefault();
+        var decided = workAppeals.OrderByDescending(a => a.FiledAt).FirstOrDefault();
         return decided is null
-            ? new ReconciliationAppealDto(ReconciliationAppealState.NotApplicable, null, null, null, latest.Id)
-            : new ReconciliationAppealDto(ReconciliationAppealState.Decided, null, decided.Id, decided.Status.ToEnumString(), latest.Id);
+            ? new ReconciliationAppealDto(ReconciliationAppealState.NotApplicable, null, null, null, latest?.Id)
+            : new ReconciliationAppealDto(ReconciliationAppealState.Decided, null, decided.Id, decided.Status.ToEnumString(), latest?.Id);
     }
 
     private async Task<ReconciliationActionsDto> ActionsAsync(

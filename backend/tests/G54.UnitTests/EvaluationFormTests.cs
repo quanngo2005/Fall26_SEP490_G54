@@ -429,13 +429,16 @@ public sealed class EvaluationFormTests
         };
         context.Works.Add(work);
         context.ResultSubmissions.Add(submission);
-        foreach (var status in new[] { AppealStatus.Open, AppealStatus.UnderReview, AppealStatus.Withdrawn })
+        var eval = await context.PerformanceEvaluations.SingleAsync(e => e.EmployeeId == s.Staff1.Id && e.EvaluationPeriodId == s.Period.Id);
+        foreach (var status in new[] { AppealStatus.Open, AppealStatus.ForwardedToBm, AppealStatus.Withdrawn })
         {
             context.Appeals.Add(new Appeal
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = s.Staff1.Id,
-                ResultSubmissionId = submission.Id,
+                PerformanceEvaluationId = eval.Id,
+                AppealType = AppealTargetTypes.Work,
+                WorkId = work.Id,
                 Reason = "Disagree",
                 Status = status,
                 FiledAt = DateTimeOffset.UtcNow,
@@ -459,12 +462,24 @@ public sealed class EvaluationFormTests
         using var context = CreateContext();
         var s = await SeedAsync(context);
         await AddEvaluationAsync(context, s, s.Staff1, s.Period, 80m);
-        // 2026-10-01 00:30 UTC+7 = 2026-09-30 17:30 UTC (inside October in UTC+7, but September in UTC).
-        // 2026-11-01 00:30 UTC+7 = 2026-10-31 17:30 UTC (outside October in UTC+7, but October in UTC).
+        var octEval = await context.PerformanceEvaluations.SingleAsync(e => e.EmployeeId == s.Staff1.Id && e.EvaluationPeriodId == s.Period.Id);
+        var novPeriod = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "2026-11-TZ",
+            Name = "Nov 2026",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(2026, 11, 1),
+            EndDate = new DateOnly(2026, 11, 30),
+            Status = PeriodStatus.Open,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        context.EvaluationPeriods.Add(novPeriod);
+        var novEval = await AddEvaluationAsync(context, s, s.Staff1, novPeriod, 80m);
         var octStartVn = new DateTimeOffset(2026, 9, 30, 17, 30, 0, TimeSpan.Zero);
         var novStartVn = new DateTimeOffset(2026, 10, 31, 17, 30, 0, TimeSpan.Zero);
         var number = 0;
-        foreach (var submittedAt in new[] { octStartVn, novStartVn })
+        foreach (var (submittedAt, targetEvalId) in new[] { (octStartVn, octEval.Id), (novStartVn, novEval.Id) })
         {
             var work = new Work
             {
@@ -493,7 +508,9 @@ public sealed class EvaluationFormTests
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = s.Staff1.Id,
-                ResultSubmissionId = submission.Id,
+                PerformanceEvaluationId = targetEvalId,
+                AppealType = AppealTargetTypes.Work,
+                WorkId = work.Id,
                 Reason = "Disagree",
                 Status = AppealStatus.Open,
                 FiledAt = submittedAt.AddHours(1),

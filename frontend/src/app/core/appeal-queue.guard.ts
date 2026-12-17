@@ -4,16 +4,30 @@ import { AuthService } from './auth.service';
 import { FULL_ACCESS_PERMISSION, normalizePermission } from './organization.guard';
 
 /**
- * Permission code that lets a user decide the appeals of other employees. The API shows such a user the appeals of
- * the department they manage (`scope=TEAM`) and rejects everybody else, so the queue screens are only rendered for
- * holders of this code. The API still enforces the real scope.
+ * Permission codes that let a user handle appeals of other employees (DM/BM via `VERIFICATION_DECIDE`,
+ * QA via `RISK_EVENT_REVERSE`). The API enforces exact scope and stage transitions.
  */
 export const APPEAL_DECISION_PERMISSION = 'VERIFICATION_DECIDE';
+export const APPEAL_QA_PERMISSION = 'RISK_EVENT_REVERSE';
+export const APPEAL_HEAD_OFFICE_PERMISSION = 'EVALUATION_FINALIZE';
 
 export function canDecideAppeals(permissions: readonly string[] | null | undefined): boolean {
   return (permissions ?? []).some((permission) => {
     const code = normalizePermission(permission);
-    return code === APPEAL_DECISION_PERMISSION || code === FULL_ACCESS_PERMISSION;
+    return (
+      code === APPEAL_DECISION_PERMISSION ||
+      code === APPEAL_QA_PERMISSION ||
+      code === FULL_ACCESS_PERMISSION
+    );
+  });
+}
+
+export function canSubmitWorkAppealsToHeadOffice(
+  permissions: readonly string[] | null | undefined,
+): boolean {
+  return (permissions ?? []).some((permission) => {
+    const code = normalizePermission(permission);
+    return code === APPEAL_HEAD_OFFICE_PERMISSION || code === FULL_ACCESS_PERMISSION;
   });
 }
 
@@ -30,7 +44,7 @@ export const ownAppealsGuard: CanActivateFn = () =>
   !canDecideAppeals(inject(AuthService).currentUser()?.permissions) ||
   inject(Router).parseUrl('/appeals/department');
 
-/** `/appeals`: managers land on the queue of their department, everybody else on their own appeals. */
+/** `/appeals`: managers/QA land on the appeal queue, everybody else on their own appeals. */
 export const appealsHomeRedirect: RedirectFunction = () =>
   inject(Router).parseUrl(
     canDecideAppeals(inject(AuthService).currentUser()?.permissions)

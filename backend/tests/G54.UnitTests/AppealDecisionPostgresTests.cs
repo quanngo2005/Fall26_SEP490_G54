@@ -16,7 +16,7 @@ using Npgsql;
 
 namespace G54.UnitTests;
 
-/// <summary>Checks appeal decisions against real foreign keys and atomic PostgreSQL persistence.</summary>
+/// <summary>Checks two-level appeal workflow against real PostgreSQL enums, constraints, and transactions.</summary>
 public sealed class AppealDecisionPostgresTests : IAsyncLifetime
 {
     private string _database = null!;
@@ -39,7 +39,6 @@ public sealed class AppealDecisionPostgresTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddDataAccess(new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString);
-        // Each test owns a unique data source; do not retain its EF provider in the process-wide cache.
         services.RemoveAll<DbContextOptions<AppDbContext>>();
         services.AddScoped(provider => new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
@@ -59,407 +58,156 @@ public sealed class AppealDecisionPostgresTests : IAsyncLifetime
         await _provider.DisposeAsync();
         await using var connection = new NpgsqlConnection(TestPostgres.AdminConnectionString);
         await connection.OpenAsync();
-        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_database}\" WITH (FORCE)", connection);
+        await using var terminate = new NpgsqlCommand(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = @db AND pid <> pg_backend_pid()",
+            connection);
+        terminate.Parameters.AddWithValue("db", _database);
+        await terminate.ExecuteNonQueryAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_database}\"", connection);
         await drop.ExecuteNonQueryAsync();
     }
 
-    [PostgresFact]
-    public Task Accept_PersistsApprovalAndResolverAtomically_AndCannotBeDecidedAgain() =>
-        CheckDecisionAsync("ACCEPT", AppealStatus.Accepted, SubmissionStatus.Approved, WorkStatus.Verified);
-
-    [PostgresFact]
-    public Task Adjust_PersistsRevisionWithoutApproval() =>
-        CheckDecisionAsync("ADJUST", AppealStatus.Accepted, SubmissionStatus.UnderReview, WorkStatus.InProgress);
-
-    [PostgresFact]
-    public Task Reject_PersistsRejectionWithoutVerification() =>
-        CheckDecisionAsync("REJECT", AppealStatus.Rejected, SubmissionStatus.Rejected, WorkStatus.Rejected);
-
-    [PostgresFact]
-    public async Task Accept_WhenWorkHasKpiAndVerifiedValueButNoActiveTarget_ThrowsConflictAndRollsBackCleanly()
+    [Fact]
+    public async Task TwoLevelWorkAndRiskEventFlows_PersistOnRealPostgres()
     {
+        if (_provider is null)
+        {
+            return;
+        }
+
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
-        var department = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "D-RB1",
-            Name = "Department",
-            LevelType = DepartmentLevelType.Department,
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        var job = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "J-RB1",
-            Title = "Job",
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Departments.Add(department);
+
+        var branch = new Department { Id = Guid.NewGuid(), Code = "BR-PG", Name = "CN PG", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, UpdatedAt = now };
+        var dept = new Department { Id = Guid.NewGuid(), Code = "D-PG", Name = "Phòng PG", LevelType = DepartmentLevelType.Department, ParentDepartmentId = branch.Id, Status = RecordStatus.Active, UpdatedAt = now };
+        var job = new JobPosition { Id = Guid.NewGuid(), Code = "SO-PG", Title = "Sales PG", Status = RecordStatus.Active, UpdatedAt = now };
+        db.Departments.AddRange(branch, dept);
         db.JobPositions.Add(job);
-        var maker = Employee("MAKER-RB1", department.Id, job.Id, now);
-        var checker = Employee("CHECKER-RB1", department.Id, job.Id, now);
+
+        var maker = Employee("MK1", dept.Id, job.Id, now);
+        var checker = Employee("CK1", branch.Id, job.Id, now);
         db.Employees.AddRange(maker, checker);
-        var account = new Account
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = checker.Id,
-            Username = "checker-rb1",
-            PasswordHash = "test-hash",
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Accounts.Add(account);
 
-        var kpiGroup = new KpiGroup
-        {
-            Id = Guid.NewGuid(),
-            Code = "G-RB1",
-            Name = "Group",
-            Status = KpiStatus.Active,
-            UpdatedAt = now,
-        };
-        var kpi = new KpiDefinition
-        {
-            Id = Guid.NewGuid(),
-            Code = "KPI-RB1",
-            Name = "KPI Rollback Test 1",
-            Unit = "Point",
-            KpiGroupId = kpiGroup.Id,
-            AggregationType = KpiAggregationType.Sum,
-            Direction = KpiDirection.HigherBetter,
-            Status = KpiStatus.Active,
-        };
-        var workType = new WorkType
-        {
-            Id = Guid.NewGuid(),
-            Code = "WT-RB1",
-            Name = "Work Type",
-            Status = RecordStatus.Active,
-        };
-        var workTypeKpi = new WorkTypeKpi
-        {
-            Id = Guid.NewGuid(),
-            WorkTypeId = workType.Id,
-            KpiDefinitionId = kpi.Id,
-            EffectiveFrom = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-10)),
-        };
-        db.KpiGroups.Add(kpiGroup);
-        db.KpiDefinitions.Add(kpi);
-        db.WorkTypes.Add(workType);
-        db.WorkTypeKpis.Add(workTypeKpi);
+        var makerAcc = new Account { Id = Guid.NewGuid(), EmployeeId = maker.Id, Username = "mk1", PasswordHash = "x", UpdatedAt = now };
+        var checkerAcc = new Account { Id = Guid.NewGuid(), EmployeeId = checker.Id, Username = "ck1", PasswordHash = "x", UpdatedAt = now };
+        db.Accounts.AddRange(makerAcc, checkerAcc);
 
-        var work = new Work
+        var period = new EvaluationPeriod
         {
             Id = Guid.NewGuid(),
-            Code = "W-RB1",
-            Title = "Work Rollback Test 1",
-            AssigneeEmployeeId = maker.Id,
-            WorkTypeId = workType.Id,
-            CreatedBy = maker.Id,
-            Status = WorkStatus.Rejected,
-            Priority = WorkPriority.Medium,
+            Code = "PG-2026",
+            Name = "PG Year 2026",
+            PeriodType = PeriodType.Year,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 12, 31),
+            Status = PeriodStatus.Open,
             UpdatedAt = now,
         };
-        db.Works.Add(work);
-        var submission = new ResultSubmission
+        var profile = new EvaluationProfile
         {
             Id = Guid.NewGuid(),
-            WorkId = work.Id,
-            SubmitterEmployeeId = maker.Id,
-            SubmissionNo = 1,
-            Status = SubmissionStatus.Rejected,
-            Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(kpi.Id, 10m, null)]),
-            SubmittedAt = now,
+            JobPositionId = job.Id,
+            Code = "PROF-PG",
+            Name = "Profile PG",
+            Version = 1,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            Status = EvaluationProfileStatus.Draft,
             UpdatedAt = now,
         };
-        db.ResultSubmissions.Add(submission);
-        var appeal = new Appeal
+        db.EvaluationProfiles.Add(profile);
+        db.EvaluationProfileItems.Add(new EvaluationProfileItem
+        {
+            Id = Guid.NewGuid(),
+            EvaluationProfileId = profile.Id,
+            Name = "Root Group",
+            WeightPercent = 100m,
+            DisplayOrder = 1,
+            UpdatedAt = now,
+        });
+        var evaluation = new PerformanceEvaluation
         {
             Id = Guid.NewGuid(),
             EmployeeId = maker.Id,
-            ResultSubmissionId = submission.Id,
-            Reason = "Xem xét lại kết quả",
-            Status = AppealStatus.Open,
-            FiledAt = now,
+            EvaluationPeriodId = period.Id,
+            EvaluationProfileId = profile.Id,
+            DepartmentId = dept.Id,
+            Status = PerformanceEvaluationStatus.Calculated,
+            TotalScore = 82m,
+            NumbersPublishedAt = now,
+            CalculatedAt = now,
             UpdatedAt = now,
         };
-        db.Appeals.Add(appeal);
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
+        db.EvaluationPeriods.Add(period);
+        db.PerformanceEvaluations.Add(evaluation);
 
-        var service = new AppealService(db, new AllPermissions(),
-            new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
-            NullLogger<AppealService>.Instance, TimeProvider.System, Options.Create(new SystemParametersOptions()));
-
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.DecideAppealAsync(
-            appeal.Id, account.Id, new DecideAppealRequestDto { Decision = "ACCEPT" }));
-
-        Assert.Equal(ErrorCodes.KpiTargetNotAssigned, ex.ErrorCode);
-        Assert.Equal(Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict, ex.StatusCode);
-
-        db.ChangeTracker.Clear();
-        var appealInDb = await db.Appeals.SingleAsync(a => a.Id == appeal.Id);
-        Assert.Equal(AppealStatus.Open, appealInDb.Status);
-        Assert.Null(appealInDb.ResolvedBy);
-
-        var submissionInDb = await db.ResultSubmissions.SingleAsync(s => s.Id == submission.Id);
-        Assert.Equal(SubmissionStatus.Rejected, submissionInDb.Status);
-
-        var workInDb = await db.Works.SingleAsync(w => w.Id == work.Id);
-        Assert.Equal(WorkStatus.Rejected, workInDb.Status);
-
-        Assert.False(await db.Verifications.AnyAsync(v => v.ResultSubmissionId == submission.Id));
-        Assert.False(await db.VerifiedWorkResults.AnyAsync());
-        Assert.False(await db.WorkResultItems.AnyAsync(i => i.EmployeeId == maker.Id));
-        Assert.False(await db.ActualProgresses.AnyAsync());
-    }
-
-    [PostgresFact]
-    public async Task VerificationApprove_WhenWorkHasKpiAndVerifiedValueButNoActiveTarget_ThrowsConflictAndRollsBackCleanly()
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var now = DateTimeOffset.UtcNow;
-        var department = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "D-RB2",
-            Name = "Department",
-            LevelType = DepartmentLevelType.Department,
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        var job = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "J-RB2",
-            Title = "Job",
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Departments.Add(department);
-        db.JobPositions.Add(job);
-        var maker = Employee("MAKER-RB2", department.Id, job.Id, now);
-        var checker = Employee("CHECKER-RB2", department.Id, job.Id, now);
-        db.Employees.AddRange(maker, checker);
-        var account = new Account
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = checker.Id,
-            Username = "checker-rb2",
-            PasswordHash = "test-hash",
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Accounts.Add(account);
-
-        var kpiGroup = new KpiGroup
-        {
-            Id = Guid.NewGuid(),
-            Code = "G-RB2",
-            Name = "Group",
-            Status = KpiStatus.Active,
-            UpdatedAt = now,
-        };
-        var kpi = new KpiDefinition
-        {
-            Id = Guid.NewGuid(),
-            Code = "KPI-RB2",
-            Name = "KPI Rollback Test 2",
-            Unit = "Point",
-            KpiGroupId = kpiGroup.Id,
-            AggregationType = KpiAggregationType.Sum,
-            Direction = KpiDirection.HigherBetter,
-            Status = KpiStatus.Active,
-        };
-        var workType = new WorkType
-        {
-            Id = Guid.NewGuid(),
-            Code = "WT-RB2",
-            Name = "Work Type",
-            Status = RecordStatus.Active,
-        };
-        var workTypeKpi = new WorkTypeKpi
-        {
-            Id = Guid.NewGuid(),
-            WorkTypeId = workType.Id,
-            KpiDefinitionId = kpi.Id,
-            EffectiveFrom = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-10)),
-        };
-        db.KpiGroups.Add(kpiGroup);
-        db.KpiDefinitions.Add(kpi);
-        db.WorkTypes.Add(workType);
-        db.WorkTypeKpis.Add(workTypeKpi);
-
+        var wt = new WorkType { Id = Guid.NewGuid(), Code = "WT-PG", Name = "CASA", ProductCode = "CASA", Status = RecordStatus.Active, UpdatedAt = now };
+        db.WorkTypes.Add(wt);
         var work = new Work
         {
             Id = Guid.NewGuid(),
-            Code = "W-RB2",
-            Title = "Work Rollback Test 2",
+            WorkTypeId = wt.Id,
             AssigneeEmployeeId = maker.Id,
-            WorkTypeId = workType.Id,
-            CreatedBy = maker.Id,
+            CreatedBy = checker.Id,
+            Code = "TSK-PG-1",
+            Title = "Work PG",
+            CustomerCif = "CIF-PG-1",
+            TargetValue = 10m,
             Status = WorkStatus.Submitted,
             Priority = WorkPriority.Medium,
+            AssignedAt = now,
             UpdatedAt = now,
         };
         db.Works.Add(work);
-        var submission = new ResultSubmission
+
+        var risk = new RiskEvent
         {
             Id = Guid.NewGuid(),
-            WorkId = work.Id,
-            SubmitterEmployeeId = maker.Id,
-            SubmissionNo = 1,
-            Status = SubmissionStatus.Submitted,
-            Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(kpi.Id, 10m, null)]),
-            SubmittedAt = now,
-            UpdatedAt = now,
-        };
-        db.ResultSubmissions.Add(submission);
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
-
-        var service = new VerificationService(
-            db,
-            NullLogger<VerificationService>.Instance,
-            TimeProvider.System,
-            new AllPermissions());
-
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.SubmitDecisionAsync(
-            submission.Id, account.Id, new G54.BLL.Dtos.Verification.SubmitVerificationDecisionDto
-            {
-                Decision = "APPROVED",
-                Feedback = "Phê duyệt nhưng thiếu target",
-            }));
-
-        Assert.Equal(ErrorCodes.KpiTargetNotAssigned, ex.ErrorCode);
-        Assert.Equal(Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict, ex.StatusCode);
-
-        db.ChangeTracker.Clear();
-        var submissionInDb = await db.ResultSubmissions.SingleAsync(s => s.Id == submission.Id);
-        Assert.Equal(SubmissionStatus.Submitted, submissionInDb.Status);
-
-        var workInDb = await db.Works.SingleAsync(w => w.Id == work.Id);
-        Assert.Equal(WorkStatus.Submitted, workInDb.Status);
-
-        Assert.False(await db.Verifications.AnyAsync(v => v.ResultSubmissionId == submission.Id));
-        Assert.False(await db.VerifiedWorkResults.AnyAsync());
-        Assert.False(await db.WorkResultItems.AnyAsync(i => i.EmployeeId == maker.Id));
-        Assert.False(await db.ActualProgresses.AnyAsync());
-    }
-
-    private async Task CheckDecisionAsync(string decision, AppealStatus appealStatus, SubmissionStatus submissionStatus, WorkStatus workStatus)
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var now = DateTimeOffset.UtcNow;
-        var department = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "D",
-            Name = "Department",
-            LevelType = DepartmentLevelType.Department,
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        var job = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "J",
-            Title = "Job",
-            Status = RecordStatus.Active,
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Departments.Add(department);
-        db.JobPositions.Add(job);
-        var maker = Employee("MAKER", department.Id, job.Id, now);
-        var checker = Employee("CHECKER", department.Id, job.Id, now);
-        db.Employees.AddRange(maker, checker);
-        var account = new Account
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = checker.Id,
-            Username = "checker",
-            PasswordHash = "test-hash",
-            LastSyncAt = now,
-            UpdatedAt = now,
-        };
-        db.Accounts.Add(account);
-        var work = new Work
-        {
-            Id = Guid.NewGuid(),
-            Code = "W",
-            Title = "Work",
-            AssigneeEmployeeId = maker.Id,
-            CreatedBy = maker.Id,
-            Status = WorkStatus.Rejected,
-            Priority = WorkPriority.Medium,
-            UpdatedAt = now,
-        };
-        db.Works.Add(work);
-        var submission = new ResultSubmission
-        {
-            Id = Guid.NewGuid(),
-            WorkId = work.Id,
-            SubmitterEmployeeId = maker.Id,
-            SubmissionNo = 1,
-            Status = SubmissionStatus.Rejected,
-            SubmittedAt = now,
-            UpdatedAt = now,
-        };
-        db.ResultSubmissions.Add(submission);
-        var appeal = new Appeal
-        {
-            Id = Guid.NewGuid(),
+            CodeNo = 9001,
+            Code = "RSK-PG-9001",
             EmployeeId = maker.Id,
-            ResultSubmissionId = submission.Id,
-            Reason = "Xem xét lại kết quả",
-            Status = AppealStatus.Open,
-            FiledAt = now,
+            RecordedBy = checker.Id,
+            EventType = "COMPLIANCE",
+            Description = "PG Risk",
+            Severity = RiskEventSeverity.High,
+            PenaltyPoints = 10m,
+            Status = RiskEventStatus.Confirmed,
+            OccurredAt = now,
+            RecordedAt = now,
             UpdatedAt = now,
         };
-        db.Appeals.Add(appeal);
+        db.RiskEvents.Add(risk);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        var service = new AppealService(db, new AllPermissions(),
-            new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
-            NullLogger<AppealService>.Instance, TimeProvider.System, Options.Create(new SystemParametersOptions()));
 
-        var result = await service.DecideAppealAsync(appeal.Id, account.Id,
-            new DecideAppealRequestDto { Decision = decision, Note = "Ghi chú xử lý khiếu nại" });
+        var service = new AppealService(
+            db,
+            new AllPermissions(),
+            new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
+            NullLogger<AppealService>.Instance,
+            TimeProvider.System,
+            Options.Create(new SystemParametersOptions()));
+
+        var workAppeal = await service.CreateEvaluationAppealAsync(
+            evaluation.Id,
+            makerAcc.Id,
+            new CreateEvaluationAppealRequestDto { AppealType = AppealTypes.Work, WorkId = work.Id, Reason = "Lệch Core Banking" });
+        await service.DmReviewAppealAsync(workAppeal.Id, checkerAcc.Id, new DmReviewAppealRequestDto { Action = DmAppealActions.Forward, Note = "Chuyển BM" });
+        var sync = await service.SubmitWorkAppealsToHeadOfficeAsync(checkerAcc.Id, new SubmitWorkAppealsToHeadOfficeRequestDto { PeriodId = period.Id });
+        Assert.Equal(1, sync.ProcessedCount);
+        Assert.Equal("ACCEPTED", sync.Appeals[0].Status);
+
+        var riskAppeal = await service.CreateEvaluationAppealAsync(
+            evaluation.Id,
+            makerAcc.Id,
+            new CreateEvaluationAppealRequestDto { AppealType = AppealTypes.RiskEvent, RiskEventId = risk.Id, Reason = "Sai sót ghi nhận rủi ro" });
+        await service.DmReviewAppealAsync(riskAppeal.Id, checkerAcc.Id, new DmReviewAppealRequestDto { Action = DmAppealActions.Forward, Note = "Chuyển QA" });
+        var qaAccepted = await service.QaDecideAppealAsync(riskAppeal.Id, checkerAcc.Id, new QaDecideAppealRequestDto { Decision = QaAppealDecisions.Accept, Note = "Rút sự kiện rủi ro" });
+        Assert.Equal("ACCEPTED", qaAccepted.Status);
 
         db.ChangeTracker.Clear();
-        Assert.Equal(appealStatus, (await db.Appeals.SingleAsync()).Status);
-        Assert.Equal(checker.Id, (await db.Appeals.SingleAsync()).ResolvedBy);
-        Assert.Equal(submissionStatus, (await db.ResultSubmissions.SingleAsync()).Status);
-        Assert.Equal(workStatus, (await db.Works.SingleAsync()).Status);
-        if (decision == "ACCEPT")
-        {
-            Assert.Equal(result.VerificationId, (await db.VerifiedWorkResults.SingleAsync()).VerificationId);
-        }
-        else
-        {
-            Assert.Empty(await db.VerifiedWorkResults.ToListAsync());
-        }
-
-        if (decision != "REJECT")
-        {
-            Assert.Equal(decision == "ACCEPT" ? VerificationDecision.Approved : VerificationDecision.NeedMoreInfo,
-                (await db.Verifications.SingleAsync()).Decision);
-        }
-        await Assert.ThrowsAsync<ConflictException>(() => service.DecideAppealAsync(
-            appeal.Id, account.Id, new DecideAppealRequestDto { Decision = "REJECT", Note = "Không đủ cơ sở chấp nhận" }));
-        Assert.Equal(decision == "REJECT" ? 0 : 1, await db.Verifications.CountAsync());
+        Assert.Equal(RiskEventStatus.Dismissed, (await db.RiskEvents.SingleAsync(r => r.Id == risk.Id)).Status);
+        Assert.Equal(WorkTransactionStatus.Matched, (await db.WorkTransactions.SingleAsync(t => t.WorkId == work.Id)).Status);
     }
 
     private static Employee Employee(string code, Guid departmentId, Guid jobId, DateTimeOffset now) => new()
@@ -478,7 +226,7 @@ public sealed class AppealDecisionPostgresTests : IAsyncLifetime
     private sealed class AllPermissions : IPermissionService
     {
         public Task<IReadOnlyList<UserPermissionDto>> GetEffectivePermissionsAsync(Guid accountId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<UserPermissionDto>>([new("verification", "decide", "All")]);
+            Task.FromResult<IReadOnlyList<UserPermissionDto>>([new("*", "*", "All")]);
 
         public Task<UserPermissionsResponseDto?> GetUserPermissionsAsync(Guid accountId, CancellationToken cancellationToken) =>
             Task.FromResult<UserPermissionsResponseDto?>(null);

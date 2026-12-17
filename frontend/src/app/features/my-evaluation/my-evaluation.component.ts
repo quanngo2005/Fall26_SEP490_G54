@@ -13,18 +13,27 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import {
+  AppealEvidence,
+  AppealRiskEvent,
+  AppealType,
+  EligibleAppealWork,
+} from '../../core/appeal.models';
+import { AppealService } from '../../core/appeal.service';
+import { AuthService } from '../../core/auth.service';
+import { appealErrorKey } from '../appeals/appeal-display';
 import { EvaluationService } from '../../core/evaluation.service';
 import type { FocusKpiSummary } from '../../core/evaluation.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
 import {
-  KpiFocusComponent,
   MetricCardComponent,
   RiskSummaryCardComponent,
   StatusBadgeComponent,
   UiSelectComponent,
 } from '../../shared/ui';
+import { RankingFocusKpiCardComponent } from '../evaluations/department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
 import type { SelectOption, StatusBadgeTone } from '../../shared/ui';
 import {
   findQuarterPeriod,
@@ -102,7 +111,7 @@ function periodMonth(period: EvaluationPeriodOption): number {
     StatusBadgeComponent,
     UiSelectComponent,
     MetricCardComponent,
-    KpiFocusComponent,
+    RankingFocusKpiCardComponent,
     RiskSummaryCardComponent,
   ],
   templateUrl: './my-evaluation.component.html',
@@ -115,13 +124,21 @@ function periodMonth(period: EvaluationPeriodOption): number {
     '../../shared/ui/side-cards.scss',
     './my-evaluation.component.scss',
     './my-evaluation.dialogs.scss',
+    './my-evaluation.appeal-modal.scss',
+    './my-evaluation.appeal-evidence.scss',
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MyEvaluationComponent extends LocalizedComponent implements OnInit {
   private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
   private readonly evaluationService = inject(EvaluationService);
+  private readonly appealService = inject(AppealService);
   private readonly destroyRef = inject(DestroyRef);
+
+  readonly currentUserName = computed(
+    () => this.authService.currentUser()?.fullName || this.localization.appeals.notAvailable,
+  );
 
   readonly periods = signal<EvaluationPeriodOption[]>([]);
   readonly year = signal<number | null>(null);
@@ -135,6 +152,52 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
   readonly focusKpis = signal<FocusKpiSummary[]>([]);
   readonly loading = signal<boolean>(true);
   readonly loadFailed = signal<boolean>(false);
+
+  readonly appealModalOpen = signal<boolean>(false);
+  readonly appealType = signal<AppealType>('WORK');
+  readonly appealWorkSearch = signal<string>('');
+  readonly appealRiskSearch = signal<string>('');
+  readonly eligibleWorks = signal<EligibleAppealWork[]>([]);
+  readonly eligibleWorksLoading = signal<boolean>(false);
+  readonly eligibleWorksError = signal<boolean>(false);
+  readonly selectedWorkId = signal<string | null>(null);
+  readonly eligibleRiskEvents = signal<AppealRiskEvent[]>([]);
+  readonly eligibleRiskEventsLoading = signal<boolean>(false);
+  readonly eligibleRiskEventsError = signal<boolean>(false);
+  readonly selectedRiskEventId = signal<string | null>(null);
+
+  readonly filteredRiskEvents = computed(() => {
+    const q = this.appealRiskSearch().trim().toLowerCase();
+    const list = this.eligibleRiskEvents();
+    if (!q) return list;
+    return list.filter((r) =>
+      `${r.code} ${r.eventType} ${r.severity} ${r.description}`.toLowerCase().includes(q),
+    );
+  });
+  readonly appealReason = signal<string>('');
+  readonly appealFiles = signal<File[]>([]);
+  readonly appealSubmitting = signal<boolean>(false);
+  readonly appealError = signal<string | null>(null);
+  readonly appealToast = signal<string | null>(null);
+
+  readonly selectedWork = computed(
+    () => this.eligibleWorks().find((w) => w.workId === this.selectedWorkId()) ?? null,
+  );
+
+  readonly selectedRiskEvent = computed(
+    () =>
+      this.eligibleRiskEvents().find((r) => r.riskEventId === this.selectedRiskEventId()) ?? null,
+  );
+
+  readonly canSubmitSelectedAppeal = computed(() => {
+    if (this.appealSubmitting()) return false;
+    if (this.appealType() === 'WORK') {
+      const work = this.selectedWork();
+      return work !== null && work.hasDiscrepancy && !work.hasOpenAppeal;
+    }
+    const risk = this.selectedRiskEvent();
+    return risk !== null && !risk.hasOpenAppeal;
+  });
 
   readonly selectedDrilldownCriteria = signal<PersonalEvaluationCriteriaItem | null>(null);
   readonly ledgerItems = signal<readonly PersonalCriteriaLedgerItem[]>([]);
@@ -166,6 +229,8 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
 
   private evalSubscription?: Subscription;
   private ledgerSubscription?: Subscription;
+  private eligibleWorksSubscription?: Subscription;
+  private eligibleRisksSubscription?: Subscription;
 
   readonly years = computed(() =>
     [...new Set(this.periods().map((period) => periodYear(period)))].sort((a, b) => b - a),
@@ -255,9 +320,304 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
 
   @HostListener('keydown.escape')
   onEscape(): void {
+    if (this.appealModalOpen()) {
+      this.closeAppealModal();
+      return;
+    }
     if (this.selectedDrilldownCriteria()) {
       this.closeDrilldown();
     }
+  }
+
+  /** The appeal button stays visible on every calculated evaluation; it is only disabled outside the appeal window. */
+  readonly showAppealButton = computed(
+    () => !!this.evaluation()?.evaluationId && this.isCalculatedOrAbove(),
+  );
+
+  readonly canSubmitEvaluationAppeal = computed(() => {
+    const evalData = this.evaluation();
+    if (!evalData || evalData.isStaticSnapshot) return false;
+    return (
+      evalData.canAppeal &&
+      !!evalData.evaluationId &&
+      evalData.periodStatus !== 'LOCKED' &&
+      evalData.periodStatus !== 'CLOSED'
+    );
+  });
+
+  openAppealModal(): void {
+    this.appealType.set('WORK');
+    this.appealWorkSearch.set('');
+    this.appealRiskSearch.set('');
+    this.selectedWorkId.set(null);
+    this.selectedRiskEventId.set(null);
+    this.appealReason.set('');
+    this.appealFiles.set([]);
+    this.appealError.set(null);
+    this.appealModalOpen.set(true);
+    this.loadEligibleWorks();
+    this.loadEligibleRiskEvents();
+  }
+
+  closeAppealModal(): void {
+    this.appealModalOpen.set(false);
+    this.appealError.set(null);
+  }
+
+  selectAppealType(type: AppealType): void {
+    this.appealType.set(type);
+    this.appealError.set(null);
+  }
+
+  onAppealWorkSearch(search: string): void {
+    this.appealWorkSearch.set(search);
+    this.loadEligibleWorks(search);
+  }
+
+  selectAppealWork(workId: string): void {
+    this.selectedWorkId.set(workId);
+    this.appealError.set(null);
+  }
+
+  selectAppealRiskEvent(riskEventId: string): void {
+    this.selectedRiskEventId.set(riskEventId || null);
+    this.appealError.set(null);
+  }
+
+  discrepancyLabel(code: string): string {
+    const map = this.localization.appeals.discrepancy as Record<string, string>;
+    return map[code] ?? code;
+  }
+
+  workCompareRowClass(
+    work: EligibleAppealWork,
+    field: 'cif' | 'product' | 'employee' | 'amount' | 'tx',
+  ): 'is-match' | 'is-mismatch' {
+    const tx = work.transactions[0];
+    const hasCore =
+      work.transactions.length > 0 && !work.discrepancyCodes.includes('NO_CORE_TRANSACTION');
+    switch (field) {
+      case 'cif':
+        if (
+          !hasCore ||
+          !tx?.coreCustomerCif ||
+          work.discrepancyCodes.includes('CUSTOMER_CIF_MISMATCH')
+        ) {
+          return 'is-mismatch';
+        }
+        return (work.customerCif ?? '').trim().toUpperCase() ===
+          tx.coreCustomerCif.trim().toUpperCase()
+          ? 'is-match'
+          : 'is-mismatch';
+      case 'product':
+        if (!hasCore || !tx?.productCode || work.discrepancyCodes.includes('PRODUCT_MISMATCH')) {
+          return 'is-mismatch';
+        }
+        return (work.productCode ?? '').trim().toUpperCase() === tx.productCode.trim().toUpperCase()
+          ? 'is-match'
+          : 'is-mismatch';
+      case 'employee':
+        return hasCore &&
+          !!tx?.coreEmployeeCode &&
+          !work.discrepancyCodes.includes('EMPLOYEE_MISMATCH')
+          ? 'is-match'
+          : 'is-mismatch';
+      case 'amount':
+        if (!hasCore || tx?.amount === null || tx?.amount === undefined) {
+          return 'is-mismatch';
+        }
+        return work.targetValue === null || work.targetValue === tx.amount
+          ? 'is-match'
+          : 'is-mismatch';
+      case 'tx':
+        return work.transactions.length > 0 &&
+          work.transactions.every((t) => t.status === 'MATCHED')
+          ? 'is-match'
+          : 'is-mismatch';
+    }
+  }
+
+  loadEligibleWorks(search?: string): void {
+    const evaluationId = this.evaluation()?.evaluationId;
+    if (!evaluationId) return;
+    this.eligibleWorksSubscription?.unsubscribe();
+    this.eligibleWorksLoading.set(true);
+    this.eligibleWorksError.set(false);
+    this.eligibleWorksSubscription = this.appealService
+      .getEligibleWorks(evaluationId, search)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (works) => {
+          this.eligibleWorks.set(works);
+          this.eligibleWorksLoading.set(false);
+          if (this.selectedWorkId() && !works.some((w) => w.workId === this.selectedWorkId())) {
+            this.selectedWorkId.set(null);
+          }
+        },
+        error: () => {
+          this.eligibleWorks.set([]);
+          this.eligibleWorksError.set(true);
+          this.eligibleWorksLoading.set(false);
+        },
+      });
+  }
+
+  loadEligibleRiskEvents(): void {
+    const evaluationId = this.evaluation()?.evaluationId;
+    if (!evaluationId) return;
+    this.eligibleRisksSubscription?.unsubscribe();
+    this.eligibleRiskEventsLoading.set(true);
+    this.eligibleRiskEventsError.set(false);
+    this.eligibleRisksSubscription = this.appealService
+      .getEligibleRiskEvents(evaluationId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (events) => {
+          this.eligibleRiskEvents.set(events);
+          this.eligibleRiskEventsLoading.set(false);
+        },
+        error: () => {
+          this.eligibleRiskEvents.set([]);
+          this.eligibleRiskEventsError.set(true);
+          this.eligibleRiskEventsLoading.set(false);
+        },
+      });
+  }
+
+  onAppealFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const incoming = input.files ? Array.from(input.files) : [];
+    const current = [...this.appealFiles()];
+    for (const file of incoming) {
+      if (!current.some((f) => f.name === file.name && f.size === file.size)) {
+        current.push(file);
+      }
+    }
+    this.appealFiles.set(current);
+    input.value = '';
+  }
+
+  removeAppealFile(file: File): void {
+    this.appealFiles.update((list) => list.filter((f) => f !== file));
+  }
+
+  removeAppealFileLabel(name: string): string {
+    return this.i18n.translate('myEvaluation.appealRemoveFile', { name });
+  }
+
+  riskTypeLabel(code: string): string {
+    return (this.localization.riskEvents.types as Record<string, string>)[code] ?? code;
+  }
+
+  riskSeverityLabel(severity: string): string {
+    return (this.localization.riskEvents.severity as Record<string, string>)[severity] ?? severity;
+  }
+
+  riskStatusLabel(status: string): string {
+    return (this.localization.riskEvents.status as Record<string, string>)[status] ?? status;
+  }
+
+  formatFileSize(bytes: number | null | undefined): string {
+    if (bytes === null || bytes === undefined) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  formatDateYmd(iso: string | null | undefined): string {
+    if (!iso || iso.length < 10) return this.localization.appeals.notAvailable;
+    const [y, m, d] = iso.slice(0, 10).split('-');
+    return y && m && d ? `${d}/${m}/${y}` : iso.slice(0, 10);
+  }
+
+  previewRiskEvidence(ev: AppealEvidence): void {
+    this.appealError.set(null);
+    this.appealService
+      .evidence(ev.previewUrl)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          window.open(url, '_blank', 'noopener,noreferrer');
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        },
+        error: () => this.appealError.set(this.localization.myEvaluation.appealFilePreviewError),
+      });
+  }
+
+  downloadRiskEvidence(ev: AppealEvidence): void {
+    this.appealError.set(null);
+    this.appealService
+      .evidence(ev.downloadUrl)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = ev.fileName;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        },
+        error: () => this.appealError.set(this.localization.myEvaluation.appealFilePreviewError),
+      });
+  }
+
+  submitEvaluationAppeal(): void {
+    const evalData = this.evaluation();
+    const reason = this.appealReason().trim();
+    if (!evalData?.evaluationId || this.appealSubmitting()) return;
+
+    const type = this.appealType();
+    if (type === 'WORK') {
+      const work = this.selectedWork();
+      if (!work) {
+        this.appealError.set(this.localization.myEvaluation.appealSelectWorkRequired);
+        return;
+      }
+      if (!work.hasDiscrepancy || work.hasOpenAppeal) return;
+    } else {
+      const risk = this.selectedRiskEvent();
+      if (!risk) {
+        this.appealError.set(this.localization.myEvaluation.appealSelectRiskRequired);
+        return;
+      }
+      if (risk.hasOpenAppeal) return;
+    }
+
+    if (!reason) {
+      this.appealError.set(this.localization.myEvaluation.appealReasonRequired);
+      return;
+    }
+    const formData = new FormData();
+    formData.append('appealType', type);
+    if (type === 'WORK' && this.selectedWorkId()) {
+      formData.append('workId', this.selectedWorkId()!);
+    } else if (type === 'RISK_EVENT' && this.selectedRiskEventId()) {
+      formData.append('riskEventId', this.selectedRiskEventId()!);
+    }
+    formData.append('reason', reason);
+    for (const file of this.appealFiles()) {
+      formData.append('files', file, file.name);
+    }
+    this.appealSubmitting.set(true);
+    this.appealError.set(null);
+    this.appealService
+      .createForEvaluation(evalData.evaluationId, formData)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.appealSubmitting.set(false);
+          this.closeAppealModal();
+          this.appealToast.set(this.localization.myEvaluation.appealSuccess);
+          setTimeout(() => this.appealToast.set(null), 5_000);
+          this.loadEvaluation(evalData.periodId);
+        },
+        error: (err: unknown) => {
+          this.appealSubmitting.set(false);
+          this.appealError.set(this.i18n.translate(appealErrorKey(err)));
+        },
+      });
   }
 
   ngOnInit(): void {

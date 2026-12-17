@@ -17,7 +17,7 @@ public sealed record CreateRiskEventRequestDto
     /// <summary>Penalty entered by QA (positive, up to 100). Empty: the penalty follows the severity.</summary>
     public decimal? PenaltyPoints { get; init; }
 
-    /// <summary>Code of the linked work, if any.</summary>
+    /// <summary>Code of the linked work (required).</summary>
     public string? WorkCode { get; init; }
 
     /// <summary>True: the event is recorded at once (<c>CONFIRMED</c> with its negative contribution) instead of waiting as <c>OPEN</c>.</summary>

@@ -53,16 +53,16 @@ public sealed class EvidenceService(
 
     private async Task<bool> CanViewAsync(Employee caller, Evidence evidence, CancellationToken cancellationToken)
     {
-        // Evidence of a submission or an appeal belongs to the employee who filed it.
-        var submitter = evidence.ResultSubmission?.SubmitterEmployee ?? evidence.Appeal?.Employee;
+        // Evidence of a submission, appeal, or risk event is viewable by the employee it belongs to / was recorded against.
+        var submitter = evidence.ResultSubmission?.SubmitterEmployee
+            ?? evidence.Appeal?.Employee
+            ?? evidence.RiskEvent?.Employee;
         if (submitter is not null && submitter.Id == caller.Id)
         {
             return true;
         }
 
-        // Evidence of a risk event is about the employee it was recorded against, who does not get to read it; whoever may read
-        // risk events sees it within the scope of that employee's department.
-        var subject = submitter ?? evidence.RiskEvent?.Employee;
+        var subject = submitter;
 
         var granted = await permissions.GetEffectivePermissionsAsync(caller.Account!.Id, cancellationToken);
         var level = granted
@@ -74,7 +74,11 @@ public sealed class EvidenceService(
                     && string.Equals(p.Action, "read", StringComparison.OrdinalIgnoreCase))
                 || (evidence.RiskEventId is not null
                     && string.Equals(p.Resource, "risk_event", StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(p.Action, "read", StringComparison.OrdinalIgnoreCase)))
+                    && string.Equals(p.Action, "read", StringComparison.OrdinalIgnoreCase))
+                || (evidence.AppealId is not null
+                    && evidence.Appeal?.AppealType == AppealTargetTypes.RiskEvent
+                    && string.Equals(p.Resource, "risk_event", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(p.Action, "reverse", StringComparison.OrdinalIgnoreCase)))
             .Select(p => PermissionScopes.GetScopeLevel(p.Scope))
             .DefaultIfEmpty(0)
             .Max();
