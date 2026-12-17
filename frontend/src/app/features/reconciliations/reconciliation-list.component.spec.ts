@@ -114,7 +114,7 @@ describe('ReconciliationListComponent', () => {
     const request = http.expectOne((r) => r.url === url);
     expect(request.request.params.get('periodId')).toBe('p1');
     expect(request.request.params.get('page')).toBe('1');
-    request.flush(list([item()]));
+    request.flush(list([item(), item({ id: 'r2', amount: 2_500_000_000 })]));
     fixture.detectChanges();
     const body = text(fixture);
 
@@ -126,6 +126,7 @@ describe('ReconciliationListComponent', () => {
     expect(body).toContain('GD-20261021-0174');
     expect(body).toContain('CIF0012345');
     expect(body).toContain('50.000.000');
+    expect(body).toContain('2,5 tỷ');
     expect(body).toContain('Không khớp');
     expect(body).toContain('Sai nhân viên');
     expect(body).not.toContain('Refer ID');

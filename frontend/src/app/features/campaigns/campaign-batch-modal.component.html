@@ -152,7 +152,10 @@
           @if (targetValue !== null) {
             <br />
             {{localization.campaign.batch.targetSummary}}
-            <strong>{{targetValue | number: '1.0-4'}} {{targetUnit}}</strong>
+            <strong>
+              {{isVndTarget ? (targetValue | billion) : (targetValue | number: '1.0-4')}}
+              {{targetUnit}}
+            </strong>
             @if (averagePerPerson !== null) {
               ({{localization.campaign.batch.perPerson}} {{averagePerPerson | number: '1.0-2'}}
               {{targetUnit}}{{localization.campaign.batch.perPersonUnit}})
