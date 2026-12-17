@@ -217,7 +217,8 @@ SELECT v.work_id, m.kpi_definition_id,
        dk.points_per_unit * m.multiplier / dk.unit_size AS multiplier,
        q.id AS target_id,
        CASE WHEN dk.conversion_basis = 'AMOUNT' THEN v.amount ELSE 1 END AS value,
-       CASE WHEN v.work_type_code = 'WT_INSURANCE' AND dk.conversion_basis = 'AMOUNT'
+       CASE WHEN (v.work_type_code = 'WT_INSURANCE' AND dk.conversion_basis = 'AMOUNT')
+                 OR NOT m.is_required
             THEN ':' || m.kpi_definition_id::text ELSE '' END AS id_suffix
 FROM seed_work_verification v
 JOIN work_type_kpi m ON m.work_type_id = v.work_type_id AND v.work_date >= m.effective_from
@@ -317,16 +318,19 @@ FROM seed_approved_work ON CONFLICT DO NOTHING;
 -- Keep the raw actual on the employee quarter, as required by My Targets.
 -- The result item retains the multiplier so scoring can also use weighted actuals.
 INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, status, updated_at)
-SELECT md5('seed-sales-progress:' || v.verification_id || m.id_suffix)::uuid,
-       m.target_id, v.work_date, m.value, 'VALID', v.verified_at
+SELECT min(md5('seed-sales-progress:' || v.verification_id || m.id_suffix)::text)::uuid,
+       m.target_id, v.work_date, sum(m.value), 'VALID', max(v.verified_at)
 FROM seed_approved_work v JOIN seed_work_metrics m ON m.work_id = v.work_id
+GROUP BY m.target_id, v.work_date
 ON CONFLICT DO NOTHING;
 
 INSERT INTO work_result_item (id, verified_work_result_id, actual_progress_id, employee_id, value, raw_value, multiplier_applied, updated_at)
 SELECT md5('seed-sales-result-item:' || v.result_id || m.id_suffix)::uuid, v.result_id,
-       md5('seed-sales-progress:' || v.verification_id || m.id_suffix)::uuid, v.employee_id,
+       ap.id, v.employee_id,
        m.value * m.multiplier, m.value, m.multiplier, v.verified_at
-FROM seed_approved_work v JOIN seed_work_metrics m ON m.work_id = v.work_id
+FROM seed_approved_work v
+JOIN seed_work_metrics m ON m.work_id = v.work_id
+JOIN actual_progress ap ON ap.target_assignment_id = m.target_id AND ap.progress_date = v.work_date
 ON CONFLICT DO NOTHING;
 
 -- Preserve the 2025 SUM history. Non-SUM KPIs (AVG, RATIO) get monthly readings

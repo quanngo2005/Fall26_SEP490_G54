@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, HostListener, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DepartmentService } from '../../core/department.service';
 import { DepartmentSummary } from '../../core/department.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -67,6 +67,7 @@ export class UserAccountListComponent extends LocalizedComponent {
   private readonly api = inject(UserAccountService);
   private readonly roleApi = inject(RolePermissionService);
   private readonly departmentApi = inject(DepartmentService);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly pageSizes = [20, 50, 100];
@@ -152,6 +153,10 @@ export class UserAccountListComponent extends LocalizedComponent {
         next: (result) => this.departments.set(result.items),
         error: () => this.departments.set([]),
       });
+    const initialRoleId = this.route.snapshot.queryParamMap.get('roleId');
+    if (initialRoleId) this.roleId.set(initialRoleId);
+    const initialBranchId = this.route.snapshot.queryParamMap.get('branchId');
+    if (initialBranchId) this.branchId.set(initialBranchId);
     this.loadCounts();
     this.load();
     this.destroyRef.onDestroy(() => {

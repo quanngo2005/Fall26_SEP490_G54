@@ -106,6 +106,7 @@ describe('authInterceptor', () => {
     for (const path of [
       '/sidebar-configurations',
       '/roles',
+      '/admin-dashboard',
       '/job-positions',
       '/audit-logs',
       '/my-targets/2026',
