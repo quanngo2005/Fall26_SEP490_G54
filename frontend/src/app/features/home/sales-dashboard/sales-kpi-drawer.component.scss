@@ -1,0 +1,85 @@
+@use './sales-panel';
+
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.context p {
+  margin: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.stats > div {
+  min-width: 0;
+  padding: 8px 10px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+dt {
+  color: #475569;
+  font-size: 12px;
+}
+
+dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+h3 {
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+th {
+  background: #f8fafc;
+  color: #475569;
+}
+
+td {
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  display: block;
+}
+
+.num {
+  text-align: right;
+}
+
+.ratings {
+  padding: 0;
+  list-style: none;
+}

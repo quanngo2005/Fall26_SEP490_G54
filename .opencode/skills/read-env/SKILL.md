@@ -12,7 +12,7 @@ Use this skill whenever performing live manual API or UI testing (Step 3a of `AG
 - **Never print, echo, log, or paste secret values** (`JWT_KEY`, `SEED_DEMO_PASSWORD`, `BOOTSTRAP_ADMIN_PASSWORD`, `POSTGRES_PASSWORD`) into chat responses, commit messages, test files, or status docs.
 - Read `docker/.env` **in memory only** inside the shell session that needs to authenticate. If `docker/.env` does not exist yet, check `docker/.env.example` (note: demo accounts are only created by `DbMigrator` when `SEED_DEMO_PASSWORD` is non-empty in `docker/.env`).
 
-## Seeded Demo Accounts (`NV001` – `NV035`)
+## Seeded Demo Accounts
 
 When `SEED_DEMO_PASSWORD` is set in `docker/.env` and `DbMigrator` has run, `DatabaseSeeder` provisions accounts whose `Role` matches their `JobPosition` (`PositionMapping`):
 
@@ -24,6 +24,7 @@ When `SEED_DEMO_PASSWORD` is set in `docker/.env` and `DbMigrator` has run, `Dat
 | `DEPT_MANAGER` | `nam.trinh@progest.local` | `NV015` (Trịnh Hoài Nam) | `PGD_DIRECTOR` | PGD department manager scenarios |
 | `VERIFIER` | `verifier@bpms.com` | `NV014` (Demo Verifier) | `QA` | QA queue, quality flags, 5% samples, risk events, reconciliations, AI review flags |
 | `EMPLOYEE` | `employee@bpms.com` | `NV012` (Demo Employee) | `SALES` | My work, submissions, my targets, my campaigns, appeals, personal evaluation |
+| `EMPLOYEE` | `so1@bpms.com` / `so2@bpms.com` | `NV046-SO` / `NV047-SO` (Acceptance SO1/SO2) | `SALES` | Sales dashboard acceptance data (`13_dashboard_acceptance.sql`) |
 
 *(Optional bootstrap admin: if `BOOTSTRAP_ADMIN_ENABLED=true`, email is `BOOTSTRAP_ADMIN_EMAIL` with `BOOTSTRAP_ADMIN_PASSWORD`.)*
 
@@ -66,6 +67,16 @@ $headers = @{ Authorization = "Bearer $($auth.accessToken)" }   # Top-level .acc
 $res = Invoke-RestMethod -Method Get -Uri "$apiBase/me/permissions" -Headers $headers
 Write-Output "Authenticated roles: $($auth.user.roles -join ', ')"
 ```
+
+## Browser Login for UI Testing
+
+`scripts/dev-login.ps1` reads `SEED_DEMO_PASSWORD` in memory, logs in against a local API only, and prints one JavaScript line that stores the session under `g54.auth.session` and opens `/home`:
+
+```powershell
+./scripts/dev-login.ps1 -Email so1@bpms.com
+```
+
+Run the printed line in the browser pane on the frontend origin (e.g. `http://localhost:4200`). The line holds a short-lived local token: pass it straight to the browser tool, never quote it in chat, docs, commits or tests.
 
 ## Starting Missing Local Services
 

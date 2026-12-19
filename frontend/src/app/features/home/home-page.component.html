@@ -7,7 +7,16 @@
         <app-admin-dashboard />
       } @else if (showQaDashboard()) {
         <app-qa-dashboard />
+      } @else if (showSalesDashboard()) {
+        @for (accountId of [currentUser()?.id]; track accountId) {
+          <app-sales-dashboard>
+            <ng-container *ngTemplateOutlet="welcome" />
+          </app-sales-dashboard>
+        }
       } @else {
+        <ng-container *ngTemplateOutlet="welcome" />
+      }
+      <ng-template #welcome>
         <section class="welcome-card">
           <p class="eyebrow">{{localization.home.workspace}}</p>
           <h1>
@@ -16,7 +25,7 @@
           </h1>
           <p>{{localization.home.signedIn}}</p>
         </section>
-      }
+      </ng-template>
     </main>
   </div>
 </div>
