@@ -252,21 +252,24 @@ public sealed partial class AppealService(
                 ErrorCodes.PeriodLocked);
         }
 
-        if (evaluation.Status is not (PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed))
+        if (evaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed))
         {
             throw new ConflictException(
-                $"Chỉ có thể khiếu nại đánh giá đã chốt số (CALCULATED). Trạng thái hiện tại: {evaluation.Status.ToEnumString()}.",
+                $"Chỉ có thể khiếu nại đánh giá chưa khóa (DRAFT / CALCULATED / DISPUTED). Trạng thái hiện tại: {evaluation.Status.ToEnumString()}.",
                 ErrorCodes.AppealInvalidState);
         }
 
         var now = time.GetUtcNow();
         var windowDays = Math.Max(1, parameters.Value.AppealWindowDays);
-        var windowAnchor = evaluation.NumbersPublishedAt ?? evaluation.CalculatedAt ?? evaluation.UpdatedAt;
-        if (now > windowAnchor.AddDays(windowDays))
+        if (evaluation.Status != PerformanceEvaluationStatus.Draft || evaluation.NumbersPublishedAt.HasValue)
         {
-            throw new BusinessRuleException(
-                ErrorCodes.AppealWindowExpired,
-                statusCode: StatusCodes.Status422UnprocessableEntity);
+            var windowAnchor = evaluation.NumbersPublishedAt ?? evaluation.CalculatedAt ?? evaluation.UpdatedAt;
+            if (now > windowAnchor.AddDays(windowDays))
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.AppealWindowExpired,
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
         }
 
         Guid? workId = null;
@@ -1008,10 +1011,14 @@ public sealed partial class AppealService(
         if (!access.SeesAll)
         {
             var deptIds = access.DecisionDepartmentIds;
+            var canBm = access.CanBm;
             var canQa = access.CanQa;
             query = query.Where(a =>
                 a.EmployeeId == ownId
-                || deptIds.Contains(a.Employee.DepartmentId)
+                || (!canBm && deptIds.Contains(a.Employee.DepartmentId))
+                || (canBm && deptIds.Contains(a.Employee.DepartmentId)
+                    && a.AppealType == AppealTargetTypes.Work
+                    && (a.Status == AppealStatus.ForwardedToBm || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected || a.SubmittedToHoAt != null))
                 || (canQa && a.AppealType == AppealTargetTypes.RiskEvent
                     && (a.Status == AppealStatus.ForwardedToQa || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected)));
         }
@@ -1640,12 +1647,21 @@ public sealed partial class AppealService(
             return true;
         }
 
-        if (access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        if (access.CanBm && access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        {
+            return appeal.AppealType == AppealTargetTypes.Work
+                && (appeal.Status is AppealStatus.ForwardedToBm or AppealStatus.Accepted or AppealStatus.Rejected
+                    || appeal.SubmittedToHoAt.HasValue);
+        }
+
+        if (!access.CanBm && access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
         {
             return true;
         }
 
-        return access.CanQa && appeal.AppealType == AppealTargetTypes.RiskEvent;
+        return access.CanQa
+            && appeal.AppealType == AppealTargetTypes.RiskEvent
+            && appeal.Status is AppealStatus.ForwardedToQa or AppealStatus.Accepted or AppealStatus.Rejected;
     }
 
     private async Task<Caller> ResolveCallerAsync(Guid userId, CancellationToken cancellationToken)
@@ -1691,6 +1707,14 @@ public sealed partial class AppealService(
         var canDm = decideLevel >= DepartmentScopeLevel;
         var canBm = decideLevel >= BranchScopeLevel;
         var canQa = qaLevel >= AllScopeLevel;
+        var hasEvalManage = isAdmin || granted.Any(p =>
+            string.Equals(p.Resource, "evaluation", StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(p.Action, "calibrate", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(p.Action, "finalize", StringComparison.OrdinalIgnoreCase)));
+        if (canQa && !hasEvalManage)
+        {
+            return new CallerAccess(false, [], false, false, true);
+        }
 
         if (seesAll)
         {

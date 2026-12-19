@@ -104,7 +104,7 @@ describe('DepartmentAppealDetailComponent', () => {
     fixture.detectChanges();
 
     const forwardBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.action-dm-forward');
-    expect(forwardBtn.textContent).toContain('Chuyển tiếp lên BM');
+    expect(forwardBtn.textContent).toContain('Chuyển Giám đốc chi nhánh');
     forwardBtn.click();
     fixture.detectChanges();
 
@@ -117,7 +117,7 @@ describe('DepartmentAppealDetailComponent', () => {
     expect(req.request.body).toEqual({ action: 'FORWARD', note: null });
     req.flush(envelope({ ...d, status: 'FORWARDED_TO_BM', canDmReview: false }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Đã chuyển BM');
+    expect(fixture.nativeElement.textContent).toContain('Đã chuyển Giám đốc');
   });
 
   it('shows QA actions when canQaDecide is true and accepts RISK_EVENT appeal', () => {

@@ -1,0 +1,217 @@
+<div
+  class="acm-backdrop"
+  role="presentation"
+  (click)="closed.emit()"
+  (keydown.escape)="closed.emit()"
+>
+  <div
+    class="acm-dialog"
+    role="dialog"
+    aria-modal="true"
+    (click)="$event.stopPropagation()"
+    (keydown)="$event.stopPropagation()"
+  >
+    <header class="acm-header">
+      <h2 class="acm-title">{{localization.myEvaluation.appealDialogTitle}}</h2>
+      <button
+        type="button"
+        class="acm-close"
+        [attr.aria-label]="localization.common.close"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </header>
+
+    <div class="acm-body">
+      @if (errorKey()) {
+        <div class="acm-error" role="alert">{{errorText()}}</div>
+      }
+
+      <div class="acm-tabs" role="tablist">
+        <button
+          type="button"
+          class="acm-tab"
+          [class.is-active]="appealType() === 'WORK'"
+          (click)="setType('WORK')"
+        >
+          {{localization.myEvaluation.appealTypeWork}}
+        </button>
+        <button
+          type="button"
+          class="acm-tab"
+          [class.is-active]="appealType() === 'RISK_EVENT'"
+          (click)="setType('RISK_EVENT')"
+        >
+          {{localization.myEvaluation.appealTypeRiskEvent}}
+        </button>
+      </div>
+
+      <input
+        type="search"
+        class="acm-search"
+        [placeholder]="
+          appealType() === 'WORK'
+            ? localization.myEvaluation.appealWorkSearchPlaceholder
+            : localization.myEvaluation.appealSelectRiskPlaceholder
+        "
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+      />
+
+      @if (appealType() === 'WORK') {
+        @if (loadingWorks()) {
+          <p class="acm-muted">{{localization.myEvaluation.appealLoadingWorks}}</p>
+        } @else {
+          <div class="acm-list">
+            @for (w of filteredWorks(); track w.workId) {
+              <button
+                type="button"
+                class="acm-item"
+                [class.is-selected]="selectedWorkId() === w.workId"
+                (click)="selectedWorkId.set(w.workId)"
+              >
+                <div class="acm-item__main">
+                  <strong class="font-mono">{{w.workCode}}</strong>
+                  <span>{{w.workTitle}}</span>
+                </div>
+                <span
+                  class="acm-pill"
+                  [class.acm-pill--warn]="w.hasDiscrepancy"
+                  [class.acm-pill--ok]="!w.hasDiscrepancy"
+                >
+                  {{w.hasDiscrepancy
+                      ? localization.myEvaluation.appealDiscrepancyBadge
+                      : localization.myEvaluation.appealMatchedBadge}}
+                </span>
+              </button>
+            } @empty {
+              <p class="acm-muted">{{localization.myEvaluation.appealNoEligibleWorks}}</p>
+            }
+          </div>
+        }
+
+        @if (selectedWork(); as work) {
+          <div class="acm-compare">
+            <h4>{{localization.myEvaluation.appealCompareTitle}}</h4>
+            <table class="acm-table">
+              <thead>
+                <tr>
+                  <th>{{localization.myEvaluation.compareField}}</th>
+                  <th>{{localization.myEvaluation.compareWorkValue}}</th>
+                  <th>{{localization.myEvaluation.compareCoreValue}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  [class.row-mismatch]="
+                    !work.transactions[0]?.coreCustomerCif ||
+                    work.transactions[0]?.coreCustomerCif !== work.customerCif
+                  "
+                >
+                  <td>{{localization.appeals.cifCode}}</td>
+                  <td class="font-mono">{{work.customerCif || '—'}}</td>
+                  <td class="font-mono">{{work.transactions[0]?.coreCustomerCif || '—'}}</td>
+                </tr>
+                <tr
+                  [class.row-mismatch]="
+                    !work.transactions[0]?.productCode ||
+                    work.transactions[0]?.productCode !== work.productCode
+                  "
+                >
+                  <td>{{localization.appeals.product}}</td>
+                  <td class="font-mono">{{work.productCode || '—'}}</td>
+                  <td class="font-mono">{{work.transactions[0]?.productCode || '—'}}</td>
+                </tr>
+                <tr
+                  [class.row-mismatch]="
+                    work.transactions[0]?.amount === null ||
+                    work.transactions[0]?.amount === undefined ||
+                    work.transactions[0]?.amount !== work.targetValue
+                  "
+                >
+                  <td>{{localization.appeals.detail.targetValue}}</td>
+                  <td class="font-mono">
+                    {{work.targetValue !== null ? (work.targetValue | appNumber) : '—'}}
+                  </td>
+                  <td class="font-mono">
+                    {{work.transactions[0]?.amount !== null &&
+                      work.transactions[0]?.amount !== undefined
+                        ? (work.transactions[0].amount | appNumber)
+                        : '—'}}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        }
+      } @else {
+        @if (loadingRisks()) {
+          <p class="acm-muted">{{localization.myEvaluation.appealLoadingRisks}}</p>
+        } @else {
+          <div class="acm-list">
+            @for (r of filteredRisks(); track r.riskEventId) {
+              <button
+                type="button"
+                class="acm-item"
+                [class.is-selected]="selectedRiskEventId() === r.riskEventId"
+                (click)="selectedRiskEventId.set(r.riskEventId)"
+              >
+                <div class="acm-item__main">
+                  <strong class="font-mono">{{r.code}} · {{r.workCode || r.eventType}}</strong>
+                  <span>{{r.description}}</span>
+                </div>
+                <span class="acm-pill acm-pill--danger">-{{r.penaltyPoints}}</span>
+              </button>
+            } @empty {
+              <p class="acm-muted">{{localization.myEvaluation.appealNoEligibleRisks}}</p>
+            }
+          </div>
+        }
+      }
+
+      @if (
+        (appealType() === 'WORK' && selectedWork()) ||
+        (appealType() === 'RISK_EVENT' && selectedRisk())
+      ) {
+        <label class="acm-label" for="acm-reason">
+          {{localization.myEvaluation.appealReasonLabel}} *
+        </label>
+        <textarea
+          id="acm-reason"
+          rows="3"
+          class="acm-textarea"
+          [placeholder]="localization.myEvaluation.appealReasonPlaceholder"
+          [ngModel]="reason()"
+          (ngModelChange)="reason.set($event)"
+        ></textarea>
+
+        <label class="acm-label" for="acm-files">
+          {{localization.myEvaluation.appealFilesLabel}}
+        </label>
+        <input id="acm-files" type="file" multiple (change)="onFilesSelected($event)" />
+        @if (files().length > 0) {
+          <ul class="acm-files">
+            @for (f of files(); track f.name; let i = $index) {
+              <li>
+                <span>{{f.name}}</span>
+                <button type="button" class="acm-remove" (click)="removeFile(i)">×</button>
+              </li>
+            }
+          </ul>
+        }
+      }
+    </div>
+
+    <footer class="acm-footer">
+      <button type="button" class="acm-btn-secondary" (click)="closed.emit()">
+        {{localization.myEvaluation.appealCancel}}
+      </button>
+      <button type="button" class="acm-btn-primary" [disabled]="!canSubmit()" (click)="submit()">
+        {{submitting()
+            ? localization.myEvaluation.appealSubmitting
+            : localization.myEvaluation.appealSubmitToDm}}
+      </button>
+    </footer>
+  </div>
+</div>

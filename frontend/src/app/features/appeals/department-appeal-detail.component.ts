@@ -23,6 +23,9 @@ export type AppealActionKind =
   styleUrls: [
     './appeals-shared.scss',
     './department-appeal-detail.component.scss',
+    './department-appeal-detail.part2.scss',
+    './department-appeal-detail.part3.scss',
+    './department-appeal-detail.part4.scss',
     './appeal-evidence.scss',
     './appeal-decision-modal.scss',
   ],
@@ -109,11 +112,77 @@ export class DepartmentAppealDetailComponent extends LocalizedComponent {
     if (id) this.load.next(id);
   }
 
+  protected exportReconciliationCsv(appeal: AppealDetail): void {
+    const header = [
+      'Mã giao dịch',
+      'Mã CIF Work',
+      'Mã CIF Hệ thống lõi',
+      'Sản phẩm',
+      'Giá trị Work',
+      'Giá trị Hệ thống lõi',
+      'Trạng thái',
+      'Lý do lệch',
+    ];
+    const rows =
+      appeal.transactions.length > 0
+        ? appeal.transactions.map((tx) => [
+            tx.transactionCode,
+            appeal.workCustomerCif ?? '',
+            tx.coreCustomerCif ?? '',
+            tx.productCode ?? '',
+            String(appeal.workTargetValue ?? ''),
+            String(tx.amount ?? ''),
+            tx.status,
+            tx.reason ?? '',
+          ])
+        : [
+            [
+              '',
+              appeal.workCustomerCif ?? '',
+              '',
+              appeal.workProductCode ?? '',
+              String(appeal.workTargetValue ?? ''),
+              '',
+              'NO_CORE_TRANSACTION',
+              'Chưa có giao dịch đối chiếu',
+            ],
+          ];
+    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `doi-chieu-${appeal.workCode || this.code()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   protected goBack(): void {
     const target = this.router.url.startsWith('/appeals/detail')
       ? '/appeals'
       : '/appeals/department';
     void this.router.navigate([target]);
+  }
+
+  protected withdrawAppeal(appeal: AppealDetail): void {
+    if (this.submitting() || appeal.status !== 'OPEN') return;
+    if (!confirm(this.localization.appeals.withdrawConfirm)) return;
+    this.submitting.set(true);
+    this.errorKey.set(null);
+    this.api
+      .withdraw(appeal.id)
+      .pipe(
+        finalize(() => this.submitting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.appeal.set(updated);
+          this.notice.set(this.localization.appeals.status.WITHDRAWN);
+        },
+        error: (err: unknown) => this.errorKey.set(appealErrorKey(err)),
+      });
   }
 
   protected openAction(kind: AppealActionKind): void {

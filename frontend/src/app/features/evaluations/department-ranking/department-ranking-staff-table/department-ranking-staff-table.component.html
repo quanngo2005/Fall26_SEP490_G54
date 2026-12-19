@@ -239,8 +239,15 @@
           </td>
           @if (adjusting()) {
             <td class="tier-col">
-              @if (item.row.systemTier; as tier) {
-                <span class="tier-badge" [ngClass]="tierClass(tier)">{{tier}}</span>
+              @if (
+                showTiers() &&
+                item.row.systemTier &&
+                item.row.evaluationStatus !== 'DRAFT' &&
+                item.row.evaluationStatus !== 'DISPUTED'
+              ) {
+                <span class="tier-badge" [ngClass]="tierClass(item.row.systemTier)">
+                  {{item.row.systemTier}}
+                </span>
               } @else {
                 <span>{{emptyValue}}</span>
               }
@@ -270,8 +277,15 @@
                 </select>
               </span>
             } @else {
-              @if (item.row.finalTier; as tier) {
-                <span class="tier-badge" [ngClass]="tierClass(tier)">{{tier}}</span>
+              @if (
+                showTiers() &&
+                item.row.finalTier &&
+                item.row.evaluationStatus !== 'DRAFT' &&
+                item.row.evaluationStatus !== 'DISPUTED'
+              ) {
+                <span class="tier-badge" [ngClass]="tierClass(item.row.finalTier)">
+                  {{item.row.finalTier}}
+                </span>
               } @else {
                 <span>{{emptyValue}}</span>
               }
@@ -283,19 +297,11 @@
                 <button
                   type="button"
                   class="reason-trigger-btn"
-                  [class.reason-trigger-missing]="item.isReasonMissing"
-                  [class.reason-trigger-filled]="!item.isReasonMissing && !!item.reason.trim()"
                   [title]="item.reason || localization.evaluations.departmentRanking.reasonRequired"
                   [attr.aria-label]="localization.evaluations.departmentRanking.colReason"
                   (click)="openReasonModal(item)"
                 >
-                  <span>
-                    {{item.reason.trim()
-                        ? 'Đã nhập'
-                        : item.isReasonMissing
-                          ? 'Thiếu lý do'
-                          : 'Nhập lý do'}}
-                  </span>
+                  <span aria-hidden="true">+</span>
                 </button>
               }
             </td>

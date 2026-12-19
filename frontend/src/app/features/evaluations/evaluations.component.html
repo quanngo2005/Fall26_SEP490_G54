@@ -856,7 +856,13 @@
                       </div>
                     </td>
                     <td class="text-center">
-                      @if (item.evaluationStatus === 'FINAL') {
+                      @if (
+                        item.evaluationStatus !== 'DRAFT' &&
+                        item.evaluationStatus !== 'NOT_STARTED' &&
+                        item.evaluationStatus !== 'DISPUTED' &&
+                        item.status !== 'APPEAL' &&
+                        item.tierCode
+                      ) {
                         <span
                           class="badge-tier"
                           [class]="

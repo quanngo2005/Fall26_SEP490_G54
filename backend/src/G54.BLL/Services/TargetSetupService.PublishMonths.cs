@@ -27,7 +27,7 @@ public sealed partial class TargetSetupService
             .OrderBy(p => p.StartDate).ToList();
         var departments = await LoadPlanDepartmentsAsync(branchId, ct);
         var deptNames = departments.ToDictionary(d => d.Id, d => d.Name);
-        var history = await LoadPlanHistoryAsync(branchId, departments, sumRows.Select(r => r.KpiDefinition).ToList(), [year - 1], ct);
+        PlanHistory? history = null;
 
         var plans = new List<PublishMonthPlan>();
         var blockers = new List<string>();
@@ -42,7 +42,7 @@ public sealed partial class TargetSetupService
             var ownerPlans = new List<PublishMonthPlan>();
             foreach (var (yearRow, dept) in owners)
             {
-                var lastYear = history.For(kpi, dept, [year - 1])[0].ActualMonths;
+                IReadOnlyList<decimal?>? lastYear = null;
                 for (var q = 1; q <= quarterPeriods.Count; q++)
                 {
                     if (tree.QuarterOf(yearRow.Id, quarterPeriods[q - 1].Id) is not { } quarter)
@@ -57,12 +57,16 @@ public sealed partial class TargetSetupService
                         continue;
                     }
 
-                    var weights = lastYear.Skip((q - 1) * 3).Take(3).Select(v => Math.Max(v ?? 0m, 0m)).ToList();
                     if (quarter.TargetValue == 0m)
                     {
                         ownerPlans.Add(new PublishMonthPlan(quarter.Id, q, [0m, 0m, 0m], false));
+                        continue;
                     }
-                    else if (weights.Sum() > 0m)
+
+                    history ??= await LoadPlanHistoryAsync(branchId, departments, sumRows.Select(r => r.KpiDefinition).ToList(), [year - 1], ct);
+                    lastYear ??= history.For(kpi, dept, [year - 1])[0].ActualMonths;
+                    var weights = lastYear.Skip((q - 1) * 3).Take(3).Select(v => Math.Max(v ?? 0m, 0m)).ToList();
+                    if (weights.Sum() > 0m)
                     {
                         // a quarter smaller than 3 rounding steps is split to the unit instead of landing in one month
                         var step = quarter.TargetValue < unitStep * 3 ? 1m : unitStep;
@@ -148,12 +152,17 @@ public sealed partial class TargetSetupService
             .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
                 && t.SplitDimension == TargetSplitDimension.Period)
             .ToListAsync(ct);
+        var existingByQuarter = existing.ToLookup(m => m.ParentAssignmentId);
+        var monthsByQuarterPeriod = monthPeriods
+            .OrderBy(m => m.StartDate)
+            .ToLookup(m => m.ParentPeriodId);
         var planOf = plans.ToDictionary(p => p.QuarterRowId);
         var written = new List<TargetAssignment>();
+        var toAdd = new List<TargetAssignment>();
         foreach (var quarter in quarterRows)
         {
-            var months = monthPeriods.Where(m => m.ParentPeriodId == quarter.EvaluationPeriodId).OrderBy(m => m.StartDate).ToList();
-            var drafts = existing.Where(m => m.ParentAssignmentId == quarter.Id).ToList();
+            var months = monthsByQuarterPeriod[quarter.EvaluationPeriodId].ToList();
+            var drafts = existingByQuarter[quarter.Id].ToList();
             var plan = planOf.GetValueOrDefault(quarter.Id);
             if (plan is { Draft: true })
             {
@@ -167,7 +176,11 @@ public sealed partial class TargetSetupService
                 continue;
             }
 
-            uow.TargetAssignments.RemoveRange(drafts);
+            if (drafts.Count > 0)
+            {
+                uow.TargetAssignments.RemoveRange(drafts);
+            }
+
             var values = plan?.Values
                 ?? (IsPeriodAdditive(kpiOf[quarter.KpiDefinitionId].AggregationType) ? null : [quarter.TargetValue, quarter.TargetValue, quarter.TargetValue]);
             if (values is null)
@@ -195,9 +208,14 @@ public sealed partial class TargetSetupService
                     ApprovedAt = now,
                     EffectiveFrom = months[i].StartDate,
                 };
-                await uow.TargetAssignments.AddAsync(row, ct);
+                toAdd.Add(row);
                 written.Add(row);
             }
+        }
+
+        if (toAdd.Count > 0)
+        {
+            await uow.TargetAssignments.AddRangeAsync(toAdd, ct);
         }
 
         await uow.SaveChangesAsync(ct);
