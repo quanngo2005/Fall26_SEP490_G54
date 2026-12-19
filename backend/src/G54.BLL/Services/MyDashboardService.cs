@@ -40,8 +40,7 @@ public sealed class MyDashboardService(
 
         var role = caller.JobPositionCode switch
         {
-            JobPositionCodes.Teller => "TELLER",
-            JobPositionCodes.Sales => "SALES",
+            JobPositionCodes.Sales or JobPositionCodes.SalesManager or JobPositionCodes.PgdDirector => "SALES",
             _ => "OTHER"
         };
 
@@ -240,8 +239,8 @@ public sealed class MyDashboardService(
                     SumDenominator = g.Sum(x => x.Denominator ?? 0m)
                 });
 
-        var isTeller = string.Equals(caller.JobPositionCode, JobPositionCodes.Teller, StringComparison.OrdinalIgnoreCase);
-        var isSales = string.Equals(caller.JobPositionCode, JobPositionCodes.Sales, StringComparison.OrdinalIgnoreCase);
+        // A department head runs the KPIs of the sales staff they lead.
+        var isSales = caller.JobPositionCode is JobPositionCodes.Sales or JobPositionCodes.SalesManager or JobPositionCodes.PgdDirector;
 
         if (isSales)
         {
@@ -261,59 +260,6 @@ public sealed class MyDashboardService(
             }
 
             return Math.Round(sumAchievement / validTargets.Count, 2, MidpointRounding.AwayFromZero);
-        }
-
-        if (isTeller)
-        {
-            // Teller: Weighted sum based on EvaluationProfileItem with capped achievement
-            var profile = await db.EvaluationProfiles.AsNoTracking()
-                .Include(ep => ep.EvaluationProfileItems)
-                    .ThenInclude(epi => epi.KpiDefinition)
-                .Where(ep => ep.JobPositionId == caller.JobPositionId
-                    && ep.Status == EvaluationProfileStatus.Active
-                    && ep.EffectiveFrom <= period.EndDate
-                    && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
-                .OrderByDescending(ep => ep.EffectiveFrom)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            var leafItems = profile?.EvaluationProfileItems
-                .Where(i => i.KpiDefinitionId.HasValue && i.KpiDefinition != null)
-                .ToList();
-
-            if (leafItems != null && leafItems.Count > 0)
-            {
-                var targetDict = targets.ToDictionary(t => t.KpiDefinitionId, t => t.TargetValue);
-                var totalWeight = leafItems.Sum(i => i.WeightPercent);
-                if (totalWeight <= 0m)
-                {
-                    totalWeight = 100m;
-                }
-
-                var weightedScore = 0m;
-                foreach (var leaf in leafItems)
-                {
-                    var kpiId = leaf.KpiDefinitionId!.Value;
-                    var targetVal = targetDict.TryGetValue(kpiId, out var tv) ? tv : 0m;
-                    actualByKpi.TryGetValue(kpiId, out var act);
-
-                    var kpiInput = new KpiScoreInput(
-                        leaf.KpiDefinitionId!.Value,
-                        leaf.KpiDefinition!.Code,
-                        leaf.KpiDefinition.Unit,
-                        leaf.KpiDefinition.Direction,
-                        leaf.KpiDefinition.AggregationType,
-                        leaf.KpiDefinition.MaxAchievementPercent,
-                        targetVal,
-                        act?.SumValue ?? 0m,
-                        act?.SumDenominator > 0 ? act.SumDenominator : null);
-
-                    var kpiResult = formula.CalculateKpi(kpiInput);
-                    var score = kpiResult.ComponentScore ?? 0m;
-                    weightedScore += score * (leaf.WeightPercent / totalWeight);
-                }
-
-                return Math.Round(weightedScore, 2, MidpointRounding.AwayFromZero);
-            }
         }
 
         // Standard fallback for any other role
@@ -339,7 +285,7 @@ public sealed class MyDashboardService(
                 act?.SumDenominator > 0 ? act.SumDenominator : null);
 
             var result = formula.CalculateKpi(kpiInput);
-            totalScore += result.ComponentScore ?? 0m;
+            totalScore += result.AchievementPercentCapped ?? 0m;
         }
 
         return Math.Round(totalScore / scoredTargets.Count, 2, MidpointRounding.AwayFromZero);

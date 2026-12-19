@@ -9,12 +9,12 @@ import {
   SidebarConfigurationService,
 } from '../../core/sidebar-configuration.service';
 
-export type WorkspaceRole =
-  'employee' | 'departmentManager' | 'branchManager' | 'hr' | 'qa' | 'admin';
+export type WorkspaceRole = 'employee' | 'departmentManager' | 'branchManager' | 'qa' | 'admin';
 export type MenuKey =
   | 'overview'
   | 'myWork'
   | 'mySubmissions'
+  | 'myCampaigns'
   | 'myTargets'
   | 'myPerformance'
   | 'notifications'
@@ -34,7 +34,8 @@ export type MenuKey =
   | 'importHistory'
   | 'teamPerformance'
   | 'targetsAndCampaigns'
-  | 'targetOverview'
+  | 'targetPlan'
+  | 'targetAllocation'
   | 'branchWork'
   | 'branchPerformance'
   | 'departmentPerformance'
@@ -46,6 +47,7 @@ export type MenuKey =
   | 'reportsAnalytics'
   | 'accounts'
   | 'rolesPermissions'
+  | 'permissionSetup'
   | 'accessPolicies'
   | 'systemConfiguration'
   | 'systemParameters'
@@ -56,7 +58,9 @@ export type MenuKey =
   | 'review'
   | 'positions'
   | 'kpiDefinitions'
+  | 'evaluationProfiles'
   | 'workTypes'
+  | 'businessObjectives'
   | 'targets'
   | 'reports'
   | 'audit'
@@ -76,16 +80,48 @@ const ROLE_CODES: Readonly<Record<RoleCode, WorkspaceRole>> = {
   [ROLE.employee]: 'employee',
   [ROLE.deptManager]: 'departmentManager',
   [ROLE.branchManager]: 'branchManager',
-  [ROLE.hrOfficer]: 'hr',
   [ROLE.verifier]: 'qa',
   [ROLE.systemAdmin]: 'admin',
 };
+
+const WORKSPACE_TO_ROLE_CODE: Readonly<Record<WorkspaceRole, RoleCode>> = {
+  employee: ROLE.employee,
+  departmentManager: ROLE.deptManager,
+  branchManager: ROLE.branchManager,
+  qa: ROLE.verifier,
+  admin: ROLE.systemAdmin,
+};
+
+export function workspaceForRoleCode(code: string): WorkspaceRole | null {
+  return ROLE_CODES[code.trim().toUpperCase() as RoleCode] ?? null;
+}
+
+export function roleCodeForWorkspace(workspace: WorkspaceRole): RoleCode {
+  return WORKSPACE_TO_ROLE_CODE[workspace];
+}
+
+export function menuItemsForPermission(permissionCode: string): MenuKey[] {
+  const normalized = permissionCode.trim().toUpperCase();
+  const matches: MenuKey[] = [];
+  for (const item of ITEMS) {
+    const all = [item, ...(item.children ?? [])];
+    for (const candidate of all) {
+      if (!candidate.permission) continue;
+      const required = [candidate.permission].flat().map((code) => code.toUpperCase());
+      if (required.includes(normalized)) {
+        matches.push(candidate.id);
+      }
+    }
+  }
+  return matches;
+}
 
 export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
   employee: [
     'overview',
     'myWork',
     'mySubmissions',
+    'myCampaigns',
     'myPerformance',
     'myTargets',
     'appeals',
@@ -99,9 +135,11 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'handoverDelegation',
     'reviewVerify',
     'reconciliation',
+    'myPerformance',
     'teamPerformance',
     'departmentPerformance',
-    'targetOverview',
+    'businessObjectives',
+    'targetAllocation',
     'targetsAndCampaigns',
     'appeals',
     'notifications',
@@ -117,18 +155,12 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'reconciliation',
     'branchPerformance',
     'departmentPerformance',
-    'targetOverview',
+    'businessObjectives',
+    'targetPlan',
     'targetsAndCampaigns',
     'kpiDefinitions',
-    'appeals',
-    'notifications',
-    'myProfile',
-  ],
-  hr: [
-    'overview',
-    'employees',
-    'organization',
-    'employeeData',
+    'evaluationProfiles',
+    'workTypes',
     'appeals',
     'notifications',
     'myProfile',
@@ -148,9 +180,12 @@ export const ROLE_MENUS: Readonly<Record<WorkspaceRole, readonly MenuKey[]>> = {
     'overview',
     'accounts',
     'rolesPermissions',
+    'permissionSetup',
     'accessPolicies',
+    'businessObjectives',
     'workTypes',
     'kpiDefinitions',
+    'evaluationProfiles',
     'systemConfiguration',
     'systemParameters',
     'rankingStudio',
@@ -166,6 +201,12 @@ const ITEMS: readonly NavigationItem[] = [
   { id: 'overview', icon: 'dashboard', route: '/home' },
   { id: 'myWork', icon: 'myWork', route: '/my-work', permission: 'WORK_READ' },
   { id: 'mySubmissions', icon: 'mySubmissions', route: '/submissions', permission: 'WORK_READ' },
+  {
+    id: 'myCampaigns',
+    icon: 'targetsAndCampaigns',
+    route: '/my-campaigns',
+    permission: 'CAMPAIGN_CONTACT',
+  },
   { id: 'myTargets', icon: 'targetsAndCampaigns', route: '/my-targets' },
   { id: 'myPerformance', icon: 'myPerformance', route: '/my-evaluation' },
   { id: 'appeals', icon: 'reportsComplaints', route: '/appeals' },
@@ -211,9 +252,17 @@ const ITEMS: readonly NavigationItem[] = [
   },
   { id: 'teamPerformance', icon: 'teamPerformance', route: '/evaluations' },
   {
-    id: 'targetOverview',
+    // SCR-STRAT-04 year plan: `/target-setup` is the plan list; a year opens at `/target-setup/:year`.
+    id: 'targetPlan',
     icon: 'targetsAndCampaigns',
-    route: '/target-overview',
+    route: '/target-setup',
+    permission: 'TARGET_MANAGE',
+  },
+  {
+    // The department manager's employee targets (year list → split, re-split, transfer).
+    id: 'targetAllocation',
+    icon: 'targetsAndCampaigns',
+    route: '/target-allocation',
     permission: 'TARGET_MANAGE',
   },
   {
@@ -243,7 +292,13 @@ const ITEMS: readonly NavigationItem[] = [
   { id: 'riskEvents', icon: 'riskEvents', route: '/risk-events', permission: 'RISK_EVENT_READ' },
   { id: 'reportsAnalytics', icon: 'reportsAnalytics', permission: 'EVALUATION_READ' },
   { id: 'accounts', icon: 'people', route: '/user-accounts' },
-  { id: 'rolesPermissions', icon: 'people', route: '/roles' },
+  { id: 'rolesPermissions', icon: 'people', route: '/roles', permission: 'ROLE_UPDATE' },
+  {
+    id: 'permissionSetup',
+    icon: 'shield',
+    route: '/role-permissions',
+    permission: 'ROLE_UPDATE',
+  },
   { id: 'accessPolicies', icon: 'accessPolicies' },
   { id: 'systemConfiguration', icon: 'systemConfiguration', route: '/sidebar-settings' },
   { id: 'systemParameters', icon: 'sliders', route: '/system-parameters' },
@@ -266,7 +321,19 @@ const ITEMS: readonly NavigationItem[] = [
     // The System Admin maintains the catalog; the Branch Manager approves it.
     permission: ['KPI_MANAGE', 'KPI_APPROVE'],
   },
+  {
+    id: 'evaluationProfiles',
+    icon: 'auditReview',
+    route: '/evaluation-profiles',
+    permission: 'KPI_READ',
+  },
   { id: 'workTypes', icon: 'myWork', route: '/work-types' },
+  {
+    id: 'businessObjectives',
+    icon: 'target',
+    route: '/business-objectives',
+    permission: 'OBJECTIVE_READ',
+  },
   { id: 'targets', icon: 'targetsAndCampaigns', permission: 'TARGET_MANAGE' },
   { id: 'reports', icon: 'reportsAnalytics', permission: 'EVALUATION_READ' },
   { id: 'audit', icon: 'auditReview' },
@@ -288,6 +355,7 @@ export class NavigationService {
     '/system-parameters',
     '/ranking-studio',
     '/roles',
+    '/role-permissions',
     '/user-accounts',
     '/audit-logs',
   ];
@@ -296,13 +364,17 @@ export class NavigationService {
     '/my-work',
     '/work-monitor',
     '/my-targets',
+    '/my-campaigns',
     '/my-evaluation',
+    '/evaluations',
     '/departments',
     '/department-performance',
     '/branch-performance',
+    '/branch-performance/evaluations',
     '/employee-detail',
     '/employee-profile',
     '/work-types',
+    '/business-objectives',
     '/evaluation-profiles',
     '/work-type-detail',
     '/review-verify',
@@ -313,11 +385,13 @@ export class NavigationService {
     '/notifications',
     '/kpi-definitions',
     '/campaigns',
-    '/target-overview',
+    '/target-allocation',
+    '/target-setup',
     '/sidebar-settings',
     '/system-parameters',
     '/ranking-studio',
     '/roles',
+    '/role-permissions',
     '/user-accounts',
     '/audit-logs',
   ];
@@ -409,7 +483,9 @@ export class NavigationService {
     );
     return this.buildItems(ids, routes).filter(
       (item) =>
-        (!['systemConfiguration', 'systemParameters', 'rankingStudio'].includes(item.id) ||
+        (!['systemConfiguration', 'systemParameters', 'rankingStudio', 'permissionSetup'].includes(
+          item.id,
+        ) ||
           this.isAdmin()) &&
         (!item.permission || [item.permission].flat().some((code) => permissions.has(code))),
     );

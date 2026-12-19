@@ -34,8 +34,38 @@
   color: #0f172a;
 }
 
+.panel-kpi,
+.panel-ops {
+  min-height: 0;
+  max-height: 680px;
+}
+
 .kpi-table-wrap {
-  overflow-x: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
 }
 
 .kpi-table {
@@ -44,6 +74,10 @@
   font-size: 13px;
 
   thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
     border-bottom: 1px solid #e2e8f0;
     color: #64748b;
     font:
@@ -172,6 +206,16 @@
     padding-left: 32px;
     color: #475569;
   }
+
+  tr.focus-kpi-row td.td-label {
+    font-weight: 700;
+    color: #dc2626;
+  }
+}
+
+.focus-kpi-star {
+  color: #dc2626;
+  margin-right: 4px;
 }
 
 .group-swatch {

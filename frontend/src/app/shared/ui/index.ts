@@ -1,5 +1,11 @@
+export { BulkSubmitBarComponent } from './bulk-submit-bar.component';
+export { CompareSliderComponent } from './compare-slider.component';
+export type { ComparePeriodMode } from './compare-slider.component';
 export { ConfirmSaveDialogComponent } from './confirm-save-dialog.component';
 export { initials } from './display';
+export { KpiFocusComponent } from './kpi-focus.component';
+export { MetricCardComponent } from './metric-card.component';
+export { RiskSummaryCardComponent } from './risk-summary-card.component';
 export { StatusBadgeComponent } from './status-badge.component';
 export type { StatusBadgeTone } from './status-badge.component';
 export { TablePaginationComponent } from './table-pagination.component';

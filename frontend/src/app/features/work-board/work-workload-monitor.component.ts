@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import {
   EMPTY,
   Observable,
@@ -22,11 +23,14 @@ import {
   reduce,
   switchMap,
 } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { DepartmentMember, DepartmentSummary } from '../../core/department.models';
 import { DepartmentService } from '../../core/department.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { FULL_ACCESS_PERMISSION, normalizePermission } from '../../core/organization.guard';
 import { WorkListItem, WorkStatus } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { SelectOption, UiSelectComponent } from '../../shared/ui';
 import { businessClock, dateOnly, daysOverdue } from './work-board.utils';
 
 export type MonitorPeriod = 'all' | 'week' | 'month' | 'quarter';
@@ -58,36 +62,36 @@ export interface OverdueAlertRow {
 const MONITOR_PAGE_SIZE = 100;
 const MS_PER_DAY = 86_400_000;
 const IN_PROGRESS_GROUP: ReadonlySet<WorkStatus> = new Set([
-  'New',
-  'InProgress',
-  'HandedOver',
-  'Rejected',
-  'Submitted',
+  'NEW',
+  'IN_PROGRESS',
+  'HANDED_OVER',
+  'REJECTED',
+  'SUBMITTED',
 ]);
-const COMPLETED_GROUP: ReadonlySet<WorkStatus> = new Set(['Verified', 'Done']);
+const COMPLETED_GROUP: ReadonlySet<WorkStatus> = new Set(['VERIFIED', 'DONE']);
 const OPEN_GROUP: ReadonlySet<WorkStatus> = new Set([
-  'New',
-  'InProgress',
-  'HandedOver',
-  'Rejected',
-  'Submitted',
-  'Overdue',
+  'NEW',
+  'IN_PROGRESS',
+  'HANDED_OVER',
+  'REJECTED',
+  'SUBMITTED',
+  'OVERDUE',
 ]);
 const FUNNEL_STARTED_GROUP: ReadonlySet<WorkStatus> = new Set([
-  'InProgress',
-  'HandedOver',
-  'Rejected',
-  'Overdue',
-  'Submitted',
-  'Verified',
-  'Done',
+  'IN_PROGRESS',
+  'HANDED_OVER',
+  'REJECTED',
+  'OVERDUE',
+  'SUBMITTED',
+  'VERIFIED',
+  'DONE',
 ]);
-const FUNNEL_SUBMITTED_GROUP: ReadonlySet<WorkStatus> = new Set(['Submitted', 'Verified', 'Done']);
+const FUNNEL_SUBMITTED_GROUP: ReadonlySet<WorkStatus> = new Set(['SUBMITTED', 'VERIFIED', 'DONE']);
 const DEADLINE_EXEMPT_GROUP: ReadonlySet<WorkStatus> = new Set([
-  'Submitted',
-  'Verified',
-  'Done',
-  'Cancelled',
+  'SUBMITTED',
+  'VERIFIED',
+  'DONE',
+  'CANCELLED',
 ]);
 
 function dayNumber(date: string): number {
@@ -123,7 +127,7 @@ export function isMonitorWorkOverdue(
   item: Pick<WorkListItem, 'status' | 'plannedEndDate'>,
   today: string,
 ): boolean {
-  if (item.status === 'Overdue') return true;
+  if (item.status === 'OVERDUE') return true;
   if (DEADLINE_EXEMPT_GROUP.has(item.status)) return false;
   return daysOverdue(item.plannedEndDate, today) > 0;
 }
@@ -136,7 +140,7 @@ export function isMonitorWorkOverdue(
 @Component({
   selector: 'app-work-workload-monitor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, UiSelectComponent],
   templateUrl: './work-workload-monitor.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -148,7 +152,16 @@ export function isMonitorWorkOverdue(
 export class WorkWorkloadMonitorComponent extends LocalizedComponent {
   private readonly worksApi = inject(WorkService);
   private readonly departmentsApi = inject(DepartmentService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly canComposeNotice = computed(() =>
+    (this.auth.currentUser()?.permissions ?? []).some((code) => {
+      const normalized = normalizePermission(code);
+      return normalized === 'NOTIFICATION_SEND' || normalized === FULL_ACCESS_PERMISSION;
+    }),
+  );
 
   readonly defaultDepartmentId = input.required<string>();
   readonly now = input<Date>(new Date());
@@ -173,13 +186,29 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     { value: 'quarter', key: 'work.monitor.periodQuarter' },
   ];
 
+  protected readonly departmentSelectOptions = computed<SelectOption<string>[]>(() =>
+    this.departments().map((dept) => ({ value: dept.id, label: dept.name })),
+  );
+
+  protected readonly periodSelectOptions = computed<SelectOption<MonitorPeriod>[]>(() => {
+    this.i18n.currentLanguage();
+    return this.periodOptions.map((opt) => ({
+      value: opt.value,
+      label: this.i18n.translate(opt.key),
+    }));
+  });
+
+  protected readonly singleDepartmentName = computed(() =>
+    this.departments().length === 1 ? this.departments()[0].name : null,
+  );
+
   protected readonly today = computed(() => businessClock(this.now()).date);
 
   protected readonly activeWorks = computed(() => {
     const today = this.today();
     const period = this.period();
     return this.workItems().filter(
-      (item) => item.status !== 'Cancelled' && isWorkInMonitorPeriod(item, period, today),
+      (item) => item.status !== 'CANCELLED' && isWorkInMonitorPeriod(item, period, today),
     );
   });
 
@@ -188,6 +217,7 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     const today = this.today();
     const total = items.length;
     const inProgress = items.filter((item) => IN_PROGRESS_GROUP.has(item.status)).length;
+    const inProgressPercent = total > 0 ? Math.round((inProgress / total) * 100) : 0;
     const completed = items.filter((item) => COMPLETED_GROUP.has(item.status)).length;
     const completedPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
     const overdue = items.filter((item) => isMonitorWorkOverdue(item, today)).length;
@@ -200,6 +230,7 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
       total,
       employeeCount,
       inProgress,
+      inProgressPercent,
       completed,
       completedPercent,
       overdue,
@@ -309,6 +340,11 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     });
   });
 
+  protected readonly visibleEmployeeLoads = computed((): EmployeeLoadRow[] => {
+    const rows = this.employeeLoads();
+    return this.overdueFilterOnly() ? rows.filter((row) => row.overdueCount > 0) : rows;
+  });
+
   protected readonly overdueAlerts = computed((): OverdueAlertRow[] => {
     const today = this.today();
     return this.activeWorks()
@@ -384,6 +420,7 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
   }
 
   protected toggleOverdueFilter(): void {
+    if (this.summary().overdue === 0 && !this.overdueFilterOnly()) return;
     this.overdueFilterOnly.update((current) => !current);
     if (this.overdueFilterOnly()) {
       document
@@ -392,8 +429,17 @@ export class WorkWorkloadMonitorComponent extends LocalizedComponent {
     }
   }
 
+  protected clearOverdueFilter(): void {
+    this.overdueFilterOnly.set(false);
+  }
+
   protected retry(): void {
     this.reloadTrigger.next();
+  }
+
+  protected openAnnouncementComposer(): void {
+    if (!this.canComposeNotice()) return;
+    void this.router.navigate(['/work-announcements']);
   }
 
   protected overdueMetaText(alert: OverdueAlertRow): string {

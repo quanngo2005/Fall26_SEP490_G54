@@ -89,6 +89,18 @@ public sealed class EvaluationProfilesController(IEvaluationProfileService servi
         return Ok(ApiResponse.Ok("Cập nhật trạng thái hồ sơ đánh giá thành công.", HttpContext.TraceIdentifier));
     }
 
+    [HttpPost("submit-batch")]
+    [HasPermission("kpi", "manage", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> SubmitBatch(
+        [FromBody] SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.SubmitBatchAsync(dto, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý gửi duyệt hàng loạt hồ sơ đánh giá hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
     [HttpPost("{id:guid}/approve")]
     [HasPermission("evaluation-profile", "approve", "All")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]

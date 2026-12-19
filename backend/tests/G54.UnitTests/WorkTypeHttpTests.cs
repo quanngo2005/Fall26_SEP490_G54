@@ -73,13 +73,13 @@ public sealed class WorkTypeHttpTests(ObjectiveKpiTargetFixture api)
     public async Task UC83_03_CreateWorkType_Returns201WithKpiMapping()
     {
         var kpi = await api.NewKpiAsync();
-        var result = await api.SendAsync("UC83-03", HttpMethod.Post, "/work-types", "admin", Body(productCode: $"P{Guid.NewGuid():N}"[..10], kpis: Kpi(kpi)));
+        var result = await api.SendAsync("UC83-03", HttpMethod.Post, "/work-types", "admin", Body(productCode: $"P{Guid.NewGuid():N}"[..10], kpis: Kpi(kpi, 1.5m)));
         Assert.Equal(201, result.Code);
         Assert.NotNull(result.Location);
         Assert.Equal("ACTIVE", result.Data.GetProperty("status").GetString());
         var mapping = Assert.Single(result.Data.GetProperty("kpis").EnumerateArray());
         Assert.Equal(kpi, mapping.GetProperty("kpiDefinitionId").GetGuid());
-        Assert.Equal(1.5m, mapping.GetProperty("multiplier").GetDecimal());
+        Assert.Equal(1m, mapping.GetProperty("multiplier").GetDecimal());
     }
 
     [Fact]

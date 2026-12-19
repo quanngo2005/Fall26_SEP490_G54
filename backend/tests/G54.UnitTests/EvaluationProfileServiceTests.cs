@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Models;
 using G54.BLL.Dtos.EvaluationProfile;
 using G54.BLL.Services;
 using G54.DAL;
@@ -23,7 +24,7 @@ public sealed class EvaluationProfileServiceTests
         return (db, new EvaluationProfileService(db, NullLogger<EvaluationProfileService>.Instance));
     }
 
-    private static JobPosition AddPosition(AppDbContext db, string code = "TELLER", RecordStatus status = RecordStatus.Active)
+    private static JobPosition AddPosition(AppDbContext db, string code = "QA", RecordStatus status = RecordStatus.Active)
     {
         var position = new JobPosition
         {
@@ -32,6 +33,7 @@ public sealed class EvaluationProfileServiceTests
             Title = $"Title {code}",
             Status = status,
             UpdatedAt = DateTimeOffset.UtcNow,
+            KpiDefinitions = db.KpiDefinitions.ToList(),
         };
         db.JobPositions.Add(position);
         db.SaveChanges();
@@ -68,6 +70,7 @@ public sealed class EvaluationProfileServiceTests
             Direction = KpiDirection.HigherBetter,
             Status = KpiStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            JobPositions = db.JobPositions.ToList(),
         };
         db.KpiDefinitions.Add(kpi);
         db.SaveChanges();
@@ -99,7 +102,7 @@ public sealed class EvaluationProfileServiceTests
     private static CreateEvaluationProfileDto CreateDto(
         JobPosition position,
         List<EvaluationProfileItemInputDto> items,
-        string code = "TELLER",
+        string code = "QA",
         DateOnly? from = null,
         DateOnly? to = null) => new()
         {
@@ -141,7 +144,7 @@ public sealed class EvaluationProfileServiceTests
         JobPosition position,
         Kpi a,
         Kpi b,
-        string code = "TELLER",
+        string code = "QA",
         DateOnly? from = null,
         DateOnly? to = null)
     {
@@ -178,12 +181,12 @@ public sealed class EvaluationProfileServiceTests
 
             var result = await service.CreateProfileAsync(CreateDto(position, [Item(b, 40, 2), Item(a, 60, 1)]) with
             {
-                Code = "  TELLER  ",
-                Name = "  Teller profile  ",
+                Code = "  QA  ",
+                Name = "  QA profile  ",
             });
 
-            Assert.Equal("TELLER", result.Code);
-            Assert.Equal("Teller profile", result.Name);
+            Assert.Equal("QA", result.Code);
+            Assert.Equal("QA profile", result.Name);
             Assert.Equal(1, result.Version);
             Assert.Equal("DRAFT", result.Status);
             Assert.False(result.IsInUse);
@@ -233,7 +236,7 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var first = AddPosition(db, "TELLER");
+            var first = AddPosition(db, "QA");
             var second = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             await service.CreateProfileAsync(CreateDto(first, [Item(a, 100)]));
@@ -475,22 +478,22 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var teller = AddPosition(db, "TELLER");
+            var qa = AddPosition(db, "QA");
             var sales = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             var b = AddGroup(db, "B");
-            await CreateActiveAsync(service, teller, a, b, "TELLER_STD");
+            await CreateActiveAsync(service, qa, a, b, "QA_STD");
             await service.CreateProfileAsync(CreateDto(sales, [Item(a, 100)], "SALES_STD", Jan1));
             await service.CreateProfileAsync(CreateDto(sales, [Item(a, 100)], "SALES_NEW", Jul1));
 
             var byKeyword = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Keyword = "SALES" });
             var byStatus = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Status = "active" });
-            var byPosition = await service.GetProfilesAsync(new EvaluationProfileFilterDto { JobPositionId = teller.Id });
+            var byPosition = await service.GetProfilesAsync(new EvaluationProfileFilterDto { JobPositionId = qa.Id });
             var paged = await service.GetProfilesAsync(new EvaluationProfileFilterDto { Page = 2, PageSize = 2 });
 
             Assert.Equal(2, byKeyword.TotalCount);
-            Assert.Equal("TELLER_STD", Assert.Single(byStatus.Items).Code);
-            Assert.Equal("TELLER_STD", Assert.Single(byPosition.Items).Code);
+            Assert.Equal("QA_STD", Assert.Single(byStatus.Items).Code);
+            Assert.Equal("QA_STD", Assert.Single(byPosition.Items).Code);
             Assert.Equal(3, paged.TotalCount);
             Assert.Single(paged.Items);
             Assert.Equal(2, paged.Page);
@@ -747,11 +750,11 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var teller = AddPosition(db, "TELLER");
+            var qa = AddPosition(db, "QA");
             var sales = AddPosition(db, "SALES");
             var a = AddGroup(db, "A");
             var b = AddGroup(db, "B");
-            await CreateActiveAsync(service, teller, a, b, "ONE");
+            await CreateActiveAsync(service, qa, a, b, "ONE");
 
             var other = await CreateActiveAsync(service, sales, a, b, "TWO");
 
@@ -1194,7 +1197,7 @@ public sealed class EvaluationProfileServiceTests
 
             Assert.Equal("Renamed", result.Name);
             Assert.Equal(new DateOnly(2026, 12, 31), result.EffectiveTo);
-            Assert.Equal("TELLER", result.Code);
+            Assert.Equal("QA", result.Code);
             Assert.Equal(1, result.Version);
             Assert.Equal("DRAFT", result.Status);
             Assert.Equal(["B", "C"], result.Items.Select(i => i.Name));
@@ -1230,6 +1233,35 @@ public sealed class EvaluationProfileServiceTests
         var definition = await db.KpiDefinitions.SingleAsync(k => k.Id == kpi.Id);
         definition.Status = status;
         await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Create_RequiresEveryKpiToBeLinkedToTheJobPosition()
+    {
+        var (db, service) = CreateEnvironment();
+        using (db)
+        {
+            var position = AddPosition(db);
+            var kpi = AddGroup(db, "KPI_X");
+            var definition = await db.KpiDefinitions.SingleAsync(k => k.Id == kpi.Id);
+            definition.JobPositions.Remove(position);
+            await db.SaveChangesAsync();
+            var dto = CreateDto(position, [Item(kpi, 100)]);
+
+            var exception = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateProfileAsync(dto));
+
+            Assert.Equal(422, exception.StatusCode);
+            Assert.Equal(ErrorCodes.EvaluationProfileKpiNotForPosition, exception.ErrorCode);
+            Assert.Contains(kpi.Code, exception.Message, StringComparison.Ordinal);
+            Assert.Contains(position.Code, exception.Message, StringComparison.Ordinal);
+            Assert.Empty(db.EvaluationProfiles);
+
+            definition.JobPositions.Add(position);
+            await db.SaveChangesAsync();
+
+            var created = await service.CreateProfileAsync(dto);
+            Assert.Equal(kpi.Id, Assert.Single(Assert.Single(created.Items).Children).KpiDefinitionId);
+        }
     }
 
     [Theory]
@@ -1569,7 +1601,7 @@ public sealed class EvaluationProfileServiceTests
         var (db, service) = CreateEnvironment();
         using (db)
         {
-            var position = AddPosition(db, "TELLER");
+            var position = AddPosition(db, "QA");
             var other = AddPosition(db, "SALES");
             var created = await service.CreateProfileAsync(CreateDto(position, FullItems(AddGroup(db, "A"), AddGroup(db, "B"))));
             MarkInUse(db, created.Id);
@@ -1655,6 +1687,90 @@ public sealed class EvaluationProfileServiceTests
         using (db)
         {
             await Assert.ThrowsAsync<NotFoundException>(() => service.DeleteProfileAsync(Guid.NewGuid()));
+        }
+    }
+
+    // ----- Batch Submit --------------------------------------------------------------------
+
+    [Fact]
+    public async Task SubmitBatch_ValidDraftAndRejectedProfiles_SubmitsThemAndReportsIncompleteOrActive()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var db = new AppDbContext(options);
+        var notifier = new RecordingNotifier();
+        var service = new EvaluationProfileService(db, NullLogger<EvaluationProfileService>.Instance, notifier);
+
+        var dept = new Department { Id = Guid.NewGuid(), Code = "BR1", Name = "Branch", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos1 = AddPosition(db, "POS1");
+        var pos2 = AddPosition(db, "POS2");
+        var pos3 = AddPosition(db, "POS3");
+        var pos4 = AddPosition(db, "POS4");
+        var bmEmp = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "BM1",
+            FullName = "Branch Manager",
+            Email = "bm@local",
+            DepartmentId = dept.Id,
+            JobPositionId = pos1.Id,
+            HireDate = Jan1,
+            Status = EmployeeStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm@local", PasswordHash = "x", UpdatedAt = DateTimeOffset.UtcNow };
+        var bmRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.BranchManager, Name = "BM", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        db.Departments.Add(dept);
+        db.Employees.Add(bmEmp);
+        db.Accounts.Add(bmAcc);
+        db.Roles.Add(bmRole);
+        db.UserRoles.Add(new UserRole { AccountId = bmAcc.Id, RoleId = bmRole.Id, UpdatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+
+        var kpiA = AddGroup(db, "A");
+        var kpiB = AddGroup(db, "B");
+        var validDraft = await service.CreateProfileAsync(CreateDto(pos1, FullItems(kpiA, kpiB), code: "PROF-1"));
+        var rejected = await service.CreateProfileAsync(CreateDto(pos2, FullItems(kpiA, kpiB), code: "PROF-2"));
+        await service.ChangeStatusAsync(rejected.Id, Status("PENDING_APPROVAL"));
+        await service.RejectProfileAsync(rejected.Id, new RejectEvaluationProfileDto { Reason = "Need fix" });
+        var incomplete = await service.CreateProfileAsync(CreateDto(pos3, [Item(kpiA, 60, 1)], code: "PROF-INC"));
+        var active = await CreateActiveAsync(service, pos4, kpiA, kpiB, code: "PROF-ACT");
+        var missingId = Guid.NewGuid();
+
+        var result = await service.SubmitBatchAsync(
+            new SubmitBatchRequestDto { Ids = [validDraft.Id, rejected.Id, incomplete.Id, active.Id, missingId] });
+
+        Assert.Equal(2, result.SucceededCount);
+        Assert.Equal(3, result.FailedCount);
+        Assert.Equal([validDraft.Id, rejected.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Id == incomplete.Id && f.Code == "PROF-INC");
+        Assert.Contains(result.Failed, f => f.Id == active.Id && f.Code == "PROF-ACT");
+        Assert.Contains(result.Failed, f => f.Id == missingId && f.Code is null);
+
+        var p1 = (await service.GetProfileByIdAsync(validDraft.Id))!;
+        var p2 = (await service.GetProfileByIdAsync(rejected.Id))!;
+        Assert.Equal("PENDING_APPROVAL", p1.Status);
+        Assert.Equal("PENDING_APPROVAL", p2.Status);
+        Assert.Null(p2.RejectReason);
+
+        var notice = Assert.Single(notifier.Drafts);
+        Assert.Equal(bmEmp.Id, notice.RecipientEmployeeId);
+        Assert.Contains("2 hồ sơ", notice.Title);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_EmptyOrOverLimit_ThrowsValidationException()
+    {
+        var (db, service) = CreateEnvironment();
+        using (db)
+        {
+            await Assert.ThrowsAsync<ValidationException>(
+                () => service.SubmitBatchAsync(new SubmitBatchRequestDto { Ids = [] }));
+
+            var overLimit = Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToList();
+            await Assert.ThrowsAsync<ValidationException>(
+                () => service.SubmitBatchAsync(new SubmitBatchRequestDto { Ids = overLimit }));
         }
     }
 }

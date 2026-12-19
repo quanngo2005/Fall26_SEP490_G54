@@ -24,6 +24,15 @@
       </div>
       <div class="modal-body">
         <div class="field">
+          <label for="created-username">{{t.username}}</label>
+          <div class="password-row">
+            <input id="created-username" class="input mono" readonly [value]="result.username" />
+            <button type="button" class="button button-secondary" (click)="copyUsername()">
+              {{copiedUsername() ? t.copied : t.copy}}
+            </button>
+          </div>
+        </div>
+        <div class="field">
           <label for="temp-password">{{t.tempPassword}}</label>
           <div class="password-row">
             <input
@@ -54,9 +63,9 @@
             {{isEdit() ? t.editTitle + ' · ' + account()!.username : t.createTitle}}
           </h2>
           @if (!isEdit()) {
-            <p class="modal-subtitle">SCR-ADM-01-M1 · {{t.createSubtitle}}</p>
-          } @else {
-            <p class="modal-subtitle">SCR-ADM-02-M1</p>
+            <p class="modal-subtitle">
+              {{isManual() ? t.createSubtitleManual : t.createSubtitle}}
+            </p>
           }
         </div>
         <button type="button" class="modal-close" (click)="close()" [attr.aria-label]="t.close">
@@ -90,61 +99,178 @@
               </div>
             </div>
           } @else {
-            <div class="field">
-              <label for="account-employee-trigger"
-                >{{t.employee}} <span class="req">*</span></label
+            <div class="mode-switch" role="tablist" [attr.aria-label]="t.createTitle">
+              <button
+                type="button"
+                id="account-mode-existing"
+                role="tab"
+                class="mode-btn"
+                [class.is-active]="!isManual()"
+                [attr.aria-selected]="!isManual()"
+                (click)="setCreateMode('existing')"
               >
-              <app-ui-select
-                id="account-employee"
-                triggerId="account-employee-trigger"
-                class="full-select"
-                [options]="employeeSelectOptions()"
-                [value]="employeeId()"
-                [placeholder]="t.employeePlaceholder"
-                [ariaLabel]="t.employee"
-                [disabled]="loadingEmployees()"
-                (valueChange)="selectEmployee($event)"
-              />
-              @if (employeeError(); as message) {
-                <p class="field-error" role="alert">{{message}}</p>
-              } @else if (employeesFailed()) {
-                <p class="field-error" role="alert">
-                  {{t.loadError}}
-                  <button type="button" class="link-button" (click)="loadEmployees()">
-                    {{t.retry}}
-                  </button>
-                </p>
-              } @else if (!loadingEmployees() && !eligible().length) {
-                <p class="field-hint">{{t.noEligible}}</p>
-              } @else {
-                <p class="field-hint">{{t.employeeHint}}</p>
-              }
+                {{t.modeExisting}}
+              </button>
+              <button
+                type="button"
+                id="account-mode-manual"
+                role="tab"
+                class="mode-btn"
+                [class.is-active]="isManual()"
+                [attr.aria-selected]="isManual()"
+                (click)="setCreateMode('manual')"
+              >
+                {{t.modeManual}}
+              </button>
             </div>
 
-            @if (employee(); as item) {
-              <dl class="employee-card">
-                <div>
-                  <dt>{{t.department}}</dt>
-                  <dd>{{item.departmentName}}</dd>
+            @if (!isManual()) {
+              <div class="field">
+                <label for="account-employee-trigger"
+                  >{{t.employee}} <span class="req">*</span></label
+                >
+                <app-ui-select
+                  id="account-employee"
+                  triggerId="account-employee-trigger"
+                  class="full-select"
+                  [options]="employeeSelectOptions()"
+                  [value]="employeeId()"
+                  [placeholder]="t.employeePlaceholder"
+                  [ariaLabel]="t.employee"
+                  [disabled]="loadingEmployees()"
+                  (valueChange)="selectEmployee($event)"
+                />
+                @if (employeeError(); as message) {
+                  <p class="field-error" role="alert">{{message}}</p>
+                } @else if (employeesFailed()) {
+                  <p class="field-error" role="alert">
+                    {{t.loadError}}
+                    <button type="button" class="link-button" (click)="loadEmployees()">
+                      {{t.retry}}
+                    </button>
+                  </p>
+                } @else if (!loadingEmployees() && !eligible().length) {
+                  <p class="field-hint">{{t.noEligible}}</p>
+                } @else {
+                  <p class="field-hint">{{t.employeeHint}}</p>
+                }
+              </div>
+
+              @if (employee(); as item) {
+                <dl class="employee-card">
+                  <div>
+                    <dt>{{t.email}}</dt>
+                    <dd>{{item.email}}</dd>
+                  </div>
+                  @if (item.branchName) {
+                    <div>
+                      <dt>{{t.branch}}</dt>
+                      <dd>{{item.branchName}}</dd>
+                    </div>
+                  }
+                  <div>
+                    <dt>{{t.department}}</dt>
+                    <dd>{{item.departmentName}}</dd>
+                  </div>
+                  <div>
+                    <dt>{{t.source}}</dt>
+                    <dd>{{item.source}}</dd>
+                  </div>
+                </dl>
+              }
+            } @else {
+              <div class="form-grid">
+                <div class="field full">
+                  <label for="manual-full-name">{{t.fullName}} <span class="req">*</span></label>
+                  <input
+                    id="manual-full-name"
+                    class="input"
+                    name="fullName"
+                    maxlength="200"
+                    autocomplete="off"
+                    [class.is-invalid]="fullNameError()"
+                    [ngModel]="fullName()"
+                    (ngModelChange)="setFullName($event)"
+                  />
+                  @if (fullNameError(); as message) {
+                    <p class="field-error" role="alert">{{message}}</p>
+                  }
                 </div>
-                <div>
-                  <dt>{{t.position}}</dt>
-                  <dd>{{item.jobPositionTitle ?? '—'}}</dd>
+                <div class="field full">
+                  <label for="manual-email">{{t.emailUsername}} <span class="req">*</span></label>
+                  <div
+                    class="email-input-group"
+                    [class.is-invalid]="emailError() || availabilityState() === 'taken'"
+                  >
+                    <input
+                      id="manual-email"
+                      class="input"
+                      type="text"
+                      name="email"
+                      maxlength="50"
+                      autocomplete="off"
+                      [placeholder]="t.emailUsernamePlaceholder"
+                      [ngModel]="email()"
+                      (ngModelChange)="setEmail($event)"
+                    />
+                    @if (!email().includes('@')) {
+                      <span class="input-suffix">{{defaultEmailDomain}}</span>
+                    }
+                  </div>
+                  @if (emailError(); as message) {
+                    <p class="field-error" role="alert">{{message}}</p>
+                  } @else if (availabilityState() === 'checking') {
+                    <p class="field-hint">{{t.checkingAvailability}}</p>
+                  } @else if (availabilityState() === 'available') {
+                    <p class="field-success" role="status">✓ {{t.emailAvailable}}</p>
+                  } @else if (emailTakenMessage(); as takenMsg) {
+                    <p class="field-error availability-row" role="alert">
+                      <span>{{takenMsg}}</span>
+                      <button type="button" class="link-button" (click)="applySuggestedEmail()">
+                        {{t.useSuggestion}}
+                      </button>
+                    </p>
+                  }
                 </div>
-                <div>
-                  <dt>{{t.email}}</dt>
-                  <dd>{{item.email}}</dd>
+                @if (branches().length > 0) {
+                  <div class="field full">
+                    <label for="manual-branch-trigger">{{t.branch}}</label>
+                    <app-ui-select
+                      id="manual-branch"
+                      triggerId="manual-branch-trigger"
+                      class="full-select"
+                      [options]="branchSelectOptions()"
+                      [value]="branchId()"
+                      [placeholder]="t.branchPlaceholder"
+                      [ariaLabel]="t.branch"
+                      (valueChange)="onBranchChange($event)"
+                    />
+                  </div>
+                }
+                <div class="field full">
+                  <label for="manual-department-trigger"
+                    >{{t.department}} <span class="req">*</span></label
+                  >
+                  <app-ui-select
+                    id="manual-department"
+                    triggerId="manual-department-trigger"
+                    class="full-select"
+                    [options]="departmentSelectOptions()"
+                    [value]="departmentId()"
+                    [placeholder]="t.departmentPlaceholder"
+                    [ariaLabel]="t.department"
+                    (valueChange)="onDepartmentChange($event)"
+                  />
+                  @if (departmentError(); as message) {
+                    <p class="field-error" role="alert">{{message}}</p>
+                  }
                 </div>
-                <div>
-                  <dt>{{t.source}}</dt>
-                  <dd>{{item.source}}</dd>
-                </div>
-              </dl>
+              </div>
             }
           }
 
           <div class="form-grid">
-            @if (!isEdit()) {
+            @if (!isEdit() && !isManual()) {
               <div class="field">
                 <label for="account-username">{{t.username}} <span class="req">*</span></label>
                 <input
@@ -162,7 +288,7 @@
                 }
               </div>
             }
-            <div class="field" [class.full]="isEdit()">
+            <div class="field" [class.full]="isEdit() || isManual()">
               <label for="account-role-trigger">{{t.role}} <span class="req">*</span></label>
               <app-ui-select
                 id="account-role"
@@ -172,7 +298,7 @@
                 [value]="roleId()"
                 [placeholder]="t.rolePlaceholder"
                 [ariaLabel]="t.role"
-                (valueChange)="roleId.set($event)"
+                (valueChange)="onRoleChange($event)"
               />
               @if (roleError(); as message) {
                 <p class="field-error" role="alert">{{message}}</p>
@@ -180,21 +306,39 @@
                 <p class="field-hint">{{t.roleHint}}</p>
               }
             </div>
+            @if (!isEdit()) {
+              <div class="field full">
+                <label for="account-initial-password">{{t.initialPassword}}</label>
+                <input
+                  id="account-initial-password"
+                  class="input mono"
+                  type="text"
+                  name="initialPassword"
+                  maxlength="100"
+                  autocomplete="new-password"
+                  [placeholder]="t.initialPasswordPlaceholder"
+                  [class.is-invalid]="initialPasswordError()"
+                  [ngModel]="initialPassword()"
+                  (ngModelChange)="initialPassword.set($event)"
+                />
+                @if (initialPasswordError(); as message) {
+                  <p class="field-error" role="alert">{{message}}</p>
+                } @else {
+                  <p class="field-hint">{{t.initialPasswordHint}}</p>
+                }
+              </div>
+            }
           </div>
 
-          @if (mismatch(); as message) {
-            <div class="callout is-warning" role="status">
-              <strong>{{t.mismatchTitle}}</strong>
-              <span>{{message}}</span>
-            </div>
-          }
-
-          @if (isEdit()) {
-            <p class="field-hint">{{t.importOnly}}</p>
-          } @else {
+          @if (!isEdit()) {
             <label class="check-row">
-              <input type="checkbox" checked disabled />
-              <span>{{t.mustChange}}</span>
+              <input
+                type="checkbox"
+                name="mustChangePassword"
+                [ngModel]="mustChangePassword()"
+                (ngModelChange)="mustChangePassword.set($event)"
+              />
+              <span>{{t.mustChangeOptional}}</span>
             </label>
             <div class="callout is-info">
               <strong>{{t.tempNoticeTitle}}</strong>
@@ -207,7 +351,7 @@
           <button type="button" class="button button-secondary" (click)="close()">
             {{t.cancel}}
           </button>
-          <button type="submit" class="button button-primary" [disabled]="saving()">
+          <button type="submit" class="button button-primary" [disabled]="isSubmitDisabled()">
             {{saving() ? t.saving : isEdit() ? t.submitSave : t.submitCreate}}
           </button>
         </div>

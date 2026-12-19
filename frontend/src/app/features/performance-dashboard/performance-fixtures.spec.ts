@@ -1,7 +1,6 @@
 import { DepartmentMember, DepartmentOverview } from '../../core/department.models';
 import {
   barWidth,
-  formatArrow,
   formatSigned,
   formatValue,
   initials,
@@ -81,6 +80,15 @@ export function overviewFixture(patch: Partial<DepartmentOverview> = {}): Depart
         { periodId: 'p-prev', periodName: 'Period Before', average: 80 },
         { periodId: 'p-cur', periodName: 'Period Current', average: 81.25 },
       ],
+      yearlyTrend: {
+        currentYear: 2026,
+        previousYear: 2025,
+        months: Array.from({ length: 12 }, (_, i) => ({
+          month: i + 1,
+          currentYearAverage: i === 8 ? 80 : i === 9 ? 81.25 : null,
+          previousYearAverage: i === 8 ? 76 : i === 9 ? 78.5 : null,
+        })),
+      },
       kpiGroups: [
         {
           name: 'Group One',
@@ -199,9 +207,7 @@ describe('perf-display', () => {
     expect(formatValue('vi', 84.9)).toBe('84,9');
     expect(formatSigned('en', 2)).toBe('+2.0');
     expect(formatSigned('en', -0.4)).toBe('−0.4');
-    expect(formatArrow('en', -6.5)).toBe('▼ 6.5');
-    expect(formatArrow('en', 0.1)).toBe('▲ 0.1');
-    expect(formatArrow('en', undefined)).toBe(NOT_AVAILABLE);
+    expect(formatSigned('en', undefined)).toBe(NOT_AVAILABLE);
   });
 
   it('derives tone, bar width and initials', () => {

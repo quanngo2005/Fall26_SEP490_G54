@@ -75,8 +75,8 @@ public sealed class ResultSubmissionServiceTests
         var jobPosition = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "POS-TELLER",
-            Title = "Teller",
+            Code = "POS-SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
         };
         var assignee = new Employee
@@ -322,6 +322,61 @@ public sealed class ResultSubmissionServiceTests
             Assert.Equal(SubmissionStatus.Submitted, submission.Status);
             Assert.Equal(1, submission.SubmissionNo);
             Assert.Contains("Hoan thanh 15 the JCB", submission.Comment);
+        }
+    }
+
+    [Fact]
+    public async Task CreateSubmissionAsync_LeadWorkWhoseCustomerIsNotClosed_IsLocked()
+    {
+        var (context, _, service, _, _) = CreateTestEnvironment();
+        using (context)
+        {
+            var (assignee, _, work, kpi1, _) = await SeedWorkContextAsync(context);
+            context.CampaignCustomers.Add(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = Guid.NewGuid(),
+                CustomerCif = "CIF-LEAD",
+                CustomerName = "Lead Customer",
+                AssigneeEmployeeId = assignee.Id,
+                ContactStatus = CampaignContactStatus.Called,
+                WorkId = work.Id,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.SaveChangesAsync();
+
+            var request = new CreateWorkSubmissionRequestDto
+            {
+                Comment = "Hoan thanh.",
+                MetricItems = new List<SubmissionMetricInputDto> { new(kpi1.Id, 15m, null) },
+            };
+
+            var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateSubmissionAsync(work.Id, assignee.Id, request));
+
+            Assert.Equal(ErrorCodes.CampaignWorkLocked, ex.ErrorCode);
+            Assert.Equal(409, ex.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task CreateSubmissionAsync_NonLeadCampaignWork_IsUnaffected()
+    {
+        var (context, _, service, _, _) = CreateTestEnvironment();
+        using (context)
+        {
+            var (assignee, _, work, kpi1, _) = await SeedWorkContextAsync(context);
+            work.BusinessCampaignId = Guid.NewGuid();
+            await context.SaveChangesAsync();
+
+            var request = new CreateWorkSubmissionRequestDto
+            {
+                Comment = "Hoan thanh.",
+                MetricItems = new List<SubmissionMetricInputDto> { new(kpi1.Id, 15m, null) },
+            };
+
+            var result = await service.CreateSubmissionAsync(work.Id, assignee.Id, request);
+
+            Assert.Equal("SUBMITTED", result.Status);
         }
     }
 

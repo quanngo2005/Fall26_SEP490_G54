@@ -59,17 +59,32 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         return submission;
     }
 
-    private void AddAppeal(AppealStatus status, ResultSubmission submission) =>
+    private void AddAppeal(AppealStatus status, Guid periodId)
+    {
+        var evalId = Guid.NewGuid();
+        var empId = Guid.NewGuid();
+        _db.PerformanceEvaluations.Add(new PerformanceEvaluation
+        {
+            Id = evalId,
+            EmployeeId = empId,
+            EvaluationPeriodId = periodId,
+            EvaluationProfileId = Guid.NewGuid(),
+            Status = PerformanceEvaluationStatus.Disputed,
+            UpdatedAt = Now,
+        });
         _db.Appeals.Add(new Appeal
         {
             Id = Guid.NewGuid(),
-            EmployeeId = Guid.NewGuid(),
-            ResultSubmissionId = submission.Id,
+            EmployeeId = empId,
+            PerformanceEvaluationId = evalId,
+            AppealType = AppealTargetTypes.Work,
+            WorkId = Guid.NewGuid(),
             Reason = "reason",
             Status = status,
             FiledAt = Now,
             UpdatedAt = Now,
         });
+    }
 
     [Fact]
     public async Task Create_StoresOpenPeriod()
@@ -110,7 +125,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
 
     [Fact]
     public async Task Create_NonYearWithoutParent_IsRejected() =>
-        await Assert.ThrowsAsync<ValidationException>(() => Service.CreateAsync(ValidRequest("HALF_YEAR")));
+        await Assert.ThrowsAsync<ValidationException>(() => Service.CreateAsync(ValidRequest("QUARTER")));
 
     [Fact]
     public async Task Create_WrongParentType_IsRejected()
@@ -122,12 +137,21 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_HalfYear_IsRejected()
+    {
+        var year = await AddPeriodAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id }));
+    }
+
+    [Fact]
     public async Task Create_OutsideParentDates_IsRejected()
     {
         var year = await AddPeriodAsync();
 
         await Assert.ThrowsAsync<ValidationException>(() =>
-            Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id, EndDate = End.AddDays(1) }));
+            Service.CreateAsync(ValidRequest("QUARTER") with { ParentPeriodId = year.Id, EndDate = End.AddDays(1) }));
     }
 
     [Fact]
@@ -135,7 +159,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     {
         var year = await AddPeriodAsync();
 
-        var result = await Service.CreateAsync(ValidRequest("HALF_YEAR") with { ParentPeriodId = year.Id });
+        var result = await Service.CreateAsync(ValidRequest("QUARTER") with { ParentPeriodId = year.Id });
 
         Assert.Equal(year.Id, result.ParentPeriodId);
     }
@@ -146,11 +170,21 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         var period = await AddPeriodAsync();
         AddSubmission(SubmissionStatus.UnderReview, Now);
         AddSubmission(SubmissionStatus.Submitted, Now);
-        var rejected = AddSubmission(SubmissionStatus.Rejected, Now);
-        var outside = AddSubmission(SubmissionStatus.Rejected, Now.AddMonths(-3));
-        AddAppeal(AppealStatus.Open, rejected);
-        AddAppeal(AppealStatus.Accepted, rejected);
-        AddAppeal(AppealStatus.Open, outside);
+        var otherPeriod = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "OTHER-PERIOD",
+            Name = "Other",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = new DateOnly(2026, 1, 31),
+            Status = PeriodStatus.Open,
+            UpdatedAt = Now,
+        };
+        _db.EvaluationPeriods.Add(otherPeriod);
+        AddAppeal(AppealStatus.Open, period.Id);
+        AddAppeal(AppealStatus.Accepted, period.Id);
+        AddAppeal(AppealStatus.Open, otherPeriod.Id);
         await _db.SaveChangesAsync();
 
         var result = await Service.CloseAsync(period.Id);
@@ -158,7 +192,7 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
         Assert.Equal("IN_REVIEW", result.Status);
         Assert.Equal(2, result.PendingInReviewResults);
         Assert.Equal(1, result.OpenDisputes);
-        Assert.Equal(PeriodStatus.InReview, (await _db.EvaluationPeriods.SingleAsync()).Status);
+        Assert.Equal(PeriodStatus.InReview, (await _db.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
     }
 
     [Theory]
@@ -511,5 +545,103 @@ public sealed class EvaluationPeriodServiceTests : IDisposable
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task CreateYear_CreatesYearQuartersAndMonthsAllOpen()
+    {
+        var result = await Service.CreateYearAsync(new CreateYearPeriodsRequestDto(2027));
+
+        Assert.Equal(17, result.CreatedCount);
+        var periods = await _db.EvaluationPeriods.Where(p => p.StartDate.Year == 2027).ToListAsync();
+        Assert.Equal(17, periods.Count);
+        Assert.All(periods, p => Assert.Equal(PeriodStatus.Open, p.Status));
+        Assert.DoesNotContain(periods, p => p.PeriodType == PeriodType.HalfYear);
+        var year = periods.Single(p => p.Code == "2027");
+        var q4 = periods.Single(p => p.Code == "2027-Q4");
+        Assert.Equal(new DateOnly(2027, 10, 1), q4.StartDate);
+        Assert.Equal(new DateOnly(2027, 12, 31), q4.EndDate);
+        Assert.Equal(year.Id, q4.ParentPeriodId);
+        var feb = periods.Single(p => p.Code == "2027-02");
+        Assert.Equal(new DateOnly(2027, 2, 28), feb.EndDate);
+        Assert.Equal(periods.Single(p => p.Code == "2027-Q1").Id, feb.ParentPeriodId);
+        Assert.Equal(q4.Id, periods.Single(p => p.Code == "2027-12").ParentPeriodId);
+    }
+
+    [Fact]
+    public async Task CreateYear_RejectsAnExistingYearAndAnInvalidYear()
+    {
+        await Service.CreateYearAsync(new CreateYearPeriodsRequestDto(2027));
+
+        await Assert.ThrowsAsync<ConflictException>(() => Service.CreateYearAsync(new CreateYearPeriodsRequestDto(2027)));
+        await Assert.ThrowsAsync<ValidationException>(() => Service.CreateYearAsync(new CreateYearPeriodsRequestDto(1800)));
+    }
+
+    [Fact]
+    public async Task UpdateFocusKpis_ValidActiveKpis_SavesAndReturnsOrderedSummaries()
+    {
+        var period = await AddPeriodAsync(PeriodStatus.Open);
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "BIZ", Name = "Business" };
+        _db.KpiGroups.Add(group);
+        var kpi1 = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-CARD",
+            Name = "Mở thẻ ngân hàng",
+            Unit = "Thẻ",
+            Status = KpiStatus.Active,
+            UpdatedAt = Now,
+        };
+        var kpi2 = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-SAV",
+            Name = "Mở sổ tiết kiệm",
+            Unit = "Sổ",
+            Status = KpiStatus.Active,
+            UpdatedAt = Now,
+        };
+        _db.KpiDefinitions.AddRange(kpi1, kpi2);
+        await _db.SaveChangesAsync();
+
+        var updated = await Service.UpdateFocusKpisAsync(period.Id, new UpdatePeriodFocusKpisRequestDto([kpi1.Id, kpi2.Id, kpi1.Id]));
+
+        Assert.Equal(period.Id, updated.PeriodId);
+        Assert.Equal(2, updated.FocusKpis.Count);
+        Assert.Equal("KPI-CARD", updated.FocusKpis[0].Code);
+        Assert.Equal("KPI-SAV", updated.FocusKpis[1].Code);
+
+        var fetched = await Service.GetFocusKpisAsync(period.Id);
+        Assert.Equal(2, fetched.FocusKpis.Count);
+    }
+
+    [Fact]
+    public async Task UpdateFocusKpis_MoreThanFiveOrLockedOrInactive_Throws()
+    {
+        var lockedPeriod = await AddPeriodAsync(PeriodStatus.Locked);
+        var openPeriod = await AddPeriodAsync(PeriodStatus.Open);
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "BIZ2", Name = "Business 2" };
+        _db.KpiGroups.Add(group);
+        var inactive = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-INACT",
+            Name = "Inactive KPI",
+            Unit = "Lần",
+            Status = KpiStatus.Draft,
+            UpdatedAt = Now,
+        };
+        _db.KpiDefinitions.Add(inactive);
+        await _db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            Service.UpdateFocusKpisAsync(lockedPeriod.Id, new UpdatePeriodFocusKpisRequestDto([])));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Service.UpdateFocusKpisAsync(openPeriod.Id, new UpdatePeriodFocusKpisRequestDto(Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToList())));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Service.UpdateFocusKpisAsync(openPeriod.Id, new UpdatePeriodFocusKpisRequestDto([inactive.Id])));
     }
 }

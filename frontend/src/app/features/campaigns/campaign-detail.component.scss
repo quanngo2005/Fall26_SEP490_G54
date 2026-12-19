@@ -84,6 +84,7 @@ td .progress-track {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 16px;
   border-bottom: 1px solid #e2e8f0;
@@ -186,8 +187,21 @@ h3 {
     grid-template-columns: 1fr;
   }
 }
+@media (max-width: 480px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+}
 .toolbar-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+.notice.is-warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
 }

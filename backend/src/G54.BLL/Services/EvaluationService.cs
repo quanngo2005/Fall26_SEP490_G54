@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using G54.BLL.Common;
@@ -32,14 +31,6 @@ public sealed partial class EvaluationService(
     private readonly SystemParametersOptions systemParameters = parameters?.Value ?? new SystemParametersOptions();
     private SystemParametersOptions Params => systemParameters;
     private const decimal DefaultTierACapPercent = 20m;
-    /// <summary>
-    /// An evaluation that was not yet submitted to the branch (or confirmed by it) cannot be locked. One definition
-    /// shared by the approval overview's <c>CanFinalize</c> flag and the finalize action that enforces it.
-    /// </summary>
-    private static readonly Expression<Func<PerformanceEvaluation, bool>> NotReadyToLock =
-        pe => pe.Status != PerformanceEvaluationStatus.Submitted && pe.Status != PerformanceEvaluationStatus.Final && pe.Status != PerformanceEvaluationStatus.Disputed;
-
-    private static readonly Func<PerformanceEvaluation, bool> NotReadyToLockCompiled = NotReadyToLock.Compile();
 
     private static readonly Action<ILogger, Guid, Guid, decimal?, string, Exception?> LogEvaluationSaved =
         LoggerMessage.Define<Guid, Guid, decimal?, string>(
@@ -111,69 +102,99 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(pe => pe.EmployeeId == employeeId && pe.EvaluationPeriodId == periodId, cancellationToken);
 
         var stored = ParseStoredComment(existingEvaluation?.Comment, logger);
-
-        // Qualitative groups are excluded from the evaluation form and do not take part in the KPI total.
-        var scored = (await calculator.CalculateAsync(
-            [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
-            period,
-            cancellationToken))[employee.Id];
-
-        var riskDtos = scored.RiskEvents.Select(re => new EvaluationRiskEventDto(
-            re.Id,
-            re.Code,
-            re.EventType,
-            re.Description,
-            re.Severity.ToString().ToUpperInvariant(),
-            RiskPenalty(re, Params),
-            re.OccurredAt)).ToList();
-
-        var totalRiskPenalty = scored.RiskPenalty;
-
-        var quantitativeGroups = scored.Groups.Where(g => !g.IsQualitative).ToList();
-        var totalQuantitativeWeight = quantitativeGroups.Sum(g => g.WeightPercent);
-        var criteriaGroups = new List<EvaluationCriterionGroupDto>();
-        var (businessScore, serviceQualityScore, operationsScore) = scored.ComponentScores();
-
-        foreach (var group in quantitativeGroups)
-        {
-            // A KPI without a target or progress has no value to show (N/A, never a zero); it keeps its configured share.
-            var kpiItemDtos = group.Kpis
-                .Select(kpi => new EvaluationKpiItemDto(
-                    kpi.KpiDefinitionId,
-                    kpi.Code,
-                    kpi.Name,
-                    kpi.Unit,
-                    Math.Round(kpi.SharePercent, 2),
-                    kpi.TargetValue is > 0m ? kpi.TargetValue : null,
-                    kpi.ResolvedActualValue ?? kpi.ActualValue,
-                    kpi.AchievementPercentCapped,
-                    kpi.ComponentScore))
-                .ToList();
-
-            var normalizedGroupWeight = totalQuantitativeWeight > 0m
-                ? Math.Round(group.WeightPercent * 100m / totalQuantitativeWeight, 2)
-                : group.WeightPercent;
-
-            criteriaGroups.Add(new EvaluationCriterionGroupDto(
-                group.EvaluationProfileItemId,
-                group.CatalogGroupCode,
-                group.Name,
-                normalizedGroupWeight,
-                group.Score,
-                kpiItemDtos));
-        }
-
-        var weightedKpiScore = scored.QuantitativeScore;
-        var calculatedTotalScore = weightedKpiScore.HasValue
-            ? Math.Round(Math.Max(0m, weightedKpiScore.Value - totalRiskPenalty), PerformanceScoreCalculator.ScoreDecimals)
-            : (decimal?)null;
-
-        // A draft or calculated evaluation shows the score just calculated, so every group adds up to the total. One that
-        // was sent for review or went further keeps the score stored with it: a stored score is never replaced.
-        var keepsStoredScore = existingEvaluation is not null
-            && existingEvaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated);
-        var totalScore = keepsStoredScore ? existingEvaluation!.TotalScore : calculatedTotalScore;
         var downgradeConfiguration = await LoadDowngradeConfigurationAsync(cancellationToken);
+        var isStaticSnapshot = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+        var snapshot = isStaticSnapshot ? TryDeserializeSnapshot(existingEvaluation?.SnapshotJson) : null;
+
+        List<EvaluationRiskEventDto> riskDtos;
+        decimal totalRiskPenalty;
+        List<EvaluationCriterionGroupDto> criteriaGroups;
+        decimal? businessScore;
+        decimal? serviceQualityScore;
+        decimal? operationsScore;
+        decimal? weightedKpiScore;
+        decimal? totalScore;
+
+        if (snapshot is not null)
+        {
+            riskDtos = snapshot.RiskEvents.ToList();
+            totalRiskPenalty = snapshot.RiskPenalty;
+            criteriaGroups = snapshot.CriteriaGroups.ToList();
+            businessScore = snapshot.BusinessScore;
+            serviceQualityScore = snapshot.ServiceQualityScore;
+            operationsScore = snapshot.OperationsScore;
+            weightedKpiScore = snapshot.WeightedKpiScore;
+            totalScore = snapshot.TotalScore ?? existingEvaluation?.TotalScore;
+        }
+        else
+        {
+            // Qualitative groups are excluded from the evaluation form and do not take part in the KPI total.
+            var scored = (await calculator.CalculateAsync(
+                [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+                period,
+                cancellationToken))[employee.Id];
+
+            riskDtos = scored.RiskEvents.Select(re => new EvaluationRiskEventDto(
+                re.Id,
+                re.Code,
+                re.EventType,
+                re.Description,
+                re.Severity.ToString().ToUpperInvariant(),
+                RiskPenalty(re, Params),
+                re.OccurredAt)).ToList();
+
+            totalRiskPenalty = scored.RiskPenalty;
+
+            var quantitativeGroups = scored.Groups.Where(g => !g.IsQualitative).ToList();
+            var totalQuantitativeWeight = quantitativeGroups.Sum(g => g.WeightPercent);
+            criteriaGroups = new List<EvaluationCriterionGroupDto>();
+            (businessScore, serviceQualityScore, operationsScore) = scored.ComponentScores();
+
+            foreach (var group in quantitativeGroups)
+            {
+                // A KPI without a target or progress has no value to show (N/A, never a zero); it keeps its configured share.
+                var kpiItemDtos = group.Kpis
+                    .Select(kpi => new EvaluationKpiItemDto(
+                        kpi.KpiDefinitionId,
+                        kpi.Code,
+                        kpi.Name,
+                        kpi.Unit,
+                        Math.Round(kpi.SharePercent, 2),
+                        kpi.TargetValue is > 0m ? kpi.TargetValue : null,
+                        kpi.ResolvedActualValue ?? kpi.ActualValue,
+                        kpi.AchievementPercentCapped,
+                        kpi.ComponentScore,
+                        kpi.IsBaselineMet,
+                        kpi.IsIncentiveEligible,
+                        kpi.CapPoints,
+                        kpi.BaselinePoints,
+                        kpi.WeightedActualValue))
+                    .ToList();
+
+                var normalizedGroupWeight = totalQuantitativeWeight > 0m
+                    ? Math.Round(group.WeightPercent * 100m / totalQuantitativeWeight, 2)
+                    : group.WeightPercent;
+
+                criteriaGroups.Add(new EvaluationCriterionGroupDto(
+                    group.EvaluationProfileItemId,
+                    group.CatalogGroupCode,
+                    group.Name,
+                    normalizedGroupWeight,
+                    group.Score,
+                    kpiItemDtos));
+            }
+
+            weightedKpiScore = scored.QuantitativeScore;
+            var calculatedTotalScore = weightedKpiScore.HasValue
+                ? Math.Round(Math.Max(0m, weightedKpiScore.Value - totalRiskPenalty), PerformanceScoreCalculator.ScoreDecimals)
+                : (decimal?)null;
+
+            // A draft or calculated evaluation shows the score just calculated, so every group adds up to the total. One that
+            // was sent for review or went further keeps the score stored with it: a stored score is never replaced.
+            var keepsStoredScore = existingEvaluation is not null
+                && existingEvaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated);
+            totalScore = keepsStoredScore ? existingEvaluation!.TotalScore : calculatedTotalScore;
+        }
 
         var employeeDto = new EvaluationEmployeeDto(
             employee.Id,
@@ -239,6 +260,18 @@ public sealed partial class EvaluationService(
         var previousPeriod = await LoadPreviousPeriodSummaryAsync(
             employeeId, comparePeriod, totalScore, downgradeConfiguration, cancellationToken);
 
+        var previousKpiScores = await LoadComparisonKpiScoresAsync(employee, comparePeriod, cancellationToken);
+        if (previousKpiScores.Count > 0)
+        {
+            criteriaGroups = criteriaGroups
+                .Select(g => g with
+                {
+                    KpiItems = g.KpiItems
+                        .Select(k => k with { PreviousComponentScore = previousKpiScores.GetValueOrDefault(k.KpiDefinitionId) })
+                        .ToList(),
+                })
+                .ToList();
+        }
         var kpiMetThreshold = Params.EvalKpiMetThresholdPercent;
         var kpiNearThreshold = Params.EvalKpiNearThresholdPercent;
         var allKpis = criteriaGroups.SelectMany(g => g.KpiItems).ToList();
@@ -296,6 +329,39 @@ public sealed partial class EvaluationService(
     /// of the compare period are not recalculated (the tier is recalculated only when none was stored), so the gap may mix
     /// two scoring formulas.
     /// </summary>
+    /// <summary>The KPI scores of the employee in the compared period, by KPI; empty when that period cannot be scored.</summary>
+    private async Task<Dictionary<Guid, decimal?>> LoadComparisonKpiScoresAsync(
+        Employee employee,
+        EvaluationPeriod? comparePeriod,
+        CancellationToken cancellationToken)
+    {
+        var scores = new Dictionary<Guid, decimal?>();
+        if (comparePeriod is null)
+        {
+            return scores;
+        }
+
+        var profile = await FindProfileAsync(employee.JobPositionId, comparePeriod, cancellationToken);
+        if (profile is null)
+        {
+            return scores;
+        }
+
+        var scored = await calculator.CalculateAsync(
+            [new PerformanceScoreSubject(employee.Id, employee.DepartmentId, profile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+            comparePeriod,
+            cancellationToken);
+        if (scored.TryGetValue(employee.Id, out var result))
+        {
+            foreach (var kpi in result.Groups.SelectMany(g => g.Kpis))
+            {
+                scores[kpi.KpiDefinitionId] = kpi.ComponentScore;
+            }
+        }
+
+        return scores;
+    }
+
     private async Task<PreviousPeriodSummaryDto?> LoadPreviousPeriodSummaryAsync(
         Guid employeeId,
         EvaluationPeriod? comparePeriod,
@@ -547,7 +613,8 @@ public sealed partial class EvaluationService(
 
         var period = await db.EvaluationPeriods
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
         var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
         var downgradeConfiguration = await LoadDowngradeConfigurationAsync(cancellationToken);
 
@@ -645,7 +712,7 @@ public sealed partial class EvaluationService(
             : await LoadQuantitativeScoresAsync(employees, previousPeriod, cancellationToken);
     }
 
-    /// <summary>The employee of every appeal still in progress against a result submitted inside the period (one entry per appeal).</summary>
+    /// <summary>The employee of every appeal still in progress against an evaluation in the period (one entry per appeal).</summary>
     private async Task<List<Guid>> LoadOpenAppealEmployeesAsync(
         List<Guid> employeeIds,
         EvaluationPeriod? period,
@@ -656,14 +723,14 @@ public sealed partial class EvaluationService(
             return [];
         }
 
-        var periodStart = StartOfBusinessDay(period.StartDate);
-        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
         return await db.Appeals
             .AsNoTracking()
             .Where(a => employeeIds.Contains(a.EmployeeId)
-                && (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview)
-                && a.ResultSubmission.SubmittedAt >= periodStart
-                && a.ResultSubmission.SubmittedAt < periodEndExclusive)
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)
+                && a.PerformanceEvaluation.EvaluationPeriodId == period.Id)
             .Select(a => a.EmployeeId)
             .ToListAsync(cancellationToken);
     }
@@ -770,12 +837,24 @@ public sealed partial class EvaluationService(
             ?? throw new NotFoundException("Kỳ đánh giá", periodId);
 
         var rosterDepartments = await RosterDepartmentIdsAsync(targetDeptId, includeSubDepartments, cancellationToken);
+        var rosterDeptSet = rosterDepartments.ToHashSet();
+        var dmEmployeeIds = await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken);
+
+        var periodEvaluations = await db.PerformanceEvaluations
+            .AsNoTracking()
+            .Where(pe => pe.EvaluationPeriodId == periodId)
+            .ToListAsync(cancellationToken);
+        var periodEvalEmpIds = periodEvaluations
+            .Where(pe => pe.DepartmentId.HasValue && rosterDeptSet.Contains(pe.DepartmentId.Value))
+            .Select(pe => pe.EmployeeId)
+            .ToHashSet();
 
         var query = db.Employees
             .AsNoTracking()
             .Include(e => e.Department)
             .Include(e => e.JobPosition)
-            .Where(e => rosterDepartments.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active);
+            .Where(e => (rosterDepartments.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+                || periodEvalEmpIds.Contains(e.Id));
 
         if (positionId.HasValue)
         {
@@ -788,32 +867,37 @@ public sealed partial class EvaluationService(
 
         var employeeIds = employees.Select(e => e.Id).ToList();
 
-        var evaluations = await db.PerformanceEvaluations
-            .AsNoTracking()
-            .Where(pe => pe.EvaluationPeriodId == periodId && employeeIds.Contains(pe.EmployeeId))
-            .ToListAsync(cancellationToken);
+        var evaluations = periodEvaluations
+            .Where(pe => employeeIds.Contains(pe.EmployeeId))
+            .ToList();
         var evalDict = evaluations.ToDictionary(pe => pe.EmployeeId, pe => pe);
         var profilesByPosition = await LoadProfilesByPositionAsync(employees.Select(e => e.JobPositionId), period, cancellationToken);
         var risksGroup = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
 
-        // An evaluation already sent for review keeps its stored score; every other employee is scored by the shared
-        // calculator in one batch. Without a profile there is nothing to score.
+        var isPeriodStatic = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+
+        // An evaluation already sent for review or locked keeps its stored score/snapshot; every other employee is scored by the calculator.
         var disputed = evaluations.DisputedEmployeeIds();
-        var toScore = employees
-            .Where(e => !disputed.Contains(e.Id)
-                && profilesByPosition.ContainsKey(e.JobPositionId)
-                && !KeepsStoredScore(evalDict.GetValueOrDefault(e.Id)))
-            .Select(e => new PerformanceScoreSubject(
-                e.Id,
-                e.DepartmentId,
-                profilesByPosition[e.JobPositionId],
-                ParseStoredComment(evalDict.GetValueOrDefault(e.Id)?.Comment, logger).QualitativeScores))
-            .ToList();
-        var scoredByEmployee = await calculator.CalculateAsync(toScore, period, cancellationToken);
+        var toScore = isPeriodStatic
+            ? []
+            : employees
+                .Where(e => !disputed.Contains(e.Id)
+                    && profilesByPosition.ContainsKey(e.JobPositionId)
+                    && !KeepsStoredScore(evalDict.GetValueOrDefault(e.Id)))
+                .Select(e => new PerformanceScoreSubject(
+                    e.Id,
+                    e.DepartmentId,
+                    profilesByPosition[e.JobPositionId],
+                    ParseStoredComment(evalDict.GetValueOrDefault(e.Id)?.Comment, logger).QualitativeScores))
+                .ToList();
+        var scoredByEmployee = toScore.Count > 0
+            ? await calculator.CalculateAsync(toScore, period, cancellationToken)
+            : new Dictionary<Guid, PerformanceScoreResult>();
 
         var downgradeConfiguration = await LoadDowngradeConfigurationAsync(cancellationToken);
         var activePolicy = await TryLoadActiveRankingPolicyAsync(period, cancellationToken);
         var tierCriteria = await EvaluationSettingsService.LoadCriteriaAsync(db, cancellationToken);
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
         var unrankedRows = new List<CalibrationEmployeeRowDto>();
         var disputedEmployeeIds = evaluations.DisputedEmployeeIds();
         var rankingInputs = new List<RankingSubjectInput>();
@@ -872,6 +956,26 @@ public sealed partial class EvaluationService(
             var explanation = totalScore.HasValue
                 ? (dynamicEval?.Explanation ?? BuildLegacyExplanation(totalScore.Value, proposedTier, empRisks, downgradeConfiguration))
                 : null;
+            if (focusKpiIds.Count > 0 && totalScore.HasValue)
+            {
+                var empScore = scoredByEmployee.GetValueOrDefault(emp.Id);
+                if (empScore is null && profilesByPosition.TryGetValue(emp.JobPositionId, out var empProfile))
+                {
+                    var tempScores = await calculator.CalculateAsync(
+                        [new PerformanceScoreSubject(emp.Id, emp.DepartmentId, empProfile, new Dictionary<Guid, QualitativeScoreInputDto>())],
+                        period,
+                        cancellationToken);
+                    empScore = tempScores.GetValueOrDefault(emp.Id);
+                }
+
+                var focusGate = EvaluateFocusKpis(focusKpiIds, empScore, Params.EvalKpiMetThresholdPercent);
+                if (IsTierAboveCap(proposedTier, focusGate.MaxAllowedTier))
+                {
+                    proposedTier = focusGate.MaxAllowedTier;
+                    var focusNote = $"Hạ trần tối đa {focusGate.MaxAllowedTier} do chưa đạt đủ KPI trọng tâm kỳ ({focusGate.MetCount}/{focusGate.TotalCount})";
+                    explanation = [.. (explanation ?? []), focusNote];
+                }
+            }
             var calibratedTier = calibData?.CalibratedTier ?? proposedTier;
             var isAdjusted = !string.Equals(calibratedTier, proposedTier, StringComparison.OrdinalIgnoreCase);
             var coachingFlag = calibData?.CoachingFlag
@@ -898,6 +1002,8 @@ public sealed partial class EvaluationService(
 
             var evalStatus = pe != null ? pe.Status.ToEnumString() : "NOT_STARTED";
 
+            var empRiskPenalty = empRisks is { Count: > 0 } ? empRisks.Sum(r => RiskPenalty(r, parameters?.Value)) : 0m;
+
             unrankedRows.Add(new CalibrationEmployeeRowDto(
                 emp.Id,
                 emp.EmployeeCode,
@@ -921,7 +1027,11 @@ public sealed partial class EvaluationService(
                 evalStatus,
                 pe?.Id,
                 pe?.CalculatedAt,
-                explanation));
+                explanation,
+                RiskPenalty: empRiskPenalty,
+                IsOnPip: emp.IsOnPip,
+                IsDepartmentManager: IsDepartmentManager(emp, dmEmployeeIds),
+                NumbersPublishedAt: pe?.NumbersPublishedAt));
         }
 
         List<CalibrationEmployeeRowDto> rankedRoster;
@@ -988,6 +1098,13 @@ public sealed partial class EvaluationService(
         var canSubmit = period.Status is PeriodStatus.Open or PeriodStatus.InReview
             && overallStatus is not "FINAL";
 
+        var departmentFocusKpis = await ResolveDepartmentFocusKpisAsync(
+            period,
+            deptDto.Id,
+            rosterDepartments.ToList(),
+            employeeIds,
+            cancellationToken);
+
         return new CalibrationOverviewDto(
             deptDto,
             periodDto,
@@ -996,7 +1113,9 @@ public sealed partial class EvaluationService(
             rankedRoster,
             canSubmit,
             overallStatus,
-            disputedEmployeeIds.Count);
+            disputedEmployeeIds.Count,
+            departmentFocusKpis,
+            isPeriodStatic);
     }
 
     public async Task<CalibrationSubmitResultDto> SubmitDepartmentCalibrationAsync(
@@ -1005,8 +1124,21 @@ public sealed partial class EvaluationService(
         CancellationToken cancellationToken = default)
         => await SubmitDepartmentCalibrationAsync(request, currentUserId, enforceTierAQuota: true, includeSubDepartments: false, cancellationToken: cancellationToken);
 
+    public async Task<CalibrationSubmitResultDto> SaveBranchCalibrationAdjustmentsAsync(
+        SubmitCalibrationRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+        => await SubmitDepartmentCalibrationAsync(
+            request with { IsDraft = false },
+            currentUserId,
+            enforceTierAQuota: false,
+            includeSubDepartments: true,
+            scopeAction: "finalize",
+            isBranchAdjustment: true,
+            cancellationToken: cancellationToken);
+
     /// <summary>
-    /// The ranking board applies its own slot rules (`RankingSlotQuota`) instead of the Tier A percent quota (BR-37),
+    /// The ranking board applies the branch-wide tier ratio policy instead of hard slot quotas,
     /// so it saves through this path with <paramref name="enforceTierAQuota"/> set to false. It also covers the
     /// sub-departments (teams) it displays, so <paramref name="includeSubDepartments"/> follows the same roster.
     /// </summary>
@@ -1015,10 +1147,13 @@ public sealed partial class EvaluationService(
         Guid currentUserId,
         bool enforceTierAQuota,
         bool includeSubDepartments,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string scopeAction = "calibrate",
+        bool isBranchAdjustment = false,
+        bool excludeDepartmentManagers = false)
     {
         var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
-        await EnsureDepartmentInScopeAsync(currentUserId, "calibrate", reviewer, request.DepartmentId, cancellationToken);
+        await EnsureDepartmentInScopeAsync(currentUserId, scopeAction, reviewer, request.DepartmentId, cancellationToken);
 
         EnsureNoMarkerSyntax(request.Notes, "Notes");
 
@@ -1038,6 +1173,20 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(d => d.Id == request.DepartmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", request.DepartmentId);
 
+        if (!request.IsDraft)
+        {
+            var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+            hierarchy.Nodes.TryGetValue(reviewer.DepartmentId, out var reviewerNode);
+            if (department.LevelType == DepartmentLevelType.Team || reviewerNode?.Level == DepartmentLevelType.Team)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.Conflict,
+                    "Cấp nhóm (Team Lead) chỉ được phép lưu bản ghi đề xuất hiệu chuẩn (nháp) cho Trưởng phòng xem xét, không được gửi trực tiếp lên Giám đốc chi nhánh.",
+                    409);
+            }
+        }
+
+        var dmEmployeeIds = excludeDepartmentManagers ? await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken) : new HashSet<Guid>();
         var rosterDepartments = await RosterDepartmentIdsAsync(request.DepartmentId, includeSubDepartments, cancellationToken);
         var employees = await db.Employees
             .AsNoTracking()
@@ -1052,12 +1201,32 @@ public sealed partial class EvaluationService(
             .Where(pe => pe.EvaluationPeriodId == request.PeriodId && periodEmployeeIds.Contains(pe.EmployeeId))
             .ToListAsync(cancellationToken);
 
+        if (isBranchAdjustment)
+        {
+            var branchDmIds = await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken);
+            var subordinateIds = employees
+                .Where(e => !IsDepartmentManager(e, branchDmIds) && !e.IsOnPip)
+                .Select(e => e.Id)
+                .ToHashSet();
+            var hasSubmittedSubordinates = subordinateIds.Count > 0
+                && existingEvaluations.Any(pe =>
+                    subordinateIds.Contains(pe.EmployeeId)
+                    && pe.Status is PerformanceEvaluationStatus.Submitted or PerformanceEvaluationStatus.Final);
+            if (subordinateIds.Count > 0 && !hasSubmittedSubordinates)
+            {
+                throw new BusinessRuleException(
+                    ErrorCodes.Conflict,
+                    "Phòng ban chưa được Trưởng phòng gửi đề xuất xếp hạng lên Giám đốc chi nhánh.",
+                    409);
+            }
+        }
+
         // BR-31: a score under dispute (Disputed_Pending) is outside the ranking, so it neither counts toward the
         // quota base nor accepts calibration until the dispute ends.
         var disputedEmployeeIds = existingEvaluations.DisputedEmployeeIds();
 
         var tierAQuotaPct = Params.TierAQuotaPercent;
-        var totalEmployees = employees.Count(e => !disputedEmployeeIds.Contains(e.Id));
+        var totalEmployees = employees.Count(e => !disputedEmployeeIds.Contains(e.Id) && !e.IsOnPip);
         var maxTierAQuota = totalEmployees > 0 ? Math.Max(1, (int)Math.Ceiling(totalEmployees * (tierAQuotaPct / 100m))) : 0;
 
         var adjustmentMap = (request.Adjustments ?? new())
@@ -1065,6 +1234,21 @@ public sealed partial class EvaluationService(
             .GroupBy(a => a.EmployeeId)
             .ToDictionary(g => g.Key, g => g.Last());
 
+        // A tier outside the active scale would be stored as is and later read back as a ranking tier.
+        var knownTiers = (await TryLoadActiveRankingPolicyAsync(period, cancellationToken))?.Tiers.Select(t => t.TierCode).ToList()
+            ?? (await LoadDowngradeConfigurationAsync(cancellationToken)).Tiers.Select(t => t.TierCode).ToList();
+        var unknownTiers = adjustmentMap.Values
+            .Select(a => a.CalibratedTier)
+            .Where(t => !knownTiers.Contains(t ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            .Distinct()
+            .ToList();
+        if (unknownTiers.Count > 0)
+        {
+            throw new ValidationException(
+                $"Tier không hợp lệ: {string.Join(", ", unknownTiers.Select(t => t ?? "(trống)"))}. Tier hợp lệ: {string.Join(", ", knownTiers)}.");
+        }
+
+        // Focus KPIs restrict the system suggestion only; DM may still manually override to A1/A2 with an adjustment reason.
         var tierACount = adjustmentMap.Values.Count(a => a.CalibratedTier is "A1" or "A2" or "A3");
 
         // BR-37: Quota validation when submitting to executive
@@ -1129,8 +1313,14 @@ public sealed partial class EvaluationService(
 
             if (evalDict.TryGetValue(empId, out var existingPe))
             {
-                // Only the calibration marker is owned here; every other stored part (including qualitative
-                // entries the reader skips) is preserved as is.
+                if (!isBranchAdjustment && existingPe.Status == PerformanceEvaluationStatus.Final)
+                {
+                    throw new ConflictException(
+                        "Đánh giá đã ở trạng thái Final, chỉ Giám đốc chi nhánh mới được chỉnh sửa trước khi đóng kỳ.",
+                        ErrorCodes.PerformanceEvaluationInvalidState);
+                }
+
+                // Only the calibration marker is owned here; every other stored part is preserved as is.
                 var (existingText, _, _, _, _, _, _) = ParseStoredComment(existingPe.Comment, logger);
                 var baseComment = existingText is null && !string.IsNullOrWhiteSpace(request.Notes)
                     ? $"{request.Notes.Trim()}\n\n{existingPe.Comment}"
@@ -1140,7 +1330,15 @@ public sealed partial class EvaluationService(
                     CalibrationMarkerRegex(),
                     "CALIBRATION_JSON",
                     JsonSerializer.Serialize(calibData, JsonOptions));
-                existingPe.Status = targetStatus;
+                if (existingPe.Status != PerformanceEvaluationStatus.Final)
+                {
+                    existingPe.Status = targetStatus;
+                }
+                if (isBranchAdjustment || existingPe.Status == PerformanceEvaluationStatus.Final)
+                {
+                    existingPe.FinalTier = adj.CalibratedTier;
+                }
+                existingPe.DepartmentId ??= emp.DepartmentId;
                 existingPe.UpdatedAt = now;
             }
             else
@@ -1159,6 +1357,8 @@ public sealed partial class EvaluationService(
                     EmployeeId = empId,
                     EvaluationPeriodId = request.PeriodId,
                     EvaluationProfileId = profilesByPosition[emp.JobPositionId].Id,
+                    DepartmentId = emp.DepartmentId,
+                    FinalTier = isBranchAdjustment ? adj.CalibratedTier : null,
                     Comment = newComment,
                 };
                 await db.PerformanceEvaluations.AddAsync(newPe, cancellationToken);
@@ -1169,11 +1369,16 @@ public sealed partial class EvaluationService(
             }
         }
 
-        // If submitting to executive, also ensure any other calculated evaluations in department move to InReview
-        if (!request.IsDraft)
+        // If submitting to executive, move subordinate calculated evaluations to Submitted (keep DM at Calculated if excluded)
+        if (!request.IsDraft && !isBranchAdjustment)
         {
             foreach (var pe in existingEvaluations)
             {
+                if (excludeDepartmentManagers && employeeMap.TryGetValue(pe.EmployeeId, out var emp) && IsDepartmentManager(emp, dmEmployeeIds))
+                {
+                    continue;
+                }
+
                 if (pe.Status is PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Draft)
                 {
                     pe.Status = PerformanceEvaluationStatus.Submitted;
@@ -1187,7 +1392,7 @@ public sealed partial class EvaluationService(
             cancellationToken);
 
         LogCalibrationSubmitted(logger, request.DepartmentId, request.PeriodId, adjustmentMap.Count, null);
-        if (!request.IsDraft && notifier is not null)
+        if (!request.IsDraft && !isBranchAdjustment && notifier is not null)
         {
             var branchManagerIds = await NotificationRecipients.ActiveBranchManagersAsync(db, cancellationToken);
             if (reviewer.ManagerId is { } reviewerManagerId && !branchManagerIds.Contains(reviewerManagerId))
@@ -1221,29 +1426,35 @@ public sealed partial class EvaluationService(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
 
         var period = await db.EvaluationPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
             ?? throw new NotFoundException("Kỳ đánh giá", periodId);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var branchDeptIds = hierarchy.Subtree(reviewer.DepartmentId);
+
         var departments = await db.Departments
             .AsNoTracking()
-            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department)
+            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department && branchDeptIds.Contains(d.Id))
             .OrderBy(d => d.Name)
             .ToListAsync(cancellationToken);
 
-        var deptIds = departments.Select(d => d.Id).ToList();
+        var deptSubtreeMap = departments.ToDictionary(
+            d => d.Id,
+            d => hierarchy.Nodes.ContainsKey(d.Id) ? hierarchy.Subtree(d.Id) : (IReadOnlyCollection<Guid>)[d.Id]);
+
+        var allSubtreeDeptIds = deptSubtreeMap.Values.SelectMany(x => x).Distinct().ToList();
 
         var employees = await db.Employees
             .AsNoTracking()
-            .Where(e => deptIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Include(e => e.JobPosition)
+            .Where(e => allSubtreeDeptIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .ToListAsync(cancellationToken);
 
-        var empDeptMap = employees.GroupBy(e => e.DepartmentId)
-            .ToDictionary(g => g.Key, g => g.ToList());
-
+        var dmRoleEmpIds = await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken);
         var allEmpIds = employees.Select(e => e.Id).ToList();
 
         var evaluations = await db.PerformanceEvaluations
@@ -1262,14 +1473,16 @@ public sealed partial class EvaluationService(
 
         foreach (var dept in departments)
         {
-            empDeptMap.TryGetValue(dept.Id, out var deptEmps);
-            deptEmps ??= new();
+            var subtreeDeptIds = deptSubtreeMap[dept.Id];
+            var deptEmps = employees.Where(e => subtreeDeptIds.Contains(e.DepartmentId)).ToList();
 
             // BR-31: scores under dispute (Disputed_Pending) are hidden from ranking, averages and tier counts.
             var activeDeptEmps = deptEmps.Where(e => !disputedEmployeeIds.Contains(e.Id)).ToList();
+            var subordinateDeptEmps = activeDeptEmps.Where(e => !IsDepartmentManager(e, dmRoleEmpIds)).ToList();
+            var rankingDeptEmps = subordinateDeptEmps.Count > 0 ? subordinateDeptEmps : activeDeptEmps;
 
-            var totalDeptEmps = activeDeptEmps.Count;
-            var deptEvaluations = activeDeptEmps
+            var totalDeptEmps = rankingDeptEmps.Count(e => !e.IsOnPip);
+            var deptEvaluations = rankingDeptEmps
                 .Where(e => evalEmpMap.ContainsKey(e.Id))
                 .Select(e => evalEmpMap[e.Id])
                 .ToList();
@@ -1288,6 +1501,9 @@ public sealed partial class EvaluationService(
             }
 
             int tierA = 0;
+            int tierA1 = 0;
+            int tierA2 = 0;
+            int tierA3 = 0;
             int tierB = 0;
             int tierC = 0;
             int tierD = 0;
@@ -1312,7 +1528,9 @@ public sealed partial class EvaluationService(
                     ?? (pe.TotalScore.HasValue
                         ? TierDeterminer.DetermineTier(pe.TotalScore.Value, empRisks, downgradeConfiguration)
                         : "B");
-                if (tier is "A1" or "A2" or "A3") tierA++;
+                if (tier == "A1") { tierA++; tierA1++; }
+                else if (tier == "A2") { tierA++; tierA2++; }
+                else if (tier == "A3") { tierA++; tierA3++; }
                 else if (tier == "B") tierB++;
                 else if (tier == "C") tierC++;
                 else tierD++;
@@ -1344,7 +1562,7 @@ public sealed partial class EvaluationService(
                 dept.Id,
                 dept.Code,
                 dept.Name,
-                null,
+                ResolveDepartmentManagerName(activeDeptEmps),
                 totalDeptEmps,
                 evaluatedCount,
                 status,
@@ -1356,17 +1574,61 @@ public sealed partial class EvaluationService(
                 tierD,
                 isCompliant,
                 reviewerComment,
-                latestSubmit));
+                latestSubmit,
+                tierA1,
+                tierA2,
+                tierA3,
+                deptEvaluations.Select(pe => pe.DepartmentDeviationReason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r)),
+                null));
+        }
+
+        var ratioPolicy = DeserializePeriodRatioConfig(period, Params);
+        if (ratioPolicy.PublishedAt.HasValue)
+        {
+            for (var i = 0; i < deptSummaries.Count; i++)
+            {
+                var d = deptSummaries[i];
+                var dEmps = d.TotalEmployees > 0 ? d.TotalEmployees : d.EvaluatedEmployees;
+                if (dEmps <= 0) continue;
+                var deptActual = new PeriodTierRatioSetDto(
+                    Math.Round(d.TierA1Count * 100m / dEmps, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(d.TierA2Count * 100m / dEmps, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(d.TierA3Count * 100m / dEmps, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(d.TierBCount * 100m / dEmps, 1, MidpointRounding.AwayFromZero),
+                    Math.Round((d.TierCCount + d.TierDCount) * 100m / dEmps, 1, MidpointRounding.AwayFromZero));
+                var exceeded = ComputeExceededTierATargets(deptActual, ratioPolicy.ConfiguredRatios, ratioPolicy.DeviationTolerancePercent);
+                if (exceeded.Count > 0)
+                {
+                    deptSummaries[i] = d with { ExceededRatioTiers = exceeded };
+                }
+            }
         }
 
         var branchQuotaPct = Params.TierAQuotaPercent;
         var disputedPendingCount = disputedEmployeeIds.Count;
-        var totalBranchEmployees = employees.Count - disputedPendingCount;
+        var nonDisputedEmployees = employees.Where(e => !disputedEmployeeIds.Contains(e.Id)).ToList();
+        var branchDms = nonDisputedEmployees.Where(e => IsDepartmentManager(e, dmRoleEmpIds)).ToList();
+        var branchStaff = nonDisputedEmployees.Where(e => !IsDepartmentManager(e, dmRoleEmpIds)).ToList();
+
+        var totalDmEmployees = branchDms.Count;
+        var totalStaffEmployees = branchStaff.Count > 0
+            ? branchStaff.Count(e => !e.IsOnPip)
+            : nonDisputedEmployees.Count(e => !e.IsOnPip);
+        var totalBranchEmployees = totalStaffEmployees;
         var totalBranchEvaluated = deptSummaries.Sum(d => d.EvaluatedEmployees);
         var totalTierACount = deptSummaries.Sum(d => d.TierACount);
+        var totalA1 = deptSummaries.Sum(d => d.TierA1Count);
+        var totalA2 = deptSummaries.Sum(d => d.TierA2Count);
+        var totalA3 = deptSummaries.Sum(d => d.TierA3Count);
         var branchTierAPercent = totalBranchEmployees > 0 ? Math.Round(totalTierACount * 100m / totalBranchEmployees, 1) : 0m;
         var maxBranchA = totalBranchEmployees > 0 ? Math.Max(1, (int)Math.Ceiling(totalBranchEmployees * (branchQuotaPct / 100m))) : 0;
         var isBranchCompliant = totalTierACount <= maxBranchA;
+
+        var rankedDmCount = branchDms.Count(dm =>
+            evalEmpMap.TryGetValue(dm.Id, out var dpe)
+            && dpe.Status != PerformanceEvaluationStatus.Draft
+            && (!string.IsNullOrWhiteSpace(dpe.FinalTier)
+                || !string.IsNullOrWhiteSpace(ParseStoredComment(dpe.Comment, logger).CalibrationData?.CalibratedTier)));
 
         var periodDto = new EvaluationPeriodDto(
             period.Id,
@@ -1377,19 +1639,89 @@ public sealed partial class EvaluationService(
             period.PeriodType.ToString().ToUpperInvariant(),
             period.Status.ToString().ToUpperInvariant());
 
-        // The same condition FinalizeAndLockPeriodAsync enforces: every evaluation of the period, not only those of the
-        // departments listed above, must have been sent for review.
-        var notReadyToLock = await db.PerformanceEvaluations
+        var allPeriodEvaluations = await db.PerformanceEvaluations
             .AsNoTracking()
             .Where(pe => pe.EvaluationPeriodId == periodId)
-            .Where(NotReadyToLock)
-            .AnyAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        var canFinalize = period.Status is PeriodStatus.Open or PeriodStatus.InReview
-            && disputedPendingCount == 0
-            && !notReadyToLock
-            && deptSummaries.Count > 0
-            && deptSummaries.All(d => d.Status is "IN_REVIEW" or "FINAL");
+        var subordinateNotSubmittedCount = allPeriodEvaluations.Count(pe =>
+            !dmRoleEmpIds.Contains(pe.EmployeeId)
+            && pe.Status is PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated);
+        var notFinalCount = allPeriodEvaluations.Count(pe => pe.Status != PerformanceEvaluationStatus.Final);
+
+        var publishBlockers = new List<string>();
+        var closeBlockers = new List<string>();
+        var isStaticSnapshot = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+
+        if (isStaticSnapshot)
+        {
+            publishBlockers.Add("Kỳ đánh giá đã khóa cứng hoặc đóng.");
+            closeBlockers.Add("Kỳ đánh giá đã khóa cứng hoặc đóng.");
+        }
+        else
+        {
+            if (disputedPendingCount > 0)
+            {
+                var msg = $"Còn {disputedPendingCount} khiếu nại điểm đang chờ xử lý (Disputed_Pending).";
+                publishBlockers.Add(msg);
+                closeBlockers.Add(msg);
+            }
+
+            var unsubmittedDepts = deptSummaries.Where(d => d.Status is not ("IN_REVIEW" or "FINAL")).ToList();
+            if (unsubmittedDepts.Count > 0)
+            {
+                var names = string.Join(", ", unsubmittedDepts.Select(d => d.DepartmentName));
+                publishBlockers.Add($"Còn {unsubmittedDepts.Count} phòng ban chưa gửi đề xuất xếp hạng: {names}.");
+            }
+
+            if (subordinateNotSubmittedCount > 0)
+            {
+                publishBlockers.Add($"Còn {subordinateNotSubmittedCount} nhân viên chưa được Trưởng phòng gửi đề xuất.");
+            }
+
+            if (totalDmEmployees > 0 && rankedDmCount < totalDmEmployees)
+            {
+                publishBlockers.Add($"Còn {totalDmEmployees - rankedDmCount}/{totalDmEmployees} Trưởng phòng chưa được Giám đốc chi nhánh xếp hạng.");
+            }
+
+            if (maxBranchA > 0 && totalTierACount > maxBranchA)
+            {
+                publishBlockers.Add($"Tổng hạng A nhân viên ({totalTierACount}) vượt trần {branchQuotaPct}% chi nhánh (tối đa {maxBranchA} slot trên {totalStaffEmployees} NV).");
+            }
+
+            if (ratioPolicy.PublishedAt.HasValue && totalBranchEmployees > 0)
+            {
+                var actualBranchRatios = new PeriodTierRatioSetDto(
+                    Math.Round(totalA1 * 100m / totalBranchEmployees, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(totalA2 * 100m / totalBranchEmployees, 1, MidpointRounding.AwayFromZero),
+                    Math.Round(totalA3 * 100m / totalBranchEmployees, 1, MidpointRounding.AwayFromZero),
+                    0m,
+                    0m);
+                var branchExceeded = ComputeExceededTierATargets(
+                    actualBranchRatios,
+                    ratioPolicy.ConfiguredRatios,
+                    ratioPolicy.DeviationTolerancePercent);
+                if (branchExceeded.Count > 0)
+                {
+                    publishBlockers.Add(
+                        $"Tỉ lệ thực tế toàn chi nhánh ({string.Join(", ", branchExceeded)}) vượt quá tỷ lệ chuẩn + ngưỡng chênh lệch ({ratioPolicy.DeviationTolerancePercent}%). Hãy hiệu chuẩn hoặc cập nhật lại tỷ lệ.");
+                }
+            }
+
+            if (allPeriodEvaluations.Count == 0)
+            {
+                publishBlockers.Add("Chưa có dữ liệu đánh giá nào trong kỳ.");
+                closeBlockers.Add("Chưa có dữ liệu đánh giá nào trong kỳ.");
+            }
+            else if (notFinalCount > 0)
+            {
+                closeBlockers.Add($"Còn {notFinalCount} đánh giá chưa ở trạng thái FINAL. Cần bấm Publish toàn kỳ sang FINAL trước khi Đóng kỳ (Khóa cứng).");
+            }
+        }
+
+        var isPublished = allPeriodEvaluations.Count > 0 && notFinalCount == 0;
+        var canPublish = !isStaticSnapshot && publishBlockers.Count == 0 && deptSummaries.Count > 0;
+        var canClosePeriod = !isStaticSnapshot && closeBlockers.Count == 0 && isPublished;
 
         return new BranchApprovalOverviewDto(
             periodDto,
@@ -1399,9 +1731,20 @@ public sealed partial class EvaluationService(
             branchTierAPercent,
             branchQuotaPct,
             isBranchCompliant,
-            canFinalize,
+            canClosePeriod,
             deptSummaries,
-            disputedPendingCount);
+            disputedPendingCount,
+            Params.TierBTargetPercent,
+            Params.TierCTargetPercent,
+            isPublished,
+            isStaticSnapshot,
+            totalStaffEmployees,
+            totalDmEmployees,
+            rankedDmCount,
+            canPublish,
+            canClosePeriod,
+            publishBlockers,
+            closeBlockers);
     }
 
     public async Task<CalibrationDecisionResultDto> RejectDepartmentCalibrationAsync(
@@ -1432,9 +1775,12 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(d => d.Id == departmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", departmentId);
 
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var rosterDepts = hierarchy.Nodes.ContainsKey(departmentId) ? hierarchy.Subtree(departmentId) : [departmentId];
+
         var deptEmployeeIds = await db.Employees
             .AsNoTracking()
-            .Where(e => e.DepartmentId == departmentId)
+            .Where(e => rosterDepts.Contains(e.DepartmentId))
             .Select(e => e.Id)
             .ToListAsync(cancellationToken);
 
@@ -1511,11 +1857,16 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(d => d.Id == departmentId, cancellationToken)
             ?? throw new NotFoundException("Phòng ban", departmentId);
 
-        var deptEmployeeIds = await db.Employees
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var rosterDepts = hierarchy.Nodes.ContainsKey(departmentId) ? hierarchy.Subtree(departmentId) : [departmentId];
+
+        var dmRoleEmpIds = await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken);
+        var deptEmployees = await db.Employees
             .AsNoTracking()
-            .Where(e => e.DepartmentId == departmentId && e.Status == EmployeeStatus.Active)
-            .Select(e => e.Id)
+            .Include(e => e.JobPosition)
+            .Where(e => rosterDepts.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
             .ToListAsync(cancellationToken);
+        var deptEmployeeIds = deptEmployees.Select(e => e.Id).ToList();
 
         var evaluations = await db.PerformanceEvaluations
             .Where(pe => pe.EvaluationPeriodId == request.PeriodId
@@ -1534,6 +1885,20 @@ public sealed partial class EvaluationService(
                 $"Còn {disputedPending} điểm đánh giá trong phòng ban đang tranh chấp (Disputed_Pending). Hãy xử lý khiếu nại trước khi phê duyệt.");
         }
 
+        var evalByEmp = evaluations.ToDictionary(pe => pe.EmployeeId);
+        var deptDms = deptEmployees.Where(e => IsDepartmentManager(e, dmRoleEmpIds)).ToList();
+        var unrankedDeptDm = deptDms.FirstOrDefault(dm =>
+            !evalByEmp.TryGetValue(dm.Id, out var dpe)
+            || dpe.Status == PerformanceEvaluationStatus.Draft
+            || (string.IsNullOrWhiteSpace(dpe.FinalTier)
+                && string.IsNullOrWhiteSpace(ParseStoredComment(dpe.Comment, logger).CalibrationData?.CalibratedTier)));
+        if (unrankedDeptDm is not null)
+        {
+            throw new ConflictException(
+                $"Chưa xếp hạng Trưởng phòng {unrankedDeptDm.FullName} của phòng ban này. Vui lòng xếp hạng và bấm Lưu cho Trưởng phòng trước khi chốt phòng.",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
+
         var now = DateTimeOffset.UtcNow;
         var noteTrimmed = request.Note?.Trim();
         var approvedCount = 0;
@@ -1543,6 +1908,8 @@ public sealed partial class EvaluationService(
             if (pe.Status is PerformanceEvaluationStatus.Submitted or PerformanceEvaluationStatus.Calculated)
             {
                 pe.Status = PerformanceEvaluationStatus.Final;
+                pe.FinalTier = ResolveFinalTierCode(pe);
+                pe.ApprovedAt = now;
                 if (!string.IsNullOrWhiteSpace(noteTrimmed))
                 {
                     pe.Comment = SetStoredMarker(pe.Comment, ApprovalCommentsMarkerRegex(), "APPROVAL_COMMENTS", noteTrimmed);
@@ -1590,7 +1957,7 @@ public sealed partial class EvaluationService(
 
         var departments = await db.Departments
             .AsNoTracking()
-            .Where(d => d.Status == RecordStatus.Active && d.LevelType == DepartmentLevelType.Department)
+            .Where(d => d.Status == RecordStatus.Active && (d.LevelType == DepartmentLevelType.Department || d.LevelType == DepartmentLevelType.Team))
             .Where(d => inScope == null || inScope.Contains(d.Id))
             .ToListAsync(cancellationToken);
 
@@ -1735,6 +2102,376 @@ public sealed partial class EvaluationService(
             items);
     }
 
+    public async Task<PublishPeriodResultDto> PublishPeriodResultsAsync(
+        PublishPeriodRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        EnsureNoMarkerSyntax(request.ApprovalComments, "ApprovalComments");
+
+        var period = await db.EvaluationPeriods
+            .FirstOrDefaultAsync(p => p.Id == request.PeriodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", request.PeriodId);
+
+        if (period.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.Conflict,
+                "Kỳ đánh giá đã khóa cứng hoặc đóng, không thể Publish lại.",
+                409);
+        }
+
+        var evaluations = await db.PerformanceEvaluations
+            .Where(pe => pe.EvaluationPeriodId == request.PeriodId)
+            .ToListAsync(cancellationToken);
+
+        if (evaluations.Count == 0)
+        {
+            throw new ConflictException(
+                "Chưa có dữ liệu đánh giá nào trong kỳ để Publish.",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
+
+        var disputedPending = evaluations.DisputedEmployeeIds().Count;
+        if (disputedPending > 0)
+        {
+            throw PerformanceEvaluationExtensions.DisputePendingConflict(
+                $"Còn {disputedPending} điểm đánh giá đang tranh chấp (Disputed_Pending). Hãy xử lý khiếu nại trước khi Publish.");
+        }
+
+        var dmRoleEmpIds = await LoadDepartmentManagerEmployeeIdsAsync(cancellationToken);
+        var evalEmpIds = evaluations.Select(e => e.EmployeeId).Distinct().ToList();
+        var evalEmployees = await db.Employees.AsNoTracking()
+            .Include(e => e.JobPosition)
+            .Where(e => evalEmpIds.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, cancellationToken);
+
+        var subordinateNotSubmitted = evaluations.Count(pe =>
+            (!evalEmployees.TryGetValue(pe.EmployeeId, out var emp) || !IsDepartmentManager(emp, dmRoleEmpIds))
+            && pe.Status is PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated);
+        if (subordinateNotSubmitted > 0)
+        {
+            throw new ConflictException(
+                $"Còn {subordinateNotSubmitted} đánh giá nhân viên chưa được Trưởng phòng gửi đề xuất (Draft/Calculated). Hãy hoàn tất trước khi Publish.",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
+
+        var unrankedDms = evaluations.Count(pe =>
+            evalEmployees.TryGetValue(pe.EmployeeId, out var emp)
+            && IsDepartmentManager(emp, dmRoleEmpIds)
+            && (pe.Status == PerformanceEvaluationStatus.Draft
+                || (string.IsNullOrWhiteSpace(pe.FinalTier)
+                    && string.IsNullOrWhiteSpace(ParseStoredComment(pe.Comment, logger).CalibrationData?.CalibratedTier))));
+        if (unrankedDms > 0)
+        {
+            throw new ConflictException(
+                $"Còn {unrankedDms} Trưởng phòng chưa được Giám đốc chi nhánh xếp hạng. Hãy hoàn tất xếp hạng Trưởng phòng trước khi công bố.",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var comments = request.ApprovalComments?.Trim();
+        foreach (var pe in evaluations)
+        {
+            pe.Status = PerformanceEvaluationStatus.Final;
+            pe.FinalTier ??= ResolveFinalTierCode(pe);
+            pe.ApprovedAt ??= now;
+            pe.UpdatedAt = now;
+
+            if (!string.IsNullOrWhiteSpace(comments))
+            {
+                pe.Comment = SetStoredMarker(pe.Comment, ApprovalCommentsMarkerRegex(), "APPROVAL_COMMENTS", comments);
+            }
+        }
+
+        await SaveEvaluationChangesAsync(
+            "Publish kết quả kỳ đánh giá gặp xung đột đồng thời. Hãy tải lại và thử lại.",
+            cancellationToken);
+
+        if (evaluations.Count > 0 && notifier is not null)
+        {
+            var evaluatedIds = evaluations.Select(pe => pe.EmployeeId).Distinct().ToList();
+            var activeEvaluatedIds = await db.Employees.AsNoTracking()
+                .Where(e => evaluatedIds.Contains(e.Id) && e.Status == EmployeeStatus.Active)
+                .Select(e => e.Id)
+                .ToListAsync(cancellationToken);
+            await notifier.TryPublishAsync(
+                AutomaticNotifications.PeriodResultsPublished(period, reviewer, activeEvaluatedIds),
+                cancellationToken);
+        }
+
+        return new PublishPeriodResultDto(
+            period.Id,
+            period.Status.ToEnumString(),
+            now,
+            evaluations.Count,
+            "Đã Publish kết quả xếp hạng toàn kỳ sang trạng thái Final. Giám đốc chi nhánh vẫn có thể điều chỉnh lại trước khi Đóng kỳ.");
+    }
+
+    internal sealed record StoredPeriodRankingRatioConfig(
+        decimal A1Percent,
+        decimal A2Percent,
+        decimal A3Percent,
+        decimal BPercent,
+        decimal CPercent,
+        decimal DeviationTolerancePercent,
+        DateTimeOffset? PublishedAt);
+
+    internal static (PeriodTierRatioSetDto ConfiguredRatios, decimal DeviationTolerancePercent, DateTimeOffset? PublishedAt)
+        DeserializePeriodRatioConfig(EvaluationPeriod period, SystemParametersOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(period.RankingRatioConfigJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<StoredPeriodRankingRatioConfig>(period.RankingRatioConfigJson, JsonOptions);
+                if (parsed is not null)
+                {
+                    return (
+                        new PeriodTierRatioSetDto(
+                            parsed.A1Percent,
+                            parsed.A2Percent,
+                            parsed.A3Percent,
+                            parsed.BPercent,
+                            parsed.CPercent),
+                        parsed.DeviationTolerancePercent,
+                        parsed.PublishedAt);
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to system parameters if legacy or malformed JSON
+            }
+        }
+
+        var tierASubCount = Math.Max(1, RankingBoardTierCodes.Count(c => c.StartsWith('A')));
+        var perA = Math.Round(options.TierAQuotaPercent / tierASubCount, 1, MidpointRounding.AwayFromZero);
+        var a3 = Math.Max(0m, options.TierAQuotaPercent - perA * (tierASubCount - 1));
+        return (
+            new PeriodTierRatioSetDto(perA, perA, a3, options.TierBTargetPercent, options.TierCTargetPercent),
+            options.RankingRatioTolerancePercent,
+            null);
+    }
+
+    internal static (PeriodTierRatioSetDto Ratios, Dictionary<string, int> Counts) ComputeRatioSetFromTiers(
+        IReadOnlyList<string?> tiers)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["A1"] = 0,
+            ["A2"] = 0,
+            ["A3"] = 0,
+            ["B"] = 0,
+            ["C"] = 0,
+        };
+
+        var total = 0;
+        foreach (var raw in tiers)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var code = raw.Trim().ToUpperInvariant();
+            if (code == "D")
+            {
+                code = "C";
+            }
+
+            if (counts.TryGetValue(code, out var currentCount))
+            {
+                counts[code] = currentCount + 1;
+                total++;
+            }
+        }
+
+        if (total == 0)
+        {
+            return (new PeriodTierRatioSetDto(0m, 0m, 0m, 0m, 0m), counts);
+        }
+
+        decimal Pct(string key) => Math.Round(counts[key] * 100m / total, 1, MidpointRounding.AwayFromZero);
+        return (new PeriodTierRatioSetDto(Pct("A1"), Pct("A2"), Pct("A3"), Pct("B"), Pct("C")), counts);
+    }
+
+    internal static List<string> ComputeExceededTierATargets(
+        PeriodTierRatioSetDto actual,
+        PeriodTierRatioSetDto target,
+        decimal tolerancePercent)
+    {
+        var exceeded = new List<string>();
+        if (actual.A1Percent > target.A1Percent + tolerancePercent)
+        {
+            exceeded.Add("A1");
+        }
+        if (actual.A2Percent > target.A2Percent + tolerancePercent)
+        {
+            exceeded.Add("A2");
+        }
+        if (actual.A3Percent > target.A3Percent + tolerancePercent)
+        {
+            exceeded.Add("A3");
+        }
+        return exceeded;
+    }
+
+    public async Task<PeriodRankingRatioConfigDto> GetPeriodRankingRatioConfigAsync(
+        Guid periodId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        var period = await db.EvaluationPeriods
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
+
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        var branchDeptIds = hierarchy.Subtree(reviewer.DepartmentId);
+        var excludedRoleCodes = new[]
+        {
+            RoleCodes.BranchManager,
+            RoleCodes.Verifier,
+            RoleCodes.SystemAdmin,
+        };
+        var excludedRoleEmpIds = (await db.UserRoles
+            .AsNoTracking()
+            .Where(ur => excludedRoleCodes.Contains(ur.Role.Code)
+                && ur.Role.Status == RecordStatus.Active
+                && !ur.Account.IsLocked)
+            .Select(ur => ur.Account.EmployeeId)
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        var branchEmployees = await db.Employees
+            .AsNoTracking()
+            .Include(e => e.JobPosition)
+            .Where(e => branchDeptIds.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .ToListAsync(cancellationToken);
+
+        var staff = branchEmployees
+            .Where(e => !e.IsOnPip
+                && e.Id != reviewer.Id
+                && !excludedRoleEmpIds.Contains(e.Id)
+                && !string.Equals(e.JobPosition?.Code, JobPositionCodes.BranchManager, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var staffIds = staff.Select(s => s.Id).ToList();
+
+        var existingEvals = await db.PerformanceEvaluations
+            .AsNoTracking()
+            .Where(pe => pe.EvaluationPeriodId == periodId && staffIds.Contains(pe.EmployeeId))
+            .ToDictionaryAsync(pe => pe.EmployeeId, cancellationToken);
+
+        var profilesByPosition = await LoadProfilesByPositionAsync(staff.Select(s => s.JobPositionId), period, cancellationToken);
+        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(staffIds, period, cancellationToken);
+        var downgradeConfig = await LoadDowngradeConfigurationAsync(cancellationToken);
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
+
+        var subjectsToScore = staff
+            .Where(e => profilesByPosition.ContainsKey(e.JobPositionId))
+            .Select(e => new PerformanceScoreSubject(
+                e.Id,
+                e.DepartmentId,
+                profilesByPosition[e.JobPositionId],
+                ParseStoredComment(existingEvals.GetValueOrDefault(e.Id)?.Comment, logger).QualitativeScores))
+            .ToList();
+
+        var scoredMap = subjectsToScore.Count > 0
+            ? await calculator.CalculateAsync(subjectsToScore, period, cancellationToken)
+            : new Dictionary<Guid, PerformanceScoreResult>();
+
+        var projectedTiers = new List<string?>(staff.Count);
+        foreach (var emp in staff)
+        {
+            existingEvals.TryGetValue(emp.Id, out var pe);
+            scoredMap.TryGetValue(emp.Id, out var scored);
+            risksByEmployee.TryGetValue(emp.Id, out var empRisks);
+
+            var (_, _, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
+            var totalScore = KeepsStoredScore(pe) ? pe!.TotalScore : scored?.TotalScore;
+            if (!totalScore.HasValue)
+            {
+                if (!string.IsNullOrWhiteSpace(pe?.FinalTier))
+                {
+                    projectedTiers.Add(pe.FinalTier);
+                }
+                else if (!string.IsNullOrWhiteSpace(calibData?.CalibratedTier))
+                {
+                    projectedTiers.Add(calibData.CalibratedTier);
+                }
+                continue;
+            }
+
+            var directTier = TierDeterminer.DetermineTier(totalScore.Value, empRisks, downgradeConfig);
+            var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
+            var effectiveTier = CapTier(directTier, focusGate.MaxAllowedTier);
+            projectedTiers.Add(effectiveTier);
+        }
+
+        var (realtimeRatios, realtimeCounts) = ComputeRatioSetFromTiers(projectedTiers);
+        var (configuredRatios, tolerance, publishedAt) = DeserializePeriodRatioConfig(period, Params);
+
+        return new PeriodRankingRatioConfigDto(
+            period.Id,
+            configuredRatios,
+            tolerance,
+            publishedAt,
+            realtimeRatios,
+            projectedTiers.Count,
+            realtimeCounts);
+    }
+
+    public async Task<PeriodRankingRatioConfigDto> UpdatePeriodRankingRatioConfigAsync(
+        UpdatePeriodRankingRatioConfigRequestDto request,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var period = await db.EvaluationPeriods
+            .FirstOrDefaultAsync(p => p.Id == request.PeriodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", request.PeriodId);
+
+        if (period.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.Conflict,
+                "Kỳ đánh giá đã khóa cứng hoặc đóng, không thể cập nhật tỷ lệ xếp hạng.",
+                409);
+        }
+
+        decimal[] pcts = [request.A1Percent, request.A2Percent, request.A3Percent, request.BPercent, request.CPercent];
+        if (pcts.Any(p => p is < 0m or > 100m))
+        {
+            throw new ValidationException("Mỗi tỷ lệ hạng phải nằm trong khoảng 0% đến 100%.");
+        }
+
+        if (pcts.Sum() > 100m)
+        {
+            throw new ValidationException("Tổng tỷ lệ các hạng A1, A2, A3, B, C không được vượt quá 100%.");
+        }
+
+        if (request.DeviationTolerancePercent is < 0m or > 100m)
+        {
+            throw new ValidationException("Ngưỡng chênh lệch cho phép phải nằm trong khoảng 0% đến 100%.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var payload = new StoredPeriodRankingRatioConfig(
+            request.A1Percent,
+            request.A2Percent,
+            request.A3Percent,
+            request.BPercent,
+            request.CPercent,
+            request.DeviationTolerancePercent,
+            request.PublishToDepartments ? now : null);
+        period.RankingRatioConfigJson = JsonSerializer.Serialize(payload, JsonOptions);
+        period.UpdatedAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return await GetPeriodRankingRatioConfigAsync(request.PeriodId, currentUserId, cancellationToken);
+    }
+
     public async Task<FinalizeResultDto> FinalizeAndLockPeriodAsync(
         FinalizeEvaluationPeriodRequestDto request,
         Guid currentUserId,
@@ -1768,13 +2505,12 @@ public sealed partial class EvaluationService(
                 $"Còn {disputedPending} điểm đánh giá đang tranh chấp (Disputed_Pending). Hãy xử lý hoặc chờ nhân viên rút khiếu nại trước khi khóa kỳ đánh giá.");
         }
 
-        // Only an evaluation that was sent for review (or already approved or final) can be locked; a draft or a
-        // calculated one has not been through calibration, so the whole period is refused and nothing is changed.
-        var notReady = evaluations.Count(NotReadyToLockCompiled);
-        if (notReady > 0)
+        // Strict guard: every evaluation in the period MUST already be published to FINAL before Hard-Lock.
+        var notFinal = evaluations.Count(pe => pe.Status != PerformanceEvaluationStatus.Final);
+        if (notFinal > 0)
         {
             throw new ConflictException(
-                $"Còn {notReady} đánh giá chưa được trình duyệt (trạng thái DRAFT hoặc CALCULATED). Hãy hoàn tất hiệu chuẩn và trình duyệt trước khi khóa kỳ đánh giá.",
+                $"Còn {notFinal} đánh giá chưa ở trạng thái FINAL. Giám đốc chi nhánh cần Publish toàn kỳ sang FINAL trước khi Đóng kỳ (Khóa cứng).",
                 ErrorCodes.PerformanceEvaluationInvalidState);
         }
 
@@ -1784,15 +2520,12 @@ public sealed partial class EvaluationService(
             period.RankingPolicySnapshotJson = await rankingPolicies.BuildSnapshotJsonAsync(period, cancellationToken);
         }
 
-        period.Status = PeriodStatus.Locked;
-        period.UpdatedAt = now;
-
         var comments = request.ApprovalComments?.Trim();
 
-        foreach (var pe in evaluations.Where(e => e.Status != PerformanceEvaluationStatus.Final))
+        foreach (var pe in evaluations)
         {
-            pe.Status = PerformanceEvaluationStatus.Final;
-            pe.ApprovedAt = now;
+            pe.ApprovedAt ??= now;
+            pe.FinalTier ??= ResolveFinalTierCode(pe);
             pe.UpdatedAt = now;
 
             if (!string.IsNullOrWhiteSpace(comments))
@@ -1800,6 +2533,13 @@ public sealed partial class EvaluationService(
                 pe.Comment = SetStoredMarker(pe.Comment, ApprovalCommentsMarkerRegex(), "APPROVAL_COMMENTS", comments);
             }
         }
+
+        // Freeze static snapshots so locked periods never recalculate dynamically when reopened.
+        await CapturePeriodSnapshotsAsync(period, evaluations, cancellationToken);
+
+        period.Status = PeriodStatus.Locked;
+        period.HardLockedThrough ??= period.EndDate;
+        period.UpdatedAt = now;
 
         // Carry-over: a result still SUBMITTED/UNDER_REVIEW when the period locks has not been through QA/import
         // reconciliation yet; it is moved to the next open period of the same type so it is not silently stranded
@@ -1920,7 +2660,7 @@ public sealed partial class EvaluationService(
 
         var branchDepartmentIds = hierarchy.Subtree(branch.Id).ToHashSet();
         var departments = hierarchy.Nodes.Values
-            .Where(n => n.Level == DepartmentLevelType.Department
+            .Where(n => (n.Level == DepartmentLevelType.Department || n.Level == DepartmentLevelType.Team)
                 && n.Status == RecordStatus.Active
                 && branchDepartmentIds.Contains(n.Id)
                 && (inScope is null || inScope.Contains(n.Id)))
@@ -2164,8 +2904,8 @@ public sealed partial class EvaluationService(
         List<CalibrationEmployeeRowDto> roster,
         decimal tierAQuotaPercent = 20m)
     {
-        // Only an employee with a tier counts toward the quota base; one without a score has no tier.
-        var count = roster.Count(r => r.CalibratedTier is not null);
+        // Only an employee with a tier (and not on PIP) counts toward the Tier A quota base.
+        var count = roster.Count(r => r.CalibratedTier is not null && !r.IsOnPip);
         var maxTierA = count > 0 ? Math.Max(1, (int)Math.Ceiling(count * (tierAQuotaPercent / 100m))) : 0;
         var proposedA = roster.Count(r => r.ProposedTier is "A1" or "A2" or "A3");
         var calibA = roster.Count(r => r.CalibratedTier is "A1" or "A2" or "A3");
@@ -2736,9 +3476,12 @@ public sealed partial class EvaluationService(
         }
         else
         {
+            // Default to the latest evaluation of a period that has already started (UTC+7 business day),
+            // so a future period with pre-created data is never opened by default.
+            var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
             var latestEvalPeriodId = await db.PerformanceEvaluations
                 .AsNoTracking()
-                .Where(pe => pe.EmployeeId == employee.Id)
+                .Where(pe => pe.EmployeeId == employee.Id && pe.EvaluationPeriod.StartDate <= today)
                 .OrderByDescending(pe => pe.EvaluationPeriod.StartDate)
                 .Select(pe => (Guid?)pe.EvaluationPeriodId)
                 .FirstOrDefaultAsync(cancellationToken);
@@ -2752,7 +3495,7 @@ public sealed partial class EvaluationService(
 
             period ??= await db.EvaluationPeriods
                 .AsNoTracking()
-                .Where(p => p.PeriodType != PeriodType.Day)
+                .Where(p => p.PeriodType != PeriodType.Day && p.StartDate <= today)
                 .OrderByDescending(p => p.StartDate)
                 .FirstOrDefaultAsync(cancellationToken);
 
@@ -2769,9 +3512,11 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(pe => pe.EmployeeId == employee.Id && pe.EvaluationPeriodId == period.Id, cancellationToken);
 
         var stored = ParseStoredComment(existingEvaluation?.Comment, logger);
+        var isStaticSnapshot = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+        var snapshot = isStaticSnapshot ? TryDeserializeSnapshot(existingEvaluation?.SnapshotJson) : null;
 
         PerformanceScoreResult? scored = null;
-        if (profile is not null)
+        if (snapshot is null && profile is not null)
         {
             var subjects = new[]
             {
@@ -2783,14 +3528,11 @@ public sealed partial class EvaluationService(
 
         var keepsStoredScore = existingEvaluation is not null
             && existingEvaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated);
-        var totalPeScore = keepsStoredScore ? existingEvaluation!.TotalScore : scored?.TotalScore;
+        var totalPeScore = snapshot?.TotalScore ?? (keepsStoredScore ? existingEvaluation!.TotalScore : scored?.TotalScore);
 
         var downgradeConfig = await LoadDowngradeConfigurationAsync(cancellationToken);
-        var proposedTier = totalPeScore.HasValue && scored is not null
-            ? TierDeterminer.DetermineTier(totalPeScore.Value, scored.RiskEvents, downgradeConfig)
-            : null;
-
-        var tier = stored.CalibrationData?.CalibratedTier ?? proposedTier;
+        var isFinal = existingEvaluation?.Status == PerformanceEvaluationStatus.Final && existingEvaluation is not null;
+        var finalTier = isFinal ? (snapshot?.FinalTier ?? ResolveFinalTierCode(existingEvaluation!)) : null;
         var allTiers = downgradeConfig.Tiers.Select(t => t.TierCode).ToList();
 
         // Anonymous Peer Ranking (BR-36, NFR-07)
@@ -2828,6 +3570,9 @@ public sealed partial class EvaluationService(
 
         var rankingPercentile = $"Top {percentile}%";
         var rankingRoleTitle = employee.JobPosition?.Title ?? "Nhân viên";
+        var finalRankingPercentile = isFinal ? rankingPercentile : null;
+        var finalRankingPosition = isFinal ? (int?)rank : null;
+        var finalRankingTotalEmployees = isFinal ? (int?)totalPeers : null;
 
         // Previous period comparison
         var previousPeriod = await db.EvaluationPeriods
@@ -2857,14 +3602,17 @@ public sealed partial class EvaluationService(
         }
 
         // Criteria mapping
+        var previousKpiScores = await LoadComparisonKpiScoresAsync(employee, previousPeriod, cancellationToken);
         var criteria = new List<PersonalEvaluationCriteriaItemDto>();
+        var criteriaGroups = new List<PersonalEvaluationCriteriaGroupDto>();
         if (scored is not null)
         {
             foreach (var group in scored.Groups)
             {
+                var groupCriteria = new List<PersonalEvaluationCriteriaItemDto>();
                 if (group.Kpis.Count == 0)
                 {
-                    criteria.Add(new PersonalEvaluationCriteriaItemDto(
+                    var item = new PersonalEvaluationCriteriaItemDto(
                         group.EvaluationProfileItemId,
                         group.Name,
                         group.WeightPercent,
@@ -2874,7 +3622,9 @@ public sealed partial class EvaluationService(
                         HasDrilldown: false,
                         KpiDefinitionId: null,
                         TargetDisplay: "—",
-                        ActualDisplay: "—"));
+                        ActualDisplay: "—");
+                    criteria.Add(item);
+                    groupCriteria.Add(item);
                 }
                 else
                 {
@@ -2901,7 +3651,7 @@ public sealed partial class EvaluationService(
                             ? Math.Round(kpiScore.Value * effectiveWeight / 100m, 1)
                             : (decimal?)null;
 
-                        criteria.Add(new PersonalEvaluationCriteriaItemDto(
+                        var item = new PersonalEvaluationCriteriaItemDto(
                             kpi.KpiDefinitionId,
                             kpi.Name,
                             effectiveWeight,
@@ -2910,25 +3660,145 @@ public sealed partial class EvaluationService(
                             weightedScore,
                             HasDrilldown: kpi.ActualValue.HasValue,
                             KpiDefinitionId: kpi.KpiDefinitionId,
+                            BaselinePoints: kpi.BaselinePoints,
+                            WeightedActualPoints: kpi.WeightedActualValue,
+                            IsBaselineMet: kpi.IsBaselineMet,
+                            IsIncentiveEligible: kpi.IsIncentiveEligible,
                             TargetDisplay: targetDisplay,
-                            ActualDisplay: actualDisplay));
+                            ActualDisplay: actualDisplay,
+                            CapPoints: kpi.CapPoints,
+                            PreviousScore: previousKpiScores.GetValueOrDefault(kpi.KpiDefinitionId) is { } previousKpiScore
+                                ? Math.Round(previousKpiScore * effectiveWeight / 100m, 1)
+                                : null);
+                        criteria.Add(item);
+                        groupCriteria.Add(item);
                     }
                 }
+
+                criteriaGroups.Add(new PersonalEvaluationCriteriaGroupDto(
+                    group.EvaluationProfileItemId,
+                    group.CatalogGroupCode,
+                    group.Name,
+                    group.WeightPercent,
+                    group.Score,
+                    groupCriteria));
             }
         }
 
-        // Appeal deadline & status
-        var now = DateTimeOffset.UtcNow;
-        var deadlineDate = period.EndDate.ToDateTime(new TimeOnly(23, 59, 59), DateTimeKind.Utc);
-        var remainingDays = Math.Max(0, (int)Math.Ceiling((deadlineDate - now.UtcDateTime).TotalDays));
+        // Appeal deadline & status (configured via SystemParametersOptions.AppealWindowDays)
+        var appealWindowDays = Math.Max(1, Params.AppealWindowDays);
+        var now = timeProvider.GetUtcNow();
+        var lockDate = RankingLockDate(period, Params.RankingLockDay);
+        var effectiveLockDate = lockDate;
+
+        if (existingEvaluation?.NumbersPublishedAt.HasValue == true)
+        {
+            var pubDate = DateOnly.FromDateTime(existingEvaluation.NumbersPublishedAt.Value.UtcDateTime);
+            if (pubDate > effectiveLockDate)
+            {
+                effectiveLockDate = pubDate;
+            }
+        }
+        else if (existingEvaluation?.CalculatedAt.HasValue == true)
+        {
+            var calcDate = DateOnly.FromDateTime(existingEvaluation.CalculatedAt.Value.UtcDateTime);
+            if (calcDate > effectiveLockDate)
+            {
+                effectiveLockDate = calcDate;
+            }
+        }
+        else if (existingEvaluation != null && existingEvaluation.UpdatedAt != default)
+        {
+            var updateDate = DateOnly.FromDateTime(existingEvaluation.UpdatedAt.UtcDateTime);
+            if (updateDate > effectiveLockDate)
+            {
+                effectiveLockDate = updateDate;
+            }
+        }
+
+        var appealDeadline = effectiveLockDate.AddDays(appealWindowDays).ToDateTime(new TimeOnly(23, 59, 59), DateTimeKind.Utc);
+        var remainingDays = Math.Max(0, (int)Math.Ceiling((appealDeadline - now.UtcDateTime).TotalDays));
         var evalStatus = (existingEvaluation?.Status ?? PerformanceEvaluationStatus.Draft).ToEnumString();
-        var canAppeal = remainingDays > 0 && existingEvaluation?.Status is PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Submitted or PerformanceEvaluationStatus.Final;
-        var appealDeadlineText = remainingDays > 0
-            ? $"23:59 {period.EndDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
+        var canAppealStatus = existingEvaluation?.Status is PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed;
+        var isEarlyAppeal = existingEvaluation?.Status == PerformanceEvaluationStatus.Draft && existingEvaluation.NumbersPublishedAt is null;
+        var isAppealOpen = canAppealStatus && !isStaticSnapshot && period.Status is not (PeriodStatus.Locked or PeriodStatus.Closed);
+        var canAppeal = isAppealOpen && (isEarlyAppeal || remainingDays > 0);
+        var appealDeadlineText = canAppeal
+            ? $"23:59 {appealDeadline.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
             : "—";
+        if (!isAppealOpen)
+        {
+            remainingDays = 0;
+        }
 
         var managerFeedback = stored.Comment;
-        var riskPenalty = scored?.RiskPenalty ?? 0m;
+        var riskPenalty = snapshot?.RiskPenalty ?? scored?.RiskPenalty ?? 0m;
+
+        // Summaries for header cards (matching /form)
+        var kpiMetThreshold = Params.EvalKpiMetThresholdPercent;
+        var kpiNearThreshold = Params.EvalKpiNearThresholdPercent;
+        EvaluationCriteriaSummaryDto criteriaSummary;
+        if (snapshot?.CriteriaGroups is { Count: > 0 } snapGroups)
+        {
+            foreach (var sg in snapGroups)
+            {
+                var groupCriteria = sg.KpiItems.Select(k => new PersonalEvaluationCriteriaItemDto(
+                    k.KpiDefinitionId,
+                    k.KpiName,
+                    k.WeightPercent,
+                    k.ActualValue.HasValue && k.TargetValue.HasValue ? $"{k.ActualValue.Value:0.#}/{k.TargetValue.Value:0.#}" : "—",
+                    k.AchievementPercent,
+                    k.ComponentScore,
+                    HasDrilldown: k.ActualValue.HasValue,
+                    KpiDefinitionId: k.KpiDefinitionId,
+                    BaselinePoints: k.BaselinePoints,
+                    WeightedActualPoints: k.WeightedActualPoints,
+                    IsBaselineMet: k.IsBaselineMet,
+                    IsIncentiveEligible: k.IsIncentiveEligible,
+                    TargetDisplay: k.TargetValue?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—",
+                    ActualDisplay: k.ActualValue?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—",
+                    CapPoints: k.CapPoints)).ToList();
+                criteria.AddRange(groupCriteria);
+                criteriaGroups.Add(new PersonalEvaluationCriteriaGroupDto(
+                    sg.EvaluationProfileItemId,
+                    sg.GroupCode,
+                    sg.GroupName,
+                    sg.WeightPercent,
+                    sg.GroupScore,
+                    groupCriteria));
+            }
+            criteriaSummary = snapshot.CriteriaSummary ?? new EvaluationCriteriaSummaryDto(0, 0, 0, criteria.Count, null);
+        }
+        else
+        {
+            var allScoredKpis = scored?.Groups.SelectMany(g => g.Kpis).ToList() ?? [];
+            var achievedCount = allScoredKpis.Count(k => k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value >= kpiMetThreshold);
+            var nearCount = allScoredKpis.Count(k => k.AchievementPercentCapped.HasValue && k.AchievementPercentCapped.Value < kpiMetThreshold && k.AchievementPercentCapped.Value >= kpiNearThreshold);
+            var totalCriteriaCount = allScoredKpis.Count;
+            var belowCount = totalCriteriaCount - achievedCount - nearCount;
+            decimal? achievedRatePercent = totalCriteriaCount > 0
+                ? Math.Round((decimal)achievedCount * 100m / totalCriteriaCount, 1, MidpointRounding.AwayFromZero)
+                : null;
+            criteriaSummary = new EvaluationCriteriaSummaryDto(
+                achievedCount,
+                nearCount,
+                belowCount,
+                totalCriteriaCount,
+                achievedRatePercent);
+        }
+
+        var slaSummary = snapshot?.SlaSummary ?? await LoadEmployeeSlaSummaryAsync(employee.Id, period, cancellationToken);
+        var riskDtos = snapshot?.RiskEvents.ToList() ?? (scored?.RiskEvents ?? [])
+            .Select(r => new EvaluationRiskEventDto(
+                r.Id,
+                r.Code,
+                r.EventType,
+                r.Description,
+                r.Severity.ToString().ToUpperInvariant(),
+                RiskPenalty(r, parameters?.Value),
+                r.OccurredAt))
+            .ToList();
+        var riskCount = riskDtos.Count;
 
         return new PersonalEvaluationViewDto(
             PeriodId: period.Id,
@@ -2942,21 +3812,32 @@ public sealed partial class EvaluationService(
             ScoreDelta: scoreDelta,
             PreviousPeriodName: previousPeriodName,
             PreviousPeriodScore: previousPeriodScore,
-            Tier: tier,
+            Tier: finalTier,
             AllTiers: allTiers,
-            RankingPercentile: rankingPercentile,
-            RankingPosition: rank,
-            RankingTotalEmployees: totalPeers,
+            RankingPercentile: finalRankingPercentile,
+            RankingPosition: finalRankingPosition,
+            RankingTotalEmployees: finalRankingTotalEmployees,
             RankingRoleTitle: rankingRoleTitle,
             Criteria: criteria,
             QualityRatio: null,
             RiskPenalty: riskPenalty,
-            ManagerFeedback: managerFeedback);
+            ManagerFeedback: managerFeedback,
+            CriteriaGroups: criteriaGroups,
+            CriteriaSummary: criteriaSummary,
+            SlaSummary: slaSummary,
+            RiskCount: riskCount,
+            RiskEvents: riskDtos,
+            FocusKpis: await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken),
+            EvaluationId: existingEvaluation?.Id,
+            PeriodStatus: period.Status.ToEnumString(),
+            IsStaticSnapshot: snapshot is not null || isStaticSnapshot,
+            NumbersPublishedAt: existingEvaluation?.NumbersPublishedAt,
+            AppealWindowDays: appealWindowDays);
     }
 
     private string ResolveFinalTierCode(PerformanceEvaluation pe)
     {
-        return ParseStoredComment(pe.Comment, logger).CalibrationData?.CalibratedTier ?? "B";
+        return pe.FinalTier ?? ParseStoredComment(pe.Comment, logger).CalibrationData?.CalibratedTier ?? "B";
     }
 
     public async Task<IReadOnlyList<PersonalCriteriaLedgerItemDto>> GetPersonalCriteriaLedgerAsync(

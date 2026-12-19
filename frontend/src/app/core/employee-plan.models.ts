@@ -1,0 +1,366 @@
+/**
+ * DM employee plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan"): year numbers and quarters per employee,
+ * saved as flexible drafts; publishing and post-publish adjustments use the Phase 3 / mid-term adjustment routes.
+ */
+import { PlanAggregation, PlanDirection, PlanHistory, PlanValue } from './target-plan.models';
+
+export type EmployeePlanStatus = 'NONE' | 'DRAFT' | 'SENT';
+export type DepartmentTierStatus = 'NONE' | 'DRAFT' | 'ACTIVE' | 'CLOSED';
+export type EmployeeAckStatus = 'PENDING' | 'CONFIRMED' | 'RECONFIRM';
+export type EmployeePlanSource = 'USER' | 'SUGGESTED';
+
+/** One year of the department in `GET /target-assignments/employee-plans`. */
+export interface EmployeePlanSummary {
+  readonly year: number;
+  readonly departmentStatus: DepartmentTierStatus;
+  readonly status: EmployeePlanStatus;
+  readonly anchorDeptYearId: string | null;
+  readonly kpiCount: number;
+  readonly yearDone: number;
+  readonly quarterDone: number;
+  readonly versionCount: number;
+  readonly departmentChanged: boolean;
+  readonly updatedAt: string | null;
+  /** A BM version waiting for this department to re-split and confirm. */
+  readonly revision?: EmployeePlanRevisionSummary | null;
+}
+
+export type EmployeeRevisionStatus = 'WAITING' | 'CONFIRMED' | 'APPLIED';
+
+export interface EmployeePlanRevisionSummary {
+  readonly versionId: string;
+  readonly number: number;
+  readonly name: string;
+  readonly reason: string | null;
+  readonly status: EmployeeRevisionStatus;
+}
+
+/** A changed number of the department in the BM version. */
+export interface EmployeeRevisionChange {
+  readonly kpiId: string;
+  readonly kpiCode: string;
+  readonly unit: string;
+  readonly periodCode: string;
+  readonly oldValue: number;
+  readonly newValue: number;
+}
+
+export interface EmployeeRevisionQuarter {
+  readonly periodId: string;
+  readonly code: string;
+  readonly index: number;
+  readonly oldValue: number;
+  readonly newValue: number;
+}
+
+/** Every list is in the order of the KPI's quarters. */
+export interface EmployeeRevisionEmployee {
+  readonly employeeId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly current: number[];
+  readonly achieved: number[];
+  readonly suggested: number[];
+  readonly confirmed: number[] | null;
+}
+
+export interface EmployeeRevisionKpi {
+  readonly kpiId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly quarters: EmployeeRevisionQuarter[];
+  readonly employees: EmployeeRevisionEmployee[];
+}
+
+/** `GET employee-plan/revision`: the BM version waiting for the department. */
+export interface EmployeeRevision {
+  readonly versionId: string;
+  readonly number: number;
+  readonly name: string;
+  readonly reason: string | null;
+  readonly status: EmployeeRevisionStatus;
+  readonly confirmedAt: string | null;
+  readonly departmentCount: number;
+  readonly confirmedCount: number;
+  readonly changes: EmployeeRevisionChange[];
+  readonly kpis: EmployeeRevisionKpi[];
+}
+
+export interface EmployeeRevisionRowInput {
+  readonly kpiId: string;
+  readonly employeeId: string;
+  readonly values: number[];
+}
+
+export interface EmployeePlanEmployee {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly jobPositionName: string | null;
+  readonly ackStatus: EmployeeAckStatus | null;
+}
+
+export interface EmployeePlanCell {
+  readonly employeeId: string;
+  readonly year: PlanValue;
+  readonly quarters: PlanValue[];
+  readonly history: PlanHistory[];
+  /** The DM stretch target on top of the primary one (SUM KPIs); null when none. */
+  readonly secondary?: EmployeePlanSecondary | null;
+}
+
+/** A secondary (stretch) target: the year and its 4 quarters. */
+export interface EmployeePlanSecondary {
+  readonly year: number;
+  readonly quarters: (number | null)[];
+}
+
+/** `PUT employee-plan/secondary`: a null year removes it; quarters split like the primary ones when omitted. */
+export interface EmployeePlanSecondaryInput {
+  readonly kpiId: string;
+  readonly employeeId: string;
+  readonly year: number | null;
+  readonly quarters: number[] | null;
+}
+
+export interface EmployeePlanDepartment {
+  readonly year: number;
+  readonly quarters: number[];
+  /** The BM's number before a mid-term change of the department year, with the time of the change. */
+  readonly previousValue: number | null;
+  readonly changedAt: string | null;
+}
+
+export interface EmployeePlanKpi {
+  readonly kpiId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly aggregationType: PlanAggregation;
+  readonly direction: PlanDirection;
+  readonly groupCode: string;
+  readonly groupName: string;
+  readonly deptYearId: string;
+  readonly departmentStatus: DepartmentTierStatus;
+  /** Employee rows of the KPI: none yet, draft, or published. */
+  readonly status: 'NONE' | 'DRAFT' | 'ACTIVE';
+  readonly department: EmployeePlanDepartment;
+  readonly history: PlanHistory[];
+  readonly employees: EmployeePlanCell[];
+}
+
+export interface EmployeePlan {
+  readonly departmentId: string;
+  readonly departmentCode: string;
+  readonly departmentName: string;
+  readonly year: number;
+  readonly departmentStatus: DepartmentTierStatus;
+  readonly status: EmployeePlanStatus;
+  readonly anchorDeptYearId: string | null;
+  readonly historyYears: number[];
+  readonly employees: EmployeePlanEmployee[];
+  readonly kpis: EmployeePlanKpi[];
+}
+
+/** One employee year number; `value: null` deletes the year and its quarters. */
+export interface EmployeePlanCellInput {
+  kpiId: string;
+  employeeId: string;
+  value: number | null;
+  source: EmployeePlanSource | null;
+}
+
+export interface EmployeePlanQuarterInput {
+  kpiId: string;
+  employeeId: string;
+  quarters: (number | null)[];
+  sources: (EmployeePlanSource | null)[] | null;
+}
+
+export interface EmployeePlanDraftItem {
+  readonly id: string;
+  readonly name: string;
+  readonly updatedAt: string;
+  readonly updatedByName: string | null;
+}
+
+export interface EmployeePlanDraft extends EmployeePlanDraftItem {
+  readonly departmentId: string;
+  readonly year: number;
+  /** JSON of an `EmployeePlanSnapshot`. */
+  readonly payload: string;
+}
+
+/** What a saved version keeps: every employee year and quarter row with its source. */
+export interface EmployeePlanSnapshot {
+  version: 1;
+  cells: EmployeePlanCellInput[];
+  quarters: EmployeePlanQuarterInput[];
+}
+
+/** One employee of `PUT /{deptYearId}/employee-allocation/adjust` (the full set already assigned). */
+export interface EmployeeAdjustRow {
+  employeeId: string;
+  year: number;
+  q1: number;
+  q2: number;
+  q3: number;
+  q4: number;
+}
+
+// ---------------------------------------------------------------- period detail and mid-year reallocation
+
+export type EmployeePeriodState = 'ENDED' | 'CURRENT' | 'UPCOMING';
+
+/** A year (`YEAR`), quarter (`Q1`..`Q4`) or month (`M1`..`M12`). */
+export interface EmployeePeriodInfo {
+  readonly code: string;
+  readonly name: string;
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly state: EmployeePeriodState;
+}
+
+export interface EmployeePeriodPoint {
+  readonly label: string;
+  readonly target: number | null;
+  readonly actual: number | null;
+}
+
+export interface EmployeePeriodCell {
+  readonly employeeId: string;
+  readonly target: number | null;
+  readonly actual: number | null;
+  readonly expected: number | null;
+  /** A month without its own row: its quarter split evenly. */
+  readonly derived: boolean;
+  readonly series: EmployeePeriodPoint[];
+}
+
+export interface EmployeePeriodKpi {
+  readonly kpiId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly aggregationType: PlanAggregation;
+  readonly direction: PlanDirection;
+  readonly groupName: string;
+  readonly editable: boolean;
+  readonly target: number | null;
+  readonly actual: number | null;
+  readonly expected: number | null;
+  readonly departmentTarget: number | null;
+  readonly children: EmployeePeriodPoint[];
+  readonly series: EmployeePeriodPoint[];
+  readonly employees: EmployeePeriodCell[];
+}
+
+export interface EmployeePeriodEmployee {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly jobPositionName: string | null;
+  readonly teamName: string | null;
+}
+
+/** `GET /target-assignments/employee-plan/period`. */
+export interface EmployeePeriod {
+  readonly departmentId: string;
+  readonly departmentName: string;
+  readonly year: number;
+  readonly today: string;
+  readonly period: EmployeePeriodInfo;
+  readonly children: EmployeePeriodInfo[];
+  readonly editable: boolean;
+  readonly lockedReason: string | null;
+  readonly employees: EmployeePeriodEmployee[];
+  readonly kpis: EmployeePeriodKpi[];
+}
+
+export interface EmployeePeriodCellInput {
+  kpiId: string;
+  employeeId: string;
+  value: number;
+}
+
+/** A month of the transfer (1-12); `state` is CURRENT or UPCOMING. */
+export interface EmployeeTransferMonth {
+  readonly index: number;
+  readonly code: string;
+  readonly state: string;
+}
+
+export interface EmployeeTransferQuarter {
+  readonly index: number;
+  readonly code: string;
+}
+
+export interface EmployeeTransferPerson {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  /** False for an employee who has left (only a leaver, never a receiver). */
+  readonly active: boolean;
+}
+
+/** A colleague who can take the KPI, with the targets in effect (per month, or per quarter for secondary). */
+export interface EmployeeTransferReceiver {
+  readonly employeeId: string;
+  readonly current: number[];
+}
+
+/** A KPI the leaver holds; every list follows the transfer's months (secondary: quarters). */
+export interface EmployeeTransferKpi {
+  readonly kpiId: string;
+  readonly code: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly additive: boolean;
+  readonly current: number[];
+  readonly achieved: number[];
+  readonly keeps: number[];
+  readonly transfer: number[];
+  readonly receivers: EmployeeTransferReceiver[];
+  readonly secondary: number[] | null;
+  readonly secondaryReceivers: EmployeeTransferReceiver[];
+}
+
+/** `GET /target-assignments/employee-plan/transfer`. */
+export interface EmployeeTransfer {
+  readonly departmentId: string;
+  readonly year: number;
+  readonly fromMonth: number;
+  readonly employees: EmployeeTransferPerson[];
+  readonly fromEmployeeId: string | null;
+  readonly openMonths: EmployeeTransferMonth[];
+  readonly months: EmployeeTransferMonth[];
+  readonly quarters: EmployeeTransferQuarter[];
+  readonly kpis: EmployeeTransferKpi[];
+}
+
+export interface EmployeeTransferValuesInput {
+  employeeId: string;
+  values: number[];
+}
+
+export interface EmployeeTransferKpiInput {
+  kpiId: string;
+  /** What moved in the preview; the server refuses the save (409) when it changed since. */
+  moves: number[];
+  receivers: EmployeeTransferValuesInput[];
+  secondary: EmployeeTransferValuesInput[] | null;
+}
+
+export type EmployeeTransferSecondaryMode = 'MOVE' | 'DROP';
+
+/** `PUT /target-assignments/employee-plan/transfer`. */
+export interface SaveEmployeeTransferRequest {
+  departmentId: string;
+  year: number;
+  fromEmployeeId: string;
+  fromMonth: number;
+  reason: string;
+  secondaryMode: EmployeeTransferSecondaryMode | null;
+  kpis: EmployeeTransferKpiInput[];
+}

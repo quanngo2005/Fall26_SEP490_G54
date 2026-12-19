@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, HostListener, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { DepartmentService } from '../../core/department.service';
 import { DepartmentSummary } from '../../core/department.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -67,6 +67,7 @@ export class UserAccountListComponent extends LocalizedComponent {
   private readonly api = inject(UserAccountService);
   private readonly roleApi = inject(RolePermissionService);
   private readonly departmentApi = inject(DepartmentService);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly pageSizes = [20, 50, 100];
@@ -80,10 +81,11 @@ export class UserAccountListComponent extends LocalizedComponent {
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly filtersFailed = signal(false);
+  protected readonly notice = signal<string | null>(null);
 
   protected readonly keyword = signal('');
+  protected readonly branchId = signal('');
   protected readonly roleId = signal('');
-  protected readonly departmentId = signal('');
   protected readonly status = signal<UserAccountStatus | ''>('');
   protected readonly page = signal(1);
   protected readonly pageSize = signal(20);
@@ -104,25 +106,24 @@ export class UserAccountListComponent extends LocalizedComponent {
   );
 
   protected readonly hasFilters = computed(
-    () => !!(this.keyword().trim() || this.roleId() || this.departmentId() || this.status()),
+    () => !!(this.keyword().trim() || this.branchId() || this.roleId() || this.status()),
   );
+
+  protected readonly branchOptions = computed<SelectOption[]>(() => {
+    const t = this.localization.userAccounts;
+    return [
+      { value: '', label: t.branchAll },
+      ...this.departments()
+        .filter((department) => department.levelType === 'BRANCH')
+        .map((branch) => ({ value: branch.id, label: branch.name })),
+    ];
+  });
 
   protected readonly roleOptions = computed<SelectOption[]>(() => {
     const t = this.localization.userAccounts;
     return [
       { value: '', label: t.roleAll },
       ...this.roles().map((role) => ({ value: role.id, label: role.name })),
-    ];
-  });
-
-  protected readonly departmentOptions = computed<SelectOption[]>(() => {
-    const t = this.localization.userAccounts;
-    return [
-      { value: '', label: t.departmentAll },
-      ...this.departments().map((dept) => ({
-        value: dept.id,
-        label: dept.name,
-      })),
     ];
   });
 
@@ -146,12 +147,16 @@ export class UserAccountListComponent extends LocalizedComponent {
         error: () => this.filtersFailed.set(true),
       });
     this.departmentApi
-      .list({ pageSize: 100 })
+      .list({ status: 'ACTIVE', pageSize: 100 })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => this.departments.set(result.items),
-        error: () => this.filtersFailed.set(true),
+        error: () => this.departments.set([]),
       });
+    const initialRoleId = this.route.snapshot.queryParamMap.get('roleId');
+    if (initialRoleId) this.roleId.set(initialRoleId);
+    const initialBranchId = this.route.snapshot.queryParamMap.get('branchId');
+    if (initialBranchId) this.branchId.set(initialBranchId);
     this.loadCounts();
     this.load();
     this.destroyRef.onDestroy(() => {
@@ -170,8 +175,8 @@ export class UserAccountListComponent extends LocalizedComponent {
     this.failed.set(false);
     const filter: UserAccountFilter = {
       keyword: this.keyword().trim(),
+      branchId: this.branchId(),
       roleId: this.roleId(),
-      departmentId: this.departmentId(),
       status: this.status() || undefined,
       page: this.page(),
       pageSize: this.pageSize(),
@@ -218,19 +223,19 @@ export class UserAccountListComponent extends LocalizedComponent {
   protected clearFilters(): void {
     clearTimeout(this.searchTimer);
     this.keyword.set('');
+    this.branchId.set('');
     this.roleId.set('');
-    this.departmentId.set('');
     this.status.set('');
+    this.filterChanged();
+  }
+
+  protected onBranchFilter(id: string): void {
+    this.branchId.set(id);
     this.filterChanged();
   }
 
   protected onRoleFilter(id: string): void {
     this.roleId.set(id);
-    this.filterChanged();
-  }
-
-  protected onDepartmentFilter(id: string): void {
-    this.departmentId.set(id);
     this.filterChanged();
   }
 
@@ -310,15 +315,26 @@ export class UserAccountListComponent extends LocalizedComponent {
   }
 
   protected onSaved(account: UserAccountDetail): void {
-    if (this.formMode() === 'edit' || this.selectedId() === account.id) this.detail.set(account);
+    const wasEdit = this.formMode() === 'edit';
+    if (wasEdit || this.selectedId() === account.id) this.detail.set(account);
+    this.notice.set(
+      wasEdit
+        ? this.localization.userAccounts.savedUpdated
+        : this.localization.userAccounts.savedCreated,
+    );
     this.loadCounts();
     this.load();
   }
 
   /** A lock/unlock returns the fresh account; a password reset does not, so the drawer is re-read quietly. */
   protected onActionDone(updated: UserAccountDetail | null): void {
+    const kind = this.action();
     const id = this.detail()?.id;
     this.action.set(null);
+    const t = this.localization.userAccounts;
+    if (kind === 'lock') this.notice.set(t.actionLocked);
+    else if (kind === 'unlock') this.notice.set(t.actionUnlocked);
+    else if (kind === 'reset') this.notice.set(t.actionReset);
     if (updated) {
       this.detail.set(updated);
     } else if (id) {
@@ -352,6 +368,10 @@ export class UserAccountListComponent extends LocalizedComponent {
 
   protected initials(name: string): string {
     return initials(name);
+  }
+
+  protected branchLabel(branchName?: string | null): string {
+    return branchName || this.localization.userAccounts.noBranch;
   }
 
   private loadCounts(): void {

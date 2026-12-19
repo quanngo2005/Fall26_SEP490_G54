@@ -123,8 +123,9 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var scored = Assert.Single(Assert.Single(dto.Groups).Kpis);
         Assert.Equal(Parse(expected), scored.AchievementPercentRaw);
-        Assert.Equal(Parse(expected), scored.ComponentScore);
-        Assert.Equal(Parse(expected), dto.TotalScore);
+        var points = Math.Round(Parse(actual) * 100m / 100m, 4, MidpointRounding.ToEven); // baseline earns 100 points
+        Assert.Equal(points, scored.ComponentScore);
+        Assert.Equal(points, dto.TotalScore);
     }
 
     public static TheoryData<string, string, string> MidpointAverages => new()

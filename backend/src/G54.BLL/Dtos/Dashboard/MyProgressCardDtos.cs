@@ -4,7 +4,7 @@ namespace G54.BLL.Dtos.Dashboard;
 
 /// <summary>
 /// Response payload for GET /my-dashboard/progress-card (SCR-HOME-01).
-/// Supports Teller &amp; Sales Officer roles with monthly &amp; quarterly calculations.
+/// Supports employee roles with monthly &amp; quarterly calculations.
 /// Contract: docs/api/MY_DASHBOARD_PROGRESS_CARD_CONTRACT.md.
 /// </summary>
 public sealed record MyProgressCardDto(

@@ -6,57 +6,14 @@ Trạng thái: đang triển khai theo 7 bước trong `context.md`. Phần đã
 
 Tham số hệ thống `rankingLockDay` (nhóm `DEADLINES`, `INTEGER`, mặc định `20`, khoảng `1`–`28`). Xem `SYSTEM_PARAMETER_CONTRACT.md`.
 
-## 2. Slot xếp hạng theo phòng
+## 2. Màn hình xếp hạng & Chính sách tỷ lệ % chung toàn chi nhánh
 
-Mỗi phòng có số người tối đa (headcount) cho từng hạng A1, A2, A3, B. Hạng C là phần còn lại của nhân viên đủ điều kiện. Không có hạng D. Slot cố định cho mọi kỳ.
+Quyền xem: `evaluation:read` (scope `Dept` / `Branch`). Quyền cấu hình tỷ lệ chung & gửi Giám đốc: `evaluation:finalize` (scope `Branch`) / `evaluation:calibrate` (scope `Dept`).
 
-Quyền: `system_parameter:view` để xem, `system_parameter:update` để sửa (scope `All`, chỉ Admin).
-
-### GET /ranking-slot-quotas?departmentId={guid}
-
-Response 200:
-
-```json
-{
-  "data": {
-    "departmentId": "5eed0000-0000-0000-0001-000000000001",
-    "slots": [
-      { "tierCode": "A1", "headcount": 2 },
-      { "tierCode": "A2", "headcount": null },
-      { "tierCode": "A3", "headcount": 4 },
-      { "tierCode": "B", "headcount": 6 }
-    ]
-  }
-}
-```
-
-`headcount: null` nghĩa là phòng chưa cấu hình hạng đó. Không được coi là 0.
-
-Lỗi: 401 (chưa đăng nhập), 403 (không có quyền), 404 `NOT_FOUND` (phòng không tồn tại).
-
-### PUT /ranking-slot-quotas
-
-Request: phải gửi đủ đúng một slot cho mỗi hạng A1, A2, A3, B, và `headcount` là số nguyên không âm.
-
-```json
-{
-  "departmentId": "5eed0000-0000-0000-0001-000000000001",
-  "slots": [
-    { "tierCode": "A1", "headcount": 2 },
-    { "tierCode": "A2", "headcount": 3 },
-    { "tierCode": "A3", "headcount": 4 },
-    { "tierCode": "B", "headcount": 6 }
-  ]
-}
-```
-
-Response 200: cùng dạng với GET (đã lưu).
-
-Lỗi: 400 `VALIDATION_ERROR` (thiếu, trùng hoặc số âm), 401, 403, 404 `NOT_FOUND`.
-
-## 3. Màn hình xếp hạng
-
-Quyền xem: `evaluation:read` (scope `Dept`). Quyền thao tác gửi giám đốc: `evaluation:finalize` (scope `Branch`).
+- `GET /evaluations/approvals/ratio-config?periodId={guid}`: trả về tỷ lệ phân bố điểm realtime toàn chi nhánh (`realtimeRatios`, `realtimeCounts`, `realtimeStaffCount`) cùng tỷ lệ chuẩn & ngưỡng chênh lệch BM đang cấu hình cho kỳ (`configuredRatios`, `deviationTolerancePercent`, `publishedAt`).
+- `PUT /evaluations/approvals/ratio-config`: BM cập nhật tỷ lệ chuẩn (`A1Percent..CPercent`, tổng `<= 100`) và `deviationTolerancePercent` gửi các phòng ban (không đặt cứng slot từng phòng).
+- `POST /evaluations/ranking-board/auto-assign`: đề xuất thẳng hạng theo điểm + cổng Focus KPI + RiskEvent nghiêm trọng (không nhồi slot cứng).
+- `POST /evaluations/ranking-board/send-to-director`: nhận thêm `departmentDeviationReason` khi tỷ lệ hạng `A1`/`A2`/`A3` của phòng vượt quá `Target% + Tolerance%`.
 
 ### GET /evaluations/ranking-board?periodId={guid}&departmentId={guid?}&comparePeriodId={guid?}
 
@@ -135,3 +92,13 @@ File Excel `.xlsx` của bảng xếp hạng (hai sheet: "Hạng" và "Nhân vi�
 So sánh hai nhân viên theo điểm định lượng, chỉ tiêu, SLA, rủi ro và nhóm điểm (kinh doanh, chất lượng dịch vụ, tuân thủ). Chỉ dùng để tham khảo.
 
 Lỗi chung: 400 `VALIDATION_ERROR`, 401, 403, 404 `NOT_FOUND`, 409 `CONFLICT`.
+
+## 4. Mở rộng quy trình chốt số, DM Quota & Publish / Đóng kỳ tách biệt
+
+- `POST /evaluations/ranking-board/bulk-calculate` (`evaluation:calibrate` scope `Dept`): chốt số hàng loạt `DRAFT -> CALCULATED` cho toàn phòng (bao gồm DM), giữ nguyên `DISPUTED` / `SUBMITTED` / `FINAL`.
+- `POST /evaluations/ranking-board/publish-numbers` (`evaluation:calibrate` scope `Dept`): DM bấm Publish chốt số (lưu `numbersPublishedAt`), mở cửa sổ khiếu nại `appealWindowDays` (mặc định 5 ngày từ `system_parameters`) cho nhân viên.
+- `auto-assign` xếp hạng gợi ý theo thứ tự: (1) Đạt đủ KPI trọng tâm kỳ mở `A1/A2` (hệ thống giới hạn gợi ý, DM vẫn được điều chỉnh tay lên `A1/A2` kèm lý do); (2) `quantitativeScore` giảm dần; (3) số lượng `incentiveEligibleCount` giảm dần; (4) vi phạm rủi ro nghiêm trọng hạ trần `B` và vẫn sắp theo điểm giảm dần; (5) slot quota.
+- `GET/PUT /evaluations/approvals/dm-quota`: cấu hình quota hạng riêng cho cấp DM (`quota_scope = 'DM'`).
+- `POST /evaluations/approvals/save-adjustments`: BM lưu điều chỉnh xếp hạng cho từng phòng (gồm cả DM của phòng ban đó) trước khi chốt phòng (`POST /evaluations/approvals/{departmentId}/approve`).
+- `POST /evaluations/approvals/publish`: BM Publish kết quả toàn kỳ sang `FINAL` (kỳ chưa `LOCKED`, BM vẫn sửa lại ranking và Publish lại được).
+- `POST /evaluations/approvals/finalize`: BM Đóng kỳ sang `LOCKED`, đóng băng `snapshot_json` tĩnh cho mọi màn hình đọc và xuất Excel.

@@ -126,12 +126,12 @@ public sealed class RankingPolicyEngineAndServiceTests : IDisposable
         {
             // Tied at 92.0 total, but emp2 has higher ServiceQualityScore (96 vs 88) -> emp2 wins rank #1!
             new(emp1, "NV01", "SALES_OFFICER", 92m, BusinessScore: 95m, ServiceQualityScore: 88m, OperationsScore: 90m),
-            new(emp2, "NV02", "TELLER", 92m, BusinessScore: 89m, ServiceQualityScore: 96m, OperationsScore: 91m),
+            new(emp2, "NV02", "QA", 92m, BusinessScore: 89m, ServiceQualityScore: 96m, OperationsScore: 91m),
             // High score 96.0, but has CRITICAL risk -> capped at C + stopOnMatch!
             new(emp3, "NV03", "SALES_OFFICER", 96m, BusinessScore: 96m, ServiceQualityScore: 96m, OperationsScore: 96m,
                 RiskEvents: [new RiskEvent { Severity = RiskEventSeverity.Critical, Status = RiskEventStatus.Confirmed }]),
             // Score 75 (base B), but BusinessScore = 45 (< 50) -> demoted 1 step to C!
-            new(emp4, "NV04", "TELLER", 75m, BusinessScore: 45m, ServiceQualityScore: 85m, OperationsScore: 80m),
+            new(emp4, "NV04", "QA", 75m, BusinessScore: 45m, ServiceQualityScore: 85m, OperationsScore: 80m),
         };
 
         var results = RankingRuleEngine.EvaluateRoster(roster, policy);

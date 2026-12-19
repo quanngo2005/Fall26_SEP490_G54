@@ -1,6 +1,8 @@
 using G54.Api.Authorization;
+using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Evaluation;
+using G54.BLL.Dtos.SystemParameter;
 using G54.BLL.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +35,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid? comparePeriodId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("employeeId", employeeId), ("periodId", periodId));
         var result = await service.GetEvaluationFormAsync(employeeId, periodId, User.GetRequiredUserId(), comparePeriodId, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
@@ -52,6 +55,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid? comparePeriodId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("employeeId", employeeId), ("periodId", periodId));
         var file = await service.ExportEvaluationFormAsync(
             employeeId,
             periodId,
@@ -75,6 +79,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromBody] SubmitEvaluationRequestDto request,
         CancellationToken cancellationToken)
     {
+        RequireIds(("employeeId", request.EmployeeId), ("periodId", request.PeriodId));
         var result = await service.SubmitEvaluationAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
@@ -103,6 +108,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid? departmentId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId));
         var result = await service.GetDepartmentEmployeesForEvaluationAsync(
             periodId,
             departmentId,
@@ -161,6 +167,58 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     }
 
     /// <summary>
+    /// Gets the Branch Manager's Evaluation Dashboard overview across departments in the branch (`/branch-performance/evaluations`).
+    /// Only accessible to Branch Managers (`evaluation:read` at `Branch` or `All` scope).
+    /// </summary>
+    [HttpGet("branch-dashboard")]
+    [ProducesResponseType<ApiResponse<DepartmentEvaluationDashboardDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [HasPermission("evaluation", "read", "Branch")]
+    public async Task<ActionResult<ApiResponse<DepartmentEvaluationDashboardDto>>> GetBranchDashboard(
+        [FromQuery] Guid? periodId,
+        [FromQuery] Guid? comparePeriodId,
+        [FromQuery] Guid? departmentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.GetBranchEvaluationDashboardAsync(
+            periodId,
+            comparePeriodId,
+            departmentId,
+            User.GetRequiredUserId(),
+            cancellationToken);
+
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// Exports the Branch Manager's Evaluation Dashboard to an Excel workbook (`.xlsx`).
+    /// Only accessible to Branch Managers (`evaluation:read` at `Branch` or `All` scope).
+    /// </summary>
+    [HttpGet("branch-dashboard/export")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, ExcelContentType)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [HasPermission("evaluation", "read", "Branch")]
+    public async Task<IActionResult> ExportBranchDashboard(
+        [FromQuery] Guid? periodId,
+        [FromQuery] Guid? comparePeriodId,
+        [FromQuery] Guid? departmentId,
+        CancellationToken cancellationToken)
+    {
+        var file = await service.ExportBranchEvaluationDashboardAsync(
+            periodId,
+            comparePeriodId,
+            departmentId,
+            User.GetRequiredUserId(),
+            cancellationToken);
+
+        return File(file.Content, ExcelContentType, file.FileName);
+    }
+
+    /// <summary>
     /// Gets the department ranking board for a period: tier slots, the staff ranking and the change against the compare period (SCR-EVAL-04).
     /// </summary>
     [HttpGet("ranking-board")]
@@ -174,6 +232,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid? comparePeriodId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId));
         var result = await service.GetRankingBoardAsync(periodId, departmentId, comparePeriodId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
@@ -191,6 +250,42 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         CancellationToken cancellationToken)
     {
         var result = await service.SaveRankingBoardDraftAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// Bulk-calculates all DRAFT (or uncreated) evaluations in the department from Draft -> Calculated, preserving Disputed/Submitted/Final.
+    /// </summary>
+    [HttpPost("ranking-board/bulk-calculate")]
+    [ProducesResponseType<ApiResponse<BulkCalculateResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "calibrate", "Dept")]
+    public async Task<ActionResult<ApiResponse<BulkCalculateResultDto>>> BulkCalculateRankingBoard(
+        [FromBody] BulkCalculateRankingBoardRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
+        var result = await service.BulkCalculateDepartmentAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// DM publishes locked numbers for employee inspection and starts the configurable appeal window.
+    /// </summary>
+    [HttpPost("ranking-board/publish-numbers")]
+    [ProducesResponseType<ApiResponse<PublishDepartmentNumbersResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "calibrate", "Dept")]
+    public async Task<ActionResult<ApiResponse<PublishDepartmentNumbersResultDto>>> PublishDepartmentNumbers(
+        [FromBody] PublishDepartmentNumbersRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
+        var result = await service.PublishDepartmentNumbersAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -219,7 +314,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("evaluation", "finalize", "Branch")]
+    [HasPermission("evaluation", "calibrate", "Dept")]
     public async Task<ActionResult<ApiResponse<RankingBoardSendResultDto>>> SendRankingBoardToDirector(
         [FromBody] SaveRankingBoardRequestDto request,
         CancellationToken cancellationToken)
@@ -241,6 +336,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid? departmentId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId));
         var file = await service.ExportRankingBoardAsync(periodId, departmentId, User.GetRequiredUserId(), cancellationToken);
         return File(file.Content, ExcelContentType, file.FileName);
     }
@@ -275,13 +371,16 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid periodId,
         [FromQuery] Guid? departmentId,
         [FromQuery] Guid? positionId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool includeSubDepartments = false,
+        CancellationToken cancellationToken = default)
     {
+        RequireIds(("periodId", periodId));
         var result = await service.GetDepartmentCalibrationAsync(
             periodId,
             departmentId,
             positionId,
             User.GetRequiredUserId(),
+            includeSubDepartments: includeSubDepartments,
             cancellationToken: cancellationToken);
 
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
@@ -300,7 +399,26 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromBody] SubmitCalibrationRequestDto request,
         CancellationToken cancellationToken)
     {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
         var result = await service.SubmitDepartmentCalibrationAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// Saves Branch Manager ranking adjustments on Submitted evaluations without finalizing (SCR-EVL-03).
+    /// </summary>
+    [HttpPost("approvals/save-adjustments")]
+    [ProducesResponseType<ApiResponse<CalibrationSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "finalize", "Branch")]
+    public async Task<ActionResult<ApiResponse<CalibrationSubmitResultDto>>> SaveBranchCalibrationAdjustments(
+        [FromBody] SubmitCalibrationRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("departmentId", request.DepartmentId), ("periodId", request.PeriodId));
+        var result = await service.SaveBranchCalibrationAdjustmentsAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -316,6 +434,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid periodId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId));
         var result = await service.GetBranchApprovalOverviewAsync(periodId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
@@ -333,6 +452,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromBody] RejectCalibrationRequestDto request,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", request.PeriodId));
         var result = await service.RejectDepartmentCalibrationAsync(
             departmentId,
             request,
@@ -356,12 +476,61 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromBody] ApproveDepartmentRankingRequestDto request,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", request.PeriodId));
         var result = await service.ApproveDepartmentCalibrationAsync(
             departmentId,
             request,
             User.GetRequiredUserId(),
             cancellationToken);
 
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Gets realtime branch tier distribution and BM-configured percentage ratios for a period.</summary>
+    [HttpGet("approvals/ratio-config")]
+    [ProducesResponseType<ApiResponse<PeriodRankingRatioConfigDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [HasPermission("evaluation", "read", "Branch")]
+    public async Task<ActionResult<ApiResponse<PeriodRankingRatioConfigDto>>> GetPeriodRankingRatioConfig(
+        [FromQuery] Guid periodId,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("periodId", periodId));
+        var result = await service.GetPeriodRankingRatioConfigAsync(periodId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Saves branch-wide ranking tier percentage ratios and deviation tolerance for a period and sends to departments.</summary>
+    [HttpPut("approvals/ratio-config")]
+    [ProducesResponseType<ApiResponse<PeriodRankingRatioConfigDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "finalize", "Branch")]
+    public async Task<ActionResult<ApiResponse<PeriodRankingRatioConfigDto>>> UpdatePeriodRankingRatioConfig(
+        [FromBody] UpdatePeriodRankingRatioConfigRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("periodId", request.PeriodId));
+        var result = await service.UpdatePeriodRankingRatioConfigAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// BM publishes all evaluations in the period to FINAL without hard-locking the period yet (BM can still re-edit and re-publish).
+    /// </summary>
+    [HttpPost("approvals/publish")]
+    [ProducesResponseType<ApiResponse<PublishPeriodResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [HasPermission("evaluation", "finalize", "Branch")]
+    public async Task<ActionResult<ApiResponse<PublishPeriodResultDto>>> PublishPeriod(
+        [FromBody] PublishPeriodRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        RequireIds(("periodId", request.PeriodId));
+        var result = await service.PublishPeriodResultsAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -377,6 +546,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid periodId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId));
         var result = await service.GetPreCloseCheckAsync(
             periodId,
             User.GetRequiredUserId(),
@@ -398,6 +568,7 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromBody] FinalizeEvaluationPeriodRequestDto request,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", request.PeriodId));
         var result = await service.FinalizeAndLockPeriodAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
@@ -453,7 +624,18 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
         [FromQuery] Guid criteriaId,
         CancellationToken cancellationToken)
     {
+        RequireIds(("periodId", periodId), ("criteriaId", criteriaId));
         var result = await service.GetPersonalCriteriaLedgerAsync(periodId, criteriaId, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>An omitted GUID binds to Guid.Empty; refuse it as a validation error instead of reporting "not found".</summary>
+    private static void RequireIds(params (string Name, Guid Value)[] ids)
+    {
+        var missing = ids.Where(i => i.Value == Guid.Empty).Select(i => $"'{i.Name}' là bắt buộc.").ToList();
+        if (missing.Count > 0)
+        {
+            throw new ValidationException(missing);
+        }
     }
 }

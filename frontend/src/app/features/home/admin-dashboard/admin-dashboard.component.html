@@ -1,0 +1,227 @@
+<div class="admin-dashboard">
+  <header class="dash-header">
+    <div class="dash-heading">
+      <h1>{{text().title}}</h1>
+      <p class="dash-subtitle">{{text().subtitle}}</p>
+    </div>
+    <div class="dash-meta">
+      @if (asOf()) {
+        <span class="as-of-text">{{asOf()}}</span>
+      }
+      <button
+        type="button"
+        class="refresh-btn"
+        [disabled]="loading()"
+        [attr.aria-label]="text().refresh"
+        [title]="text().refresh"
+        (click)="refresh()"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 9a5 5 0 1 0 1.6-3.7M4.6 2.5v3h3" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  @if (failed()) {
+    <div class="state-box error" role="alert">
+      <p>{{text().loadError}}</p>
+      <button type="button" class="retry-btn" (click)="refresh()">{{text().retry}}</button>
+    </div>
+  } @else if (data(); as dashboard) {
+    <div class="content" [class.is-loading]="loading()" [attr.aria-busy]="loading()">
+      @if (attention(); as notice) {
+        <div class="attention-banner" role="status">
+          <span class="attention-text">
+            <strong>{{text().attention.title}}</strong>
+            <span>{{notice.summary}}</span>
+          </span>
+          <a class="attention-link" [routerLink]="notice.route">
+            {{text().attention.actionLink}}
+          </a>
+        </div>
+      }
+
+      <nav class="cards" [attr.aria-label]="text().cards.ariaLabel">
+        @for (card of cards(); track card.id) {
+          <a [class]="'card tone-' + card.tone" [routerLink]="card.route">
+            <span class="card-label">{{card.label}}</span>
+            <strong class="card-count">{{card.count}}</strong>
+            @if (card.pill) {
+              <span class="card-pill">{{card.pill}}</span>
+            }
+          </a>
+        }
+      </nav>
+
+      <div class="main-grid">
+        <section class="panel audit-panel">
+          <div class="panel-head">
+            <h2>{{text().audit.title}}</h2>
+            <a class="panel-link" routerLink="/audit-logs">{{text().audit.viewAll}}</a>
+          </div>
+
+          @if (dashboard.recentAuditLogs.length === 0) {
+            <p class="empty-note">{{text().audit.empty}}</p>
+          } @else {
+            <div class="table-wrap">
+              <table class="audit-table">
+                <thead>
+                  <tr>
+                    <th>{{text().audit.colTime}}</th>
+                    <th>{{text().audit.colActor}}</th>
+                    <th>{{text().audit.colAction}}</th>
+                    <th>{{text().audit.colEntity}}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (log of dashboard.recentAuditLogs; track log.id) {
+                    <tr
+                      class="is-clickable"
+                      [class.is-selected]="log.id === selectedAuditLogId()"
+                      [attr.aria-selected]="log.id === selectedAuditLogId()"
+                      tabindex="0"
+                      (click)="toggleAuditLog(log)"
+                      (keydown.enter)="toggleAuditLog(log)"
+                      (keydown.space)="toggleAuditLog(log); $event.preventDefault()"
+                    >
+                      <td class="mono">{{formatAuditTime(log.occurredAt)}}</td>
+                      <td>{{log.actorName || text().audit.systemActor}}</td>
+                      <td>
+                        <app-status-badge [tone]="auditActionTone(log.action)">
+                          {{auditActionLabel(log.action)}}
+                        </app-status-badge>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          class="entity-btn"
+                          (click)="toggleAuditLog(log); $event.stopPropagation()"
+                        >
+                          {{log.entityName}}
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+
+        <div class="side-stack">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>{{text().organization.title}}</h2>
+            </div>
+
+            @if (dashboard.accounts.byRole.length === 0) {
+              <p class="empty-note">{{text().organization.empty}}</p>
+            } @else {
+              <div class="table-wrap">
+                <table class="role-matrix">
+                  <thead>
+                    <tr>
+                      <th scope="col">{{text().organization.colRole}}</th>
+                      @for (branch of branches(); track branch.branchId) {
+                        <th scope="col" class="num-col">
+                          <a
+                            class="branch-head-link"
+                            routerLink="/user-accounts"
+                            [queryParams]="{ branchId: branch.branchId }"
+                            [title]="branch.branchName ?? ''"
+                          >
+                            {{shortBranchName(branch.branchName)}}
+                          </a>
+                        </th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (role of dashboard.accounts.byRole; track role.roleId) {
+                      <tr>
+                        <td>
+                          <a
+                            class="role-link"
+                            routerLink="/user-accounts"
+                            [queryParams]="{ roleId: role.roleId }"
+                          >
+                            {{role.roleName}}
+                          </a>
+                        </td>
+                        @for (branch of branches(); track branch.branchId) {
+                          @let count = roleBranchCount(role, branch.branchId);
+                          <td class="num-col">
+                            <a
+                              class="count-link"
+                              [class.is-zero]="count === 0"
+                              routerLink="/user-accounts"
+                              [queryParams]="{ roleId: role.roleId, branchId: branch.branchId }"
+                            >
+                              {{count}}
+                            </a>
+                          </td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>{{text().catalog.title}}</h2>
+            </div>
+            <ul class="dist-list">
+              <li>
+                <a class="dist-row" routerLink="/kpi-definitions">
+                  <span class="dist-name">{{text().catalog.kpis}}</span>
+                  <span class="dist-val">
+                    {{activeOfTotal(
+                        dashboard.catalog.kpis.activeCount,
+                        dashboard.catalog.kpis.totalCount
+                      )}}
+                  </span>
+                </a>
+              </li>
+              <li>
+                <a class="dist-row" routerLink="/evaluation-profiles">
+                  <span class="dist-name">{{text().catalog.profiles}}</span>
+                  <span class="dist-val">
+                    {{activeOfTotal(
+                        dashboard.catalog.evaluationProfiles.activeCount,
+                        dashboard.catalog.evaluationProfiles.totalCount
+                      )}}
+                  </span>
+                </a>
+              </li>
+              <li>
+                <a class="dist-row" routerLink="/work-types">
+                  <span class="dist-name">{{text().catalog.workTypes}}</span>
+                  <span class="dist-val">
+                    {{activeOfTotal(
+                        dashboard.catalog.workTypes.activeCount,
+                        dashboard.catalog.workTypes.totalCount
+                      )}}
+                  </span>
+                </a>
+              </li>
+              <li>
+                <a class="dist-row" routerLink="/import-history">
+                  <span class="dist-name">{{text().catalog.latestImport}}</span>
+                  <span class="dist-val dist-file">{{latestImportSummary()}}</span>
+                </a>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  } @else {
+    <div class="state-box" role="status">{{text().loading}}</div>
+  }
+
+  <app-admin-audit-detail-drawer [logId]="selectedAuditLogId()" (closed)="closeAuditDrawer()" />
+</div>

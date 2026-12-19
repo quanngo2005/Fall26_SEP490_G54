@@ -1,12 +1,23 @@
-﻿.lock-notice {
+.toast-banner {
+  position: fixed;
+  top: 76px;
+  right: 24px;
+  z-index: 60;
+  margin: 0;
+  max-width: min(420px, calc(100vw - 32px));
+  box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
+}
+
+.lock-notice {
   flex: none;
   margin-left: auto;
-  min-width: 320px;
-  height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 14px;
+  padding: 6px 14px;
   border-radius: 4px;
   border: 1px solid #cbd5e1;
   background: #f1f5f9;
@@ -30,18 +41,34 @@
 
 .ranking-grid {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 290px);
   gap: 16px;
   align-items: start;
 }
 
-.staff-panel {
-  grid-column: 1;
-}
-
-.tier-panel {
+/* The side panels stack in column 2 of row 1, so the staff panel auto-places into column 1. */
+.side-panels {
   grid-column: 2;
   grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Phones and small tablets: stack the staff panel and the side panels so neither is squeezed. */
+@media (max-width: 900px) {
+  .ranking-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-panel,
+  .side-panels,
+  .tier-panel {
+    grid-column: 1;
+    grid-row: auto;
+    min-width: 0;
+  }
 }
 
 .panel-title {
@@ -121,16 +148,15 @@
   }
 }
 
-.num-col {
+.num-col,
+.stt-col,
+.tier-col {
   text-align: center;
 }
 
-.ranking-table {
-  th.num-col,
-  th.tier-col,
-  th.stt-col {
-    text-align: center;
-  }
+/* Beats the left-aligned `.ranking-table th`. */
+.ranking-table th:is(.num-col, .tier-col, .stt-col) {
+  text-align: center;
 }
 
 .tier-badge {
@@ -145,22 +171,32 @@
   text-align: center;
 }
 
+.tier-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+}
+
 .tier-a,
-.tier-select.tier-a {
+.tier-a1,
+.tier-a2,
+.tier-a3 {
   background: #ecfdf5;
   border-color: #a7f3d0;
   color: #047857;
 }
 
-.tier-b,
-.tier-select.tier-b {
+.tier-b {
   background: #eff6ff;
   border-color: #bfdbfe;
   color: #1d4ed8;
 }
 
-.tier-c,
-.tier-select.tier-c {
+.tier-c {
   background: #fffbeb;
   border-color: #fde68a;
   color: #b45309;
@@ -182,20 +218,68 @@
 .staff-scroll {
   max-height: 640px;
   overflow-y: auto;
+  overflow-x: hidden;
   border-top: 1px solid #e2e8f0;
 }
 
 .staff-table {
+  width: 100%;
+  table-layout: auto;
+
   th {
     position: sticky;
     top: 0;
     z-index: 1;
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 11.5px;
+    padding: 7px 5px;
+  }
+
+  td {
+    padding: 7px 5px;
+    font-size: 12.5px;
   }
 }
 
 .stt-col {
-  width: 44px;
+  width: 30px;
+  white-space: nowrap;
+}
+
+.id-col {
+  width: 56px;
+  white-space: nowrap;
+}
+
+.name-col {
+  min-width: 110px;
+  white-space: normal;
+}
+
+.status-col {
+  white-space: nowrap;
+}
+
+.target-col {
+  white-space: nowrap;
+}
+
+.reason-col {
+  width: 74px;
   text-align: center;
+  white-space: nowrap;
+}
+
+.ranking-table th.incentive-col {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.incentive-col {
+  background: rgb(224 242 254 / 55%);
+  color: #0369a1;
+  font-weight: 600;
 }
 
 .ranking-table th.penalty-col {
@@ -218,14 +302,19 @@
 }
 
 .tier-col {
-  width: 90px;
-  text-align: center;
+  width: 64px;
+  white-space: nowrap;
 }
 
 .staff-name {
   font:
-    600 13.5px 'Nunito Sans',
+    600 13px 'Nunito Sans',
     sans-serif;
+}
+
+.staff-name-dm {
+  color: #b45309 !important;
+  font-weight: 700 !important;
 }
 
 .delta {
@@ -249,100 +338,4 @@
 
 .delta-bad {
   color: #be123c;
-}
-
-.tier-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-}
-
-.tier-select-changed {
-  border: 1.5px solid #d97706;
-}
-
-.tier-select-input {
-  height: 26px;
-  border: none;
-  background: transparent;
-  font:
-    700 12px 'Nunito Sans',
-    sans-serif;
-  color: inherit;
-  cursor: pointer;
-}
-
-.reason-input {
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 4px;
-  border: 1px solid #e2e8f0;
-  font:
-    400 12px 'Nunito Sans',
-    sans-serif;
-  color: #1e293b;
-  background: #fff;
-
-  &:focus {
-    outline: none;
-    border-color: #2563eb;
-  }
-}
-
-.reason-missing {
-  border: 1.5px solid #dc2626;
-}
-
-.blocker-list {
-  margin: 0;
-  padding-left: 18px;
-  font:
-    500 12.5px 'Nunito Sans',
-    sans-serif;
-}
-
-.confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(15 23 42 / 40%);
-}
-
-.confirm-dialog {
-  width: min(440px, calc(100vw - 32px));
-  padding: 20px;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 16px 40px rgb(15 23 42 / 20%);
-}
-
-.confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.staff-footer {
-  margin-top: 8px;
-}
-
-.staff-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #1d4ed8;
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  text-decoration: underline;
 }

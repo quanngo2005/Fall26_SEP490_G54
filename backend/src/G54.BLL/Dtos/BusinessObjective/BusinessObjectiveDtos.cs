@@ -14,7 +14,10 @@ public sealed record BusinessObjectiveDto(
     DateOnly StartDate,
     DateOnly EndDate,
     string Status,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? BranchId = null,
+    string? BranchCode = null,
+    string? BranchName = null);
 
 /// <summary>
 /// How many records reference an objective; the objective can only be deleted while all are 0.

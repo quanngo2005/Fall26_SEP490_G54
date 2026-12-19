@@ -61,6 +61,8 @@ public partial class AddDataImportSupport : Migration
         migrationBuilder.Sql("""
             DELETE FROM role_permission WHERE permission_id IN (SELECT id FROM permission WHERE code = 'DATA_IMPORT');
             DELETE FROM permission WHERE code = 'DATA_IMPORT';
+            DELETE FROM user_role WHERE role_id IN (SELECT id FROM role WHERE code = 'HR_OFFICER');
+            DELETE FROM role_permission WHERE role_id IN (SELECT id FROM role WHERE code = 'HR_OFFICER');
             DELETE FROM role WHERE code = 'HR_OFFICER';
             DELETE FROM job_position WHERE code IN ('DEPT_MANAGER', 'BRANCH_MANAGER', 'QA', 'HR_OFFICER', 'SYS_ADMIN');
             """);

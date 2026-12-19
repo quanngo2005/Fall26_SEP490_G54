@@ -1,0 +1,140 @@
+<div class="modal-backdrop picker-backdrop">
+  <section
+    class="modal-dialog picker-dialog"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="localization.businessObjectives.attach"
+  >
+    <header class="modal-header">
+      <h2>{{localization.businessObjectives.attach}}</h2>
+      <button
+        type="button"
+        class="modal-close"
+        (click)="close()"
+        [disabled]="saving"
+        [attr.aria-label]="localization.businessObjectives.close"
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </header>
+    <div class="modal-body picker-body">
+      <div class="picker-search">
+        <label class="visually-hidden" for="kpi-search">
+          {{localization.businessObjectives.searchKpis}}
+        </label>
+        <input
+          id="kpi-search"
+          type="search"
+          class="input"
+          [(ngModel)]="keyword"
+          [placeholder]="localization.businessObjectives.searchKpis"
+        />
+      </div>
+      @if (loading) {
+        <p class="picker-state" role="status">{{localization.businessObjectives.loading}}</p>
+      } @else if (error) {
+        <div class="picker-error" role="alert">
+          <p>{{localization.businessObjectives.kpiLoadError}} {{trace}}</p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.businessObjectives.retry}}
+          </button>
+        </div>
+      } @else if (!options.length) {
+        <p class="picker-state">{{localization.businessObjectives.noActiveKpis}}</p>
+      } @else {
+        @if (options.length && selected.size === 0 && !failures.length && !visible.length) {
+          <p class="picker-state">{{localization.businessObjectives.noMatches}}</p>
+        }
+        @if (allLinked) {
+          <p class="picker-info">{{localization.businessObjectives.allLinked}}</p>
+        }
+        <div class="picker-table-wrap">
+          <table class="picker-table">
+            <thead>
+              <tr>
+                <th class="col-check"></th>
+                <th>{{localization.businessObjectives.code}}</th>
+                <th>{{localization.businessObjectives.name}}</th>
+                <th>{{localization.businessObjectives.unit}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of visible; track item.id) {
+                <tr [class.is-linked]="isLinked(item.id)">
+                  <td class="col-check">
+                    <input
+                      type="checkbox"
+                      [checked]="selected.has(item.id) || isLinked(item.id)"
+                      [disabled]="isLinked(item.id) || saving || !!failures.length"
+                      [attr.aria-label]="item.code + ' ' + item.name"
+                      (change)="toggle(item.id, $any($event.target).checked)"
+                    />
+                  </td>
+                  <td class="col-mono nowrap">{{item.code}}</td>
+                  <td>
+                    <span class="kpi-title">{{item.name}}</span>
+                    @if (isLinked(item.id)) {
+                      <small class="linked-badge">
+                        {{localization.businessObjectives.alreadyLinked}}
+                      </small>
+                    }
+                  </td>
+                  <td class="nowrap">
+                    <span class="unit-pill">{{item.unit}}</span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (failures.length) {
+        <div class="picker-error" role="alert">
+          <p>
+            {{localization.businessObjectives.partial
+                .replace('{done}', '' + done)
+                .replace('{total}', '' + total)}}
+          </p>
+          @for (failure of failures; track failure.item.id) {
+            <p>
+              {{failure.item.code}} {{localization.businessObjectives.failedLabel}}:
+              {{failure.message}}
+            </p>
+          }
+        </div>
+      }
+    </div>
+    <footer class="modal-footer picker-footer">
+      <span class="selected-count">
+        {{localization.businessObjectives.selected}} <strong>{{selected.size}}</strong>
+      </span>
+      <div class="picker-actions">
+        @if (failures.length) {
+          <button type="button" class="button button-secondary" (click)="close()">
+            {{localization.businessObjectives.skip}}
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="saving"
+            (click)="submit(true)"
+          >
+            {{localization.businessObjectives.retryFailed}}
+          </button>
+        } @else {
+          <button type="button" class="button button-secondary" (click)="close()">
+            {{localization.businessObjectives.cancel}}
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="saving || !selected.size"
+            (click)="submit()"
+          >
+            {{localization.businessObjectives.attachCount}} {{selected.size}}
+          </button>
+        }
+      </div>
+    </footer>
+  </section>
+</div>

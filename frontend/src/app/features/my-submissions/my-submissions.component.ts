@@ -1,3 +1,4 @@
+import { currentPeriod } from '../../core/period-options';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -12,7 +13,6 @@ import {
   switchMap,
   tap,
 } from 'rxjs';
-import { AppealSubmitModalComponent } from '../appeals/appeal-submit-modal.component';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
 import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -54,7 +54,6 @@ const BADGE_TONE: Readonly<Record<BadgeTone, StatusBadgeTone>> = {
     TablePaginationComponent,
     UiSelectComponent,
     MySubmissionDrawerComponent,
-    AppealSubmitModalComponent,
     AppDatePipe,
   ],
   templateUrl: './my-submissions.component.html',
@@ -89,7 +88,6 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
   protected readonly detail = signal<MySubmissionDetail | null>(null);
   protected readonly detailLoading = signal(false);
   protected readonly detailFailed = signal(false);
-  protected readonly appealFor = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
 
   protected readonly selectedItem = computed(
@@ -192,7 +190,9 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
       )
       .subscribe((periods) => {
         this.periods.set(periods);
-        const active = periods.find((p) => p.isActive);
+        // Open on the period that contains today (UC84); `isActive` marks the newest open period, which can be a
+        // future month with pre-created data and would hide what the employee just submitted.
+        const active = currentPeriod(periods) ?? periods.find((p) => p.isActive);
         if (active) this.periodFilter.set(active.id);
         this.reload.next();
       });
@@ -250,18 +250,6 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
     this.loadDetail.next(submissionId);
   }
 
-  protected openAppeal(submissionId: string): void {
-    this.appealFor.set(submissionId);
-  }
-
-  protected onAppealed(): void {
-    const id = this.selectedId();
-    this.appealFor.set(null);
-    this.notice.set(this.localization.submissions.appealSent);
-    this.reload.next();
-    if (id) this.loadDetail.next(id);
-  }
-
   protected badge(item: MySubmissionListItem): { tone: StatusBadgeTone; label: string } {
     const { key, tone } = badgeOf(item.status, item.matchStatus);
     return { tone: BADGE_TONE[tone], label: this.localization.submissions.badge[key] };
@@ -297,7 +285,7 @@ export class MySubmissionsComponent extends LocalizedComponent implements OnInit
           total: item.transactionCount,
         });
       default:
-        return item.status === 'APPROVED' ? text.none : text.waitingReviewer;
+        return text.none;
     }
   }
 

@@ -35,7 +35,7 @@ public sealed class ReconciliationServiceTests : IDisposable
     private Department _branch = null!;
     private Department _sales = null!;
     private Department _other = null!;
-    private JobPosition _teller = null!;
+    private JobPosition _salesPosition = null!;
     private WorkType _cardType = null!;
     private WorkType _depositType = null!;
     private Employee _qa = null!;
@@ -60,8 +60,8 @@ public sealed class ReconciliationServiceTests : IDisposable
         _sales = NewDepartment("D1", DepartmentLevelType.Department, _branch.Id);
         _other = NewDepartment("D2", DepartmentLevelType.Department, null);
         _db.Departments.AddRange(_branch, _sales, _other);
-        _teller = new JobPosition { Id = Guid.NewGuid(), Code = "TELLER", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
-        _db.JobPositions.Add(_teller);
+        _salesPosition = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        _db.JobPositions.Add(_salesPosition);
         _cardType = new WorkType { Id = Guid.NewGuid(), Code = "CARD", Name = "Thẻ ghi nợ", ProductCode = "DEBIT_CARD", Status = RecordStatus.Active, UpdatedAt = Now };
         _depositType = new WorkType { Id = Guid.NewGuid(), Code = "DEP", Name = "Tiền gửi", ProductCode = "TERM_DEPOSIT", Status = RecordStatus.Active, UpdatedAt = Now };
         _db.WorkTypes.AddRange(_cardType, _depositType);
@@ -106,7 +106,7 @@ public sealed class ReconciliationServiceTests : IDisposable
             FullName = $"Name {code}",
             Email = $"{code}@bank.test",
             DepartmentId = department.Id,
-            JobPositionId = _teller.Id,
+            JobPositionId = _salesPosition.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
             UpdatedAt = Now,
@@ -542,18 +542,16 @@ public sealed class ReconciliationServiceTests : IDisposable
         await _db.SaveChangesAsync();
 
         var available = (await Service(QaGrants).GetDetailAsync(_qa.Id, seeded.Mismatch.Id)).Appeal;
-        Assert.Equal("AVAILABLE", available.State);
-        Assert.Equal(rejectedAt.AddHours(48), available.Deadline);
+        Assert.Equal("NOT_APPLICABLE", available.State);
         Assert.Equal(submission.Id, available.SubmissionId);
-
-        var expired = (await Service(Now.AddDays(5), QaGrants).GetDetailAsync(_qa.Id, seeded.Mismatch.Id)).Appeal;
-        Assert.Equal("EXPIRED", expired.State);
 
         var appeal = new Appeal
         {
             Id = Guid.NewGuid(),
             EmployeeId = _anh.Id,
-            ResultSubmissionId = submission.Id,
+            PerformanceEvaluationId = Guid.NewGuid(),
+            AppealType = AppealTargetTypes.Work,
+            WorkId = submission.WorkId,
             Reason = "Mã GD đúng, xin xem lại.",
             FiledAt = Now.AddHours(-2),
             Status = AppealStatus.Open,
@@ -590,13 +588,13 @@ public sealed class ReconciliationServiceTests : IDisposable
         Assert.EndsWith(".xlsx", file.FileName, StringComparison.Ordinal);
         using var workbook = new XLWorkbook(new MemoryStream(file.Content));
         var sheet = workbook.Worksheet("Đối soát");
-        Assert.Equal("Mã việc", sheet.Cell(4, 1).GetString());
-        Assert.Equal("TX-EMP", sheet.Cell(5, 7).GetString());
-        Assert.Equal("Không khớp", sheet.Cell(5, 14).GetString());
-        Assert.Equal("Sai mã nhân viên", sheet.Cell(5, 15).GetString());
-        Assert.Equal("TX-PRODUCT", sheet.Cell(6, 7).GetString());
-        Assert.Equal(95_000_000d, sheet.Cell(6, 11).GetDouble());
-        Assert.True(sheet.Cell(7, 1).IsEmpty());
+        Assert.Equal("Mã việc", sheet.Cell(3, 1).GetString());
+        Assert.Equal("TX-EMP", sheet.Cell(4, 7).GetString());
+        Assert.Equal("Không khớp", sheet.Cell(4, 14).GetString());
+        Assert.Equal("Sai mã nhân viên", sheet.Cell(4, 15).GetString());
+        Assert.Equal("TX-PRODUCT", sheet.Cell(5, 7).GetString());
+        Assert.Equal(95_000_000d, sheet.Cell(5, 11).GetDouble());
+        Assert.True(sheet.Cell(6, 1).IsEmpty());
     }
 
     [Fact]

@@ -24,7 +24,7 @@ public sealed class CampaignServiceTests
     private static (AppDbContext Context, CampaignService Service) CreateTestEnvironment()
     {
         var context = CreateInMemoryDbContext();
-        var service = new CampaignService(context, NullLogger<CampaignService>.Instance, TimeProvider.System);
+        var service = new CampaignService(context, NullLogger<CampaignService>.Instance, TimeProvider.System, CampaignTestAccess.All(context));
         return (context, service);
     }
 
@@ -52,8 +52,8 @@ public sealed class CampaignServiceTests
         var pos = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "POS-GDV",
-            Title = "Giao dịch viên",
+            Code = "POS-SALES",
+            Title = "RM Khách hàng cá nhân",
             Status = RecordStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow
         };
@@ -136,7 +136,7 @@ public sealed class CampaignServiceTests
             await context.BusinessCampaigns.AddRangeAsync(c1, c2);
             await context.SaveChangesAsync();
 
-            var result = await service.GetCampaignsAsync(null, null, null, 1, 10);
+            var result = await service.GetCampaignsAsync(null, null, null, 1, 10, Guid.NewGuid());
 
             Assert.NotNull(result);
             Assert.Equal(2, result.Metrics.TotalCampaigns);
@@ -182,11 +182,11 @@ public sealed class CampaignServiceTests
             await context.BusinessCampaigns.AddRangeAsync(c1, c2);
             await context.SaveChangesAsync();
 
-            var searchResult = await service.GetCampaignsAsync("tiền gửi", null, null, 1, 10);
+            var searchResult = await service.GetCampaignsAsync("tiền gửi", null, null, 1, 10, Guid.NewGuid());
             Assert.Single(searchResult.Campaigns.Items);
             Assert.Equal("CMP-DEPOSIT", searchResult.Campaigns.Items[0].Code);
 
-            var statusResult = await service.GetCampaignsAsync(null, "PLANNED", null, 1, 10);
+            var statusResult = await service.GetCampaignsAsync(null, "PLANNED", null, 1, 10, Guid.NewGuid());
             Assert.Single(statusResult.Campaigns.Items);
             Assert.Equal("CMP-LOAN", statusResult.Campaigns.Items[0].Code);
         }
@@ -254,13 +254,35 @@ public sealed class CampaignServiceTests
                 UpdatedAt = DateTimeOffset.UtcNow
             };
 
+            var cust1 = new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-D01",
+                CustomerName = "Khách hàng 1",
+                AssigneeEmployeeId = emp1.Id,
+                ContactStatus = CampaignContactStatus.Closed,
+                ClosedWorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            var cust2 = new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-D02",
+                CustomerName = "Khách hàng 2",
+                ContactStatus = CampaignContactStatus.NotContacted,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.Participants.AddAsync(p1);
             await context.CampaignWorkTypes.AddAsync(cwt);
             await context.Works.AddRangeAsync(w1, w2);
+            await context.CampaignCustomers.AddRangeAsync(cust1, cust2);
             await context.SaveChangesAsync();
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id);
+            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
 
             Assert.NotNull(detail);
             Assert.Equal("CMP-DETAIL-01", detail.Code);
@@ -270,6 +292,9 @@ public sealed class CampaignServiceTests
             Assert.Equal(1, detail.Metrics.CompletedWorksCount);
             Assert.Equal(1, detail.Metrics.InExecutionWorksCount);
             Assert.Equal(50.0m, detail.Metrics.ProgressPercent);
+            Assert.Equal(2, detail.Metrics.CustomerTotal);
+            Assert.Equal(1, detail.Metrics.CustomerUnassigned);
+            Assert.Equal(1, detail.Metrics.CustomerClosed);
             Assert.True(detail.CanGenerateBatchWork);
             Assert.False(detail.CanApprove); // Running status cannot be approved again
         }
@@ -319,7 +344,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-DUP-01",
                 Name = "Chiến dịch đã có",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -375,7 +400,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-EDIT-01",
                 Name = "Chiến dịch Ban đầu",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -415,7 +440,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-BOUND-01",
                 Name = "Chiến dịch Giới hạn Ngày",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Running,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -465,7 +490,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-DEL-01",
                 Name = "Chiến dịch Chưa chạy",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -494,7 +519,7 @@ public sealed class CampaignServiceTests
                 Code = "CMP-HAS-WORKS",
                 Name = "Chiến dịch đã có task",
                 StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -522,12 +547,12 @@ public sealed class CampaignServiceTests
     }
 
     [Fact]
-    public async Task DecideCampaignAsync_Approve_TransitionsToRunning()
+    public async Task DecideCampaignAsync_ApproveAsCreator_TransitionsToRunning()
     {
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var (objective, _, creator, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -535,16 +560,20 @@ public sealed class CampaignServiceTests
                 BusinessObjectiveId = objective.Id,
                 Code = "CMP-APPROVE-01",
                 Name = "Chiến dịch Chờ duyệt",
-                StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                StartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                CreatedBy = creator.Id,
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
 
+            var detail = await service.GetCampaignByIdAsync(campaign.Id, creator.Id);
+            Assert.True(detail.CanApprove);
+
             var req = new CampaignDecisionRequestDto("APPROVE", "Đồng ý phê duyệt", 50000000m);
-            var result = await service.DecideCampaignAsync(campaign.Id, req, Guid.NewGuid());
+            var result = await service.DecideCampaignAsync(campaign.Id, req, creator.Id);
 
             Assert.Equal("RUNNING", result.Status);
             var updated = await context.BusinessCampaigns.FindAsync(campaign.Id);
@@ -566,8 +595,8 @@ public sealed class CampaignServiceTests
                 BusinessObjectiveId = objective.Id,
                 Code = "CMP-MAKER-CHECKER",
                 Name = "Chiến dịch BR-02",
-                StartDate = new DateOnly(2026, 9, 1),
-                EndDate = new DateOnly(2026, 11, 30),
+                StartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
                 Status = BusinessCampaignStatus.Planned,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -631,6 +660,13 @@ public sealed class CampaignServiceTests
 
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.Participants.AddRangeAsync(p1, p2);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
             await context.SaveChangesAsync();
 
             var req = new BatchWorkGeneratorRequestDto(
@@ -736,6 +772,13 @@ public sealed class CampaignServiceTests
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.Participants.AddRangeAsync(p1, p2);
             await context.Works.AddRangeAsync(existingWork1, existingWork2);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
             await context.SaveChangesAsync();
 
             // Generate 3 tasks with LOAD_BALANCING:
@@ -783,6 +826,13 @@ public sealed class CampaignServiceTests
             await context.Participants.AddRangeAsync(
                 new Participant { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, EmployeeId = emp1.Id, UpdatedAt = DateTimeOffset.UtcNow },
                 new Participant { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, EmployeeId = emp2.Id, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
 
             // emp1 is buried in overdue work; emp2 is idle. Overdue work must still count as load.
             for (var i = 0; i < 3; i++)
@@ -846,7 +896,7 @@ public sealed class CampaignServiceTests
             });
             await context.SaveChangesAsync();
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id);
+            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
 
             Assert.Equal(1, detail.Metrics.InExecutionWorksCount);
             Assert.Equal(0, detail.Metrics.PendingWorksCount);
@@ -882,6 +932,13 @@ public sealed class CampaignServiceTests
 
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.Participants.AddAsync(p1);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
             await context.SaveChangesAsync();
 
             // Work planned end date 2026-10-20 exceeds campaign end date 2026-10-15
@@ -946,6 +1003,13 @@ public sealed class CampaignServiceTests
 
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.Participants.AddAsync(p1);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
             await context.SaveChangesAsync();
 
             var req = new BatchWorkGeneratorRequestDto(
@@ -1187,7 +1251,7 @@ public sealed class CampaignServiceTests
                 service.DecideCampaignAsync(campaign.Id, request, emp1.Id));
 
             Assert.Equal(ErrorCodes.MakerCannotBeChecker, ex.ErrorCode);
-            Assert.Contains("không được tự phê duyệt", ex.Message);
+            Assert.Contains("không được tự duyệt hoặc từ chối", ex.Message);
         }
     }
 
@@ -1204,7 +1268,7 @@ public sealed class CampaignServiceTests
             {
                 Id = accountId,
                 EmployeeId = emp1.Id,
-                Username = "teller_emp1",
+                Username = "sales_emp1",
                 PasswordHash = "hash",
                 UpdatedAt = DateTimeOffset.UtcNow
             };
@@ -1240,7 +1304,7 @@ public sealed class CampaignServiceTests
                 service.DecideCampaignAsync(campaign.Id, request, accountId));
 
             Assert.Equal(ErrorCodes.MakerCannotBeChecker, ex.ErrorCode);
-            Assert.Contains("không được tự phê duyệt", ex.Message);
+            Assert.Contains("không được tự duyệt hoặc từ chối", ex.Message);
         }
     }
 
@@ -1323,7 +1387,7 @@ public sealed class CampaignServiceTests
             var service = new CampaignService(
                 context,
                 NullLogger<CampaignService>.Instance,
-                new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)));
+                new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)), CampaignTestAccess.All(context));
             var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
@@ -1365,7 +1429,7 @@ public sealed class CampaignServiceTests
             var service = new CampaignService(
                 context,
                 NullLogger<CampaignService>.Instance,
-                new FixedTime(DateTimeOffset.Parse("2026-10-21T19:00:00+00:00", CultureInfo.InvariantCulture)));
+                new FixedTime(DateTimeOffset.Parse("2026-10-21T19:00:00+00:00", CultureInfo.InvariantCulture)), CampaignTestAccess.All(context));
             var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
@@ -1386,6 +1450,13 @@ public sealed class CampaignServiceTests
                 BusinessCampaignId = campaign.Id,
                 EmployeeId = emp1.Id,
                 UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
             });
             await context.SaveChangesAsync();
 
@@ -1579,11 +1650,480 @@ public sealed class CampaignServiceTests
         {
             var (campaign, workType, _) = await SeedTargetCampaignAsync(context);
 
-            var detail = await service.GetCampaignByIdAsync(campaign.Id);
+            var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
 
             var item = Assert.Single(detail.WorkTypes);
             Assert.Equal(workType.Id, item.WorkTypeId);
             Assert.Equal("tài khoản", item.TargetUnit);
+        }
+    }
+
+    // =========================================================================
+    // Slice A: one-work-type rule, lifecycle (complete/cancel), end-date reminder
+    // =========================================================================
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task CreateCampaignAsync_ThrowsValidation_WhenNotExactlyOneWorkType(int workTypeCount)
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, _, _) = await SeedBasicTestDataAsync(context);
+            var workType2 = new WorkType { Id = Guid.NewGuid(), Code = "WT-2", Name = "WT 2", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            await context.WorkTypes.AddAsync(workType2);
+            await context.SaveChangesAsync();
+
+            var workTypeIds = workTypeCount == 0 ? new List<Guid>() : new List<Guid> { workType.Id, workType2.Id };
+
+            var request = new CreateCampaignRequestDto(
+                BusinessObjectiveId: objective.Id,
+                Code: "CMP-WT-RULE",
+                Name: "Chiến dịch kiểm tra số sản phẩm",
+                Description: null,
+                StartDate: new DateOnly(2026, 9, 1),
+                EndDate: new DateOnly(2026, 11, 30),
+                WorkTypeIds: workTypeIds);
+
+            var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+                service.CreateCampaignAsync(request, Guid.NewGuid()));
+            Assert.Equal(ErrorCodes.ValidationError, ex.ErrorCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task UpdateCampaignAsync_ThrowsValidation_WhenNotExactlyOneWorkType(int workTypeCount)
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, _, _) = await SeedBasicTestDataAsync(context);
+            var workType2 = new WorkType { Id = Guid.NewGuid(), Code = "WT-2", Name = "WT 2", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            await context.WorkTypes.AddAsync(workType2);
+
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-WT-RULE-UPD",
+                Name = "Chiến dịch",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = BusinessCampaignStatus.Planned,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            var workTypeIds = workTypeCount == 0 ? new List<Guid>() : new List<Guid> { workType.Id, workType2.Id };
+
+            var updateReq = new UpdateCampaignRequestDto(
+                Name: "Chiến dịch cập nhật",
+                Description: null,
+                StartDate: new DateOnly(2026, 9, 1),
+                EndDate: new DateOnly(2026, 11, 30),
+                WorkTypeIds: workTypeIds);
+
+            var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+                service.UpdateCampaignAsync(campaign.Id, updateReq, Guid.NewGuid()));
+            Assert.Equal(ErrorCodes.ValidationError, ex.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateCampaignAsync_ThrowsCampaignHasAssignments_WhenChangingProductWithAssignedCustomers()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
+            var workType2 = new WorkType { Id = Guid.NewGuid(), Code = "WT-2", Name = "WT 2", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            await context.WorkTypes.AddAsync(workType2);
+
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-WT-CHANGE",
+                Name = "Chiến dịch có khách đã phân bổ",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = BusinessCampaignStatus.Running,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+            await context.CampaignCustomers.AddAsync(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-1",
+                CustomerName = "KH 1",
+                AssigneeEmployeeId = emp1.Id,
+                ContactStatus = CampaignContactStatus.NotContacted,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.SaveChangesAsync();
+
+            var updateReq = new UpdateCampaignRequestDto(
+                Name: "Chiến dịch",
+                Description: null,
+                StartDate: new DateOnly(2026, 9, 1),
+                EndDate: new DateOnly(2026, 11, 30),
+                WorkTypeIds: [workType2.Id]);
+
+            var ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+                service.UpdateCampaignAsync(campaign.Id, updateReq, Guid.NewGuid()));
+            Assert.Equal(ErrorCodes.CampaignHasAssignments, ex.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateCampaignAsync_ThrowsCampaignHasAssignments_WhenRemovingParticipantWithAssignedCustomers()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, emp1, emp2) = await SeedBasicTestDataAsync(context);
+
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-REMOVE-PARTICIPANT",
+                Name = "Chiến dịch xóa thành viên",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = BusinessCampaignStatus.Running,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.CampaignWorkTypes.AddAsync(new CampaignWorkType
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                WorkTypeId = workType.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+            await context.Participants.AddRangeAsync(
+                new Participant { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, EmployeeId = emp1.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new Participant { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, EmployeeId = emp2.Id, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.CampaignCustomers.AddAsync(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-1",
+                CustomerName = "KH 1",
+                AssigneeEmployeeId = emp1.Id,
+                ContactStatus = CampaignContactStatus.NotContacted,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.SaveChangesAsync();
+
+            var updateReq = new UpdateCampaignRequestDto(
+                Name: "Chiến dịch",
+                Description: null,
+                StartDate: new DateOnly(2026, 9, 1),
+                EndDate: new DateOnly(2026, 11, 30),
+                ParticipantEmployeeIds: [emp2.Id]);
+
+            var ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+                service.UpdateCampaignAsync(campaign.Id, updateReq, Guid.NewGuid()));
+            Assert.Equal(ErrorCodes.CampaignHasAssignments, ex.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task BatchGenerateWorkAsync_ThrowsWorkTypeNotInCampaign_WhenRequestedTypeDiffersFromCampaignProduct()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (campaign, _, employee) = await SeedTargetCampaignAsync(context);
+            var otherWorkType = new WorkType { Id = Guid.NewGuid(), Code = "WT-OTHER", Name = "WT Other", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            await context.WorkTypes.AddAsync(otherWorkType);
+            await context.SaveChangesAsync();
+
+            var req = TargetRequest(otherWorkType.Id, 1, null);
+
+            var ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+                service.BatchGenerateWorkAsync(campaign.Id, req, employee.Id));
+            Assert.Equal(ErrorCodes.WorkTypeNotInCampaign, ex.ErrorCode);
+        }
+    }
+
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Running, true)]
+    [InlineData(BusinessCampaignStatus.Planned, false)]
+    [InlineData(BusinessCampaignStatus.Completed, false)]
+    [InlineData(BusinessCampaignStatus.Cancelled, false)]
+    public async Task CompleteAsync_OnlyAllowedFromRunning(BusinessCampaignStatus status, bool allowed)
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = $"CMP-COMPLETE-{status}",
+                Name = "Chiến dịch hoàn tất",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = status,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            if (allowed)
+            {
+                var result = await service.CompleteAsync(campaign.Id, Guid.NewGuid());
+                Assert.Equal("COMPLETED", result.Status);
+            }
+            else
+            {
+                var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CompleteAsync(campaign.Id, Guid.NewGuid()));
+                Assert.Equal(ErrorCodes.CampaignNotCompletable, ex.ErrorCode);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Planned, true)]
+    [InlineData(BusinessCampaignStatus.Running, true)]
+    [InlineData(BusinessCampaignStatus.Completed, false)]
+    [InlineData(BusinessCampaignStatus.Cancelled, false)]
+    public async Task CancelAsync_OnlyAllowedFromPlannedOrRunning(BusinessCampaignStatus status, bool allowed)
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = $"CMP-CANCEL-{status}",
+                Name = "Chiến dịch hủy",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = status,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            var request = new CancelCampaignRequestDto("Không còn phù hợp");
+            if (allowed)
+            {
+                var result = await service.CancelAsync(campaign.Id, request, Guid.NewGuid());
+                Assert.Equal("CANCELLED", result.Status);
+            }
+            else
+            {
+                var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CancelAsync(campaign.Id, request, Guid.NewGuid()));
+                Assert.Equal(ErrorCodes.CampaignNotCompletable, ex.ErrorCode);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CancelAsync_ThrowsValidation_WhenReasonMissing()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-CANCEL-NOREASON",
+                Name = "Chiến dịch hủy không lý do",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = BusinessCampaignStatus.Running,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+                service.CancelAsync(campaign.Id, new CancelCampaignRequestDto(""), Guid.NewGuid()));
+            Assert.Equal(ErrorCodes.ValidationError, ex.ErrorCode);
+        }
+    }
+
+    [Fact]
+    public async Task CompleteAsync_CancelsOpenWorks_KeepsSubmittedAndLater_IncludingLeadWorksViaCampaignCustomers()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-COMPLETE-WORKS",
+                Name = "Chiến dịch hoàn tất với công việc",
+                StartDate = new DateOnly(2026, 9, 1),
+                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
+                Status = BusinessCampaignStatus.Running,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+
+            var openWork = new Work
+            {
+                Id = Guid.NewGuid(),
+                Code = "TSK-OPEN-1",
+                Title = "Open work",
+                BusinessCampaignId = campaign.Id,
+                AssigneeEmployeeId = emp1.Id,
+                CreatedBy = emp1.Id,
+                WorkTypeId = workType.Id,
+                Status = WorkStatus.New,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+
+            var submittedWork = new Work
+            {
+                Id = Guid.NewGuid(),
+                Code = "TSK-SUBMITTED-1",
+                Title = "Submitted work",
+                BusinessCampaignId = campaign.Id,
+                AssigneeEmployeeId = emp1.Id,
+                CreatedBy = emp1.Id,
+                WorkTypeId = workType.Id,
+                Status = WorkStatus.Submitted,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+
+            // A lead Work whose BusinessCampaignId is not set directly must still be found and cancelled via
+            // CampaignCustomers.WorkId (defensive: Slice B's allocate is expected to always set it too).
+            var leadWorkWithoutCampaignLink = new Work
+            {
+                Id = Guid.NewGuid(),
+                Code = "TSK-LEAD-1",
+                Title = "Lead work",
+                AssigneeEmployeeId = emp1.Id,
+                CreatedBy = emp1.Id,
+                WorkTypeId = workType.Id,
+                Status = WorkStatus.InProgress,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.Works.AddRangeAsync(openWork, submittedWork, leadWorkWithoutCampaignLink);
+            await context.CampaignCustomers.AddAsync(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = "CUST-LEAD",
+                CustomerName = "KH Lead",
+                AssigneeEmployeeId = emp1.Id,
+                ContactStatus = CampaignContactStatus.Called,
+                WorkId = leadWorkWithoutCampaignLink.Id,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.SaveChangesAsync();
+
+            await service.CompleteAsync(campaign.Id, Guid.NewGuid());
+
+            Assert.Equal(WorkStatus.Cancelled, (await context.Works.FindAsync(openWork.Id))!.Status);
+            Assert.Equal(WorkStatus.Submitted, (await context.Works.FindAsync(submittedWork.Id))!.Status);
+            Assert.Equal(WorkStatus.Cancelled, (await context.Works.FindAsync(leadWorkWithoutCampaignLink.Id))!.Status);
+
+            var activities = await context.WorkActivities
+                .Where(a => a.WorkId == openWork.Id || a.WorkId == leadWorkWithoutCampaignLink.Id)
+                .ToListAsync();
+            Assert.Equal(2, activities.Count);
+
+            var auditLog = await context.AuditLogs.SingleAsync(a => a.EntityName == "BusinessCampaign" && a.EntityId == campaign.Id.ToString());
+            Assert.Equal("Complete", auditLog.Action);
+        }
+    }
+
+    [Fact]
+    public async Task SendEndReminderAsync_SendsOnce_ThenSkipsAlreadyRemindedCampaign()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, _, emp1, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-REMINDER",
+                Name = "Chiến dịch nhắc hạn",
+                StartDate = new DateOnly(2026, 1, 1),
+                EndDate = new DateOnly(2026, 10, 1),
+                Status = BusinessCampaignStatus.Running,
+                CreatedBy = emp1.Id,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            var today = new DateOnly(2026, 10, 10);
+            var sentCount = await service.SendEndReminderAsync(today);
+            Assert.Equal(1, sentCount);
+
+            // The real notifier would have stored this row; simulate it directly since this test has no INotifier.
+            await context.Notifications.AddAsync(new Notification
+            {
+                Id = Guid.NewGuid(),
+                RecipientEmployeeId = emp1.Id,
+                Type = NotificationType.CampaignEndReminder,
+                Severity = NotificationSeverity.Important,
+                Title = "Chiến dịch đã quá hạn kết thúc",
+                RelatedType = NotificationRelatedType.Campaign,
+                RelatedId = campaign.Id,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
+            await context.SaveChangesAsync();
+
+            var secondCount = await service.SendEndReminderAsync(today);
+            Assert.Equal(0, secondCount);
+        }
+    }
+
+    [Fact]
+    public async Task SendEndReminderAsync_SkipsCampaignsWithoutCreatedBy()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var campaign = new BusinessCampaign
+            {
+                Id = Guid.NewGuid(),
+                BusinessObjectiveId = objective.Id,
+                Code = "CMP-REMINDER-LEGACY",
+                Name = "Chiến dịch cũ không có người tạo",
+                StartDate = new DateOnly(2026, 1, 1),
+                EndDate = new DateOnly(2026, 10, 1),
+                Status = BusinessCampaignStatus.Running,
+                CreatedBy = null,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            await context.BusinessCampaigns.AddAsync(campaign);
+            await context.SaveChangesAsync();
+
+            var count = await service.SendEndReminderAsync(new DateOnly(2026, 10, 10));
+            Assert.Equal(0, count);
         }
     }
 }

@@ -1,12 +1,11 @@
 /**
- * The six roles of the system, one per actor, exactly as the API sends them in `user.roles`. There are no aliases:
+ * The five roles of the system, one per actor, exactly as the API sends them in `user.roles`. There are no aliases:
  * the database, the JWT role claims and the sidebar all use these codes (`RoleCodes` in the backend is the twin of this file).
  */
 export const ROLE = {
   employee: 'EMPLOYEE',
   deptManager: 'DEPT_MANAGER',
   branchManager: 'BRANCH_MANAGER',
-  hrOfficer: 'HR_OFFICER',
   verifier: 'VERIFIER',
   systemAdmin: 'SYSTEM_ADMIN',
 } as const;

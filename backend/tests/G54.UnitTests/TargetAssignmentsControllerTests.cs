@@ -42,64 +42,27 @@ public sealed class TargetAssignmentsControllerTests
     }
 
     [Fact]
-    public void Actions_HaveTheDocumentedVerbsAndRoutes()
+    public void List_IsTheOnlyAction()
     {
-        Assert.Null(typeof(TargetAssignmentsController).GetMethod(nameof(TargetAssignmentsController.CreateRoot))
-            ?.GetCustomAttribute<HttpPostAttribute>()?.Template);
-        Assert.Equal("{id:guid}/allocations", typeof(TargetAssignmentsController).GetMethod(nameof(TargetAssignmentsController.Allocate))
-            ?.GetCustomAttribute<HttpPostAttribute>()?.Template);
-        Assert.Equal("{id:guid}", typeof(TargetAssignmentsController).GetMethod(nameof(TargetAssignmentsController.GetById))
-            ?.GetCustomAttribute<HttpGetAttribute>()?.Template);
+        var actions = typeof(TargetAssignmentsController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+
+        var list = Assert.Single(actions);
+        Assert.Equal(nameof(TargetAssignmentsController.List), list.Name);
+        Assert.Null(list.GetCustomAttribute<HttpGetAttribute>()?.Template);
     }
 
     [Fact]
-    public async Task CreateRoot_Returns201WithLocationAndAnEnvelopeStatusOf201()
+    public async Task List_Returns200WithTheCallersTargets()
     {
-        var service = new RecordingService { Result = Sample() };
-        var dto = new CreateTargetAssignmentDto { KpiDefinitionId = Guid.NewGuid(), TargetValue = 5 };
+        var service = new RecordingService { Children = [Sample()] };
+        var query = new TargetAssignmentQueryDto { Status = "ACTIVE" };
 
-        var actionResult = await CreateController(service).CreateRoot(dto);
-
-        var created = Assert.IsType<CreatedAtActionResult>(actionResult.Result);
-        Assert.Equal(nameof(TargetAssignmentsController.GetById), created.ActionName);
-        Assert.Equal(service.Result.Id, created.RouteValues!["id"]);
-        var envelope = Assert.IsType<ApiResponse<TargetAssignmentDto>>(created.Value);
-        Assert.Equal(201, envelope.Status);
-        Assert.Equal("trace-1", envelope.TraceId);
-        Assert.Same(service.Result, envelope.Data);
-        Assert.Equal(AccountId, service.CallerId);
-        Assert.Same(dto, service.RootRequest);
-    }
-
-    [Fact]
-    public async Task Allocate_Returns201WithLocationOfTheParentAndTheChildren()
-    {
-        var parentId = Guid.NewGuid();
-        var service = new RecordingService { Children = [Sample(), Sample()] };
-        var dto = new AllocateTargetDto { Allocations = [new TargetAllocationItemDto { DepartmentId = Guid.NewGuid(), TargetValue = 1 }] };
-
-        var actionResult = await CreateController(service).Allocate(parentId, dto);
-
-        var created = Assert.IsType<CreatedAtActionResult>(actionResult.Result);
-        Assert.Equal(parentId, created.RouteValues!["id"]);
-        var envelope = Assert.IsType<ApiResponse<IReadOnlyList<TargetAssignmentDto>>>(created.Value);
-        Assert.Equal(201, envelope.Status);
-        Assert.Equal(2, envelope.Data!.Count);
-        Assert.Equal(parentId, service.RequestedId);
-        Assert.Same(dto, service.AllocateRequest);
-        Assert.Equal(AccountId, service.CallerId);
-    }
-
-    [Fact]
-    public async Task GetById_Returns200WithTheEnvelope()
-    {
-        var service = new RecordingService { Result = Sample() };
-
-        var actionResult = await CreateController(service).GetById(service.Result.Id);
+        var actionResult = await CreateController(service).List(query, CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(actionResult.Result);
-        Assert.Equal(200, Assert.IsType<ApiResponse<TargetAssignmentDto>>(ok.Value).Status);
-        Assert.Equal(service.Result.Id, service.RequestedId);
+        var envelope = Assert.IsType<ApiResponse<IReadOnlyList<TargetAssignmentDto>>>(ok.Value);
+        Assert.Same(service.Children, envelope.Data);
+        Assert.Equal((AccountId, query), (service.CallerId, service.Query));
     }
 
     [Fact]
@@ -114,121 +77,19 @@ public sealed class TargetAssignmentsControllerTests
         Assert.Equal(400m, root.GetProperty("targetValue").GetDecimal());
     }
 
-    [Fact]
-    public void RequestBodies_BindFromCamelCaseJson()
-    {
-        const string root = """
-            {"kpiDefinitionId":"5eed0000-0000-0000-0005-000000000001","evaluationPeriodId":"5eed0000-0000-0000-0004-000000000001",
-             "departmentId":"5eed0000-0000-0000-0001-000000000001","targetValue":400000.25,"changeReason":"Q1"}
-            """;
-        const string allocate = """
-            {"allocations":[{"departmentId":"5eed0000-0000-0000-0001-000000000002","targetValue":300},
-                            {"employeeId":"5eed0000-0000-0000-0007-000000000004","targetValue":100.5}],"changeReason":"split"}
-            """;
-
-        var rootDto = JsonSerializer.Deserialize<CreateTargetAssignmentDto>(root, JsonOptions)!;
-        var allocateDto = JsonSerializer.Deserialize<AllocateTargetDto>(allocate, JsonOptions)!;
-
-        Assert.Equal(400000.25m, rootDto.TargetValue);
-        Assert.Equal(Guid.Parse("5eed0000-0000-0000-0001-000000000001"), rootDto.DepartmentId);
-        Assert.Equal(2, allocateDto.Allocations!.Count);
-        Assert.Null(allocateDto.Allocations[0].EmployeeId);
-        Assert.Equal(100.5m, allocateDto.Allocations[1].TargetValue);
-    }
-
     private sealed class RecordingService : ITargetAssignmentService
     {
-        public TargetAssignmentDto Result { get; set; } = null!;
-
         public IReadOnlyList<TargetAssignmentDto> Children { get; set; } = [];
 
         public Guid CallerId { get; private set; }
 
-        public CreateTargetAssignmentDto? RootRequest { get; private set; }
+        public TargetAssignmentQueryDto? Query { get; private set; }
 
-        public AllocateTargetDto? AllocateRequest { get; private set; }
-
-        public Guid RequestedId { get; private set; }
-
-        public Task<TargetAssignmentDto> CreateRootAsync(Guid accountId, CreateTargetAssignmentDto dto)
+        public Task<IReadOnlyList<TargetAssignmentDto>> ListAsync(Guid accountId, TargetAssignmentQueryDto query, CancellationToken cancellationToken = default)
         {
             CallerId = accountId;
-            RootRequest = dto;
-            return Task.FromResult(Result);
-        }
-
-        public Task<IReadOnlyList<TargetAssignmentDto>> AllocateAsync(Guid accountId, Guid parentAssignmentId, AllocateTargetDto dto)
-        {
-            CallerId = accountId;
-            RequestedId = parentAssignmentId;
-            AllocateRequest = dto;
+            Query = query;
             return Task.FromResult(Children);
         }
-
-        public Task<IReadOnlyList<TargetAssignmentDto>> ReallocateAsync(Guid accountId, Guid parentAssignmentId, ReallocateTargetDto dto) => throw new NotImplementedException();
-        public Task<IReadOnlyList<TargetAssignmentDto>> ReviseAsync(Guid accountId, Guid assignmentId, ReviseTargetAssignmentDto dto) => throw new NotImplementedException();
-
-        public Task<IReadOnlyList<TargetAssignmentDto>> AllocateByPeriodAsync(Guid accountId, Guid parentAssignmentId, AllocateTargetByPeriodDto dto)
-        {
-            CallerId = accountId;
-            RequestedId = parentAssignmentId;
-            return Task.FromResult(Children);
-        }
-
-        public Task<IReadOnlyList<TargetAssignmentDto>> ListAsync(Guid accountId, TargetAssignmentQueryDto query)
-        {
-            CallerId = accountId;
-            return Task.FromResult(Children);
-        }
-
-        public Task<TargetAssignmentDto> GetAsync(Guid accountId, Guid assignmentId)
-        {
-            CallerId = accountId;
-            RequestedId = assignmentId;
-            return Task.FromResult(Result);
-        }
-
-        public Task<TargetAssignmentBreakdownDto> GetBreakdownAsync(Guid accountId, Guid assignmentId, string? granularity)
-        {
-            CallerId = accountId;
-            RequestedId = assignmentId;
-            return Task.FromResult(BreakdownResult);
-        }
-
-        public Task<SuggestedDailyTargetDto> GetSuggestedDailyAsync(Guid accountId, Guid employeeId, Guid evaluationPeriodId) =>
-            throw new NotImplementedException();
-
-        public TargetAssignmentBreakdownDto BreakdownResult { get; set; } = null!;
-
-        public Task<IReadOnlyList<TargetAssignmentDto>> GetMineAsync(Guid accountId, MyTargetAssignmentQueryDto query)
-        {
-            CallerId = accountId;
-            return Task.FromResult(Children);
-        }
-
-        public Task<TargetAssignmentFeedbackDto> ConfirmAsync(Guid accountId, Guid assignmentId)
-        {
-            CallerId = accountId;
-            RequestedId = assignmentId;
-            return Task.FromResult(FeedbackResult);
-        }
-
-        public Task<TargetAssignmentFeedbackDto> CommentAsync(Guid accountId, Guid assignmentId, CreateTargetFeedbackCommentDto dto)
-        {
-            CallerId = accountId;
-            RequestedId = assignmentId;
-            return Task.FromResult(FeedbackResult);
-        }
-
-        public TargetAssignmentFeedbackDto FeedbackResult { get; set; } = null!;
-
-        public Task<IReadOnlyList<TargetAssignmentFeedbackDto>> GetFeedbackAsync(Guid accountId, Guid assignmentId)
-        {
-            CallerId = accountId;
-            RequestedId = assignmentId;
-            return Task.FromResult(FeedbackHistory);
-        }
-
-        public IReadOnlyList<TargetAssignmentFeedbackDto> FeedbackHistory { get; set; } = [];
     }
 }

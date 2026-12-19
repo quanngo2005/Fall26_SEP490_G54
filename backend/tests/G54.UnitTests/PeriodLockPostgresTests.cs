@@ -64,7 +64,10 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         services.AddScoped<IWorkingDayCalendar, WeekdayWorkingDayCalendar>();
         services.AddScoped<INotifier, RecordingNotifier>();
         services.AddScoped<ITargetAssignmentService, TargetAssignmentService>();
-        services.AddScoped<ITargetAllocationService, TargetAllocationService>();
+        services.AddScoped<ITargetChangeLogService, NoOpTargetChangeLogService>();
+        services.AddScoped<IDepartmentService, NoOpDepartmentService>();
+        services.AddScoped<ITargetPlanDraftService, NoOpTargetPlanDraftService>();
+        services.AddScoped<ITargetSetupService, TargetSetupService>();
         services.AddScoped(provider => new VerificationService(
             provider.GetRequiredService<AppDbContext>(),
             NullLogger<VerificationService>.Instance,
@@ -141,14 +144,11 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             UpdatedAt = now,
         });
 
-        // The schema enforces YEAR > HALF_YEAR > QUARTER > MONTH. All periods start OPEN; the tests flip individual ones.
+        // The schema enforces YEAR > QUARTER > MONTH. All periods start OPEN; the tests flip individual ones.
         var year = Period("2026", PeriodType.Year, null, new(2026, 1, 1), new(2026, 12, 31), now);
-        var h1 = Period("2026-H1", PeriodType.HalfYear, year.Id, new(2026, 1, 1), new(2026, 6, 30), now);
-        var q1 = Period("2026-Q1", PeriodType.Quarter, h1.Id, new(2026, 1, 1), new(2026, 3, 31), now);
+        var q1 = Period("2026-Q1", PeriodType.Quarter, year.Id, new(2026, 1, 1), new(2026, 3, 31), now);
         var jan = Period("2026-01", PeriodType.Month, q1.Id, new(2026, 1, 1), new(2026, 1, 31), now);
         db.EvaluationPeriods.Add(year);
-        await db.SaveChangesAsync();
-        db.EvaluationPeriods.Add(h1);
         await db.SaveChangesAsync();
         db.EvaluationPeriods.Add(q1);
         await db.SaveChangesAsync();
@@ -207,14 +207,6 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         UpdatedAt = now,
     };
 
-    private async Task SetStatusAsync(Guid periodId, PeriodStatus status)
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        (await db.EvaluationPeriods.SingleAsync(p => p.Id == periodId)).Status = status;
-        await db.SaveChangesAsync();
-    }
-
     private async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -229,111 +221,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
 
     // ----- target-assignments: create / allocations / period-allocations ------------------------------------
 
-    [PostgresFact]
-    public async Task CreateRoot_InALockedYear_Throws409AndStoresNothing_ThenSucceedsAfterReopening()
-    {
-        await SetStatusAsync(_yearId, PeriodStatus.Closed);
-        var dto = new CreateTargetAssignmentDto { KpiDefinitionId = _kpiId, EvaluationPeriodId = _yearId, DepartmentId = _branchId, TargetValue = 1000 };
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(_adminAccount, dto)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments));
-
-        await SetStatusAsync(_yearId, PeriodStatus.Open);
-        var created = await RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(_adminAccount, dto));
-        Assert.Equal("ACTIVE", created.Status);
-    }
-
-    [PostgresFact]
-    public async Task Allocate_AndPeriodAllocate_WhenTheirPeriodIsLocked_Throw409AndAddNoRows()
-    {
-        var root = await RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().CreateRootAsync(
-            _adminAccount,
-            new CreateTargetAssignmentDto { KpiDefinitionId = _kpiId, EvaluationPeriodId = _yearId, DepartmentId = _branchId, TargetValue = 1000 }));
-        var split = new AllocateTargetDto { Allocations = [new() { DepartmentId = _deptId, TargetValue = 1000 }] };
-        var byPeriod = new AllocateTargetByPeriodDto { Allocations = [new() { EvaluationPeriodId = _q1Id, TargetValue = 1000 }] };
-
-        // A locked target period blocks period-allocations even though the parent year is still open.
-        await SetStatusAsync(_q1Id, PeriodStatus.Locked);
-        var ex1 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateByPeriodAsync(_adminAccount, root.Id, byPeriod)));
-        Assert.Equal(ErrorCodes.PeriodLocked, ex1.ErrorCode);
-
-        // A locked parent period blocks both splits.
-        await SetStatusAsync(_q1Id, PeriodStatus.Open);
-        await SetStatusAsync(_yearId, PeriodStatus.Locked);
-        var ex2 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateAsync(_adminAccount, root.Id, split)));
-        var ex3 = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAssignmentService>().AllocateByPeriodAsync(_adminAccount, root.Id, byPeriod)));
-        Assert.Equal(ErrorCodes.PeriodLocked, ex2.ErrorCode);
-        Assert.Equal(ErrorCodes.PeriodLocked, ex3.ErrorCode);
-
-        Assert.Equal(1, await CountAsync(db => db.TargetAssignments));
-    }
-
     // ----- confirm ---------------------------------------------------------------------------------------
-
-    private async Task<Guid> PrepareDraftDepartmentYearAsync()
-    {
-        var branchYear = await RunAsync(async sp =>
-        {
-            var db = sp.GetRequiredService<AppDbContext>();
-            var row = new TargetAssignment
-            {
-                Id = Guid.NewGuid(),
-                DepartmentId = _branchId,
-                KpiDefinitionId = _kpiId,
-                EvaluationPeriodId = _yearId,
-                TargetValue = 1000,
-                Version = 1,
-                Status = TargetAssignmentStatus.Draft,
-            };
-            db.TargetAssignments.Add(row);
-            await db.SaveChangesAsync();
-            return row.Id;
-        });
-        await RunAsync(sp => sp.GetRequiredService<ITargetAllocationService>()
-            .AllocateDepartmentsAsync(branchYear, new([new(_deptId, _kpiId, 1000m)], null), _adminAccount));
-        var deptYear = await RunAsync(async sp =>
-            (await sp.GetRequiredService<AppDbContext>().TargetAssignments.SingleAsync(t => t.ParentAssignmentId == branchYear)).Id);
-        await RunAsync(sp => sp.GetRequiredService<ITargetAllocationService>()
-            .AllocateQuartersAsync(deptYear, new([new(_q1Id, _kpiId, 1000m)], null), _adminAccount));
-        return deptYear;
-    }
-
-    [PostgresFact]
-    public async Task Confirm_WhenAGeneratedMonthIsLocked_Throws409AndLeavesTheDraftTreeUntouched_ThenConfirmsWhenOpen()
-    {
-        var deptYear = await PrepareDraftDepartmentYearAsync();
-        await SetStatusAsync(_monthPeriodId, PeriodStatus.Closed);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAllocationService>().ConfirmAsync(deptYear, _adminAccount)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month)));
-        Assert.Equal(0, await CountAsync(db => db.TargetAssignments.Where(t => t.Status == TargetAssignmentStatus.Active)));
-
-        await SetStatusAsync(_monthPeriodId, PeriodStatus.Open);
-        await RunAsync(sp => sp.GetRequiredService<ITargetAllocationService>().ConfirmAsync(deptYear, _adminAccount));
-        Assert.Equal(1, await CountAsync(db => db.TargetAssignments.Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month)));
-    }
-
-    [PostgresFact]
-    public async Task Confirm_WhenTheYearIsLockedAfterAllocating_Throws409()
-    {
-        var deptYear = await PrepareDraftDepartmentYearAsync();
-        await SetStatusAsync(_yearId, PeriodStatus.Locked);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            RunAsync(sp => sp.GetRequiredService<ITargetAllocationService>().ConfirmAsync(deptYear, _adminAccount)));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-    }
 
     // ----- verification: approved result into a locked period ----------------------------------------------
 
@@ -343,7 +231,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
 
-        // A month that covers today, under its own YEAR > HALF_YEAR > QUARTER chain (the schema rejects orphan periods).
+        // A month that covers today, under its own YEAR > QUARTER chain (the schema rejects orphan periods).
         // The parents stay OPEN so only the month's status decides the outcome.
         var tag = Guid.NewGuid().ToString("N")[..8];
         var parentStart = Today.AddDays(-30);
@@ -351,10 +239,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         var yearOfToday = Period($"LKY-{tag}", PeriodType.Year, null, parentStart, parentEnd, now);
         db.EvaluationPeriods.Add(yearOfToday);
         await db.SaveChangesAsync();
-        var half = Period($"LKH-{tag}", PeriodType.HalfYear, yearOfToday.Id, parentStart, parentEnd, now);
-        db.EvaluationPeriods.Add(half);
-        await db.SaveChangesAsync();
-        var quarter = Period($"LKQ-{tag}", PeriodType.Quarter, half.Id, parentStart, parentEnd, now);
+        var quarter = Period($"LKQ-{tag}", PeriodType.Quarter, yearOfToday.Id, parentStart, parentEnd, now);
         db.EvaluationPeriods.Add(quarter);
         await db.SaveChangesAsync();
         var period = Period($"LKM-{tag}", PeriodType.Month, quarter.Id, Today.AddDays(-5), Today.AddDays(5), now);

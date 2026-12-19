@@ -1,4 +1,5 @@
 /** Mirrors G54.BLL.Dtos.Evaluation. See docs/api/EVALUATION_CONTRACT.md. */
+import type { DepartmentYearlyTrend } from './department.models';
 
 export type EvaluationPeriodStatus = 'OPEN' | 'IN_REVIEW' | 'LOCKED' | 'CLOSED';
 
@@ -77,6 +78,13 @@ export interface EvaluationKpiItem {
   actualValue: number | null;
   achievementPercent: number | null;
   componentScore: number | null;
+  isBaselineMet?: boolean;
+  isIncentiveEligible?: boolean;
+  capPoints?: number | null;
+  baselinePoints?: number | null;
+  weightedActualPoints?: number | null;
+  /** Score of the same KPI in the compared period; null when it cannot be compared. */
+  previousComponentScore?: number | null;
 }
 
 export interface EvaluationCriterionGroup {
@@ -256,12 +264,17 @@ export interface DepartmentApprovalSummary {
   averageScore: number;
   tierACount: number;
   tierAPercent: number;
+  tierA1Count?: number;
+  tierA2Count?: number;
+  tierA3Count?: number;
   tierBCount: number;
   tierCCount: number;
   tierDCount: number;
   isQuotaCompliant: boolean;
   reviewerComment: string | null;
   submittedAt: string | null;
+  departmentDeviationReason?: string | null;
+  exceededRatioTiers?: string[];
 }
 
 export interface BranchApprovalOverview {
@@ -275,6 +288,59 @@ export interface BranchApprovalOverview {
   canFinalize: boolean;
   departments: DepartmentApprovalSummary[];
   disputedPendingCount: number;
+  tierBTargetPercent?: number;
+  tierCTargetPercent?: number;
+  isPublished?: boolean;
+  isStaticSnapshot?: boolean;
+  totalStaffEmployees?: number;
+  totalDmEmployees?: number;
+  rankedDmCount?: number;
+  canPublish?: boolean;
+  canClosePeriod?: boolean;
+  publishBlockers?: string[];
+  closeBlockers?: string[];
+}
+
+export interface PeriodTierRatioSet {
+  a1Percent: number;
+  a2Percent: number;
+  a3Percent: number;
+  bPercent: number;
+  cPercent: number;
+}
+
+export interface PeriodRankingRatioConfig {
+  periodId: string;
+  configuredRatios: PeriodTierRatioSet;
+  deviationTolerancePercent: number;
+  publishedAt: string | null;
+  realtimeRatios: PeriodTierRatioSet;
+  realtimeStaffCount: number;
+  realtimeCounts: Record<string, number>;
+}
+
+export interface UpdatePeriodRankingRatioConfigRequest {
+  periodId: string;
+  a1Percent: number;
+  a2Percent: number;
+  a3Percent: number;
+  bPercent: number;
+  cPercent: number;
+  deviationTolerancePercent: number;
+  publishToDepartments?: boolean;
+}
+
+export interface PublishPeriodRequest {
+  periodId: string;
+  approvalComments?: string | null;
+}
+
+export interface PublishPeriodResult {
+  periodId: string;
+  periodStatus: string;
+  publishedAt: string;
+  totalPublishedEvaluations: number;
+  message: string;
 }
 
 export type RankingTierCode = 'A1' | 'A2' | 'A3' | 'B' | 'C';
@@ -298,6 +364,7 @@ export interface RankingBoardCriterion {
   targetValue: number;
   unit: string;
   isAchieved: boolean;
+  isIncentiveEligible?: boolean;
 }
 
 export interface RankingBoardRiskEvent {
@@ -325,6 +392,26 @@ export interface RankingBoardStaffRow {
   finalTier: RankingTierCode | null;
   adjustmentReason: string | null;
   evaluationStatus: PerformanceEvaluationStatus;
+  focusKpisMet?: number;
+  focusKpisTotal?: number;
+  maxAllowedTier?: RankingTierCode | null;
+  focusKpiDetails?: RankingBoardCriterion[];
+  incentiveKpiCount?: number;
+  isOnPip?: boolean;
+  isDepartmentManager?: boolean;
+  numbersPublishedAt?: string | null;
+}
+
+export interface FocusKpiSummary {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+}
+
+export interface PeriodFocusKpis {
+  periodId: string;
+  focusKpis: FocusKpiSummary[];
 }
 
 export interface RankingBoardOverview {
@@ -344,6 +431,46 @@ export interface RankingBoardOverview {
   tiers: RankingBoardTier[];
   staffRows: RankingBoardStaffRow[];
   generatedAt: string;
+  isTeam?: boolean;
+  focusKpis?: FocusKpiSummary[];
+  periodStatus?: EvaluationPeriodStatus;
+  isStaticSnapshot?: boolean;
+  numbersPublishedAt?: string | null;
+  hasDraftEvaluations?: boolean;
+  targetRatios?: PeriodTierRatioSet | null;
+  deviationTolerancePercent?: number;
+  actualRatios?: PeriodTierRatioSet | null;
+  exceededRatioTiers?: string[];
+  departmentDeviationReason?: string | null;
+  bmRejectionReason?: string | null;
+}
+
+export interface BulkCalculateRankingBoardRequest {
+  departmentId: string;
+  periodId: string;
+}
+
+export interface BulkCalculateResult {
+  departmentId: string;
+  periodId: string;
+  calculatedCount: number;
+  skippedDisputedCount: number;
+  skippedFinalCount: number;
+  message: string;
+}
+
+export interface PublishDepartmentNumbersRequest {
+  departmentId: string;
+  periodId: string;
+}
+
+export interface PublishDepartmentNumbersResult {
+  departmentId: string;
+  periodId: string;
+  publishedAt: string;
+  publishedCount: number;
+  appealWindowDays: number;
+  message: string;
 }
 
 export interface RankingBoardAdjustmentItem {
@@ -356,6 +483,30 @@ export interface SaveRankingBoardRequest {
   departmentId: string;
   periodId: string;
   adjustments: RankingBoardAdjustmentItem[];
+  departmentDeviationReason?: string | null;
+}
+
+export interface SubmitCalibrationAdjustmentItem {
+  employeeId: string;
+  calibratedTier: string;
+  reason: string | null;
+  coachingFlag?: boolean;
+}
+
+export interface SubmitCalibrationRequest {
+  departmentId: string;
+  periodId: string;
+  adjustments: SubmitCalibrationAdjustmentItem[];
+  notes?: string | null;
+  isDraft?: boolean;
+}
+
+export interface CalibrationSubmitResult {
+  departmentId: string;
+  periodId: string;
+  status: string;
+  adjustedCount: number;
+  message: string;
 }
 
 export interface AutoAssignRankingBoardRequest {
@@ -394,6 +545,10 @@ export interface CalibrationEmployeeRow {
   evaluationStatus: string;
   evaluationId: string | null;
   calculatedAt: string | null;
+  riskPenalty?: number | null;
+  isOnPip?: boolean;
+  isDepartmentManager?: boolean;
+  numbersPublishedAt?: string | null;
 }
 
 export interface CalibrationQuota {
@@ -425,6 +580,8 @@ export interface CalibrationOverview {
   canSubmit: boolean;
   overallStatus: string | null;
   disputedPendingCount: number;
+  departmentFocusKpis?: FocusKpiSummary[];
+  isStaticSnapshot?: boolean;
 }
 
 export interface ApproveDepartmentRankingRequest {
@@ -452,27 +609,6 @@ export interface CalibrationDecisionResult {
   message: string;
 }
 
-export interface PreCloseCheckItem {
-  code: string;
-  title: string;
-  remainingCount: number;
-  isPassed: boolean;
-  targetScreenCode?: string | null;
-  targetRoute?: string | null;
-}
-
-export interface PreCloseCheckOverview {
-  periodId: string;
-  periodCode: string;
-  periodName: string;
-  startDate: string;
-  endDate: string;
-  preCloseDeadline: string | null;
-  canPublish: boolean;
-  totalUnresolvedCount: number;
-  items: PreCloseCheckItem[];
-}
-
 export interface PersonalEvaluationCriteriaItem {
   id: string;
   name: string;
@@ -484,6 +620,21 @@ export interface PersonalEvaluationCriteriaItem {
   weightedScore: number | null;
   hasDrilldown: boolean;
   kpiDefinitionId?: string | null;
+  baselinePoints?: number | null;
+  weightedActualPoints?: number | null;
+  isBaselineMet?: boolean;
+  isIncentiveEligible?: boolean;
+  capPoints?: number | null;
+  previousScore?: number | null;
+}
+
+export interface PersonalEvaluationCriteriaGroup {
+  evaluationProfileItemId: string;
+  groupCode?: string;
+  groupName: string;
+  weightPercent: number;
+  groupScore: number | null;
+  criteria: PersonalEvaluationCriteriaItem[];
 }
 
 export interface PersonalEvaluationView {
@@ -500,14 +651,25 @@ export interface PersonalEvaluationView {
   previousPeriodScore: number | null;
   tier: string | null;
   allTiers: string[];
-  rankingPercentile: string;
-  rankingPosition: number;
-  rankingTotalEmployees: number;
+  rankingPercentile: string | null;
+  rankingPosition: number | null;
+  rankingTotalEmployees: number | null;
   rankingRoleTitle: string;
   criteria: PersonalEvaluationCriteriaItem[];
+  criteriaGroups?: PersonalEvaluationCriteriaGroup[];
+  focusKpis?: FocusKpiSummary[];
+  criteriaSummary?: EvaluationCriteriaSummary;
+  slaSummary?: EvaluationSlaSummary;
+  riskCount?: number;
+  riskEvents?: EvaluationRiskEvent[];
   qualityRatio: number | null;
   riskPenalty: number;
   managerFeedback: string | null;
+  evaluationId?: string | null;
+  periodStatus?: EvaluationPeriodStatus;
+  isStaticSnapshot?: boolean;
+  numbersPublishedAt?: string | null;
+  appealWindowDays?: number;
 }
 
 export interface EvaluationFlowRequest {
@@ -548,6 +710,8 @@ export interface DepartmentEvaluationDepartment {
   code: string;
   name: string;
   managerName: string | null;
+  levelType?: string | null;
+  isTeam?: boolean;
 }
 
 export interface DepartmentEvaluationGroupKpi {
@@ -593,6 +757,8 @@ export interface DepartmentEvaluationPerformance {
   appealCount: number;
   kpiGroups: DepartmentEvaluationKpiGroup[];
   trend: DepartmentEvaluationTrendPoint[];
+  yearlyTrend?: DepartmentYearlyTrend | null;
+  yearlyKpiRateTrend?: DepartmentYearlyTrend | null;
 }
 
 export interface DepartmentEvaluationOperations {
@@ -667,6 +833,12 @@ export interface DepartmentEvaluationStaffRow {
   overdueCount?: number;
 }
 
+export interface DepartmentEvaluationSelectOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
 export interface DepartmentEvaluationDashboard {
   department: DepartmentEvaluationDepartment;
   period: EvaluationPeriodOption | null;
@@ -679,4 +851,6 @@ export interface DepartmentEvaluationDashboard {
   profileGroups: DepartmentEvaluationProfileGroupColumn[];
   staffRows: DepartmentEvaluationStaffRow[];
   generatedAt: string;
+  availableDepartments?: DepartmentEvaluationSelectOption[];
+  focusKpis?: FocusKpiSummary[];
 }

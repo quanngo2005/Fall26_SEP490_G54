@@ -1,3 +1,4 @@
+using System.Text.Json;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -15,11 +16,13 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
     private const int MaxCodeLength = 50;
     private const int MaxNameLength = 150;
 
-    /// <summary>The type a period must sit directly under (mirrors <c>validate_evaluation_period</c>); YEAR has no parent.</summary>
+    /// <summary>
+    /// The type a period must sit directly under (mirrors <c>validate_evaluation_period</c>); YEAR has no parent.
+    /// HALF_YEAR is no longer used (YEAR -> QUARTER -> MONTH -> DAY).
+    /// </summary>
     private static readonly Dictionary<PeriodType, PeriodType> ParentTypes = new()
     {
-        [PeriodType.HalfYear] = PeriodType.Year,
-        [PeriodType.Quarter] = PeriodType.HalfYear,
+        [PeriodType.Quarter] = PeriodType.Year,
         [PeriodType.Month] = PeriodType.Quarter,
         [PeriodType.Day] = PeriodType.Month,
     };
@@ -179,6 +182,65 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
             period.Id, period.Code, period.Name, type.ToEnumString(), period.ParentPeriodId, start, end, period.Status.ToEnumString());
     }
 
+    public async Task<CreateYearPeriodsResultDto> CreateYearAsync(CreateYearPeriodsRequestDto request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Year is not { } year || year < 2000 || year > 2100)
+        {
+            throw new ValidationException("Năm (year) là bắt buộc, trong khoảng 2000 - 2100.");
+        }
+
+        var yearCode = $"{year}";
+        if (await db.EvaluationPeriods.AnyAsync(p => p.Code == yearCode, cancellationToken))
+        {
+            throw new ConflictException($"Kỳ năm {year} đã tồn tại.");
+        }
+
+        var now = time.GetUtcNow();
+        EvaluationPeriod Make(string code, string name, PeriodType type, Guid? parentId, DateOnly start, DateOnly end) => new()
+        {
+            Id = Guid.NewGuid(),
+            Code = code,
+            Name = name,
+            PeriodType = type,
+            ParentPeriodId = parentId,
+            StartDate = start,
+            EndDate = end,
+            Status = PeriodStatus.Open,
+            UpdatedAt = now,
+        };
+
+        var yearPeriod = Make(yearCode, $"Năm {year}", PeriodType.Year, null, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+        var quarters = Enumerable.Range(1, 4).Select(q => Make(
+            $"{year}-Q{q}",
+            $"Quý {q}/{year}",
+            PeriodType.Quarter,
+            yearPeriod.Id,
+            new DateOnly(year, ((q - 1) * 3) + 1, 1),
+            new DateOnly(year, q * 3, 1).AddMonths(1).AddDays(-1))).ToList();
+        var months = Enumerable.Range(1, 12).Select(m => Make(
+            $"{year}-{m:00}",
+            $"Tháng {m}/{year}",
+            PeriodType.Month,
+            quarters[(m - 1) / 3].Id,
+            new DateOnly(year, m, 1),
+            new DateOnly(year, m, 1).AddMonths(1).AddDays(-1))).ToList();
+
+        db.EvaluationPeriods.Add(yearPeriod);
+        db.EvaluationPeriods.AddRange(quarters);
+        db.EvaluationPeriods.AddRange(months);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+        {
+            throw new ConflictException($"Kỳ năm {year} đã tồn tại.");
+        }
+
+        return new CreateYearPeriodsResultDto(yearPeriod.Id, year, 1 + quarters.Count + months.Count);
+    }
+
     public async Task<ClosePeriodResultDto> CloseAsync(Guid periodId, CancellationToken cancellationToken = default)
     {
         var period = await db.EvaluationPeriods.SingleOrDefaultAsync(p => p.Id == periodId, cancellationToken)
@@ -191,14 +253,16 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         }
 
         var inPeriod = ResultSubmissionPeriodScope.InPeriod(periodId, period.StartDate, period.EndDate);
-        var submissionsInPeriod = ResultSubmissionPeriodScope.IdsInPeriod(db.ResultSubmissions, periodId, period.StartDate, period.EndDate);
         var pendingResults = await db.ResultSubmissions
             .Where(r => r.Status == SubmissionStatus.Submitted || r.Status == SubmissionStatus.UnderReview)
             .Where(inPeriod)
             .CountAsync(cancellationToken);
         var openDisputes = await db.Appeals.CountAsync(
-            a => (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview)
-                && submissionsInPeriod.Contains(a.ResultSubmissionId),
+            a => (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)
+                && a.PerformanceEvaluation.EvaluationPeriodId == periodId,
             cancellationToken);
 
         period.Status = PeriodStatus.InReview;
@@ -208,10 +272,115 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         return new ClosePeriodResultDto(period.Id, period.Status.ToEnumString(), pendingResults, openDisputes);
     }
 
+    public async Task<PeriodFocusKpisDto> GetFocusKpisAsync(Guid periodId, CancellationToken cancellationToken = default)
+    {
+        var period = await db.EvaluationPeriods
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
+
+        var focusKpis = await ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
+        return new PeriodFocusKpisDto(period.Id, focusKpis);
+    }
+
+    public async Task<PeriodFocusKpisDto> UpdateFocusKpisAsync(
+        Guid periodId,
+        UpdatePeriodFocusKpisRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var period = await db.EvaluationPeriods
+            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
+
+        if (period.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.PeriodLocked,
+                "Kỳ đánh giá đã khóa hoặc đóng, không thể thay đổi KPI trọng tâm.",
+                409);
+        }
+
+        var distinctIds = (request.KpiIds ?? [])
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        if (distinctIds.Count > 5)
+        {
+            throw new ValidationException("Chỉ được chọn tối đa 5 KPI trọng tâm cho mỗi kỳ đánh giá.");
+        }
+
+        if (distinctIds.Count > 0)
+        {
+            var validKpis = await db.KpiDefinitions
+                .AsNoTracking()
+                .Where(k => distinctIds.Contains(k.Id) && k.Status == KpiStatus.Active)
+                .Select(k => k.Id)
+                .ToListAsync(cancellationToken);
+
+            var missingOrInactive = distinctIds.Except(validKpis).ToList();
+            if (missingOrInactive.Count > 0)
+            {
+                throw new ValidationException("Một hoặc nhiều KPI được chọn không tồn tại hoặc chưa ở trạng thái hoạt động (Active).");
+            }
+        }
+
+        period.FocusKpiIds = distinctIds.Count > 0 ? JsonSerializer.Serialize(distinctIds) : null;
+        period.UpdatedAt = time.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+
+        var focusKpis = await ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
+        return new PeriodFocusKpisDto(period.Id, focusKpis);
+    }
+
+    internal static IReadOnlyList<Guid> ParseFocusKpiIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<Guid>>(json);
+            return parsed?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    internal static async Task<IReadOnlyList<FocusKpiSummaryDto>> ResolveFocusKpiSummariesAsync(
+        AppDbContext db,
+        string? focusKpiIdsJson,
+        CancellationToken cancellationToken)
+    {
+        var ids = ParseFocusKpiIds(focusKpiIdsJson);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var kpis = await db.KpiDefinitions
+            .AsNoTracking()
+            .Where(k => ids.Contains(k.Id))
+            .Select(k => new FocusKpiSummaryDto(k.Id, k.Code, k.Name, k.Unit))
+            .ToDictionaryAsync(k => k.Id, cancellationToken);
+
+        return ids
+            .Where(kpis.ContainsKey)
+            .Select(id => kpis[id])
+            .ToList();
+    }
+
     private static void ValidateHierarchy(PeriodType type, EvaluationPeriod? parent, DateOnly start, DateOnly end)
     {
         var error = (type, parent) switch
         {
+            (PeriodType.HalfYear, _) => "Kỳ HALF_YEAR không còn được dùng; quý nằm trực tiếp dưới năm.",
             (PeriodType.Year, not null) => "Kỳ YEAR không được có kỳ cha.",
             (PeriodType.Year, null) => null,
             (_, null) => "Kỳ không phải YEAR phải có kỳ cha (parentPeriodId).",
@@ -244,7 +413,7 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         var type = EnumApiFormat.ParseEnum<PeriodType>(request.PeriodType, "periodType");
         if (type is null)
         {
-            errors.Add("Loại kỳ (periodType) là bắt buộc: YEAR, HALF_YEAR, QUARTER, MONTH, WEEK hoặc DAY.");
+            errors.Add("Loại kỳ (periodType) là bắt buộc: YEAR, QUARTER, MONTH, WEEK hoặc DAY.");
         }
 
         if (request.StartDate is null || request.EndDate is null)

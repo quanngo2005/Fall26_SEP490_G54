@@ -2,12 +2,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { MySubmissionDetail, MySubmissionListItem } from '../../core/my-submission.models';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { MySubmissionsComponent } from './my-submissions.component';
+import { By } from '@angular/platform-browser';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -25,6 +26,7 @@ const item = (over: Partial<MySubmissionListItem> = {}): MySubmissionListItem =>
   workCode: 'WK-1018',
   workTitle: 'Mở tiền gửi',
   workTypeName: 'Tiền gửi',
+  customerCif: 'CIF-001234',
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'SUBMITTED',
   matchStatus: 'NOT_MATCHED',
@@ -43,6 +45,7 @@ const detail = (over: Partial<MySubmissionDetail> = {}): MySubmissionDetail => (
   workCode: 'WK-1018',
   workTitle: 'Mở tiền gửi',
   workTypeName: 'Tiền gửi',
+  customerCif: 'CIF-001234',
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'SUBMITTED',
   matchStatus: 'NOT_MATCHED',
@@ -55,6 +58,7 @@ const detail = (over: Partial<MySubmissionDetail> = {}): MySubmissionDetail => (
       fields: [
         { field: 'TRANSACTION_CODE', declared: 'TXN-77001', imported: 'TXN-77001', matched: true },
         { field: 'PRODUCT', declared: 'DEPOSIT', imported: 'CREDIT_CARD', matched: false },
+        { field: 'CUSTOMER', declared: 'CIF-001234', imported: 'CIF-001234', matched: true },
         { field: 'AMOUNT', declared: null, imported: '95000000', matched: null },
       ],
     },
@@ -103,6 +107,53 @@ describe('MySubmissionsComponent', () => {
     return fixture;
   };
 
+  it('opens on the period that contains today, not on a future period flagged active', () => {
+    jasmine.clock().install();
+    jasmine.clock().mockDate(new Date(2026, 10, 26));
+    try {
+      const fixture = TestBed.createComponent(MySubmissionsComponent);
+      fixture.detectChanges();
+      http.expectOne(`${environment.apiUrl}/evaluations/periods`).flush({
+        success: true,
+        status: 200,
+        data: [
+          {
+            id: 'dec',
+            code: '2026-12',
+            name: 'Tháng 12',
+            status: 'OPEN',
+            isActive: true,
+            startDate: '2026-12-01',
+            endDate: '2026-12-31',
+          },
+          {
+            id: 'nov',
+            code: '2026-11',
+            name: 'Tháng 11',
+            status: 'OPEN',
+            isActive: false,
+            startDate: '2026-11-01',
+            endDate: '2026-11-30',
+          },
+          {
+            id: 'q4',
+            code: '2026-Q4',
+            name: 'Quý 4',
+            status: 'OPEN',
+            isActive: false,
+            startDate: '2026-10-01',
+            endDate: '2026-12-31',
+          },
+        ],
+      });
+      const request = http.expectOne((r) => r.url === listUrl);
+      expect(request.request.params.get('periodId')).toBe('nov');
+      request.flush(envelope({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
   const select = (fixture: ReturnType<typeof open>, body: MySubmissionDetail) => {
     fixture.nativeElement.querySelector('tbody tr').click();
     http.expectOne(`${environment.apiUrl}/submissions/s1/reconciliation`).flush(envelope(body));
@@ -140,11 +191,43 @@ describe('MySubmissionsComponent', () => {
     expect(text).toContain('Lịch sử nộp kết quả');
     expect(text).toContain('Kỳ 2026-10 · 1 bài nộp');
     expect(text).toContain('WK-1018');
+    expect(text).toContain('Mở tiền gửi');
+    expect(text).toContain('CIF-001234');
     expect(text).toContain('v2');
     expect(text).toContain('TXN-77001 +1');
     expect(text).toContain('Không khớp');
     expect(text).toContain('1/2 mã khớp');
     expect(text).not.toContain('MSG17');
+
+    const headers = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('thead th'),
+    ).map((th) => th.textContent?.trim());
+    expect(headers.slice(0, 3)).toEqual(['Mã việc', 'Tên việc', 'CIF']);
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    const enHeaders = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('thead th'),
+    ).map((th) => th.textContent?.trim());
+    expect(enHeaders.slice(0, 3)).toEqual(['Work code', 'Work title', 'CIF']);
+  });
+
+  it('shows a dash in reconciliation column when a submission has no transaction codes', () => {
+    const fixture = open([
+      item({
+        matchStatus: 'NONE',
+        transactionCount: 0,
+        matchedTransactionCount: 0,
+        firstTransactionCode: null,
+        customerCif: null,
+      }),
+    ]);
+    const cells = Array.from<HTMLTableCellElement>(
+      fixture.nativeElement.querySelectorAll('tbody td'),
+    ).map((td) => td.textContent?.trim());
+    expect(cells[2]).toBe('—');
+    expect(cells[6]).toBe('Chờ quản lý duyệt');
+    expect(cells[7]).toBe('—');
   });
 
   it('says "all periods" instead of repeating the word period when no period is chosen', () => {
@@ -211,6 +294,8 @@ describe('MySubmissionsComponent', () => {
     select(fixture, detail());
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector('.appeal-drawer')?.textContent).toContain('WK-1018 · Phiên bản 2');
+    expect(root.querySelector('.appeal-drawer')?.textContent).toContain('Số giao dịch');
+    expect(root.querySelector('.appeal-drawer')?.textContent).toContain('CIF-001234');
     expect(root.textContent).toContain('Sản phẩm của giao dịch không đúng với loại việc.');
     expect(root.querySelectorAll('.compare-table tr.mismatch').length).toBe(1);
     expect(root.querySelector('.mark.bad')?.getAttribute('aria-label')).toBe('Không khớp');
@@ -276,8 +361,11 @@ describe('MySubmissionsComponent', () => {
     );
     expect(fixture.nativeElement.querySelector('.drawer-footer button')).toBeNull();
     expect(fixture.nativeElement.querySelector('.drawer-footer a')?.getAttribute('href')).toBe(
-      '/appeals/mine?appeal=a1',
+      '/appeals/mine',
     );
+    expect(
+      fixture.debugElement.query(By.css('.drawer-footer a')).injector.get(RouterLink).state,
+    ).toEqual({ appealId: 'a1' });
   });
 
   it('offers no appeal for a submission that was not rejected', () => {

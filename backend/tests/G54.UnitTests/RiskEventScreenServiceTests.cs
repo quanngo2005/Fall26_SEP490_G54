@@ -65,6 +65,19 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         _db.EvaluationPeriods.Add(_period);
         await _db.SaveChangesAsync();
         _qa = await AddEmployeeAsync("QA-USER", _elsewhere);
+        _db.Works.Add(new Work
+        {
+            Id = Guid.NewGuid(),
+            AssigneeEmployeeId = _qa.Id,
+            CreatedBy = _qa.Id,
+            Code = "WK-DEFAULT",
+            Title = "Default Work",
+            Status = WorkStatus.InProgress,
+            Priority = WorkPriority.Medium,
+            AssignedAt = OccurredAt,
+            UpdatedAt = Now,
+        });
+        await _db.SaveChangesAsync();
     }
 
     private static Department NewDepartment(string code, DepartmentLevelType level, Guid? parent) => new()
@@ -84,7 +97,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         var job = await _db.JobPositions.FirstOrDefaultAsync();
         if (job is null)
         {
-            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "Teller", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+            job = new JobPosition { Id = Guid.NewGuid(), Code = "JP", Title = "RM Khách hàng cá nhân", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
             _db.JobPositions.Add(job);
         }
 
@@ -106,7 +119,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         return employee;
     }
 
-    private static CreateRiskEventRequestDto Request(Employee employee, bool record = true, decimal? points = null, string? workCode = null) => new()
+    private static CreateRiskEventRequestDto Request(Employee employee, bool record = true, decimal? points = null, string? workCode = "WK-DEFAULT") => new()
     {
         EmployeeId = employee.Id,
         EventType = "WRONG_CUSTOMER_INFO",
@@ -118,7 +131,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         Record = record,
     };
 
-    private async Task<RiskEventDto> RecordAsync(Employee employee, decimal? points = 3m, string? workCode = null) =>
+    private async Task<RiskEventDto> RecordAsync(Employee employee, decimal? points = 3m, string? workCode = "WK-DEFAULT") =>
         await Events.CreateAsync(Request(employee, true, points, workCode), _qa.Id);
 
     // ----- Record at once ---------------------------------------------------------------------
@@ -308,12 +321,17 @@ public sealed class RiskEventScreenServiceTests : IDisposable
 
         Assert.Equal("Khai sai thông tin khách hàng.", details.Description);
         Assert.Equal("2026-10", details.PeriodCode);
-        Assert.Equal("Teller", details.JobPositionTitle);
+        Assert.Equal("RM Khách hàng cá nhân", details.JobPositionTitle);
         Assert.Equal(_qa.FullName, details.RecordedByName);
         Assert.Equal(Now, details.RecordedAt);
         Assert.Equal("bien_ban_0045.pdf", Assert.Single(details.Attachments).FileName);
         Assert.True(details.CanReverse);
+        Assert.False(details.IsOwnEvent);
         Assert.Null(details.ReversedAt);
+
+        var own = await Screens(QaGrants).GetDetailsAsync(employee.Id, recorded.Id);
+        Assert.True(own.IsOwnEvent);
+        Assert.False(own.CanReverse);
     }
 
     // ----- Reverse ----------------------------------------------------------------------------
@@ -344,7 +362,7 @@ public sealed class RiskEventScreenServiceTests : IDisposable
         await SeedAsync();
         var employee = await AddEmployeeAsync("NV1", _inBranch);
         var recorded = await RecordAsync(employee);
-        var open = await Events.CreateAsync(Request(employee, false), _qa.Id);
+        var open = await Events.CreateAsync(Request(employee, false) with { EventType = "OTHER_TYPE" }, _qa.Id);
         await Screens(QaGrants).ReverseAsync(_qa.Id, recorded.Id, new ReverseRiskEventDto(Reason));
 
         var again = await Assert.ThrowsAsync<ConflictException>(() => Screens(QaGrants).ReverseAsync(_qa.Id, recorded.Id, new ReverseRiskEventDto(Reason)));

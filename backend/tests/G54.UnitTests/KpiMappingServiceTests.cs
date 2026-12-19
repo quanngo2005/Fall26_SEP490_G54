@@ -258,4 +258,77 @@ public sealed class KpiMappingServiceTests
         var exists = await context.ObjectiveKpis.AnyAsync(m => m.BusinessObjectiveId == objectiveId && m.KpiDefinitionId == kpiId);
         Assert.False(exists);
     }
+
+    [Fact]
+    public async Task RemoveObjectiveKpiAsync_OnlyBlocksKpiUsedByRunningCampaign()
+    {
+        using var context = CreateInMemoryDbContext();
+        var objective = new BusinessObjective { Id = Guid.NewGuid(), Code = "OBJ", Name = "Objective" };
+        var used = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var campaign = new BusinessCampaign { Id = Guid.NewGuid(), BusinessObjectiveId = objective.Id, Code = "C", Name = "Campaign", Status = BusinessCampaignStatus.Running };
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = "W", Name = "Work" };
+        context.BusinessObjectives.Add(objective);
+        context.BusinessCampaigns.Add(campaign);
+        context.WorkTypes.Add(workType);
+        context.CampaignWorkTypes.Add(new CampaignWorkType { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, WorkTypeId = workType.Id });
+        context.WorkTypeKpis.Add(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = workType.Id, KpiDefinitionId = used, EffectiveFrom = new DateOnly(2000, 1, 1) });
+        context.ObjectiveKpis.AddRange(
+            new ObjectiveKpi { Id = Guid.NewGuid(), BusinessObjectiveId = objective.Id, KpiDefinitionId = used },
+            new ObjectiveKpi { Id = Guid.NewGuid(), BusinessObjectiveId = objective.Id, KpiDefinitionId = other });
+        await context.SaveChangesAsync();
+
+        var service = new KpiMappingService(context);
+        var error = await Assert.ThrowsAsync<ConflictException>(() => service.RemoveObjectiveKpiAsync(objective.Id, used));
+        Assert.Equal("OBJECTIVE_KPI_IN_USE_BY_RUNNING_CAMPAIGN", error.ErrorCode);
+        await service.RemoveObjectiveKpiAsync(objective.Id, other);
+        campaign.Status = BusinessCampaignStatus.Completed;
+        await context.SaveChangesAsync();
+        await service.RemoveObjectiveKpiAsync(objective.Id, used);
+        Assert.Empty(context.ObjectiveKpis);
+    }
+
+    [Fact]
+    public async Task GetAvailableKpisAsync_UnknownObjective_ThrowsNotFound()
+    {
+        using var context = CreateInMemoryDbContext();
+        var service = new KpiMappingService(context);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => service.GetAvailableKpisAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task GetAvailableKpisAsync_ExistingObjective_ReturnsActiveKpisOrderedByCode()
+    {
+        using var context = CreateInMemoryDbContext();
+        var objective = new BusinessObjective
+        {
+            Id = Guid.NewGuid(),
+            Code = "OBJ-AV",
+            Name = "Available KPI objective",
+            StartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddMonths(6)),
+            Status = BusinessObjectiveStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP-AV", Name = "Group", Status = KpiStatus.Active };
+        KpiDefinition Kpi(string code, KpiStatus status) => new()
+        {
+            Id = Guid.NewGuid(),
+            Code = code,
+            Name = code,
+            Unit = "unit",
+            KpiGroupId = group.Id,
+            Status = status,
+        };
+        context.BusinessObjectives.Add(objective);
+        context.KpiGroups.Add(group);
+        context.KpiDefinitions.AddRange(Kpi("B_KPI", KpiStatus.Active), Kpi("A_KPI", KpiStatus.Active), Kpi("C_OFF", KpiStatus.Inactive));
+        await context.SaveChangesAsync();
+
+        var result = await new KpiMappingService(context).GetAvailableKpisAsync(objective.Id);
+
+        Assert.Equal(["A_KPI", "B_KPI"], result.Select(item => item.Code));
+    }
 }

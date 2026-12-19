@@ -1,5 +1,10 @@
 # Target assignment (Branch / Department / Employee)
 
+> **Removed 15/12/2026**: only `GET /target-assignments` (the list) remains. Root, allocations, revisions,
+> period allocations, get by id, breakdown, suggested daily, mine and feedback endpoints had no caller and were deleted;
+> targets are written by the year plan, its versions and the employee plan (docs/api/TARGET_ALLOCATION_CONTRACT.md).
+> The rest of this document is history.
+
 Status: backend implemented (`POST /target-assignments`, `POST /target-assignments/{id}/allocations`,
 `GET /target-assignments/{id}`, `PUT /target-assignments/{id}/allocations`, `POST /target-assignments/{id}/revisions`,
 `POST /target-assignments/{id}/period-allocations`,

@@ -765,6 +765,38 @@ public sealed class EmployeeServiceTests
     }
 
     [Fact]
+    public async Task UpdateEmployeeAsync_ToAHeadPosition_MovesTheAccountOntoTheManagerRole()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (dept, position) = await SeedDepartmentAndPositionAsync(context);
+            var now = DateTimeOffset.UtcNow;
+            var head = new JobPosition { Id = Guid.NewGuid(), Code = "SALES_MANAGER", Title = "Trưởng phòng Kinh doanh", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
+            var employeeRole = new Role { Id = Guid.NewGuid(), Code = "EMPLOYEE", Name = "Employee", Status = RecordStatus.Active, UpdatedAt = now };
+            var managerRole = new Role { Id = Guid.NewGuid(), Code = "DEPT_MANAGER", Name = "Manager", Status = RecordStatus.Active, UpdatedAt = now };
+            var employee = NewEmployeeEntity(dept, position, "EMP-HEAD");
+            var account = NewAccountFor(employee);
+            context.AddRange(head, employeeRole, managerRole, employee, account);
+            context.UserRoles.Add(new UserRole { Id = Guid.NewGuid(), AccountId = account.Id, RoleId = employeeRole.Id });
+            await context.SaveChangesAsync();
+
+            await service.UpdateEmployeeAsync(employee.Id, new UpdateEmployeeDto
+            {
+                EmployeeCode = employee.EmployeeCode,
+                FullName = employee.FullName,
+                Email = employee.Email,
+                DepartmentId = dept.Id,
+                JobPositionId = head.Id,
+                Status = "ACTIVE",
+            });
+
+            var roles = await context.UserRoles.AsNoTracking().Where(u => u.AccountId == account.Id).Select(u => u.RoleId).ToListAsync();
+            Assert.Equal([managerRole.Id], roles);
+        }
+    }
+
+    [Fact]
     public async Task CreateEmployeeAsync_CreatesAccountWithRoleAndOneTimePassword()
     {
         var (context, service) = CreateTestEnvironment();

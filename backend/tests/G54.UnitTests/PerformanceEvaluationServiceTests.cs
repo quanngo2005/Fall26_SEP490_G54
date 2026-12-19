@@ -60,7 +60,7 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Null(kpi.ActualDenominator);
         Assert.Equal(40m, kpi.AchievementPercentRaw);
         Assert.Equal(40m, kpi.AchievementPercentCapped);
-        Assert.Equal(40m, kpi.ComponentScore);
+        Assert.Equal(40.0m, kpi.ComponentScore);
 
         var row = await world.Db.PerformanceContributions.AsNoTracking().SingleAsync();
         Assert.Equal(kpi.ContributionId, row.Id);
@@ -229,6 +229,7 @@ public sealed class PerformanceEvaluationServiceTests
     public async Task Calculate_KeepsTheRealActualAndScoresTheProductMultiplierOnTheSumKpi()
     {
         using var world = await World.CreateAsync();
+        world.KpiSum.AllowIncentive = true;
         world.AddTarget(world.KpiSum, 10m, employeeLevel: false, version: 1);
         var progress = world.AddProgress(world.KpiSum, 10m, null, Day10); // 10 real cards, as the ledger stores them
         var valid = world.AddResultItem(progress, rawValue: 10m, value: 15m, VerifiedResultStatus.Valid);
@@ -240,7 +241,8 @@ public sealed class PerformanceEvaluationServiceTests
         var kpi = Assert.Single(Assert.Single(dto.Groups).Kpis);
         Assert.Equal(10m, kpi.ActualValue);
         Assert.Equal(valid.Value, kpi.WeightedActualValue);
-        Assert.Equal(150m, kpi.AchievementPercentRaw);
+        Assert.Equal(100m, kpi.AchievementPercentRaw);
+        Assert.Equal(100m, kpi.ComponentScore);
         Assert.Equal(15m, (await world.Db.PerformanceContributions.AsNoTracking().SingleAsync()).WeightedActualValue);
     }
 
@@ -476,7 +478,7 @@ public sealed class PerformanceEvaluationServiceTests
     }
 
     [Fact]
-    public async Task Calculate_WithNoDataAtAll_ScoresZeroInsteadOfClearingTheScore()
+    public async Task Calculate_WithNoDataStill_ScoresZeroInsteadOfClearingTheScore()
     {
         using var world = await World.CreateAsync();
 
@@ -692,10 +694,10 @@ public sealed class PerformanceEvaluationServiceTests
             var db = new AppDbContext(options);
 
             var branch = Dept("BR", DepartmentLevelType.Branch, null);
-            var deptA = Dept("DA", DepartmentLevelType.Department, branch.Id);
+            var depts = Dept("DA", DepartmentLevelType.Department, branch.Id);
             var deptB = Dept("DB", DepartmentLevelType.Department, branch.Id);
-            var team = Dept("TA1", DepartmentLevelType.Team, deptA.Id);
-            db.Departments.AddRange(branch, deptA, deptB, team);
+            var team = Dept("TA1", DepartmentLevelType.Team, depts.Id);
+            db.Departments.AddRange(branch, depts, deptB, team);
 
             var position = new JobPosition
             {
@@ -709,7 +711,7 @@ public sealed class PerformanceEvaluationServiceTests
 
             var employee = Person("E001", team, position);
             var other = Person("E002", team, position);
-            var manager = Person("M001", deptA, position);
+            var manager = Person("M001", depts, position);
             var otherManager = Person("M002", deptB, position);
             db.Employees.AddRange(employee, other, manager, otherManager);
 
@@ -764,7 +766,7 @@ public sealed class PerformanceEvaluationServiceTests
             {
                 Id = Guid.NewGuid(),
                 Code = "2026-10",
-                Name = "Tháng 10/2026",
+                Name = "ThÃƒÂ¡ng 10/2026",
                 PeriodType = PeriodType.Month,
                 StartDate = PeriodStart,
                 EndDate = PeriodEnd,
@@ -781,7 +783,7 @@ public sealed class PerformanceEvaluationServiceTests
                 {
                     Id = Guid.NewGuid(),
                     Code = $"D{date:yyyy-MM-dd}",
-                    Name = $"Ngày {date:dd/MM/yyyy}",
+                    Name = $"NgÃƒÂ y {date:dd/MM/yyyy}",
                     PeriodType = PeriodType.Day,
                     ParentPeriodId = period.Id,
                     StartDate = date,
@@ -810,7 +812,7 @@ public sealed class PerformanceEvaluationServiceTests
             {
                 Db = db,
                 Branch = branch,
-                DeptA = deptA,
+                DeptA = depts,
                 DeptB = deptB,
                 TeamA1 = team,
                 Employee = employee,

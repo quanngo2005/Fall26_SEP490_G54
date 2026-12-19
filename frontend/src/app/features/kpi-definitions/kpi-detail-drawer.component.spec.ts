@@ -21,7 +21,7 @@ const kpi = (extra: Partial<KpiDefinition> = {}): KpiDefinition =>
     formula: 'COUNT(*) WHERE Sản phẩm = Thẻ AND Refer ID = Nhân viên',
     maxAchievementPercent: null,
     baselineValue: null,
-    jobPositions: [{ id: 'p1', code: 'TELLER', title: 'Teller' }],
+    jobPositions: [{ id: 'p1', code: 'QA', title: 'QA' }],
     effectiveFrom: {
       id: 'q1',
       code: '2027-Q1',
@@ -46,7 +46,7 @@ const USAGE: KpiUsage = {
       name: 'Mở thẻ – xử lý',
       creditRole: 'PROCESSOR',
       dataSource: 'TRANSACTION',
-      jobPositions: ['TELLER', 'SALES'],
+      jobPositions: ['QA', 'SALES'],
     },
     {
       id: 'k1',
@@ -54,7 +54,7 @@ const USAGE: KpiUsage = {
       name: 'Mở thẻ – giới thiệu',
       creditRole: 'REFERRER',
       dataSource: 'TRANSACTION',
-      jobPositions: ['TELLER'],
+      jobPositions: ['QA'],
     },
   ],
 };
@@ -115,9 +115,8 @@ describe('KpiDetailDrawerComponent', () => {
     const facts = text(element.querySelector('.facts'));
     expect(facts).toContain('hợp đồng · Càng cao càng tốt');
     expect(facts).toContain('Core Banking – Transaction');
-    expect(facts).toContain('Teller');
-    expect(facts).toContain('Q1/2027 → không hạn');
-    expect(text(element.querySelector('.formula'))).toContain('Refer ID = Nhân viên');
+    expect(facts).toContain('QA');
+    expect(facts).toContain('Q1/2027 → vô thời hạn');
   });
 
   it('lists the KPI items of the product with where each takes its credit from, the current one marked', async () => {
@@ -134,8 +133,8 @@ describe('KpiDetailDrawerComponent', () => {
           .join(' '),
       ),
     ).toEqual([
-      'KPI-CARD-P TELLER, SALES Xử lý Mã NV trên dòng GD',
-      'KPI-CARD-R TELLER Giới thiệu Cột Refer ID',
+      'KPI-CARD-P QA, SALES Xử lý Mã NV trên dòng GD',
+      'KPI-CARD-R QA Giới thiệu Cột Refer ID',
     ]);
     expect(rows[1].classList).toContain('is-current');
   });
@@ -158,6 +157,21 @@ describe('KpiDetailDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(text(element.querySelectorAll('.facts')[1])).toContain('12 mục tiêu đang áp dụng');
+  });
+
+  it('shows the conversion rule: every unit size = points', async () => {
+    await create(
+      kpi({ unit: 'VND', unitSize: 1000000, pointsPerUnit: 2, conversionBasis: 'AMOUNT' }),
+    );
+
+    expect(text(element.querySelector('.facts'))).toContain('Quy đổi điểm');
+    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1000000 VND = 2 điểm');
+  });
+
+  it('falls back to every 1 unit = 1 point when the KPI has no conversion', async () => {
+    await create(kpi({ unit: 'hợp đồng' }));
+
+    expect(text(element.querySelector('.facts'))).toContain('Mỗi 1 hợp đồng = 1 điểm');
   });
 
   it('lists the history oldest first', async () => {
@@ -257,7 +271,8 @@ describe('KpiDetailDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(text(element.querySelector('.facts'))).toContain('Core Banking – Transaction');
-    expect(text(element.querySelector('.history'))).toBe('Chưa có thay đổi.');
+    expect(text(element)).toContain('Không tải được lịch sử KPI.');
+    expect(text(element)).toContain('Không tải được thông tin sử dụng KPI.');
   });
 
   it('closes on Escape', async () => {

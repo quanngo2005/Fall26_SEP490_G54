@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize } from 'rxjs';
 import {
   CampaignDecision,
@@ -10,6 +10,7 @@ import {
   CampaignSummary,
 } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
+import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppDatePipe } from '../../shared/pipes';
@@ -30,13 +31,14 @@ const PENDING_PAGE_SIZE = 50;
 })
 export class CampaignApprovalComponent extends LocalizedComponent {
   private readonly api = inject(CampaignService);
-  private readonly route = inject(ActivatedRoute);
+  private readonly routeState = inject(RouteStateService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly pending = signal<CampaignSummary[]>([]);
   protected readonly selected = signal<CampaignDetail | null>(null);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+  protected readonly forbidden = signal(false);
   protected readonly detailLoading = signal(false);
   protected readonly detailFailed = signal(false);
   protected readonly deciding = signal(false);
@@ -48,7 +50,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
 
   constructor() {
     super();
-    this.load(this.route.snapshot.queryParamMap.get('id'));
+    this.load(this.routeState.value('campaignId'));
   }
 
   protected load(preferredId: string | null = null): void {
@@ -65,6 +67,12 @@ export class CampaignApprovalComponent extends LocalizedComponent {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((overview) => {
+        this.forbidden.set(!overview.canReview);
+        if (!overview.canReview) {
+          this.pending.set([]);
+          this.selected.set(null);
+          return;
+        }
         const items = overview.campaigns.items;
         this.pending.set(items);
         const keep = preferredId ?? this.selected()?.id ?? null;
@@ -99,7 +107,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
 
   protected canSubmit(decision: CampaignDecision): boolean {
     const campaign = this.selected();
-    if (!campaign || !campaign.canApprove || this.deciding()) return false;
+    if (this.forbidden() || !campaign || !campaign.canApprove || this.deciding()) return false;
     return decision === 'APPROVE' || this.note.trim().length > 0;
   }
 
@@ -130,7 +138,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
     return this.localization.campaign.status[status] ?? status;
   }
 
-  /** Participant count per job position, e.g. "5 SO, 3 Teller"; empty when no position is known. */
+  /** Participant count per job position, e.g. "5 RM, 3 QA"; empty when no position is known. */
   protected positionBreakdown(campaign: CampaignDetail): string {
     const counts = new Map<string, number>();
     for (const { jobPositionTitle } of campaign.participants) {

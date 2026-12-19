@@ -9,7 +9,7 @@ public sealed class MySubmissionFilterDto
     /// <summary>Only submissions sent inside this evaluation period.</summary>
     public Guid? PeriodId { get; set; }
 
-    /// <summary>Case-insensitive contains on the work code, work title or a transaction code of the work.</summary>
+    /// <summary>Case-insensitive contains on the work code, work title, customer CIF or a transaction code of the work.</summary>
     public string? Keyword { get; set; }
 
     public int Page { get; set; } = 1;
@@ -39,6 +39,7 @@ public static class MySubmissionField
     public const string TransactionCode = "TRANSACTION_CODE";
     public const string Employee = "EMPLOYEE";
     public const string Product = "PRODUCT";
+    public const string Customer = "CUSTOMER";
     public const string Amount = "AMOUNT";
 }
 
@@ -51,6 +52,7 @@ public sealed record MySubmissionListItemDto(
     string WorkCode,
     string WorkTitle,
     string? WorkTypeName,
+    string? CustomerCif,
     DateTimeOffset SubmittedAt,
     string Status,
     string MatchStatus,
@@ -96,6 +98,7 @@ public sealed record MySubmissionDetailDto(
     string WorkCode,
     string WorkTitle,
     string? WorkTypeName,
+    string? CustomerCif,
     DateTimeOffset SubmittedAt,
     string Status,
     string MatchStatus,

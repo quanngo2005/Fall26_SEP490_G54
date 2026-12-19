@@ -13,12 +13,12 @@ permission (`[HasPermission("role", "update", "System")]`) and return the standa
 Query parameters:
 
 - `keyword` (optional): username, employee code, or full-name search.
-- `roleId` and `departmentId` (optional UUID filters).
+- `branchId`, `roleId`, and `departmentId` (optional UUID filters). `branchId` filters all accounts whose employee belongs to that branch or any descendant department/unit within its subtree.
 - `status` (optional): `ACTIVE`, `LOCKED`, or `EMPLOYEE_TERMINATED`.
 - `page` (default `1`) and `pageSize` (default `20`, maximum `100`).
 
 Returns `ApiResponse<PagedResult<UserAccountSummary>>` (`items`, `totalCount`, `page`, `pageSize`).
-Each item carries `departmentCode` and `departmentName`; the UI shows the name. There is no
+Each item carries `departmentCode`, `departmentName`, and derived branch metadata (`branchId`, `branchCode`, `branchName` resolved via `DepartmentHierarchy.BranchRoot`, `null` for Head Office / system accounts without a parent `BRANCH`). There is no
 `lastLoginAt` field (removed: the screen does not use it).
 
 ### 2. Summary counts
@@ -41,13 +41,28 @@ including `suggestedRoleId` (mapped from `JobPosition.Code`) and `suggestedUsern
 Returns `ApiResponse<UserAccountDetail>` including employee metadata, suggested role, creation info,
 last password change timestamp, and merged audit/authentication history (`history`), or `404 NOT_FOUND`.
 
+### 4b. Check email/username availability & suggest free email
+
+`GET /user-accounts/check-availability?email=<email>&fullName=<fullName>`
+
+Returns `200 OK` with `ApiResponse<{ available: boolean, suggestedEmail: string | null }>`.
+- Checks both `accounts.username` and `employees.email` case-insensitively across the full database.
+- When `email` is provided (defaulting domain to `@bpms.com` if omitted): returns `available: true` if free, or `available: false` with the next free numbered `suggestedEmail` (e.g. `manh.truong1@bpms.com`).
+- When only `fullName` is provided: generates `<last>.<first>@bpms.com` from the Vietnamese name and returns the first free `suggestedEmail`.
+
 ### 5. Create account (SCR-ADM-01-M1)
 
 `POST /user-accounts`
 
-Body: `{ employeeId, username, roleId, mustChangePassword }`.
-Returns `201 Created` with `ApiResponse<CreateUserAccountResult>` (`account` + one-time `temporaryPassword`).
-Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`.
+Body:
+- **Existing employee mode**: `{ employeeId, username, roleId, mustChangePassword, initialPassword? }`
+- **Manual creation mode** (`employeeId` omitted or `null`): `{ username, roleId, mustChangePassword, initialPassword?, employeeCode?, fullName, email, branchId?, departmentId?, jobPositionId? }` — creates the `Employee` record and `Account` together in one transaction. When `branchId` is provided, it must reference an active `BRANCH` department; if both `branchId` and `departmentId` are provided, `departmentId` must belong to `branchId`'s subtree (`400 VALIDATION_ERROR` otherwise). For `BRANCH_MANAGER` accounts, omitting `departmentId` when `branchId` is provided assigns the employee directly to the branch. When `employeeCode` is omitted/blank, the server auto-generates the next sequential `NV{NNN}` code (e.g. `NV046`). When `jobPositionId` is omitted, the server automatically resolves the default active `JobPosition` mapped from `roleId` (`EMPLOYEE -> SALES`, `DEPT_MANAGER -> SALES_MANAGER`, `BRANCH_MANAGER -> BRANCH_MANAGER`, `VERIFIER -> QA`, `SYSTEM_ADMIN -> SYS_ADMIN`, falling back to the first active position).
+
+Rules:
+- `roleId` can be any active role (admin manual role assignment; no hard `ROLE_POSITION_MISMATCH` block).
+- `initialPassword`: optional. When blank/omitted, the server generates a one-time temporary password; when supplied, must be 8–100 characters.
+- Returns `201 Created` with `ApiResponse<CreateUserAccountResult>` (`account` + `temporaryPassword`).
+- Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`, `409 EMPLOYEE_CODE_EXISTS`, `409 EMAIL_EXISTS`.
 
 ### 6. Update account role (SCR-ADM-02-M1)
 
@@ -55,6 +70,7 @@ Conflict codes: `409 USERNAME_EXISTS`, `409 ACCOUNT_EXISTS`.
 
 Body: `{ roleId }`.
 Returns `200 OK` with updated `ApiResponse<UserAccountDetail>`.
+Admin may assign any active role directly.
 
 ### 7. Reset password
 

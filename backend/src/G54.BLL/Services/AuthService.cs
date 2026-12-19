@@ -280,7 +280,8 @@ public sealed class AuthService(
             throw new UnauthorizedException();
         }
 
-        if (!passwordEncoder.Verify(request.CurrentPassword, account.PasswordHash))
+        if (!account.MustChangePassword
+            && (string.IsNullOrEmpty(request.CurrentPassword) || !passwordEncoder.Verify(request.CurrentPassword, account.PasswordHash)))
         {
             account.FailedLoginAttempts++;
             var locked = account.FailedLoginAttempts >= MaxFailedAttempts;
@@ -309,7 +310,10 @@ public sealed class AuthService(
                     StatusCodes.Status400BadRequest);
         }
 
-        var policyErrors = PasswordPolicy.Validate(request.NewPassword, request.CurrentPassword, account.Employee.Email);
+        var policyErrors = PasswordPolicy.Validate(
+            request.NewPassword,
+            account.MustChangePassword ? null : request.CurrentPassword,
+            account.Employee.Email);
         if (policyErrors.Count > 0)
         {
             throw new ValidationException(policyErrors);

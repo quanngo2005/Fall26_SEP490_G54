@@ -1,0 +1,113 @@
+.chart {
+  margin: 0;
+  padding: 12px 14px 6px;
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  background: #fff;
+}
+figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  b {
+    font-size: 13px;
+  }
+  small {
+    color: #6b7178;
+    font-size: 11px;
+  }
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: #42474d;
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  i {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+  }
+  small {
+    color: #6b7178;
+  }
+}
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: Inter, system-ui, sans-serif;
+}
+.current {
+  fill: #e3eefa;
+}
+.axis {
+  stroke: #c3c7ce;
+}
+.target,
+i.target {
+  fill: #b9c6d4;
+  background: #b9c6d4;
+}
+.target.future,
+i.future {
+  fill: #e4e9ef;
+  background: #e4e9ef;
+}
+.actual,
+i.actual {
+  fill: #1f6fc4;
+  background: #1f6fc4;
+}
+.value {
+  fill: #6b7178;
+  font-size: 13px;
+}
+.actual-value {
+  fill: #1f6fc4;
+  font-weight: 700;
+}
+.tick {
+  fill: #6b7178;
+  font-size: 13px;
+  &.on {
+    fill: #191c1e;
+    font-weight: 700;
+  }
+}
+.pct {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #6b7178;
+  &[data-tone='ok'] {
+    fill: #0b7a2a;
+  }
+  &[data-tone='warn'] {
+    fill: #8a5a00;
+  }
+  &[data-tone='err'] {
+    fill: #b3261e;
+  }
+}
+.today {
+  stroke: #e0533d;
+  stroke-dasharray: 4 3;
+  stroke-width: 1.5;
+}
+.today-label {
+  fill: #e0533d;
+  font-size: 12px;
+  font-weight: 700;
+}

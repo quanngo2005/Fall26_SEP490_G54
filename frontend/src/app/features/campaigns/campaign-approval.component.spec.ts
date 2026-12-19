@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { CampaignDetail, CampaignSummary } from '../../core/campaign.models';
@@ -68,6 +68,9 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
     inExecutionWorksCount: 0,
     pendingWorksCount: 0,
     progressPercent: 0,
+    customerTotal: 0,
+    customerUnassigned: 0,
+    customerClosed: 0,
   },
   canGenerateBatchWork: false,
   canApprove: true,
@@ -84,6 +87,8 @@ const overview = (items: CampaignSummary[]) => ({
     totalTasksGenerated: 0,
     totalCompletedTasks: 0,
   },
+  canCreate: true,
+  canReview: true,
   campaigns: { items, totalCount: items.length, page: 1, pageSize: 50 },
 });
 
@@ -94,10 +99,11 @@ describe('CampaignApprovalComponent', () => {
     decide: jasmine.createSpy('decide'),
   };
 
-  const open = async (url = '/campaigns/approval') => {
+  const open = async (state: Record<string, string> = {}) => {
     const harness = await RouterTestingHarness.create();
-    const component = await harness.navigateByUrl(url, CampaignApprovalComponent);
+    await TestBed.inject(Router).navigate(['/campaigns/approval'], { state });
     harness.detectChanges();
+    const component = harness.routeDebugElement!.componentInstance as CampaignApprovalComponent;
     return { harness, component, root: harness.routeNativeElement as HTMLElement };
   };
 
@@ -152,7 +158,7 @@ describe('CampaignApprovalComponent', () => {
           participants: [
             person('a', 'SO'),
             person('b', 'SO'),
-            person('c', 'Teller'),
+            person('c', 'QA'),
             person('d', null),
           ],
         }),
@@ -161,13 +167,14 @@ describe('CampaignApprovalComponent', () => {
 
     const { root } = await open();
 
-    expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 Teller)');
+    expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 QA)');
   });
 
-  it('preselects the campaign from the id query parameter', async () => {
-    await open('/campaigns/approval?id=c2');
+  it('preselects the campaign passed in the navigation state, with no id in the URL', async () => {
+    await open({ campaignId: 'c2' });
 
     expect(api.detail).toHaveBeenCalledWith('c2');
+    expect(TestBed.inject(Router).url).toBe('/campaigns/approval');
   });
 
   it('approves without a note and reloads the queue', async () => {

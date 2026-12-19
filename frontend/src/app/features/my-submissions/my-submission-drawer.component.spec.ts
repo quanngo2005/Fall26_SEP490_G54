@@ -15,6 +15,7 @@ const listItem: MySubmissionListItem = {
   workCode: 'WK-1',
   workTitle: 'Mở tiền gửi',
   workTypeName: 'Tiền gửi',
+  customerCif: 'CIF-001234',
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'REJECTED',
   matchStatus: 'NONE',
@@ -32,6 +33,7 @@ const detail = (over: Partial<MySubmissionDetail> = {}): MySubmissionDetail => (
   workCode: 'WK-1',
   workTitle: 'Mở tiền gửi',
   workTypeName: null,
+  customerCif: null,
   submittedAt: '2026-10-20T09:12:40+00:00',
   status: 'REJECTED',
   matchStatus: 'NONE',
@@ -129,8 +131,13 @@ describe('MySubmissionDrawerComponent', () => {
     expect(seen).toEqual(['next', 'prev', 'close']);
   });
 
-  it('shows the work type fallback and the file size of an evidence', () => {
-    const root = open(detail());
+  it('shows the work type fallback, CIF, transaction count label, current tag and file size', () => {
+    const root = open(detail({ customerCif: 'CIF-8899' }));
+    expect(root.textContent).toContain('Tên việc');
+    expect(root.textContent).toContain('Mã việc');
+    expect(root.textContent).toContain('CIF-8899');
+    expect(root.textContent).toContain('Số giao dịch');
+    expect(root.textContent).toContain('Đang xem');
     expect(root.textContent).toContain('Ngoài loại việc');
     expect(root.textContent).toContain('hop-dong.pdf');
     expect(root.textContent).toContain('2');

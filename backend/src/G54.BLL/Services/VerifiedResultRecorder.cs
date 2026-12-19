@@ -69,13 +69,13 @@ internal static class VerifiedResultRecorder
                     processorId = handover.ToEmployeeId;
                     processorValue = processorPoints;
 
-                    // Same rule as the import reconcile: a referrer without an active target for this KPI (a Teller
-                    // referring a term deposit) loses only their share; the processor is still credited.
+                    // Same rule as the import reconcile: a referrer without an active target for this KPI
+                    // loses only their share; the processor is still credited.
                     var referrerTarget = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, handover.FromEmployeeId, progressDate, cancellationToken);
                     if (referrerTarget is not null)
                     {
                         PeriodLockGuard.EnsureWritable(referrerTarget.EvaluationPeriod);
-                        lines.Add(new ContributionLine(referrerTarget, handover.FromEmployeeId, referrerPoints, denominator, mapping.Multiplier));
+                        lines.Add(new ContributionLine(referrerTarget, handover.FromEmployeeId, referrerPoints, denominator, PointMath.Effective(mapping)));
                     }
                 }
 
@@ -85,7 +85,7 @@ internal static class VerifiedResultRecorder
 
                 // Progress is never added to a locked period. Reversal entries (BR-16) are not implemented yet.
                 PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-                lines.Add(new ContributionLine(target, processorId, processorValue, denominator, mapping.Multiplier));
+                lines.Add(new ContributionLine(target, processorId, processorValue, denominator, PointMath.Effective(mapping)));
             }
         }
 
@@ -179,7 +179,7 @@ internal static class VerifiedResultRecorder
                 throw new BusinessRuleException(ErrorCodes.KpiAggregationNotSupported, statusCode: StatusCodes.Status409Conflict);
             }
 
-            var raw = mapping.ValueSource == KpiValueSource.Amount ? imported.Amount : 1m;
+            var raw = mapping.KpiDefinition.ConversionBasis == KpiValueSource.Amount ? imported.Amount : 1m;
             var denominator = aggregation switch
             {
                 KpiAggregationType.Ratio => imported.Denominator is > 0m
@@ -196,21 +196,34 @@ internal static class VerifiedResultRecorder
                 var referrerTarget = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, referral.ReferrerEmployeeId, progressDate, cancellationToken);
                 if (referrerTarget is null)
                 {
-                    // The referrer often has no target for the product's KPI (a Teller referring a term deposit): the
+                    // The referrer may have no target for the product's KPI: the
                     // processor keeps their share and the referrer's share is not credited, instead of blocking both.
                     referrerCredited = false;
                 }
                 else
                 {
                     PeriodLockGuard.EnsureWritable(referrerTarget.EvaluationPeriod);
-                    lines.Add(new ContributionLine(referrerTarget, referral.ReferrerEmployeeId, referrerPoints, denominator, mapping.Multiplier));
+                    lines.Add(new ContributionLine(referrerTarget, referral.ReferrerEmployeeId, referrerPoints, denominator, PointMath.Effective(mapping)));
                 }
             }
 
-            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken)
-                ?? throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
+            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken);
+            if (target is null)
+            {
+                if (mapping.IsRequired)
+                {
+                    throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
+                }
+                continue;
+            }
+
             PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-            lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, mapping.Multiplier));
+            lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, PointMath.Effective(mapping)));
+        }
+
+        if (mappings.Count > 0 && lines.Count == 0)
+        {
+            throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
         }
 
         if (lines.Count > 0)

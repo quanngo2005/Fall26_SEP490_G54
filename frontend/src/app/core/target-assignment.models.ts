@@ -133,58 +133,6 @@ export interface TargetSetup {
 // Quarter split (docs/api/TARGET_ALLOCATION_CONTRACT.md, phase 2.A)
 // =========================================================================
 
-export interface QuarterPeriod {
-  periodId: string;
-  quarter: number;
-  locked: boolean;
-}
-
-export interface QuarterValues {
-  q1: number;
-  q2: number;
-  q3: number;
-  q4: number;
-}
-
-export interface QuarterSplitRow {
-  kpiId: string;
-  kpiCode: string;
-  kpiName: string;
-  unit: string;
-  isRatio: boolean;
-  yearValue: number;
-  q1: number;
-  q2: number;
-  q3: number;
-  q4: number;
-  previousYear: QuarterValues | null;
-  sum: number;
-  diff: number;
-  matched: boolean;
-}
-
-export interface QuarterSplit {
-  branchYearId: string;
-  year: number;
-  status: string;
-  importedAt: string | null;
-  fileRatios: QuarterValues | null;
-  quarters: QuarterPeriod[];
-  rows: QuarterSplitRow[];
-}
-
-export interface SaveQuarterSplitRowRequest {
-  kpiId: string;
-  q1: number;
-  q2: number;
-  q3: number;
-  q4: number;
-}
-
-export interface SaveQuarterSplitRequest {
-  rows: SaveQuarterSplitRowRequest[];
-}
-
 // =========================================================================
 // KPI allocation (docs/api/TARGET_ALLOCATION_CONTRACT.md, phase 2.A)
 // =========================================================================
@@ -199,7 +147,11 @@ export interface DepartmentAllocationRow {
   q3: number;
   q4: number;
   previousYear: number | null;
+  /** The department's previous-year actual result (VALID actuals under its previous-year assignments). */
+  previousYearActual: number | null;
   matched: boolean;
+  /** `null` while the department has no saved row for this KPI (the server needs one to publish). */
+  deptYearId?: string | null;
 }
 
 export interface DepartmentAllocationMetadata {
@@ -244,19 +196,6 @@ export interface KpiAllocation {
   hiddenDepartments: DepartmentAllocationMetadata[];
 }
 
-export interface SaveKpiAllocationDepartmentRequest {
-  departmentId: string;
-  year: number;
-  q1: number;
-  q2: number;
-  q3: number;
-  q4: number;
-}
-
-export interface SaveKpiAllocationRequest {
-  departments: SaveKpiAllocationDepartmentRequest[];
-}
-
 // =========================================================================
 // Publish (docs/api/TARGET_ALLOCATION_CONTRACT.md, phase 2.A)
 // =========================================================================
@@ -267,71 +206,4 @@ export interface PublishResult {
   quarterCount: number;
   departmentYearCount: number;
   departmentQuarterCount: number;
-}
-
-/** `POST /target-assignments/{id}/allocations`: exactly one of `departmentId` / `employeeId` per row. */
-export interface TargetAllocationRow {
-  departmentId?: string;
-  employeeId?: string;
-  targetValue: number;
-}
-
-export interface TargetAllocationRequest {
-  allocations: TargetAllocationRow[];
-  changeReason?: string;
-}
-
-/** `PUT /target-assignments/{id}/allocations`: the new value of every owner already allocated. */
-export interface TargetReallocationRequest {
-  allocations: TargetAllocationRow[];
-  changeReason: string;
-}
-
-/** One working-day bucket of `GET /target-assignments/{id}/breakdown`. */
-export interface TargetBreakdownItem {
-  start: string;
-  end: string;
-  workingDays: number;
-  value: number;
-}
-
-export interface TargetBreakdown {
-  targetAssignmentId: string;
-  periodStart: string;
-  periodEnd: string;
-  totalValue: number;
-  workingDays: number;
-  granularity: 'MONTH' | 'WEEK' | 'DAY';
-  items: TargetBreakdownItem[];
-}
-
-/** One month of a target in `GET /target-assignments/employees/{id}/suggested-daily`; `daily` / `weekly` are display figures. */
-export interface SuggestedDailyMonth {
-  month: string;
-  workingDays: number;
-  value: number;
-  daily: number | null;
-  weekly: number | null;
-}
-
-/** `months` is empty for a KPI that is not spread over the days (average, ratio, lower is better ...). */
-export interface SuggestedDailyItem {
-  targetAssignmentId: string;
-  kpiDefinitionId: string;
-  kpiCode: string;
-  unit: string;
-  isWholeNumber: boolean;
-  targetValue: number;
-  plannedDaily: number | null;
-  plannedWeekly: number | null;
-  months: SuggestedDailyMonth[];
-}
-
-export interface SuggestedDailyTarget {
-  employeeId: string;
-  evaluationPeriodId: string;
-  periodStart: string;
-  periodEnd: string;
-  workingDays: number;
-  items: SuggestedDailyItem[];
 }

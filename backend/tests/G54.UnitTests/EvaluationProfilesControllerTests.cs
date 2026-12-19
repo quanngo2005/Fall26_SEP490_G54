@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Claims;
 using System.Text.Json;
 using G54.Api.Authorization;
 using G54.Api.Controllers;
@@ -20,18 +21,22 @@ public sealed class EvaluationProfilesControllerTests
         {
             ControllerContext = new ControllerContext
             {
-                HttpContext = new DefaultHttpContext { TraceIdentifier = "trace-1" },
+                HttpContext = new DefaultHttpContext
+                {
+                    TraceIdentifier = "trace-1",
+                    User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "Test")),
+                },
             },
         };
 
     private static EvaluationProfileDto SampleProfile(Guid? id = null) => new(
         id ?? Guid.NewGuid(),
-        "TELLER",
-        "Teller profile",
+        "QA",
+        "QA profile",
         null,
         Guid.NewGuid(),
-        "TELLER",
-        "Teller",
+        "QA",
+        "Kiểm soát chất lượng",
         2,
         new DateOnly(2026, 7, 1),
         null,
@@ -50,6 +55,7 @@ public sealed class EvaluationProfilesControllerTests
     [InlineData(nameof(EvaluationProfilesController.CreateProfile), typeof(HttpPostAttribute), null)]
     [InlineData(nameof(EvaluationProfilesController.UpdateProfile), typeof(HttpPutAttribute), "{id:guid}")]
     [InlineData(nameof(EvaluationProfilesController.ChangeProfileStatus), typeof(HttpPatchAttribute), "{id:guid}/status")]
+    [InlineData(nameof(EvaluationProfilesController.SubmitBatch), typeof(HttpPostAttribute), "submit-batch")]
     [InlineData(nameof(EvaluationProfilesController.ApproveProfile), typeof(HttpPostAttribute), "{id:guid}/approve")]
     [InlineData(nameof(EvaluationProfilesController.RejectProfile), typeof(HttpPostAttribute), "{id:guid}/reject")]
     [InlineData(nameof(EvaluationProfilesController.DeleteProfile), typeof(HttpDeleteAttribute), "{id:guid}")]
@@ -105,7 +111,7 @@ public sealed class EvaluationProfilesControllerTests
     {
         var service = new RecordingService();
         var controller = CreateController(service);
-        var filter = new EvaluationProfileFilterDto { Keyword = "teller", Status = "ACTIVE" };
+        var filter = new EvaluationProfileFilterDto { Keyword = "qa", Status = "ACTIVE" };
 
         var result = await controller.GetProfiles(filter, CancellationToken.None);
 
@@ -118,7 +124,7 @@ public sealed class EvaluationProfilesControllerTests
         Assert.Equal("trace-1", root.GetProperty("traceId").GetString());
         var data = root.GetProperty("data");
         Assert.Equal(1, data.GetProperty("totalCount").GetInt32());
-        Assert.Equal("TELLER", data.GetProperty("items")[0].GetProperty("code").GetString());
+        Assert.Equal("QA", data.GetProperty("items")[0].GetProperty("code").GetString());
         Assert.Equal("2026-07-01", data.GetProperty("items")[0].GetProperty("effectiveFrom").GetString());
     }
 
@@ -163,7 +169,7 @@ public sealed class EvaluationProfilesControllerTests
         var created = SampleProfile();
         var service = new RecordingService { Profile = created };
         var controller = CreateController(service);
-        var dto = new CreateEvaluationProfileDto { Code = "TELLER", Name = "Teller profile" };
+        var dto = new CreateEvaluationProfileDto { Code = "QA", Name = "QA profile" };
 
         var result = await controller.CreateProfile(dto, CancellationToken.None);
 
@@ -210,6 +216,23 @@ public sealed class EvaluationProfilesControllerTests
         Assert.Same(dto, service.StatusDto);
         var envelope = Assert.IsType<ApiResponse>(ok.Value);
         Assert.True(envelope.Success);
+        Assert.Equal("trace-1", envelope.TraceId);
+    }
+
+    [Fact]
+    public async Task SubmitBatch_PassesTheRequestAndCallerAndReturnsBatchEnvelope()
+    {
+        var service = new RecordingService();
+        var controller = CreateController(service);
+        var dto = new SubmitBatchRequestDto { Ids = [Guid.NewGuid(), Guid.NewGuid()] };
+
+        var result = await controller.SubmitBatch(dto, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Same(dto, service.BatchDto);
+        var envelope = Assert.IsType<ApiResponse<BatchSubmitResultDto>>(ok.Value);
+        Assert.True(envelope.Success);
+        Assert.Equal(2, envelope.Data!.SucceededCount);
         Assert.Equal("trace-1", envelope.TraceId);
     }
 
@@ -352,6 +375,7 @@ public sealed class EvaluationProfilesControllerTests
         public UpdateEvaluationProfileDto? UpdateDto { get; private set; }
         public Guid? StatusId { get; private set; }
         public EvaluationProfileStatusDto? StatusDto { get; private set; }
+        public SubmitBatchRequestDto? BatchDto { get; private set; }
         public Guid? ApprovedId { get; private set; }
         public Guid? RejectedId { get; private set; }
         public RejectEvaluationProfileDto? RejectDto { get; private set; }
@@ -368,11 +392,11 @@ public sealed class EvaluationProfilesControllerTests
             Filter = filter;
             var item = new EvaluationProfileListItemDto(
                 Guid.NewGuid(),
-                "TELLER",
-                "Teller profile",
+                "QA",
+                "QA profile",
                 Guid.NewGuid(),
-                "TELLER",
-                "Teller",
+                "QA",
+                "Kiểm soát chất lượng",
                 1,
                 new DateOnly(2026, 7, 1),
                 null,
@@ -412,6 +436,15 @@ public sealed class EvaluationProfilesControllerTests
             StatusId = id;
             StatusDto = dto;
             return Task.CompletedTask;
+        }
+
+        public Task<BatchSubmitResultDto> SubmitBatchAsync(
+            SubmitBatchRequestDto dto,
+            Guid? submitterAccountId = null,
+            CancellationToken cancellationToken = default)
+        {
+            BatchDto = dto;
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
         }
 
         public Task ApproveProfileAsync(Guid id, CancellationToken cancellationToken = default)

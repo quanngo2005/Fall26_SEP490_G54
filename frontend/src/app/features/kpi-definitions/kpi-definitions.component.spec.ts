@@ -87,7 +87,7 @@ const item = (code: string, extra: Partial<KpiDefinition> = {}): KpiDefinition =
     productName: null,
     creditRole: 'PROCESSOR',
     dataSource: 'TRANSACTION',
-    jobPositions: [{ id: 'p1', code: 'TELLER', title: 'Teller' }],
+    jobPositions: [{ id: 'p1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
     effectiveFrom: period('2026-Q1', '2026-03-31'),
     effectiveTo: null,
     submittedAt: null,
@@ -190,6 +190,7 @@ describe('KpiDefinitionsComponent', () => {
       'summary',
       'groups',
       'changeStatus',
+      'submitBatch',
     ]);
     api.list.and.callFake(() =>
       of({ items: rows, totalCount: rows.length, page: 1, pageSize: 20 }),
@@ -197,6 +198,9 @@ describe('KpiDefinitionsComponent', () => {
     api.summary.and.returnValue(of(SUMMARY));
     api.groups.and.returnValue(of([{ id: 'g1', code: 'KD', name: 'Sales' }]));
     api.changeStatus.and.returnValue(of(undefined));
+    api.submitBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
     await TestBed.configureTestingModule({
       imports: [KpiDefinitionsComponent],
       providers: [
@@ -204,7 +208,10 @@ describe('KpiDefinitionsComponent', () => {
         { provide: AuthService, useValue: { currentUser: () => ({ permissions: permissions() }) } },
         {
           provide: JobPositionService,
-          useValue: { list: () => of({ items: [{ id: 'p1', code: 'TELLER', title: 'Teller' }] }) },
+          useValue: {
+            list: () =>
+              of({ items: [{ id: 'p1', code: 'SALES', title: 'RM Khách hàng cá nhân' }] }),
+          },
         },
         { provide: EvaluationService, useValue: { periods: () => of(QUARTERS) } },
       ],
@@ -232,6 +239,7 @@ describe('KpiDefinitionsComponent', () => {
       const fixture = await create(ADMIN);
 
       expect(Array.from(root(fixture).querySelectorAll('thead th')).map((th) => text(th))).toEqual([
+        '',
         'Mã',
         'Tên KPI',
         'Vị trí',
@@ -249,11 +257,11 @@ describe('KpiDefinitionsComponent', () => {
       ]);
       const first = root(fixture).querySelector('.kpi-row')!;
       expect(text(first)).toContain('KPI-CARD-P');
-      expect(text(first)).toContain('Teller');
+      expect(text(first)).toContain('RM Khách hàng cá nhân');
       expect(text(first)).toContain('Xử lý');
       expect(text(first)).toContain('Transaction');
       expect(text(first)).toContain('(VND)');
-      expect(text(first)).toContain('Q1/2026 → không hạn');
+      expect(text(first)).toContain('Q1/2026 → vô thời hạn');
       expect(text(root(fixture).querySelectorAll('.kpi-row')[2])).toContain('150%');
     });
 
@@ -263,11 +271,11 @@ describe('KpiDefinitionsComponent', () => {
       expect(Array.from(root(fixture).querySelectorAll('.tab')).map((tab) => text(tab))).toEqual([
         'Tất cả 24',
         'Chờ duyệt 2',
-        'Active 18',
-        'Draft 1',
-        'Inactive 3',
+        'Đang hoạt động 18',
+        'Nháp 1',
+        'Ngừng hoạt động 3',
       ]);
-      expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Tất cả 24');
+      expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Chờ duyệt 2');
     });
 
     it('shows a Rejected tab only when something was rejected', async () => {
@@ -505,6 +513,46 @@ describe('KpiDefinitionsComponent', () => {
       click(fixture, '.state-error button');
       expect(root(fixture).querySelector('.kpi-row')).not.toBeNull();
     });
+
+    it('lets System Admin bulk-select Draft and Rejected KPIs, confirm, and handles partial failures', async () => {
+      rows = [
+        item('KPI-D1', { status: 'DRAFT' }),
+        item('KPI-R1', { status: 'REJECTED' }),
+        item('KPI-ACT', { status: 'ACTIVE' }),
+      ];
+      api.submitBatch.and.returnValue(
+        of({
+          succeededCount: 1,
+          failedCount: 1,
+          succeededIds: ['KPI-D1'],
+          failed: [{ id: 'KPI-R1', code: 'KPI-R1', message: 'Conflict' }],
+        }),
+      );
+      const fixture = await create(ADMIN);
+
+      const checkboxes = root(fixture).querySelectorAll<HTMLInputElement>(
+        'tbody .ui-select-checkbox',
+      );
+      expect(checkboxes.length).toBe(3);
+      expect(checkboxes[0].disabled).toBeFalse();
+      expect(checkboxes[1].disabled).toBeFalse();
+      expect(checkboxes[2].disabled).toBeTrue();
+
+      const selectAll = root(fixture).querySelector<HTMLInputElement>('thead .ui-select-checkbox')!;
+      selectAll.click();
+      fixture.detectChanges();
+
+      expect(text(root(fixture).querySelector('.bulk-count'))).toBe('2 KPI được chọn');
+      click(fixture, '.bulk-btn-primary');
+      expect(root(fixture).querySelector('.bulk-modal')).not.toBeNull();
+
+      click(fixture, '.bulk-modal .bulk-btn-primary');
+      expect(api.submitBatch).toHaveBeenCalledWith(['KPI-D1', 'KPI-R1']);
+      expect(root(fixture).querySelector('.toast')?.classList).toContain('toast-error');
+      expect(text(root(fixture).querySelector('.toast span'))).toContain('KPI-R1: Conflict');
+      expect(checkboxes[0].checked).toBeFalse();
+      expect(checkboxes[1].checked).toBeTrue();
+    });
   });
 
   describe('as the Branch Manager', () => {
@@ -605,6 +653,7 @@ describe('KpiDefinitionsComponent', () => {
     expect(root(fixture).querySelector('#kpi-create')).toBeNull();
     expect(root(fixture).querySelector('#kpi-request')).toBeNull();
     expect(root(fixture).querySelector('.menu-button')).toBeNull();
+    expect(root(fixture).querySelector('.ui-select-checkbox')).toBeNull();
     click(fixture, '.kpi-row');
     const drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
       .componentInstance as DrawerStub;

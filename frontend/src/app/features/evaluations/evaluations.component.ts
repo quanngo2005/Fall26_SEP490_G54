@@ -4,13 +4,14 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  input,
   OnInit,
   signal,
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { EvaluationFormTargetService } from '../../core/evaluation-form-target.service';
 import {
@@ -18,23 +19,30 @@ import {
   DepartmentEvaluationGroupKpi,
   DepartmentEvaluationKpiGroup,
   DepartmentEvaluationProfileGroupColumn,
+  DepartmentEvaluationSelectOption,
   DepartmentEvaluationStaffRow,
   DepartmentEvaluationStaffRowStatus,
   DepartmentEvaluationTierItem,
   EvaluationPeriodOption,
+  FocusKpiSummary,
 } from '../../core/evaluation.models';
+import { DepartmentYearlyTrend } from '../../core/department.models';
 import { EvaluationService } from '../../core/evaluation.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { RouteStateService } from '../../core/route-state.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
 import { AppNumberPipe } from '../../shared/pipes';
-import { UiSelectComponent } from '../../shared/ui';
+import { ComparePeriodMode, CompareSliderComponent, UiSelectComponent } from '../../shared/ui';
+import { KpiFocusComponent } from '../../shared/ui/kpi-focus.component';
+import { PerfBranchLineChartComponent } from '../performance-dashboard/performance-branch-line-chart.component';
+import { findPreviousPeriod, findSameLastYearPeriod } from '../../core/period-options';
 import { toneOf, TRACK_HEADROOM } from '../performance-dashboard/performance-display';
 import { saveFile } from '../performance-dashboard/performance-page';
 
 export type Tier = 'A1' | 'A2' | 'A3' | 'B' | 'C' | 'D' | 'A';
 export type StaffStatus = DepartmentEvaluationStaffRowStatus;
-export type StaffSortKey = 'scoreDesc' | 'scoreAsc' | 'changeAsc' | 'slaAsc' | 'nameAsc';
+export type StaffSortKey = 'scoreDesc' | 'scoreAsc' | 'changeAsc' | 'nameAsc';
 export type PeriodTypeFilter = 'YEAR' | 'QUARTER' | 'MONTH';
 export type TaskViewMode = 'dept' | 'staff';
 
@@ -61,6 +69,8 @@ export interface ChartTick {
 export interface KpiChartBar {
   kpiDefinitionId: string;
   name: string;
+  nameLines: string[];
+  isFocus: boolean;
   targetY: number;
   actualY: number;
   targetHeight: number;
@@ -69,6 +79,27 @@ export interface KpiChartBar {
   actualLabel: string;
   targetText: string;
   actualText: string;
+  met: boolean;
+  x: number;
+  center: number;
+  width: number;
+}
+
+export interface KpiRateChartBar {
+  kpiDefinitionId: string;
+  name: string;
+  nameLines: string[];
+  isFocus: boolean;
+  currentRate: number | null;
+  compareRate: number | null;
+  changeRate: number | null;
+  currentY: number;
+  compareY: number;
+  currentHeight: number;
+  compareHeight: number;
+  currentLabel: string;
+  compareLabel: string;
+  changeLabel: string;
   met: boolean;
   x: number;
   center: number;
@@ -133,11 +164,47 @@ const STAFF_CHART_TOP = 16;
 const STAFF_CHART_TICKS = 3;
 const STAFF_CHART_PAGE_SIZE = 6;
 const KPI_CHART_W = 540;
-const KPI_CHART_SLOT_W = 120;
-const KPI_CHART_H = 216;
-const KPI_CHART_LEFT = 16;
-const KPI_CHART_BOTTOM = 56;
+const KPI_CHART_SLOT_W = 156;
+const KPI_CHART_H = 232;
+const KPI_CHART_LEFT = 20;
+const KPI_CHART_BOTTOM = 68;
 const KPI_CHART_TOP = 16;
+
+const KPI_RATE_CHART_W = 540;
+const KPI_RATE_CHART_SLOT_W = 156;
+const KPI_RATE_CHART_H = 248;
+const KPI_RATE_CHART_LEFT = 42;
+const KPI_RATE_CHART_BOTTOM = 68;
+const KPI_RATE_CHART_TOP = 24;
+
+function wrapChartLabel(label: string, maxCharsPerLine = 18, maxLines = 3): string[] {
+  const words = label.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  if (current) lines.push(current);
+
+  const usedWords = lines.join(' ').split(/\s+/).length;
+  if (usedWords < words.length && lines.length > 0) {
+    const lastIdx = lines.length - 1;
+    const trimmed = lines[lastIdx].slice(0, Math.max(1, maxCharsPerLine - 1)).trimEnd();
+    lines[lastIdx] = `${trimmed}…`;
+  }
+
+  return lines.slice(0, maxLines);
+}
 
 function roundKpi(value: number): number {
   return Math.round(value * 100) / 100;
@@ -159,6 +226,9 @@ function sumKpiScores(scores: (number | null | undefined)[]): number | null {
     LayoutIconComponent,
     AppNumberPipe,
     UiSelectComponent,
+    CompareSliderComponent,
+    KpiFocusComponent,
+    PerfBranchLineChartComponent,
   ],
   templateUrl: './evaluations.component.html',
   styleUrls: [
@@ -169,20 +239,25 @@ function sumKpiScores(scores: (number | null | undefined)[]): number | null {
     './evaluations.task-chart.scss',
     './evaluations.table.scss',
     './evaluations.layout.scss',
-    './evaluations.metric-cards.scss',
+    '../../shared/ui/metric-cards.scss',
   ],
 })
 export class EvaluationsComponent extends LocalizedComponent implements OnInit {
-  private readonly evaluationService = inject(EvaluationService);
-  private readonly formTarget = inject(EvaluationFormTargetService);
-  private readonly router = inject(Router);
-  private readonly destroyRef = inject(DestroyRef);
+  protected readonly evaluationService = inject(EvaluationService);
+  protected readonly formTarget = inject(EvaluationFormTargetService);
+  protected readonly router = inject(Router);
+  protected readonly route = inject(ActivatedRoute);
+  private readonly routeState = inject(RouteStateService);
+  protected readonly destroyRef = inject(DestroyRef);
 
+  readonly isBranchMode = input<boolean>(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly exporting = signal(false);
   readonly exportFailed = signal(false);
   readonly dashboard = signal<DepartmentEvaluationDashboard | null>(null);
+  readonly isTeam = computed(() => this.dashboard()?.department?.isTeam ?? false);
+  readonly selectedDepartmentId = signal<string | null>(null);
   readonly selectedPeriodType = signal<PeriodTypeFilter>('MONTH');
   readonly selectedPeriodId = signal<string | null>(null);
   readonly selectedComparePeriodId = signal<string | null>(null);
@@ -195,15 +270,37 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   readonly sortBy = signal<StaffSortKey>('scoreDesc');
   readonly kpiGroupsExpanded = signal(false);
   readonly hoveredKpiBar = signal<KpiChartBar | null>(null);
+  readonly hoveredKpiRateBar = signal<KpiRateChartBar | null>(null);
   @ViewChild('kpiTip') kpiTip?: ElementRef<HTMLElement>;
+  @ViewChild('kpiRateTip') kpiRateTip?: ElementRef<HTMLElement>;
+
+  readonly availableDepartments = computed<DepartmentEvaluationSelectOption[]>(
+    () => this.dashboard()?.availableDepartments ?? [],
+  );
+
+  readonly departmentOptions = computed(() =>
+    this.availableDepartments().map((dept) => ({
+      value: dept.id,
+      label: `${dept.code} · ${dept.name}`,
+    })),
+  );
 
   readonly periodTypes = ALLOWED_PERIOD_TYPES;
   readonly trendWidth = TREND_W;
   readonly kpiChartWidth = computed(() =>
-    Math.max(KPI_CHART_W, this.allKpis().length * KPI_CHART_SLOT_W + KPI_CHART_LEFT),
+    Math.max(KPI_CHART_W, this.allKpis().length * KPI_CHART_SLOT_W + KPI_CHART_LEFT * 2),
   );
   readonly kpiChartHeight = KPI_CHART_H;
   readonly kpiChartBase = KPI_CHART_H - KPI_CHART_BOTTOM;
+  readonly kpiRateChartWidth = computed(() =>
+    Math.max(
+      KPI_RATE_CHART_W,
+      this.allKpis().length * KPI_RATE_CHART_SLOT_W + KPI_RATE_CHART_LEFT + 16,
+    ),
+  );
+  readonly kpiRateChartHeight = KPI_RATE_CHART_H;
+  readonly kpiRateChartLeft = KPI_RATE_CHART_LEFT;
+  readonly kpiRateChartBase = KPI_RATE_CHART_H - KPI_RATE_CHART_BOTTOM;
   readonly trendHeight = TREND_H;
   readonly trendLeft = TREND_LEFT;
   readonly staffChartWidth = STAFF_CHART_W;
@@ -236,6 +333,21 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     const matching = this.availablePeriods().filter((p) => p.periodType === type);
     return matching.length > 0 ? matching : this.availablePeriods();
   });
+
+  readonly compareMode = signal<ComparePeriodMode>('PREVIOUS');
+
+  readonly previousPeriod = computed(() => {
+    const current = this.currentPeriod();
+    return findPreviousPeriod(current, this.compareOptions());
+  });
+
+  readonly sameLastYearPeriod = computed(() => {
+    const current = this.currentPeriod();
+    return findSameLastYearPeriod(current, this.availablePeriods());
+  });
+
+  readonly hasPreviousPeriod = computed(() => !!this.previousPeriod());
+  readonly hasSameLastYearPeriod = computed(() => !!this.sameLastYearPeriod());
 
   readonly compareOptions = computed<EvaluationPeriodOption[]>(() => {
     const currentType = this.currentPeriod()?.periodType ?? this.selectedPeriodType();
@@ -293,7 +405,6 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
       { value: 'scoreDesc', label: dict.sortScoreDesc },
       { value: 'scoreAsc', label: dict.sortScoreAsc },
       { value: 'changeAsc', label: dict.sortChangeAsc },
-      { value: 'slaAsc', label: dict.sortSlaAsc },
       { value: 'nameAsc', label: dict.sortNameAsc },
     ];
   });
@@ -322,9 +433,20 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     if (delta === null || !compare) {
       return '—';
     }
-    const arrow = delta > 0 ? '▲ ' : delta < 0 ? '▼ ' : '';
     return this.i18n.translate('evaluations.dashboard.cardScorePill', {
-      delta: `${arrow}${this.signedText(delta)}`,
+      delta: this.signedText(delta),
+      compare,
+    });
+  });
+
+  readonly cardDeptPePillText = computed(() => {
+    const delta = this.totalScoreChange();
+    const compare = this.comparePeriod()?.code ?? this.comparePeriod()?.name;
+    if (delta === null || !compare) {
+      return '—';
+    }
+    return this.i18n.translate('evaluations.dashboard.cardScorePill', {
+      delta: this.signedText(delta),
       compare,
     });
   });
@@ -340,6 +462,18 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
       prev: this.i18n.formatNumber(prev, 1),
     });
   });
+
+  readonly focusKpis = computed<FocusKpiSummary[]>(() => this.dashboard()?.focusKpis ?? []);
+  readonly focusKpiIds = computed<ReadonlySet<string>>(
+    () => new Set(this.focusKpis().map((kpi) => kpi.id)),
+  );
+  readonly yearlyTrend = computed<DepartmentYearlyTrend | null>(
+    () => this.dashboard()?.performance.yearlyTrend ?? null,
+  );
+  readonly yearlyKpiRateTrend = computed<DepartmentYearlyTrend | null>(
+    () => this.dashboard()?.performance.yearlyKpiRateTrend ?? null,
+  );
+  readonly unrankedStaffCount = computed(() => this.staff().filter((row) => !row.tierCode).length);
 
   readonly kpiGroups = computed<DepartmentEvaluationKpiGroup[]>(
     () => this.dashboard()?.performance.kpiGroups ?? [],
@@ -394,6 +528,27 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   readonly onTimeDone = computed(() => this.dashboard()?.operations.onTimeCompletedCount ?? 0);
   readonly overdueCount = computed(() => this.dashboard()?.operations.overdueCount ?? 0);
   readonly inProgressCount = computed(() => this.dashboard()?.operations.inProgressCount ?? 0);
+  readonly workStatusSegments = computed<TaskDistributionSegment[]>(() => {
+    const completed = this.onTimeDone() + this.overdueCount();
+    const inProgress = this.inProgressCount();
+    const total = completed + inProgress;
+    const pct = (count: number) => (total > 0 ? (count / total) * 100 : 0);
+    const dict = this.localization.evaluations.dashboard;
+    return [
+      {
+        key: 'onTime',
+        label: dict.taskStatusCompleted,
+        count: completed,
+        sharePercent: pct(completed),
+      },
+      {
+        key: 'inProgress',
+        label: dict.taskStatusInProgress,
+        count: inProgress,
+        sharePercent: pct(inProgress),
+      },
+    ];
+  });
   readonly onTimeRate = computed<number | null>(
     () => this.dashboard()?.operations.onTimeRatePercent ?? null,
   );
@@ -657,23 +812,124 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     });
   });
 
+  readonly kpiRateChartMax = computed(() => {
+    const rates = this.allKpis()
+      .flatMap((k) => [k.achievementPercent, k.previousAchievementPercent])
+      .filter((v): v is number => v !== null && v !== undefined);
+    const highest = rates.length ? Math.max(...rates, 100) : 100;
+    return Math.max(120, Math.ceil(highest / 20) * 20);
+  });
+
+  readonly kpiRateChartTicks = computed<ChartTick[]>(() => {
+    const max = this.kpiRateChartMax();
+    const step = max <= 120 ? 30 : Math.ceil(max / 4 / 10) * 10;
+    const ticks: ChartTick[] = [];
+    for (let value = 0; value <= max; value += step) {
+      ticks.push({
+        value,
+        y: this.scaleY(value, 0, max, KPI_RATE_CHART_H, KPI_RATE_CHART_TOP, KPI_RATE_CHART_BOTTOM),
+        label: `${this.i18n.formatNumber(value, 0)}%`,
+      });
+    }
+    if (ticks[ticks.length - 1]?.value !== max) {
+      ticks.push({
+        value: max,
+        y: this.scaleY(max, 0, max, KPI_RATE_CHART_H, KPI_RATE_CHART_TOP, KPI_RATE_CHART_BOTTOM),
+        label: `${this.i18n.formatNumber(max, 0)}%`,
+      });
+    }
+    return ticks;
+  });
+
+  readonly kpiRateTargetLineY = computed(() =>
+    this.scaleY(
+      100,
+      0,
+      this.kpiRateChartMax(),
+      KPI_RATE_CHART_H,
+      KPI_RATE_CHART_TOP,
+      KPI_RATE_CHART_BOTTOM,
+    ),
+  );
+
+  readonly hasKpiRateCompare = computed(
+    () =>
+      this.comparePeriod() !== null ||
+      this.allKpis().some((k) => k.previousAchievementPercent != null),
+  );
+
+  readonly kpiRateChartBars = computed<KpiRateChartBar[]>(() => {
+    const kpis = this.allKpis();
+    if (kpis.length === 0) return [];
+    const max = this.kpiRateChartMax();
+    const chartWidth = this.kpiRateChartWidth();
+    const slot = (chartWidth - KPI_RATE_CHART_LEFT - 16) / kpis.length;
+    const width = Math.min(slot * 0.28, 30);
+    const base = KPI_RATE_CHART_H - KPI_RATE_CHART_BOTTOM;
+    const plot = base - KPI_RATE_CHART_TOP;
+    const focusIds = this.focusKpiIds();
+
+    return kpis.map((kpi, index) => {
+      const currentRate = kpi.achievementPercent ?? null;
+      const compareRate = kpi.previousAchievementPercent ?? null;
+      const changeRate =
+        currentRate !== null && compareRate !== null
+          ? roundKpi(currentRate - compareRate)
+          : (kpi.changeFromPreviousPercent ?? null);
+      const currentHeight =
+        currentRate !== null ? Math.max((Math.max(currentRate, 0) / max) * plot, 2) : 0;
+      const compareHeight =
+        compareRate !== null ? Math.max((Math.max(compareRate, 0) / max) * plot, 2) : 0;
+      const center = KPI_RATE_CHART_LEFT + index * slot + slot / 2;
+      const isFocus = focusIds.has(kpi.kpiDefinitionId);
+      const displayLabel = isFocus ? `★ ${kpi.name}` : kpi.name;
+      return {
+        kpiDefinitionId: kpi.kpiDefinitionId,
+        name: kpi.name,
+        nameLines: wrapChartLabel(displayLabel, 18, 3),
+        isFocus,
+        currentRate,
+        compareRate,
+        changeRate,
+        currentY: base - currentHeight,
+        compareY: base - compareHeight,
+        currentHeight,
+        compareHeight,
+        currentLabel:
+          currentRate === null ? this.emptyValue : `${this.i18n.formatNumber(currentRate, 0)}%`,
+        compareLabel:
+          compareRate === null ? this.emptyValue : `${this.i18n.formatNumber(compareRate, 0)}%`,
+        changeLabel: changeRate === null ? this.emptyValue : `${this.signedText(changeRate)}%`,
+        met: (currentRate ?? 0) >= 100,
+        x: center - width - 2,
+        center,
+        width,
+      };
+    });
+  });
+
   readonly kpiChartBars = computed<KpiChartBar[]>(() => {
     const kpis = this.allKpis();
     if (kpis.length === 0) return [];
     const chartWidth = this.kpiChartWidth();
-    const slot = (chartWidth - KPI_CHART_LEFT) / kpis.length;
-    const width = Math.min(slot * 0.32, 30);
+    const slot = (chartWidth - KPI_CHART_LEFT * 2) / kpis.length;
+    const width = Math.min(slot * 0.28, 30);
     const base = KPI_CHART_H - KPI_CHART_BOTTOM;
     const plot = base - KPI_CHART_TOP;
+    const focusIds = this.focusKpiIds();
 
     return kpis.map((kpi, index) => {
       const max = Math.max(kpi.targetValue, kpi.actualValue ?? 0, 1);
       const targetHeight = (kpi.targetValue / max) * plot;
       const actualHeight = ((kpi.actualValue ?? 0) / max) * plot;
       const center = KPI_CHART_LEFT + index * slot + slot / 2;
+      const isFocus = focusIds.has(kpi.kpiDefinitionId);
+      const displayLabel = isFocus ? `★ ${kpi.name}` : kpi.name;
       return {
         kpiDefinitionId: kpi.kpiDefinitionId,
         name: kpi.name,
+        nameLines: wrapChartLabel(displayLabel, 18, 3),
+        isFocus,
         targetY: base - targetHeight,
         actualY: base - actualHeight,
         targetHeight,
@@ -783,40 +1039,24 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
       const parts = row.fullName.trim().split(/\s+/);
       const shortName = parts[parts.length - 1] || row.employeeCode;
 
-      let cursorY = base;
-      const rawSegments: { key: StaffTaskStackedSegment['key']; count: number }[] = [
-        { key: 'onTime', count: onTime },
-        { key: 'inProgress', count: inProgress },
-        { key: 'overdue', count: overdue },
-      ];
-      const segments: StaffTaskStackedSegment[] = [];
-      for (const seg of rawSegments) {
-        if (seg.count <= 0) continue;
-        const height = Math.max((seg.count / Math.max(max, 1)) * plotHeight, 2);
-        cursorY -= height;
-        segments.push({
-          key: seg.key,
-          count: seg.count,
-          y: cursorY,
-          height,
-        });
-      }
-
-      const slaLabel =
-        row.onTimeSlaPercent === null
-          ? `${totalTasks}`
-          : `${totalTasks} (${this.i18n.formatNumber(row.onTimeSlaPercent, 0)}%)`;
+      const barHeight =
+        totalTasks > 0 ? Math.max((totalTasks / Math.max(max, 1)) * plotHeight, 3) : 0;
+      const topY = base - barHeight;
+      const segments: StaffTaskStackedSegment[] =
+        totalTasks > 0
+          ? [{ key: 'inProgress', count: totalTasks, y: topY, height: barHeight }]
+          : [];
 
       return {
         employeeId: row.employeeId,
         employeeCode: row.employeeCode,
         shortName,
         totalTasks,
-        slaLabel,
+        slaLabel: `${totalTasks}`,
         x,
         width,
         center,
-        topY: cursorY,
+        topY,
         segments,
       };
     });
@@ -827,42 +1067,69 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.loadDashboard();
+    const q = this.route.snapshot.queryParamMap;
+    const initialDeptId =
+      this.routeState.value('departmentId') ?? q.get('departmentId') ?? q.get('department');
+    if (initialDeptId) {
+      this.selectedDepartmentId.set(initialDeptId);
+    }
+    this.loadDashboard(null, null, initialDeptId);
   }
 
-  loadDashboard(periodId?: string | null, comparePeriodId?: string | null): void {
+  loadDashboard(
+    periodId?: string | null,
+    comparePeriodId?: string | null,
+    departmentId?: string | null,
+  ): void {
     this.loading.set(true);
     this.error.set(null);
-    this.evaluationService
-      .departmentDashboard(periodId, comparePeriodId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (data) => {
-          this.dashboard.set(data);
-          const resolvedType = (data.period?.periodType ?? 'MONTH') as PeriodTypeFilter;
-          if (ALLOWED_PERIOD_TYPES.includes(resolvedType)) {
-            this.selectedPeriodType.set(resolvedType);
-          }
-          this.selectedPeriodId.set(data.period?.id ?? null);
-          this.selectedComparePeriodId.set(data.comparePeriod?.id ?? null);
-          this.staffChartPage.set(1);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.error.set(this.localization.evaluations.dashboard.loadError);
-          this.loading.set(false);
-        },
-      });
+    const deptToLoad = departmentId !== undefined ? departmentId : this.selectedDepartmentId();
+    const req$ = this.isBranchMode()
+      ? this.evaluationService.branchDashboard(periodId, comparePeriodId, deptToLoad)
+      : this.evaluationService.departmentDashboard(periodId, comparePeriodId);
+
+    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (data) => {
+        this.dashboard.set(data);
+        this.selectedDepartmentId.set(data.department.id);
+        const resolvedType = (data.period?.periodType ?? 'MONTH') as PeriodTypeFilter;
+        if (ALLOWED_PERIOD_TYPES.includes(resolvedType)) {
+          this.selectedPeriodType.set(resolvedType);
+        }
+        this.selectedPeriodId.set(data.period?.id ?? null);
+        this.selectedComparePeriodId.set(data.comparePeriod?.id ?? null);
+        this.staffChartPage.set(1);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.error.set(this.localization.evaluations.dashboard.loadError);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  onDepartmentSelected(value: string): void {
+    const deptId = value || null;
+    this.selectedDepartmentId.set(deptId);
+    this.loadDashboard(this.selectedPeriodId(), this.selectedComparePeriodId(), deptId);
   }
 
   onPeriodTypeSelected(value: string): void {
     const nextType = value as PeriodTypeFilter;
     this.selectedPeriodType.set(nextType);
-    const firstMatching = this.availablePeriods().find((p) => p.periodType === nextType);
-    if (firstMatching) {
-      this.selectedPeriodId.set(firstMatching.id);
+    const matching = this.availablePeriods().filter((p) => p.periodType === nextType);
+    const now = new Date();
+    const today = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-');
+    const current = matching.find((p) => p.startDate <= today && today <= p.endDate);
+    const targetPeriod = current ?? matching.find((p) => p.isActive) ?? matching[0];
+    if (targetPeriod) {
+      this.selectedPeriodId.set(targetPeriod.id);
       this.selectedComparePeriodId.set(null);
-      this.loadDashboard(firstMatching.id, null);
+      this.loadDashboard(targetPeriod.id, null, this.selectedDepartmentId());
     }
   }
 
@@ -870,13 +1137,22 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     const periodId = value || null;
     this.selectedPeriodId.set(periodId);
     this.selectedComparePeriodId.set(null);
-    this.loadDashboard(periodId, null);
+    this.loadDashboard(periodId, null, this.selectedDepartmentId());
   }
 
   onCompareValueSelected(value: string): void {
     const compareId = value || null;
     this.selectedComparePeriodId.set(compareId);
-    this.loadDashboard(this.selectedPeriodId(), compareId);
+    this.loadDashboard(this.selectedPeriodId(), compareId, this.selectedDepartmentId());
+  }
+
+  onCompareModeChanged(mode: ComparePeriodMode): void {
+    this.compareMode.set(mode);
+    const targetPeriod =
+      mode === 'SAME_LAST_YEAR' ? this.sameLastYearPeriod() : this.previousPeriod();
+    const compareId = targetPeriod?.id ?? null;
+    this.selectedComparePeriodId.set(compareId);
+    this.loadDashboard(this.selectedPeriodId(), compareId, this.selectedDepartmentId());
   }
 
   changeStaffChartPage(delta: number): void {
@@ -919,7 +1195,18 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
   }
 
   openDepartmentRanking(): void {
-    void this.router.navigate(['/evaluations/department-ranking']);
+    if (this.isBranchMode()) {
+      const periodId = this.selectedPeriodId();
+      if (periodId) {
+        void this.router.navigate(['/branch-performance/evaluations/approval'], {
+          state: { periodId },
+        });
+      } else {
+        void this.router.navigate(['/branch-performance/evaluations/approval']);
+      }
+    } else {
+      void this.router.navigate(['/evaluations/department-ranking']);
+    }
   }
 
   exportExcel(): void {
@@ -927,8 +1214,18 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     if (!data || this.exporting()) return;
     this.exporting.set(true);
     this.exportFailed.set(false);
-    this.evaluationService
-      .exportDepartmentDashboard(this.selectedPeriodId(), this.selectedComparePeriodId())
+    const export$ = this.isBranchMode()
+      ? this.evaluationService.exportBranchDashboard(
+          this.selectedPeriodId(),
+          this.selectedComparePeriodId(),
+          this.selectedDepartmentId(),
+        )
+      : this.evaluationService.exportDepartmentDashboard(
+          this.selectedPeriodId(),
+          this.selectedComparePeriodId(),
+        );
+
+    export$
       .pipe(
         finalize(() => this.exporting.set(false)),
         takeUntilDestroyed(this.destroyRef),
@@ -1015,6 +1312,10 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
     return roundKpi(group.averageScore - prevAvg);
   }
 
+  isFocusKpi(row: { kpiDefinitionId: string }): boolean {
+    return this.focusKpiIds().has(row.kpiDefinitionId);
+  }
+
   showKpiTip(event: MouseEvent, bar: KpiChartBar): void {
     this.hoveredKpiBar.set(bar);
     const tip = this.kpiTip?.nativeElement;
@@ -1027,6 +1328,20 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
 
   hideKpiTip(): void {
     this.hoveredKpiBar.set(null);
+  }
+
+  showKpiRateTip(event: MouseEvent, bar: KpiRateChartBar): void {
+    this.hoveredKpiRateBar.set(bar);
+    const tip = this.kpiRateTip?.nativeElement;
+    if (!tip) return;
+    const anchor = (event.currentTarget as SVGGElement).getBoundingClientRect();
+    tip.style.top = `${anchor.bottom + 6}px`;
+    tip.style.left = `${anchor.left + anchor.width / 2}px`;
+    tip.style.transform = 'translateX(-50%)';
+  }
+
+  hideKpiRateTip(): void {
+    this.hoveredKpiRateBar.set(null);
   }
 
   rateNoteText(row: DepartmentEvaluationGroupKpi): string {
@@ -1066,8 +1381,7 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
 
   staffDeltaText(change: number | null): string {
     if (change == null) return '';
-    const arrow = change > 0 ? '▲ ' : change < 0 ? '▼ ' : '';
-    return `${arrow}${this.i18n.formatNumber(Math.abs(change), 1)}`;
+    return this.signedText(change);
   }
 
   signedText(change: number): string {
@@ -1125,8 +1439,6 @@ export class EvaluationsComponent extends LocalizedComponent implements OnInit {
         return (a.totalScore ?? 9999) - (b.totalScore ?? 9999);
       case 'changeAsc':
         return (a.scoreDelta ?? 9999) - (b.scoreDelta ?? 9999);
-      case 'slaAsc':
-        return (a.onTimeSlaPercent ?? 9999) - (b.onTimeSlaPercent ?? 9999);
       case 'nameAsc':
         return a.fullName.localeCompare(b.fullName, this.i18n.currentLanguage());
       default:

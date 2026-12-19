@@ -37,7 +37,7 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.ScoreAsync(w.Staff1);
 
         var sales = result.Groups.Single(g => g.Name == "Sales");
-        Assert.Equal(40m, sales.Score); // (80 + 0) / 2: KH counts as 0 and keeps its share
+        Assert.Equal(40.0m, sales.Score); // (80 + 0) / 2: KH counts as 0 and keeps its share
         var kh = sales.Kpis.Single(k => k.Code == "KH");
         Assert.Null(kh.TargetValue);
         Assert.Null(kh.ComponentScore);
@@ -127,7 +127,7 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.ScoreAsync(w.Staff1);
 
         var sales = result.Groups.Single(g => g.Name == "Sales");
-        Assert.Equal(80m, sales.Score); // HDV carries the whole group
+        Assert.Equal(80.0m, sales.Score); // HDV carries the whole group
         Assert.DoesNotContain(sales.Kpis, k => k.Code == "KH");
     }
 
@@ -184,7 +184,7 @@ public sealed class PerformanceScoreCalculatorTests
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
         Assert.Equal(100m, kpi.TargetValue);
-        Assert.Equal(80m, kpi.ComponentScore);
+        Assert.Equal(80.0m, kpi.ComponentScore);
     }
 
     [Fact]
@@ -275,7 +275,8 @@ public sealed class PerformanceScoreCalculatorTests
     public async Task Calculate_AchievementAboveTheKpiMaximum_IsCapped()
     {
         using var w = await World.CreateAsync();
-        w.Hdv.MaxAchievementPercent = 120m;
+        w.Hdv.MaxAchievementPercent = 110m;
+        w.Hdv.AllowIncentive = true;
         await w.Db.SaveChangesAsync();
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 300m);
@@ -283,8 +284,8 @@ public sealed class PerformanceScoreCalculatorTests
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
         Assert.Equal(300m, kpi.AchievementPercentRaw);
-        Assert.Equal(120m, kpi.AchievementPercentCapped);
-        Assert.Equal(120m, kpi.ComponentScore);
+        Assert.Equal(110m, kpi.AchievementPercentCapped);
+        Assert.Equal(110.0m, kpi.ComponentScore);
     }
 
     [Fact]

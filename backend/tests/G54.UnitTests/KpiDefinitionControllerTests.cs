@@ -204,6 +204,29 @@ public sealed class KpiDefinitionControllerTests
         Assert.Equal("Tiền gửi", service.SuggestedFor);
     }
 
+    [Fact]
+    public async Task SubmitBatch_ForwardsCallerAndDtoAndRequiresKpiManagePermission()
+    {
+        var service = new RecordingService();
+        var ids = new[] { Guid.NewGuid(), Guid.NewGuid() };
+
+        var result = await CreateController(service).SubmitBatch(
+            new SubmitBatchRequestDto { Ids = ids },
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var envelope = Assert.IsType<ApiResponse<BatchSubmitResultDto>>(ok.Value);
+        Assert.Equal(2, envelope.Data!.SucceededCount);
+        Assert.Equal("batch", service.Called);
+        Assert.Equal(ids, service.BatchDto?.Ids);
+
+        var required = typeof(KpiDefinitionController)
+            .GetMethod(nameof(KpiDefinitionController.SubmitBatch))!
+            .GetCustomAttribute<HasPermissionAttribute>();
+        Assert.NotNull(required);
+        Assert.Equal(("kpi", "manage", "All"), (required.Resource, required.Action, required.Scope));
+    }
+
     [Theory]
     [InlineData(nameof(KpiDefinitionController.SuggestCode))]
     [InlineData(nameof(KpiDefinitionController.GetSummary))]
@@ -234,6 +257,8 @@ public sealed class KpiDefinitionControllerTests
         public KpiFilterDto? Filter { get; private set; }
 
         public KpiDefinitionSaveDto? SaveDto { get; private set; }
+
+        public SubmitBatchRequestDto? BatchDto { get; private set; }
 
         /// <summary>When set, the detail lookup finds nothing.</summary>
         public bool Missing { get; init; }
@@ -273,6 +298,15 @@ public sealed class KpiDefinitionControllerTests
         {
             (AccountId, Id, Called) = (accountId, id, "status");
             return Task.CompletedTask;
+        }
+
+        public Task<BatchSubmitResultDto> SubmitBatchAsync(
+            Guid accountId,
+            SubmitBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, BatchDto) = (accountId, "batch", dto);
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
         }
 
         public Task ApproveKpiAsync(Guid accountId, Guid id, CancellationToken cancellationToken = default)

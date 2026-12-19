@@ -13,16 +13,6 @@
                 <h1 class="ui-page-title">{{t.title}}</h1>
               </div>
             </div>
-            <div class="ui-page-actions">
-              <button
-                type="button"
-                class="button button-primary"
-                disabled
-                [title]="t.createUnavailable"
-              >
-                + {{t.create}}
-              </button>
-            </div>
           </header>
 
           <div class="ui-filter-bar">
@@ -48,14 +38,6 @@
                 </button>
               }
             </div>
-            <app-ui-select
-              class="type-select"
-              [options]="typeOptions()"
-              [value]="typeFilter()"
-              [placeholder]="t.typeAll"
-              [ariaLabel]="t.type"
-              (valueChange)="onTypeFilter($event)"
-            />
           </div>
 
           @if (loading()) {
@@ -77,7 +59,7 @@
                     <tr>
                       <th scope="col">{{t.code}}</th>
                       <th scope="col">{{t.name}}</th>
-                      <th scope="col">{{t.type}}</th>
+                      <th scope="col">{{t.description}}</th>
                       <th scope="col" class="col-num">{{t.accounts}}</th>
                       <th scope="col">{{t.status}}</th>
                     </tr>
@@ -95,9 +77,7 @@
                       >
                         <td class="col-mono">{{role.code}}</td>
                         <td class="col-primary">{{role.name}}</td>
-                        <td>
-                          <span class="ui-chip">{{role.isSystem ? t.system : t.custom}}</span>
-                        </td>
+                        <td class="col-desc">{{role.description || '—'}}</td>
                         <td class="col-num">{{role.accountCount}}</td>
                         <td>
                           <app-status-badge [tone]="statusTone(role)">
@@ -142,11 +122,10 @@
           >
             @if (drawerRole(); as role) {
               <header class="drawer-head">
-                <div>
+                <div class="drawer-title">
                   <h2>{{role.code}} · {{role.name}}</h2>
                   <p>{{role.accountCount}} {{t.accountUnit}}</p>
                 </div>
-                <span class="ui-chip">{{role.isSystem ? t.system : t.custom}}</span>
                 <button
                   type="button"
                   class="icon-button"
@@ -209,12 +188,12 @@
                         <dd>{{role.name}}</dd>
                       </div>
                       <div>
-                        <dt>{{t.type}}</dt>
-                        <dd>{{role.isSystem ? t.system : t.custom}}</dd>
-                      </div>
-                      <div>
                         <dt>{{t.status}}</dt>
-                        <dd>{{role.status === 'Active' ? t.active : t.inactive}}</dd>
+                        <dd>
+                          <app-status-badge [tone]="statusTone(role)">
+                            {{role.status === 'Active' ? t.active : t.inactive}}
+                          </app-status-badge>
+                        </dd>
                       </div>
                       <div>
                         <dt>{{t.accounts}}</dt>
@@ -243,29 +222,30 @@
                     } @else {
                       <div class="perm-card">
                         <div class="perm-row perm-head">
-                          <span>{{t.resource}}</span
-                          ><span>{{t.action}}</span
-                          ><span>{{t.scope}}</span>
+                          <span>{{t.permission}}</span>
+                          <span class="align-end">{{t.scope}}</span>
                         </div>
                         @for (module of granted(); track module.module) {
-                          <div class="perm-group">{{module.name}}</div>
-                          @for (row of module.rows; track row.key) {
+                          <div class="perm-group">{{moduleLabel(module.module)}}</div>
+                          @for (item of module.items; track item.permissionId) {
                             <div class="perm-row">
-                              <span>
-                                {{row.name}}
-                                @if (row.locked) {
-                                  <span
-                                    class="lock"
-                                    [title]="row.lockReason ?? ''"
-                                    aria-label="locked"
-                                    >🔒</span
-                                  >
-                                }
+                              <div class="perm-meta">
+                                <span class="perm-name">
+                                  {{permissionLabel(item.code, item.name)}}
+                                  @if (item.locked) {
+                                    <span
+                                      class="lock"
+                                      [title]="lockReasonLabel(item.lockReasonCode)"
+                                      [attr.aria-label]="lockReasonLabel(item.lockReasonCode)"
+                                      >🔒</span
+                                    >
+                                  }
+                                </span>
+                                <span class="perm-code">{{item.code}}</span>
+                              </div>
+                              <span class="align-end">
+                                <span class="scope-chip scope-{{item.scope}}">{{scopeLabel(item.scope)}}</span>
                               </span>
-                              <span>{{actionLabels(row.actions)}}</span>
-                              <span
-                                ><span class="scope-chip scope-{{row.scope}}">{{scopeLabel(row.scope)}}</span></span
-                              >
                             </div>
                           }
                         }
@@ -289,31 +269,82 @@
                       </div>
                     } @else {
                       <div class="perm-card">
-                        <div class="perm-row perm-head">
-                          <span>{{t.employeeCode}}</span
-                          ><span>{{t.fullName}}</span
-                          ><span>{{t.department}}</span>
+                        <div class="account-row perm-head">
+                          <span>{{t.employeeCode}}</span>
+                          <span>{{t.fullName}}</span>
+                          <span>{{t.department}}</span>
+                          <span class="align-end">{{t.status}}</span>
                         </div>
                         @for (account of accounts().data; track account.id) {
-                          <div class="perm-row">
+                          <div class="account-row">
                             <span class="col-mono">{{account.employeeCode}}</span>
-                            <span>{{account.fullName}}</span>
-                            <span>{{account.departmentName ?? '—'}}</span>
+                            <div class="perm-meta">
+                              <span class="perm-name">{{account.fullName}}</span>
+                              <span class="perm-code">{{account.username}}</span>
+                            </div>
+                            <span>{{account.departmentName || '—'}}</span>
+                            <span class="align-end">
+                              <app-status-badge [tone]="accountStatusTone(account.status)">
+                                {{accountStatusLabel(account.status)}}
+                              </app-status-badge>
+                            </span>
                           </div>
                         }
                       </div>
                     }
                   }
                   @case ('history') {
-                    <div class="tab-state">
-                      <p>{{t.historyUnavailable}}</p>
-                    </div>
+                    @if (history().loading) {
+                      <div class="tab-state"><span class="spinner" aria-hidden="true"></span></div>
+                    } @else if (history().failed) {
+                      <div class="tab-state" role="alert">
+                        <p>{{t.tabError}}</p>
+                        <button type="button" class="button button-secondary" (click)="retryTab()">
+                          {{t.retry}}
+                        </button>
+                      </div>
+                    } @else if (!history().data?.length) {
+                      <div class="tab-state">
+                        <p>{{t.noHistory}}</p>
+                      </div>
+                    } @else {
+                      <div class="history-list">
+                        @for (entry of history().data; track entry.id) {
+                          <article class="history-item">
+                            <header class="history-head">
+                              <strong class="history-actor">{{entry.actorName}}</strong>
+                              <span class="muted">{{formatTimestamp(entry.occurredAt)}}</span>
+                            </header>
+                            <p class="history-action">{{t.historyUpdated}}</p>
+                            @if (entry.changes.length) {
+                              <ul class="history-changes">
+                                @for (change of entry.changes; track change.permissionCode) {
+                                  <li>
+                                    <span class="perm-name">{{permissionLabel(change.permissionCode, change.permissionName)}}</span>
+                                    <span class="history-diff">
+                                      <span
+                                        class="scope-chip scope-{{change.oldScope ?? 'none'}}"
+                                        >{{scopeLabel(change.oldScope)}}</span
+                                      >
+                                      <span aria-hidden="true">→</span>
+                                      <span
+                                        class="scope-chip scope-{{change.newScope ?? 'none'}}"
+                                        >{{scopeLabel(change.newScope)}}</span
+                                      >
+                                    </span>
+                                  </li>
+                                }
+                              </ul>
+                            }
+                          </article>
+                        }
+                      </div>
+                    }
                   }
                 }
               </section>
 
               <footer class="drawer-foot">
-                <span class="muted">{{t.stopHint}}</span>
                 <span class="spacer"></span>
                 <button type="button" class="button button-primary" (click)="setupPermissions()">
                   {{t.setup}}

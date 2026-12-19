@@ -54,6 +54,19 @@ public partial class KpiDefinition
 
     public decimal? MaxAchievementPercent { get; set; }
 
+    public bool AllowIncentive { get; set; }
+
+    public decimal? StandardPoints { get; set; }
+
+    /// <summary>COUNT credits 1 per imported transaction; AMOUNT credits the file's amount (<see cref="KpiValueSource"/>).</summary>
+    public string ConversionBasis { get; set; } = KpiValueSource.Count;
+
+    /// <summary>How much of the credited value earns <see cref="PointsPerUnit"/>: a number of transactions (COUNT) or VND (AMOUNT).</summary>
+    public decimal UnitSize { get; set; } = 1m;
+
+    /// <summary>Points earned for each <see cref="UnitSize"/> of the credited value.</summary>
+    public decimal PointsPerUnit { get; set; } = 1m;
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public KpiAggregationType AggregationType { get; set; }

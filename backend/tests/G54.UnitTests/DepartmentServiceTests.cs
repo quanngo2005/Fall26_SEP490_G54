@@ -123,14 +123,11 @@ public sealed class DepartmentServiceTests
         var world = await World.CreateAsync();
         var service = world.ServiceFor(world.AdminAccount, "All");
         var unit = await world.AddDepartmentAsync("UNIT", world.Branch.Id, DepartmentLevelType.Department);
-        var teller = world.AddPosition(JobPositionCodes.Teller, "Giao dịch viên");
         var sales = world.AddPosition(JobPositionCodes.Sales, "Chuyên viên Kinh doanh");
         // A title that merely looks like a role must not be counted: only the position code decides.
         var lookalike = world.AddPosition("LEAD", "Trưởng nhóm Kinh doanh - Bán hàng");
 
         var lead = world.AddEmployee("L001", unit.Id, lookalike.Id, null, EmployeeStatus.Active);
-        world.AddEmployee("T101", unit.Id, teller.Id, lead.Id, EmployeeStatus.Active);
-        world.AddEmployee("T102", unit.Id, teller.Id, lead.Id, EmployeeStatus.Active);
         world.AddEmployee("S101", unit.Id, sales.Id, lead.Id, EmployeeStatus.Active);
         world.AddEmployee("S102", unit.Id, sales.Id, lead.Id, EmployeeStatus.OnLeave);
         world.AddEmployee("S103", unit.Id, sales.Id, lead.Id, EmployeeStatus.Terminated);
@@ -141,9 +138,8 @@ public sealed class DepartmentServiceTests
 
         var row = Assert.Single(result.Items);
         Assert.Equal("L001", row.ManagerName);
-        Assert.Equal(2, row.TellerCount);
         Assert.Equal(1, row.SalesCount); // on-leave and terminated sales staff are not counted
-        Assert.Equal(5, row.EmployeeCount); // the contract's non-terminated headcount is unchanged
+        Assert.Equal(3, row.EmployeeCount); // the contract's non-terminated headcount is unchanged
         Assert.Equal(world.Clock, row.LastSyncAt);
     }
 
@@ -160,7 +156,6 @@ public sealed class DepartmentServiceTests
         var row = Assert.Single(result.Items);
         Assert.Equal(empty.Id, row.Id);
         Assert.Null(row.ManagerName);
-        Assert.Equal(0, row.TellerCount);
         Assert.Equal(0, row.SalesCount);
         Assert.Equal(0, row.EmployeeCount);
     }
@@ -512,6 +507,23 @@ public sealed class DepartmentServiceTests
     }
 
     [Fact]
+    public async Task YearlyTrendCoversAll12MonthsForCurrentAndPreviousYear()
+    {
+        var world = await World.CreateAsync();
+        var service = world.ServiceFor(world.AdminAccount, "All");
+
+        var yearly = (await service.GetOverviewAsync(world.AdminAccount, world.Department.Id, null)).Performance.YearlyTrend;
+        Assert.NotNull(yearly);
+        Assert.Equal(2026, yearly.CurrentYear);
+        Assert.Equal(2025, yearly.PreviousYear);
+        Assert.Equal(12, yearly.Months.Count);
+        Assert.Equal(75m, yearly.Months.Single(m => m.Month == 9).CurrentYearAverage);
+        Assert.Equal(80m, yearly.Months.Single(m => m.Month == 10).CurrentYearAverage);
+        Assert.Null(yearly.Months.Single(m => m.Month == 1).CurrentYearAverage);
+        Assert.Null(yearly.Months.Single(m => m.Month == 10).PreviousYearAverage);
+    }
+
+    [Fact]
     public async Task KpiGroupsFollowTheProfileRootsWithWeightsPreviousAchievementAndCampaignPart()
     {
         var world = await World.CreateAsync();
@@ -673,15 +685,15 @@ public sealed class DepartmentServiceTests
     public async Task MembersAreGroupedByJobPositionTitle()
     {
         var world = await World.CreateAsync();
-        var teller = world.AddPosition("TELLER", "Teller");
-        world.AddEmployee("A001", world.Department.Id, teller.Id, null, EmployeeStatus.Active);
+        var salesManager = world.AddPosition("SALES_MANAGER", "Trưởng bộ phận Kinh doanh");
+        world.AddEmployee("A001", world.Department.Id, salesManager.Id, null, EmployeeStatus.Active);
         await world.Db.SaveChangesAsync();
         var service = world.ServiceFor(world.AdminAccount, "All");
 
         var members = await service.GetMembersAsync(
             world.AdminAccount, world.Department.Id, new DepartmentMemberFilterDto { Sort = "CODE" });
 
-        Assert.Equal(["E001", "E002", "E003", "M001", "A001"], members.Items.Select(m => m.EmployeeCode)); // Sales < Teller
+        Assert.Equal(["E001", "E002", "E003", "M001", "A001"], members.Items.Select(m => m.EmployeeCode)); // Sales < Trưởng bộ phận Kinh doanh
     }
 
     [Fact]
@@ -695,9 +707,9 @@ public sealed class DepartmentServiceTests
 
         Assert.Equal("hieu-suat-B-2026-10.xlsx", file.FileName);
         using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(file.Content));
-        Assert.Equal(["Tong quan", "KPI", "Can bo", "Don vi"], workbook.Worksheets.Select(w => w.Name));
-        Assert.Equal("Mã cán bộ", workbook.Worksheet("Can bo").Cell(1, 1).GetString());
-        Assert.Equal(5, workbook.Worksheet("Can bo").RowsUsed().Count()); // header + 4 members
+        Assert.Equal(["KPI", "Can bo", "Don vi"], workbook.Worksheets.Select(w => w.Name));
+        Assert.Equal("Mã cán bộ", workbook.Worksheet("Can bo").Cell(3, 1).GetString());
+        Assert.Equal(7, workbook.Worksheet("Can bo").RowsUsed().Count()); // title + subtitle + header + 4 members
     }
 
     [Fact]

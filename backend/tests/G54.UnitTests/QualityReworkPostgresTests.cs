@@ -177,10 +177,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
         var year = NewPeriod("QR-Y", PeriodType.Year, null, Today.AddDays(-30), Today.AddDays(30), now);
         db.EvaluationPeriods.Add(year);
         await db.SaveChangesAsync();
-        var half = NewPeriod("QR-H", PeriodType.HalfYear, year.Id, Today.AddDays(-30), Today.AddDays(30), now);
-        db.EvaluationPeriods.Add(half);
-        await db.SaveChangesAsync();
-        var quarter = NewPeriod("QR-Q", PeriodType.Quarter, half.Id, Today.AddDays(-30), Today.AddDays(30), now);
+        var quarter = NewPeriod("QR-Q", PeriodType.Quarter, year.Id, Today.AddDays(-30), Today.AddDays(30), now);
         db.EvaluationPeriods.Add(quarter);
         await db.SaveChangesAsync();
         var month = NewPeriod("QR-M", PeriodType.Month, quarter.Id, Today.AddDays(-5), Today.AddDays(5), now);
@@ -357,6 +354,21 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
             new NoStorage(),
             NullLogger<RiskEventScreenService>.Instance);
 
+        var linkedWork = new Work
+        {
+            Id = Guid.NewGuid(),
+            AssigneeEmployeeId = _makerId,
+            CreatedBy = qa.EmployeeId,
+            Code = "WK-QR-001",
+            Title = "Work QR",
+            Status = WorkStatus.InProgress,
+            Priority = WorkPriority.Medium,
+            AssignedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        db.Works.Add(linkedWork);
+        await db.SaveChangesAsync();
+
         var recorded = await new RiskEventService(db, NullLogger<RiskEventService>.Instance, TimeProvider.System).CreateAsync(
             new CreateRiskEventRequestDto
             {
@@ -367,6 +379,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
                 // The screens send the Vietnamese offset; Postgres only stores offset 0.
                 OccurredAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToOffset(TimeSpan.FromHours(7)),
                 PenaltyPoints = 4m,
+                WorkCode = linkedWork.Code,
                 Record = true,
             },
             qa.EmployeeId);

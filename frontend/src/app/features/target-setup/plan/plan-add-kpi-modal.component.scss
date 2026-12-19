@@ -1,0 +1,146 @@
+/* Add KPI dialog: catalogue pick. Colours follow the plan page. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 45%);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100%);
+  max-height: 86vh;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 20px 40px rgb(15 23 42 / 22%);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e4e4e7;
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+}
+
+.close {
+  border: 0;
+  background: none;
+  color: #71717a;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px 18px;
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #3f3f46;
+  }
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  border: 1px solid #f1f5f9;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+  input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+  &:hover {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+  }
+  &.on {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+  }
+  .code {
+    font-family: inherit;
+    font-weight: 800;
+    font-size: 13px;
+    color: #0f172a;
+  }
+  .name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e293b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta {
+    grid-column: 2 / -1;
+    color: #64748b;
+    font-size: 12px;
+  }
+}
+
+.empty {
+  margin: 0;
+  color: #71717a;
+  font-size: 13px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid #e4e4e7;
+  .count {
+    color: #52525b;
+    font-size: 12.5px;
+  }
+}

@@ -27,6 +27,7 @@ function Test-HeadlessBrowser {
 }
 $script:eslint = $null
 $script:buildLines = @()
+$script:coveragePcts = @{}
 
 <# Angular/esbuild and tsc errors: "[ERROR] TS2322: msg" followed by "src/x.ts:12:4:", or "src/x.ts:12:4 - error TS2322: msg". #>
 function Add-AngularErrors([string[]]$Lines, [string]$Kind = "ERROR") {
@@ -140,8 +141,9 @@ $checks = @(
                 Add-Metric "Frontend tests" ("executed {0} of {1}{2}" -f $Matches['done'], $Matches['all'], $outcome)
             }
             foreach ($line in $run.Lines) {
-                if ($line -match '^(?<kind>Statements|Branches|Functions|Lines)\s*:\s*(?<pct>[\d.]+%)\s*(?<detail>\(.*\))?') {
-                    Add-Metric "Frontend coverage $($Matches['kind'])" "$($Matches['pct']) $($Matches['detail'])"
+                if ($line -match '^(?<kind>Statements|Branches|Functions|Lines)\s*:\s*(?<pct>[\d.]+)%\s*(?<detail>\(.*\))?') {
+                    $script:coveragePcts[$Matches['kind']] = [double]$Matches['pct']
+                    Add-Metric "Frontend coverage $($Matches['kind'])" "$($Matches['pct'])% $($Matches['detail'])"
                 }
             }
             $run.ExitCode -eq 0 } },
@@ -150,11 +152,31 @@ $checks = @(
             $script:buildLines = $run.Lines
             Add-AngularErrors $run.Lines
             $run.ExitCode -eq 0 } },
+    @{ Id = "FE-06"; Severity = "Gate"; Name = "Strict TypeScript: no explicit any or unsafe localization casts in app code"; Test = {
+            $a = Find-Pattern $appTsFiles '(:\s*any\b|\bas\s+any\b|<any>)' "explicit any is forbidden in application code" 'any-reviewed:'
+            $b = Find-Pattern $appTsFiles 'localization\s+as\s+unknown' "unsafe cast hiding missing localization keys"
+            $a -and $b } },
     @{ Id = "FE-11"; Severity = "Gate"; Name = "No hardcoded API URLs outside environment files"; Test = { Find-Pattern $servicesAndComponents 'https?://(localhost|127\.0\.0\.1|[a-z0-9.-]+\.(com|net|io|vn|app))' "hardcoded URL, use environment.apiUrl" } },
+    @{ Id = "FE-12"; Severity = "Gate"; Name = "Every production environment placeholder is replaced in replace_env.sh"; Test = {
+            $replaceScript = Join-Path $frontend "scripts/replace_env.sh"
+            if (-not (Test-Path -LiteralPath $replaceScript)) { Add-Finding "frontend/scripts/replace_env.sh not found" $replaceScript; return $false }
+            $envContent = Get-Content -LiteralPath $prodEnv.FullName -Raw
+            $replaceContent = Get-Content -LiteralPath $replaceScript -Raw
+            $placeholders = @([regex]::Matches($envContent, '__[A-Z0-9_]+__') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+            $clean = $true
+            foreach ($ph in $placeholders) {
+                if ($replaceContent -notmatch [regex]::Escape($ph)) {
+                    Add-Finding "placeholder '$ph' in environment.ts is missing from frontend/scripts/replace_env.sh" $prodEnv.FullName
+                    $clean = $false
+                }
+            }
+            $clean } },
     @{ Id = "FE-15"; Severity = "Gate"; Name = "No console.log/console.debug/debugger in application code"; Test = { Find-Pattern $appTsFiles 'console\.(log|debug)\(|\bdebugger\s*;' "debug statement" } },
-    @{ Id = "FE-22"; Severity = "Gate"; Name = "i18n: vi and en have the same keys and no empty text"; Test = {
+    @{ Id = "FE-22"; Severity = "Gate"; Name = "i18n: key parity, non-empty text, placeholder parity, formats schema, no translate pipe"; Test = {
             $file = Join-Path $src "app/core/i18n/localization.json"
-            $translations = (Get-Content -LiteralPath $file -Raw -Encoding utf8 | ConvertFrom-Json).translations
+            $parsedJson = Get-Content -LiteralPath $file -Raw -Encoding utf8 | ConvertFrom-Json
+            $translations = $parsedJson.translations
+            $formats = $parsedJson.formats
             $locales = @($translations.PSObject.Properties.Name)
             $keys = @{}
             foreach ($locale in $locales) { $keys[$locale] = Get-TranslationKeys $translations.$locale }
@@ -169,9 +191,104 @@ $checks = @(
                     Add-Finding "key '$key' is empty in '$locale'" $file; $clean = $false
                 }
             }
+            if ($locales.Count -ge 2) {
+                $baseLocale = $locales[0]
+                foreach ($key in $keys[$baseLocale].Keys) {
+                    $baseTokens = @([regex]::Matches("$($keys[$baseLocale][$key])", '\{(\w+)\}') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) -join ','
+                    foreach ($other in $locales | Select-Object -Skip 1) {
+                        if (-not $keys[$other].Contains($key)) { continue }
+                        $otherTokens = @([regex]::Matches("$($keys[$other][$key])", '\{(\w+)\}') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) -join ','
+                        if ($baseTokens -ne $otherTokens) {
+                            Add-Finding "key '$key' placeholder mismatch: $baseLocale=[$baseTokens] vs $other=[$otherTokens]" $file; $clean = $false
+                        }
+                    }
+                }
+            }
+            $allowedFormatKeys = @("date", "dateTime", "currency", "currencySymbol", "thousandSeparator", "decimalSeparator")
+            if (-not $formats) {
+                Add-Finding "formats section is missing from localization.json" $file; $clean = $false
+            }
+            else {
+                foreach ($fmtLocale in $formats.PSObject.Properties.Name) {
+                    foreach ($fmtProp in $formats.$fmtLocale.PSObject.Properties.Name) {
+                        if ($fmtProp -notin $allowedFormatKeys) {
+                            Add-Finding "formats.$fmtLocale.$fmtProp is forbidden (formats may only contain formatting config, never UI translations)" $file; $clean = $false
+                        }
+                    }
+                }
+            }
+            $noTranslatePipe = Find-Pattern $htmlFiles '\|\s*translate\b' "use {{localization.section.key}} instead of | translate pipe"
+            $viDiacriticsPattern = '[\u00C0-\u00C3\u00C8-\u00CA\u00CC-\u00CD\u00D2-\u00D5\u00D9-\u00DA\u00DD\u00E0-\u00E3\u00E8-\u00EA\u00EC-\u00ED\u00F2-\u00F5\u00F9-\u00FA\u00FD\u0102-\u0103\u0110-\u0111\u0128-\u0129\u0168-\u0169\u01A0-\u01A1\u01AF-\u01B0\u1EA0-\u1EF9]'
+            $enDiacriticExempt = @("campaignCustomers.importModal.hint", "workType.auditFooter")
+            if ($keys.ContainsKey("en")) {
+                foreach ($key in $keys["en"].Keys) {
+                    if ($key -in $enDiacriticExempt) { continue }
+                    if ("$($keys['en'][$key])" -cmatch $viDiacriticsPattern) {
+                        Add-Finding "key '$key' in translations.en contains Vietnamese diacritics (translate properly instead of copying vi)" $file; $clean = $false
+                    }
+                }
+            }
             Add-Metric "Translation keys" "$(@($keys[$locales[0]].Keys).Count) per locale ($([string]::Join(', ', $locales)))"
-            $clean } },
+            $clean -and $noTranslatePipe } },
     @{ Id = "FE-23"; Severity = "Gate"; Name = "No focused tests (fdescribe/fit silently skip every other test)"; Test = { Find-Pattern $specFiles '\b(fdescribe|fit)\s*\(' "focused test" } },
+    @{ Id = "FE-24"; Severity = "Gate"; Name = "No skipped tests (xdescribe/xit/pending)"; Test = { Find-Pattern $specFiles '\b(xdescribe|xit)\s*\(|\bpending\s*\(' "skipped test" } },
+    @{ Id = "FE-25"; Severity = "Gate"; Name = "Zero ESLint warnings"; Test = {
+            if ($null -eq $script:eslint) { return (Skip-Check "ESLint did not run") }
+            $clean = $true
+            foreach ($file in $script:eslint) {
+                foreach ($message in @($file.messages | Where-Object { $_.severity -eq 1 })) {
+                    Add-Finding "$($message.ruleId): $($message.message)" $file.filePath ([int]$message.line); $clean = $false
+                }
+            }
+            $clean } },
+    @{ Id = "FE-26"; Severity = "Gate"; Name = "Zero production build and component SCSS budget warnings"; Test = {
+            if ($script:buildLines.Count -eq 0) { return (Skip-Check "the production build did not run") }
+            Add-AngularErrors $script:buildLines "WARNING"
+            @($script:buildLines | Where-Object { $_ -match '\[WARNING\]' }).Count -eq 0 } },
+    @{ Id = "FE-27"; Severity = "Gate"; Name = "Every concrete component and service is exercised by at least one spec"; Test = {
+            # A class counts as tested when any spec mentions it (layout.spec.ts covers header, sidebar, navigation ...), so
+            # indirect tests are not reported. Abstract base classes carry no behaviour; hello.service.ts is a demo wrapper.
+            $specText = ($specFiles | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+            $exempt = @("hello.service.ts")
+            $untested = @()
+            foreach ($file in @($appTsFiles | Where-Object { $_.Name -match '\.(component|service)\.ts$' -and $_.Name -notin $exempt })) {
+                $source = Get-Content -LiteralPath $file.FullName -Raw
+                $class = [regex]::Match($source, 'export\s+(?<abstract>abstract\s+)?class\s+(?<name>\w+)')
+                if (-not $class.Success -or $class.Groups['abstract'].Success) { continue }
+                # A component with an empty class and a purely static template (no text, bindings, control flow or child
+                # components) has nothing a spec could assert beyond "it is created".
+                if ($file.Name -match '\.component\.ts$' -and $source -match 'export\s+class\s+\w+\s*\{\s*\}') {
+                    $templateUrl = [regex]::Match($source, "templateUrl:\s*'(?<t>[^']+)'")
+                    $templatePath = if ($templateUrl.Success) { Join-Path $file.DirectoryName $templateUrl.Groups['t'].Value }
+                    if ($templatePath -and (Test-Path -LiteralPath $templatePath)) {
+                        $template = Get-Content -LiteralPath $templatePath -Raw
+                        $text = ($template -replace '<!--.*?-->', '' -replace '<[^>]*>', '').Trim()
+                        if (-not $text -and $template -notmatch '\{\{|@(if|for|switch|defer) |\s[\(\[\*][\w.-]+|<(app-|router-outlet|ng-)') { continue }
+                    }
+                }
+                if ($specText -notmatch "\b$([regex]::Escape($class.Groups['name'].Value))\b") {
+                    Add-Finding "$($class.Groups['name'].Value) is not referenced by any spec" $file.FullName
+                    $untested += $file
+                }
+            }
+            $untested.Count -eq 0 } },
+    @{ Id = "FE-28"; Severity = "Gate"; Name = "No TODO/FIXME/HACK left in source"; Test = { Find-Pattern $appFiles '\b(TODO|FIXME|HACK)\b' "unfinished work" } },
+    @{ Id = "FE-29"; Severity = "Gate"; Name = "Frontend coverage meets minimum thresholds"; Test = {
+            if ($script:coveragePcts.Count -eq 0) { return (Skip-Check "no Karma coverage summary (FE-04 did not produce coverage)") }
+            $thresholds = [ordered]@{ "Statements" = 76.0; "Branches" = 58.0; "Functions" = 73.0; "Lines" = 78.0 }
+            $clean = $true
+            foreach ($kind in $thresholds.Keys) {
+                $actual = $script:coveragePcts[$kind]
+                if ($null -eq $actual -or $actual -lt $thresholds[$kind]) {
+                    Add-Finding "$kind coverage $actual% is below minimum threshold $($thresholds[$kind])%"
+                    $clean = $false
+                }
+            }
+            $clean } },
+    @{ Id = "FE-30"; Severity = "Gate"; Name = "Agent skills and guides are synchronized (.agents, .claude, .opencode, AGENTS.md, CLAUDE.md)"; Test = {
+            $run = Invoke-Logged { & (Join-Path $PSScriptRoot "sync-agent-skills.ps1") -VerifyOnly }
+            foreach ($line in $run.Lines | Where-Object { $_.Trim() }) { Add-Finding $line.Trim() }
+            $run.ExitCode -eq 0 } },
     @{ Id = "SEC-FE-C01"; Severity = "Critical"; Name = "No secrets or private keys in frontend source"; Test = { Find-Pattern ($appFiles + $envFiles) '(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|sk_live_[0-9a-zA-Z]{16,}|(secret|password|api[_-]?key|client[_-]?secret)\s*[:=]\s*[''"][^''"_]{6,}[''"])' "secret in shipped code" } },
     @{ Id = "SEC-FE-C02"; Severity = "Critical"; Name = "No unreviewed DomSanitizer bypass"; Test = { Find-Pattern $appTsFiles 'bypassSecurityTrust(Html|Url|ResourceUrl|Script|Style)' "sanitizer bypass without // security-reviewed:" 'security-reviewed:' } },
     @{ Id = "SEC-FE-C03"; Severity = "Critical"; Name = "No direct DOM injection or dynamic code execution"; Test = { Find-Pattern $appTsFiles '\.(innerHTML|outerHTML)\s*=|document\.write\(|insertAdjacentHTML\(|\beval\(|new Function\(' "XSS sink" } },
@@ -194,51 +311,57 @@ $checks = @(
                 $clean = $false
             }
             $clean } },
-    @{ Id = "SEC-FE-H06"; Severity = "High"; Name = "Production API URL is not plain HTTP"; Test = { Find-Pattern @($prodEnv) 'apiUrl\s*:\s*[''"]http://' "plain HTTP API URL in production" } },
-    @{ Id = "SEC-FE-M05"; Severity = "Medium"; Name = "Links with target=_blank set rel=noopener"; Test = {
-            Find-PatternInContent $htmlFiles '<a\b[^>]*\btarget\s*=\s*"_blank"[^>]*>' 'target="_blank" without rel="noopener noreferrer"' { param($match) $match.Value -notmatch 'noopener' } } },
-    @{ Id = "FE-24"; Severity = "Medium"; Name = "No skipped tests (xdescribe/xit/pending)"; Test = { Find-Pattern $specFiles '\b(xdescribe|xit)\s*\(|\bpending\s*\(' "skipped test" } },
-    @{ Id = "FE-25"; Severity = "Low"; Name = "ESLint warnings"; Test = {
-            if ($null -eq $script:eslint) { return (Skip-Check "ESLint did not run") }
+    @{ Id = "SEC-FE-H02"; Severity = "High"; Name = "No unreviewed [innerHTML] bindings in HTML templates"; Test = {
+            Find-Pattern $htmlFiles '\[innerHTML\]\s*=' "[innerHTML] binding without <!-- security-reviewed: -->" 'security-reviewed:' } },
+    @{ Id = "SEC-FE-H04"; Severity = "High"; Name = "Auth interceptor scopes tokens to apiBase.origin and covers all backend root routes"; Test = {
+            $interceptorPath = Join-Path $src "app/core/auth.interceptor.ts"
+            if (-not (Test-Path -LiteralPath $interceptorPath)) { Add-Finding "auth.interceptor.ts not found" $interceptorPath; return $false }
+            $interceptorText = Get-Content -LiteralPath $interceptorPath -Raw
+            if ($interceptorText -notmatch 'requestUrl\.origin\s*===\s*apiBase\.origin') {
+                Add-Finding "auth.interceptor.ts must enforce requestUrl.origin === apiBase.origin" $interceptorPath
+                return $false
+            }
+            $allowMatch = [regex]::Match($interceptorText, '/\^\\/\((?<list>[a-z0-9|-]+)\)\(\\\/\|[$]\)/')
+            if (-not $allowMatch.Success) {
+                Add-Finding "auth.interceptor.ts must use an explicit root-segment allowlist regex /^\/(...)(\/|$)/" $interceptorPath
+                return $false
+            }
+            $allowedSegments = @($allowMatch.Groups['list'].Value -split '\|')
+            $controllersDir = Join-Path $root "backend/src/G54.Api/Controllers"
+            if (-not (Test-Path -LiteralPath $controllersDir)) { return $true }
+            $ctrlSegments = New-Object System.Collections.Generic.HashSet[string]
+            foreach ($cf in Get-ChildItem -LiteralPath $controllersDir -Filter "*.cs") {
+                $raw = Get-Content -LiteralPath $cf.FullName -Raw
+                $baseSeg = ""
+                if ($raw -match '\[Route\("(?<r>[^"]+)"\)\]') {
+                    $first = ($Matches['r'].TrimStart('/') -split '/')[0]
+                    if ($first -and $first -notmatch '^\{') { $baseSeg = $first; [void]$ctrlSegments.Add($first) }
+                }
+                foreach ($hm in [regex]::Matches($raw, '\[Http(?:Get|Post|Put|Patch|Delete)\("(?<p>[^"]+)"\)\]')) {
+                    $p = $hm.Groups['p'].Value
+                    if ($p.StartsWith('/')) {
+                        $seg = ($p.TrimStart('/') -split '/')[0]
+                        if ($seg -and $seg -notmatch '^\{') { [void]$ctrlSegments.Add($seg) }
+                    }
+                    elseif (-not $baseSeg) {
+                        $seg = ($p -split '/')[0]
+                        if ($seg -and $seg -notmatch '^\{') { [void]$ctrlSegments.Add($seg) }
+                    }
+                }
+            }
             $clean = $true
-            foreach ($file in $script:eslint) {
-                foreach ($message in @($file.messages | Where-Object { $_.severity -eq 1 })) {
-                    Add-Finding "$($message.ruleId): $($message.message)" $file.filePath ([int]$message.line); $clean = $false
+            foreach ($seg in ($ctrlSegments | Sort-Object)) {
+                if ($seg -notin $allowedSegments) {
+                    Add-Finding "backend root route '/$seg' is missing from auth.interceptor.ts allowlist (causes 401 when called by frontend)" $interceptorPath 12
+                    $clean = $false
                 }
             }
             $clean } },
-    @{ Id = "FE-26"; Severity = "Low"; Name = "Production build warnings"; Test = {
-            if ($script:buildLines.Count -eq 0) { return (Skip-Check "the production build did not run") }
-            Add-AngularErrors $script:buildLines "WARNING"
-            @($script:buildLines | Where-Object { $_ -match '\[WARNING\]' }).Count -eq 0 } },
-    @{ Id = "FE-27"; Severity = "Low"; Name = "Components and services are exercised by at least one spec"; Test = {
-            # A class counts as tested when any spec mentions it (layout.spec.ts covers header, sidebar, navigation ...), so
-            # indirect tests are not reported. Abstract base classes carry no behaviour; hello.service.ts is a demo wrapper.
-            $specText = ($specFiles | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
-            $exempt = @("hello.service.ts")
-            $untested = @()
-            foreach ($file in @($appTsFiles | Where-Object { $_.Name -match '\.(component|service)\.ts$' -and $_.Name -notin $exempt })) {
-                $source = Get-Content -LiteralPath $file.FullName -Raw
-                $class = [regex]::Match($source, 'export\s+(?<abstract>abstract\s+)?class\s+(?<name>\w+)')
-                if (-not $class.Success -or $class.Groups['abstract'].Success) { continue }
-                # A component with an empty class and a purely static template (no text, bindings, control flow or child
-                # components) has nothing a spec could assert beyond "it is created".
-                if ($file.Name -match '\.component\.ts$' -and $source -match 'export\s+class\s+\w+\s*\{\s*\}') {
-                    $templateUrl = [regex]::Match($source, "templateUrl:\s*'(?<t>[^']+)'")
-                    $templatePath = if ($templateUrl.Success) { Join-Path $file.DirectoryName $templateUrl.Groups['t'].Value }
-                    if ($templatePath -and (Test-Path -LiteralPath $templatePath)) {
-                        $template = Get-Content -LiteralPath $templatePath -Raw
-                        $text = ($template -replace '<!--.*?-->', '' -replace '<[^>]*>', '').Trim()
-                        if (-not $text -and $template -notmatch '\{\{|@(if|for|switch|defer)|\s[\(\[\*][\w.-]+|<(app-|router-outlet|ng-)') { continue }
-                    }
-                }
-                if ($specText -notmatch "\b$([regex]::Escape($class.Groups['name'].Value))\b") {
-                    Add-Finding "$($class.Groups['name'].Value) is not referenced by any spec" $file.FullName
-                    $untested += $file
-                }
-            }
-            $untested.Count -eq 0 } },
-    @{ Id = "FE-28"; Severity = "Low"; Name = "No TODO/FIXME/HACK left in source"; Test = { Find-Pattern $appFiles '\b(TODO|FIXME|HACK)\b' "unfinished work" } }
+    @{ Id = "SEC-FE-H06"; Severity = "High"; Name = "Production API URL is not plain HTTP"; Test = { Find-Pattern @($prodEnv) 'apiUrl\s*:\s*[''"]http://' "plain HTTP API URL in production" } },
+    @{ Id = "SEC-FE-H07"; Severity = "High"; Name = "Links with target=_blank and window.open() set rel=noopener"; Test = {
+            $a = Find-PatternInContent $htmlFiles '<a\b[^>]*\btarget\s*=\s*"_blank"[^>]*>' 'target="_blank" without rel="noopener noreferrer"' { param($match) $match.Value -notmatch 'noopener' }
+            $b = Find-Pattern $appTsFiles 'window\.open\(' 'window.open() without noopener' 'noopener'
+            $a -and $b } }
 )
 
 try { $exitCode = Invoke-Review "Frontend Review Report" $checks $report }

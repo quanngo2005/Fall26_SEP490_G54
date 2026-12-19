@@ -1,54 +1,62 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { appealCode, appealErrorKey, appealSubject, openBlob } from './appeal-display';
-
-const failure = (status: number, errorCode?: string) =>
-  new HttpErrorResponse({ status, error: errorCode ? { errorCode } : null });
+import {
+  APPEAL_STATUS_TONE,
+  appealCode,
+  appealErrorKey,
+  appealSubject,
+  OPEN_STATUSES,
+  RESOLVED_STATUSES,
+} from './appeal-display';
 
 describe('appeal display helpers', () => {
-  const cases: [string, string][] = [
-    ['APPEAL_WINDOW_EXPIRED', 'appeals.errors.windowExpired'],
-    ['APPEAL_ALREADY_OPEN', 'appeals.errors.alreadyOpen'],
-    ['APPEAL_INVALID_STATE', 'appeals.errors.invalidState'],
-    ['PERIOD_LOCKED', 'appeals.errors.periodLocked'],
-    ['MAKER_CANNOT_BE_CHECKER', 'appeals.errors.makerChecker'],
-    ['KPI_TARGET_NOT_ASSIGNED', 'appeals.errors.targetNotAssigned'],
-    ['CONFLICT', 'appeals.errors.conflict'],
-    ['VALIDATION_ERROR', 'appeals.errors.validation'],
-    ['NOT_FOUND', 'appeals.errors.notFound'],
-  ];
-  for (const [code, key] of cases) {
-    it(`maps ${code} to ${key}`, () => expect(appealErrorKey(failure(409, code))).toBe(key));
-  }
+  it('maps API error codes and fallback HTTP statuses to localization keys', () => {
+    const withCode = (errorCode: string, status = 409) =>
+      new HttpErrorResponse({ status, error: { errorCode } });
 
-  it('falls back on the HTTP status when there is no error code', () => {
-    expect(appealErrorKey(failure(403))).toBe('appeals.errors.forbidden');
-    expect(appealErrorKey(failure(404))).toBe('appeals.errors.notFound');
-    expect(appealErrorKey(failure(500))).toBe('appeals.errors.generic');
-    expect(appealErrorKey(new Error('boom'))).toBe('appeals.errors.generic');
+    expect(appealErrorKey(withCode('APPEAL_WINDOW_EXPIRED', 422))).toBe(
+      'appeals.errors.windowExpired',
+    );
+    expect(appealErrorKey(withCode('APPEAL_ALREADY_OPEN'))).toBe('appeals.errors.alreadyOpen');
+    expect(appealErrorKey(withCode('APPEAL_INVALID_STATE'))).toBe('appeals.errors.invalidState');
+    expect(appealErrorKey(withCode('PERIOD_LOCKED'))).toBe('appeals.errors.periodLocked');
+    expect(appealErrorKey(withCode('MAKER_CANNOT_BE_CHECKER', 422))).toBe(
+      'appeals.errors.makerChecker',
+    );
+    expect(appealErrorKey(withCode('VALIDATION_ERROR', 400))).toBe('appeals.errors.validation');
+    expect(appealErrorKey(new HttpErrorResponse({ status: 403 }))).toBe('appeals.errors.forbidden');
+    expect(appealErrorKey(new HttpErrorResponse({ status: 404 }))).toBe('appeals.errors.notFound');
+    expect(appealErrorKey(new Error('network'))).toBe('appeals.errors.generic');
   });
 
-  it('shortens an id to its first block', () => {
-    expect(appealCode('3f2a9c10-1111-2222-3333-444455556666')).toBe('3F2A9C10');
+  it('builds code and subject for WORK and RISK_EVENT appeals', () => {
+    expect(appealCode('ab12cd34-5678-90ef')).toBe('AB12CD34');
+    expect(
+      appealSubject({
+        appealType: 'WORK',
+        workCode: 'WK-01',
+        workTitle: 'Mở thẻ',
+        riskEventCode: null,
+        riskEventType: null,
+        evaluationPeriodName: 'Tháng 10/2026',
+      }),
+    ).toBe('WK-01 · Mở thẻ');
+    expect(
+      appealSubject({
+        appealType: 'RISK_EVENT',
+        workCode: null,
+        workTitle: null,
+        riskEventCode: 'RE-01',
+        riskEventType: 'COMPLIANCE',
+        evaluationPeriodName: 'Tháng 10/2026',
+      }),
+    ).toBe('RE-01 · COMPLIANCE');
   });
 
-  it('describes the subject as the work code and the submission number', () => {
-    expect(appealSubject({ workCode: 'WRK-1', submissionNo: 2 })).toBe('WRK-1 \u00B7 v2');
-  });
-
-  it('opens a blob in a new tab without an opener and releases the URL later', () => {
-    jasmine.clock().install();
-    try {
-      const open = spyOn(window, 'open');
-      const create = spyOn(URL, 'createObjectURL').and.returnValue('blob:x');
-      const revoke = spyOn(URL, 'revokeObjectURL');
-      openBlob(new Blob(['a']));
-      expect(create).toHaveBeenCalled();
-      expect(open).toHaveBeenCalledWith('blob:x', '_blank', 'noopener,noreferrer');
-      expect(revoke).not.toHaveBeenCalled();
-      jasmine.clock().tick(60_001);
-      expect(revoke).toHaveBeenCalledWith('blob:x');
-    } finally {
-      jasmine.clock().uninstall();
+  it('partitions 2-level appeal statuses into open and resolved with tones', () => {
+    expect(OPEN_STATUSES).toEqual(['OPEN', 'UNDER_REVIEW', 'FORWARDED_TO_BM', 'FORWARDED_TO_QA']);
+    expect(RESOLVED_STATUSES).toEqual(['RETURNED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN']);
+    for (const status of [...OPEN_STATUSES, ...RESOLVED_STATUSES]) {
+      expect(APPEAL_STATUS_TONE[status]).toBeTruthy();
     }
   });
 });

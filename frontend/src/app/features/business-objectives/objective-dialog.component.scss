@@ -1,0 +1,169 @@
+.picker-backdrop {
+  z-index: 120;
+}
+
+.picker-dialog {
+  width: min(740px, calc(100vw - 32px));
+}
+
+.picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.picker-search {
+  display: flex;
+
+  .input {
+    width: 100%;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.picker-state {
+  margin: 0;
+  padding: 20px 12px;
+  color: #64748b;
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.picker-info {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+}
+
+.picker-error {
+  padding: 10px 12px;
+  border: 1px solid #fecdd3;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 13px;
+
+  p {
+    margin: 0 0 6px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+}
+
+.picker-table-wrap {
+  overflow: auto;
+  max-height: 360px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.picker-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 9px 12px;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 9px 12px;
+    border-top: 1px solid #f1f5f9;
+    color: #1e293b;
+    vertical-align: middle;
+  }
+
+  tbody tr:hover td {
+    background: #f8fafc;
+  }
+
+  tr.is-linked td {
+    background: #f8fafc;
+    color: #64748b;
+  }
+
+  .col-check {
+    width: 36px;
+    text-align: center;
+
+    input[type='checkbox'] {
+      accent-color: #002b49;
+      cursor: pointer;
+    }
+  }
+
+  .nowrap {
+    white-space: nowrap;
+  }
+}
+
+.kpi-title {
+  font-weight: 500;
+  margin-right: 6px;
+}
+
+.linked-badge {
+  display: inline-block;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+}
+
+.unit-pill {
+  display: inline-block;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+
+.picker-footer {
+  justify-content: space-between;
+}
+
+.selected-count {
+  color: #475569;
+  font-size: 13px;
+
+  strong {
+    color: #002b49;
+  }
+}
+
+.picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

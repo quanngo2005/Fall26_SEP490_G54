@@ -1,0 +1,141 @@
+<section class="ui-table-card" [attr.aria-busy]="loading() || busy()">
+  <div class="ui-page-actions">
+    <h3>
+      {{queue()
+          ? localization.workTypeMultiplier.queueTitle
+          : localization.workTypeMultiplier.historyTitle}}
+    </h3>
+    <button type="button" class="button button-secondary" (click)="closed.emit()">
+      {{localization.workTypeMultiplier.close}}
+    </button>
+  </div>
+  @if (error()) {
+    <p role="alert">{{error()}}</p>
+  }
+  @if (canManage() && workType()?.productCode) {
+    <div>
+      <label for="multiplier-kpi">{{localization.workTypeMultiplier.mapping}}</label>
+      <select id="multiplier-kpi" class="select" [(ngModel)]="selected">
+        <option value="">{{localization.workTypeMultiplier.chooseMapping}}</option>
+        @for (item of eligibleMappings; track key(item.kpiDefinitionId, item.effectiveFrom)) {
+          <option [value]="key(item.kpiDefinitionId, item.effectiveFrom)">
+            {{item.kpiCode}} · {{item.effectiveFrom}} – {{item.effectiveTo || '∞'}} · ×{{item.multiplier}}
+          </option>
+        }
+      </select>
+      <label for="multiplier-value">{{localization.workTypeMultiplier.proposed}}</label>
+      <input
+        id="multiplier-value"
+        class="input"
+        type="number"
+        min="0.0001"
+        max="10"
+        step="0.0001"
+        [(ngModel)]="multiplier"
+      />
+      <button
+        type="button"
+        class="button button-primary"
+        [disabled]="busy() || !selected || multiplier === null"
+        (click)="propose()"
+      >
+        {{localization.workTypeMultiplier.propose}}
+      </button>
+    </div>
+  }
+  @if (loading()) {
+    <p role="status">{{localization.workTypeMultiplier.loading}}</p>
+  } @else if (!requests().length) {
+    <p>{{localization.workTypeMultiplier.empty}}</p>
+  } @else {
+    <div class="ui-table-wrap">
+      <table class="ui-table">
+        <thead>
+          <tr>
+            <th scope="col">{{localization.workTypeMultiplier.product}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.kpi}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.period}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.original}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.proposed}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.status}}</th>
+            <th scope="col">{{localization.workTypeMultiplier.reason}}</th>
+            @if (queue()) {
+              <th scope="col">{{localization.workTypeMultiplier.actions}}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (request of requests(); track request.id) {
+            <tr>
+              <td>{{request.productCode}} · {{request.workTypeCode}}</td>
+              <td>{{request.kpiCode}} · {{request.kpiName}}</td>
+              <td>{{request.effectiveFrom}} – {{request.effectiveTo || '∞'}}</td>
+              <td>{{request.originalMultiplier}}</td>
+              <td>{{request.proposedMultiplier}}</td>
+              <td>{{statusLabel(request.status)}}</td>
+              <td>{{request.reason || '—'}}</td>
+              @if (queue()) {
+                <td>
+                  @if (approveId === request.id) {
+                    <span>{{localization.workTypeMultiplier.approvalQuestion}}</span>
+                    <button
+                      type="button"
+                      class="button button-primary"
+                      [disabled]="busy()"
+                      (click)="decide(request, false)"
+                    >
+                      {{localization.workTypeMultiplier.confirmApprove}}
+                    </button>
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      [disabled]="busy()"
+                      (click)="approveId = ''"
+                    >
+                      {{localization.workTypeMultiplier.cancel}}
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      class="button button-primary"
+                      [disabled]="busy()"
+                      (click)="approveId = request.id; rejectId = ''"
+                    >
+                      {{localization.workTypeMultiplier.approve}}
+                    </button>
+                  }
+                  @if (rejectId === request.id) {
+                    <label [attr.for]="'reject-' + request.id">{{localization.workTypeMultiplier.reason}}</label>
+                    <input
+                      [id]="'reject-' + request.id"
+                      class="input"
+                      [(ngModel)]="reason"
+                      maxlength="500"
+                    />
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      [disabled]="busy() || !reason.trim()"
+                      (click)="decide(request, true)"
+                    >
+                      {{localization.workTypeMultiplier.confirmReject}}
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      class="button button-secondary"
+                      [disabled]="busy()"
+                      (click)="rejectId = request.id; approveId = ''; reason = ''"
+                    >
+                      {{localization.workTypeMultiplier.reject}}
+                    </button>
+                  }
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

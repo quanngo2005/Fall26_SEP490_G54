@@ -4,6 +4,7 @@ import { AuthService } from '../../core/auth.service';
 import { AuthenticatedUser } from '../../core/auth.models';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { AdminDashboardComponent } from './admin-dashboard/admin-dashboard.component';
 import { HomePageComponent } from './home-page.component';
 import { QaDashboardComponent } from './qa-dashboard/qa-dashboard.component';
 
@@ -12,6 +13,9 @@ class StubHeaderComponent {}
 
 @Component({ selector: 'app-sidebar', template: '' })
 class StubSidebarComponent {}
+
+@Component({ selector: 'app-admin-dashboard', template: '' })
+class StubAdminDashboardComponent {}
 
 @Component({ selector: 'app-qa-dashboard', template: '' })
 class StubQaDashboardComponent {}
@@ -27,8 +31,17 @@ describe('HomePageComponent', () => {
       providers: [{ provide: AuthService, useValue: { currentUser: user.asReadonly() } }],
     });
     TestBed.overrideComponent(HomePageComponent, {
-      remove: { imports: [HeaderComponent, SidebarComponent, QaDashboardComponent] },
-      add: { imports: [StubHeaderComponent, StubSidebarComponent, StubQaDashboardComponent] },
+      remove: {
+        imports: [HeaderComponent, SidebarComponent, AdminDashboardComponent, QaDashboardComponent],
+      },
+      add: {
+        imports: [
+          StubHeaderComponent,
+          StubSidebarComponent,
+          StubAdminDashboardComponent,
+          StubQaDashboardComponent,
+        ],
+      },
     });
     fixture = TestBed.createComponent(HomePageComponent);
   });
@@ -55,15 +68,25 @@ describe('HomePageComponent', () => {
     expect(heading()).toContain(fallback);
   });
 
-  function signIn(permissions: string[]): void {
-    user.set({ id: 'id', email: 'qa@example.test', fullName: 'QA', roles: [], permissions });
+  function signIn(permissions: string[], roles: string[] = []): void {
+    user.set({ id: 'id', email: 'qa@example.test', fullName: 'QA', roles, permissions });
     fixture.detectChanges();
   }
 
+  const adminDashboard = () =>
+    (fixture.nativeElement as HTMLElement).querySelector('app-admin-dashboard');
   const dashboard = () => (fixture.nativeElement as HTMLElement).querySelector('app-qa-dashboard');
 
+  it('shows the admin dashboard for SYSTEM_ADMIN even when quality_flag:read is present', () => {
+    signIn(['quality_flag:read', 'role:update'], ['SYSTEM_ADMIN']);
+    expect(adminDashboard()).not.toBeNull();
+    expect(dashboard()).toBeNull();
+    expect(heading()).toBe('');
+  });
+
   it('shows the QA dashboard instead of the welcome card with quality_flag:read', () => {
-    signIn(['quality_flag:read']);
+    signIn(['quality_flag:read'], ['VERIFIER']);
+    expect(adminDashboard()).toBeNull();
     expect(dashboard()).not.toBeNull();
     expect(heading()).toBe('');
   });

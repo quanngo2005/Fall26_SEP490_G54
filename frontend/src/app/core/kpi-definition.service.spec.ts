@@ -120,4 +120,19 @@ describe('KpiDefinitionService real API behavior', () => {
       .expectOne(`${url}/groups`)
       .flush({ success: true, data: [{ id: 'g1', code: 'BUS', name: 'Kinh doanh' }] });
   });
+
+  it('submits a batch of KPI ids and unwraps partial-failure details', () => {
+    const response = {
+      succeededCount: 1,
+      failedCount: 1,
+      succeededIds: ['k1'],
+      failed: [{ id: 'k2', code: 'COST', message: 'Status conflict' }],
+    };
+    service.submitBatch(['k1', 'k2']).subscribe((res) => expect(res).toEqual(response));
+
+    const req = http.expectOne(`${url}/submit-batch`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ ids: ['k1', 'k2'] });
+    req.flush({ success: true, data: response });
+  });
 });

@@ -8,6 +8,7 @@ import { qaQueueGuard } from './core/qa-queue.guard';
 import { riskEventGuard } from './core/risk-event.guard';
 import { appealQueueGuard, appealsHomeRedirect, ownAppealsGuard } from './core/appeal-queue.guard';
 import { departmentEvaluationGuard } from './core/department-evaluation.guard';
+import { myCampaignsGuard } from './core/my-campaigns.guard';
 import { personalEvaluationGuard } from './core/personal-evaluation.guard';
 import { reconciliationGuard } from './core/reconciliation.guard';
 import { transactionImportGuard } from './core/transaction-import.guard';
@@ -89,12 +90,13 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'target-overview',
-    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
-    title: 'Tổng quan mục tiêu',
+    path: 'target-setup',
+    pathMatch: 'full',
+    canActivate: [authGuard, targetManageGuard],
+    title: 'Kế hoạch chỉ tiêu năm',
     loadComponent: () =>
-      import('./features/target-overview/target-overview.component').then(
-        (m) => m.TargetOverviewComponent,
+      import('./features/target-setup/list/target-plan-list-page.component').then(
+        (m) => m.TargetPlanListPageComponent,
       ),
   },
   {
@@ -102,17 +104,54 @@ export const routes: Routes = [
     canActivate: [authGuard, targetManageGuard],
     title: 'Phân bổ mục tiêu',
     loadComponent: () =>
-      import('./features/target-setup/target-setup-wizard.component').then(
-        (m) => m.TargetSetupWizardComponent,
+      import('./features/target-setup/plan/target-plan-page.component').then(
+        (m) => m.TargetPlanPageComponent,
       ),
   },
   {
     path: 'target-allocation',
+    pathMatch: 'full',
     canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
     title: 'Mục tiêu nhân viên',
     loadComponent: () =>
-      import('./features/target-allocation/target-allocation.component').then(
-        (m) => m.TargetAllocationComponent,
+      import('./features/target-allocation/list/employee-plan-list-page.component').then(
+        (m) => m.EmployeePlanListPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/transfer',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Chuyển chỉ tiêu',
+    loadComponent: () =>
+      import('./features/target-allocation/transfer/employee-transfer-page.component').then(
+        (m) => m.EmployeeTransferPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/revision',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Chia lại theo phiên bản BM',
+    loadComponent: () =>
+      import('./features/target-allocation/revision/employee-revision-page.component').then(
+        (m) => m.EmployeeRevisionPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/:period',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Theo dõi chỉ tiêu nhân viên',
+    loadComponent: () =>
+      import('./features/target-allocation/period/employee-period-page.component').then(
+        (m) => m.EmployeePeriodPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Giao chỉ tiêu nhân viên',
+    loadComponent: () =>
+      import('./features/target-allocation/plan/employee-plan-page.component').then(
+        (m) => m.EmployeePlanPageComponent,
       ),
   },
   {
@@ -190,20 +229,24 @@ export const routes: Routes = [
   {
     path: 'branch-performance/evaluations',
     canActivate: [authGuard, branchEvaluationGuard],
-    title: 'Kỳ đánh giá chi nhánh',
+    title: 'Đánh giá Chi nhánh',
     loadComponent: () =>
-      import('./features/evaluations/branch-evaluation-list.component').then(
-        (m) => m.BranchEvaluationListComponent,
+      import('./features/evaluations/branch-evaluations.component').then(
+        (m) => m.BranchEvaluationsComponent,
       ),
   },
   {
-    path: 'branch-performance/evaluations/:periodId/approval',
+    path: 'branch-performance/evaluations/approval',
     canActivate: [authGuard, branchEvaluationGuard],
     title: 'Phê duyệt xếp hạng phòng ban',
     loadComponent: () =>
       import('./features/evaluations/department-ranking-approval/department-ranking-approval.component').then(
         (m) => m.DepartmentRankingApprovalComponent,
       ),
+  },
+  {
+    path: 'branch-performance/evaluations/:periodId/approval',
+    redirectTo: 'branch-performance/evaluations/approval',
   },
   {
     path: 'employees',
@@ -222,7 +265,19 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'employee-detail/:code',
+    // One employee's record; the employee code travels in the navigation state, never in the URL.
+    // A path of its own (not the picker's) so Back from a record returns to the picker.
+    path: 'employee-detail/profile',
+    canActivate: [authGuard],
+    title: 'Hồ sơ Cán bộ',
+    loadComponent: () =>
+      import('./features/employee-detail/employee-detail.component').then(
+        (m) => m.EmployeeDetailComponent,
+      ),
+  },
+  {
+    path: 'employee-detail/me',
+    data: { self: true },
     canActivate: [authGuard],
     title: 'Hồ sơ Cán bộ',
     loadComponent: () =>
@@ -232,10 +287,19 @@ export const routes: Routes = [
   },
   {
     path: 'work-types',
-    canActivate: [authGuard, adminGuard],
+    canActivate: [authGuard, organizationGuard],
     title: 'Work Types',
     loadComponent: () =>
       import('./features/work-types/work-type-list.component').then((m) => m.WorkTypeListComponent),
+  },
+  {
+    path: 'business-objectives',
+    canActivate: [authGuard, permissionGuard('OBJECTIVE_READ')],
+    title: 'Business Objectives',
+    loadComponent: () =>
+      import('./features/business-objectives/business-objectives-page.component').then(
+        (m) => m.BusinessObjectivesPageComponent,
+      ),
   },
   {
     path: 'evaluation-profiles',
@@ -247,7 +311,7 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'evaluation-profiles/:id',
+    path: 'evaluation-profiles/detail',
     canActivate: [authGuard, organizationGuard, permissionGuard('KPI_READ')],
     title: 'Evaluation Profile',
     loadComponent: () =>
@@ -265,26 +329,8 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'work-type-detail/:id',
-    canActivate: [authGuard],
-    title: 'Work Type Detail',
-    loadComponent: () =>
-      import('./features/work-type-detail/work-type-detail.component').then(
-        (m) => m.WorkTypeDetailComponent,
-      ),
-  },
-  {
     path: 'review-verify',
-    canActivate: [authGuard],
-    title: 'Thẩm định kết quả công việc',
-    loadComponent: () =>
-      import('./features/review-verify/review-verify.component').then(
-        (m) => m.ReviewVerifyComponent,
-      ),
-  },
-  {
-    path: 'review-verify/:submissionId',
-    canActivate: [authGuard],
+    canActivate: [authGuard, permissionGuard('VERIFICATION_DECIDE')],
     title: 'Thẩm định kết quả công việc',
     loadComponent: () =>
       import('./features/review-verify/review-verify.component').then(
@@ -315,7 +361,7 @@ export const routes: Routes = [
       import('./features/qa-queue/qa-queue.component').then((m) => m.QaQueueComponent),
   },
   {
-    path: 'qa-queue/:kind/:id',
+    path: 'qa-queue/detail',
     canActivate: [authGuard, qaQueueGuard],
     title: 'Quyết định QA',
     loadComponent: () =>
@@ -331,7 +377,7 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'reconciliations/:id',
+    path: 'reconciliations/detail',
     canActivate: [authGuard, reconciliationGuard],
     title: 'Chi tiết đối soát',
     loadComponent: () =>
@@ -370,8 +416,8 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'appeals/department/detail',
-    canActivate: [authGuard, appealQueueGuard],
+    path: 'appeals/detail',
+    canActivate: [authGuard],
     title: 'Chi tiết khiếu nại',
     loadComponent: () =>
       import('./features/appeals/department-appeal-detail.component').then(
@@ -379,7 +425,7 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'appeals/department/:id',
+    path: 'appeals/department/detail',
     canActivate: [authGuard, appealQueueGuard],
     title: 'Chi tiết khiếu nại',
     loadComponent: () =>
@@ -419,6 +465,15 @@ export const routes: Routes = [
       import('./features/work-board/work-board.component').then((m) => m.WorkBoardComponent),
   },
   {
+    path: 'work-announcements',
+    canActivate: [authGuard, permissionGuard('NOTIFICATION_SEND')],
+    title: 'Soạn thông báo nhóm',
+    loadComponent: () =>
+      import('./features/work-board/work-announcement-composer.component').then(
+        (m) => m.WorkAnnouncementComposerComponent,
+      ),
+  },
+  {
     path: 'handovers',
     canActivate: [authGuard],
     title: 'Việc được chuyển đến',
@@ -452,7 +507,23 @@ export const routes: Routes = [
       ),
   },
   {
-    path: 'campaigns/:id',
+    path: 'my-campaigns',
+    canActivate: [authGuard, myCampaignsGuard],
+    title: 'Chiến dịch của tôi',
+    loadComponent: () =>
+      import('./features/my-campaigns/my-campaigns.component').then((m) => m.MyCampaignsComponent),
+  },
+  {
+    path: 'my-campaigns/:id',
+    canActivate: [authGuard, myCampaignsGuard],
+    title: 'Khách hàng của tôi',
+    loadComponent: () =>
+      import('./features/my-campaigns/my-campaign-customers.component').then(
+        (m) => m.MyCampaignCustomersComponent,
+      ),
+  },
+  {
+    path: 'campaigns/detail',
     canActivate: [authGuard, permissionGuard('CAMPAIGN_READ')],
     title: 'Chi tiết chiến dịch',
     loadComponent: () =>

@@ -1,29 +1,158 @@
-<div class="branch-evaluation-shell">
+<div class="workspace-layout">
   <app-sidebar />
 
-  <div class="main-viewport">
+  <div class="workspace-main">
     <app-header [title]="headerTitle()" />
 
-    <main class="content-area">
+    <main
+      class="workspace-content evaluation-page"
+      [attr.aria-busy]="loadingOverview() || loadingCalibration()"
+    >
       <!-- Breadcrumb navigation -->
-      <nav class="breadcrumb-nav" aria-label="Breadcrumb">
-        <a class="crumb" routerLink="/home">{{t()['breadcrumbHome'] || 'Trang chủ'}}</a>
-        <span class="crumb-separator">/</span>
-        <a class="crumb" routerLink="/branch-performance/evaluations">{{t()['breadcrumbPeriods'] || 'Kỳ đánh giá'}}</a>
-        <span class="crumb-separator">/</span>
-        <span class="crumb current" aria-current="page">{{headerTitle()}}</span>
+      <nav class="breadcrumb-trail" aria-label="Breadcrumb">
+        <a class="breadcrumb-item" routerLink="/home">{{t()['breadcrumbHome'] || 'Trang chủ'}}</a>
+        <span class="breadcrumb-separator">/</span>
+        <a class="breadcrumb-item" routerLink="/branch-performance/evaluations">{{t()['breadcrumbPeriods'] || 'Kỳ đánh giá'}}</a>
+        <span class="breadcrumb-separator">/</span>
+        <span class="breadcrumb-current">{{headerTitle()}}</span>
       </nav>
+
+      <!-- Page Header -->
+      <header class="ui-page-header">
+        <div class="ui-page-heading">
+          <h1 class="ui-page-title">{{headerTitle()}}</h1>
+        </div>
+
+        <div class="ui-page-actions">
+          @if (!isBranchFinalized() && viewMode() === 'all') {
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="!canPublishPeriod() || lockSubmitting() || publishingPeriod()"
+              [title]="
+                branchFinalizeWarnings().length > 0
+                  ? branchFinalizeWarnings()[0]
+                  : t()['publishReadyText'] || ''
+              "
+              (click)="publishPeriodResults()"
+            >
+              <span>{{t()['btnPublishPeriod'] || 'Publish toàn kỳ (Final)'}}</span>
+            </button>
+
+            <div class="approve-anchor-wrap">
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="!canClosePeriod() || lockSubmitting() || publishingPeriod()"
+                [title]="
+                  closePeriodWarnings().length > 0
+                    ? closePeriodWarnings()[0]
+                    : t()['closeReadyText'] || ''
+                "
+                (click)="openLockModal()"
+              >
+                <app-layout-icon name="check" />
+                <span>{{t()['btnClosePeriod'] || 'Đóng kỳ (Khóa cứng)'}}</span>
+              </button>
+
+              @if (approvePopoverOpen()) {
+                <div class="approve-confirm-popover" role="dialog" aria-modal="false">
+                  <p class="approve-confirm-text">Có chắc ghi nhận kết quả cuối cùng?</p>
+                  <div class="approve-confirm-actions">
+                    <button
+                      type="button"
+                      class="button button-secondary button-xs"
+                      [disabled]="lockSubmitting()"
+                      (click)="closeApprovePopover()"
+                    >
+                      <span>Hủy</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="button button-primary button-xs"
+                      [disabled]="lockSubmitting()"
+                      (click)="confirmFinalApprove()"
+                    >
+                      <span>{{lockSubmitting() ? 'Đang duyệt...' : 'Xác nhận'}}</span>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </header>
+
+      <!-- Filter Bar: View Mode, Department, Period Type, Period, Compare Period -->
+      <div class="ui-filter-bar">
+        <div class="view-mode-toggle" role="group" aria-label="Chế độ hiển thị">
+          <button
+            type="button"
+            class="view-mode-btn"
+            [class.active]="viewMode() === 'single'"
+            (click)="setViewMode('single')"
+          >
+            Từng phòng
+          </button>
+          <button
+            type="button"
+            class="view-mode-btn"
+            [class.active]="viewMode() === 'all'"
+            (click)="setViewMode('all')"
+          >
+            Tất cả phòng
+          </button>
+        </div>
+
+        @if (viewMode() === 'single') {
+          <app-ui-select
+            [options]="departmentSelectOptions()"
+            [value]="selectedDepartmentId() ?? ''"
+            ariaLabel="Chọn phòng ban"
+            (valueChange)="selectDepartment($event)"
+          />
+        }
+        <app-ui-select
+          [options]="periodTypeOptions()"
+          [value]="selectedPeriodType()"
+          [ariaLabel]="localization.evaluations.departmentRanking.periodTypeAria"
+          (valueChange)="onPeriodTypeSelected($event)"
+        />
+        <app-ui-select
+          [options]="periodOptions()"
+          [value]="periodId()"
+          [ariaLabel]="localization.evaluations.departmentRanking.periodAria"
+          (valueChange)="onPeriodValueSelected($event)"
+        />
+        <app-compare-slider
+          [mode]="compareMode()"
+          [hasPrevious]="hasPreviousPeriod()"
+          [hasSameLastYear]="hasSameLastYearPeriod()"
+          [previousTooltip]="previousPeriod()?.name ?? ''"
+          [sameLastYearTooltip]="sameLastYearPeriod()?.name ?? ''"
+          (modeChange)="onCompareModeChanged($event)"
+        />
+      </div>
+
+      <!-- Static Locked Notice -->
+      @if (isPeriodLocked()) {
+        <div class="alert-banner static-locked-banner" role="status">
+          <app-layout-icon name="check" class="alert-icon" />
+          <span>{{t()['staticLockedNotice'] ||
+              'Kỳ đánh giá đã Đóng/Khóa cứng — mọi dữ liệu đang ở chế độ tĩnh (chỉ xem & xuất Excel).'}}</span>
+        </div>
+      }
 
       <!-- Toast Banner -->
       @if (toastMessage(); as toast) {
         <div
-          animate.leave="g54-leave-rise"
-          class="toast-banner"
-          [ngClass]="toastType()"
+          class="alert-banner"
+          [class.success]="toastType() === 'success'"
+          [class.error]="toastType() === 'error'"
           role="status"
           aria-live="polite"
         >
-          <app-layout-icon name="check" class="toast-icon" />
+          <app-layout-icon name="check" class="alert-icon" />
           <span>{{toast}}</span>
         </div>
       }
@@ -33,7 +162,9 @@
         <div class="alert-banner error" role="alert">
           <app-layout-icon name="riskEvents" class="alert-icon" />
           <span>{{error}}</span>
-          <button class="btn-retry" type="button" (click)="loadBranchOverview()">Thử lại</button>
+          <button class="button button-secondary" type="button" (click)="loadBranchOverview()">
+            Thử lại
+          </button>
         </div>
       }
 
@@ -43,296 +174,576 @@
           <span>{{t()['loading'] || 'Đang tải dữ liệu xếp hạng...'}}</span>
         </div>
       } @else {
-        <!-- Split Workspace Layout -->
-        <div class="approval-workspace-layout">
-          <!-- Left Sidebar: Department List & Actions -->
-          <aside class="departments-panel">
-            <div class="panel-header">
-              <h2 class="panel-title">
-                {{t()['departmentsTitle'] || 'PHÒNG'}} ({{branchOverview()?.departments?.length || 0}})
-              </h2>
-            </div>
-
-            <!-- Department List Items -->
-            <div class="department-list" role="listbox" aria-label="Danh sách phòng ban">
-              @for (dept of branchOverview()?.departments ?? []; track dept.departmentId) {
-                <div
-                  class="dept-card"
-                  [class.selected]="dept.departmentId === selectedDepartmentId()"
-                  role="option"
-                  [attr.aria-selected]="dept.departmentId === selectedDepartmentId()"
-                  tabindex="0"
-                  (click)="selectDepartment(dept.departmentId)"
-                  (keydown.enter)="selectDepartment(dept.departmentId)"
-                  (keydown.space)="selectDepartment(dept.departmentId); $event.preventDefault()"
-                >
-                  <div class="dept-card-top">
-                    <span class="dept-name">{{dept.departmentName}}</span>
-                    <span class="dept-emp-count">{{dept.totalEmployees}} NV</span>
-                  </div>
-
-                  <div class="dept-card-bottom">
-                    @if (dept.status === 'APPROVED' || dept.status === 'FINAL') {
-                      <span class="status-badge badge-approved">
-                        <app-layout-icon name="check" class="badge-icon" />
-                        {{t()['statusApproved'] || 'Đã duyệt'}}
-                      </span>
-                    } @else if (dept.status === 'IN_REVIEW') {
-                      <span class="status-badge badge-pending">
-                        {{t()['statusPending'] || 'Chờ duyệt'}} ·
-                        {{t()['statusSubmittedAt'] || 'gửi'}} {{formatDate(dept.submittedAt)}}
-                      </span>
-                    } @else {
-                      <span class="status-badge badge-not-submitted">
-                        {{t()['statusNotSubmitted'] || 'Chưa gửi'}}
+        <!-- Split Workspace Ranking Grid -->
+        <section class="ranking-grid">
+          <!-- Left: Staff Panel -->
+          <article class="panel staff-panel">
+            @if (viewMode() === 'single') {
+              <div class="panel-head-row">
+                <div class="panel-head-col">
+                  <h2 class="panel-title">
+                    {{selectedDepartment()?.departmentName || 'Danh sách nhân sự'}}
+                    @if (selectedDepartment(); as curDept) {
+                      <span class="dept-sub-info font-mono">
+                        ({{curDept.totalEmployees}} NV ·
+                        {{curDept.managerName || 'Trưởng phòng'}})
                       </span>
                     }
-                  </div>
-                </div>
-              } @empty {
-                <div class="empty-list-text">
-                  {{t()['emptyDepartments'] || 'Không có phòng ban nào trong kỳ này.'}}
-                </div>
-              }
-            </div>
-
-            <!-- Left Bottom Actions -->
-            <div class="panel-footer-actions">
-              <button type="button" class="btn-pre-close" (click)="openPreCloseModal()">
-                <app-layout-icon name="tasks" class="btn-icon" />
-                <span>{{t()['btnPreCloseCheck'] || 'Kiểm tra trước khi đóng'}}</span>
-              </button>
-
-              <div class="publish-action-box">
-                <button
-                  type="button"
-                  class="btn-publish"
-                  [disabled]="!canPublish()"
-                  (click)="openLockModal()"
-                >
-                  <app-layout-icon name="accessPolicies" class="btn-icon" />
-                  <span>{{t()['btnPublishResults'] || 'Publish kết quả'}}</span>
-                </button>
-                <p class="publish-hint">{{publishHintText()}}</p>
-              </div>
-            </div>
-          </aside>
-
-          <!-- Right Content: Department Calibration Review & Roster -->
-          <section class="roster-panel">
-            @if (selectedDepartment(); as curDept) {
-              <!-- Top Roster Header Bar -->
-              <header class="roster-header">
-                <div class="roster-header-left">
-                  <h2 class="roster-dept-title">{{curDept.departmentName}}</h2>
-                  @if (curDept.status === 'APPROVED' || curDept.status === 'FINAL') {
-                    <span class="status-badge badge-approved">
-                      <app-layout-icon name="check" class="badge-icon" />
-                      {{t()['statusApproved'] || 'Đã duyệt'}}
-                    </span>
-                  } @else if (curDept.status === 'IN_REVIEW') {
-                    <span class="status-badge badge-pending">
-                      {{t()['statusPending'] || 'Chờ duyệt'}} ·
-                      {{t()['statusSubmittedAt'] || 'gửi'}} {{formatDate(curDept.submittedAt)}}
-                    </span>
-                  } @else {
-                    <span class="status-badge badge-not-submitted">
-                      {{t()['statusNotSubmitted'] || 'Chưa gửi'}}
-                    </span>
+                  </h2>
+                  @if (selectedDepartment(); as curDept) {
+                    <div class="dept-status-row">
+                      @if (curDept.status === 'APPROVED' || curDept.status === 'FINAL') {
+                        <span class="status-badge badge-approved">
+                          <app-layout-icon name="check" class="badge-icon" />
+                          {{t()['statusApproved'] || 'Đã duyệt'}}
+                        </span>
+                      } @else if (curDept.status === 'IN_REVIEW') {
+                        <span class="status-badge badge-pending">
+                          {{t()['statusPending'] || 'Chờ duyệt'}} ·
+                          {{t()['statusSubmittedAt'] || 'gửi'}}
+                          {{formatDate(curDept.submittedAt)}}
+                        </span>
+                      } @else {
+                        <span class="status-badge badge-not-submitted">
+                          {{t()['statusNotSubmitted'] || 'Chưa gửi'}}
+                        </span>
+                      }
+                    </div>
                   }
                 </div>
 
-                <div class="roster-header-right">
-                  <button
-                    type="button"
-                    class="btn-reject"
-                    [disabled]="!canRejectCurrentDept()"
-                    (click)="openRejectModal()"
+                <div class="single-dept-header-right">
+                  <!-- DM-style Filter & Sort Controls -->
+                  <div
+                    class="sort-group"
+                    role="group"
+                    [attr.aria-label]="localization.evaluations.departmentRanking.sortLabel"
                   >
-                    <span class="action-icon">←</span>
-                    <span>{{t()['btnReject'] || 'Trả về'}}</span>
-                  </button>
+                    <app-ui-select
+                      [options]="statusFilterOptions()"
+                      [value]="statusFilter()"
+                      [ariaLabel]="localization.evaluations.departmentRanking.statusFilterAria"
+                      (valueChange)="onStatusFilterSelected($event)"
+                    />
+                    <app-ui-select
+                      [options]="scoreOrderOptions()"
+                      [value]="scoreOrder()"
+                      [ariaLabel]="localization.evaluations.departmentRanking.sortScoreAria"
+                      (valueChange)="onScoreOrderSelected($event)"
+                    />
+                    <app-ui-select
+                      [options]="compositeSortOptions()"
+                      [value]="compositeSort()"
+                      [ariaLabel]="localization.evaluations.departmentRanking.sortCompositeAria"
+                      (valueChange)="onCompositeSortSelected($event)"
+                    />
+                  </div>
 
-                  <button
-                    type="button"
-                    class="btn-approve"
-                    [disabled]="!canApproveCurrentDept()"
-                    (click)="openApproveModal()"
-                  >
-                    <app-layout-icon name="check" class="action-icon" />
-                    <span>{{t()['btnApprove'] || 'Duyệt'}}</span>
-                  </button>
+                  @if (!isBranchFinalized() && !isPeriodLocked()) {
+                    <div class="single-dept-header-actions">
+                      @if (canEditSingleDepartment()) {
+                        <button
+                          type="button"
+                          class="button button-secondary button-sm"
+                          [disabled]="savingSingleDept() || !singleRankingBoard()"
+                          (click)="saveSingleDepartmentRanking()"
+                        >
+                          <span>
+                            {{savingSingleDept() ? 'Đang lưu...' : t()['btnSaveSingleDept'] || 'Lưu'}}
+                          </span>
+                        </button>
+                      }
+                      <button
+                        type="button"
+                        class="button button-secondary button-sm"
+                        [disabled]="!canRejectCurrentDept() || approvingDept()"
+                        (click)="openRejectModal()"
+                      >
+                        <span>← {{t()['btnReject'] || 'Trả về'}}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="button button-primary button-sm"
+                        [disabled]="!canApproveCurrentDept() || approvingDept()"
+                        [title]="
+                          !isCurrentDeptDmRanked()
+                            ? t()['approveRequiresDmRanked'] ||
+                              'Vui lòng xếp hạng và bấm Lưu cho Trưởng phòng (DM) trước khi chốt phòng.'
+                            : ''
+                        "
+                        (click)="approveCurrentDept()"
+                      >
+                        <app-layout-icon name="check" />
+                        <span>{{approvingDept() ? 'Đang chốt...' : 'Chốt phòng'}}</span>
+                      </button>
+                    </div>
+                  }
                 </div>
-              </header>
-
-              <!-- Position Tabs -->
-              <div class="position-tabs-nav" role="tablist">
-                @for (tab of positionTabs(); track tab.id) {
-                  <button
-                    type="button"
-                    role="tab"
-                    class="position-tab-btn"
-                    [class.active]="tab.id === selectedPositionId()"
-                    [attr.aria-selected]="tab.id === selectedPositionId()"
-                    (click)="selectPosition(tab.id)"
-                  >
-                    <span>{{tab.title}} · {{tab.count}}</span>
-                    @if (tab.hiddenCount > 0) {
-                      <span class="dispute-hidden-tag">
-                        + {{tab.hiddenCount}} {{t()['tabHiddenSuffix'] || 'ẩn'}}
-                      </span>
-                    }
-                  </button>
-                }
               </div>
 
-              <!-- Table Loading or Roster Table -->
-              @if (loadingCalibration()) {
+              <!-- Shared DM Ranking Staff Table Component (editable for BM only after DM submits and before lock) -->
+              @if (loadingSingleBoard() || loadingCalibration()) {
                 <div class="loading-state inner">
                   <div class="spinner"></div>
                   <span>{{t()['loading'] || 'Đang tải dữ liệu xếp hạng...'}}</span>
                 </div>
               } @else {
-                <div class="table-container">
-                  <table class="roster-table">
+                <app-department-ranking-staff-table
+                  [rows]="singleStaffTableRows()"
+                  [adjusting]="canEditSingleDepartment()"
+                  [editable]="canEditSingleDepartment()"
+                  (tierChange)="onSingleTierChange($event)"
+                  (reasonChange)="onSingleReasonChange($event)"
+                  (openEmployee)="navigateToTraceability($event.employeeId)"
+                />
+              }
+            } @else {
+              <!-- All departments view: Accordion Table -->
+              <div class="panel-head-row">
+                <div class="panel-head-col">
+                  <h2 class="panel-title">
+                    Tất cả phòng ban
+                    <span class="dept-sub-info font-mono">
+                      ({{branchOverview()?.departments?.length ?? 0}} phòng ·
+                      {{totalBranchEmployees()}} NV)
+                    </span>
+                  </h2>
+                </div>
+                <div class="all-depts-header-actions">
+                  <app-ui-select
+                    [options]="allDeptSortOptions()"
+                    [value]="allDeptSort()"
+                    [ariaLabel]="t()['sortDeptAria'] || 'Sắp xếp phòng ban'"
+                    (valueChange)="onAllDeptSortSelected($event)"
+                  />
+                  @if (!isBranchFinalized()) {
+                    @if (!isAdjustingBranch()) {
+                      <button
+                        type="button"
+                        class="button button-secondary button-sm"
+                        [disabled]="!hasSubmittedDepartments()"
+                        (click)="startBranchAdjusting()"
+                      >
+                        <span>Điều chỉnh</span>
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="button button-secondary button-sm"
+                        (click)="cancelBranchAdjusting()"
+                      >
+                        <span>Hủy điều chỉnh</span>
+                      </button>
+                    }
+                  }
+                </div>
+              </div>
+
+              <div class="staff-scroll">
+                <table class="ranking-table all-depts-table">
+                  <thead>
+                    <tr>
+                      <th class="stt-col">#</th>
+                      <th>PHÒNG BAN</th>
+                      <th>TRƯỞNG PHÒNG</th>
+                      <th class="num-col">ĐIỂM PE PHÒNG</th>
+                      <th class="num-col">SỐ NV</th>
+                      <th>TRẠNG THÁI</th>
+                      <th class="num-col tier-col-head">A1</th>
+                      <th class="num-col tier-col-head">A2</th>
+                      <th class="num-col tier-col-head">A3</th>
+                      <th class="num-col tier-col-head">B</th>
+                      <th class="num-col tier-col-head">C</th>
+                      <th class="text-center">NHÂN VIÊN</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (dept of sortedAllDepartments(); track dept.departmentId; let i = $index) {
+                      <tr
+                        class="dept-row"
+                        [class.expanded]="isDepartmentExpanded(dept.departmentId)"
+                        (click)="toggleExpandDepartment(dept.departmentId)"
+                      >
+                        <td class="stt-col font-mono">{{i + 1}}</td>
+                        <td class="font-bold">
+                          {{dept.departmentCode}} · {{dept.departmentName}}
+                        </td>
+                        <td>{{dept.managerName || '-'}}</td>
+                        <td class="num-col font-mono font-bold">
+                          @if (dept.evaluatedEmployees > 0) {
+                            <span class="score-with-delta">
+                              <span>{{formatNumber(dept.averageScore, 1)}}</span>
+                              @if (getDeptScoreDelta(dept); as deptDelta) {
+                                <span
+                                  class="delta font-mono"
+                                  [class.delta-good]="deptDelta > 0"
+                                  [class.delta-bad]="deptDelta < 0"
+                                >
+                                  {{formatDelta(deptDelta)}}
+                                </span>
+                              }
+                            </span>
+                          } @else {
+                            -
+                          }
+                        </td>
+                        <td class="num-col font-mono">{{dept.totalEmployees}}</td>
+                        <td>
+                          @if (dept.status === 'APPROVED' || dept.status === 'FINAL') {
+                            <span class="status-badge badge-approved">
+                              <app-layout-icon name="check" class="badge-icon" />
+                              {{t()['statusApproved'] || 'Đã duyệt'}}
+                            </span>
+                          } @else if (dept.status === 'IN_REVIEW') {
+                            <span class="status-badge badge-pending">
+                              {{t()['statusPending'] || 'Chờ duyệt'}}
+                            </span>
+                          } @else {
+                            <span class="status-badge badge-not-submitted">
+                              {{t()['statusNotSubmitted'] || 'Chưa gửi'}}
+                            </span>
+                          }
+                        </td>
+                        <td class="num-col font-mono font-bold tier-val">
+                          {{isDeptSubmitted(dept.status) ? getDeptTierCount(dept, 'A1') : '-'}}
+                        </td>
+                        <td class="num-col font-mono font-bold tier-val">
+                          {{isDeptSubmitted(dept.status) ? getDeptTierCount(dept, 'A2') : '-'}}
+                        </td>
+                        <td class="num-col font-mono font-bold tier-val">
+                          {{isDeptSubmitted(dept.status) ? getDeptTierCount(dept, 'A3') : '-'}}
+                        </td>
+                        <td class="num-col font-mono font-bold tier-val">
+                          {{isDeptSubmitted(dept.status) ? getDeptTierCount(dept, 'B') : '-'}}
+                        </td>
+                        <td class="num-col font-mono font-bold tier-val">
+                          {{isDeptSubmitted(dept.status) ? getDeptTierCount(dept, 'C') : '-'}}
+                        </td>
+                        <td class="text-center">
+                          <button
+                            type="button"
+                            class="button button-secondary button-xs expand-btn"
+                            [title]="
+                              isDepartmentExpanded(dept.departmentId) ? 'Thu gọn' : 'Xem nhân viên'
+                            "
+                            (click)="
+                              $event.stopPropagation(); toggleExpandDepartment(dept.departmentId)
+                            "
+                          >
+                            <span>{{isDepartmentExpanded(dept.departmentId) ? '▲ Thu gọn' : '▼ Xem NV'}}</span>
+                          </button>
+                        </td>
+                      </tr>
+
+                      @if (isDepartmentExpanded(dept.departmentId)) {
+                        <tr class="expanded-detail-row">
+                          <td colspan="12" class="nested-roster-container">
+                            @if (isDeptRosterLoading(dept.departmentId)) {
+                              <div class="loading-state inner">
+                                <div class="spinner"></div>
+                                <span>Đang tải nhân sự phòng {{dept.departmentName}}...</span>
+                              </div>
+                            } @else {
+                              <app-department-ranking-summary-table
+                                [departmentName]="dept.departmentName"
+                                [items]="getDeptSummaryItems(dept.departmentId)"
+                                [isSubmitted]="isDeptSubmitted(dept.status)"
+                                [adjusting]="isAdjustingBranch() && isDeptSubmitted(dept.status)"
+                                [locked]="isBranchFinalized() || !isDeptSubmitted(dept.status)"
+                                [tierChoices]="tierChoices"
+                                [statusLabels]="summaryStatusLabels"
+                                [targetLabel]="localization.evaluations.departmentRanking.colTarget"
+                                [incentiveLabel]="
+                                  localization.evaluations.departmentRanking.colIncentive
+                                "
+                                [riskLabel]="localization.evaluations.departmentRanking.colRisk"
+                                (openEmployee)="navigateToTraceability($event)"
+                                (openDepartment)="openDepartmentDetail(dept.departmentId)"
+                                (tierChange)="onBranchEmpTierChange($event.employeeId, $event.tier)"
+                                (reasonChange)="
+                                  onBranchEmpReasonChange($event.employeeId, $event.reason)
+                                "
+                              />
+                            }
+                          </td>
+                        </tr>
+                      }
+                    } @empty {
+                      <tr>
+                        <td colspan="12" class="empty-table-cell">
+                          Không có phòng ban nào trong chi nhánh.
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </article>
+
+          <!-- Right: Tier Panel (Reusing component app-department-ranking-tier-table) -->
+          <article class="panel tier-panel">
+            <!-- Card 1: Ranking Settings (Branch Ratio Policy + Focus KPIs) -->
+            <section class="period-quota-card ranking-settings-card">
+              <div class="period-quota-header">
+                <div class="period-quota-title-wrap">
+                  <div class="period-quota-title-row">
+                    <h3 class="period-quota-title">
+                      {{t()['rankingSettingsTitle'] || 'Cài đặt xếp hạng'}}
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 1. Focus KPIs Subsection (Top) -->
+              <app-ranking-focus-kpi-card
+                [embedded]="true"
+                [title]="'KPI Trọng tâm của Kỳ'"
+                [badgeText]="
+                  viewMode() === 'single'
+                    ? displayedFocusKpis().length + ' KPI'
+                    : focusKpis().length + '/5 KPI'
+                "
+                [kpis]="displayedFocusKpis()"
+                [emptyText]="
+                  viewMode() === 'single'
+                    ? 'Phòng ban này chưa được giao target cho KPI trọng tâm nào trong kỳ.'
+                    : 'Chưa chọn KPI trọng tâm (không giới hạn điều kiện mở A2/A1).'
+                "
+                [editable]="viewMode() === 'all'"
+                [editing]="isEditingFocusKpis()"
+                [saving]="savingFocusKpis()"
+                [disabled]="isPeriodLocked()"
+                [editTooltip]="
+                  isPeriodLocked()
+                    ? 'Kỳ đánh giá đã qua hoặc đã khóa/chốt'
+                    : 'Chọn KPI trọng tâm của kỳ'
+                "
+                [availableKpis]="availableKpis()"
+                [selectedKpiIds]="focusKpiDraftIds()"
+                (editStart)="startEditFocusKpis()"
+                (editCancel)="cancelEditFocusKpis()"
+                (editSave)="saveFocusKpis()"
+                (toggleKpi)="toggleFocusKpiDraft($event)"
+              />
+
+              <!-- 2. Branch Ratio Policy Subsection (Vertical Table + Save Draft / Send to Depts) -->
+              @if (viewMode() === 'all') {
+                <hr class="settings-divider" />
+
+                <div class="settings-subsection">
+                  <div class="period-quota-header">
+                    <div class="period-quota-title-wrap">
+                      <div class="period-quota-title-row">
+                        <h4 class="settings-subsection-title">
+                          {{t()['ratioPolicyCardTitle'] || 'Chính sách Tỷ lệ % Chung toàn Chi nhánh'}}
+                        </h4>
+                      </div>
+                    </div>
+                  </div>
+
+                  @if (!isPeriodLocked() && ratioSumError(); as rErr) {
+                    <p class="quota-ratio-error" role="alert">{{rErr}}</p>
+                  }
+
+                  <table class="ranking-table tier-table ratio-vertical-table">
                     <thead>
                       <tr>
-                        <th class="th-index">{{t()['colIndex'] || '#'}}</th>
-                        <th class="th-emp">{{t()['colEmployee'] || 'NHÂN VIÊN'}}</th>
-                        <th class="th-score text-right">{{t()['colTotalPe'] || 'TỔNG PE'}}</th>
-                        <th class="th-tier text-center">{{t()['colProposed'] || 'ĐỀ XUẤT'}}</th>
-                        <th class="th-tier text-center">{{t()['colFinalized'] || 'TP CHỐT'}}</th>
-                        <th class="th-reason">
-                          {{t()['colManagerReason'] || 'LÝ DO TRƯỞNG PHÒNG'}}
-                        </th>
+                        <th>{{t()['colTier'] || 'Hạng'}}</th>
+                        <th class="num-col">{{t()['colSystemEval'] || 'Đánh giá hệ thống'}}</th>
+                        <th class="num-col">{{t()['colAllocation'] || 'Phân bổ'}}</th>
+                        <th class="num-col">{{t()['colRatio'] || 'Tỷ lệ'}}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      @for (emp of filteredRoster(); track emp.employeeId; let i = $index) {
-                        <tr class="roster-row">
-                          <td class="td-index">{{i + 1}}</td>
-                          <td class="td-emp">
-                            <button
-                              type="button"
-                              class="employee-link-btn"
-                              (click)="navigateToTraceability(emp.employeeId)"
-                              [title]="'Xem chi tiết điểm của ' + emp.fullName"
-                            >
-                              <span class="emp-avatar-initial">{{emp.fullName.charAt(0)}}</span>
-                              <div class="emp-meta">
-                                <span class="emp-name">{{emp.fullName}}</span>
-                                <span class="emp-code">{{emp.employeeCode}}</span>
-                              </div>
-                              <span class="nav-arrow">↗</span>
-                            </button>
-                          </td>
-                          <td class="td-score text-right">
-                            <span class="score-value">{{formatScore(emp.totalScore)}}</span>
-                          </td>
-                          <td class="td-tier text-center">
-                            <span class="tier-pill tier-proposed">{{emp.proposedTier}}</span>
-                          </td>
-                          <td class="td-tier text-center">
-                            <div class="final-tier-cell">
-                              <span
-                                class="tier-pill tier-final"
-                                [attr.data-tier]="emp.calibratedTier"
-                              >
-                                {{emp.calibratedTier}}
-                              </span>
-                              @if (emp.proposedTier !== emp.calibratedTier) {
-                                <span
-                                  class="adjusted-marker"
-                                  title="Đã được Trưởng phòng điều chỉnh tier"
-                                  >≠</span
-                                >
-                              }
-                            </div>
-                          </td>
-                          <td class="td-reason">
-                            <span class="reason-text" [title]="emp.adjustmentReason || ''">
-                              {{emp.adjustmentReason || '-'}}
-                            </span>
-                          </td>
-                        </tr>
-                      } @empty {
+                      @for (item of ratioTierRows(); track item.tier) {
                         <tr>
-                          <td colspan="6" class="empty-table-cell">
-                            {{t()['emptyEmployees'] || 'Không có nhân viên nào trong danh mục này.'}}
+                          <td>
+                            <span class="tier-badge" [class]="item.badgeClass">{{item.tier}}</span>
                           </td>
+                          <td class="num-col font-mono">{{item.realtimeCount}}</td>
+                          <td class="num-col">
+                            @if (isPeriodLocked()) {
+                              <span class="font-mono font-bold">{{item.draftCount}}</span>
+                            } @else {
+                              <div class="ratio-input-cell">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  class="period-quota-input ratio-vertical-input"
+                                  [value]="item.draftCount"
+                                  [attr.aria-label]="'Phân bổ hạng ' + item.tier"
+                                  (keydown)="onAllocationKeyDown($event)"
+                                  (input)="onAllocationCountChange(item.tier, $any($event.target))"
+                                />
+                              </div>
+                            }
+                          </td>
+                          <td class="num-col font-mono">{{item.convertedPercent}}%</td>
                         </tr>
                       }
                     </tbody>
+                    <tfoot>
+                      <tr>
+                        <td>Tổng cộng</td>
+                        <td class="num-col font-mono">{{realtimeStaffTotal()}}</td>
+                        <td
+                          class="num-col font-mono"
+                          [class.text-over-quota]="!isPeriodLocked() && !!ratioSumError()"
+                        >
+                          {{allocationCountTotal()}}
+                        </td>
+                        <td class="num-col font-mono">{{convertedRatioTotal()}}%</td>
+                      </tr>
+                    </tfoot>
                   </table>
-                </div>
 
-                <!-- Quota Distribution Summary Bar -->
-                @if (calibrationData()?.quota; as quota) {
-                  <div class="quota-summary-bar">
-                    <span class="quota-label">{{t()['quotaRatioPrefix'] || 'So với phân bổ tier:'}}</span>
-                    <div class="quota-badges">
-                      <div class="quota-pill">
-                        <span class="tier-name">A:</span>
-                        <span class="tier-counts"
-                          >{{quota.calibratedTierACount}}/{{quota.maxTierAQuota}} ({{quota.calibratedTierAPercent}}%)</span
-                        >
+                  <div class="tolerance-config-row">
+                    <label for="branch-tolerance-input" class="tolerance-config-label">
+                      {{t()['toleranceLabel'] || 'Ngưỡng chênh lệch cho phép (±%)'}}
+                    </label>
+                    @if (isPeriodLocked()) {
+                      <span class="tolerance-static-val font-mono">±{{toleranceDraft()}}%</span>
+                    } @else {
+                      <div class="tolerance-input-wrap">
+                        <input
+                          id="branch-tolerance-input"
+                          type="number"
+                          min="5"
+                          max="10"
+                          step="1"
+                          class="period-quota-input tolerance-input"
+                          [value]="toleranceDraft()"
+                          (keydown)="onAllocationKeyDown($event)"
+                          (input)="onToleranceChange($any($event.target))"
+                          (blur)="onToleranceBlur($any($event.target))"
+                        />
+                        <span class="tolerance-suffix font-mono">%</span>
                       </div>
-                      <div class="quota-pill">
-                        <span class="tier-name">B:</span>
-                        <span class="tier-counts"
-                          >{{quota.calibratedTierBCount}} ({{quota.calibratedTierBPercent}}%)</span
-                        >
-                      </div>
-                      <div class="quota-pill">
-                        <span class="tier-name">C:</span>
-                        <span class="tier-counts"
-                          >{{quota.calibratedTierCCount}} ({{quota.calibratedTierCPercent}}%)</span
-                        >
-                      </div>
-                      <div class="quota-pill">
-                        <span class="tier-name">D:</span>
-                        <span class="tier-counts"
-                          >{{quota.calibratedTierDCount}} ({{quota.calibratedTierDPercent}}%)</span
-                        >
-                      </div>
-                    </div>
-
-                    <span
-                      class="quota-match-status"
-                      [ngClass]="quota.isCompliant ? 'match-ok' : 'match-exceeded'"
-                    >
-                      @if (quota.isCompliant) {
-                        <app-layout-icon name="check" class="badge-icon" />
-                        {{t()['quotaMatched'] || 'Khớp'}}
-                      } @else {
-                        {{t()['quotaExceeded'] || 'Vượt hạn ngạch'}}
-                      }
-                    </span>
+                    }
                   </div>
-                }
 
-                <!-- Footnote -->
-                <div class="roster-footnote">
-                  <span class="info-icon">ℹ</span>
-                  <span>{{t()['footnote'] ||
-                      'Giám đốc chi nhánh chỉ Duyệt hoặc Trả về, không sửa tier trực tiếp. Bấm tên nhân viên → SCR-PRF-05 (truy vết điểm).'}}</span>
+                  @if (!isPeriodLocked()) {
+                    <div class="settings-footer-actions">
+                      <button
+                        type="button"
+                        class="button button-secondary button-sm"
+                        [disabled]="savingRatioConfig() || !!ratioSumError()"
+                        (click)="saveRatioConfig(false)"
+                      >
+                        <span>{{t()['btnSaveRatioDraft'] || 'Lưu'}}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="button button-primary button-sm"
+                        [disabled]="savingRatioConfig() || !!ratioSumError()"
+                        (click)="saveRatioConfig(true)"
+                      >
+                        <span>{{t()['btnSendToDepts'] || 'Gửi phòng'}}</span>
+                      </button>
+                    </div>
+                  }
                 </div>
               }
-            } @else {
-              <div class="no-selection-panel">
-                <p>
-                  {{t()['emptyDepartments'] || 'Vui lòng chọn một phòng ban để xem xếp hạng.'}}
-                </p>
-              </div>
+            </section>
+
+            @if (viewMode() === 'all') {
+              <!-- Card 2: System Notifications (Status-driven messages, no Close-Period error block) -->
+              <section class="period-quota-card branch-message-card">
+                <div class="period-quota-header">
+                  <div class="period-quota-title-wrap">
+                    <div class="period-quota-title-row">
+                      <h3 class="period-quota-title">
+                        {{t()['systemNotificationsTitle'] || 'Thông báo hệ thống'}}
+                      </h3>
+                      <span
+                        class="quota-indicator-badge font-mono"
+                        [class.badge-balanced]="
+                          isPeriodLocked() || branchFinalizeWarnings().length === 0
+                        "
+                        [class.badge-over]="
+                          !isPeriodLocked() && branchFinalizeWarnings().length > 0
+                        "
+                      >
+                        <span>
+                          @if (isPeriodLocked()) {
+                            {{t()['statusLocked'] || 'Đã khóa'}}
+                          } @else if (branchFinalizeWarnings().length > 0) {
+                            {{branchFinalizeWarnings().length}} cảnh báo
+                          } @else if (isPeriodPublished() && canClosePeriod()) {
+                            {{t()['statusReadyToClose'] || 'Sẵn sàng đóng kỳ'}}
+                          } @else {
+                            {{t()['statusReady'] || 'Sẵn sàng'}}
+                          }
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                @if (isPeriodLocked()) {
+                  <p class="branch-message-ok">
+                    {{t()['staticLockedNotice'] ||
+                        'Kỳ đánh giá đã Đóng/Khóa cứng — mọi dữ liệu đang ở chế độ tĩnh (chỉ xem & xuất Excel).'}}
+                  </p>
+                } @else if (branchFinalizeWarnings().length > 0) {
+                  <ul class="branch-message-list">
+                    @for (warn of branchFinalizeWarnings(); track $index) {
+                      <li class="branch-message-item">{{warn}}</li>
+                    }
+                  </ul>
+                } @else if (isPeriodPublished() && canClosePeriod()) {
+                  <p class="branch-message-ok">
+                    {{t()['closeReadyText'] ||
+                        '100% đánh giá đã ở trạng thái Final. Có thể bấm Đóng kỳ (Khóa cứng).'}}
+                  </p>
+                } @else {
+                  <p class="branch-message-ok">
+                    {{t()['publishReadyText'] ||
+                        'Tất cả điều kiện đã đạt. Có thể bấm Publish toàn kỳ sang Final.'}}
+                  </p>
+                }
+              </section>
             }
-          </section>
-        </div>
+
+            @if (viewMode() === 'single') {
+              @if (selectedDepartment()?.departmentDeviationReason; as devReason) {
+                <div class="quota-warning-banner dm-deviation-banner" role="status">
+                  <app-layout-icon name="riskEvents" class="warning-icon" />
+                  <div class="warning-body">
+                    <strong>
+                      {{t()['departmentDeviationReasonBanner'] ||
+                          'Giải trình lệch tỷ lệ từ Trưởng phòng:'}}
+                      {{(selectedDepartment()?.exceededRatioTiers ?? []).join(', ')}}
+                    </strong>
+                    <p>{{devReason}}</p>
+                  </div>
+                </div>
+              }
+
+              <app-department-ranking-tier-table
+                [title]="'Phân bố xếp hạng phòng'"
+                [tierTableRows]="tierTableRows()"
+                [totalSlots]="totalQuotaSlots()"
+                [totalActual]="totalQuotaActual()"
+                [allSlotsFilled]="allSlotsFilled()"
+                [sendBlockers]="tierBlockers()"
+                [canSend]="true"
+                [showBlockers]="false"
+                [editable]="false"
+                [emptyValue]="'-'"
+              />
+            }
+          </article>
+        </section>
       }
     </main>
   </div>
 </div>
 
-<!-- Reject Modal (SCR-EVL-03-D1) -->
+<!-- Reject Modal -->
 @if (isRejectModalOpen()) {
   <div
     animate.leave="g54-leave-fade"
@@ -395,7 +806,7 @@
       <footer class="modal-footer">
         <button
           type="button"
-          class="btn-secondary"
+          class="button button-secondary"
           (click)="closeRejectModal()"
           [disabled]="rejectSubmitting()"
         >
@@ -403,7 +814,7 @@
         </button>
         <button
           type="button"
-          class="btn-danger-confirm"
+          class="button button-primary"
           [disabled]="rejectSubmitting() || rejectReason().trim().length < 10"
           (click)="submitRejectDepartment()"
         >
@@ -471,7 +882,7 @@
       <footer class="modal-footer">
         <button
           type="button"
-          class="btn-secondary"
+          class="button button-secondary"
           (click)="closeApproveModal()"
           [disabled]="approveSubmitting()"
         >
@@ -479,7 +890,7 @@
         </button>
         <button
           type="button"
-          class="btn-success-confirm"
+          class="button button-primary"
           [disabled]="approveSubmitting()"
           (click)="submitApproveDepartment()"
         >
@@ -562,7 +973,7 @@
       <footer class="modal-footer">
         <button
           type="button"
-          class="btn-secondary"
+          class="button button-secondary"
           (click)="closeLockModal()"
           [disabled]="lockSubmitting()"
         >
@@ -570,7 +981,7 @@
         </button>
         <button
           type="button"
-          class="btn-primary-confirm"
+          class="button button-primary"
           [disabled]="lockSubmitting()"
           (click)="submitLockPeriod()"
         >
@@ -583,11 +994,3 @@
     </div>
   </div>
 }
-
-<!-- Pre-Close Check Modal Component (SCR-EVL-03-M1) -->
-<app-pre-close-check-modal
-  [isOpen]="isPreCloseModalOpen()"
-  [periodId]="periodId()"
-  (closeModal)="closePreCloseModal()"
-  (continuePublish)="onPreCloseContinuePublish()"
-/>

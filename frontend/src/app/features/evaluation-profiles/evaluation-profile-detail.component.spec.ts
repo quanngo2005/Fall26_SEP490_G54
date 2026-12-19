@@ -1,8 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/auth.service';
 import {
@@ -11,6 +10,7 @@ import {
   EvaluationProfileListItem,
 } from '../../core/evaluation-profile.models';
 import { EvaluationProfileDetailComponent } from './evaluation-profile-detail.component';
+import { provideRouteState } from '../../core/route-state.testing';
 
 const url = `${environment.apiUrl}/evaluation-profiles`;
 
@@ -28,12 +28,12 @@ const leaf = (kpiDefinitionId: string, weightPercent: number): EvaluationProfile
 
 const detail = (over: Partial<EvaluationProfileDetail>): EvaluationProfileDetail => ({
   id: 'p2',
-  code: 'EP-TELLER',
-  name: 'Teller profile',
+  code: 'EP-SALES',
+  name: 'Sales profile',
   description: null,
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 2,
   effectiveFrom: '2026-10-01',
   effectiveTo: '2026-12-31',
@@ -60,11 +60,11 @@ const detail = (over: Partial<EvaluationProfileDetail>): EvaluationProfileDetail
 
 const listItem = (over: Partial<EvaluationProfileListItem>): EvaluationProfileListItem => ({
   id: 'p1',
-  code: 'EP-TELLER',
-  name: 'Teller profile v1',
+  code: 'EP-SALES',
+  name: 'Sales profile v1',
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 1,
   effectiveFrom: '2026-07-01',
   effectiveTo: '2026-09-30',
@@ -86,10 +86,16 @@ interface DetailInternals {
   actionError(): string | null;
   rejecting(): boolean;
   canDecide(): boolean;
+  canSubmit(): boolean;
+  canEdit(): boolean;
+  formOpen(): boolean;
   criteria(): { kpi: string; weight: number; previous: number | null }[];
   criteriaTotal(): number;
   reason: string;
   approve(): void;
+  submitForApproval(): void;
+  openEdit(): void;
+  closeEdit(): void;
   openReject(): void;
   reject(): void;
   reasonValid(): boolean;
@@ -109,13 +115,7 @@ describe('EvaluationProfileDetailComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
-        {
-          provide: ActivatedRoute,
-          useValue: {
-            paramMap: of(convertToParamMap({ id })),
-            snapshot: { paramMap: convertToParamMap({ id }) },
-          },
-        },
+        ...provideRouteState({ profileId: id }).providers,
         {
           provide: AuthService,
           useValue: {
@@ -167,7 +167,7 @@ describe('EvaluationProfileDetailComponent', () => {
     load(http, detail({}));
     fixture.detectChanges();
 
-    expect(element.textContent).toContain('Teller profile');
+    expect(element.textContent).toContain('Sales profile');
     expect(component.criteria().map((row) => [row.kpi, row.weight])).toEqual([
       ['KPI k1', 60],
       ['KPI k2', 40],
@@ -292,5 +292,56 @@ describe('EvaluationProfileDetailComponent', () => {
     expect(component.actionError()).toBe('Profile is no longer pending.');
     expect(component.acting()).toBeFalse();
     expect(component.rejecting()).toBeTrue();
+  });
+
+  it('lets a holder of kpi:manage submit a draft or rejected profile for approval', () => {
+    const draft = setup(['kpi:manage']);
+    load(draft.http, detail({ status: 'DRAFT' }));
+    expect(draft.component.canSubmit()).toBeTrue();
+
+    draft.component.submitForApproval();
+    const submit = draft.http.expectOne(`${url}/p2/status`);
+    expect(submit.request.method).toBe('PATCH');
+    expect(submit.request.body).toEqual({ status: 'PENDING_APPROVAL' });
+    submit.flush({ success: true });
+    load(draft.http, detail({ status: 'PENDING_APPROVAL' }));
+    expect(draft.component.profile()?.status).toBe('PENDING_APPROVAL');
+    TestBed.resetTestingModule();
+
+    const rejected = setup(['kpi:manage']);
+    load(rejected.http, detail({ status: 'REJECTED' }));
+    expect(rejected.component.canSubmit()).toBeTrue();
+    TestBed.resetTestingModule();
+
+    const noPerm = setup(['evaluation-profile:approve']);
+    load(noPerm.http, detail({ status: 'DRAFT' }));
+    expect(noPerm.component.canSubmit()).toBeFalse();
+    noPerm.component.submitForApproval();
+    noPerm.http.expectNone(`${url}/p2/status`);
+  });
+
+  it('lets a holder of kpi:manage edit a non-active, non-expired profile from detail', () => {
+    const draft = setup(['kpi:manage']);
+    load(draft.http, detail({ status: 'DRAFT', effectiveTo: null }));
+    expect(draft.component.canEdit()).toBeTrue();
+    draft.component.openEdit();
+    expect(draft.component.formOpen()).toBeTrue();
+    draft.component.closeEdit();
+    expect(draft.component.formOpen()).toBeFalse();
+    TestBed.resetTestingModule();
+
+    const active = setup(['kpi:manage']);
+    load(active.http, detail({ status: 'ACTIVE', effectiveTo: null }));
+    expect(active.component.canEdit()).toBeFalse();
+
+    TestBed.resetTestingModule();
+    const pending = setup(['kpi:manage']);
+    load(pending.http, detail({ status: 'PENDING_APPROVAL', effectiveTo: null }));
+    expect(pending.component.canEdit()).toBeFalse();
+    TestBed.resetTestingModule();
+
+    const expired = setup(['kpi:manage']);
+    load(expired.http, detail({ status: 'DRAFT', effectiveTo: '2020-01-01' }));
+    expect(expired.component.canEdit()).toBeFalse();
   });
 });

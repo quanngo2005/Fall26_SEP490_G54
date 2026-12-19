@@ -80,7 +80,6 @@
                       <th class="col-manager" scope="col">
                         {{localization.department.colManager}}
                       </th>
-                      <th class="col-num" scope="col">{{localization.department.colGdv}}</th>
                       <th class="col-num" scope="col">{{localization.department.colCvbh}}</th>
                       <th class="col-num" scope="col">{{localization.department.colTotal}}</th>
                     </tr>
@@ -103,13 +102,12 @@
                         <td class="col-manager">
                           {{dept.managerName ?? localization.department.notAvailable}}
                         </td>
-                        <td class="col-num">{{number(dept.tellerCount)}}</td>
                         <td class="col-num">{{number(dept.salesCount)}}</td>
                         <td class="col-num col-primary">{{number(dept.employeeCount)}}</td>
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="6" class="ui-empty-cell empty-cell">
+                        <td colspan="5" class="ui-empty-cell empty-cell">
                           {{keyword || status
                               ? localization.department.noMatches
                               : localization.department.noDepartments}}

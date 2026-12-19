@@ -14,6 +14,7 @@ export const RECONCILIATION_REASONS = [
   'KPI_AGGREGATION_NOT_SUPPORTED',
   'PERIOD_LOCKED',
   'REFERRER_NOT_CREDITED',
+  'NO_IMPORT_TIMEOUT',
 ] as const;
 
 export type ReconciliationReason = (typeof RECONCILIATION_REASONS)[number];

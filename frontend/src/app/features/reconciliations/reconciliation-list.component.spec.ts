@@ -27,7 +27,7 @@ const item = (over: Partial<ReconciliationItem> = {}): ReconciliationItem => ({
   employeeId: 'e1',
   employeeCode: 'NV0231',
   employeeName: 'N.M.Anh',
-  jobTitle: 'Teller',
+  jobTitle: 'RM Khách hàng cá nhân',
   departmentId: 'd1',
   departmentName: 'Phòng Dịch vụ KH',
   customerCif: 'CIF0012345',
@@ -53,7 +53,7 @@ const list = (items: ReconciliationItem[], totalCount = items.length) =>
         { id: 'd1', name: 'Phòng Dịch vụ KH' },
         { id: 'd2', name: 'Phòng Bán lẻ' },
       ],
-      jobPositions: [{ id: 'j1', title: 'Teller' }],
+      jobPositions: [{ id: 'j1', title: 'RM Khách hàng cá nhân' }],
       products: [{ code: 'TD_CLASSIC', name: 'Tiền gửi' }],
       reasons: ['EMPLOYEE_MISMATCH', 'NO_IMPORTED_TRANSACTION'],
     },
@@ -114,7 +114,7 @@ describe('ReconciliationListComponent', () => {
     const request = http.expectOne((r) => r.url === url);
     expect(request.request.params.get('periodId')).toBe('p1');
     expect(request.request.params.get('page')).toBe('1');
-    request.flush(list([item()]));
+    request.flush(list([item(), item({ id: 'r2', amount: 2_500_000_000 })]));
     fixture.detectChanges();
     const body = text(fixture);
 
@@ -126,6 +126,7 @@ describe('ReconciliationListComponent', () => {
     expect(body).toContain('GD-20261021-0174');
     expect(body).toContain('CIF0012345');
     expect(body).toContain('50.000.000');
+    expect(body).toContain('2,5 tỷ');
     expect(body).toContain('Không khớp');
     expect(body).toContain('Sai nhân viên');
     expect(body).not.toContain('Refer ID');
@@ -207,16 +208,20 @@ describe('ReconciliationListComponent', () => {
     request.flush(list([item()]));
   }));
 
-  it('keeps the filters in the address', () => {
+  it('keeps readable filters in the address and record ids in the navigation state', () => {
     const fixture = open();
     navigate.calls.reset();
 
     cards(fixture)[2].click();
     http.expectOne((r) => r.url === url).flush(list([]));
 
-    const extras = navigate.calls.mostRecent().args[1] as { queryParams: Record<string, string> };
+    const extras = navigate.calls.mostRecent().args[1] as {
+      queryParams: Record<string, string>;
+      state: Record<string, string>;
+    };
     expect(extras.queryParams['status']).toBe('IN_REVIEW');
-    expect(extras.queryParams['period']).toBe('p1');
+    expect(extras.queryParams['period']).toBeUndefined();
+    expect(extras.state['period']).toBe('p1');
   });
 
   it('says there is nothing to show instead of an error', () => {
@@ -245,7 +250,9 @@ describe('ReconciliationListComponent', () => {
 
     (fixture.nativeElement.querySelector('tbody tr') as HTMLElement).click();
 
-    expect(navigate).toHaveBeenCalledWith(['/reconciliations', 'r1']);
+    expect(navigate).toHaveBeenCalledWith(['/reconciliations/detail'], {
+      state: { reconciliationId: 'r1' },
+    });
   });
 
   it('offers the department filter when more than one department is in view', () => {

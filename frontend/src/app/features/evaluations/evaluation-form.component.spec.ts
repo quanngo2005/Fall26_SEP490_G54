@@ -197,6 +197,7 @@ describe('EvaluationFormComponent', () => {
   ) {
     api.form.and.returnValue(form instanceof HttpErrorResponse ? throwError(() => form) : of(form));
     api.departmentEmployees.and.returnValue(of(roster.map(rosterRow)));
+    api.getPeriodFocusKpis.and.returnValue(of({ periodId: 'period-1', focusKpis: [] }));
     fixture = TestBed.createComponent(EvaluationFormComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -210,6 +211,7 @@ describe('EvaluationFormComponent', () => {
       'form',
       'submit',
       'departmentEmployees',
+      'getPeriodFocusKpis',
       'periods',
       'exportEvaluationForm',
       'submitToBranch',
@@ -250,6 +252,36 @@ describe('EvaluationFormComponent', () => {
     expect(body).toContain('Deposits');
     expect(body).toContain('New customers');
     expect(body).toContain('RSK-1');
+  });
+
+  it('formats target and actual values in billions for VND and VNĐ units', async () => {
+    TestBed.inject(I18nService).setLanguage('vi');
+    const [deposit, customers] = quantitativeGroup.kpiItems;
+    await create(
+      buildForm({
+        criteriaGroups: [
+          {
+            ...quantitativeGroup,
+            kpiItems: [
+              { ...deposit, unit: 'vnd', targetValue: 2_500_000_000, actualValue: 1_000_000_000 },
+              {
+                ...deposit,
+                kpiDefinitionId: 'k3',
+                unit: 'vnđ',
+                targetValue: 3_000_000_000,
+                actualValue: 1_250_000_000,
+              },
+              { ...customers, targetValue: 20, actualValue: 12.5 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const body = (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ');
+    expect(body).toContain('1 tỷ / 2,5 tỷ vnd');
+    expect(body).toContain('1,25 tỷ / 3 tỷ vnđ');
+    expect(body).toContain('12.5 / 20 clients');
   });
 
   it('does not show any qualitative input', async () => {
@@ -360,9 +392,9 @@ describe('EvaluationFormComponent', () => {
     expect(header).toEqual([
       labels.colKpiItem,
       labels.colWeight,
-      labels.colTarget,
-      labels.colActual,
-      labels.colAchievement,
+      labels.colActualTarget,
+      labels.colBaselinePoints,
+      labels.colActualPoints,
       labels.colScore,
     ]);
   });
@@ -606,12 +638,12 @@ describe('EvaluationFormComponent', () => {
 
     it('shows the previous period delta in the KPI pill', async () => {
       await create();
-      expect(component.weightedPillText()).toContain('3');
+      expect(component.scorePillText()).toContain('3');
     });
 
-    it('shows a dash when there is no previous period', async () => {
+    it('hides the KPI pill when there is no previous period', async () => {
       await create(buildForm({ previousPeriod: null }));
-      expect(component.weightedPillText()).toBe(emptyValue());
+      expect(component.scorePillText()).toBeNull();
     });
 
     it('renders criteria summary and SLA summary from the API instead of placeholders', async () => {
@@ -698,6 +730,13 @@ describe('EvaluationFormComponent', () => {
         text().completeLockedNotice,
       );
     });
+
+    it('hides save draft and complete buttons when canEdit is false (self-evaluation or Team Lead)', async () => {
+      await create(buildForm({ canEdit: false, canComplete: false }));
+      const content = fixture.nativeElement.textContent ?? '';
+      expect(content).not.toContain(text().btnSaveDraft);
+      expect(content).not.toContain(text().btnComplete);
+    });
   });
 
   describe('localization', () => {
@@ -721,5 +760,40 @@ describe('EvaluationFormComponent', () => {
     await create();
     component.onBackToList();
     expect(router.navigate).toHaveBeenCalledWith(['/evaluations']);
+  });
+
+  it('selects active period matching today when switching period type', async () => {
+    await create();
+    const today = new Date();
+    const currentMonthCode = `${today.getFullYear()}-M${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const startOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
+    const endOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-28`;
+
+    component.periods.set([
+      {
+        id: 'past-month',
+        code: '2025-M01',
+        name: 'Tháng 1/2025',
+        startDate: '2025-01-01',
+        endDate: '2025-01-31',
+        periodType: 'MONTH',
+        status: 'LOCKED',
+        isActive: false,
+      },
+      {
+        id: 'current-month-id',
+        code: currentMonthCode,
+        name: 'Tháng Hiện Tại',
+        startDate: startOfMonth,
+        endDate: endOfMonth,
+        periodType: 'MONTH',
+        status: 'OPEN',
+        isActive: true,
+      },
+    ]);
+
+    api.form.calls.reset();
+    component.onPeriodTypeChange('MONTH');
+    expect(api.form).toHaveBeenCalledWith('e2', 'current-month-id');
   });
 });

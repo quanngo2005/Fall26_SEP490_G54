@@ -6,6 +6,7 @@ import { environment } from '../../../environments/environment';
 import {
   EvaluationProfileDetail,
   EvaluationProfileItem,
+  EvaluationProfileListItem,
 } from '../../core/evaluation-profile.models';
 import { EvaluationProfileFormDialogComponent } from './evaluation-profile-form-dialog.component';
 import { ProfileRow } from './evaluation-profile-tree';
@@ -26,12 +27,12 @@ const leaf = (kpiDefinitionId: string, weightPercent: number): EvaluationProfile
 
 const stored = (over: Partial<EvaluationProfileDetail> = {}): EvaluationProfileDetail => ({
   id: 'p1',
-  code: 'EP-TELLER',
-  name: 'Teller profile',
+  code: 'EP-SALES',
+  name: 'Sales profile',
   description: 'About',
   jobPositionId: 'j1',
-  jobPositionCode: 'TELLER',
-  jobPositionTitle: 'Teller',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   version: 1,
   effectiveFrom: '2026-10-01',
   effectiveTo: '2026-12-31',
@@ -82,8 +83,12 @@ interface FormInternals {
   total(): number;
   periodInvalid(): boolean;
   valid(): boolean;
+  canSubmitOnSave(): boolean;
+  canSubmit(): boolean;
+  existingVersion(): EvaluationProfileListItem | undefined;
+  conflictingProfiles(): EvaluationProfileListItem[];
   changeText(): string;
-  save(): void;
+  save(submitForApproval?: boolean): void;
 }
 
 describe('EvaluationProfileFormDialogComponent', () => {
@@ -100,9 +105,16 @@ describe('EvaluationProfileFormDialogComponent', () => {
       pageSize: 100,
     },
   };
-  const positions = { success: true, data: [{ id: 'j1', code: 'TELLER', title: 'Teller' }] };
+  const positions = {
+    success: true,
+    data: [{ id: 'j1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
+  };
 
-  function setup(profileId: string | null, profile?: EvaluationProfileDetail | 'error') {
+  function setup(
+    profileId: string | null,
+    profile?: EvaluationProfileDetail | 'error',
+    existing: EvaluationProfileListItem[] = [],
+  ) {
     TestBed.configureTestingModule({
       imports: [EvaluationProfileFormDialogComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -126,6 +138,12 @@ describe('EvaluationProfileFormDialogComponent', () => {
       else req.flush({ success: true, data: profile ?? stored() });
     } else {
       http.expectOne(`${api}/employees/job-positions`).flush(positions);
+      http
+        .expectOne((r) => r.url === `${api}/evaluation-profiles`)
+        .flush({
+          success: true,
+          data: { items: existing, totalCount: existing.length, page: 1, pageSize: 100 },
+        });
     }
     fixture.detectChanges();
     const component = fixture.componentInstance as unknown as FormInternals;
@@ -143,11 +161,61 @@ describe('EvaluationProfileFormDialogComponent', () => {
     http.verify();
   });
 
+  it('warns about an existing version, duplicate start and overlapping active profile', () => {
+    const other = {
+      ...stored(),
+      id: 'other',
+      code: 'OTHER',
+      status: 'ACTIVE',
+      itemCount: 1,
+    } as EvaluationProfileListItem;
+    const version = {
+      ...stored(),
+      id: 'version',
+      version: 2,
+      status: 'INACTIVE',
+      itemCount: 1,
+    } as EvaluationProfileListItem;
+    const { component } = setup(null, undefined, [other, version]);
+    component.jobPositionId = 'j1';
+    component.code = 'ep-sales';
+    component.effectiveFrom = '2026-11-01';
+    expect(component.existingVersion()?.version).toBe(2);
+    expect(component.conflictingProfiles().map((item) => item.id)).toEqual(['other']);
+    component.effectiveFrom = '2026-10-01';
+    expect(component.conflictingProfiles().map((item) => item.id)).toEqual(['other', 'version']);
+  });
+
+  it('does not promise a new version when the existing code belongs to another position', async () => {
+    const version = {
+      ...stored({ jobPositionId: 'other-position' }),
+      version: 2,
+      itemCount: 1,
+    } as EvaluationProfileListItem;
+    const { fixture, http } = setup(null, undefined, [version]);
+    await fixture.whenStable();
+    const position: HTMLSelectElement = fixture.nativeElement.querySelector('#profile-position');
+    position.value = 'j1';
+    position.dispatchEvent(new Event('change'));
+    const code: HTMLInputElement = fixture.nativeElement.querySelector('#profile-code');
+    code.value = 'EP-SALES';
+    code.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const warning: HTMLElement | null = fixture.nativeElement.querySelector(
+      '.field-error[role="status"]',
+    );
+    expect(warning?.textContent).toContain('EP-SALES');
+    expect(warning?.textContent).toContain('RM Khách hàng cá nhân');
+    expect(fixture.nativeElement.textContent).not.toContain('lưu sẽ tạo phiên bản 3');
+    http.verify();
+  });
+
   it('edits: fills the form from the stored profile and keeps a deactivated KPI selectable', () => {
     const { http, component } = setup('p1');
 
     expect(component.isEdit).toBeTrue();
-    expect(component.name).toBe('Teller profile');
+    expect(component.name).toBe('Sales profile');
     expect(component.rows().map((row) => [row.group, row.kpiDefinitionId, row.weight])).toEqual([
       ['Sales', 'k1', 60],
       ['Sales', 'k9', 40],
@@ -210,8 +278,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
     const { component } = setup(null);
     expect(component.valid()).toBeFalse();
 
-    component.name = 'Teller';
-    component.code = 'EP-TELLER';
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     expect(component.valid()).toBeTrue();
@@ -232,8 +300,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
 
   it('rejects an end date before the start date', () => {
     const { component } = setup(null);
-    component.name = 'Teller';
-    component.code = 'EP-TELLER';
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     component.effectiveTo = '2026-09-30';
@@ -244,8 +312,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
 
   it('creates with the trimmed code and name and the rebuilt tree, then reports it saved', () => {
     const { http, component, saved } = setup(null);
-    component.name = '  Teller  ';
-    component.code = ' EP-TELLER ';
+    component.name = '  Sales  ';
+    component.code = ' EP-SALES ';
     component.jobPositionId = 'j1';
     component.effectiveFrom = '2026-10-01';
     component.addRow();
@@ -256,8 +324,8 @@ describe('EvaluationProfileFormDialogComponent', () => {
     component.save();
     const req = http.expectOne(`${api}/evaluation-profiles`);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body.code).toBe('EP-TELLER');
-    expect(req.request.body.name).toBe('Teller');
+    expect(req.request.body.code).toBe('EP-SALES');
+    expect(req.request.body.name).toBe('Sales');
     expect(req.request.body.effectiveTo).toBeNull();
     expect(req.request.body.items[0].children[0].kpiDefinitionId).toBe('k1');
     expect(component.saving()).toBeTrue();
@@ -314,5 +382,53 @@ describe('EvaluationProfileFormDialogComponent', () => {
     component.setWeight(0, 50);
 
     expect(component.changeText()).toContain('1');
+  });
+
+  it('saves and submits when total weight is 100, and blocks submit when total weight is not 100', () => {
+    const { http, component, saved } = setup(null);
+    component.name = 'Sales';
+    component.code = 'EP-SALES';
+    component.jobPositionId = 'j1';
+    component.effectiveFrom = '2026-10-01';
+    component.addRow();
+    component.setGroup(0, 'Sales');
+    component.setKpi(0, 'k1');
+    component.setWeight(0, 60);
+
+    expect(component.canSubmitOnSave()).toBeTrue();
+    expect(component.canSubmit()).toBeFalse();
+    component.save(true);
+    http.expectNone(`${api}/evaluation-profiles`);
+
+    component.setWeight(0, 100);
+    expect(component.canSubmit()).toBeTrue();
+    component.save(true);
+
+    const create = http.expectOne(`${api}/evaluation-profiles`);
+    create.flush({ success: true, data: stored({ id: 'p-new' }) });
+    const submit = http.expectOne(`${api}/evaluation-profiles/p-new/status`);
+    expect(submit.request.method).toBe('PATCH');
+    expect(submit.request.body).toEqual({ status: 'PENDING_APPROVAL' });
+    submit.flush({ success: true });
+
+    expect(saved).toHaveBeenCalledWith({ submitted: true });
+    http.verify();
+  });
+
+  it('reports submitError while closing when create succeeds but submit fails', () => {
+    const { http, component, saved } = setup('p1');
+    expect(component.canSubmitOnSave()).toBeTrue();
+
+    component.save(true);
+    http.expectOne(`${api}/evaluation-profiles/p1`).flush({ success: true, data: stored() });
+    http
+      .expectOne(`${api}/evaluation-profiles/p1/status`)
+      .flush(
+        { success: false, message: 'Tree invalid.' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    expect(saved).toHaveBeenCalledWith({ submitted: false, submitError: 'Tree invalid.' });
+    http.verify();
   });
 });

@@ -1,0 +1,365 @@
+<div class="staff-scroll">
+  <table class="ranking-table staff-table">
+    <thead>
+      <tr>
+        <th class="stt-col">{{localization.evaluations.departmentRanking.colStt}}</th>
+        <th class="id-col">{{localization.evaluations.departmentRanking.colId}}</th>
+        <th class="name-col">{{localization.evaluations.departmentRanking.colName}}</th>
+        <th class="status-col">{{localization.evaluations.departmentRanking.colStatus}}</th>
+        <th class="num-col target-col">
+          {{localization.evaluations.departmentRanking.colTarget}}
+        </th>
+        <th class="num-col incentive-col">
+          {{localization.evaluations.departmentRanking.colIncentive}}
+        </th>
+        <th class="num-col">{{localization.evaluations.departmentRanking.colRisk}}</th>
+        <th class="num-col penalty-col">
+          {{localization.evaluations.departmentRanking.colPenalty}}
+        </th>
+        <th class="num-col score-col">{{localization.evaluations.departmentRanking.colScore}}</th>
+        @if (adjusting()) {
+          <th class="tier-col">{{localization.evaluations.departmentRanking.colSystemTier}}</th>
+        }
+        <th class="tier-col">{{localization.evaluations.departmentRanking.colFinalTier}}</th>
+        @if (adjusting()) {
+          <th class="reason-col">{{localization.evaluations.departmentRanking.colReason}}</th>
+        }
+      </tr>
+    </thead>
+    <tbody>
+      @for (item of rows(); track item.row.employeeId) {
+        <tr>
+          <td class="stt-col font-mono">{{item.row.rank}}</td>
+          <td class="id-col font-mono">{{item.row.employeeCode}}</td>
+          <td class="name-col">
+            <button
+              type="button"
+              class="staff-name staff-link"
+              [class.staff-name-dm]="item.row.isDepartmentManager"
+              [title]="
+                item.row.isDepartmentManager
+                  ? localization.evaluations.departmentRanking.badgeDm
+                  : ''
+              "
+              (click)="openEmployee.emit(item.row)"
+            >
+              {{item.row.fullName}}
+            </button>
+            @if (item.row.isOnPip) {
+              <app-status-badge tone="warning">{{localization.evaluations.departmentRanking.badgePip}}</app-status-badge>
+            }
+          </td>
+          <td class="status-col">
+            @switch (item.row.evaluationStatus) {
+              @case ('DRAFT') {
+                <app-status-badge tone="warning">{{localization.evaluationForm.statusDraft}}</app-status-badge>
+              }
+              @case ('CALCULATED') {
+                <app-status-badge tone="info">{{localization.evaluationForm.statusCalculated}}</app-status-badge>
+              }
+              @case ('DISPUTED') {
+                <app-status-badge tone="danger">{{localization.evaluationForm.statusDisputed}}</app-status-badge>
+              }
+              @case ('SUBMITTED') {
+                <app-status-badge tone="info">{{localization.evaluationForm.statusSubmitted}}</app-status-badge>
+              }
+              @case ('FINAL') {
+                <app-status-badge tone="success">{{localization.evaluationForm.statusFinal}}</app-status-badge>
+              }
+              @default {
+                <app-status-badge tone="neutral">{{localization.evaluationForm.statusNotStarted}}</app-status-badge>
+              }
+            }
+          </td>
+          <td class="num-col target-col">
+            <div class="hover-card" (mouseenter)="placePopup($event, criteriaTip)">
+              <span
+                class="font-mono hover-trigger"
+                [class.criteria-met]="
+                  item.row.achievedCriteria !== null &&
+                  item.row.totalCriteria !== null &&
+                  item.row.totalCriteria > 0 &&
+                  item.row.achievedCriteria >= item.row.totalCriteria
+                "
+                [class.criteria-unmet]="
+                  item.row.achievedCriteria !== null &&
+                  item.row.totalCriteria !== null &&
+                  item.row.totalCriteria > 0 &&
+                  item.row.achievedCriteria < item.row.totalCriteria
+                "
+              >
+                {{item.row.achievedCriteria === null
+                    ? emptyValue
+                    : item.row.achievedCriteria + '/' + item.row.totalCriteria}}
+              </span>
+              <div #criteriaTip class="hover-popup hover-popup-wide" role="tooltip">
+                <div class="popup-title">{{criteriaTitleText(item.row)}}</div>
+                <table class="popup-table">
+                  <tbody>
+                    @for (criterion of item.row.criteria; track criterion.kpiName) {
+                      <tr [class.popup-focus-row]="isFocusCriterion(item.row, criterion)">
+                        <td>
+                          @if (isFocusCriterion(item.row, criterion)) {
+                            <span
+                              class="popup-focus-star"
+                              [title]="localization.evaluationForm.focusKpiTitle"
+                              aria-label="KPI trọng tâm"
+                              >★</span
+                            >
+                          }
+                          {{criterion.kpiName}}
+                        </td>
+                        <td
+                          class="num-col font-mono"
+                          [class.popup-incentive]="criterion.isIncentiveEligible"
+                          [class.popup-good]="
+                            !criterion.isIncentiveEligible && criterion.isAchieved
+                          "
+                          [class.popup-bad]="!criterion.isAchieved"
+                          [title]="
+                            criterion.isIncentiveEligible
+                              ? localization.evaluations.departmentRanking.colIncentive
+                              : ''
+                          "
+                        >
+                          {{criterion.actualValue === null
+                              ? emptyValue
+                              : formatNumber(criterion.actualValue, 1)}}/{{formatNumber(criterion.targetValue, 1)}}
+                          {{criterion.unit}}
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              @if (item.row.focusKpisTotal && item.row.focusKpisTotal > 0) {
+                <span
+                  class="focus-kpi-badge font-mono"
+                  [class.focus-met]="item.row.focusKpisMet === item.row.focusKpisTotal"
+                  [class.focus-unmet]="item.row.focusKpisMet !== item.row.focusKpisTotal"
+                  [title]="focusGateTooltip(item.row)"
+                >
+                  TT {{item.row.focusKpisMet ?? 0}}/{{item.row.focusKpisTotal}}
+                </span>
+              }
+            </div>
+          </td>
+          <td class="num-col incentive-col">
+            <div class="metric hover-card" (mouseenter)="placePopup($event, incentiveTip)">
+              <span class="font-mono hover-trigger">{{incentiveCount(item.row)}}</span>
+              <div #incentiveTip class="hover-popup hover-popup-wide" role="tooltip">
+                <div class="popup-title">{{incentiveTitleText(item.row)}}</div>
+                @for (criterion of incentiveCriteria(item.row); track criterion.kpiName) {
+                  <div class="popup-line">
+                    {{criterion.kpiName}} ·
+                    {{criterion.actualValue === null
+                        ? emptyValue
+                        : formatNumber(criterion.actualValue, 1)}}/{{formatNumber(criterion.targetValue, 1)}}
+                    {{criterion.unit}}
+                  </div>
+                } @empty {
+                  <div class="popup-line">
+                    {{localization.evaluations.departmentRanking.hoverIncentiveEmpty}}
+                  </div>
+                }
+              </div>
+            </div>
+          </td>
+          <td class="num-col">
+            <div class="metric hover-card" (mouseenter)="placePopup($event, riskTip)">
+              <span class="font-mono hover-trigger">
+                {{item.row.riskEventCount.value === null
+                    ? emptyValue
+                    : item.row.riskEventCount.value}}
+              </span>
+              <div #riskTip class="hover-popup hover-popup-wide" role="tooltip">
+                <div class="popup-title">{{riskTitleText(item.row)}}</div>
+                @for (event of item.row.riskEvents; track event.code) {
+                  <div class="popup-line">{{event.code}} · {{event.description}}</div>
+                } @empty {
+                  <div class="popup-line">
+                    {{localization.evaluations.departmentRanking.hoverRiskEmpty}}
+                  </div>
+                }
+              </div>
+              @if (
+                item.row.riskEventCount.change !== null && item.row.riskEventCount.change !== 0
+              ) {
+                <span
+                  class="delta font-mono"
+                  [class.delta-good]="deltaTone(item.row.riskEventCount.change, false) === 'good'"
+                  [class.delta-bad]="deltaTone(item.row.riskEventCount.change, false) === 'bad'"
+                >
+                  {{item.row.riskEventCount.change > 0 ? '▲' : '▼'}}
+                  {{formatNumber(item.row.riskEventCount.change, 0)}}
+                </span>
+              }
+            </div>
+          </td>
+          <td class="num-col penalty-col">
+            <div class="metric">
+              <span class="font-mono">
+                {{item.row.riskPenalty.value === null
+                    ? emptyValue
+                    : formatNumber(item.row.riskPenalty.value, 1)}}
+              </span>
+              @if (item.row.riskPenalty.change !== null && item.row.riskPenalty.change !== 0) {
+                <span
+                  class="delta font-mono"
+                  [class.delta-good]="deltaTone(item.row.riskPenalty.change, false) === 'good'"
+                  [class.delta-bad]="deltaTone(item.row.riskPenalty.change, false) === 'bad'"
+                >
+                  {{item.row.riskPenalty.change > 0 ? '▲' : '▼'}}
+                  {{formatNumber(item.row.riskPenalty.change, 1)}}
+                </span>
+              }
+            </div>
+          </td>
+          <td class="num-col score-col">
+            <div class="metric">
+              <span class="font-mono score-value">
+                {{item.row.quantitativeScore.value === null
+                    ? emptyValue
+                    : formatNumber(item.row.quantitativeScore.value, 2)}}
+              </span>
+              @if (
+                item.row.quantitativeScore.change !== null &&
+                item.row.quantitativeScore.change !== 0
+              ) {
+                <span
+                  class="delta font-mono"
+                  [class.delta-good]="deltaTone(item.row.quantitativeScore.change, true) === 'good'"
+                  [class.delta-bad]="deltaTone(item.row.quantitativeScore.change, true) === 'bad'"
+                >
+                  {{item.row.quantitativeScore.change > 0 ? '▲' : '▼'}}
+                  {{formatNumber(item.row.quantitativeScore.change, 2)}}
+                </span>
+              }
+            </div>
+          </td>
+          @if (adjusting()) {
+            <td class="tier-col">
+              @if (
+                showTiers() &&
+                item.row.systemTier &&
+                item.row.evaluationStatus !== 'DRAFT' &&
+                item.row.evaluationStatus !== 'DISPUTED'
+              ) {
+                <span class="tier-badge" [ngClass]="tierClass(item.row.systemTier)">
+                  {{item.row.systemTier}}
+                </span>
+              } @else {
+                <span>{{emptyValue}}</span>
+              }
+            </td>
+          }
+          <td class="tier-col">
+            @if (editable() && adjusting() && item.canAdjust) {
+              <span
+                class="tier-select"
+                [ngClass]="tierClass(item.finalTier)"
+                [class.tier-select-changed]="item.isChanged"
+              >
+                <select
+                  class="tier-select-input"
+                  [attr.aria-label]="localization.evaluations.departmentRanking.colFinalTier"
+                  (change)="onTierSelected(item.row, $event)"
+                >
+                  @for (tier of tierOptions; track tier) {
+                    <option
+                      [value]="tier"
+                      [selected]="tier === item.finalTier"
+                      [title]="isTierLocked(item.row, tier) ? focusGateTooltip(item.row) : ''"
+                    >
+                      {{tier}}
+                    </option>
+                  }
+                </select>
+              </span>
+            } @else {
+              @if (
+                showTiers() &&
+                item.row.finalTier &&
+                item.row.evaluationStatus !== 'DRAFT' &&
+                item.row.evaluationStatus !== 'DISPUTED'
+              ) {
+                <span class="tier-badge" [ngClass]="tierClass(item.row.finalTier)">
+                  {{item.row.finalTier}}
+                </span>
+              } @else {
+                <span>{{emptyValue}}</span>
+              }
+            }
+          </td>
+          @if (adjusting()) {
+            <td class="reason-col">
+              @if (item.isChanged) {
+                <button
+                  type="button"
+                  class="reason-trigger-btn"
+                  [title]="item.reason || localization.evaluations.departmentRanking.reasonRequired"
+                  [attr.aria-label]="localization.evaluations.departmentRanking.colReason"
+                  (click)="openReasonModal(item)"
+                >
+                  <span aria-hidden="true">+</span>
+                </button>
+              }
+            </td>
+          }
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@if (editingReasonItem(); as activeItem) {
+  <div
+    class="confirm-backdrop"
+    role="presentation"
+    (click)="closeReasonModal()"
+    (keydown.escape)="closeReasonModal()"
+  >
+    <div
+      class="confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reason-modal-title"
+      (click)="$event.stopPropagation()"
+      (keydown)="$event.stopPropagation()"
+    >
+      <h3 id="reason-modal-title" class="reason-modal-title">
+        {{localization.evaluations.departmentRanking.colReason}}
+      </h3>
+      <p class="reason-modal-subtitle">
+        <strong>{{activeItem.row.fullName}}</strong> ({{activeItem.row.employeeCode}}) ·
+        {{activeItem.row.systemTier || emptyValue}} → {{activeItem.finalTier || emptyValue}}
+      </p>
+      <textarea
+        class="reason-modal-textarea"
+        rows="4"
+        [readonly]="!editable()"
+        [value]="reasonDraft()"
+        [placeholder]="localization.evaluations.departmentRanking.reasonRequired"
+        (input)="onReasonDraftInput($any($event.target).value)"
+      ></textarea>
+      <div class="confirm-actions">
+        <button
+          type="button"
+          class="button button-secondary button-sm"
+          (click)="closeReasonModal()"
+        >
+          <span>Hủy</span>
+        </button>
+        @if (editable()) {
+          <button
+            type="button"
+            class="button button-primary button-sm"
+            (click)="confirmReasonModal()"
+          >
+            <span>Xong</span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}

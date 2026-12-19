@@ -2,23 +2,27 @@ import { Component, computed, DestroyRef, HostListener, inject, signal } from '@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ActivatedRoute } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
-  PERMISSION_ACTIONS,
   PERMISSION_SCOPES,
-  PermissionAction,
-  PermissionCell,
-  PermissionChange,
-  PermissionModule,
   PermissionScope,
   RoleOption,
+  RolePermissionChange,
+  RolePermissionItem,
   RolePermissionMatrix,
+  RolePermissionModule,
 } from '../../core/role-permission.models';
 import { RolePermissionService } from '../../core/role-permission.service';
-import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
+import {
+  MenuKey,
+  menuItemsForPermission,
+  workspaceForRoleCode,
+} from '../../shared/layout/navigation.service';
 
-type CellKey = `${string}|${PermissionAction}`;
+type ScopeFilter = '' | 'none' | PermissionScope | 'locked';
 
 interface Notice {
   kind: 'success' | 'error';
@@ -29,28 +33,30 @@ const NOTICE_MS = 5000;
 
 @Component({
   selector: 'app-role-permission-matrix',
-  imports: [FormsModule, HeaderComponent, SidebarComponent],
+  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent, LayoutIconComponent],
   templateUrl: './role-permission-matrix.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/workspace-page.part2.scss',
     './role-permission-matrix.component.scss',
+    './role-permission-matrix.component.part2.scss',
   ],
 })
 export class RolePermissionMatrixComponent extends LocalizedComponent {
   private readonly api = inject(RolePermissionService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly route = inject(ActivatedRoute);
+  private readonly routeState = inject(RouteStateService);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly actions = PERMISSION_ACTIONS;
   protected readonly scopes = PERMISSION_SCOPES;
 
   protected readonly roles = signal<RoleOption[]>([]);
   protected readonly roleId = signal('');
   protected readonly matrix = signal<RolePermissionMatrix | null>(null);
-  /** Pending edits keyed by resource|action; value is the new scope. */
-  protected readonly edits = signal<ReadonlyMap<CellKey, PermissionScope | null>>(new Map());
+  /** Pending edits keyed by permissionId; value is the new scope. */
+  protected readonly edits = signal<ReadonlyMap<string, PermissionScope | null>>(new Map());
   protected readonly collapsed = signal<ReadonlySet<string>>(new Set());
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
@@ -60,49 +66,67 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
   protected readonly keyword = signal('');
   protected readonly moduleFilter = signal('');
   protected readonly grantedOnly = signal(false);
+  protected readonly scopeFilter = signal<ScopeFilter>('');
 
+  protected readonly modules = computed(() => this.matrix()?.modules ?? []);
+  protected readonly dirtyCount = computed(() => this.edits().size);
   protected readonly selectedRole = computed(
     () => this.roles().find((role) => role.id === this.roleId()) ?? null,
   );
-  protected readonly modules = computed(() => this.matrix()?.modules ?? []);
-  protected readonly dirtyCount = computed(() => this.edits().size);
+  protected readonly selectedWorkspace = computed(() => {
+    const code = this.selectedRole()?.code;
+    return code ? workspaceForRoleCode(code) : null;
+  });
 
-  protected readonly visibleModules = computed<PermissionModule[]>(() => {
+  protected readonly visibleModules = computed<RolePermissionModule[]>(() => {
     const keyword = this.keyword().trim().toLowerCase();
     const moduleId = this.moduleFilter();
     const grantedOnly = this.grantedOnly();
+    const scopeFilter = this.scopeFilter();
     return this.modules()
       .filter((module) => !moduleId || module.module === moduleId)
       .map((module) => ({
         ...module,
-        resources: module.resources.filter(
-          (row) =>
-            (!keyword ||
-              row.name.toLowerCase().includes(keyword) ||
-              row.resource.toLowerCase().includes(keyword)) &&
-            (!grantedOnly || row.cells.some((cell) => this.scopeOf(row.resource, cell) !== null)),
-        ),
+        permissions: module.permissions.filter((item) => {
+          const localizedName = this.permissionLabel(item).toLowerCase();
+          const currentScope = this.scopeOf(item);
+          const matchesKeyword =
+            !keyword ||
+            localizedName.includes(keyword) ||
+            item.name.toLowerCase().includes(keyword) ||
+            item.code.toLowerCase().includes(keyword);
+          const matchesGranted = !grantedOnly || currentScope !== null;
+          const matchesScope =
+            !scopeFilter ||
+            (scopeFilter === 'none'
+              ? currentScope === null
+              : scopeFilter === 'locked'
+                ? item.locked
+                : currentScope === scopeFilter);
+          return matchesKeyword && matchesGranted && matchesScope;
+        }),
       }))
-      .filter((module) => module.resources.length > 0);
+      .filter((module) => module.permissions.length > 0);
   });
-
-  protected readonly collapsedModules = computed(() =>
-    this.visibleModules().filter((module) => this.collapsed().has(module.module)),
-  );
-  protected readonly expandedModules = computed(() =>
-    this.visibleModules().filter((module) => !this.collapsed().has(module.module)),
-  );
 
   constructor() {
     super();
+    const initialKeyword = this.routeState.value('keyword');
+    if (initialKeyword) this.keyword.set(initialKeyword);
     this.api
       .roles()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (roles) => {
           this.roles.set(roles);
-          const requested = this.route.snapshot.queryParamMap.get('roleId');
-          const initial = roles.find((role) => role.id === requested) ?? roles[0];
+          const requestedId = this.routeState.value('roleId');
+          const requestedCode = this.routeState.value('roleCode')?.toUpperCase();
+          const initial =
+            roles.find((role) => role.id === requestedId) ??
+            (requestedCode
+              ? roles.find((role) => role.code.toUpperCase() === requestedCode)
+              : undefined) ??
+            roles[0];
           if (initial) this.loadMatrix(initial.id);
           else this.loading.set(false);
         },
@@ -130,7 +154,6 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
   protected changeRole(roleId: string): void {
     if (roleId === this.roleId()) return;
     if (this.dirtyCount() && !confirm(this.localization.permissionMatrix.confirmDiscard)) {
-      // Re-emit the current value so the select snaps back.
       const current = this.roleId();
       this.roleId.set('');
       queueMicrotask(() => this.roleId.set(current));
@@ -144,43 +167,91 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
     else location.reload();
   }
 
-  protected cell(
-    row: { cells: PermissionCell[] },
-    action: PermissionAction,
-  ): PermissionCell | null {
-    return row.cells.find((cell) => cell.action === action) ?? null;
-  }
-
-  protected scopeOf(resource: string, cell: PermissionCell): PermissionScope | null {
-    const key = this.key(resource, cell.action);
+  protected scopeOf(item: RolePermissionItem): PermissionScope | null {
     const edits = this.edits();
-    return edits.has(key) ? (edits.get(key) ?? null) : cell.scope;
+    return edits.has(item.permissionId) ? (edits.get(item.permissionId) ?? null) : item.scope;
   }
 
-  protected isDirty(resource: string, action: PermissionAction): boolean {
-    return this.edits().has(this.key(resource, action));
+  protected isDirty(permissionId: string): boolean {
+    return this.edits().has(permissionId);
   }
 
-  protected rowDirty(resource: string): boolean {
-    return this.actions.some((action) => this.isDirty(resource, action));
+  protected optionsFor(item: RolePermissionItem): readonly PermissionScope[] {
+    return item.allowedScopes?.length ? item.allowedScopes : this.scopes;
   }
 
-  protected optionsFor(cell: PermissionCell): readonly PermissionScope[] {
-    return cell.allowedScopes?.length ? cell.allowedScopes : this.scopes;
+  protected toggleScopeFilter(filter: Exclude<ScopeFilter, ''>): void {
+    const next: ScopeFilter = this.scopeFilter() === filter ? '' : filter;
+    this.scopeFilter.set(next);
+    if (next === 'none' && this.grantedOnly()) {
+      this.grantedOnly.set(false);
+    }
   }
 
-  protected setScope(resource: string, cell: PermissionCell, value: string): void {
-    if (cell.locked || !cell.applicable) return;
+  protected onGrantedOnlyChange(checked: boolean): void {
+    this.grantedOnly.set(checked);
+    if (checked && this.scopeFilter() === 'none') {
+      this.scopeFilter.set('');
+    }
+  }
+
+  protected setScope(item: RolePermissionItem, value: string): void {
+    if (item.locked) return;
     const scope = (value || null) as PermissionScope | null;
-    const key = this.key(resource, cell.action);
     const next = new Map(this.edits());
-    if (scope === cell.scope) next.delete(key);
-    else next.set(key, scope);
+    if (scope === item.scope) next.delete(item.permissionId);
+    else next.set(item.permissionId, scope);
     this.edits.set(next);
+  }
+
+  protected moduleLabel(moduleKey: string): string {
+    const key = `permissionMatrix.modules.${moduleKey}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? this.localization.permissionMatrix.modules.other : resolved;
+  }
+
+  protected moduleCountText(module: RolePermissionModule): string {
+    const granted = module.permissions.filter((item) => this.scopeOf(item) !== null).length;
+    return this.i18n.translate('permissionMatrix.grantedSummary', {
+      granted,
+      total: module.permissions.length,
+    });
+  }
+
+  protected permissionLabel(item: RolePermissionItem): string {
+    const key = `permissionMatrix.permissionNames.${item.code}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? item.name : resolved;
+  }
+
+  protected lockReasonLabel(reasonCode: string | null | undefined): string {
+    if (!reasonCode) return this.localization.permissionMatrix.locked;
+    const key = `permissionMatrix.lockReasons.${reasonCode}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? this.localization.permissionMatrix.locked : resolved;
   }
 
   protected scopeLabel(scope: PermissionScope | null): string {
     return this.localization.permissionMatrix.scopes[scope ?? 'none'];
+  }
+
+  protected linkedMenus(permissionCode: string): MenuKey[] {
+    return menuItemsForPermission(permissionCode);
+  }
+
+  protected openSidebarSettings(highlightItem?: MenuKey): void {
+    const role = this.selectedWorkspace();
+    if (!role) return;
+    if (this.dirtyCount() && !confirm(this.localization.permissionMatrix.confirmDiscard)) {
+      return;
+    }
+    this.router.navigate(['/sidebar-settings'], {
+      state: { role, ...(highlightItem ? { highlightItem } : {}) },
+    });
+  }
+
+  protected isCollapsed(moduleId: string): boolean {
+    return this.collapsed().has(moduleId);
   }
 
   protected toggleModule(moduleId: string): void {
@@ -190,16 +261,6 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
     this.collapsed.set(next);
   }
 
-  protected expandAll(): void {
-    this.collapsed.set(new Set());
-  }
-
-  protected collapsedTitle(): string {
-    return this.collapsedModules()
-      .map((module) => module.name)
-      .join(' · ');
-  }
-
   protected cancel(): void {
     this.edits.set(new Map());
   }
@@ -207,14 +268,10 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
   protected save(): void {
     const matrix = this.matrix();
     if (!matrix || !this.dirtyCount() || this.saving()) return;
-    const changes: PermissionChange[] = [...this.edits()].map(([key, scope]) => {
-      const separator = key.lastIndexOf('|');
-      return {
-        resource: key.slice(0, separator),
-        action: key.slice(separator + 1) as PermissionAction,
-        scope,
-      };
-    });
+    const changes: RolePermissionChange[] = [...this.edits()].map(([permissionId, scope]) => ({
+      permissionId,
+      scope,
+    }));
     this.saving.set(true);
     this.api
       .save(matrix.roleId, { version: matrix.version, changes })
@@ -263,10 +320,6 @@ export class RolePermissionMatrixComponent extends LocalizedComponent {
           this.failed.set(true);
         },
       });
-  }
-
-  private key(resource: string, action: PermissionAction): CellKey {
-    return `${resource}|${action}`;
   }
 
   private showNotice(kind: Notice['kind'], text: string): void {

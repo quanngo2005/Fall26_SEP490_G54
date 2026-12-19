@@ -1,1 +1,5 @@
 npx lint-staged
+PS=$(command -v pwsh || command -v powershell.exe || command -v powershell || true)
+if [ -n "$PS" ]; then
+  "$PS" -NoProfile -ExecutionPolicy Bypass -File ../scripts/sync-agent-skills.ps1 -VerifyOnly
+fi

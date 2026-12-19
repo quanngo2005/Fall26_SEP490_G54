@@ -310,6 +310,9 @@ public sealed class PerformanceEvaluationService(
             contribution.AchievementPercentRaw = kpi.AchievementPercentRaw;
             contribution.AchievementPercentCapped = kpi.AchievementPercentCapped;
             contribution.ComponentScore = kpi.ComponentScore;
+            contribution.IsBaselineMet = kpi.IsBaselineMet;
+            contribution.IsIncentiveEligible = kpi.IsIncentiveEligible;
+            contribution.CapPoints = kpi.CapPoints;
             contribution.UpdatedAt = now;
         }
 

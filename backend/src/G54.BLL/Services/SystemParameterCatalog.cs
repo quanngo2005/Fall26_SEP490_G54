@@ -227,6 +227,8 @@ public static class SystemParameterCatalog
             o => o.EvalKpiMetThresholdPercent, (o, v) => o.EvalKpiMetThresholdPercent = v),
         Pct("evalKpiNearThresholdPercent", SystemParameterGroups.ScoringQa, 0, 200,
             o => o.EvalKpiNearThresholdPercent, (o, v) => o.EvalKpiNearThresholdPercent = v),
+        Dec("evalStandardKpiPoints", SystemParameterGroups.ScoringQa, 1m, 10000m,
+            o => o.EvalStandardKpiPoints, (o, v) => o.EvalStandardKpiPoints = v),
         Int("evalCommentMaxLength", SystemParameterGroups.ScoringQa, 50, 5000,
             o => o.EvalCommentMaxLength, (o, v) => o.EvalCommentMaxLength = v),
 
@@ -239,6 +241,8 @@ public static class SystemParameterCatalog
             o => o.TierCTargetPercent, (o, v) => o.TierCTargetPercent = v),
         Pct("tierDTargetPercent", SystemParameterGroups.QuotaRanking, 0, 100,
             o => o.TierDTargetPercent, (o, v) => o.TierDTargetPercent = v),
+        Pct("rankingRatioTolerancePercent", SystemParameterGroups.QuotaRanking, 0, 100,
+            o => o.RankingRatioTolerancePercent, (o, v) => o.RankingRatioTolerancePercent = v),
         Int("minDeptSizeForOwnQuota", SystemParameterGroups.QuotaRanking, 1, 50,
             o => o.MinDeptSizeForOwnQuota, (o, v) => o.MinDeptSizeForOwnQuota = v),
 
@@ -251,6 +255,8 @@ public static class SystemParameterCatalog
             o => o.ImportMaxRows, (o, v) => o.ImportMaxRows = v),
         Int("maxTransactionsPerWork", SystemParameterGroups.ImportHandover, 1, 50,
             o => o.MaxTransactionsPerWork, (o, v) => o.MaxTransactionsPerWork = v),
+        Int("reconcilePendingDays", SystemParameterGroups.ImportHandover, 1, 90,
+            o => o.ReconcilePendingDays, (o, v) => o.ReconcilePendingDays = v),
         DecInt("handoverThresholdVnd", SystemParameterGroups.ImportHandover, 1, null,
             o => o.HandoverAmountThreshold, (o, v) => o.HandoverAmountThreshold = v),
         new("importFormats", SystemParameterGroups.ImportHandover, SystemParameterValueTypes.String, null, null,
@@ -273,6 +279,10 @@ public static class SystemParameterCatalog
             o => o.AuthLockoutMinutes, (o, v) => o.AuthLockoutMinutes = v),
         Int("loginRateLimitPerMinute", SystemParameterGroups.DashboardSecurity, 3, 120,
             o => o.LoginRateLimitPerMinute, (o, v) => o.LoginRateLimitPerMinute = v),
+
+        // Group 7: TARGET_ALLOCATION
+        Pct("targetSuggestionCeilingPercent", SystemParameterGroups.TargetAllocation, 1, 500,
+            o => o.TargetSuggestionCeilingPercent, (o, v) => o.TargetSuggestionCeilingPercent = v),
     ];
 
     public static SystemParameterDefinition? Find(string? key)

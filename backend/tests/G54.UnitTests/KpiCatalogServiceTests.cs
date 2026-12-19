@@ -17,7 +17,7 @@ public sealed class KpiCatalogServiceTests : IDisposable
         .Options);
 
     private KpiGroup _group = null!;
-    private JobPosition _teller = null!;
+    private JobPosition _qa = null!;
     private JobPosition _sales = null!;
     private EvaluationPeriod _q3 = null!;
     private EvaluationPeriod _q4 = null!;
@@ -31,13 +31,13 @@ public sealed class KpiCatalogServiceTests : IDisposable
     private async Task ArrangeAsync()
     {
         _group = new KpiGroup { Id = Guid.NewGuid(), Code = "KD", Name = "Kinh doanh", Status = KpiStatus.Active, UpdatedAt = Now };
-        _teller = NewPosition("TELLER", RecordStatus.Active);
+        _qa = NewPosition("QA", RecordStatus.Active);
         _sales = NewPosition("SALES", RecordStatus.Active);
         _q3 = NewQuarter("2026-Q3", new DateOnly(2026, 7, 1), PeriodStatus.Open);
         _q4 = NewQuarter("2026-Q4", new DateOnly(2026, 10, 1), PeriodStatus.Open);
         _q1Next = NewQuarter("2027-Q1", new DateOnly(2027, 1, 1), PeriodStatus.Open);
         _locked = NewQuarter("2025-Q4", new DateOnly(2025, 10, 1), PeriodStatus.Locked);
-        _db.AddRange(_group, _teller, _sales, _q3, _q4, _q1Next, _locked);
+        _db.AddRange(_group, _qa, _sales, _q3, _q4, _q1Next, _locked);
         await _db.SaveChangesAsync();
     }
 
@@ -69,7 +69,7 @@ public sealed class KpiCatalogServiceTests : IDisposable
             CreditRole = "REFERRER",
             DataSource = "TRANSACTION",
             ProductName = "Tiền gửi có kỳ hạn",
-            JobPositionIds = [_teller.Id],
+            JobPositionIds = [_qa.Id],
             EffectiveFromPeriodId = _q1Next.Id,
         };
         return change is null ? dto : change(dto);
@@ -105,7 +105,7 @@ public sealed class KpiCatalogServiceTests : IDisposable
         Assert.Equal("REFERRER", result.CreditRole);
         Assert.Equal("TRANSACTION", result.DataSource);
         Assert.Equal("Tiền gửi có kỳ hạn", result.ProductName);
-        Assert.Equal([_teller.Id], result.JobPositions!.Select(p => p.Id));
+        Assert.Equal([_qa.Id], result.JobPositions!.Select(p => p.Id));
         Assert.Equal("2027-Q1", result.EffectiveFrom!.Code);
         Assert.Null(result.EffectiveTo);
         Assert.Equal("DRAFT", result.Status);
@@ -203,14 +203,14 @@ public sealed class KpiCatalogServiceTests : IDisposable
             Unit = d.Unit,
             AggregationType = d.AggregationType,
             Direction = d.Direction,
-            JobPositionIds = [_sales.Id, _teller.Id],
+            JobPositionIds = [_sales.Id, _qa.Id],
             EffectiveFromPeriodId = _q4.Id,
             EffectiveToPeriodId = _q1Next.Id,
             BaselineValue = 10m,
         }));
 
         Assert.Equal("REFERRER", updated.CreditRole);
-        Assert.Equal(["SALES", "TELLER"], updated.JobPositions!.Select(p => p.Code));
+        Assert.Equal(["QA", "SALES"], updated.JobPositions!.Select(p => p.Code));
         Assert.Equal(("2026-Q4", "2027-Q1"), (updated.EffectiveFrom!.Code, updated.EffectiveTo!.Code));
         Assert.Equal(10m, updated.BaselineValue);
         Assert.Null(updated.ProductName);
@@ -267,7 +267,7 @@ public sealed class KpiCatalogServiceTests : IDisposable
             FullName = "Admin",
             Email = "a@bank.test",
             DepartmentId = Guid.NewGuid(),
-            JobPositionId = _teller.Id,
+            JobPositionId = _qa.Id,
             Status = EmployeeStatus.Active,
             LastSyncAt = Now,
             UpdatedAt = Now,
@@ -287,8 +287,8 @@ public sealed class KpiCatalogServiceTests : IDisposable
     public async Task List_FiltersByPositionCreditRoleAndSource_AndGroupsByProduct()
     {
         await ArrangeAsync();
-        await AddKpiAsync("B-CARD", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.JobPositions.Add(_teller); });
-        await AddKpiAsync("A-DEP", KpiStatus.Active, k => { k.ProductName = "Tiền gửi"; k.JobPositions.Add(_teller); k.JobPositions.Add(_sales); });
+        await AddKpiAsync("B-CARD", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.JobPositions.Add(_qa); });
+        await AddKpiAsync("A-DEP", KpiStatus.Active, k => { k.ProductName = "Tiền gửi"; k.JobPositions.Add(_qa); k.JobPositions.Add(_sales); });
         await AddKpiAsync("C-NONE", KpiStatus.Active, k =>
         {
             k.CreditRole = KpiCreditRole.Referrer;
@@ -297,12 +297,12 @@ public sealed class KpiCatalogServiceTests : IDisposable
         });
 
         var all = await Service().GetKpisAsync(new KpiFilterDto());
-        var teller = await Service().GetKpisAsync(new KpiFilterDto { JobPositionId = _teller.Id });
+        var qa = await Service().GetKpisAsync(new KpiFilterDto { JobPositionId = _qa.Id });
         var referrer = await Service().GetKpisAsync(new KpiFilterDto { CreditRole = "referrer" });
         var rating = await Service().GetKpisAsync(new KpiFilterDto { DataSource = "SERVICE_RATING" });
 
         Assert.Equal(["Thẻ", "Tiền gửi", null], all.Items.Select(i => i.ProductName));
-        Assert.Equal(["B-CARD", "A-DEP"], teller.Items.Select(i => i.Code));
+        Assert.Equal(["B-CARD", "A-DEP"], qa.Items.Select(i => i.Code));
         Assert.Equal(["C-NONE"], referrer.Items.Select(i => i.Code));
         Assert.Equal(["C-NONE"], rating.Items.Select(i => i.Code));
         await Assert.ThrowsAsync<ValidationException>(() => Service().GetKpisAsync(new KpiFilterDto { CreditRole = "x" }));
@@ -346,8 +346,8 @@ public sealed class KpiCatalogServiceTests : IDisposable
     public async Task Usage_ListsTheObjectivesTheActiveTargetsAndTheOtherKpisOfTheProduct()
     {
         await ArrangeAsync();
-        var processor = await AddKpiAsync("CARD-P", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.JobPositions.Add(_teller); k.JobPositions.Add(_sales); });
-        var referrer = await AddKpiAsync("CARD-R", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.CreditRole = KpiCreditRole.Referrer; k.JobPositions.Add(_teller); });
+        var processor = await AddKpiAsync("CARD-P", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.JobPositions.Add(_qa); k.JobPositions.Add(_sales); });
+        var referrer = await AddKpiAsync("CARD-R", KpiStatus.Active, k => { k.ProductName = "Thẻ"; k.CreditRole = KpiCreditRole.Referrer; k.JobPositions.Add(_qa); });
         await AddKpiAsync("OTHER", KpiStatus.Active, k => k.ProductName = "Tiền gửi");
         var objective = new BusinessObjective
         {
@@ -371,7 +371,7 @@ public sealed class KpiCatalogServiceTests : IDisposable
         Assert.Equal(["OBJ-2026-02"], usage.Objectives.Select(o => o.Code));
         Assert.Equal(1, usage.ActiveTargetCount);
         Assert.Equal(["CARD-P", "CARD-R"], usage.RelatedItems.Select(i => i.Code).Order());
-        Assert.Equal(["SALES", "TELLER"], usage.RelatedItems.Single(i => i.Id == processor.Id).JobPositions);
+        Assert.Equal(["QA", "SALES"], usage.RelatedItems.Single(i => i.Id == processor.Id).JobPositions);
         Assert.Null(await Service().GetUsageAsync(Guid.NewGuid()));
     }
 

@@ -1,14 +1,16 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../environments/environment';
-import { WorkTypeDetail } from './work-type.models';
+import { JobPositionDetail, JobPositionWorkType } from './job-position.models';
+import { CreateWorkTypeRequest, UpdateWorkTypeRequest, WorkTypeDetail } from './work-type.models';
 import { WorkTypeService } from './work-type.service';
 
 describe('WorkTypeService', () => {
   let service: WorkTypeService;
   let http: HttpTestingController;
   const url = `${environment.apiUrl}/work-types`;
+  const jobPositionsUrl = `${environment.apiUrl}/job-positions`;
   const workType: WorkTypeDetail = {
     id: 'w1',
     code: 'HUY_DONG',
@@ -59,5 +61,124 @@ describe('WorkTypeService', () => {
     service.list().subscribe({ error: () => failures++ });
     http.expectOne(url).flush({ success: true, status: 200, data: null });
     expect(failures).toBe(2);
+  });
+
+  it('creates a work type with POST and returns the created detail', () => {
+    const payload: CreateWorkTypeRequest = {
+      code: 'HUY_DONG',
+      name: 'Huy động tiền gửi',
+      description: 'Mô tả',
+      productCode: 'HD-01',
+      kpis: [
+        {
+          kpiDefinitionId: 'k1',
+          isRequired: true,
+          multiplier: 1.5,
+          effectiveFrom: '2026-01-01',
+          effectiveTo: null,
+        },
+      ],
+    };
+
+    service.createWorkType(payload).subscribe((created) => {
+      expect(created).toEqual(workType);
+    });
+
+    const request = http.expectOne(url);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(payload);
+    request.flush({ success: true, status: 201, data: workType });
+  });
+
+  it('updates a work type with PUT and returns the updated detail', () => {
+    const payload: UpdateWorkTypeRequest = {
+      code: 'HUY_DONG',
+      name: 'Huy động tiền gửi mới',
+      description: null,
+      productCode: null,
+      kpis: [],
+    };
+
+    service.updateWorkType('w1', payload).subscribe((updated) => {
+      expect(updated).toEqual(workType);
+    });
+
+    const request = http.expectOne(`${url}/w1`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual(payload);
+    request.flush({ success: true, status: 200, data: workType });
+  });
+
+  it('loads, assigns, and unassigns position work types', () => {
+    const positionWorkTypes: JobPositionWorkType[] = [
+      {
+        id: 'w1',
+        code: 'HUY_DONG',
+        name: 'Huy động tiền gửi',
+        description: null,
+        kpiCount: 0,
+        kpis: [],
+      },
+    ];
+    const positionDetail: JobPositionDetail = {
+      id: 'p1',
+      code: 'SALES',
+      title: 'Sales',
+      description: null,
+      employeeCount: 2,
+      lastSyncAt: '2026-10-01T00:00:00+00:00',
+      status: 'ACTIVE',
+      evaluationProfile: null,
+      workTypes: positionWorkTypes,
+    };
+
+    service.getPositionWorkTypes('p 1').subscribe((items) => {
+      expect(items).toEqual(positionWorkTypes);
+    });
+    const getReq = http.expectOne(`${jobPositionsUrl}/p%201/work-types`);
+    expect(getReq.request.method).toBe('GET');
+    getReq.flush({ success: true, status: 200, data: positionWorkTypes });
+
+    service.assignPosition('p1', 'w1').subscribe((detail) => {
+      expect(detail).toEqual(positionDetail);
+    });
+    const postReq = http.expectOne(`${jobPositionsUrl}/p1/work-types`);
+    expect(postReq.request.method).toBe('POST');
+    expect(postReq.request.body).toEqual({ workTypeId: 'w1' });
+    postReq.flush({ success: true, status: 201, data: positionDetail });
+
+    service.unassignPosition('p1', 'w 1').subscribe((detail) => {
+      expect(detail).toEqual(positionDetail);
+    });
+    const deleteReq = http.expectOne(`${jobPositionsUrl}/p1/work-types/w%201`);
+    expect(deleteReq.request.method).toBe('DELETE');
+    deleteReq.flush({ success: true, status: 200, data: positionDetail });
+  });
+
+  it('propagates HTTP 409 conflict errors to the caller', () => {
+    let receivedError: HttpErrorResponse | undefined;
+    const payload: CreateWorkTypeRequest = {
+      code: 'DUP',
+      name: 'Duplicate',
+      description: null,
+      productCode: null,
+      kpis: [],
+    };
+
+    service.createWorkType(payload).subscribe({
+      error: (err: HttpErrorResponse) => {
+        receivedError = err;
+      },
+    });
+
+    const request = http.expectOne(url);
+    expect(request.request.method).toBe('POST');
+    request.flush(
+      { success: false, status: 409, errorCode: 'CONFLICT', message: 'Duplicate code' },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    expect(receivedError?.status).toBe(409);
+    expect(receivedError?.error?.errorCode).toBe('CONFLICT');
   });
 });

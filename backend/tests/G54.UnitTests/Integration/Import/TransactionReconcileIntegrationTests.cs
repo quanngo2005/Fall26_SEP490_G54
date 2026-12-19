@@ -28,7 +28,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
 
     /// <summary>
     /// A work of a new work type (product <c>ITPxxxx</c>, one COUNT KPI) assigned to <see cref="Assignee"/>, and an
-    /// ACTIVE target for January of a year of its own (YEAR > HALF_YEAR > QUARTER > MONTH, all OPEN).
+    /// ACTIVE target for January of a year of its own (YEAR > QUARTER > MONTH, all OPEN).
     /// </summary>
     private async Task<Scenario> ArrangeAsync(
         bool withHandover = false, bool? referrerHasTarget = null, string? customerCif = null, DateTimeOffset? handoverAt = null)
@@ -37,8 +37,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var product = $"ITP{suffix}";
         var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), PeriodStatus.Open);
-        var halfId = await api.AddPeriodAsync(PeriodType.HalfYear, new DateOnly(year, 1, 1), new DateOnly(year, 6, 30), PeriodStatus.Open, yearId);
-        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, halfId);
+        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, yearId);
         var monthId = await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31), PeriodStatus.Open, quarterId);
 
         var workId = Guid.NewGuid();
@@ -73,7 +72,6 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 KpiDefinitionId = kpi.Id,
                 IsRequired = true,
                 Multiplier = 1m,
-                ValueSource = KpiValueSource.Count,
                 // Effective only from the transaction's year (after today): the DB trigger must check the mapping on the
                 // progress (transaction) date like VerifiedResultRecorder, not on the verification date.
                 EffectiveFrom = new DateOnly(year, 1, 1),
@@ -125,7 +123,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                     WorkId = workId,
                     FromEmployeeId = employees[Referrer],
                     ToEmployeeId = employees[Assignee],
-                    Reason = "Khách hàng do giao dịch viên giới thiệu",
+                    Reason = "Khách hàng do nhân viên giới thiệu",
                     Status = HandoverStatus.Accepted,
                     HandoverAt = handoverAt?.ToUniversalTime() ?? now,
                     AcceptedAt = handoverAt?.ToUniversalTime() ?? now,
@@ -358,6 +356,54 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
 
     // C12: without a handover in the system, the file's Refer ID splits the credit with the default 30/70.
     [ImportIntegrationFact]
+    public async Task MultiplierUsesTransactionProgressDateAndKeepsRecordedSnapshot()
+    {
+        var scenario = await ArrangeAsync();
+        var boundary = new DateOnly(scenario.Year, 1, 15);
+        Guid laterMapping = Guid.Empty;
+        await api.WithDbAsync(async db =>
+        {
+            var workTypeId = await db.Works.Where(w => w.Id == scenario.WorkId).Select(w => w.WorkTypeId!.Value).SingleAsync();
+            var old = await db.WorkTypeKpis.SingleAsync(k => k.WorkTypeId == workTypeId);
+            old.EffectiveTo = boundary.AddDays(-1);
+            await db.SaveChangesAsync();
+            laterMapping = Guid.NewGuid();
+            db.WorkTypeKpis.Add(new WorkTypeKpi
+            {
+                Id = laterMapping,
+                WorkTypeId = workTypeId,
+                KpiDefinitionId = old.KpiDefinitionId,
+                IsRequired = old.IsRequired,
+                EffectiveFrom = boundary,
+                Multiplier = 2m,
+            });
+            await db.SaveChangesAsync();
+        });
+
+        var before = NewCode();
+        var onDate = NewCode();
+        api.AssertStatus(await AddCodesAsync(scenario, before, onDate), HttpStatusCode.OK);
+        api.AssertStatus(await ImportAsync(
+            Tx(before, $"14/01/{scenario.Year}", Assignee, scenario.Product, 1m),
+            Tx(onDate, $"15/01/{scenario.Year}", Assignee, scenario.Product, 1m)), HttpStatusCode.Created);
+        var snapshots = await api.QueryAsync(db => db.WorkResultItems
+            .Where(item => item.VerifiedWorkResult.WorkTransaction!.WorkId == scenario.WorkId)
+            .Select(item => new { item.VerifiedWorkResult.WorkTransaction!.TransactionCode, item.MultiplierApplied })
+            .ToDictionaryAsync(item => item.TransactionCode, item => item.MultiplierApplied));
+        Assert.Equal(1m, snapshots[before]);
+        Assert.Equal(2m, snapshots[onDate]);
+
+        await api.WithDbAsync(async db =>
+        {
+            (await db.WorkTypeKpis.SingleAsync(k => k.Id == laterMapping)).Multiplier = 3m;
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(2m, await api.QueryAsync(db => db.WorkResultItems
+            .Where(item => item.VerifiedWorkResult.WorkTransaction!.TransactionCode == onDate)
+            .Select(item => item.MultiplierApplied).SingleAsync()));
+    }
+
+    [ImportIntegrationFact]
     public async Task C12_ReferIdWithoutHandover_SplitsTheCredit30To70()
     {
         var s = await ArrangeAsync(referrerHasTarget: true);
@@ -390,7 +436,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         Assert.Equal(0.3m, await ProgressAsync(agreed.ReferrerTargetId!.Value));
     }
 
-    // C14: a referrer without a target for the product's KPI (a Teller referring a term deposit) no longer blocks the
+    // C14: a referrer without a target for the product's KPI (a QA staff referring a term deposit) no longer blocks the
     // processor: the processor gets 70 %, the referrer's share is not credited, the code is MATCHED with a reason.
     [ImportIntegrationFact]
     public async Task C14_ReferrerWithoutTarget_StillCreditsTheProcessor()

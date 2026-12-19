@@ -17,4 +17,6 @@ public sealed record UpdateWorkTypeDto
     public string? ProductCode { get; init; }
 
     public List<WorkTypeKpiItemDto> Kpis { get; init; } = [];
+
+    public DateTimeOffset? ExpectedUpdatedAt { get; init; }
 }

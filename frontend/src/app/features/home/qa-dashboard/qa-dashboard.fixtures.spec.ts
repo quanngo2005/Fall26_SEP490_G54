@@ -52,7 +52,7 @@ export function dashboardFixture(over: Partial<QaDashboard> = {}): QaDashboard {
       employeeId: `e${i}`,
       employeeCode: `NV02${i}`,
       fullName: `Nhân viên ${i}`,
-      jobTitle: 'Teller',
+      jobTitle: 'RM Khách hàng cá nhân',
       departmentName: null,
       discrepancyCount: 7 - i,
       flagCount: i % 2,
@@ -73,5 +73,5 @@ export const filterOptionsFixture: QaDashboardFilterOptions = {
     { id: 'p09', code: 'PER-2026-09', name: '09/2026', isCurrent: false },
   ],
   departments: [{ id: 'd1', code: 'D01', name: 'Phòng Dịch vụ Khách hàng' }],
-  jobPositions: [{ id: 'j1', code: 'TELLER', title: 'Teller' }],
+  jobPositions: [{ id: 'j1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
 };

@@ -23,11 +23,25 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<AuditLog> AuditLogs { get; set; }
 
+    public virtual DbSet<TargetPlanDraft> TargetPlanDrafts { get; set; }
+
+    public virtual DbSet<TargetPlanVersion> TargetPlanVersions { get; set; }
+
+    public virtual DbSet<TargetPlanVersionLine> TargetPlanVersionLines { get; set; }
+
+    public virtual DbSet<TargetPlanVersionDepartment> TargetPlanVersionDepartments { get; set; }
+
+    public virtual DbSet<TargetPlanVersionEmployeeLine> TargetPlanVersionEmployeeLines { get; set; }
+
+    public virtual DbSet<EmployeePlanDraft> EmployeePlanDrafts { get; set; }
+
     public virtual DbSet<AuthAuditLog> AuthAuditLogs { get; set; }
 
     public virtual DbSet<BusinessCampaign> BusinessCampaigns { get; set; }
 
     public virtual DbSet<BusinessObjective> BusinessObjectives { get; set; }
+
+    public virtual DbSet<CampaignCustomer> CampaignCustomers { get; set; }
 
     public virtual DbSet<CampaignWorkType> CampaignWorkTypes { get; set; }
 
@@ -75,8 +89,6 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<RankingTierThreshold> RankingTierThresholds { get; set; }
 
-    public virtual DbSet<RankingSlotQuota> RankingSlotQuotas { get; set; }
-
     public virtual DbSet<SystemParameter> SystemParameters { get; set; }
 
     public virtual DbSet<EvaluationComparisonSetting> EvaluationComparisonSettings { get; set; }
@@ -96,6 +108,10 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<TargetAssignment> TargetAssignments { get; set; }
 
     public virtual DbSet<TargetAssignmentFeedback> TargetAssignmentFeedbacks { get; set; }
+
+    public virtual DbSet<EmployeeTargetAck> EmployeeTargetAcks { get; set; }
+
+    public virtual DbSet<TargetChangeLog> TargetChangeLogs { get; set; }
 
     public virtual DbSet<TaskHandover> TaskHandovers { get; set; }
 
@@ -121,6 +137,7 @@ public partial class AppDbContext : DbContext
             .HasPostgresEnum<RecordStatus>("public", "record_status")
             .HasPostgresEnum<BusinessObjectiveStatus>("public", "business_objective_status")
             .HasPostgresEnum<BusinessCampaignStatus>("public", "business_campaign_status")
+            .HasPostgresEnum<CampaignContactStatus>("public", "campaign_contact_status")
             .HasPostgresEnum<KpiStatus>("public", "kpi_status")
             .HasPostgresEnum<KpiAggregationType>("public", "kpi_aggregation_type")
             .HasPostgresEnum<KpiDirection>("public", "kpi_direction")
@@ -231,9 +248,18 @@ public partial class AppDbContext : DbContext
             entity.ToTable("appeal", table =>
             {
                 table.HasCheckConstraint("ck_appeal_decided_at", "decided_at IS NULL OR decided_at >= filed_at");
+                table.HasCheckConstraint(
+                    "ck_appeal_target_type",
+                    "(appeal_type = 'WORK' AND work_id IS NOT NULL AND risk_event_id IS NULL) OR (appeal_type = 'RISK_EVENT' AND risk_event_id IS NOT NULL AND work_id IS NULL)");
             });
 
-            entity.HasIndex(e => e.ResultSubmissionId, "ix_appeal_submission");
+            entity.HasIndex(e => e.PerformanceEvaluationId, "ix_appeal_evaluation");
+
+            entity.HasIndex(e => e.WorkId, "ix_appeal_work");
+
+            entity.HasIndex(e => e.RiskEventId, "ix_appeal_risk_event");
+
+            entity.HasIndex(e => e.ForwardedBy, "ix_appeal_forwarded_by");
 
             entity.HasIndex(e => e.ResolvedBy, "ix_appeal_resolved_by");
 
@@ -247,8 +273,17 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("filed_at");
             entity.Property(e => e.Note).HasColumnName("note");
             entity.Property(e => e.Reason).HasColumnName("reason");
+            entity.Property(e => e.AppealType)
+                .HasMaxLength(20)
+                .HasColumnName("appeal_type");
+            entity.Property(e => e.WorkId).HasColumnName("work_id");
+            entity.Property(e => e.RiskEventId).HasColumnName("risk_event_id");
+            entity.Property(e => e.ForwardedBy).HasColumnName("forwarded_by");
+            entity.Property(e => e.ForwardedAt).HasColumnName("forwarded_at");
+            entity.Property(e => e.DmNote).HasColumnName("dm_note");
+            entity.Property(e => e.SubmittedToHoAt).HasColumnName("submitted_to_ho_at");
             entity.Property(e => e.ResolvedBy).HasColumnName("resolved_by");
-            entity.Property(e => e.ResultSubmissionId).HasColumnName("result_submission_id");
+            entity.Property(e => e.PerformanceEvaluationId).HasColumnName("performance_evaluation_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -258,15 +293,30 @@ public partial class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_employee");
 
+            entity.HasOne(d => d.ForwardedByNavigation).WithMany(p => p.AppealForwardedByNavigations)
+                .HasForeignKey(d => d.ForwardedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_forwarded_by");
+
             entity.HasOne(d => d.ResolvedByNavigation).WithMany(p => p.AppealResolvedByNavigations)
                 .HasForeignKey(d => d.ResolvedBy)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_appeal_resolved_by");
 
-            entity.HasOne(d => d.ResultSubmission).WithMany(p => p.Appeals)
-                .HasForeignKey(d => d.ResultSubmissionId)
+            entity.HasOne(d => d.PerformanceEvaluation).WithMany(p => p.Appeals)
+                .HasForeignKey(d => d.PerformanceEvaluationId)
                 .OnDelete(DeleteBehavior.Restrict)
-                .HasConstraintName("fk_appeal_submission");
+                .HasConstraintName("fk_appeal_evaluation");
+
+            entity.HasOne(d => d.Work).WithMany()
+                .HasForeignKey(d => d.WorkId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_work");
+
+            entity.HasOne(d => d.RiskEvent).WithMany()
+                .HasForeignKey(d => d.RiskEventId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_appeal_risk_event");
 
             entity.Property(e => e.Status)
                 .HasColumnType("appeal_status")
@@ -341,6 +391,7 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.Code, "uq_business_campaign_code").IsUnique();
 
             entity.HasIndex(e => e.ParentCampaignId, "ix_business_campaign_parent");
+            entity.HasIndex(e => e.OwnerDepartmentId, "ix_business_campaign_owner_department");
 
             entity.Property(e => e.Id)
                 .HasDefaultValueSql("gen_random_uuid()")
@@ -359,6 +410,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
 
             entity.HasOne(d => d.BusinessObjective).WithMany(p => p.BusinessCampaigns)
                 .HasForeignKey(d => d.BusinessObjectiveId)
@@ -369,6 +421,18 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ParentCampaignId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_business_campaign_parent");
+
+            entity.Property(e => e.OwnerDepartmentId).HasColumnName("owner_department_id");
+
+            entity.HasOne(d => d.OwnerDepartment).WithMany()
+                .HasForeignKey(d => d.OwnerDepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_business_campaign_owner_department");
+
+            entity.HasOne(d => d.CreatedByEmployee).WithMany(p => p.BusinessCampaignCreatedByNavigations)
+                .HasForeignKey(d => d.CreatedBy)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("fk_business_campaign_created_by");
 
             entity.Property(e => e.Status)
                 .HasColumnType("business_campaign_status")
@@ -389,6 +453,8 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.ParentObjectiveId, "ix_business_objective_parent");
 
+            entity.HasIndex(e => e.BranchId, "ix_business_objective_branch");
+
             entity.Property(e => e.Id)
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("id");
@@ -401,6 +467,7 @@ public partial class AppDbContext : DbContext
                 .HasMaxLength(255)
                 .HasColumnName("name");
             entity.Property(e => e.ParentObjectiveId).HasColumnName("parent_objective_id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
             entity.Property(e => e.StartDate).HasColumnName("start_date");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
@@ -410,6 +477,11 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ParentObjectiveId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_business_objective_parent");
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_business_objective_branch");
 
             entity.Property(e => e.Status)
                 .HasColumnType("business_objective_status")
@@ -520,6 +592,9 @@ public partial class AppDbContext : DbContext
                 .HasMaxLength(200)
                 .HasColumnName("full_name");
             entity.Property(e => e.HireDate).HasColumnName("hire_date");
+            entity.Property(e => e.IsOnPip)
+                .HasDefaultValue(false)
+                .HasColumnName("is_on_pip");
             entity.Property(e => e.JobPositionId).HasColumnName("job_position_id");
             entity.Property(e => e.LastSyncAt)
                 .HasDefaultValueSql("now()")
@@ -582,6 +657,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.RankingPolicySnapshotJson)
                 .HasColumnType("jsonb")
                 .HasColumnName("ranking_policy_snapshot_json");
+            entity.Property(e => e.FocusKpiIds)
+                .HasColumnType("jsonb")
+                .HasColumnName("focus_kpi_ids");
+            entity.Property(e => e.RankingRatioConfigJson)
+                .HasColumnType("jsonb")
+                .HasColumnName("ranking_ratio_config_json");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -725,6 +806,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("id");
             entity.Property(e => e.AppealId).HasColumnName("appeal_id");
             entity.Property(e => e.Description).HasColumnName("description");
+            entity.Property(e => e.IsResponseEvidence)
+                .HasDefaultValue(false)
+                .HasColumnName("is_response_evidence");
             entity.Property(e => e.FileName)
                 .HasMaxLength(255)
                 .HasColumnName("file_name");
@@ -823,6 +907,10 @@ public partial class AppDbContext : DbContext
             entity.ToTable("kpi_definition", table =>
             {
                 table.HasCheckConstraint("ck_kpi_max_achievement", "max_achievement_percent IS NULL OR max_achievement_percent > 0");
+                table.HasCheckConstraint("ck_kpi_standard_points", "standard_points IS NULL OR standard_points > 0");
+                table.HasCheckConstraint("ck_kpi_points_per_unit", "points_per_unit > 0");
+                table.HasCheckConstraint("ck_kpi_unit_size", "unit_size > 0");
+                table.HasCheckConstraint("ck_kpi_conversion_basis", "conversion_basis IN ('COUNT', 'AMOUNT')");
             });
 
             entity.HasIndex(e => e.Code, "uq_kpi_definition_code").IsUnique();
@@ -839,6 +927,24 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.MaxAchievementPercent)
                 .HasPrecision(8, 4)
                 .HasColumnName("max_achievement_percent");
+            entity.Property(e => e.AllowIncentive)
+                .HasDefaultValue(false)
+                .HasColumnName("allow_incentive");
+            entity.Property(e => e.PointsPerUnit)
+                .HasPrecision(18, 4)
+                .HasDefaultValue(1m)
+                .HasColumnName("points_per_unit");
+            entity.Property(e => e.ConversionBasis)
+                .HasMaxLength(10)
+                .HasDefaultValue(KpiValueSource.Count)
+                .HasColumnName("conversion_basis");
+            entity.Property(e => e.UnitSize)
+                .HasPrecision(18, 4)
+                .HasDefaultValue(1m)
+                .HasColumnName("unit_size");
+            entity.Property(e => e.StandardPoints)
+                .HasPrecision(10, 4)
+                .HasColumnName("standard_points");
             entity.Property(e => e.Name)
                 .HasMaxLength(255)
                 .HasColumnName("name");
@@ -977,6 +1083,77 @@ public partial class AppDbContext : DbContext
                 .HasConstraintName("fk_participant_employee");
         });
 
+        modelBuilder.Entity<CampaignCustomer>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("campaign_customer_pkey");
+
+            entity.ToTable("campaign_customer");
+
+            entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerCif }, "uq_campaign_customer_cif").IsUnique();
+
+            entity.HasIndex(e => new { e.BusinessCampaignId, e.AssigneeEmployeeId }, "ix_campaign_customer_assignee");
+
+            entity.HasIndex(e => e.WorkId, "uq_campaign_customer_work")
+                .IsUnique()
+                .HasFilter("work_id IS NOT NULL");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.BusinessCampaignId).HasColumnName("business_campaign_id");
+            entity.Property(e => e.CustomerCif)
+                .HasMaxLength(50)
+                .HasColumnName("customer_cif");
+            entity.Property(e => e.CustomerName)
+                .HasMaxLength(200)
+                .HasColumnName("customer_name");
+            entity.Property(e => e.Phone)
+                .HasMaxLength(20)
+                .HasColumnName("phone");
+            entity.Property(e => e.Note)
+                .HasMaxLength(1000)
+                .HasColumnName("note");
+            entity.Property(e => e.AssigneeEmployeeId).HasColumnName("assignee_employee_id");
+            entity.Property(e => e.AssignedAt).HasColumnName("assigned_at");
+            entity.Property(e => e.ContactStatus)
+                .HasColumnType("campaign_contact_status")
+                .HasDefaultValueSql("'NOT_CONTACTED'::campaign_contact_status")
+                .HasSentinel(CampaignContactStatus.NotContacted)
+                .HasColumnName("contact_status");
+            entity.Property(e => e.CallAnswered).HasColumnName("call_answered");
+            entity.Property(e => e.MissedCallCount)
+                .HasDefaultValue(0)
+                .HasColumnName("missed_call_count");
+            entity.Property(e => e.AppointmentAt).HasColumnName("appointment_at");
+            entity.Property(e => e.MetAt).HasColumnName("met_at");
+            entity.Property(e => e.ClosedWorkTypeId).HasColumnName("closed_work_type_id");
+            entity.Property(e => e.WorkId).HasColumnName("work_id");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+
+            entity.HasOne(d => d.BusinessCampaign).WithMany(p => p.CampaignCustomers)
+                .HasForeignKey(d => d.BusinessCampaignId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_campaign_customer_campaign");
+
+            entity.HasOne(d => d.AssigneeEmployee).WithMany()
+                .HasForeignKey(d => d.AssigneeEmployeeId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("fk_campaign_customer_assignee");
+
+            entity.HasOne(d => d.ClosedWorkType).WithMany()
+                .HasForeignKey(d => d.ClosedWorkTypeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_campaign_customer_closed_work_type");
+
+            entity.HasOne(d => d.Work).WithMany()
+                .HasForeignKey(d => d.WorkId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("fk_campaign_customer_work");
+        });
+
         modelBuilder.Entity<PerformanceContribution>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("performance_contribution_pkey");
@@ -989,6 +1166,7 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_performance_contribution_achievement_capped", "achievement_percent_capped IS NULL OR achievement_percent_capped >= 0");
                 table.HasCheckConstraint("ck_performance_contribution_weight_snapshot", "weight_snapshot IS NULL OR (weight_snapshot > 0 AND weight_snapshot <= 100)");
                 table.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= achievement_percent_raw");
+                table.HasCheckConstraint("ck_performance_contribution_cap_points", "cap_points IS NULL OR cap_points >= 0");
             });
 
             entity.HasIndex(e => e.ActualProgressId, "ix_performance_contribution_progress");
@@ -1025,8 +1203,17 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(18, 4)
                 .HasColumnName("weighted_actual_value");
             entity.Property(e => e.ComponentScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("component_score");
+            entity.Property(e => e.IsBaselineMet)
+                .HasDefaultValue(false)
+                .HasColumnName("is_baseline_met");
+            entity.Property(e => e.IsIncentiveEligible)
+                .HasDefaultValue(false)
+                .HasColumnName("is_incentive_eligible");
+            entity.Property(e => e.CapPoints)
+                .HasPrecision(18, 4)
+                .HasColumnName("cap_points");
             entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
             entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
             entity.Property(e => e.PerformanceEvaluationId).HasColumnName("performance_evaluation_id");
@@ -1097,7 +1284,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EvaluationProfileId).HasColumnName("evaluation_profile_id");
             entity.Property(e => e.ParentEvaluationId).HasColumnName("parent_evaluation_id");
             entity.Property(e => e.TotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("total_score");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
@@ -1130,6 +1317,24 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("performance_evaluation_status")
                 .HasColumnName("pre_dispute_status");
             entity.Property(e => e.DisputedAt).HasColumnName("disputed_at");
+            entity.Property(e => e.NumbersPublishedAt).HasColumnName("numbers_published_at");
+            entity.Property(e => e.FinalTier)
+                .HasMaxLength(10)
+                .HasColumnName("final_tier");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.SnapshotJson)
+                .HasColumnType("jsonb")
+                .HasColumnName("snapshot_json");
+            entity.Property(e => e.DepartmentDeviationReason)
+                .HasMaxLength(1000)
+                .HasColumnName("department_deviation_reason");
+
+            entity.HasIndex(e => e.DepartmentId, "ix_performance_evaluation_department");
+
+            entity.HasOne(d => d.Department).WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_performance_evaluation_department");
         });
 
         modelBuilder.Entity<PerformanceEvaluationHistory>(entity =>
@@ -1154,10 +1359,10 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("performance_evaluation_status")
                 .HasColumnName("to_status");
             entity.Property(e => e.OldTotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("old_total_score");
             entity.Property(e => e.NewTotalScore)
-                .HasPrecision(10, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("new_total_score");
             entity.Property(e => e.ChangedBy).HasColumnName("changed_by");
             entity.Property(e => e.Comment).HasColumnName("comment");
@@ -1393,7 +1598,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("ranking_tier_threshold", table =>
             {
-                table.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0 AND min_score <= 100");
+                table.HasCheckConstraint("ck_ranking_tier_threshold_min_score", "min_score >= 0");
                 table.HasCheckConstraint("ck_ranking_tier_threshold_rank_order", "rank_order >= 1");
             });
 
@@ -1409,41 +1614,11 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("tier_code");
             entity.Property(e => e.RankOrder).HasColumnName("rank_order");
             entity.Property(e => e.MinScore)
-                .HasPrecision(7, 4)
+                .HasPrecision(18, 4)
                 .HasColumnName("min_score");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
-        });
-
-        modelBuilder.Entity<RankingSlotQuota>(entity =>
-        {
-            entity.HasKey(e => e.Id).HasName("ranking_slot_quota_pkey");
-
-            entity.ToTable("ranking_slot_quota", table =>
-            {
-                table.HasCheckConstraint("ck_ranking_slot_quota_headcount", "headcount >= 0");
-                table.HasCheckConstraint("ck_ranking_slot_quota_tier_code", "tier_code IN ('A1', 'A2', 'A3', 'B', 'C')");
-            });
-
-            entity.HasIndex(e => new { e.DepartmentId, e.TierCode }, "uq_ranking_slot_quota_department_tier").IsUnique();
-
-            entity.Property(e => e.Id).HasColumnName("id");
-            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
-            entity.Property(e => e.TierCode)
-                .HasMaxLength(10)
-                .HasColumnName("tier_code");
-            entity.Property(e => e.Headcount).HasColumnName("headcount");
-            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
-            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
-            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
-            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
-            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
-
-            entity.HasOne(d => d.Department).WithMany()
-                .HasForeignKey(d => d.DepartmentId)
-                .OnDelete(DeleteBehavior.Cascade)
-                .HasConstraintName("fk_ranking_slot_quota_department");
         });
 
         modelBuilder.Entity<Downgrade>(entity =>
@@ -1558,6 +1733,203 @@ public partial class AppDbContext : DbContext
                 .HasConstraintName("fk_role_permission_role");
         });
 
+        modelBuilder.Entity<TargetPlanDraft>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_draft_pkey");
+
+            entity.ToTable("target_plan_draft", table =>
+            {
+                table.HasCheckConstraint("ck_target_plan_draft_year", "year >= 2000");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Payload).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").HasColumnName("payload");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.BranchId, e.Year }, "ix_target_plan_draft_branch_year");
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_draft_branch");
+        });
+
+        modelBuilder.Entity<TargetPlanVersion>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_pkey");
+
+            entity.ToTable("target_plan_version", table =>
+            {
+                table.HasCheckConstraint("ck_target_plan_version_year", "year >= 2000");
+                table.HasCheckConstraint("ck_target_plan_version_number", "number >= 1");
+                table.HasCheckConstraint(
+                    "ck_target_plan_version_status",
+                    "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.BranchId).HasColumnName("branch_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Number).HasColumnName("number");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
+            entity.Property(e => e.AppliedAt).HasColumnName("applied_at");
+            entity.Property(e => e.AppliedBy).HasColumnName("applied_by");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.BranchId, e.Year, e.Number }, "uq_target_plan_version_branch_year_number").IsUnique();
+
+            entity.HasOne(d => d.Branch).WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_branch");
+        });
+
+        modelBuilder.Entity<TargetPlanVersionLine>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_line_pkey");
+
+            entity.ToTable("target_plan_version_line");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
+            entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+
+            entity.HasIndex(
+                    e => new { e.VersionId, e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId },
+                    "uq_target_plan_version_line")
+                .IsUnique()
+                .AreNullsDistinct(false);
+
+            entity.HasOne(d => d.Version).WithMany(p => p.Lines)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_line_version");
+            entity.HasOne<KpiDefinition>().WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_kpi");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_department");
+            entity.HasOne<EvaluationPeriod>().WithMany()
+                .HasForeignKey(d => d.EvaluationPeriodId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_line_period");
+        });
+
+        modelBuilder.Entity<TargetPlanVersionDepartment>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_department_pkey");
+
+            entity.ToTable("target_plan_version_department", table =>
+                table.HasCheckConstraint("ck_target_plan_version_department_status", "status IN ('WAITING', 'CONFIRMED')"));
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
+            entity.Property(e => e.ConfirmedAt).HasColumnName("confirmed_at");
+            entity.Property(e => e.ConfirmedBy).HasColumnName("confirmed_by");
+
+            entity.HasIndex(e => new { e.VersionId, e.DepartmentId }, "uq_target_plan_version_department").IsUnique();
+
+            entity.HasOne(d => d.Version).WithMany(p => p.Departments)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_department_version");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_department_department");
+        });
+
+        modelBuilder.Entity<TargetPlanVersionEmployeeLine>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_plan_version_employee_line_pkey");
+
+            entity.ToTable("target_plan_version_employee_line");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.VersionId).HasColumnName("version_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
+            entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
+            entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+
+            entity.HasIndex(
+                    e => new { e.VersionId, e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId },
+                    "uq_target_plan_version_employee_line")
+                .IsUnique();
+            entity.HasIndex(e => new { e.VersionId, e.DepartmentId }, "ix_target_plan_version_employee_line_department");
+
+            entity.HasOne(d => d.Version).WithMany(p => p.EmployeeLines)
+                .HasForeignKey(d => d.VersionId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_target_plan_version_employee_line_version");
+            entity.HasOne<Department>().WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_department");
+            entity.HasOne<KpiDefinition>().WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_kpi");
+            entity.HasOne<Employee>().WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_employee");
+            entity.HasOne<EvaluationPeriod>().WithMany()
+                .HasForeignKey(d => d.EvaluationPeriodId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_plan_version_employee_line_period");
+        });
+
+        modelBuilder.Entity<EmployeePlanDraft>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("employee_plan_draft_pkey");
+
+            entity.ToTable("employee_plan_draft", table =>
+            {
+                table.HasCheckConstraint("ck_employee_plan_draft_year", "year >= 2000");
+            });
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
+            entity.Property(e => e.Payload).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").HasColumnName("payload");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false).HasColumnName("is_deleted");
+
+            entity.HasIndex(e => new { e.DepartmentId, e.Year }, "ix_employee_plan_draft_department_year");
+
+            entity.HasOne(d => d.Department).WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_employee_plan_draft_department");
+        });
+
         modelBuilder.Entity<TargetAssignment>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("target_assignment_pkey");
@@ -1571,7 +1943,11 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint("ck_target_assignment_approved_by_time", "approved_at IS NULL OR approved_at >= created_at");
                 table.HasCheckConstraint("ck_target_assignment_assigned_time", "assigned_at IS NULL OR assigned_at >= created_at");
                 table.HasCheckConstraint("ck_target_assignment_effective_range", "effective_to IS NULL OR effective_to >= effective_from");
+                table.HasCheckConstraint("ck_target_assignment_kind", "target_kind IN ('PRIMARY', 'SECONDARY')");
             });
+
+            // Existing queries keep seeing the primary targets only; secondary ones are read with IgnoreQueryFilters.
+            entity.HasQueryFilter(e => e.TargetKind == TargetKinds.Primary);
 
             entity.HasIndex(e => e.BusinessObjectiveId, "ix_target_assignment_objective");
 
@@ -1581,19 +1957,19 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.EvaluationPeriodId, "ix_target_assignment_period");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId }, "uq_target_assignment_active_department")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_department")
                 .IsUnique()
                 .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId }, "uq_target_assignment_active_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_employee")
                 .IsUnique()
                 .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version }, "uq_target_assignment_version_department")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_department")
                 .IsUnique()
                 .HasFilter("(department_id IS NOT NULL)");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version }, "uq_target_assignment_version_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_employee")
                 .IsUnique()
                 .HasFilter("(employee_id IS NOT NULL)");
 
@@ -1656,6 +2032,13 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EffectiveTo).HasColumnName("effective_to");
             entity.Property(e => e.PreviousVersionId).HasColumnName("previous_version_id");
             entity.Property(e => e.ChangedByEmployeeId).HasColumnName("changed_by_employee_id");
+            entity.Property(e => e.ValueSource)
+                .HasMaxLength(16)
+                .HasColumnName("value_source");
+            entity.Property(e => e.TargetKind)
+                .HasMaxLength(10)
+                .HasDefaultValue(TargetKinds.Primary)
+                .HasColumnName("target_kind");
 
             // No database FK for PreviousVersionId (self-referencing): see the doc comment on the property.
             entity.HasIndex(e => e.PreviousVersionId, "ix_target_assignment_previous_version");
@@ -1681,6 +2064,8 @@ public partial class AppDbContext : DbContext
             entity.ToTable("target_assignment_feedback", table =>
             {
                 table.HasCheckConstraint("ck_target_assignment_feedback_comment_len", "comment IS NULL OR char_length(comment) <= 500");
+                table.HasCheckConstraint("ck_target_assignment_feedback_reply_len", "reply IS NULL OR char_length(reply) <= 500");
+                table.HasCheckConstraint("ck_target_assignment_feedback_replied_by_time", "(replied_by IS NULL) = (replied_at IS NULL)");
             });
 
             entity.HasIndex(e => e.TargetAssignmentId, "ix_target_assignment_feedback_target");
@@ -1700,6 +2085,14 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Type)
                 .HasColumnType("target_assignment_feedback_type")
                 .HasColumnName("type");
+            entity.Property(e => e.ProposedYear).HasPrecision(18, 4).HasColumnName("proposed_year");
+            entity.Property(e => e.ProposedQ1).HasPrecision(18, 4).HasColumnName("proposed_q1");
+            entity.Property(e => e.ProposedQ2).HasPrecision(18, 4).HasColumnName("proposed_q2");
+            entity.Property(e => e.ProposedQ3).HasPrecision(18, 4).HasColumnName("proposed_q3");
+            entity.Property(e => e.ProposedQ4).HasPrecision(18, 4).HasColumnName("proposed_q4");
+            entity.Property(e => e.Reply).HasMaxLength(500).HasColumnName("reply");
+            entity.Property(e => e.RepliedBy).HasColumnName("replied_by");
+            entity.Property(e => e.RepliedAt).HasColumnName("replied_at");
 
             entity.HasOne(d => d.TargetAssignment)
                 .WithMany()
@@ -1712,6 +2105,100 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.EmployeeId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_target_assignment_feedback_employee");
+
+            entity.HasOne<Employee>()
+                .WithMany()
+                .HasForeignKey(d => d.RepliedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_assignment_feedback_replied_by");
+        });
+
+        modelBuilder.Entity<EmployeeTargetAck>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("employee_target_ack_pkey");
+
+            entity.ToTable("employee_target_ack", table =>
+            {
+                table.HasCheckConstraint("ck_employee_target_ack_status", "status IN ('PENDING', 'CONFIRMED', 'RECONFIRM')");
+            });
+
+            entity.HasIndex(e => new { e.EmployeeId, e.Year }, "uq_employee_target_ack_employee_year").IsUnique();
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.Status)
+                .HasMaxLength(20)
+                .HasColumnName("status");
+            entity.Property(e => e.ConfirmedAt).HasColumnName("confirmed_at");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("updated_at");
+
+            entity.HasOne(d => d.Employee)
+                .WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_employee_target_ack_employee");
+        });
+
+        modelBuilder.Entity<TargetChangeLog>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("target_change_log_pkey");
+
+            entity.ToTable("target_change_log", table =>
+            {
+                table.HasCheckConstraint("ck_target_change_log_action",
+                    "action IN ('SUGGEST', 'MANUAL', 'PUBLISH', 'ADJUST', 'FEEDBACK', 'REPLY')");
+                table.HasCheckConstraint("ck_target_change_log_tier", "tier IN (1, 2, 3)");
+            });
+
+            entity.HasIndex(e => e.KpiDefinitionId, "ix_target_change_log_kpi");
+            entity.HasIndex(e => new { e.EmployeeId, e.Year }, "ix_target_change_log_employee_year");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.ActorId).HasColumnName("actor_id");
+            entity.Property(e => e.OccurredAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("occurred_at");
+            entity.Property(e => e.Action).HasMaxLength(20).HasColumnName("action");
+            entity.Property(e => e.Tier).HasColumnName("tier");
+            entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
+            entity.Property(e => e.Unit).HasMaxLength(50).HasColumnName("unit");
+            entity.Property(e => e.Period).HasMaxLength(10).HasColumnName("period");
+            entity.Property(e => e.OldValue).HasPrecision(18, 4).HasColumnName("old_value");
+            entity.Property(e => e.NewValue).HasPrecision(18, 4).HasColumnName("new_value");
+            entity.Property(e => e.Basis).HasMaxLength(50).HasColumnName("basis");
+            entity.Property(e => e.RoundingStep).HasPrecision(18, 4).HasColumnName("rounding_step");
+            entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
+            entity.Property(e => e.DepartmentId).HasColumnName("department_id");
+            entity.Property(e => e.Year).HasColumnName("year");
+            entity.Property(e => e.ScopeJson).HasColumnType("jsonb").HasColumnName("scope_json");
+
+            entity.HasOne(d => d.KpiDefinition)
+                .WithMany()
+                .HasForeignKey(d => d.KpiDefinitionId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_log_kpi");
+
+            entity.HasOne(d => d.Employee)
+                .WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_log_employee");
+
+            entity.HasOne(d => d.Department)
+                .WithMany()
+                .HasForeignKey(d => d.DepartmentId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_target_change_log_department");
         });
 
         modelBuilder.Entity<TaskHandover>(entity =>
@@ -2033,7 +2520,7 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(18, 4)
                 .HasColumnName("raw_value");
             entity.Property(e => e.MultiplierApplied)
-                .HasPrecision(6, 4)
+                .HasPrecision(18, 10)
                 .HasDefaultValue(1.0m)
                 .HasColumnName("multiplier_applied");
             entity.Property(e => e.VerifiedWorkResultId).HasColumnName("verified_work_result_id");
@@ -2114,7 +2601,6 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValue(1.0m)
                 .HasColumnName("multiplier");
             entity.Property(e => e.KpiDefinitionId).HasColumnName("kpi_definition_id");
-            entity.Property(e => e.ValueSource).HasMaxLength(10).HasDefaultValue(KpiValueSource.Count).HasColumnName("value_source");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
@@ -2133,13 +2619,21 @@ public partial class AppDbContext : DbContext
         ConfigureNotifications(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
+        ConfigureWorkTypeMultiplierRequests(modelBuilder);
         ConfigureQualityAssurance(modelBuilder);
         ConfigureRiskEventScreens(modelBuilder);
+        ConfigureServiceRatings(modelBuilder);
         modelBuilder.Entity<ImportBatch>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("import_batch_pkey");
             entity.ToTable("import_batch");
+            entity.HasIndex(e => new { e.FileType, e.ImportedAt }, "ix_import_batch_file_type");
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.FileType)
+                .HasConversion(PgNameConverter<ImportFileType>())
+                .HasMaxLength(20)
+                .HasDefaultValue(ImportFileType.Transaction)
+                .HasColumnName("file_type");
             entity.Property(e => e.FileName).HasMaxLength(255).HasColumnName("file_name");
             entity.Property(e => e.TotalRows).HasColumnName("total_rows");
             entity.Property(e => e.ImportedRows).HasColumnName("imported_rows");

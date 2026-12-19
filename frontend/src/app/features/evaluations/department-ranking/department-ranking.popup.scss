@@ -1,4 +1,4 @@
-﻿.hover-card {
+.hover-card {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -19,10 +19,16 @@
   font-size: 12px;
   text-align: left;
   white-space: normal;
+  pointer-events: auto;
 }
 
 .hover-popup-wide {
-  min-width: 320px;
+  min-width: 360px;
+  max-width: min(500px, calc(100vw - 24px));
+  max-height: min(360px, 65vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: 0;
 }
 
 .hover-card:hover .hover-popup,
@@ -33,6 +39,16 @@
 .popup-title {
   margin-bottom: 6px;
   font-weight: 700;
+}
+
+.hover-popup-wide .popup-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #ffffff;
+  margin-bottom: 4px;
+  padding: 10px 0 6px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .popup-line {
@@ -46,8 +62,23 @@
 
 .popup-table th,
 .popup-table td {
-  padding: 3px 4px;
+  padding: 4px 6px;
   border-bottom: 1px solid #e2e8f0;
+}
+
+.popup-focus-row {
+  background: #fffbeb;
+}
+
+.popup-focus-star {
+  color: #d97706;
+  margin-right: 4px;
+  font-weight: 700;
+}
+
+.popup-incentive {
+  color: #1d4ed8;
+  font-weight: 700;
 }
 
 .popup-good {

@@ -23,13 +23,23 @@ import {
   FinalizePeriodResult,
   PersonalCriteriaLedgerItem,
   PersonalEvaluationView,
-  PreCloseCheckOverview,
   RankingBoardOverview,
   RankingBoardSendResult,
   RejectDepartmentRequest,
   SaveRankingBoardRequest,
   AutoAssignRankingBoardRequest,
   SubmitEvaluationRequest,
+  PeriodFocusKpis,
+  SubmitCalibrationRequest,
+  CalibrationSubmitResult,
+  BulkCalculateRankingBoardRequest,
+  BulkCalculateResult,
+  PublishDepartmentNumbersRequest,
+  PublishDepartmentNumbersResult,
+  PublishPeriodRequest,
+  PeriodRankingRatioConfig,
+  UpdatePeriodRankingRatioConfigRequest,
+  PublishPeriodResult,
 } from './evaluation.models';
 
 @Injectable({ providedIn: 'root' })
@@ -40,6 +50,35 @@ export class EvaluationService {
   periods(): Observable<EvaluationPeriodOption[]> {
     return this.http
       .get<ApiResponse<EvaluationPeriodOption[]>>(`${this.url}/periods`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  getPeriodFocusKpis(periodId: string): Observable<PeriodFocusKpis> {
+    return this.http
+      .get<ApiResponse<PeriodFocusKpis>>(
+        `${environment.apiUrl}/evaluation-periods/${periodId}/focus-kpis`,
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  updatePeriodFocusKpis(periodId: string, kpiIds: string[]): Observable<PeriodFocusKpis> {
+    return this.http
+      .put<ApiResponse<PeriodFocusKpis>>(
+        `${environment.apiUrl}/evaluation-periods/${periodId}/focus-kpis`,
+        { kpiIds },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** `POST /evaluation-periods/years`: creates the year, its half-years and quarters so its targets can be imported. */
+  createYearPeriods(
+    year: number,
+  ): Observable<{ yearPeriodId: string; year: number; createdCount: number }> {
+    return this.http
+      .post<ApiResponse<{ yearPeriodId: string; year: number; createdCount: number }>>(
+        `${environment.apiUrl}/evaluation-periods/years`,
+        { year },
+      )
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -64,6 +103,12 @@ export class EvaluationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  publishPeriodResults(request: PublishPeriodRequest): Observable<PublishPeriodResult> {
+    return this.http
+      .post<ApiResponse<PublishPeriodResult>>(`${this.url}/approvals/publish`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   getBranchApprovals(periodId: string): Observable<BranchApprovalOverview> {
     const params = new HttpParams().set('periodId', periodId);
     return this.http
@@ -75,10 +120,14 @@ export class EvaluationService {
     periodId: string,
     departmentId?: string,
     positionId?: string,
+    includeSubDepartments?: boolean,
   ): Observable<CalibrationOverview> {
     let params = new HttpParams().set('periodId', periodId);
     if (departmentId) params = params.set('departmentId', departmentId);
     if (positionId) params = params.set('positionId', positionId);
+    if (includeSubDepartments !== undefined) {
+      params = params.set('includeSubDepartments', String(includeSubDepartments));
+    }
     return this.http
       .get<ApiResponse<CalibrationOverview>>(`${this.url}/calibration`, { params })
       .pipe(map((response) => this.unwrap(response)));
@@ -96,6 +145,12 @@ export class EvaluationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  saveBranchAdjustments(request: SubmitCalibrationRequest): Observable<CalibrationSubmitResult> {
+    return this.http
+      .post<ApiResponse<CalibrationSubmitResult>>(`${this.url}/approvals/save-adjustments`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   rejectDepartment(
     departmentId: string,
     request: RejectDepartmentRequest,
@@ -108,10 +163,18 @@ export class EvaluationService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  getPreCloseCheck(periodId: string): Observable<PreCloseCheckOverview> {
+  getPeriodRankingRatioConfig(periodId: string): Observable<PeriodRankingRatioConfig> {
     const params = new HttpParams().set('periodId', periodId);
     return this.http
-      .get<ApiResponse<PreCloseCheckOverview>>(`${this.url}/pre-close-check`, { params })
+      .get<ApiResponse<PeriodRankingRatioConfig>>(`${this.url}/approvals/ratio-config`, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  updatePeriodRankingRatioConfig(
+    request: UpdatePeriodRankingRatioConfigRequest,
+  ): Observable<PeriodRankingRatioConfig> {
+    return this.http
+      .put<ApiResponse<PeriodRankingRatioConfig>>(`${this.url}/approvals/ratio-config`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -150,6 +213,37 @@ export class EvaluationService {
     if (periodId) params = params.set('periodId', periodId);
     if (comparePeriodId) params = params.set('comparePeriodId', comparePeriodId);
     return this.http.get(`${this.url}/department-dashboard/export`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  branchDashboard(
+    periodId?: string | null,
+    comparePeriodId?: string | null,
+    departmentId?: string | null,
+  ): Observable<DepartmentEvaluationDashboard> {
+    let params = new HttpParams();
+    if (periodId) params = params.set('periodId', periodId);
+    if (comparePeriodId) params = params.set('comparePeriodId', comparePeriodId);
+    if (departmentId) params = params.set('departmentId', departmentId);
+    return this.http
+      .get<ApiResponse<DepartmentEvaluationDashboard>>(`${this.url}/branch-dashboard`, {
+        params,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  exportBranchDashboard(
+    periodId?: string | null,
+    comparePeriodId?: string | null,
+    departmentId?: string | null,
+  ): Observable<Blob> {
+    let params = new HttpParams();
+    if (periodId) params = params.set('periodId', periodId);
+    if (comparePeriodId) params = params.set('comparePeriodId', comparePeriodId);
+    if (departmentId) params = params.set('departmentId', departmentId);
+    return this.http.get(`${this.url}/branch-dashboard/export`, {
       params,
       responseType: 'blob',
     });
@@ -246,6 +340,25 @@ export class EvaluationService {
   autoAssignRankingBoard(request: AutoAssignRankingBoardRequest): Observable<RankingBoardOverview> {
     return this.http
       .post<ApiResponse<RankingBoardOverview>>(`${this.url}/ranking-board/auto-assign`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  bulkCalculateRankingBoard(
+    request: BulkCalculateRankingBoardRequest,
+  ): Observable<BulkCalculateResult> {
+    return this.http
+      .post<ApiResponse<BulkCalculateResult>>(`${this.url}/ranking-board/bulk-calculate`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  publishDepartmentNumbers(
+    request: PublishDepartmentNumbersRequest,
+  ): Observable<PublishDepartmentNumbersResult> {
+    return this.http
+      .post<ApiResponse<PublishDepartmentNumbersResult>>(
+        `${this.url}/ranking-board/publish-numbers`,
+        request,
+      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

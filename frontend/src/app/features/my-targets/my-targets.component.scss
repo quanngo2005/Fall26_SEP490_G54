@@ -196,6 +196,12 @@
     background: #fffbeb;
     color: #b45309;
   }
+
+  &.banner-info {
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
 }
 
 .slice-panel,
@@ -290,40 +296,4 @@
   margin: 8px 0 0;
   color: #b91c1c;
   font-size: 12px;
-}
-
-.toast {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  z-index: 400;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: calc(100vw - 32px);
-  transform: translateX(-50%);
-  border-radius: 8px;
-  background: #0f172a;
-  color: #fff;
-  font-size: 13px;
-  padding: 10px 14px;
-
-  button {
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-    font-size: 18px;
-  }
-
-  &.toast-error {
-    background: #9f1239;
-  }
-}
-
-@media (max-width: 720px) {
-  .feedback-form {
-    flex-direction: column;
-    align-items: stretch;
-  }
 }

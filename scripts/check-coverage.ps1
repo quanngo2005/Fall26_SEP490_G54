@@ -7,7 +7,7 @@ Thresholds are per assembly plus a total. Generated EF migrations are excluded w
 #>
 param(
     [Parameter(Mandatory)][string]$CoberturaFile,
-    [hashtable]$Thresholds = @{ "G54.Api" = 25; "G54.BLL" = 75; "G54.DAL" = 78; "Total" = 73 }
+    [hashtable]$Thresholds = @{ "G54.Api" = 60; "G54.BLL" = 83; "G54.DAL" = 85; "Total" = 83 }
 )
 
 [xml]$report = Get-Content -LiteralPath $CoberturaFile -Raw

@@ -9,24 +9,26 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
 
     /// <summary>Permissions the SYSTEM_ADMIN role never receives automatically.</summary>
     public static readonly string[] SystemAdminExcludedPermissions =
-        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE"];
+        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE"];
 
-    private const string DevSeedResource = "G54.DAL.Scripts.seed_dev_data.sql";
+    private const string DevSeedResourcePrefix = "G54.DAL.Scripts.Seed.";
+    private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(5);
 
-    // Seeded demo employee -> its single role (one role per account). Accounts use the employee email as username.
-    // NV001 branch manager, NV002/NV003/NV011 department managers, NV013 system admin, NV014 verifier, NV022 QA, NV015/NV018/NV020 heads of the extra departments (department managers), the rest employees.
+    // Seeded demo employees (NV001-NV045) -> the single role of their job position (one role per account), the same
+    // mapping as G54.BLL PositionMapping. Accounts use the employee email as username.
     private const string DemoUserRolesSql = """
-        WITH demo(employee_code, role_code) AS (VALUES
-            ('NV001', 'BRANCH_MANAGER'),
-            ('NV002', 'DEPT_MANAGER'), ('NV003', 'DEPT_MANAGER'), ('NV011', 'DEPT_MANAGER'),
-            ('NV015', 'DEPT_MANAGER'), ('NV018', 'DEPT_MANAGER'), ('NV020', 'DEPT_MANAGER'),
-            ('NV004', 'EMPLOYEE'), ('NV005', 'EMPLOYEE'), ('NV006', 'EMPLOYEE'),
-            ('NV007', 'EMPLOYEE'), ('NV008', 'EMPLOYEE'), ('NV009', 'EMPLOYEE'),
-            ('NV010', 'EMPLOYEE'), ('NV012', 'EMPLOYEE'),
-            ('NV016', 'EMPLOYEE'), ('NV017', 'EMPLOYEE'), ('NV019', 'EMPLOYEE'), ('NV021', 'EMPLOYEE'),
-            ('NV013', 'SYSTEM_ADMIN'),
-            ('NV014', 'VERIFIER'),
-            ('NV022', 'VERIFIER')
+        WITH position_role(position_code, role_code) AS (VALUES
+            ('SALES', 'EMPLOYEE'),
+            ('SALES_MANAGER', 'DEPT_MANAGER'),
+            ('PGD_DIRECTOR', 'DEPT_MANAGER'),
+            ('BRANCH_MANAGER', 'BRANCH_MANAGER'), ('QA', 'VERIFIER'), ('SYS_ADMIN', 'SYSTEM_ADMIN')
+        ),
+        demo AS (
+            SELECT e.employee_code, pr.role_code
+            FROM employee e
+            JOIN job_position jp ON jp.id = e.job_position_id
+            JOIN position_role pr ON pr.position_code = jp.code
+            WHERE e.employee_code IN (SELECT 'NV' || lpad(n::text, 3, '0') FROM generate_series(1, 45) AS n)
         ),
         removed AS (
             DELETE FROM user_role ur
@@ -52,18 +54,44 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
     /// </summary>
     public async Task SeedAsync(string? demoPasswordHash = null, CancellationToken cancellationToken = default)
     {
-        var sql = await ReadEmbeddedScriptAsync(DevSeedResource, cancellationToken);
+        var seedResources = typeof(DatabaseSeeder).Assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(DevSeedResourcePrefix, StringComparison.Ordinal))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
 
+        if (seedResources.Length == 0)
+        {
+            throw new InvalidOperationException($"No embedded seed scripts found with prefix '{DevSeedResourcePrefix}'.");
+        }
+
+        // Each script is one command; the comparison-year and evaluation scripts insert tens of thousands of
+        // trigger-validated rows and can run past Npgsql's 30-second default on a busy machine.
+        _dbContext.Database.SetCommandTimeout(SeedCommandTimeout);
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        foreach (var resourceName in seedResources)
+        {
+            var sql = await ReadEmbeddedScriptAsync(resourceName, cancellationToken);
+            // sql-reviewed: executes static embedded seed SQL bundled inside G54.DAL assembly
+            await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
 
         if (!string.IsNullOrEmpty(demoPasswordHash))
         {
+            var now = DateTimeOffset.UtcNow;
+            var existingDemoAccounts = await _dbContext.Accounts
+                .Where(account => account.Employee.EmployeeCode.StartsWith("NV")
+                    && account.PasswordHash != demoPasswordHash)
+                .ToListAsync(cancellationToken);
+            foreach (var account in existingDemoAccounts)
+            {
+                account.PasswordHash = demoPasswordHash;
+                account.UpdatedAt = now;
+            }
+
             var employees = await _dbContext.Employees
                 .Where(item => item.EmployeeCode.StartsWith("NV")
                     && !_dbContext.Accounts.Any(account => account.EmployeeId == item.Id))
                 .ToListAsync(cancellationToken);
-            var now = DateTimeOffset.UtcNow;
             foreach (var employee in employees)
             {
                 _dbContext.Accounts.Add(new Account
@@ -77,6 +105,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             }
 
             await _dbContext.SaveChangesAsync(cancellationToken);
+            // sql-reviewed: executes compile-time constant SQL synchronizing seeded demo user roles
             await _dbContext.Database.ExecuteSqlRawAsync(DemoUserRolesSql, cancellationToken);
         }
 
@@ -203,8 +232,8 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             adminRole = new Role
             {
                 Code = "SYSTEM_ADMIN",
-                Name = "System Administrator",
-                Description = "Full access for local development only.",
+                Name = "Quản trị hệ thống",
+                Description = "Quản trị hệ thống",
                 UpdatedAt = DateTimeOffset.UtcNow,
                 Status = RecordStatus.Active,
             };

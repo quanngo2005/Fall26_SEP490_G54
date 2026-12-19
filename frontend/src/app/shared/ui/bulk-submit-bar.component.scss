@@ -1,0 +1,179 @@
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #f0f7ff;
+  box-shadow: 0 2px 6px rgb(0 43 73 / 6%);
+}
+
+.bulk-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bulk-count {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #002b49;
+  color: #fff;
+  font:
+    700 12px/16px 'Nunito Sans',
+    sans-serif;
+}
+
+.bulk-hint {
+  color: #334155;
+  font:
+    400 13px/18px 'Nunito Sans',
+    sans-serif;
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font:
+    600 13px/1 'Nunito Sans',
+    sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+}
+
+.bulk-btn-secondary {
+  border-color: #cbd5e1;
+  background: #fff;
+  color: #334155;
+
+  &:hover:not(:disabled) {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+}
+
+.bulk-btn-primary {
+  border-color: #002b49;
+  background: #002b49;
+  color: #fff;
+
+  &:hover:not(:disabled) {
+    background: #0f172a;
+    border-color: #0f172a;
+  }
+}
+
+.bulk-modal {
+  width: min(620px, 100%);
+}
+
+.bulk-modal-lead {
+  margin: 0 0 14px;
+  color: #475569;
+  font:
+    400 14px/20px 'Nunito Sans',
+    sans-serif;
+}
+
+.bulk-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 9px 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #f8fafc;
+  }
+}
+
+.bulk-item-code {
+  color: #002b49;
+  font:
+    700 12px/18px ui-monospace,
+    'Cascadia Mono',
+    monospace;
+  white-space: nowrap;
+}
+
+.bulk-item-name {
+  color: #0f172a;
+  font:
+    600 13px/18px 'Nunito Sans',
+    sans-serif;
+}
+
+.bulk-item-meta {
+  grid-column: 2;
+  color: #64748b;
+  font:
+    400 12px/17px 'Nunito Sans',
+    sans-serif;
+}
+
+@media (max-width: 767px) {
+  .bulk-bar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 900;
+    margin-bottom: 0;
+    background: #fff;
+    border-color: #002b49;
+    box-shadow: 0 12px 28px rgb(15 23 42 / 18%);
+  }
+
+  .bulk-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .bulk-confirm-list li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .bulk-item-meta {
+    grid-column: 1;
+  }
+}

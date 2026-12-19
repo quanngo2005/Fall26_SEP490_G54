@@ -62,7 +62,8 @@ public sealed class SidebarConfigurationServiceTests
     {
         Assert.DoesNotContain("reportsComplaints", SidebarCatalog.ItemIds);
         Assert.All(SidebarCatalog.Defaults.Values, ids => Assert.DoesNotContain("reportsComplaints", ids));
-        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "hr", "qa" })
+        Assert.DoesNotContain("hr", SidebarCatalog.Defaults.Keys);
+        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "qa" })
         {
             Assert.Contains("appeals", SidebarCatalog.Defaults[role]);
         }
@@ -72,6 +73,19 @@ public sealed class SidebarConfigurationServiceTests
         var service = new SidebarConfigurationService(db);
         await Assert.ThrowsAsync<ValidationException>(() => service.SaveAsync(admin, "employee", new SaveSidebarConfigurationDto { ItemIds = ["overview", "reportsComplaints"] }, CancellationToken.None));
         Assert.Empty(db.SidebarConfigurations);
+    }
+
+    [Fact]
+    public void BranchManagerOpensTheYearPlan_DepartmentManagerTheEmployeeTargets()
+    {
+        Assert.Contains("targetPlan", SidebarCatalog.Defaults["branchManager"]);
+        Assert.DoesNotContain("targetAllocation", SidebarCatalog.Defaults["branchManager"]);
+        Assert.Contains("targetAllocation", SidebarCatalog.Defaults["departmentManager"]);
+        Assert.Contains("/target-allocation", SidebarCatalog.Routes);
+        Assert.DoesNotContain("targetOverview", SidebarCatalog.ItemIds);
+        Assert.DoesNotContain("targetPlan", SidebarCatalog.Defaults["departmentManager"]);
+        Assert.Contains("targetPlan", SidebarCatalog.ItemIds);
+        Assert.Contains("/target-setup", SidebarCatalog.Routes);
     }
 
     [Fact]
@@ -86,6 +100,8 @@ public sealed class SidebarConfigurationServiceTests
         Assert.Contains("dataImport", SidebarCatalog.ItemIds);
         Assert.Contains("/data-import", SidebarCatalog.Routes);
         Assert.Contains("/import-history", SidebarCatalog.Routes);
+        Assert.Contains("/evaluations", SidebarCatalog.Routes);
+        Assert.Contains("/branch-performance/evaluations", SidebarCatalog.Routes);
         Assert.DoesNotContain("/data-import", SidebarCatalog.AdminOnlyRoutes);
     }
 
@@ -153,6 +169,32 @@ public sealed class SidebarConfigurationServiceTests
     }
 
     [Fact]
+    public async Task ManagersAndAdminOfferBusinessObjectivesAndAcceptItsRoute()
+    {
+        Assert.Contains("businessObjectives", SidebarCatalog.ItemIds);
+        Assert.Contains("/business-objectives", SidebarCatalog.Routes);
+        Assert.DoesNotContain("/business-objectives", SidebarCatalog.AdminOnlyRoutes);
+        foreach (var role in new[] { "branchManager", "departmentManager", "admin" })
+        {
+            Assert.Contains("businessObjectives", SidebarCatalog.Defaults[role]);
+        }
+        foreach (var role in new[] { "employee", "qa" })
+        {
+            Assert.DoesNotContain("businessObjectives", SidebarCatalog.Defaults[role]);
+        }
+
+        await using var db = CreateContext();
+        var admin = await AddAccountAsync(db, "SYSTEM_ADMIN");
+        var service = new SidebarConfigurationService(db);
+        var saved = await service.SaveAsync(admin, "branchManager", new SaveSidebarConfigurationDto
+        {
+            ItemIds = ["overview", "businessObjectives"],
+            Routes = new() { ["businessObjectives"] = "/business-objectives" },
+        }, CancellationToken.None);
+        Assert.Equal("/business-objectives", saved.Routes!["businessObjectives"]);
+    }
+
+    [Fact]
     public async Task TheAdminMenuOffersSystemParametersAndRankingStudioAndAcceptsTheirRoutes()
     {
         await using var db = CreateContext();
@@ -198,5 +240,46 @@ public sealed class SidebarConfigurationServiceTests
         };
         await Assert.ThrowsAsync<ValidationException>(() => service.SaveAsync(admin, role, request, CancellationToken.None));
         Assert.Empty(db.SidebarConfigurations);
+    }
+
+    [Fact]
+    public void DepartmentManagerDefaultSidebarIncludesMyPerformance()
+    {
+        var deptManagerMenu = SidebarCatalog.Defaults["departmentManager"];
+        Assert.Contains("myPerformance", deptManagerMenu);
+        Assert.Contains("departmentPerformance", deptManagerMenu);
+    }
+
+    [Fact]
+    public async Task TheAdminAndBranchManagerMenusOfferEvaluationProfilesAndAcceptItsRoute()
+    {
+        await using var db = CreateContext();
+        var admin = await AddAccountAsync(db, "SYSTEM_ADMIN");
+        var service = new SidebarConfigurationService(db);
+
+        var defaults = Assert.Single(await service.GetAsync(admin, false, CancellationToken.None));
+        Assert.Contains("evaluationProfiles", defaults.ItemIds);
+        Assert.Contains("evaluationProfiles", SidebarCatalog.Defaults["branchManager"]);
+
+        var saved = await service.SaveAsync(admin, "admin", new SaveSidebarConfigurationDto
+        {
+            ItemIds = ["overview", "evaluationProfiles", "systemConfiguration"],
+            Routes = new() { ["evaluationProfiles"] = "/evaluation-profiles" },
+        }, CancellationToken.None);
+        Assert.Equal("/evaluation-profiles", saved.Routes!["evaluationProfiles"]);
+    }
+
+    [Fact]
+    public void AdminSidebarHasDedicatedPermissionSetupItemRightAfterRolesPermissions()
+    {
+        var admin = SidebarCatalog.Defaults["admin"].ToList();
+        Assert.Equal(admin.IndexOf("rolesPermissions") + 1, admin.IndexOf("permissionSetup"));
+        Assert.Contains("permissionSetup", SidebarCatalog.ItemIds);
+        Assert.Contains("/role-permissions", SidebarCatalog.Routes);
+        Assert.Contains("/role-permissions", SidebarCatalog.AdminOnlyRoutes);
+        foreach (var role in new[] { "employee", "departmentManager", "branchManager", "qa" })
+        {
+            Assert.DoesNotContain("permissionSetup", SidebarCatalog.Defaults[role]);
+        }
     }
 }

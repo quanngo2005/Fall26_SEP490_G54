@@ -1,81 +1,171 @@
-# Role Permission Matrix Contract (SCR-ADM-03-M2)
+# Role Permission Matrix Contract (SCR-ADM-03 / SCR-ADM-03-M2)
 
-Status: **partially implemented** — `GET /roles` is available from the backend;
-the permission-matrix routes remain planned.
+Status: **implemented** — all role listing, accounts, permission-matrix read/write, and audit history endpoints are served by the backend.
 
-All endpoints require `[HasPermission("role", "update", "System")]` (SYSTEM_ADMIN) and use the standard `ApiResponse<T>` envelope (see `API_CONVENTIONS.md`).
+All endpoints require `[HasPermission("role", "update", "System")]` (`SYSTEM_ADMIN`) and use the standard `ApiResponse<T>` envelope (see `API_CONVENTIONS.md`).
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/roles` | List roles for the selector |
-| GET | `/roles/{roleId}/permission-matrix` | Matrix of resource × action → scope for a role |
-| PUT | `/roles/{roleId}/permission-matrix` | Apply changed cells (optimistic concurrency) |
+| GET | `/roles` | List all roles (`RoleSummary[]`) |
+| GET | `/roles/{roleId}/accounts` | List accounts assigned to a role (`RoleAccount[]`) |
+| GET | `/roles/{roleId}/permission-matrix` | Grouped list of all system permissions and their granted scope for a role |
+| PUT | `/roles/{roleId}/permission-matrix` | Apply changed permission scopes (optimistic concurrency + audit log + cache invalidation) |
+| GET | `/roles/{roleId}/history` | Audit history of permission changes for a role (`RoleAuditHistoryItem[]`) |
 
 ## Models
 
 ```jsonc
-// RoleOption
-{ "id": "uuid", "code": "DM", "name": "Trưởng phòng", "isSystem": true }
+// RoleSummary (GET /roles)
+{
+  "id": "uuid",
+  "code": "DEPT_MANAGER",
+  "name": "Trưởng phòng",
+  "isSystem": true,
+  "description": "Quản lý phòng ban của mình",
+  "accountCount": 4,
+  "status": "Active" // Active | Inactive
+}
 
-// RolePermissionMatrix
+// RoleAccount (GET /roles/{roleId}/accounts)
+{
+  "id": "uuid",
+  "username": "manager@bpms.com",
+  "employeeCode": "NV002",
+  "fullName": "Nguyễn Văn A",
+  "departmentName": "Phòng Kinh doanh",
+  "status": "ACTIVE" // ACTIVE | LOCKED | EMPLOYEE_TERMINATED
+}
+
+// RolePermissionMatrix (GET / PUT /roles/{roleId}/permission-matrix)
 {
   "roleId": "uuid",
-  "version": 3,
+  "roleCode": "DEPT_MANAGER",
+  "roleName": "Trưởng phòng",
+  "version": 1734340000000,
   "modules": [
     {
-      "module": "kpi", "name": "KPI & Mục tiêu",
-      "resources": [
+      "module": "work",
+      "permissions": [
         {
-          "resource": "target", "name": "Mục tiêu nhân viên",
-          "cells": [
-            { "action": "view", "applicable": true, "scope": "Dept", "locked": false, "allowedScopes": null },
-            { "action": "create", "applicable": true, "scope": null, "locked": true, "lockReason": "Chỉ System Admin tạo KPI" },
-            { "action": "approve", "applicable": false, "scope": null, "locked": false }
-          ]
+          "permissionId": "uuid",
+          "code": "WORK_READ",
+          "name": "Xem công việc",
+          "resource": "work",
+          "action": "read",
+          "scope": "Dept", // Own | Dept | Branch | All | null (not granted)
+          "locked": false,
+          "lockReasonCode": null, // ROLE_UPDATE_ADMIN_LOCKED | SYSTEM_ADMIN_EXCLUDED | null
+          "allowedScopes": ["Own", "Dept", "Branch", "All"]
         }
       ]
     }
   ]
 }
+
+// RoleAuditHistoryItem (GET /roles/{roleId}/history)
+{
+  "id": "uuid",
+  "action": "Update",
+  "actorName": "Development Administrator",
+  "occurredAt": "2026-12-16T09:50:00Z",
+  "changes": [
+    {
+      "permissionCode": "WORK_READ",
+      "permissionName": "Xem công việc",
+      "oldScope": "Dept",
+      "newScope": "Branch"
+    }
+  ]
+}
 ```
 
-- `action`: `view | create | update | approve | import | export`. Missing cell = not applicable.
-- `scope`: `Own | Dept | Branch | All | null` (null = not granted), matching `PermissionScopes`.
-- `locked`: business-fixed cell; server must reject changes to it.
-- `allowedScopes`: optional subset the admin may pick; null = all.
+- `module`: `work | kpi | evaluation | qaRisk | campaignOrg | system | other`. Frontend localizes module labels in VI/EN.
+- `scope`: `Own | Dept | Branch | All | null` (`null` = not granted), matching `PermissionScopes`.
+- `locked`: business-fixed permission for this role (e.g., `ROLE_UPDATE` and excluded permissions on `SYSTEM_ADMIN`); server rejects changes to locked permissions with `403 FORBIDDEN`.
+- `version`: optimistic concurrency token derived from `role.UpdatedAt` (Unix epoch milliseconds).
 
 ## PUT body
 
 ```json
-{ "version": 3, "changes": [{ "resource": "target", "action": "view", "scope": "Branch" }] }
+{
+  "version": 1734340000000,
+  "changes": [
+    { "permissionId": "uuid", "scope": "Branch" },
+    { "permissionId": "uuid2", "scope": null }
+  ]
+}
 ```
 
-Only changed cells are sent. `scope: null` revokes. Returns the updated `RolePermissionMatrix` with a new `version`.
+Only changed permissions are sent. `scope: null` revokes the permission. Returns the updated `RolePermissionMatrix` with a new `version`, invalidates cached user permissions for all accounts holding the role, and writes an `AuditLog` entry (`entityName = "RolePermissions"`, `entityId = roleId`).
 
 ## Errors
 
 | Status | errorCode | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Unknown resource/action, non-applicable cell, scope outside `allowedScopes` |
-| 403 | `FORBIDDEN` | Caller not SYSTEM_ADMIN, or a locked cell was changed |
+| 400 | `VALIDATION_ERROR` | Empty/duplicate changes, unknown/excluded `permissionId`, or unsupported `scope` |
+| 403 | `FORBIDDEN` | Caller not SYSTEM_ADMIN, or a locked permission was changed |
 | 404 | `ROLE_NOT_FOUND` | Unknown `roleId` |
 | 409 | `VERSION_CONFLICT` | `version` is stale; the FE asks the user to reload |
 
-## Role list (SCR-ADM-03)
+## Standard matrix (as of 01/12/2026)
 
-Status: **implemented** for the list endpoint.
+Every database holds exactly this matrix (seed `seed_dev_data.sql` for a fresh database, migration
+`StandardizeRolePermissionMatrix` for an existing one): one row per role and permission, scopes `Own | Dept | Branch | All` only.
+Grants of the six roles outside it are removed. The role of an account follows its job position (`PositionMapping`):
 
-`GET /roles` returns `RoleSummary[]`, a superset of `RoleOption` (the matrix selector ignores the extra fields):
+| Job position | Role |
+|---|---|
+| `SALES` (RM Khách hàng cá nhân) | `EMPLOYEE` |
+| `SALES_MANAGER` (Trưởng bộ phận Kinh doanh), `PGD_DIRECTOR` (Giám đốc PGD) | `DEPT_MANAGER` |
+| `BRANCH_MANAGER` | `BRANCH_MANAGER` |
+| `QA` | `VERIFIER` |
+| `HR_OFFICER` | `HR_OFFICER` |
+| `SYS_ADMIN` | `SYSTEM_ADMIN` |
 
-```jsonc
-{ "id": "uuid", "code": "TELLER", "name": "Giao dịch viên", "isSystem": true,
-  "description": null, "accountCount": 14, "status": "Active" } // status: Active | Inactive
-```
+| Permission | EMPLOYEE | DEPT_MANAGER | BRANCH_MANAGER | HR_OFFICER | VERIFIER | SYSTEM_ADMIN |
+|---|---|---|---|---|---|---|
+| WORK_READ | Own | Dept | Branch | | | All |
+| WORK_CREATE | | Dept | Branch | | | All |
+| WORK_UPDATE | Own | Dept | Branch | | | All |
+| SUBMISSION_READ | Own | Dept | Branch | | Dept | All |
+| SUBMISSION_CREATE | Own | Own | | | | All |
+| VERIFICATION_DECIDE | | Dept | Branch | | Dept | All |
+| KPI_READ | All | All | All | | All | All |
+| KPI_MANAGE | | | | | | All |
+| KPI_REQUEST, KPI_APPROVE | | | All | | | All |
+| TARGET_MANAGE | | Dept | Branch | | | All |
+| OBJECTIVE_READ | | Dept | Branch | | | All |
+| OBJECTIVE_MANAGE | | | All | | | All |
+| EVALUATION_READ | Own | Dept | Branch | All | Own | All |
+| EVALUATION_SUBMIT, EVALUATION_CALIBRATE, EVALUATION_CALCULATE | | Dept | Branch | | | All |
+| EVALUATION_FINALIZE | | | Branch | | | All |
+| EVALUATION_PROFILE_APPROVE | | | All | | | All |
+| EMPLOYEE_READ | Own | Dept | Branch | All | | All |
+| ORGANIZATION_READ | | Dept | Branch | All | | All |
+| JOB_POSITION_MANAGE | | Dept | Branch | | | |
+| WORK_TYPE_MANAGE | | | | | | All |
+| WORK_TYPE_APPROVE | | | All | | | |
+| CAMPAIGN_READ, CAMPAIGN_MANAGE | | Dept | Branch | | | All |
+| CAMPAIGN_CONTACT | Own | Own | Own | | | All |
+| HANDOVER_CREATE, HANDOVER_RESPOND | Own | Own | Own | | | All |
+| HANDOVER_SET_SHARE, HANDOVER_MANAGE | | Own | Own | | | All |
+| NOTIFICATION_READ | Own | Own | Own | Own | Own | All |
+| NOTIFICATION_SEND | | Dept | Branch | | | All |
+| QUALITY_FLAG_CREATE, QUALITY_FLAG_REWORK | | Dept | Branch | | All | All |
+| QUALITY_FLAG_READ, QUALITY_FLAG_DISMISS, QA_SAMPLE_READ, QA_SAMPLE_DECIDE | | | | | All | All |
+| RISK_EVENT_READ | | Dept | Branch | | All | All |
+| RISK_EVENT_CREATE / CONFIRM / DISMISS / RESOLVE / REVERSE | | | | | All | All |
+| RECONCILIATION_READ | | Dept | Branch | | All | All |
+| TRANSACTION_IMPORT_MANAGE, SERVICE_RATING_IMPORT_MANAGE | | All | All | | All | All |
+| DATA_IMPORT, AUDIT_LOG_VIEW, ROLE_UPDATE, SYSTEM_PARAMETER_VIEW, SYSTEM_PARAMETER_UPDATE | | | | | | All |
 
-`GET /roles/{roleId}/accounts` returns the accounts holding the role:
+`SYSTEM_ADMIN` holds every permission at `All` except `FULL_ACCESS`, `DEPARTMENT_MANAGE`, `EMPLOYEE_MANAGE`,
+`JOB_POSITION_MANAGE` and `WORK_TYPE_APPROVE` (`DatabaseSeeder.SystemAdminExcludedPermissions`).
+The department head (Trưởng phòng Giao dịch / Kinh doanh) runs a personal KPI as well, hence `SUBMISSION_CREATE` at `Own`;
+`VerificationService` rejects verifying one's own submission, so a head's result is decided by someone else.
+Their evaluation profile `EP-SALES-MANAGER` is seeded with **placeholder weights** (same KPI tree as the
+staff profiles, weights split evenly) until the team sets the real ones.
 
-```jsonc
-[{ "id": "uuid", "employeeCode": "NV001", "fullName": "Nguyễn Văn A", "departmentName": "Phòng GD 1" }]
-```
-
-The drawer's Permissions tab reuses `GET /roles/{roleId}/permission-matrix` and shows granted cells only. The History tab waits for a role audit endpoint.
+Open points for the team to confirm (not changed here): `SYSTEM_ADMIN` holds `KPI_APPROVE` and `EVALUATION_PROFILE_APPROVE`
+although the Branch Manager approves what the admin creates; most `SUBMISSION_CREATE` / `WORK_*` endpoints only require
+authentication, so the matrix gates the screens (sidebar, guards) more than the API.

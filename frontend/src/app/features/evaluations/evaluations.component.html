@@ -5,7 +5,11 @@
     <main class="workspace-content evaluation-page" [attr.aria-busy]="loading()">
       <!-- Breadcrumb navigation -->
       <nav class="breadcrumb-trail" aria-label="Breadcrumb">
-        <span class="breadcrumb-item">{{localization.evaluations.dashboard.breadcrumbUnit}}</span>
+        <span class="breadcrumb-item">
+          {{isBranchMode()
+              ? localization.evaluations.branchPeriods.breadcrumbBranchPerformance
+              : localization.evaluations.dashboard.breadcrumbUnit}}
+        </span>
         <span class="breadcrumb-separator">/</span>
         <span class="breadcrumb-item font-semibold">{{departmentName()}}</span>
         <span class="breadcrumb-separator">/</span>
@@ -20,6 +24,14 @@
           </h1>
         </div>
         <div class="ui-page-actions">
+          @if (isBranchMode() && departmentOptions().length > 1) {
+            <app-ui-select
+              [options]="departmentOptions()"
+              [value]="selectedDepartmentId() ?? ''"
+              [ariaLabel]="localization.evaluations.dashboard.departmentLabel"
+              (valueChange)="onDepartmentSelected($event)"
+            />
+          }
           <app-ui-select
             [options]="periodTypeOptions()"
             [value]="selectedPeriodType()"
@@ -32,18 +44,17 @@
             [ariaLabel]="localization.evaluations.dashboard.periodAria"
             (valueChange)="onPeriodValueSelected($event)"
           />
-          <app-ui-select
-            [options]="compareSelectOptions()"
-            [value]="selectedComparePeriodId() ?? ''"
-            [ariaLabel]="localization.evaluations.dashboard.periodCompareAria"
-            (valueChange)="onCompareValueSelected($event)"
+          <app-compare-slider
+            [mode]="compareMode()"
+            [hasPrevious]="hasPreviousPeriod()"
+            [hasSameLastYear]="hasSameLastYearPeriod()"
+            [previousTooltip]="previousPeriod()?.name ?? ''"
+            [sameLastYearTooltip]="sameLastYearPeriod()?.name ?? ''"
+            (modeChange)="onCompareModeChanged($event)"
           />
-          <button type="button" class="button button-secondary" (click)="openDepartmentRanking()">
-            {{localization.evaluations.departmentRanking.pageTitle}}
-          </button>
           <button
             type="button"
-            class="button button-primary"
+            class="button button-secondary"
             [disabled]="exporting() || loading() || !dashboard()"
             (click)="exportExcel()"
           >
@@ -51,6 +62,17 @@
                 ? localization.evaluations.dashboard.exporting
                 : localization.evaluations.dashboard.exportExcel}}
           </button>
+          @if (isBranchMode()) {
+            <button type="button" class="button button-primary" (click)="openDepartmentRanking()">
+              {{localization.evaluations.departmentApproval.pageTitle}}
+            </button>
+          } @else {
+            <button type="button" class="button button-primary" (click)="openDepartmentRanking()">
+              {{isTeam()
+                  ? localization.evaluations.departmentRanking.proposalPageTitle
+                  : localization.evaluations.departmentRanking.pageTitle}}
+            </button>
+          }
         </div>
       </header>
 
@@ -71,13 +93,13 @@
 
       <!-- 4 Metric Cards -->
       <section class="metric-grid" aria-label="KPI Summary">
-        <!-- Card 1: Điểm hiệu suất bình quân phòng -->
+        <!-- Card 1: Bình quân PE nhân viên -->
         <article
           class="metric-card metric-card-link"
           role="button"
           tabindex="0"
-          (click)="scrollToSection('kpi')"
-          (keydown.enter)="scrollToSection('kpi')"
+          (click)="scrollToSection('table')"
+          (keydown.enter)="scrollToSection('table')"
         >
           <div class="metric-head">
             <span class="metric-title">{{localization.evaluations.dashboard.cardScoreTitle}}</span>
@@ -96,7 +118,31 @@
             >
               {{departmentScore() === null ? emptyValue : (departmentScore()! | appNumber: 1)}}
             </span>
-            <span class="metric-scale font-mono">/ 100</span>
+          </div>
+        </article>
+
+        <!-- Card 2: Điểm PE phòng -->
+        <article
+          class="metric-card metric-card-link"
+          role="button"
+          tabindex="0"
+          (click)="scrollToSection('kpi')"
+          (keydown.enter)="scrollToSection('kpi')"
+        >
+          <div class="metric-head">
+            <span class="metric-title">{{localization.evaluations.dashboard.cardDeptPeTitle}}</span>
+            <span
+              class="metric-pill font-mono"
+              [class.pill-success]="(totalScoreChange() ?? 0) >= 0"
+              [class.pill-warning]="(totalScoreChange() ?? 0) < 0"
+            >
+              {{cardDeptPePillText()}}
+            </span>
+          </div>
+          <div class="metric-body">
+            <span class="metric-value font-mono" [ngClass]="valueToneClass(totalScore(), 80, 60)">
+              {{totalScore() === null ? emptyValue : (totalScore()! | appNumber: 1)}}
+            </span>
           </div>
         </article>
 
@@ -115,29 +161,6 @@
           <div class="metric-body">
             <span class="metric-value font-mono" [ngClass]="valueToneClass(kpiRate(), 80, 50)">
               {{kpiRate() === null ? emptyValue : (kpiRate()! | appNumber: 1) + '%'}}
-            </span>
-          </div>
-        </article>
-
-        <!-- Card 3: Hoàn thành đúng hạn (SLA) -->
-        <article
-          class="metric-card metric-card-link"
-          role="button"
-          tabindex="0"
-          (click)="scrollToSection('ops')"
-          (keydown.enter)="scrollToSection('ops')"
-        >
-          <div class="metric-head">
-            <span class="metric-title">{{localization.evaluations.dashboard.cardSlaTitle}}</span>
-          </div>
-          <div class="metric-body">
-            <span class="metric-value font-mono" [ngClass]="valueToneClass(onTimeRate(), 90, 70)">
-              {{onTimeRate() === null ? emptyValue : (onTimeRate()! | appNumber: 1) + '%'}}
-            </span>
-            <span class="metric-note">
-              <span class="count-good font-semibold">{{cardSlaDoneText()}}</span>
-              ·
-              <span class="text-danger font-semibold">{{cardSlaOverdueText()}}</span>
             </span>
           </div>
         </article>
@@ -240,8 +263,11 @@
                   </tr>
                   @if (hasExpandedKpiGroup()) {
                     @for (row of group.kpis; track row.kpiDefinitionId) {
-                      <tr class="item-row">
+                      <tr class="item-row" [class.focus-kpi-row]="isFocusKpi(row)">
                         <td class="td-label">
+                          @if (isFocusKpi(row)) {
+                            <span class="focus-kpi-star" aria-hidden="true">★</span>
+                          }
                           {{row.name}}
                         </td>
                         <td class="text-center font-mono muted">{{weightText(row.weight)}}</td>
@@ -317,123 +343,103 @@
           </div>
         </article>
 
-        <!-- Phải: Vận hành công việc & Xu hướng điểm 6 kỳ -->
+        <!-- Phải: Biểu đồ hiệu suất phòng, KPI trọng tâm & biểu đồ KPI -->
         <article class="panel panel-ops" id="section-ops">
           <div class="trend-section">
-            <div class="trend-head">
-              <h3 class="trend-title font-heading">
-                {{localization.evaluations.dashboard.trendTitle}}
-              </h3>
-            </div>
-            <div class="trend-chart-wrap">
-              <svg
-                class="trend-bar-svg"
-                [attr.viewBox]="'0 0 ' + trendWidth + ' ' + trendHeight"
-                role="img"
-                [attr.aria-label]="localization.evaluations.dashboard.trendTitle"
-              >
-                @for (tick of trendTicks(); track tick.value) {
-                  <line
-                    class="chart-grid"
-                    [attr.x1]="trendLeft"
-                    [attr.x2]="trendWidth - 8"
-                    [attr.y1]="tick.y"
-                    [attr.y2]="tick.y"
-                  />
-                  <text class="chart-tick" [attr.x]="trendLeft - 6" [attr.y]="tick.y + 3">
-                    {{tick.label}}
-                  </text>
-                }
-                @for (bar of trendBars(); track bar.periodId) {
-                  <g [class.is-current]="bar.isCurrent">
-                    @if (bar.average !== null) {
-                      <rect
-                        class="trend-bar"
-                        [attr.x]="bar.x"
-                        [attr.y]="bar.y"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.height"
-                        rx="4"
-                      />
-                      <text class="chart-val" [attr.x]="bar.center" [attr.y]="bar.y - 5">
-                        {{bar.valueLabel}}
-                      </text>
-                    }
-                    <text class="chart-label" [attr.x]="bar.center" [attr.y]="trendHeight - 16">
-                      {{bar.nameHead}}
-                    </text>
-                    <text
-                      class="chart-label chart-label-sub"
-                      [attr.x]="bar.center"
-                      [attr.y]="trendHeight - 4"
-                    >
-                      {{bar.nameTail}}
-                    </text>
-                  </g>
-                }
-              </svg>
-            </div>
+            <app-perf-branch-line-chart
+              class="dept-perf-line-chart"
+              [trend]="yearlyTrend()"
+              [title]="localization.evaluations.dashboard.trendTitle"
+            />
             @if (hasExpandedKpiGroup()) {
-              <div class="kpi-chart-wrap">
-                <h4 class="kpi-chart-title font-heading">
-                  {{localization.evaluations.dashboard.kpiChartTitle}}
-                </h4>
-                <svg
-                  class="kpi-chart-svg"
-                  [attr.viewBox]="'0 0 ' + kpiChartWidth() + ' ' + kpiChartHeight"
-                  [attr.width]="kpiChartWidth()"
-                  [style.width.px]="kpiChartWidth()"
-                  role="img"
-                  [attr.aria-label]="localization.evaluations.dashboard.kpiChartTitle"
-                >
-                  @for (bar of kpiChartBars(); track bar.kpiDefinitionId) {
-                    <g
-                      class="kpi-bar-group"
-                      (mouseenter)="showKpiTip($event, bar)"
-                      (mouseleave)="hideKpiTip()"
+              <!-- Tỷ lệ KPI đạt kế hoạch theo năm (12 tháng) -->
+              <app-perf-branch-line-chart
+                class="dept-kpi-rate-line-chart"
+                [trend]="yearlyKpiRateTrend()"
+                [title]="localization.evaluations.dashboard.kpiRateChartTitle"
+                unit="%"
+              />
+              <app-kpi-focus
+                class="dashboard-focus-kpi"
+                [title]="localization.evaluationForm.focusKpiTitle"
+                [kpis]="focusKpis()"
+              />
+
+              <!-- Biểu đồ tiêu chí phòng -->
+              <div class="kpi-chart-box kpi-chart-wrap">
+                <div class="kpi-chart-head">
+                  <h4 class="kpi-chart-title font-heading">
+                    {{localization.evaluations.dashboard.kpiChartTitle}}
+                  </h4>
+                  <div class="kpi-chart-legend">
+                    <span
+                      ><i class="kpi-swatch kpi-bar-target"></i
+                      >{{localization.evaluations.dashboard.colTargetValue}}</span
                     >
-                      <rect
-                        class="kpi-bar-hit"
-                        [attr.x]="bar.x - 4"
-                        [attr.y]="0"
-                        [attr.width]="bar.width * 2 + 12"
-                        [attr.height]="kpiChartBase"
-                      />
-                      <rect
-                        class="kpi-bar-target"
-                        [attr.x]="bar.x"
-                        [attr.y]="bar.targetY"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.targetHeight"
-                        rx="3"
-                      />
-                      <rect
-                        [ngClass]="bar.met ? 'kpi-bar-met' : 'kpi-bar-unmet'"
-                        [attr.x]="bar.center + 2"
-                        [attr.y]="bar.actualY"
-                        [attr.width]="bar.width"
-                        [attr.height]="bar.actualHeight"
-                        rx="3"
-                      />
-                      <text class="chart-label" [attr.x]="bar.center" [attr.y]="kpiChartBase + 16">
-                        {{bar.name}}
-                      </text>
-                    </g>
-                  }
-                </svg>
-                <div class="kpi-chart-legend">
-                  <span
-                    ><i class="kpi-swatch kpi-bar-target"></i
-                    >{{localization.evaluations.dashboard.colTargetValue}}</span
+                    <span
+                      ><i class="kpi-swatch kpi-bar-met"></i
+                      >{{localization.evaluations.dashboard.kpiChartLegendMet}}</span
+                    >
+                    <span
+                      ><i class="kpi-swatch kpi-bar-unmet"></i
+                      >{{localization.evaluations.dashboard.kpiChartLegendUnmet}}</span
+                    >
+                  </div>
+                </div>
+                <div class="kpi-chart-scroll">
+                  <svg
+                    class="kpi-chart-svg"
+                    [attr.viewBox]="'0 0 ' + kpiChartWidth() + ' ' + kpiChartHeight"
+                    [attr.width]="kpiChartWidth()"
+                    [style.width.px]="kpiChartWidth()"
+                    role="img"
+                    [attr.aria-label]="localization.evaluations.dashboard.kpiChartTitle"
                   >
-                  <span
-                    ><i class="kpi-swatch kpi-bar-met"></i
-                    >{{localization.evaluations.dashboard.kpiChartLegendMet}}</span
-                  >
-                  <span
-                    ><i class="kpi-swatch kpi-bar-unmet"></i
-                    >{{localization.evaluations.dashboard.kpiChartLegendUnmet}}</span
-                  >
+                    @for (bar of kpiChartBars(); track bar.kpiDefinitionId) {
+                      <g
+                        class="kpi-bar-group"
+                        (mouseenter)="showKpiTip($event, bar)"
+                        (mouseleave)="hideKpiTip()"
+                      >
+                        <title>{{bar.name}}</title>
+                        <rect
+                          class="kpi-bar-hit"
+                          [attr.x]="bar.x - 6"
+                          [attr.y]="0"
+                          [attr.width]="bar.width * 2 + 16"
+                          [attr.height]="kpiChartBase"
+                        />
+                        <rect
+                          class="kpi-bar-target"
+                          [attr.x]="bar.x"
+                          [attr.y]="bar.targetY"
+                          [attr.width]="bar.width"
+                          [attr.height]="bar.targetHeight"
+                          rx="3"
+                        />
+                        <rect
+                          [ngClass]="bar.met ? 'kpi-bar-met' : 'kpi-bar-unmet'"
+                          [attr.x]="bar.center + 2"
+                          [attr.y]="bar.actualY"
+                          [attr.width]="bar.width"
+                          [attr.height]="bar.actualHeight"
+                          rx="3"
+                        />
+                        <text
+                          class="chart-label kpi-axis-label"
+                          [class.is-focus-kpi]="bar.isFocus"
+                          [attr.x]="bar.center"
+                          [attr.y]="kpiChartBase + 16"
+                        >
+                          @for (line of bar.nameLines; track $index) {
+                            <tspan [attr.x]="bar.center" [attr.dy]="$index === 0 ? 0 : 14">
+                              {{line}}
+                            </tspan>
+                          }
+                        </text>
+                      </g>
+                    }
+                  </svg>
                 </div>
                 <div
                   #kpiTip
@@ -442,7 +448,12 @@
                   role="tooltip"
                 >
                   @if (hoveredKpiBar(); as bar) {
-                    <div class="popup-title">{{bar.name}}</div>
+                    <div class="popup-title" [class.popup-focus]="bar.isFocus">
+                      @if (bar.isFocus) {
+                        <span class="focus-kpi-star" aria-hidden="true">★</span>
+                      }
+                      {{bar.name}}
+                    </div>
                     <table class="popup-table">
                       <tbody>
                         <tr>
@@ -469,9 +480,154 @@
         </article>
       </section>
 
-      <!-- Section 2 (Block 2): Biểu đồ cột hiệu suất cán bộ (có phân trang + chú thích hạng) & Biểu đồ phân bổ công việc & SLA -->
+      <!-- Section 2 (Block 2): 3 biểu đồ nhân viên phòng: Trạng thái công việc, Phân bố công việc, Hiệu suất nhân viên -->
       <section class="block-grid block-2">
-        <!-- Trái: Biểu đồ cột hiệu suất nhân viên -->
+        <!-- 1. Biểu đồ trạng thái công việc -->
+        <article class="panel panel-task-status-chart">
+          <div class="panel-head-row">
+            <div class="panel-head">
+              <h2 class="panel-title font-heading">
+                {{localization.evaluations.dashboard.taskStatusChartTitle}}
+              </h2>
+            </div>
+            <span class="metric-pill pill-info font-mono">
+              {{totalTrackedTasks()}} {{localization.evaluations.dashboard.opsTaskUnit}}
+            </span>
+          </div>
+
+          <div
+            class="task-stack-track"
+            role="img"
+            [attr.aria-label]="localization.evaluations.dashboard.taskStatusChartTitle"
+          >
+            @for (seg of workStatusSegments(); track seg.key) {
+              <span [class]="'task-seg seg-' + seg.key" [style.width.%]="seg.sharePercent"></span>
+            }
+          </div>
+
+          <div class="task-dist-bars">
+            @for (seg of workStatusSegments(); track seg.key) {
+              <div class="task-bar-row">
+                <div class="task-bar-head">
+                  <span class="task-bar-name">
+                    <i [class]="'task-dot seg-' + seg.key" aria-hidden="true"></i>
+                    {{seg.label}}
+                  </span>
+                  <span class="task-bar-stats font-mono">
+                    <b>{{seg.count}}</b> {{localization.evaluations.dashboard.opsTaskUnit}} ·
+                    {{seg.sharePercent | appNumber: 1}}%
+                  </span>
+                </div>
+                <div class="task-bar-track">
+                  <span
+                    [class]="'task-bar-fill seg-' + seg.key"
+                    [style.width.%]="seg.sharePercent"
+                  ></span>
+                </div>
+              </div>
+            }
+          </div>
+        </article>
+
+        <!-- 2. Biểu đồ phân bố công việc -->
+        <article class="panel panel-task-chart">
+          <div class="panel-head-row">
+            <div class="panel-head">
+              <h2 class="panel-title font-heading">
+                {{localization.evaluations.dashboard.taskChartTitle}}
+              </h2>
+            </div>
+
+            <div class="task-chart-actions">
+              <span class="metric-pill pill-info font-mono">
+                {{totalTrackedTasks()}} {{localization.evaluations.dashboard.opsTaskUnit}}
+              </span>
+
+              @if (staffChartTotalPages() > 1 || staffTaskStackedBars().length > 0) {
+                <div class="chart-pager">
+                  <button
+                    type="button"
+                    class="pager-btn"
+                    [disabled]="staffChartPage() <= 1"
+                    (click)="changeStaffChartPage(-1)"
+                  >
+                    ‹ {{localization.evaluations.dashboard.staffChartPrev}}
+                  </button>
+                  <span class="pager-info font-mono">{{staffChartPageText()}}</span>
+                  <button
+                    type="button"
+                    class="pager-btn"
+                    [disabled]="staffChartPage() >= staffChartTotalPages()"
+                    (click)="changeStaffChartPage(1)"
+                  >
+                    {{localization.evaluations.dashboard.staffChartNext}} ›
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+
+          @if (staffTaskStackedBars().length) {
+            <div class="staff-chart-wrap">
+              <svg
+                class="staff-bar-svg"
+                [attr.viewBox]="'0 0 ' + staffChartWidth + ' ' + staffChartHeight"
+                role="img"
+                [attr.aria-label]="localization.evaluations.dashboard.taskChartTitle"
+              >
+                @for (tick of staffTaskChartTicks(); track tick.value) {
+                  <line
+                    class="chart-grid"
+                    [attr.x1]="staffChartLeft"
+                    [attr.x2]="staffChartWidth - 6"
+                    [attr.y1]="tick.y"
+                    [attr.y2]="tick.y"
+                  />
+                  <text class="chart-tick" [attr.x]="staffChartLeft - 5" [attr.y]="tick.y + 3">
+                    {{tick.label}}
+                  </text>
+                }
+                @for (bar of staffTaskStackedBars(); track bar.employeeId) {
+                  <g class="staff-task-col">
+                    @for (seg of bar.segments; track seg.key) {
+                      <rect
+                        class="staff-task-seg seg-inProgress"
+                        [attr.x]="bar.x"
+                        [attr.y]="seg.y"
+                        [attr.width]="bar.width"
+                        [attr.height]="seg.height"
+                        rx="3"
+                      />
+                    }
+                    <text class="chart-val" [attr.x]="bar.center" [attr.y]="bar.topY - 4">
+                      {{bar.totalTasks}}
+                    </text>
+                    <text
+                      class="chart-label"
+                      [attr.x]="bar.center"
+                      [attr.y]="staffChartHeight - 12"
+                    >
+                      {{bar.shortName}}
+                    </text>
+                    <text
+                      class="chart-label chart-label-sub"
+                      [attr.x]="bar.center"
+                      [attr.y]="staffChartHeight - 2"
+                    >
+                      {{bar.employeeCode}}
+                    </text>
+                  </g>
+                }
+              </svg>
+            </div>
+          } @else {
+            <p class="text-muted text-center">
+              {{localization.evaluations.dashboard.taskChartEmpty}}
+            </p>
+          }
+        </article>
+
+        <!-- 3. Biểu đồ hiệu suất nhân viên -->
         <article class="panel panel-staff-chart">
           <div class="panel-head-row">
             <div class="panel-head">
@@ -567,192 +723,19 @@
               @for (tier of tierItems(); track tier.tierCode) {
                 <span class="tier-mini-chip">
                   <i [class]="'tier-dot ' + staffBarClass(tier.tierCode)" aria-hidden="true"></i>
-                  <b>{{tier.tierCode}}</b>
-                  <small class="font-mono"
-                    >({{tierShortRangeText(tier)}} · {{tier.count}})</small
-                  >
+                  <b>{{tier.tierCode}}:</b>
+                  <span class="font-mono">{{tier.count}}</span>
+                </span>
+              }
+              @if (unrankedStaffCount() > 0) {
+                <span class="tier-mini-chip tier-mini-chip-unranked">
+                  <i class="tier-dot staff-bar-none" aria-hidden="true"></i>
+                  <b>{{localization.evaluations.dashboard.tierUnrankedLabel}}:</b>
+                  <span class="font-mono">{{unrankedStaffCount()}}</span>
                 </span>
               }
             </div>
           </div>
-        </article>
-
-        <!-- Phải: Biểu đồ phân bổ công việc & SLA -->
-        <article class="panel panel-task-chart">
-          <div class="panel-head-row">
-            <div class="panel-head">
-              <h2 class="panel-title font-heading">
-                {{localization.evaluations.dashboard.taskChartTitle}}
-              </h2>
-            </div>
-
-            <div class="task-chart-actions">
-              <div class="view-toggle" role="group">
-                <button
-                  type="button"
-                  class="toggle-btn"
-                  [class.is-active]="taskViewMode() === 'dept'"
-                  (click)="setTaskViewMode('dept')"
-                >
-                  {{localization.evaluations.dashboard.taskViewDept}}
-                </button>
-                <button
-                  type="button"
-                  class="toggle-btn"
-                  [class.is-active]="taskViewMode() === 'staff'"
-                  (click)="setTaskViewMode('staff')"
-                >
-                  {{localization.evaluations.dashboard.taskViewStaff}}
-                </button>
-              </div>
-
-              @if (
-                taskViewMode() === 'staff' &&
-                (staffChartTotalPages() > 1 || staffTaskStackedBars().length > 0)
-              ) {
-                <div class="chart-pager">
-                  <button
-                    type="button"
-                    class="pager-btn"
-                    [disabled]="staffChartPage() <= 1"
-                    (click)="changeStaffChartPage(-1)"
-                  >
-                    ‹ {{localization.evaluations.dashboard.staffChartPrev}}
-                  </button>
-                  <span class="pager-info font-mono">{{staffChartPageText()}}</span>
-                  <button
-                    type="button"
-                    class="pager-btn"
-                    [disabled]="staffChartPage() >= staffChartTotalPages()"
-                    (click)="changeStaffChartPage(1)"
-                  >
-                    {{localization.evaluations.dashboard.staffChartNext}} ›
-                  </button>
-                </div>
-              }
-            </div>
-          </div>
-
-          @if (taskViewMode() === 'dept') {
-            <div class="task-dist-summary">
-              <div class="task-dist-metric">
-                <span class="task-dist-label">{{localization.evaluations.dashboard.taskChartTotal}}</span>
-                <strong class="task-dist-val font-mono">
-                  {{totalTrackedTasks()}}
-                  <small>{{localization.evaluations.dashboard.opsTaskUnit}}</small>
-                </strong>
-              </div>
-              <div class="task-dist-metric">
-                <span class="task-dist-label">{{localization.evaluations.dashboard.taskChartSlaRate}}</span>
-                <strong class="task-dist-val font-mono text-success">
-                  {{onTimeRate() === null ? emptyValue : (onTimeRate()! | appNumber: 1) + '%'}}
-                </strong>
-              </div>
-            </div>
-
-            <div
-              class="task-stack-track"
-              role="img"
-              [attr.aria-label]="localization.evaluations.dashboard.taskChartTitle"
-            >
-              @for (seg of taskDistributionSegments(); track seg.key) {
-                <span [class]="'task-seg seg-' + seg.key" [style.width.%]="seg.sharePercent"></span>
-              }
-            </div>
-
-            <div class="task-dist-bars">
-              @for (seg of taskDistributionSegments(); track seg.key) {
-                <div class="task-bar-row">
-                  <div class="task-bar-head">
-                    <span class="task-bar-name">
-                      <i [class]="'task-dot seg-' + seg.key" aria-hidden="true"></i>
-                      {{seg.label}}
-                    </span>
-                    <span class="task-bar-stats font-mono">
-                      <b>{{seg.count}}</b> {{localization.evaluations.dashboard.opsTaskUnit}} ·
-                      {{seg.sharePercent | appNumber: 1}}%
-                    </span>
-                  </div>
-                  <div class="task-bar-track">
-                    <span
-                      [class]="'task-bar-fill seg-' + seg.key"
-                      [style.width.%]="seg.sharePercent"
-                    ></span>
-                  </div>
-                </div>
-              }
-            </div>
-          } @else {
-            @if (staffTaskStackedBars().length) {
-              <div class="staff-chart-wrap">
-                <svg
-                  class="staff-bar-svg"
-                  [attr.viewBox]="'0 0 ' + staffChartWidth + ' ' + staffChartHeight"
-                  role="img"
-                  [attr.aria-label]="localization.evaluations.dashboard.taskChartTitle"
-                >
-                  @for (tick of staffTaskChartTicks(); track tick.value) {
-                    <line
-                      class="chart-grid"
-                      [attr.x1]="staffChartLeft"
-                      [attr.x2]="staffChartWidth - 6"
-                      [attr.y1]="tick.y"
-                      [attr.y2]="tick.y"
-                    />
-                    <text class="chart-tick" [attr.x]="staffChartLeft - 5" [attr.y]="tick.y + 3">
-                      {{tick.label}}
-                    </text>
-                  }
-                  @for (bar of staffTaskStackedBars(); track bar.employeeId) {
-                    <g class="staff-task-col">
-                      @for (seg of bar.segments; track seg.key) {
-                        <rect
-                          [class]="'staff-task-seg seg-' + seg.key"
-                          [attr.x]="bar.x"
-                          [attr.y]="seg.y"
-                          [attr.width]="bar.width"
-                          [attr.height]="seg.height"
-                          rx="2"
-                        />
-                      }
-                      <text class="chart-val" [attr.x]="bar.center" [attr.y]="bar.topY - 4">
-                        {{bar.slaLabel}}
-                      </text>
-                      <text
-                        class="chart-label"
-                        [attr.x]="bar.center"
-                        [attr.y]="staffChartHeight - 12"
-                      >
-                        {{bar.shortName}}
-                      </text>
-                      <text
-                        class="chart-label chart-label-sub"
-                        [attr.x]="bar.center"
-                        [attr.y]="staffChartHeight - 2"
-                      >
-                        {{bar.employeeCode}}
-                      </text>
-                    </g>
-                  }
-                </svg>
-              </div>
-            } @else {
-              <p class="text-muted text-center">
-                {{localization.evaluations.dashboard.taskChartEmpty}}
-              </p>
-            }
-
-            <div class="tier-mini-legend">
-              <div class="tier-mini-chips">
-                @for (seg of taskDistributionSegments(); track seg.key) {
-                  <span class="tier-mini-chip">
-                    <i [class]="'task-dot seg-' + seg.key" aria-hidden="true"></i>
-                    <b>{{seg.label}}</b>
-                  </span>
-                }
-              </div>
-            </div>
-          }
         </article>
       </section>
 
@@ -820,7 +803,6 @@
                   @for (group of profileGroups(); track group.name) {
                     <th class="text-center">{{group.name}}</th>
                   }
-                  <th class="text-center">{{localization.evaluations.dashboard.colSla}}</th>
                   <th class="text-center">{{localization.evaluations.dashboard.colTotal}}</th>
                   <th class="text-center">{{localization.evaluations.dashboard.colTier}}</th>
                   <th class="text-center">{{localization.evaluations.dashboard.colStatus}}</th>
@@ -860,26 +842,6 @@
                     <td class="text-center font-mono">
                       <div class="cell-metric">
                         <span
-                          class="cell-main"
-                          [class.text-danger]="
-                            item.onTimeSlaPercent !== null && item.onTimeSlaPercent < 85
-                          "
-                        >
-                          {{item.onTimeSlaPercent === null
-                              ? emptyValue
-                              : (item.onTimeSlaPercent | appNumber: 1) + '%'}}
-                        </span>
-                        @let slaDelta = staffSlaChange(item);
-                        @if (hasStaffDelta(slaDelta)) {
-                          <span class="cell-delta" [ngClass]="tone(slaDelta)">
-                            {{staffDeltaText(slaDelta)}}
-                          </span>
-                        }
-                      </div>
-                    </td>
-                    <td class="text-center font-mono">
-                      <div class="cell-metric">
-                        <span
                           class="cell-main font-bold"
                           [class.text-danger]="item.tierCode === 'C' || item.tierCode === 'D'"
                           [class.text-muted]="item.totalScore === null"
@@ -894,7 +856,13 @@
                       </div>
                     </td>
                     <td class="text-center">
-                      @if (item.evaluationStatus === 'FINAL') {
+                      @if (
+                        item.evaluationStatus !== 'DRAFT' &&
+                        item.evaluationStatus !== 'NOT_STARTED' &&
+                        item.evaluationStatus !== 'DISPUTED' &&
+                        item.status !== 'APPEAL' &&
+                        item.tierCode
+                      ) {
                         <span
                           class="badge-tier"
                           [class]="
@@ -927,7 +895,7 @@
                   </tr>
                 } @empty {
                   <tr>
-                    <td [attr.colspan]="7 + profileGroups().length" class="text-muted text-center">
+                    <td [attr.colspan]="6 + profileGroups().length" class="text-muted text-center">
                       {{localization.evaluations.emptyList}}
                     </td>
                   </tr>

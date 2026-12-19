@@ -8,6 +8,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { memberFixture, overviewFixture } from '../performance-dashboard/performance-fixtures.spec';
 import { DepartmentViewComponent } from './department-view.component';
+import { FakeRouteState, provideRouteState } from '../../core/route-state.testing';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -24,7 +25,7 @@ describe('DepartmentViewComponent', () => {
   const items = [
     { id: 'id-branch', code: 'CN-HN', name: 'Chi nhánh', levelType: 'BRANCH' },
     { id: 'id-sales', code: 'CN-HN-KD', name: 'Phòng Kinh doanh', levelType: 'DEPARTMENT' },
-    { id: 'id-teller', code: 'CN-HN-GD', name: 'Phòng Giao dịch', levelType: 'DEPARTMENT' },
+    { id: 'id-qa', code: 'CN-HN-GD', name: 'Phòng Giao dịch', levelType: 'DEPARTMENT' },
   ];
   const page = (list = [memberFixture()]) => ({
     items: list,
@@ -33,9 +34,12 @@ describe('DepartmentViewComponent', () => {
     pageSize: 20,
   });
   let query: Record<string, string>;
+  let routeState: FakeRouteState;
 
   beforeEach(async () => {
     query = {};
+    const state = provideRouteState();
+    routeState = state.fake;
     for (const spy of Object.values(api)) spy.calls.reset();
     api.overview.and.returnValue(new Subject());
     api.members.and.returnValue(new Subject());
@@ -45,6 +49,7 @@ describe('DepartmentViewComponent', () => {
       providers: [
         provideRouter([]),
         { provide: DepartmentService, useValue: api },
+        ...state.providers,
         {
           provide: ActivatedRoute,
           useValue: {
@@ -119,7 +124,7 @@ describe('DepartmentViewComponent', () => {
       (c) => c.textContent,
     );
     expect(cards[0]).toContain('81.3'); // average, 1 decimal
-    expect(cards[0]).toContain('▲ 1.3 vs Period Before');
+    expect(cards[0]).toContain('+1.3 vs Period Before');
     expect(cards[1]).toContain('1/2'); // one of two KPI rows at or above 100 %
     expect(cards[2]).toContain('1/2'); // declined / compared
     expect(cards[3]).toContain('3'); // 2 pending review + 1 overdue, escalated is null
@@ -163,10 +168,13 @@ describe('DepartmentViewComponent', () => {
     );
   });
 
-  it('writes department, period and comparison into the address', () => {
+  it('writes department and comparison into the address and keeps the period out of it', () => {
     openWithData();
     expect(TestBed.inject(Location).path()).toContain('department=UNIT-A');
-    expect(TestBed.inject(Location).path()).toContain('periodId=p-cur');
+    expect(TestBed.inject(Location).path()).not.toContain('periodId');
+    expect(TestBed.inject(Location).getState()).toEqual(
+      jasmine.objectContaining({ periodId: 'p-cur' }),
+    );
     expect(TestBed.inject(Location).path()).toContain('compare=PREVIOUS');
   });
 
@@ -196,15 +204,16 @@ describe('DepartmentViewComponent', () => {
     };
 
     it('selects the department named by ?department=<code> with its period and comparison', () => {
-      query = { department: 'CN-HN-GD', periodId: 'p-9', compare: 'SAME_LAST_YEAR' };
+      query = { department: 'CN-HN-GD', compare: 'SAME_LAST_YEAR' };
+      routeState.set({ periodId: 'p-9' });
       open();
-      expect(api.overview).toHaveBeenCalledWith('id-teller', 'p-9', 'SAME_LAST_YEAR');
+      expect(api.overview).toHaveBeenCalledWith('id-qa', 'p-9', 'SAME_LAST_YEAR');
     });
 
     it('still honours a link from before URLs used codes (?departmentId=<guid>)', () => {
-      query = { departmentId: 'id-teller' };
+      query = { departmentId: 'id-qa' };
       open();
-      expect(api.overview).toHaveBeenCalledWith('id-teller', undefined, 'PREVIOUS');
+      expect(api.overview).toHaveBeenCalledWith('id-qa', undefined, 'PREVIOUS');
     });
 
     it('ignores an unknown comparison and falls back to the first department', () => {

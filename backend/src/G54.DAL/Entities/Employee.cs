@@ -30,7 +30,12 @@ public partial class Employee
     /// <summary>Ngày vào làm (nullable: only populated by the Employee/Organization data import).</summary>
     public DateOnly? HireDate { get; set; }
 
+    /// <summary>True when employee is under PIP (training/extended leave) during a Quarter/Year evaluation period.</summary>
+    public bool IsOnPip { get; set; }
+
     public virtual Account? Account { get; set; }
+
+    public virtual ICollection<Appeal> AppealForwardedByNavigations { get; set; } = new List<Appeal>();
 
     public virtual ICollection<Appeal> AppealResolvedByNavigations { get; set; } = new List<Appeal>();
 
@@ -67,6 +72,8 @@ public partial class Employee
     public virtual ICollection<Verification> Verifications { get; set; } = new List<Verification>();
 
     public virtual ICollection<Work> WorkCreatedByNavigations { get; set; } = new List<Work>();
+
+    public virtual ICollection<BusinessCampaign> BusinessCampaignCreatedByNavigations { get; set; } = new List<BusinessCampaign>();
 
     public virtual ICollection<Work> Works { get; set; } = new List<Work>();
 

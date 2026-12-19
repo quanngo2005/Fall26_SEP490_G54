@@ -441,12 +441,12 @@ public sealed class RankingPolicyService(
         {
             ("NV-SIM-01", "Nguyễn Minh Anh", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "Phòng KHCN", 97.4m, 99.0m, 95.0m, 96.0m, 96.0m, null),
             ("NV-SIM-02", "Trần Quốc Bảo", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "Phòng KHCN", 93.8m, 96.0m, 91.0m, 92.0m, 90.0m, RiskEventSeverity.Critical),
-            ("NV-SIM-03", "Lê Thu Hà", "TELLER", "Giao dịch viên", "Phòng Dịch vụ KH", 91.5m, 89.0m, 96.5m, 94.0m, 93.0m, null),
+            ("NV-SIM-03", "Lê Thu Hà", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "PGD Cửa Bắc", 91.5m, 89.0m, 96.5m, 94.0m, 93.0m, null),
             ("NV-SIM-04", "Phạm Hoàng Nam", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "Phòng KHCN", 88.2m, 92.0m, 84.0m, 86.0m, 88.0m, null),
-            ("NV-SIM-05", "Hoàng Mai Phương", "TELLER", "Giao dịch viên", "Phòng Dịch vụ KH", 88.2m, 86.0m, 92.0m, 89.0m, 90.0m, RiskEventSeverity.Low),
-            ("NV-SIM-06", "Vũ Đức Thịnh", "TELLER", "Giao dịch viên", "Phòng Dịch vụ KH", 79.5m, 78.0m, 82.0m, 80.0m, 78.0m, null),
+            ("NV-SIM-05", "Hoàng Mai Phương", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "PGD Cửa Bắc", 88.2m, 86.0m, 92.0m, 89.0m, 90.0m, RiskEventSeverity.Low),
+            ("NV-SIM-06", "Vũ Đức Thịnh", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "PGD Cổ Linh", 79.5m, 78.0m, 82.0m, 80.0m, 78.0m, null),
             ("NV-SIM-07", "Đặng Ngọc Lan", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "Phòng KHCN", 72.0m, 85.0m, 46.0m, 75.0m, 74.0m, RiskEventSeverity.High),
-            ("NV-SIM-08", "Bùi Quang Huy", "TELLER", "Giao dịch viên", "Phòng Dịch vụ KH", 61.5m, 60.0m, 64.0m, 62.0m, 60.0m, RiskEventSeverity.Medium),
+            ("NV-SIM-08", "Bùi Quang Huy", "SALES_OFFICER", "Chuyên viên QHKH Cá nhân", "PGD Hàng Đậu", 61.5m, 60.0m, 64.0m, 62.0m, 60.0m, RiskEventSeverity.Medium),
         };
 
         var subjects = new List<RankingSubjectInput>(samples.Length);

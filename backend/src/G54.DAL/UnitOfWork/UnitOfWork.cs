@@ -47,6 +47,12 @@ public sealed class UnitOfWork(AppDbContext dbContext) : IUnitOfWork
     public IRepository<ImportBatch> ImportBatches => Repository<ImportBatch>();
     public IRepository<WorkTransaction> WorkTransactions => Repository<WorkTransaction>();
     public IRepository<ImportedTransaction> ImportedTransactions => Repository<ImportedTransaction>();
+    public IRepository<AuditLog> AuditLogs => Repository<AuditLog>();
+    public IRepository<EmployeeTargetAck> EmployeeTargetAcks => Repository<EmployeeTargetAck>();
+    public IRepository<TargetAssignmentFeedback> TargetAssignmentFeedbacks => Repository<TargetAssignmentFeedback>();
+    public IRepository<EvaluationProfile> EvaluationProfiles => Repository<EvaluationProfile>();
+    public IRepository<JobPositionWorkType> JobPositionWorkTypes => Repository<JobPositionWorkType>();
+    public IRepository<WorkResultItem> WorkResultItems => Repository<WorkResultItem>();
 
     public IRepository<TEntity> Repository<TEntity>() where TEntity : class
     {
@@ -127,7 +133,7 @@ public sealed class UnitOfWork(AppDbContext dbContext) : IUnitOfWork
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await RollbackQuietlyAsync(transaction, cancellationToken);
                 throw;
             }
         });
@@ -150,10 +156,26 @@ public sealed class UnitOfWork(AppDbContext dbContext) : IUnitOfWork
             }
             catch
             {
-                await transaction.RollbackAsync(cancellationToken);
+                await RollbackQuietlyAsync(transaction, cancellationToken);
                 throw;
             }
         });
+    }
+
+    /// <summary>
+    /// Rolls back after a failure. A commit that failed (for example a deferred constraint trigger raising at commit) has
+    /// already completed the transaction; rolling back again would throw and hide the real error, so that is ignored.
+    /// </summary>
+    private static async Task RollbackQuietlyAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await transaction.RollbackAsync(cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // already completed by the failed commit
+        }
     }
 
     private async Task DisposeTransactionAsync()

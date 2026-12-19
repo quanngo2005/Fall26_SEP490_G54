@@ -188,9 +188,8 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
         // Each case owns a year that no other test or the seed uses.
         var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31),
             lockedType == PeriodType.Year ? status : PeriodStatus.Open);
-        var halfId = await api.AddPeriodAsync(PeriodType.HalfYear, new DateOnly(year, 1, 1), new DateOnly(year, 6, 30), PeriodStatus.Open, yearId);
         var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31),
-            lockedType == PeriodType.Quarter ? status : PeriodStatus.Open, halfId);
+            lockedType == PeriodType.Quarter ? status : PeriodStatus.Open, yearId);
         await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31),
             lockedType == PeriodType.Month ? status : PeriodStatus.Open, quarterId);
         var inside = NewCode("I");

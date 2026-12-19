@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.EvaluationPeriod;
+
 namespace G54.BLL.Dtos.Evaluation;
 
 /// <summary>One tier of the board: the configured headcount (null when not configured) and the employees placed in it.</summary>
@@ -31,7 +33,15 @@ public sealed record RankingBoardStaffRowDto(
     string? SystemTier,
     string? FinalTier,
     string? AdjustmentReason,
-    string EvaluationStatus);
+    string EvaluationStatus,
+    int FocusKpisMet = 0,
+    int FocusKpisTotal = 0,
+    string? MaxAllowedTier = null,
+    IReadOnlyList<RankingBoardCriterionDto>? FocusKpiDetails = null,
+    int IncentiveKpiCount = 0,
+    bool IsOnPip = false,
+    bool IsDepartmentManager = false,
+    DateTimeOffset? NumbersPublishedAt = null);
 
 /// <summary>One KPI of the criteria count: its target, its actual value and whether it reached the threshold.</summary>
 public sealed record RankingBoardCriterionDto(
@@ -39,7 +49,8 @@ public sealed record RankingBoardCriterionDto(
     decimal? ActualValue,
     decimal TargetValue,
     string Unit,
-    bool IsAchieved);
+    bool IsAchieved,
+    bool IsIncentiveEligible = false);
 
 /// <summary>A confirmed risk event of the employee in the period.</summary>
 public sealed record RankingBoardRiskEventDto(
@@ -63,7 +74,19 @@ public sealed record RankingBoardOverviewDto(
     IReadOnlyList<string> SendBlockers,
     IReadOnlyList<RankingBoardTierDto> Tiers,
     IReadOnlyList<RankingBoardStaffRowDto> StaffRows,
-    DateTimeOffset GeneratedAt);
+    DateTimeOffset GeneratedAt,
+    bool IsTeam = false,
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null,
+    string PeriodStatus = "OPEN",
+    bool IsStaticSnapshot = false,
+    DateTimeOffset? NumbersPublishedAt = null,
+    bool HasDraftEvaluations = false,
+    PeriodTierRatioSetDto? TargetRatios = null,
+    decimal DeviationTolerancePercent = 0m,
+    PeriodTierRatioSetDto? ActualRatios = null,
+    IReadOnlyList<string>? ExceededRatioTiers = null,
+    string? DepartmentDeviationReason = null,
+    string? BmRejectionReason = null);
 
 public sealed record RankingBoardAdjustmentItemDto(
     Guid EmployeeId,
@@ -73,11 +96,36 @@ public sealed record RankingBoardAdjustmentItemDto(
 public sealed record SaveRankingBoardRequestDto(
     Guid DepartmentId,
     Guid PeriodId,
-    IReadOnlyList<RankingBoardAdjustmentItemDto> Adjustments);
+    IReadOnlyList<RankingBoardAdjustmentItemDto> Adjustments,
+    string? DepartmentDeviationReason = null);
 
 public sealed record AutoAssignRankingBoardRequestDto(
     Guid DepartmentId,
     Guid PeriodId);
+
+public sealed record BulkCalculateRankingBoardRequestDto(
+    Guid DepartmentId,
+    Guid PeriodId);
+
+public sealed record BulkCalculateResultDto(
+    Guid DepartmentId,
+    Guid PeriodId,
+    int CalculatedCount,
+    int SkippedDisputedCount,
+    int SkippedFinalCount,
+    string Message);
+
+public sealed record PublishDepartmentNumbersRequestDto(
+    Guid DepartmentId,
+    Guid PeriodId);
+
+public sealed record PublishDepartmentNumbersResultDto(
+    Guid DepartmentId,
+    Guid PeriodId,
+    DateTimeOffset PublishedAt,
+    int PublishedCount,
+    int AppealWindowDays,
+    string Message);
 
 public sealed record RankingBoardSendResultDto(
     Guid DepartmentId,

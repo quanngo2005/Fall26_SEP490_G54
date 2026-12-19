@@ -1,0 +1,54 @@
+<h2 class="panel-title">{{title()}}</h2>
+<table class="ranking-table tier-table">
+  <thead>
+    <tr>
+      <th>Hạng</th>
+      <th class="num-col">Tỷ lệ CN</th>
+      <th class="num-col">Hạng phòng</th>
+      <th class="num-col">Tỷ lệ phòng</th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (row of tierTableRows(); track row.tier) {
+      <tr>
+        <td>
+          <span class="tier-badge" [ngClass]="tierClass(row.tier)">{{row.tier}}</span>
+        </td>
+        <td class="num-col font-mono">
+          {{row.share === null ? emptyValue() : formatNumber(row.share, 1) + '%'}}
+        </td>
+        <td class="num-col font-mono">{{row.actualCount}}</td>
+        <td
+          class="num-col font-mono"
+          [class.ratio-ok]="row.share !== null && !row.isOverTolerance"
+          [class.ratio-over]="row.share !== null && !!row.isOverTolerance"
+        >
+          {{formatNumber(row.actualPercent ?? 0, 1)}}%
+        </td>
+      </tr>
+    }
+  </tbody>
+  <tfoot>
+    <tr>
+      <td>Tổng cộng</td>
+      <td class="num-col font-mono">
+        {{tierTableRows().length ? '100%' : emptyValue()}}
+      </td>
+      <td class="num-col font-mono">{{totalActual()}}</td>
+      <td class="num-col font-mono">
+        {{totalActual() && totalActual() !== '-' && totalActual() !== 0 ? '100%' : '0%'}}
+      </td>
+    </tr>
+  </tfoot>
+</table>
+
+@if (showBlockers() && !canSend() && sendBlockers().length > 0) {
+  <div class="alert-banner error" role="alert">
+    <app-layout-icon name="riskEvents" class="alert-icon" />
+    <ul class="blocker-list">
+      @for (blocker of sendBlockers(); track $index) {
+        <li>{{blocker}}</li>
+      }
+    </ul>
+  </div>
+}

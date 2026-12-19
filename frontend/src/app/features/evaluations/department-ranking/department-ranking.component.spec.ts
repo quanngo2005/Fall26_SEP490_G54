@@ -86,6 +86,7 @@ describe('DepartmentRankingComponent', () => {
     ],
     staffRows: [row],
     generatedAt: '2026-10-01T00:00:00Z',
+    isTeam: false,
   };
 
   beforeEach(async () => {
@@ -94,6 +95,8 @@ describe('DepartmentRankingComponent', () => {
       'rankingBoard',
       'saveRankingBoardDraft',
       'autoAssignRankingBoard',
+      'bulkCalculateRankingBoard',
+      'publishDepartmentNumbers',
       'sendRankingBoardToDirector',
       'exportRankingBoard',
     ]);
@@ -142,7 +145,7 @@ describe('DepartmentRankingComponent', () => {
     expect(component.totalActual()).toBe(1);
   });
 
-  it('should disable sending to director while the board has blockers', () => {
+  it('should keep sending to director disabled while the board has blockers', () => {
     expect(component.canSend()).toBeFalse();
     const sendButton = findButton(fixture, 'Gửi giám đốc chi nhánh');
     expect(sendButton?.disabled).toBeTrue();
@@ -154,14 +157,25 @@ describe('DepartmentRankingComponent', () => {
     expect(component.canSend()).toBeTrue();
   });
 
-  it('should not open the send confirmation when the board cannot be sent', () => {
+  it('should hide send to director button and show save proposal when isTeam is true', () => {
+    component.board.set({ ...board, isTeam: true });
+    fixture.detectChanges();
+    expect(component.isTeam()).toBeTrue();
+    const sendButton = findButton(fixture, 'Gửi giám đốc chi nhánh');
+    expect(sendButton).toBeUndefined();
+    const saveButton = findButton(fixture, 'Lưu đề xuất xếp loại');
+    expect(saveButton).toBeDefined();
+  });
+
+  it('should open the send confirmation even when canSendToDirector is false', () => {
     component.openConfirmSend();
-    expect(component.confirmSendOpen()).toBeFalse();
+    expect(component.confirmSendOpen()).toBeTrue();
   });
 
   it('should keep adjusting disabled until the ranking lock day is reached', () => {
     expect(component.lockReached()).toBeFalse();
     expect(component.canAdjustRow(row)).toBeTrue();
+    expect(component.canAdjustRow({ ...row, evaluationStatus: 'DRAFT' })).toBeTrue();
     expect(component.canAdjustRow({ ...row, evaluationStatus: 'FINAL' })).toBeFalse();
   });
 
@@ -183,12 +197,16 @@ describe('DepartmentRankingComponent', () => {
     expect(component.toastMessage()).toBeTruthy();
   });
 
-  it('should require a reason when a tier is changed', () => {
-    component.setFinalTier(row, { target: { value: 'B' } } as unknown as Event);
+  it('should require a reason when a tier is changed and block confirmSend when missing', () => {
+    component.setFinalTier(row, 'B');
     expect(component.isTierChanged(row)).toBeTrue();
     expect(component.isReasonMissing(row)).toBeTrue();
 
-    component.setReason(row, { target: { value: 'Hoàn thành vượt chỉ tiêu' } } as unknown as Event);
+    component.confirmSend();
+    expect(evaluationServiceSpy.sendRankingBoardToDirector).not.toHaveBeenCalled();
+    expect(component.toastType()).toBe('error');
+
+    component.setReason(row, 'Hoàn thành vượt chỉ tiêu');
     expect(component.isReasonMissing(row)).toBeFalse();
   });
 
@@ -210,6 +228,108 @@ describe('DepartmentRankingComponent', () => {
     expect(component.displayRows().length).toBe(1);
     component.onStatusFilterSelected('all');
     expect(component.displayRows().length).toBe(1);
+  });
+
+  it('should call bulkCalculateRankingBoard and publishDepartmentNumbers', () => {
+    evaluationServiceSpy.bulkCalculateRankingBoard.and.returnValue(
+      of({
+        departmentId: 'd-1',
+        periodId: 'p-1',
+        calculatedCount: 1,
+        skippedDisputedCount: 0,
+        skippedFinalCount: 0,
+        message: 'ok',
+      }),
+    );
+    evaluationServiceSpy.publishDepartmentNumbers.and.returnValue(
+      of({
+        departmentId: 'd-1',
+        periodId: 'p-1',
+        publishedAt: '2026-10-05T00:00:00Z',
+        publishedCount: 1,
+        appealWindowDays: 5,
+        message: 'ok',
+      }),
+    );
+    component.board.set({ ...board, isLocked: true, hasDraftEvaluations: true });
+    fixture.detectChanges();
+
+    component.bulkCalculate();
+    expect(evaluationServiceSpy.bulkCalculateRankingBoard).toHaveBeenCalledWith({
+      departmentId: 'd-1',
+      periodId: 'p-1',
+    });
+
+    component.publishNumbers();
+    expect(evaluationServiceSpy.publishDepartmentNumbers).toHaveBeenCalledWith({
+      departmentId: 'd-1',
+      periodId: 'p-1',
+    });
+  });
+
+  it('should hide edit buttons and keep export enabled when period is LOCKED', () => {
+    component.board.set({ ...board, periodStatus: 'LOCKED', isStaticSnapshot: true });
+    fixture.detectChanges();
+    expect(component.isPeriodLocked()).toBeTrue();
+    expect(findButton(fixture, 'Chốt số tự động')).toBeUndefined();
+    expect(findButton(fixture, 'Lưu nháp')).toBeUndefined();
+    expect(findButton(fixture, 'Gửi giám đốc chi nhánh')).toBeUndefined();
+    expect(findButton(fixture, 'Xuất Excel')).toBeDefined();
+  });
+
+  it('should display the BM rejection card when bmRejectionReason is present', () => {
+    component.board.set({
+      ...board,
+      bmRejectionReason: 'Tỷ lệ hạng A vượt ngưỡng, đề nghị rà soát lại.',
+    });
+    fixture.detectChanges();
+    const card = fixture.nativeElement.querySelector('.bm-rejection-card');
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain('Tỷ lệ hạng A vượt ngưỡng, đề nghị rà soát lại.');
+  });
+
+  it('requires department deviation justification when A1/A2/A3 exceeds target + tolerance and sends it when filled', () => {
+    evaluationServiceSpy.sendRankingBoardToDirector.and.returnValue(
+      of({
+        departmentId: 'd-1',
+        periodId: 'p-1',
+        status: 'SUBMITTED',
+        sentAt: '2026-10-05T00:00:00Z',
+        message: 'ok',
+      }),
+    );
+
+    component.board.set({
+      ...board,
+      canSendToDirector: true,
+      sendBlockers: [],
+      targetRatios: { a1Percent: 10, a2Percent: 20, a3Percent: 20, bPercent: 40, cPercent: 10 },
+      deviationTolerancePercent: 5,
+    });
+    fixture.detectChanges();
+
+    // 1/1 staff = 100% A1 > 10% + 5% -> deviation reason required
+    expect(component.needsDepartmentDeviationReason()).toBeTrue();
+    expect(component.liveExceededRatioTiers()).toContain('A1');
+    expect(component.departmentDeviationMissing()).toBeTrue();
+
+    // Abnormal: blocks send without departmentDeviationReason
+    component.confirmSend();
+    expect(evaluationServiceSpy.sendRankingBoardToDirector).not.toHaveBeenCalled();
+
+    // Normal: entering reason allows send with departmentDeviationReason
+    component.departmentDeviationReason.set('Phòng đạt xuất sắc vượt kế hoạch huy động vốn.');
+    fixture.detectChanges();
+    expect(component.departmentDeviationMissing()).toBeFalse();
+
+    component.confirmSend();
+    expect(evaluationServiceSpy.sendRankingBoardToDirector).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        departmentId: 'd-1',
+        periodId: 'p-1',
+        departmentDeviationReason: 'Phòng đạt xuất sắc vượt kế hoạch huy động vốn.',
+      }),
+    );
   });
 });
 

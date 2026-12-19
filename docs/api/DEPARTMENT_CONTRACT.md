@@ -67,7 +67,6 @@ Query: `keyword` (code/name, case-insensitive contains), `status` (`ACTIVE|INACT
         "employeeCount": 5,
         "childDepartmentCount": 2,
         "managerName": "Trần Thị Bình",
-        "tellerCount": 2,
         "salesCount": 3,
         "lastSyncAt": "2026-10-01T00:00:00+00:00"
       }
@@ -87,9 +86,9 @@ Per-row summary fields (computed over the department subtree, `ACTIVE` employees
   employee whose own manager is outside the subtree and who has the most direct reports inside (tie: lowest
   `employeeCode`). `null` when there is no such employee; the list does not fall back to a manager outside the
   subtree (the detail endpoint does).
-- `tellerCount` / `salesCount` - active employees whose `jobPosition.code` is `TELLER` / `SALES`. Matching is by code
+- `salesCount` - active employees whose `jobPosition.code` is `SALES`. Matching is by code
   only, never by title text. `0` when nobody matches, never `null`. On-leave and terminated employees are not
-  counted, so `tellerCount + salesCount` can be lower than `employeeCount` (which keeps the non-`TERMINATED` rule).
+  counted, so `salesCount` can be lower than `employeeCount` (which keeps the non-`TERMINATED` rule).
 - `lastSyncAt` - ISO 8601 time the department was last synchronised from the source system. Never `null`.
 
 ### `GET /departments/tree`

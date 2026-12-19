@@ -21,7 +21,7 @@ public sealed class SystemParametersOptions
 
     // Group 2: Appeals & Disputes (APPEALS)
     public int AppealRejectedHours { get; set; } = 48;
-    public int AppealWindowDays { get; set; } = 7;
+    public int AppealWindowDays { get; set; } = 5;
     public int MinReasonLength { get; set; } = 10;
     public int MaxEvidenceFiles { get; set; } = 10;
 
@@ -35,6 +35,7 @@ public sealed class SystemParametersOptions
     public decimal UnitPenaltyMultiplier { get; set; } = 0.8m;
     public decimal EvalKpiMetThresholdPercent { get; set; } = 100m;
     public decimal EvalKpiNearThresholdPercent { get; set; } = 85m;
+    public decimal EvalStandardKpiPoints { get; set; } = 100m;
     public int EvalCommentMaxLength { get; set; } = 1000;
 
     // Group 4: Quota & Ranking Distribution (QUOTA_RANKING)
@@ -42,6 +43,7 @@ public sealed class SystemParametersOptions
     public decimal TierBTargetPercent { get; set; } = 60m;
     public decimal TierCTargetPercent { get; set; } = 15m;
     public decimal TierDTargetPercent { get; set; } = 5m;
+    public decimal RankingRatioTolerancePercent { get; set; } = 5m;
     public int MinDeptSizeForOwnQuota { get; set; } = 5;
 
     // Group 5: Import, Transactions & Handover (IMPORT_HANDOVER)
@@ -49,6 +51,9 @@ public sealed class SystemParametersOptions
     public int TargetImportMaxFileMb { get; set; } = 10;
     public int ImportMaxRows { get; set; } = 5000;
     public int MaxTransactionsPerWork { get; set; } = 10;
+
+    /// <summary>Days a transaction code may wait IN_REVIEW for its Core Banking row before it turns NOT_MATCHED (NO_IMPORT_TIMEOUT).</summary>
+    public int ReconcilePendingDays { get; set; } = 7;
     public decimal HandoverAmountThreshold { get; set; } = 500_000_000m;
 
     // Group 6: Dashboard Alerts & Auth Security (DASHBOARD_SECURITY)
@@ -60,6 +65,11 @@ public sealed class SystemParametersOptions
     public int AuthMaxFailedAttempts { get; set; } = 5;
     public int AuthLockoutMinutes { get; set; } = 15;
     public int LoginRateLimitPerMinute { get; set; } = 5;
+
+    // Group 7: Target Allocation (TARGET_ALLOCATION, Target Allocation v3 D9)
+    /// <summary>Ceiling/floor warning band for the suggestion engine (D9): a suggested unit that deviates from its
+    /// basis value by more than this percent gets a non-blocking warning. Default 30%.</summary>
+    public decimal TargetSuggestionCeilingPercent { get; set; } = 30m;
 
     public TimeOnly ResolveKpiLockTimeOnly() =>
         TimeOnly.TryParseExact(KpiLockTime, "HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed)

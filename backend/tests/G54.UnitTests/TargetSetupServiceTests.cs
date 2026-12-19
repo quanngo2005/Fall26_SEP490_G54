@@ -1,5 +1,7 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Models;
+using G54.BLL.Dtos.Department;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Services;
@@ -11,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace G54.UnitTests;
 
-public sealed class TargetSetupServiceTests
+public sealed partial class TargetSetupServiceTests
 {
     private sealed record Fixture(
         AppDbContext Db,
@@ -24,7 +26,8 @@ public sealed class TargetSetupServiceTests
         Guid RatioKpiId,
         Guid NonRatioKpiId,
         Guid BranchYearRatioId,
-        Guid BranchYearNonRatioId
+        Guid BranchYearNonRatioId,
+        NoOpTargetPlanDraftService Drafts
     );
 
     private static async Task<Fixture> CreateAsync(PeriodStatus status = PeriodStatus.Open)
@@ -233,7 +236,8 @@ public sealed class TargetSetupServiceTests
         var userId = Guid.NewGuid();
         var uow = new UnitOfWork(db);
         var permissionService = new AllocationPermissions(admin: true);
-        var service = new TargetSetupService(uow, db, permissionService);
+        var drafts = new NoOpTargetPlanDraftService();
+        var service = new TargetSetupService(uow, permissionService, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), drafts);
 
         return new Fixture(
             db,
@@ -246,8 +250,29 @@ public sealed class TargetSetupServiceTests
             ratioKpi.Id,
             nonRatioKpi.Id,
             branchYearRatioId,
-            branchYearNonRatioId
+            branchYearNonRatioId,
+            drafts
         );
+    }
+
+    /// <summary>One KPI of the year published, the other still DRAFT: the year stays editable for the DRAFT KPI only.</summary>
+    private static async Task PublishNonRatioKpiOnlyAsync(Fixture f)
+    {
+        var row = await f.Db.TargetAssignments.SingleAsync(t => t.Id == f.BranchYearNonRatioId);
+        row.Status = TargetAssignmentStatus.Active;
+        row.ApprovedAt = DateTimeOffset.UtcNow;
+        await f.Db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_PartPublishedYear_StaysDraftWhateverRowIsTheAnchor()
+    {
+        var f = await CreateAsync();
+        await PublishNonRatioKpiOnlyAsync(f);
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        Assert.Equal("DRAFT", result.Status);
     }
 
     [Fact]
@@ -353,7 +378,7 @@ public sealed class TargetSetupServiceTests
 
         // Should throw forbidden because user doesn't have access to other branch
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), f.Db, restrictedPermission);
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetQuartersAsync(otherBranchYear.Id, f.UserId, CancellationToken.None));
@@ -515,6 +540,386 @@ public sealed class TargetSetupServiceTests
         Assert.Equal(200m, nonRatioRow.PreviousYear.Q2);
         Assert.Equal(200m, nonRatioRow.PreviousYear.Q3);
         Assert.Equal(200m, nonRatioRow.PreviousYear.Q4);
+        Assert.Equal(800m, nonRatioRow.PreviousYearValue);
+    }
+
+    /// <summary>
+    /// Creates a previous-year period (with half-years and 4 quarters). EvaluationPeriods are global (not
+    /// department-scoped), so this must be called at most once per `prevYear` in a test — `GetYearAsync(prevYear)`
+    /// looks the row up by `Code` alone, with no department filter, and would be ambiguous with two rows sharing it.
+    /// Returns the year period id and the 4 quarter period ids in order.
+    /// </summary>
+    private static async Task<(Guid YearPeriodId, Guid[] QuarterPeriodIds)> SeedPreviousYearPeriodsAsync(Fixture f, int prevYear)
+    {
+        var prevYearPeriod = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = prevYear.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Name = $"Year {prevYear}",
+            PeriodType = PeriodType.Year,
+            StartDate = new DateOnly(prevYear, 1, 1),
+            EndDate = new DateOnly(prevYear, 12, 31),
+            Status = PeriodStatus.Locked
+        };
+        var prevH1Period = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{prevYear}-H1",
+            Name = "H1",
+            ParentPeriodId = prevYearPeriod.Id,
+            PeriodType = PeriodType.HalfYear,
+            StartDate = new DateOnly(prevYear, 1, 1),
+            EndDate = new DateOnly(prevYear, 6, 30),
+            Status = PeriodStatus.Locked
+        };
+        var prevH2Period = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{prevYear}-H2",
+            Name = "H2",
+            ParentPeriodId = prevYearPeriod.Id,
+            PeriodType = PeriodType.HalfYear,
+            StartDate = new DateOnly(prevYear, 7, 1),
+            EndDate = new DateOnly(prevYear, 12, 31),
+            Status = PeriodStatus.Locked
+        };
+
+        var prevQuarterDates = new[]
+        {
+            (new DateOnly(prevYear, 1, 1), new DateOnly(prevYear, 3, 31), prevH1Period.Id),
+            (new DateOnly(prevYear, 4, 1), new DateOnly(prevYear, 6, 30), prevH1Period.Id),
+            (new DateOnly(prevYear, 7, 1), new DateOnly(prevYear, 9, 30), prevH2Period.Id),
+            (new DateOnly(prevYear, 10, 1), new DateOnly(prevYear, 12, 31), prevH2Period.Id)
+        };
+
+        var prevQuarters = new List<EvaluationPeriod>();
+        for (int q = 1; q <= 4; q++)
+        {
+            var (start, end, parentId) = prevQuarterDates[q - 1];
+            prevQuarters.Add(new EvaluationPeriod
+            {
+                Id = Guid.NewGuid(),
+                Code = $"{prevYear}-Q{q}",
+                Name = $"Q{q}",
+                ParentPeriodId = parentId,
+                PeriodType = PeriodType.Quarter,
+                StartDate = start,
+                EndDate = end,
+                Status = PeriodStatus.Locked
+            });
+        }
+
+        f.Db.EvaluationPeriods.Add(prevYearPeriod);
+        f.Db.EvaluationPeriods.AddRange(prevH1Period, prevH2Period);
+        f.Db.EvaluationPeriods.AddRange(prevQuarters);
+        await f.Db.SaveChangesAsync();
+
+        return (prevYearPeriod.Id, prevQuarters.Select(q => q.Id).ToArray());
+    }
+
+    /// <summary>
+    /// Creates a previous-year branch-year row and ACTIVE quarter children for `departmentId` + `kpiId` under the
+    /// given (already-seeded) year/quarter periods, so VALID ActualProgress rows can be attached under this tree.
+    /// </summary>
+    private static async Task<TargetAssignment[]> SeedPreviousYearTargetTreeAsync(
+        Fixture f, Guid departmentId, Guid kpiId, Guid yearPeriodId, Guid[] quarterPeriodIds, decimal yearValue, decimal[] quarterValues)
+    {
+        var prevBranchYear = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            KpiDefinitionId = kpiId,
+            EvaluationPeriodId = yearPeriodId,
+            TargetValue = yearValue,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        var prevQuarterChildren = quarterPeriodIds.Select((periodId, idx) => new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = prevBranchYear.Id,
+            KpiDefinitionId = kpiId,
+            DepartmentId = departmentId,
+            EvaluationPeriodId = periodId,
+            TargetValue = quarterValues[idx],
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            SplitDimension = TargetSplitDimension.Period
+        }).ToArray();
+
+        f.Db.TargetAssignments.Add(prevBranchYear);
+        f.Db.TargetAssignments.AddRange(prevQuarterChildren);
+        await f.Db.SaveChangesAsync();
+
+        return prevQuarterChildren;
+    }
+
+    /// <summary>Seeds previous-year periods plus a previous-year branch-year row and ACTIVE quarter children for the
+    /// branch in `f`. Convenience wrapper over <see cref="SeedPreviousYearPeriodsAsync"/> +
+    /// <see cref="SeedPreviousYearTargetTreeAsync"/> for tests that only need one branch's tree.</summary>
+    private static async Task<TargetAssignment[]> SeedPreviousYearQuartersAsync(
+        Fixture f, Guid kpiId, int prevYear, decimal yearValue, decimal[] quarterValues)
+    {
+        var (yearPeriodId, quarterPeriodIds) = await SeedPreviousYearPeriodsAsync(f, prevYear);
+        return await SeedPreviousYearTargetTreeAsync(f, f.BranchId, kpiId, yearPeriodId, quarterPeriodIds, yearValue, quarterValues);
+    }
+
+    /// <summary>Adds a child TargetAssignment under `parentId` (e.g. a team or employee-level split); saves immediately.</summary>
+    private static async Task<TargetAssignment> AddDescendantAsync(
+        Fixture f, Guid parentId, Guid kpiId, Guid departmentId, Guid periodId, decimal value)
+    {
+        var node = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = parentId,
+            KpiDefinitionId = kpiId,
+            DepartmentId = departmentId,
+            EvaluationPeriodId = periodId,
+            TargetValue = value,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            SplitDimension = TargetSplitDimension.Period
+        };
+        f.Db.TargetAssignments.Add(node);
+        await f.Db.SaveChangesAsync();
+        return node;
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_PreviousYearActualsInAllQuarters_SummedPerQuarter()
+    {
+        var f = await CreateAsync();
+        var prevQuarterChildren = await SeedPreviousYearQuartersAsync(f, f.NonRatioKpiId, f.Year - 1, 800m, [200m, 200m, 200m, 200m]);
+
+        // Actuals live deep under the branch tree (team -> employee), not on the quarter rows themselves,
+        // mirroring real data where VALID actual_progress sits on employee-level assignments several levels
+        // below the branch root.
+        var q1Team = await AddDescendantAsync(f, prevQuarterChildren[0].Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[0].EvaluationPeriodId, 100m);
+        var q1Employee = await AddDescendantAsync(f, q1Team.Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[0].EvaluationPeriodId, 50m);
+        var q2Employee = await AddDescendantAsync(f, prevQuarterChildren[1].Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[1].EvaluationPeriodId, 60m);
+        var q3Employee = await AddDescendantAsync(f, prevQuarterChildren[2].Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[2].EvaluationPeriodId, 70m);
+        var q4Employee = await AddDescendantAsync(f, prevQuarterChildren[3].Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[3].EvaluationPeriodId, 80m);
+
+        // Two VALID actual progress entries in Q1 (summed, on the deepest employee node), one per remaining quarter
+        f.Db.ActualProgresses.AddRange(
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = q1Employee.Id, ProgressDate = new DateOnly(f.Year - 1, 1, 10), Value = 30m, Status = ActualProgressStatus.Valid, UpdatedAt = DateTimeOffset.UtcNow },
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = q1Employee.Id, ProgressDate = new DateOnly(f.Year - 1, 2, 10), Value = 20m, Status = ActualProgressStatus.Valid, UpdatedAt = DateTimeOffset.UtcNow },
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = q2Employee.Id, ProgressDate = new DateOnly(f.Year - 1, 5, 10), Value = 60m, Status = ActualProgressStatus.Valid, UpdatedAt = DateTimeOffset.UtcNow },
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = q3Employee.Id, ProgressDate = new DateOnly(f.Year - 1, 8, 10), Value = 70m, Status = ActualProgressStatus.Valid, UpdatedAt = DateTimeOffset.UtcNow },
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = q4Employee.Id, ProgressDate = new DateOnly(f.Year - 1, 11, 10), Value = 80m, Status = ActualProgressStatus.Valid, UpdatedAt = DateTimeOffset.UtcNow });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.NonRatioKpiId);
+        Assert.NotNull(row.PreviousYearActual);
+        Assert.Equal(50m, row.PreviousYearActual.Q1);
+        Assert.Equal(60m, row.PreviousYearActual.Q2);
+        Assert.Equal(70m, row.PreviousYearActual.Q3);
+        Assert.Equal(80m, row.PreviousYearActual.Q4);
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_PreviousYearActualsOnSiblingBranchTree_Excluded()
+    {
+        var f = await CreateAsync();
+
+        // EvaluationPeriods are global: seed them once and build both branches' TargetAssignment trees under
+        // the same previous-year/quarter periods.
+        var (yearPeriodId, quarterPeriodIds) = await SeedPreviousYearPeriodsAsync(f, f.Year - 1);
+        var prevQuarterChildren = await SeedPreviousYearTargetTreeAsync(
+            f, f.BranchId, f.NonRatioKpiId, yearPeriodId, quarterPeriodIds, 800m, [200m, 200m, 200m, 200m]);
+        var q1Employee = await AddDescendantAsync(f, prevQuarterChildren[0].Id, f.NonRatioKpiId, f.BranchId, prevQuarterChildren[0].EvaluationPeriodId, 50m);
+        f.Db.ActualProgresses.Add(new ActualProgress
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = q1Employee.Id,
+            ProgressDate = new DateOnly(f.Year - 1, 1, 10),
+            Value = 30m,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+
+        // A sibling branch has its own previous-year tree (same KPI, same periods) with a VALID actual; it must
+        // never leak into this branch's suggestion even though it is the same previous year and the same KPI.
+        var otherBranch = new Department
+        {
+            Id = Guid.NewGuid(),
+            Code = "BRANCH-002",
+            Name = "Branch 002",
+            LevelType = DepartmentLevelType.Branch
+        };
+        f.Db.Departments.Add(otherBranch);
+        await f.Db.SaveChangesAsync();
+        var otherPrevQuarterChildren = await SeedPreviousYearTargetTreeAsync(
+            f, otherBranch.Id, f.NonRatioKpiId, yearPeriodId, quarterPeriodIds, 800m, [200m, 200m, 200m, 200m]);
+        var otherEmployee = await AddDescendantAsync(f, otherPrevQuarterChildren[0].Id, f.NonRatioKpiId, otherBranch.Id, otherPrevQuarterChildren[0].EvaluationPeriodId, 999m);
+        f.Db.ActualProgresses.Add(new ActualProgress
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = otherEmployee.Id,
+            ProgressDate = new DateOnly(f.Year - 1, 1, 15),
+            Value = 999m,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.NonRatioKpiId);
+        Assert.NotNull(row.PreviousYearActual);
+        Assert.Equal(30m, row.PreviousYearActual.Q1);
+        Assert.Equal(0m, row.PreviousYearActual.Q2);
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_PreviousYearActualsNotValid_ExcludedAndReturnsNull()
+    {
+        var f = await CreateAsync();
+        var prevQuarterChildren = await SeedPreviousYearQuartersAsync(f, f.NonRatioKpiId, f.Year - 1, 800m, [200m, 200m, 200m, 200m]);
+
+        f.Db.ActualProgresses.Add(new ActualProgress
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = prevQuarterChildren[0].Id,
+            ProgressDate = new DateOnly(f.Year - 1, 1, 10),
+            Value = 999m,
+            Status = ActualProgressStatus.Invalid,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.NonRatioKpiId);
+        Assert.Null(row.PreviousYearActual);
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_NoPreviousYearOrActuals_ReturnsNull()
+    {
+        var f = await CreateAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.NonRatioKpiId);
+        Assert.Null(row.PreviousYearActual);
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_RatioKpi_PreviousYearActualAlwaysNull()
+    {
+        var f = await CreateAsync();
+        var prevQuarterChildren = await SeedPreviousYearQuartersAsync(f, f.RatioKpiId, f.Year - 1, 80m, [80m, 80m, 80m, 80m]);
+
+        f.Db.ActualProgresses.Add(new ActualProgress
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = prevQuarterChildren[0].Id,
+            ProgressDate = new DateOnly(f.Year - 1, 1, 10),
+            Value = 75m,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.RatioKpiId);
+        Assert.True(row.IsRatio);
+        Assert.Null(row.PreviousYearActual);
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_UnsplitSumKpi_ReturnsNullQuartersAndGroup()
+    {
+        var f = await CreateAsync();
+        f.Db.TargetAssignments.RemoveRange(f.Db.TargetAssignments.Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId));
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == f.NonRatioKpiId);
+        Assert.Null(row.Q1);
+        Assert.Null(row.Q4);
+        Assert.Equal(0m, row.Sum);
+        Assert.Equal(1000m, row.Diff);
+        Assert.False(row.Matched);
+        Assert.Null(row.PreviousYearValue);
+        Assert.Equal("G", row.GroupCode);
+        Assert.Equal("Group", row.GroupName);
+        Assert.Equal("SUM", row.AggregationType);
+        Assert.Equal(["KPI_RATIO", "KPI_REVENUE"], result.Rows.Select(r => r.KpiCode).ToList());
+    }
+
+    [Fact]
+    public async Task GetQuartersAsync_AvgKpi_KeepsYearValueInEachQuarter()
+    {
+        var f = await CreateAsync();
+        var (avgKpiId, _) = await AddAvgKpiAsync(f, 500m);
+
+        var result = await f.Service.GetQuartersAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        var row = result.Rows.Single(r => r.KpiId == avgKpiId);
+        Assert.True(row.IsRatio);
+        Assert.Equal("AVG", row.AggregationType);
+        Assert.Equal(500m, row.Q1);
+        Assert.Equal(500m, row.Q4);
+        Assert.Equal(500m, row.Sum);
+        Assert.True(row.Matched);
+    }
+
+    [Fact]
+    public async Task GetSetup_AvgKpiWithoutQuarterRows_CountsQuartersAsDone()
+    {
+        var f = await CreateAsync();
+        var (avgKpiId, _) = await AddAvgKpiAsync(f, 500m);
+
+        var setup = await f.Service.GetSetupAsync(f.BranchId, f.Year, f.UserId, CancellationToken.None);
+
+        Assert.Equal(2, setup.Quarters.Total);
+        Assert.Equal(2, setup.Quarters.Done);
+        Assert.Equal("ALLOCATE", setup.Step);
+        // D4: AVG KPIs are set per department too, so they count in the allocation; with no department staffed
+        // for it the KPI keeps one branch number and is done, never a publish blocker.
+        Assert.Equal(2, setup.Allocation.Total);
+        Assert.Equal(1, setup.Allocation.Done);
+        Assert.DoesNotContain(setup.Blockers, b => b.KpiId == avgKpiId);
+    }
+
+    /// <summary>Adds a non-SUM KPI (AVG by default) with a DRAFT branch-year target and no quarter rows.</summary>
+    private static async Task<(Guid KpiId, Guid BranchYearId)> AddAvgKpiAsync(
+        Fixture f, decimal yearValue, KpiAggregationType aggregation = KpiAggregationType.Avg)
+    {
+        var kpiId = Guid.NewGuid();
+        var yearId = Guid.NewGuid();
+        f.Db.KpiDefinitions.Add(new KpiDefinition
+        {
+            Id = kpiId,
+            KpiGroupId = f.Db.KpiGroups.First().Id,
+            Code = "KPI_CASA_AVG",
+            Name = "CASA bình quân",
+            Unit = "VND",
+            AggregationType = aggregation,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Active
+        });
+        f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            Id = yearId,
+            DepartmentId = f.BranchId,
+            KpiDefinitionId = kpiId,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = yearValue,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await f.Db.SaveChangesAsync();
+        return (kpiId, yearId);
     }
 
     [Fact]
@@ -543,356 +948,30 @@ public sealed class TargetSetupServiceTests
     }
 
     [Fact]
-    public async Task Save_CreatesFourPeriodRowsPerKpi_AndReturnsMatched()
+    public async Task GetAllAllocationsAsync_ReturnsAllocatableKpis_ExcludesRatio()
     {
         var f = await CreateAsync();
 
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 300m, 300m, 200m, 200m)
-        });
+        var result = await f.Service.GetAllAllocationsAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
 
-        var result = await f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal(f.Year, result.Year);
-
-        // Find the non-ratio KPI row
-        var nonRatioRow = result.Rows.FirstOrDefault(r => r.KpiId == f.NonRatioKpiId);
-        Assert.NotNull(nonRatioRow);
-        Assert.Equal(300m, nonRatioRow.Q1);
-        Assert.Equal(300m, nonRatioRow.Q2);
-        Assert.Equal(200m, nonRatioRow.Q3);
-        Assert.Equal(200m, nonRatioRow.Q4);
-        Assert.Equal(1000m, nonRatioRow.Sum);
-        Assert.Equal(0m, nonRatioRow.Diff);
-        Assert.True(nonRatioRow.Matched);
-
-        // Verify 4 quarter rows were created/updated in DB
-        var quarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId
-                && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, quarterRows.Count);
-
-        // The ratio KPI's quarter rows are freshly auto-filled (not pre-seeded like the non-ratio ones above), so
-        // this exercises the create path: each quarter row's EffectiveFrom must be that quarter period's own
-        // start date, not the branch-year's.
-        var ratioQuarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearRatioId && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, ratioQuarterRows.Count);
-        foreach (var quarterRow in ratioQuarterRows)
-        {
-            var quarterPeriod = await f.Db.EvaluationPeriods.SingleAsync(p => p.Id == quarterRow.EvaluationPeriodId);
-            Assert.Equal(quarterPeriod.StartDate, quarterRow.EffectiveFrom);
-        }
+        Assert.Single(result);
+        Assert.Equal(f.NonRatioKpiId, result[0].KpiId);
+        Assert.DoesNotContain(result, r => r.KpiId == f.RatioKpiId);
     }
 
     [Fact]
-    public async Task Save_UpdatesExistingRows()
+    public async Task GetAllAllocationsAsync_OmitsKpiWithQuarterSplitNotReady()
     {
         var f = await CreateAsync();
 
-        // First save: different values
-        var request1 = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 400m, 300m, 200m, 100m)
-        });
-
-        var result1 = await f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request1, f.UserId, CancellationToken.None);
-        var nonRatioRow1 = result1.Rows.FirstOrDefault(r => r.KpiId == f.NonRatioKpiId);
-        Assert.NotNull(nonRatioRow1);
-        Assert.Equal(1000m, nonRatioRow1.Sum);
-
-        // Second save: change values, sum should still match
-        var request2 = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 500m, 300m, 150m, 50m)
-        });
-
-        var result2 = await f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request2, f.UserId, CancellationToken.None);
-        var nonRatioRow2 = result2.Rows.FirstOrDefault(r => r.KpiId == f.NonRatioKpiId);
-        Assert.NotNull(nonRatioRow2);
-        Assert.Equal(500m, nonRatioRow2.Q1);
-        Assert.Equal(300m, nonRatioRow2.Q2);
-        Assert.Equal(150m, nonRatioRow2.Q3);
-        Assert.Equal(50m, nonRatioRow2.Q4);
-        Assert.Equal(1000m, nonRatioRow2.Sum);
-
-        // Verify still 4 quarter rows (not duplicated)
-        var quarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId
-                && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, quarterRows.Count);
-    }
-
-    [Fact]
-    public async Task Save_RatioKpi_AutoFillsQuartersWithYearValue()
-    {
-        var f = await CreateAsync();
-
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            // Only request the non-ratio KPI; ratio should be auto-filled
-            new(f.NonRatioKpiId, 250m, 250m, 250m, 250m)
-        });
-
-        var result = await f.Service.SaveQuartersAsync(f.BranchYearRatioId, request, f.UserId, CancellationToken.None);
-
-        // Find the ratio KPI row
-        var ratioRow = result.Rows.FirstOrDefault(r => r.KpiId == f.RatioKpiId);
-        Assert.NotNull(ratioRow);
-        Assert.True(ratioRow.IsRatio);
-        Assert.Equal(80m, ratioRow.Q1);
-        Assert.Equal(80m, ratioRow.Q2);
-        Assert.Equal(80m, ratioRow.Q3);
-        Assert.Equal(80m, ratioRow.Q4);
-        Assert.Equal(320m, ratioRow.Sum);
-
-        // Verify 4 quarter rows were created for ratio KPI
-        var ratioQuarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearRatioId
-                && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, ratioQuarterRows.Count);
-        Assert.All(ratioQuarterRows, r => Assert.Equal(80m, r.TargetValue));
-    }
-
-    [Fact]
-    public async Task Save_LockedQuarterChanged_Throws409()
-    {
-        // Create with locked status
-        var f = await CreateAsync(status: PeriodStatus.Locked);
-
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 300m, 300m, 200m, 200m) // Changed values, still sum to the year target
-        });
-
-        // Should throw ConflictException because quarters are locked
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Save_LockedQuarterUnchanged_Succeeds()
-    {
-        // Create with locked status
-        var f = await CreateAsync(status: PeriodStatus.Locked);
-
-        // Request the same values as the existing rows (250 each)
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 250m, 250m, 250m, 250m)
-        });
-
-        // Should succeed because values are unchanged
-        var result = await f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None);
-        Assert.NotNull(result);
-    }
-
-    [Fact]
-    public async Task Save_NotDraft_Throws409()
-    {
-        var f = await CreateAsync();
-
-        // Change branch-year to Active
-        var branchYear = f.Db.TargetAssignments.First(t => t.Id == f.BranchYearNonRatioId);
-        branchYear.Status = TargetAssignmentStatus.Active;
-        await f.Db.SaveChangesAsync();
-
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 250m, 250m, 250m, 250m)
-        });
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Save_UnknownKpi_ThrowsValidation()
-    {
-        var f = await CreateAsync();
-
-        var unknownKpiId = Guid.NewGuid();
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(unknownKpiId, 250m, 250m, 250m, 250m)
-        });
-
-        await Assert.ThrowsAsync<ValidationException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Save_DuplicateKpis_ThrowsValidation()
-    {
-        var f = await CreateAsync();
-
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 250m, 250m, 250m, 250m),
-            new(f.NonRatioKpiId, 300m, 300m, 300m, 300m)  // Duplicate
-        });
-
-        await Assert.ThrowsAsync<ValidationException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Save_NegativeValue_ThrowsValidation()
-    {
-        var f = await CreateAsync();
-
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, -100m, 250m, 250m, 250m)  // Negative Q1
-        });
-
-        await Assert.ThrowsAsync<ValidationException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Save_QuarterSumMismatch_Throws422()
-    {
-        var f = await CreateAsync();
-
-        // 300 * 4 = 1200, branch year is 1000 -> exact sums are required (G12/R1).
-        var request = new SaveQuarterSplitRequest(new List<SaveQuarterSplitRowRequest>
-        {
-            new(f.NonRatioKpiId, 300m, 300m, 300m, 300m)
-        });
-
-        var exception = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            f.Service.SaveQuartersAsync(f.BranchYearNonRatioId, request, f.UserId, CancellationToken.None));
-
-        Assert.Equal(ErrorCodes.TargetQuarterSumMismatch, exception.ErrorCode);
-        Assert.Equal(422, exception.StatusCode);
-        Assert.NotNull(exception.Errors);
-        Assert.Single(exception.Errors);
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_ReturnsAllocationWithHeadcountViaProfile()
-    {
-        var f = await CreateAsync();
-
-        // Create departments under the branch
-        var dept1 = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-        var dept2 = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-002",
-            Name = "Department 2",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        // Create evaluation profile for the non-ratio KPI
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = Guid.NewGuid(),
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        // Create employees in dept1 with the job position that has the profile
-        var jobPos1 = new JobPosition
-        {
-            Id = profile.JobPositionId,
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        var emp1 = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept1.Id,
-            JobPositionId = jobPos1.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        var emp2 = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E002",
-            FullName = "Employee 2",
-            Email = "emp2@test.com",
-            DepartmentId = dept1.Id,
-            JobPositionId = jobPos1.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.AddRange(dept1, dept2);
-        f.Db.JobPositions.Add(jobPos1);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.Employees.AddRange(emp1, emp2);
-        await f.Db.SaveChangesAsync();
-
-        // Call GetAllocationAsync
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal(f.NonRatioKpiId, result.KpiId);
-        Assert.Equal(1000m, result.Branch.Year);
-
-        // Should have dept1 with headcount 2, dept2 should be hidden (no employees)
-        Assert.Single(result.Departments);
-        Assert.Equal(dept1.Id, result.Departments[0].DepartmentId);
-        Assert.Equal(2, result.Departments[0].Headcount);
-
-        // Department 2 should be hidden
-        Assert.Single(result.HiddenDepartments);
-        Assert.Equal(dept2.Id, result.HiddenDepartments[0].DepartmentId);
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_SecondKpi_ReadsQuartersOfItsOwnBranchYearRow()
-    {
-        var f = await CreateAsync();
-        var kpiId = Guid.NewGuid();
-        var yearId = Guid.NewGuid();
+        // A second SUM KPI whose branch-year row exists but has no quarter split yet (not ready).
+        var notReadyKpiId = Guid.NewGuid();
         f.Db.KpiDefinitions.Add(new KpiDefinition
         {
-            Id = kpiId,
+            Id = notReadyKpiId,
             KpiGroupId = f.Db.KpiGroups.First().Id,
-            Code = "KPI_SECOND",
-            Name = "Second",
+            Code = "KPI_NOTREADY",
+            Name = "Not Ready",
             Unit = "VND",
             AggregationType = KpiAggregationType.Sum,
             Direction = KpiDirection.HigherBetter,
@@ -900,211 +979,38 @@ public sealed class TargetSetupServiceTests
         });
         f.Db.TargetAssignments.Add(new TargetAssignment
         {
-            Id = yearId,
+            Id = Guid.NewGuid(),
             DepartmentId = f.BranchId,
-            KpiDefinitionId = kpiId,
+            KpiDefinitionId = notReadyKpiId,
             EvaluationPeriodId = f.YearPeriodId,
-            TargetValue = 400m,
+            TargetValue = 500m,
             Version = 1,
             Status = TargetAssignmentStatus.Draft,
             CreatedAt = DateTimeOffset.UtcNow
         });
-        foreach (var quarterId in f.QuarterPeriodIds)
-        {
-            f.Db.TargetAssignments.Add(new TargetAssignment
-            {
-                Id = Guid.NewGuid(),
-                ParentAssignmentId = yearId,
-                DepartmentId = f.BranchId,
-                KpiDefinitionId = kpiId,
-                EvaluationPeriodId = quarterId,
-                TargetValue = 100m,
-                Version = 1,
-                Status = TargetAssignmentStatus.Draft,
-                SplitDimension = TargetSplitDimension.Period
-            });
-        }
         await f.Db.SaveChangesAsync();
 
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, kpiId, f.UserId, CancellationToken.None);
+        var result = await f.Service.GetAllAllocationsAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
 
-        Assert.Equal(400m, result.Branch.Year);
-        Assert.Equal(100m, result.Branch.Q4);
+        Assert.Single(result);
+        Assert.DoesNotContain(result, r => r.KpiId == notReadyKpiId);
     }
 
     [Fact]
-    public async Task GetAllocationAsync_HeadcountFallbackViaWorkType()
-    {
-        var f = await CreateAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        // Create job position without active profile
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "SALES",
-            Title = "Sales Officer",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        // Create work type and WorkTypeKpi for fallback
-        var workType = new WorkType
-        {
-            Id = Guid.NewGuid(),
-            Code = "WT-001",
-            Name = "Sales Work Type",
-            Status = RecordStatus.Active
-        };
-
-        var workTypeKpi = new WorkTypeKpi
-        {
-            Id = Guid.NewGuid(),
-            WorkTypeId = workType.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var jobPosWorkType = new JobPositionWorkType
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            WorkTypeId = workType.Id
-        };
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.WorkTypes.Add(workType);
-        f.Db.WorkTypeKpis.Add(workTypeKpi);
-        f.Db.JobPositionWorkTypes.Add(jobPosWorkType);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Single(result.Departments);
-        Assert.Equal(1, result.Departments[0].Headcount);
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_NoHiddenDepartmentsWhenAllEligible()
-    {
-        var f = await CreateAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Empty(result.HiddenDepartments);
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_KpiNotFound_Throws404()
-    {
-        var f = await CreateAsync();
-
-        var unknownKpiId = Guid.NewGuid();
-        await Assert.ThrowsAsync<NotFoundException>(() =>
-            f.Service.GetAllocationAsync(f.BranchYearNonRatioId, unknownKpiId, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_InvalidBranchYear_Throws404()
+    public async Task GetAllAllocationsAsync_UnknownBranchYear_Throws404()
     {
         var f = await CreateAsync();
 
         var invalidBranchYearId = Guid.NewGuid();
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            f.Service.GetAllocationAsync(invalidBranchYearId, f.NonRatioKpiId, f.UserId, CancellationToken.None));
+            f.Service.GetAllAllocationsAsync(invalidBranchYearId, f.UserId, CancellationToken.None));
     }
 
     [Fact]
-    public async Task GetAllocationAsync_OtherBranch_ThrowsForbidden()
+    public async Task GetAllAllocationsAsync_OtherBranch_ThrowsForbidden()
     {
         var f = await CreateAsync();
 
-        // Create a different branch
         var otherBranch = new Department
         {
             Id = Guid.NewGuid(),
@@ -1129,521 +1035,10 @@ public sealed class TargetSetupServiceTests
         await f.Db.SaveChangesAsync();
 
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), f.Db, restrictedPermission);
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
-            restrictedService.GetAllocationAsync(otherBranchYear.Id, f.NonRatioKpiId, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task GetAllocationAsync_CalculatesTotalsAndRemaining()
-    {
-        var f = await CreateAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        // Create a department-year allocation row with partial allocation
-        var deptYearId = Guid.NewGuid();
-        var deptYear = new TargetAssignment
-        {
-            Id = deptYearId,
-            ParentAssignmentId = f.BranchYearNonRatioId,
-            DepartmentId = dept.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            EvaluationPeriodId = f.YearPeriodId,
-            TargetValue = 600m,  // Less than 1000
-            Version = 1,
-            Status = TargetAssignmentStatus.Draft,
-            SplitDimension = TargetSplitDimension.Org
-        };
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.TargetAssignments.Add(deptYear);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal(600m, result.Totals.Year);
-        Assert.Equal(400m, result.Remaining.Year);  // 1000 - 600
-    }
-
-    [Fact]
-    public async Task SaveAllocation_CreatesDeptYearAndQuarterRows_Matched()
-    {
-        var f = await CreateAsync();
-
-        // Create department with employee
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        // Save allocation
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 250m, 250m, 250m, 250m)
-        });
-
-        var result = await f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Single(result.Departments);
-        Assert.Equal(1000m, result.Departments[0].Year);
-        Assert.Equal(250m, result.Departments[0].Q1);
-        Assert.Equal(250m, result.Departments[0].Q2);
-        Assert.Equal(250m, result.Departments[0].Q3);
-        Assert.Equal(250m, result.Departments[0].Q4);
-        Assert.True(result.Departments[0].Matched);
-        Assert.Equal(0m, result.Remaining.Year);
-
-        // Dept-year row's EffectiveFrom must be the branch-year period's own start date.
-        var deptYearRow = await f.Db.TargetAssignments.SingleAsync(
-            t => t.DepartmentId == dept.Id && t.EvaluationPeriodId == f.YearPeriodId);
-        Assert.Equal(new DateOnly(f.Year, 1, 1), deptYearRow.EffectiveFrom);
-
-        // Each dept-quarter row's EffectiveFrom must be that quarter period's own start date.
-        var deptQuarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == deptYearRow.Id && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, deptQuarterRows.Count);
-        foreach (var deptQuarterRow in deptQuarterRows)
-        {
-            var quarterPeriod = await f.Db.EvaluationPeriods.SingleAsync(p => p.Id == deptQuarterRow.EvaluationPeriodId);
-            Assert.Equal(quarterPeriod.StartDate, deptQuarterRow.EffectiveFrom);
-        }
-    }
-
-    [Fact]
-    public async Task SaveAllocation_UpdatesExisting()
-    {
-        var f = await CreateAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        // First save (the department year must equal the branch year)
-        var request1 = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 400m, 300m, 200m, 100m)
-        });
-
-        await f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request1, f.UserId, CancellationToken.None);
-        var rows1 = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId && t.SplitDimension == TargetSplitDimension.Org)
-            .ToListAsync();
-        Assert.Single(rows1);
-
-        // Second save with a different quarter distribution (year is unchanged)
-        var request2 = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 100m, 200m, 300m, 400m)
-        });
-
-        await f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request2, f.UserId, CancellationToken.None);
-        var rows2 = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId && t.SplitDimension == TargetSplitDimension.Org)
-            .ToListAsync();
-
-        // Should still have only 1 dept-year row (updated, not duplicated)
-        Assert.Single(rows2);
-        Assert.Equal(1000m, rows2[0].TargetValue);
-
-        var quarterRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == rows2[0].Id && t.SplitDimension == TargetSplitDimension.Period)
-            .ToListAsync();
-        Assert.Equal(4, quarterRows.Count);
-        Assert.Equal(400m, quarterRows.Single(r => r.EvaluationPeriodId == f.QuarterPeriodIds[3]).TargetValue);
-    }
-
-    [Fact]
-    public async Task SaveAllocation_DepartmentYearSumMismatch_Throws422()
-    {
-        var f = await CreateAsync();
-
-        var dept = await AddEligibleDepartmentAsync(f, f.NonRatioKpiId);
-
-        // The department year (600) does not fill the branch year (1000).
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 600m, 150m, 150m, 150m, 150m)
-        });
-
-        var exception = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None));
-
-        Assert.Equal(ErrorCodes.TargetAllocationSumMismatch, exception.ErrorCode);
-        Assert.Equal(422, exception.StatusCode);
-        Assert.NotNull(exception.Errors);
-    }
-
-    [Fact]
-    public async Task SaveAllocation_DepartmentQuarterSumMismatch_Throws422()
-    {
-        var f = await CreateAsync();
-
-        var dept = await AddEligibleDepartmentAsync(f, f.NonRatioKpiId);
-
-        // The year sums to the branch year, but the department quarters do not add up to its own year.
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 150m, 150m, 150m, 100m)
-        });
-
-        var exception = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None));
-
-        Assert.Equal(ErrorCodes.TargetDeptQuarterSumMismatch, exception.ErrorCode);
-        Assert.Equal(422, exception.StatusCode);
-    }
-
-    [Fact]
-    public async Task SaveAllocation_RemovesDraftRowsForDepartmentsNoLongerAllocated()
-    {
-        var f = await CreateAsync();
-
-        var dept1 = await AddEligibleDepartmentAsync(f, f.NonRatioKpiId, "DEPT-A");
-        var dept2 = await AddEligibleDepartmentAsync(f, f.NonRatioKpiId, "DEPT-B");
-
-        // A previous save allocated the whole branch year to dept2.
-        var staleDeptYear = new TargetAssignment
-        {
-            Id = Guid.NewGuid(),
-            ParentAssignmentId = f.BranchYearNonRatioId,
-            DepartmentId = dept2.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            EvaluationPeriodId = f.YearPeriodId,
-            TargetValue = 1000m,
-            Version = 1,
-            Status = TargetAssignmentStatus.Draft,
-            SplitDimension = TargetSplitDimension.Org
-        };
-        f.Db.TargetAssignments.Add(staleDeptYear);
-        await f.Db.SaveChangesAsync();
-
-        // The new save gives the whole year to dept1, so the stale dept2 row must be dropped.
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept1.Id, 1000m, 250m, 250m, 250m, 250m)
-        });
-
-        await f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None);
-
-        var deptYearRows = await f.Db.TargetAssignments
-            .Where(t => t.ParentAssignmentId == f.BranchYearNonRatioId && t.SplitDimension == TargetSplitDimension.Org)
-            .ToListAsync();
-        Assert.Single(deptYearRows);
-        Assert.Equal(dept1.Id, deptYearRows[0].DepartmentId);
-        Assert.False(await f.Db.TargetAssignments.AnyAsync(t => t.Id == staleDeptYear.Id));
-    }
-
-    [Fact]
-    public async Task SaveAllocation_QuartersNotReady_Throws409()
-    {
-        var f = await CreateAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        var jobPos = new JobPosition
-        {
-            Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
-            Status = RecordStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow
-        };
-
-        var profile = new EvaluationProfile
-        {
-            Id = Guid.NewGuid(),
-            JobPositionId = jobPos.Id,
-            Code = "PROFILE-001",
-            Name = "Profile 1",
-            Status = EvaluationProfileStatus.Active,
-            EffectiveFrom = new DateOnly(f.Year, 1, 1),
-            EffectiveTo = null
-        };
-
-        var profileItem = new EvaluationProfileItem
-        {
-            Id = Guid.NewGuid(),
-            EvaluationProfileId = profile.Id,
-            KpiDefinitionId = f.NonRatioKpiId,
-            WeightPercent = 100m,
-            DisplayOrder = 1
-        };
-
-        profile.EvaluationProfileItems.Add(profileItem);
-
-        var emp = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "E001",
-            FullName = "Employee 1",
-            Email = "emp1@test.com",
-            DepartmentId = dept.Id,
-            JobPositionId = jobPos.Id,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.Departments.Add(dept);
-        f.Db.JobPositions.Add(jobPos);
-        f.Db.EvaluationProfiles.Add(profile);
-        f.Db.Employees.Add(emp);
-        await f.Db.SaveChangesAsync();
-
-        // Delete one quarter to simulate quarters not ready
-        var quarterToDelete = f.Db.TargetAssignments
-            .FirstOrDefault(t => t.ParentAssignmentId == f.BranchYearNonRatioId
-                && t.SplitDimension == TargetSplitDimension.Period);
-
-        if (quarterToDelete != null)
-        {
-            f.Db.TargetAssignments.Remove(quarterToDelete);
-            await f.Db.SaveChangesAsync();
-        }
-
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 250m, 250m, 250m, 250m)
-        });
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SaveAllocation_IneligibleDepartment_Throws422()
-    {
-        var f = await CreateAsync();
-
-        // Create department with no employees
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        f.Db.Departments.Add(dept);
-        await f.Db.SaveChangesAsync();
-
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 250m, 250m, 250m, 250m)
-        });
-
-        var exception = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None));
-
-        Assert.Equal(ErrorCodes.TargetDepartmentNotEligible, exception.ErrorCode);
-        Assert.Equal(422, exception.StatusCode);
-    }
-
-    [Fact]
-    public async Task SaveAllocation_NotDraft_Throws409()
-    {
-        var f = await CreateAsync();
-
-        // Change branch-year to Active
-        var branchYear = f.Db.TargetAssignments.First(t => t.Id == f.BranchYearNonRatioId);
-        branchYear.Status = TargetAssignmentStatus.Active;
-        await f.Db.SaveChangesAsync();
-
-        var dept = new Department
-        {
-            Id = Guid.NewGuid(),
-            Code = "DEPT-001",
-            Name = "Department 1",
-            ParentDepartmentId = f.BranchId,
-            LevelType = DepartmentLevelType.Department
-        };
-
-        f.Db.Departments.Add(dept);
-        await f.Db.SaveChangesAsync();
-
-        var request = new SaveKpiAllocationRequest(new List<SaveKpiAllocationDepartmentRequest>
-        {
-            new(dept.Id, 1000m, 250m, 250m, 250m, 250m)
-        });
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            f.Service.SaveAllocationAsync(f.BranchYearNonRatioId, f.NonRatioKpiId, request, f.UserId, CancellationToken.None));
+            restrictedService.GetAllAllocationsAsync(otherBranchYear.Id, f.UserId, CancellationToken.None));
     }
 
     [Fact]
@@ -1692,51 +1087,6 @@ public sealed class TargetSetupServiceTests
         Assert.False(result.CanPublish);
         Assert.Equal(0, result.Allocation.Done);
         Assert.Single(result.Blockers);
-    }
-
-    [Fact]
-    public async Task GetAllocation_WithAnchorOfAnotherKpi_Works()
-    {
-        var f = await CreateAsync();
-
-        // Create a second KPI
-        var group = f.Db.KpiGroups.First();
-        var kpi2 = new KpiDefinition
-        {
-            Id = Guid.NewGuid(),
-            KpiGroupId = group.Id,
-            Code = "KPI_OTHER",
-            Name = "Other KPI",
-            Unit = "VND",
-            AggregationType = KpiAggregationType.Sum,
-            Direction = KpiDirection.HigherBetter,
-            Status = KpiStatus.Active
-        };
-
-        // Create branch-year for second KPI
-        var branchYear2 = new TargetAssignment
-        {
-            Id = Guid.NewGuid(),
-            DepartmentId = f.BranchId,
-            KpiDefinitionId = kpi2.Id,
-            EvaluationPeriodId = f.YearPeriodId,
-            TargetValue = 500m,
-            Version = 1,
-            Status = TargetAssignmentStatus.Draft,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-
-        f.Db.KpiDefinitions.Add(kpi2);
-        f.Db.TargetAssignments.Add(branchYear2);
-        await f.Db.SaveChangesAsync();
-
-        // Call GetAllocationAsync with branchYearId of KPI1 but kpiId of KPI2
-        // This should find KPI2's branch-year row for the branch and year
-        var result = await f.Service.GetAllocationAsync(f.BranchYearNonRatioId, kpi2.Id, f.UserId, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal(kpi2.Id, result.KpiId);
-        Assert.Equal(500m, result.Branch.Year);
     }
 
     // ====================== H7: GetSetupAsync tests ======================
@@ -1831,7 +1181,7 @@ public sealed class TargetSetupServiceTests
 
         // Try to access with restricted permission
         var restrictedPermission = new AllocationPermissions(admin: false);
-        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), f.Db, restrictedPermission);
+        var restrictedService = new TargetSetupService(new UnitOfWork(f.Db), restrictedPermission, new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             restrictedService.GetSetupAsync(otherBranch.Id, f.Year, f.UserId, CancellationToken.None));
@@ -2006,9 +1356,11 @@ public sealed class TargetSetupServiceTests
         f.Db.TargetAssignments.Add(deptYear);
         await f.Db.SaveChangesAsync();
 
+        // the BM's DRAFT months (80 + 80 + 90) under every department quarter: no last-year actuals are needed
+        var year = f.Year;
         for (int q = 0; q < 4; q++)
         {
-            f.Db.TargetAssignments.Add(new TargetAssignment
+            var quarterRow = new TargetAssignment
             {
                 Id = Guid.NewGuid(),
                 ParentAssignmentId = deptYear.Id,
@@ -2019,11 +1371,53 @@ public sealed class TargetSetupServiceTests
                 Version = 1,
                 Status = TargetAssignmentStatus.Draft,
                 SplitDimension = TargetSplitDimension.Period
-            });
+            };
+            f.Db.TargetAssignments.Add(quarterRow);
+            for (var m = 0; m < 3; m++)
+            {
+                var start = new DateOnly(year, (q * 3) + m + 1, 1);
+                var monthPeriod = new EvaluationPeriod
+                {
+                    Id = Guid.NewGuid(),
+                    Code = $"{year}-{start.Month:00}",
+                    Name = $"T{start.Month}",
+                    ParentPeriodId = f.QuarterPeriodIds[q],
+                    PeriodType = PeriodType.Month,
+                    StartDate = start,
+                    EndDate = start.AddMonths(1).AddDays(-1),
+                    Status = PeriodStatus.Open,
+                };
+                f.Db.EvaluationPeriods.Add(monthPeriod);
+                f.Db.TargetAssignments.Add(new TargetAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    ParentAssignmentId = quarterRow.Id,
+                    DepartmentId = departments[0].Id,
+                    KpiDefinitionId = f.NonRatioKpiId,
+                    EvaluationPeriodId = monthPeriod.Id,
+                    TargetValue = m == 2 ? 90m : 80m,
+                    Version = 1,
+                    Status = TargetAssignmentStatus.Draft,
+                    SplitDimension = TargetSplitDimension.Period,
+                    EffectiveFrom = start,
+                });
+            }
         }
         await f.Db.SaveChangesAsync();
 
         var result = await f.Service.PublishAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None);
+
+        // the department months were kept and published; the branch months are their totals; version #1 is stored
+        var monthRows = await f.Db.TargetAssignments
+            .Where(t => t.KpiDefinitionId == f.NonRatioKpiId && t.EvaluationPeriod.PeriodType == PeriodType.Month)
+            .ToListAsync();
+        Assert.Equal(24, monthRows.Count);
+        Assert.All(monthRows, r => Assert.Equal(TargetAssignmentStatus.Active, r.Status));
+        Assert.Equal(1000m, monthRows.Where(r => r.DepartmentId == departments[0].Id).Sum(r => r.TargetValue));
+        Assert.Equal(1000m, monthRows.Where(r => r.DepartmentId == f.BranchId).Sum(r => r.TargetValue));
+        var published = Assert.Single(f.Drafts.Published);
+        Assert.Equal($"Ban hành {year}", published.Name);
+        Assert.Contains(published.Lines, l => l.DepartmentId == null && l.TargetValue == 1000m);
 
         Assert.NotNull(result);
         Assert.True(result.PublishedAt > DateTimeOffset.UtcNow.AddMinutes(-1));
@@ -2073,7 +1467,6 @@ public sealed class TargetSetupServiceTests
             f.Service.PublishAsync(f.BranchYearNonRatioId, f.UserId, CancellationToken.None));
     }
 
-    /// <summary>A department directly under the fixture branch with one eligible employee for <paramref name="kpiId"/>.</summary>
     private static async Task<Department> AddEligibleDepartmentAsync(Fixture f, Guid kpiId, string code = "DEPT-001")
     {
         var department = new Department
@@ -2114,6 +1507,236 @@ public sealed class TargetSetupServiceTests
         });
         await db.SaveChangesAsync();
     }
+
+    // =========================================================================
+    // Tier 3: employee allocation (docs/api/TARGET_ALLOCATION_CONTRACT.md, Phase 3)
+    // =========================================================================
+
+    /// <summary>An ACTIVE department-year KPI row (as if tier 2 had already been published) plus its 4 ACTIVE
+    /// quarter children, under the fixture's non-ratio branch-year KPI row.</summary>
+    private static async Task<TargetAssignment> CreateActiveDeptYearAsync(
+        Fixture f, Guid departmentId, decimal year, decimal q1, decimal q2, decimal q3, decimal q4)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var deptYear = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = f.BranchYearNonRatioId,
+            DepartmentId = departmentId,
+            KpiDefinitionId = f.NonRatioKpiId,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = year,
+            SplitDimension = TargetSplitDimension.Org,
+            Status = TargetAssignmentStatus.Active,
+            Version = 1,
+            CreatedAt = now,
+            ApprovedAt = now,
+            EffectiveFrom = new DateOnly(f.Year, 1, 1)
+        };
+        f.Db.TargetAssignments.Add(deptYear);
+
+        var quarterValues = new[] { q1, q2, q3, q4 };
+        for (var i = 0; i < 4; i++)
+        {
+            f.Db.TargetAssignments.Add(new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                ParentAssignmentId = deptYear.Id,
+                DepartmentId = departmentId,
+                KpiDefinitionId = f.NonRatioKpiId,
+                EvaluationPeriodId = f.QuarterPeriodIds[i],
+                TargetValue = quarterValues[i],
+                SplitDimension = TargetSplitDimension.Period,
+                Status = TargetAssignmentStatus.Active,
+                Version = 1,
+                CreatedAt = now,
+                ApprovedAt = now,
+                EffectiveFrom = new DateOnly(f.Year, 1, 1)
+            });
+        }
+
+        await f.Db.SaveChangesAsync();
+        return deptYear;
+    }
+
+    private static async Task<Department> CreateDepartmentAsync(Fixture f, string code)
+    {
+        var dept = new Department
+        {
+            Id = Guid.NewGuid(),
+            Code = code,
+            Name = $"Department {code}",
+            ParentDepartmentId = f.BranchId,
+            LevelType = DepartmentLevelType.Department
+        };
+        f.Db.Departments.Add(dept);
+        await f.Db.SaveChangesAsync();
+        return dept;
+    }
+
+    [Fact]
+    public async Task GetEmployeeAllocationAsync_ReturnsEligibleAndLockedEmployees()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-E1");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+
+        // An employee with no profile/work-type link for this KPI: locked, not in the editable grid.
+        var now = DateTimeOffset.UtcNow;
+        var otherPosition = new JobPosition { Id = Guid.NewGuid(), Code = "JP-OTHER", Title = "Other", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
+        f.Db.JobPositions.Add(otherPosition);
+        f.Db.Employees.Add(new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "E-OTHER",
+            FullName = "Not Responsible",
+            Email = "not-responsible@test.local",
+            DepartmentId = dept.Id,
+            JobPositionId = otherPosition.Id,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = now,
+            UpdatedAt = now
+        });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetEmployeeAllocationAsync(deptYear.Id, f.UserId, CancellationToken.None);
+
+        Assert.Equal(dept.Id, result.DepartmentId);
+        Assert.Equal(400m, result.Department.Year);
+        Assert.Single(result.Employees);
+        Assert.Single(result.LockedEmployees);
+        Assert.Equal("Not Responsible", result.LockedEmployees[0].EmployeeName);
+    }
+
+    [Fact]
+    public async Task PublishEmployeesAsync_Blocked_WhenIncomplete_Throws422()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-E7");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        // Eligible employee exists, but no employee allocation was ever saved.
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None));
+        Assert.Equal(ErrorCodes.TargetEmployeePublishBlocked, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task PublishEmployeesAsync_TierNotPublished_Throws409()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-E8");
+        var deptYear = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = f.BranchYearNonRatioId,
+            DepartmentId = dept.Id,
+            KpiDefinitionId = f.NonRatioKpiId,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = 400m,
+            SplitDimension = TargetSplitDimension.Org,
+            Status = TargetAssignmentStatus.Draft,
+            Version = 1,
+            CreatedAt = DateTimeOffset.UtcNow,
+            EffectiveFrom = new DateOnly(f.Year, 1, 1)
+        };
+        f.Db.TargetAssignments.Add(deptYear);
+        await f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None));
+        Assert.Equal(ErrorCodes.TargetTierNotPublished, ex.ErrorCode);
+    }
+
+    // =========================================================================
+    // Mid-term adjustment (Target Allocation v3, D12/D13)
+    // =========================================================================
+
+    [Fact]
+    public async Task AdjustEmployeeAllocationAsync_NotYetPublished_Throws409()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-ADJ3");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+        var emp = await f.Db.Employees.FirstAsync(e => e.DepartmentId == dept.Id);
+
+        var request = new AdjustEmployeeAllocationRequest(
+            [new SaveEmployeeAllocationEmployeeRequest(emp.Id, 400m, 100m, 100m, 100m, 100m)], "Chưa phát hành");
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, request, f.UserId, CancellationToken.None));
+        Assert.Equal(ErrorCodes.TargetInvalidState, ex.ErrorCode);
+    }
+
+    [Fact]
+    public async Task AdjustEmployeeAllocationAsync_AfterPublish_VersionsAndFlipsAckToReconfirm()
+    {
+        var f = await CreateAsync();
+        var dept = await CreateDepartmentAsync(f, "DEPT-ADJ4");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 400m, 100m, 100m, 100m, 100m);
+        await AddEligibleEmployeeAsync(f.Db, dept.Id, f.NonRatioKpiId);
+        var emp = await f.Db.Employees.FirstAsync(e => e.DepartmentId == dept.Id);
+
+        var now = DateTimeOffset.UtcNow;
+        f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = deptYear.Id,
+            EmployeeId = emp.Id,
+            KpiDefinitionId = f.NonRatioKpiId,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = 400m,
+            SplitDimension = TargetSplitDimension.Org,
+            Status = TargetAssignmentStatus.Active,
+            Version = 1,
+            CreatedAt = now,
+            ApprovedAt = now,
+            EffectiveFrom = new DateOnly(f.Year, 1, 1)
+        });
+        f.Db.EmployeeTargetAcks.Add(new EmployeeTargetAck
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = emp.Id,
+            Year = f.Year,
+            Status = EmployeeTargetAckStatus.Confirmed,
+            ConfirmedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        await f.Db.SaveChangesAsync();
+
+        var request = new AdjustEmployeeAllocationRequest(
+            [new SaveEmployeeAllocationEmployeeRequest(emp.Id, 450m, 112.5m, 112.5m, 112.5m, 112.5m)], "DM điều chỉnh tăng chỉ tiêu");
+
+        // DM adjust is scoped by department year; department year itself is unaffected by this call, only
+        // the employee row - but the dept year must already be Active (it is, from CreateActiveDeptYearAsync).
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, request, f.UserId, CancellationToken.None));
+
+        // The above intentionally mismatches department total (400) vs the new employee total (450); fix the
+        // request to equal the department year exactly and retry.
+        var validRequest = new AdjustEmployeeAllocationRequest(
+            [new SaveEmployeeAllocationEmployeeRequest(emp.Id, 500m, 125m, 125m, 125m, 125m)], "DM điều chỉnh tăng chỉ tiêu");
+        deptYear.TargetValue = 500m;
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, validRequest, f.UserId, CancellationToken.None);
+
+        Assert.Equal(500m, result.Employees.Single().Year);
+
+        var empYearRows = await f.Db.TargetAssignments
+            .Where(t => t.EmployeeId == emp.Id && t.KpiDefinitionId == f.NonRatioKpiId && t.SplitDimension == TargetSplitDimension.Org)
+            .ToListAsync();
+        Assert.Contains(empYearRows, r => r.Status == TargetAssignmentStatus.Superseded && r.TargetValue == 400m);
+        Assert.Contains(empYearRows, r => r.Status == TargetAssignmentStatus.Active && r.TargetValue == 500m && r.Version == 2);
+
+        var ack = await f.Db.EmployeeTargetAcks.SingleAsync(a => a.EmployeeId == emp.Id && a.Year == f.Year);
+        Assert.Equal(EmployeeTargetAckStatus.Reconfirm, ack.Status);
+        Assert.Null(ack.ConfirmedAt);
+    }
 }
 
 /// <summary>
@@ -2151,4 +1774,103 @@ public sealed class AllocationPermissions(bool admin) : IPermissionService
     {
         return Task.CompletedTask;
     }
+}
+
+/// <summary>No-op test double for the tier-3 publish change-log hook (owned by MyTargetsService's test suite).</summary>
+public sealed class NoOpTargetChangeLogService : ITargetChangeLogService
+{
+    public Task LogAsync(
+        Guid actorId, string action, int tier, Guid kpiId, string unit, string period,
+        decimal? oldValue, decimal? newValue, string? basis = null, Guid? employeeId = null,
+        Guid? departmentId = null, int? year = null, decimal? roundingStep = null,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<TargetChangeLog>> GetByEmployeeYearAsync(
+        Guid employeeId, int year, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TargetChangeLog>>(new List<TargetChangeLog>());
+}
+
+/// <summary>
+/// No-op test double for TargetSetupService's draft dependency: no year has a saved draft, and the draft
+/// operations are not used by the setup tests.
+/// </summary>
+public sealed class NoOpTargetPlanDraftService : ITargetPlanDraftService
+{
+    public Task<bool> HasStartedAsync(Guid branchId, int year, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public Task DeleteAllForYearAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<IReadOnlyList<TargetPlanDraftYearSummary>> SummarizeByYearAsync(Guid branchId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TargetPlanDraftYearSummary>>([]);
+
+    public Task<IReadOnlyList<TargetPlanDraftItemDto>> ListAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> GetAsync(Guid draftId, Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> CreateAsync(CreateTargetPlanDraftRequest request, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<TargetPlanDraftDto> UpdateAsync(Guid draftId, UpdateTargetPlanDraftRequest request, Guid userId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task DeleteAsync(Guid draftId, Guid userId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    /// <summary>The versions <see cref="AddPublishedAsync"/> was asked to store.</summary>
+    public List<(int Year, string Name, IReadOnlyList<TargetPlanVersionLine> Lines)> Published { get; } = [];
+
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<TargetPlanVersionDto>>> ListPublishedAsync(Guid branchId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<TargetPlanVersionDto>>>(new Dictionary<int, IReadOnlyList<TargetPlanVersionDto>>());
+
+    public Task AddPublishedAsync(
+        Guid branchId, int year, string name, IReadOnlyList<TargetPlanVersionLine> lines, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        Published.Add((year, name, lines));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// No-op test double for TargetSetupService's manager-resolution dependency (mid-term adjustment/remind
+/// notifications, D12/D13/W8). Returns a manager-less department so the caller's best-effort notification is
+/// skipped; every other member is unused by TargetSetupService's existing test suite.
+/// </summary>
+public sealed class NoOpDepartmentService : IDepartmentService
+{
+    public Task<PagedResult<DepartmentSummaryDto>> GetDepartmentsAsync(
+        Guid accountId, DepartmentFilterDto filter, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<DepartmentDetailDto> GetDepartmentAsync(
+        Guid accountId, Guid departmentId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new DepartmentDetailDto(
+            departmentId, "DEPT", "Department", null, "DEPARTMENT", "ACTIVE", null,
+            [], null, 0, 0, 0, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+
+    public Task<DepartmentOverviewDto> GetOverviewAsync(
+        Guid accountId, Guid departmentId, Guid? periodId, string? compare = null, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<DepartmentOverviewExportDto> ExportOverviewAsync(
+        Guid accountId, Guid departmentId, Guid? periodId, string? compare = null, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<PagedResult<DepartmentMemberDto>> GetMembersAsync(
+        Guid accountId, Guid departmentId, DepartmentMemberFilterDto filter, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<IReadOnlyList<DepartmentTreeNodeDto>> GetTreeAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<DepartmentDetailDto> CreateDepartmentAsync(CreateDepartmentDto dto, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<DepartmentDetailDto> UpdateDepartmentAsync(Guid departmentId, UpdateDepartmentDto dto, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<DepartmentDetailDto> ChangeStatusAsync(Guid departmentId, DepartmentStatusDto dto, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task DeleteDepartmentAsync(Guid departmentId, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 }

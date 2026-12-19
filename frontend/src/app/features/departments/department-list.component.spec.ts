@@ -35,7 +35,6 @@ function dept(
     employeeCount: 13,
     childDepartmentCount: 0,
     managerName: `Manager ${code}`,
-    tellerCount: 8,
     salesCount: 5,
     lastSyncAt: '2026-10-24T08:15:00+07:00',
     ...extra,
@@ -47,7 +46,7 @@ describe('DepartmentListComponent', () => {
   const items = [
     dept('B', null),
     dept('B-D1', 'B'),
-    dept('B-D2', 'B', { managerName: null, tellerCount: 0, salesCount: 0, employeeCount: 0 }),
+    dept('B-D2', 'B', { managerName: null, salesCount: 0, employeeCount: 0 }),
   ];
   let query: Record<string, string>;
   let i18n: I18nService;
@@ -119,9 +118,8 @@ describe('DepartmentListComponent', () => {
       'B-D2',
     ]);
     expect(text(rendered[0].querySelector('.col-manager'))).toBe('Manager B');
-    expect(rendered[0].querySelectorAll('.col-num')[0].textContent?.trim()).toBe('8');
-    expect(rendered[0].querySelectorAll('.col-num')[1].textContent?.trim()).toBe('5');
-    expect(rendered[0].querySelectorAll('.col-num')[2].textContent?.trim()).toBe('13');
+    expect(rendered[0].querySelectorAll('.col-num')[0].textContent?.trim()).toBe('5');
+    expect(rendered[0].querySelectorAll('.col-num')[1].textContent?.trim()).toBe('13');
   });
 
   it('shows N/A for an unknown manager and 0 for a genuine zero count, never an invented value', async () => {
@@ -132,7 +130,7 @@ describe('DepartmentListComponent', () => {
     const counts = Array.from(row.querySelectorAll('.col-num')).map((cell) =>
       cell.textContent?.trim(),
     );
-    expect(counts).toEqual(['0', '0', '0']);
+    expect(counts).toEqual(['0', '0']);
   });
 
   it('derives the sync banner from the data and has no invented timestamp', async () => {

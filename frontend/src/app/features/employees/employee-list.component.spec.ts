@@ -44,8 +44,8 @@ const mockEmployee1: EmployeeDetail = {
   departmentCode: 'KD',
   departmentName: 'Phòng Kinh doanh',
   jobPositionId: 'p1',
-  jobPositionCode: 'GDV',
-  jobPositionTitle: 'Giao dịch viên',
+  jobPositionCode: 'SALES',
+  jobPositionTitle: 'RM Khách hàng cá nhân',
   managerId: null,
   managerCode: null,
   managerName: null,
@@ -93,7 +93,9 @@ describe('EmployeeListComponent', () => {
     api.departments.and.returnValue(
       of([{ id: 'd1', code: 'KD', name: 'Phòng Kinh doanh', levelType: 1 }]),
     );
-    api.jobPositions.and.returnValue(of([{ id: 'p1', code: 'GDV', title: 'Giao dịch viên' }]));
+    api.jobPositions.and.returnValue(
+      of([{ id: 'p1', code: 'SALES', title: 'RM Khách hàng cá nhân' }]),
+    );
     api.list.and.returnValue(
       of({ items: [mockEmployee1, mockEmployee2], totalCount: 2, page: 1, pageSize: 20 }),
     );

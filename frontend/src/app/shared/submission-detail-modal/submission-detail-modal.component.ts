@@ -82,7 +82,7 @@ export const defaultSubmission: SubmissionDetail = {
   submissionId: '#SUB-WRK-2026-089-V1',
   taskId: 'WRK-2026-089',
   taskName: 'Mở thẻ tín dụng KH cá nhân',
-  employee: 'Nguyễn Tiến Thành (Teller)',
+  employee: 'Nguyễn Tiến Thành (Sales)',
   role: 'P. Khách hàng cá nhân',
   customerGroup: 'Head Office Tower',
   submittedAt: '05/10/2026 16:36:15',

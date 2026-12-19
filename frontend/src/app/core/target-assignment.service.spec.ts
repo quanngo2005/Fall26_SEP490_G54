@@ -34,17 +34,6 @@ describe('TargetAssignmentService', () => {
     expect(result).toEqual([{ id: 'a1' }] as never);
   });
 
-  it('reads the feedback history of an assignment', () => {
-    let result: unknown;
-    service.feedback('a 1').subscribe((rows) => (result = rows));
-
-    http
-      .expectOne(`${url}/a%201/feedback`)
-      .flush({ success: true, status: 200, data: [{ id: 'f1', type: 'COMMENT' }] });
-
-    expect(result).toEqual([{ id: 'f1', type: 'COMMENT' }] as never);
-  });
-
   it('rejects an unsuccessful envelope', () => {
     let failed = false;
     service.list().subscribe({ error: () => (failed = true) });
@@ -104,58 +93,14 @@ describe('TargetAssignmentService', () => {
     expect(result).toEqual({ hasBranchYear: false, step: 'IMPORT' } as never);
   });
 
-  it('reads the quarter split of a branch year', () => {
+  it('reads every KPI allocation in one call for the matrix view', () => {
     let result: unknown;
-    service.getQuarterSplit('by1').subscribe((split) => (result = split));
+    service.getAllAllocations('by1').subscribe((allocations) => (result = allocations));
 
-    const request = http.expectOne(
-      (r) => r.url === `${url}/by1/quarter-split` && r.method === 'GET',
-    );
-    request.flush({ success: true, status: 200, data: { branchYearId: 'by1', year: 2026 } });
+    const request = http.expectOne((r) => r.url === `${url}/by1/allocations` && r.method === 'GET');
+    request.flush({ success: true, status: 200, data: [{ kpiId: 'k1' }] });
 
-    expect(result).toEqual({ branchYearId: 'by1', year: 2026 } as never);
-  });
-
-  it('saves the quarter split of a branch year', () => {
-    const body = { rows: [{ kpiId: 'k1', q1: 1, q2: 2, q3: 3, q4: 4 }] };
-    let result: unknown;
-    service.saveQuarterSplit('by1', body).subscribe((split) => (result = split));
-
-    const request = http.expectOne(
-      (r) => r.url === `${url}/by1/quarter-split` && r.method === 'PUT',
-    );
-    expect(request.request.body).toEqual(body);
-    request.flush({ success: true, status: 200, data: { branchYearId: 'by1' } });
-
-    expect(result).toEqual({ branchYearId: 'by1' } as never);
-  });
-
-  it('reads the allocation of one KPI', () => {
-    let result: unknown;
-    service.getKpiAllocation('by1', 'k1').subscribe((allocation) => (result = allocation));
-
-    const request = http.expectOne(
-      (r) => r.url === `${url}/by1/kpis/k1/allocation` && r.method === 'GET',
-    );
-    request.flush({ success: true, status: 200, data: { kpiId: 'k1' } });
-
-    expect(result).toEqual({ kpiId: 'k1' } as never);
-  });
-
-  it('saves the allocation of one KPI', () => {
-    const body = {
-      departments: [{ departmentId: 'd1', year: 10, q1: 1, q2: 2, q3: 3, q4: 4 }],
-    };
-    let result: unknown;
-    service.saveKpiAllocation('by1', 'k1', body).subscribe((allocation) => (result = allocation));
-
-    const request = http.expectOne(
-      (r) => r.url === `${url}/by1/kpis/k1/allocation` && r.method === 'PUT',
-    );
-    expect(request.request.body).toEqual(body);
-    request.flush({ success: true, status: 200, data: { kpiId: 'k1' } });
-
-    expect(result).toEqual({ kpiId: 'k1' } as never);
+    expect(result).toEqual([{ kpiId: 'k1' }] as never);
   });
 
   it('publishes a branch year without a body', () => {
@@ -167,47 +112,5 @@ describe('TargetAssignmentService', () => {
     request.flush({ success: true, status: 200, data: { branchYearCount: 1 } });
 
     expect(result).toEqual({ branchYearCount: 1 } as never);
-  });
-
-  it('posts the allocations of a target and returns the created rows', () => {
-    let result: unknown;
-    service
-      .allocate('a 1', { allocations: [{ employeeId: 'e1', targetValue: 10 }] })
-      .subscribe((rows) => (result = rows));
-
-    const request = http.expectOne(`${url}/a%201/allocations`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ allocations: [{ employeeId: 'e1', targetValue: 10 }] });
-    request.flush({ success: true, status: 201, data: [{ id: 'x' }] });
-
-    expect(result).toEqual([{ id: 'x' }]);
-  });
-
-  it('loads the monthly breakdown of a target', () => {
-    let totalValue = 0;
-    service.breakdown('a1').subscribe((data) => (totalValue = data.totalValue));
-
-    const request = http.expectOne((r) => r.url === `${url}/a1/breakdown`);
-    expect(request.request.params.get('granularity')).toBe('MONTH');
-    request.flush({ success: true, status: 200, data: { totalValue: 6400 } });
-
-    expect(totalValue).toBe(6400);
-  });
-
-  it('puts the new values of a target and returns the new versions', () => {
-    let result: unknown;
-    service
-      .reallocate('a1', {
-        allocations: [{ employeeId: 'e1', targetValue: 20 }],
-        changeReason: 'Góp ý',
-      })
-      .subscribe((rows) => (result = rows));
-
-    const request = http.expectOne(`${url}/a1/allocations`);
-    expect(request.request.method).toBe('PUT');
-    expect(request.request.body.changeReason).toBe('Góp ý');
-    request.flush({ success: true, status: 200, data: [{ id: 'v2' }] });
-
-    expect(result).toEqual([{ id: 'v2' }]);
   });
 });

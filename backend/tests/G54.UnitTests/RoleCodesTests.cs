@@ -6,10 +6,10 @@ namespace G54.UnitTests;
 public sealed class RoleCodesTests
 {
     [Fact]
-    public void ThereAreExactlySixRoles()
+    public void ThereAreExactlyFiveRoles()
     {
         Assert.Equal(
-            ["EMPLOYEE", "DEPT_MANAGER", "BRANCH_MANAGER", "HR_OFFICER", "VERIFIER", "SYSTEM_ADMIN"],
+            ["EMPLOYEE", "DEPT_MANAGER", "BRANCH_MANAGER", "VERIFIER", "SYSTEM_ADMIN"],
             RoleCodes.All);
     }
 
@@ -17,7 +17,6 @@ public sealed class RoleCodesTests
     [InlineData("EMPLOYEE", "employee")]
     [InlineData("DEPT_MANAGER", "departmentManager")]
     [InlineData("BRANCH_MANAGER", "branchManager")]
-    [InlineData("HR_OFFICER", "hr")]
     [InlineData("VERIFIER", "qa")]
     [InlineData("SYSTEM_ADMIN", "admin")]
     [InlineData(" system-admin ", null)]
@@ -33,6 +32,7 @@ public sealed class RoleCodesTests
     [InlineData("COMPLIANCE")]
     [InlineData("HR")]
     [InlineData("HR_MANAGER")]
+    [InlineData("HR_OFFICER")]
     [InlineData("DEPARTMENT_MANAGER")]
     [InlineData("")]
     public void RemovedAliasesOpenNoWorkspace(string code)

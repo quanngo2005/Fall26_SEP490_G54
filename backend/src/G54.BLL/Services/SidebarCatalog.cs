@@ -9,12 +9,15 @@ public static class SidebarCatalog
         "/my-work",
         "/my-targets",
         "/my-evaluation",
+        "/evaluations",
         "/departments",
         "/department-performance",
         "/branch-performance",
+        "/branch-performance/evaluations",
         "/employee-detail",
         "/employee-profile",
         "/work-types",
+        "/business-objectives",
         "/evaluation-profiles",
         "/work-type-detail",
         "/review-verify",
@@ -25,11 +28,13 @@ public static class SidebarCatalog
         "/import-history",
         "/kpi-definitions",
         "/campaigns",
-        "/target-overview",
+        "/target-allocation",
+        "/target-setup",
         "/sidebar-settings",
         "/system-parameters",
         "/ranking-studio",
         "/roles",
+        "/role-permissions",
         "/user-accounts",
         "/audit-logs",
     };
@@ -40,28 +45,28 @@ public static class SidebarCatalog
         "/system-parameters",
         "/ranking-studio",
         "/roles",
+        "/role-permissions",
         "/user-accounts",
         "/audit-logs",
     };
 
     public static IReadOnlyDictionary<string, string[]> Defaults { get; } = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["employee"] = ["overview", "myWork", "mySubmissions", "myPerformance", "myTargets", "appeals", "notifications", "myProfile"],
-        ["departmentManager"] = ["overview", "employees", "teamWork", "handoverDelegation", "reviewVerify", "reconciliation", "teamPerformance", "departmentPerformance", "targetOverview", "targetsAndCampaigns", "appeals", "notifications", "myProfile"],
-        ["branchManager"] = ["overview", "organization", "departments", "jobPositions", "reportingLines", "myWork", "branchWork", "handoverDelegation", "reviewVerify", "reconciliation", "branchPerformance", "departmentPerformance", "targetOverview", "targetsAndCampaigns", "kpiDefinitions", "appeals", "notifications", "myProfile"],
-        ["hr"] = ["overview", "employees", "organization", "departments", "jobPositions", "reportingLines", "employeeData", "appeals", "notifications", "myProfile"],
+        ["employee"] = ["overview", "myWork", "mySubmissions", "myCampaigns", "myPerformance", "myTargets", "appeals", "notifications", "myProfile"],
+        ["departmentManager"] = ["overview", "employees", "teamWork", "handoverDelegation", "reviewVerify", "reconciliation", "myPerformance", "teamPerformance", "departmentPerformance", "businessObjectives", "targetAllocation", "targetsAndCampaigns", "appeals", "notifications", "myProfile"],
+        ["branchManager"] = ["overview", "organization", "departments", "jobPositions", "reportingLines", "myWork", "branchWork", "handoverDelegation", "reviewVerify", "reconciliation", "branchPerformance", "departmentPerformance", "businessObjectives", "targetPlan", "targetsAndCampaigns", "kpiDefinitions", "evaluationProfiles", "workTypes", "appeals", "notifications", "myProfile"],
         ["qa"] = ["overview", "dataImport", "importHistory", "reconciliation", "verificationQueue", "appeals", "riskEvents", "notifications", "myProfile"],
-        ["admin"] = ["overview", "accounts", "rolesPermissions", "accessPolicies", "workTypes", "kpiDefinitions", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "dataImport", "importHistory", "notifications", "myProfile"],
+        ["admin"] = ["overview", "accounts", "rolesPermissions", "permissionSetup", "accessPolicies", "businessObjectives", "workTypes", "kpiDefinitions", "evaluationProfiles", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "dataImport", "importHistory", "notifications", "myProfile"],
     };
 
     public static IReadOnlySet<string> ItemIds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "overview", "myWork", "mySubmissions", "myTargets", "myPerformance", "notifications", "myProfile", "employees", "organization",
+        "overview", "myWork", "mySubmissions", "myCampaigns", "myTargets", "myPerformance", "notifications", "myProfile", "employees", "organization",
         "departments", "jobPositions", "reportingLines", "employeeData", "teamWork", "handoverDelegation",
-        "reviewVerify", "reconciliation", "dataImport", "importHistory", "teamPerformance", "targetsAndCampaigns", "targetOverview", "branchWork", "branchPerformance", "departmentPerformance",
+        "reviewVerify", "reconciliation", "dataImport", "importHistory", "teamPerformance", "targetsAndCampaigns", "targetPlan", "targetAllocation", "branchWork", "branchPerformance", "departmentPerformance",
         "appeals", "reportingStructure", "verificationQueue", "escalatedCases", "auditReview", "riskEvents", "reportsAnalytics", "accounts",
-        "rolesPermissions", "accessPolicies", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "tasks", "personalKpis", "review", "positions",
-        "kpiDefinitions", "workTypes", "targets", "reports", "audit", "users", "settings",
+        "rolesPermissions", "permissionSetup", "accessPolicies", "systemConfiguration", "systemParameters", "rankingStudio", "systemAudit", "tasks", "personalKpis", "review", "positions",
+        "kpiDefinitions", "evaluationProfiles", "workTypes", "businessObjectives", "targets", "reports", "audit", "users", "settings",
     };
 
     public static IReadOnlySet<string> Children { get; } = new HashSet<string>(StringComparer.Ordinal)

@@ -27,12 +27,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<JwtTokenProvider>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IAdminAccountService, AdminAccountService>();
+        services.AddScoped<IAdminDashboardService, AdminDashboardService>();
+        services.AddScoped<IRolePermissionService, RolePermissionService>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<IWorkService, WorkService>();
         services.AddScoped<IKpiDefinitionService, KpiDefinitionService>();
         services.AddScoped<IKpiMappingService, KpiMappingService>();
         services.AddScoped<IBusinessObjectiveService, BusinessObjectiveService>();
         services.AddScoped<IWorkTypeService, WorkTypeService>();
+        services.AddScoped<IWorkTypeMultiplierRequestService, WorkTypeMultiplierRequestService>();
         services.AddScoped<IPermissionService, PermissionService>();
         services.AddScoped<IStorageService, StorageService>();
         services.AddScoped<IEvidenceService, EvidenceService>();
@@ -63,7 +66,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISystemParameterService, SystemParameterService>();
         services.AddScoped<IEvaluationSettingsService, EvaluationSettingsService>();
         services.AddScoped<IRankingPolicyService, RankingPolicyService>();
-        services.AddScoped<IRankingSlotQuotaService, RankingSlotQuotaService>();
         services.AddSingleton<SystemParameterStore>();
         services.AddHostedService<SystemParameterLoader>();
         services.AddSingleton<IPerformanceScoreFormula, PerformanceScoreFormula>();
@@ -75,10 +77,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWorkingDayCalendar, WeekdayWorkingDayCalendar>();
         services.AddScoped<IEvaluationService, EvaluationService>();
         services.AddScoped<IEvaluationProfileService, EvaluationProfileService>();
+        services.AddScoped<CampaignAccess>();
         services.AddScoped<ICampaignService, CampaignService>();
-        services.AddScoped<ITargetAllocationService, TargetAllocationService>();
+        services.AddScoped<ICampaignCustomerService, CampaignCustomerService>();
+        services.AddScoped<IMyCampaignService, MyCampaignService>();
         services.AddScoped<ITransactionImportService, TransactionImportService>();
         services.AddScoped<ITransactionImportTemplateProvider, TransactionImportTemplateProvider>();
+        services.AddScoped<IServiceRatingImportService, ServiceRatingImportService>();
+        services.AddScoped<IServiceRatingImportTemplateProvider, ServiceRatingImportTemplateProvider>();
         services.AddScoped<IWorkTransactionService, WorkTransactionService>();
         services.AddHostedService<WorkOverdueBackgroundService>();
         services.AddScoped<IHandoverEscalationService, HandoverEscalationService>();
@@ -86,10 +92,17 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<IExcelSheetReader, ClosedXmlSheetReader>();
         services.AddScoped<IEmployeeImportService, EmployeeImportService>();
+        services.AddScoped<ICampaignCustomerImportService, CampaignCustomerImportService>();
         services.AddScoped<BranchYearTargetImportDefinition>();
         services.AddScoped<BranchYearTargetCommitter>();
         services.AddScoped<ITargetImportService, TargetImportService>();
         services.AddScoped<ITargetSetupService, TargetSetupService>();
+        services.AddScoped<ITargetPlanDraftService, TargetPlanDraftService>();
+        services.AddScoped<ITargetPlanVersionService, TargetPlanVersionService>();
+        services.AddScoped<IEmployeePlanService, EmployeePlanService>();
+        services.AddScoped<IEmployeePeriodService, EmployeePeriodService>();
+        services.AddScoped<ITargetChangeLogService, TargetChangeLogService>();
+        services.AddScoped<IMyTargetsService, MyTargetsService>();
         return services;
     }
 }

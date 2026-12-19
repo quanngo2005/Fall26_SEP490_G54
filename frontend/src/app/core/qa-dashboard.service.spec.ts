@@ -47,7 +47,7 @@ describe('QaDashboardService', () => {
     const options: QaDashboardFilterOptions = {
       periods: [{ id: 'p1', code: 'PER-2026-10', name: '10/2026', isCurrent: true }],
       departments: [{ id: 'd1', code: 'D01', name: 'CSKH' }],
-      jobPositions: [{ id: 'j1', code: 'TELLER', title: 'Teller' }],
+      jobPositions: [{ id: 'j1', code: 'SALES', title: 'RM Khách hàng cá nhân' }],
     };
     let result: QaDashboardFilterOptions | undefined;
     service.filters().subscribe((value) => (result = value));

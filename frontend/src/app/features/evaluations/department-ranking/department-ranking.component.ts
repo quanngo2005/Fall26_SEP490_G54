@@ -15,16 +15,29 @@ import {
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { LayoutIconComponent } from '../../../shared/layout/layout-icon.component';
-import { StatusBadgeComponent, UiSelectComponent } from '../../../shared/ui';
+import {
+  StatusBadgeComponent,
+  UiSelectComponent,
+  CompareSliderComponent,
+  ComparePeriodMode,
+} from '../../../shared/ui';
+import { findPreviousPeriod, findSameLastYearPeriod } from '../../../core/period-options';
 import { saveFile } from '../../performance-dashboard/performance-page';
-
-interface TierTableRow {
-  tier: RankingTierCode;
-  headcount: number | null;
-  actualCount: number;
-  isFilled: boolean;
-  share: number | null;
-}
+import {
+  CompositeSort,
+  compositeSortKey,
+  DepartmentRankingStaffTableComponent,
+  ScoreOrder,
+  StaffTableRow,
+} from './department-ranking-staff-table/department-ranking-staff-table.component';
+export type { CompositeSort, ScoreOrder };
+import {
+  buildDepartmentTierRows,
+  countTiersFromList,
+  DepartmentRankingTierTableComponent,
+  RankingBoardTierRow,
+} from './department-ranking-tier-table/department-ranking-tier-table.component';
+import { RankingFocusKpiCardComponent } from './ranking-focus-kpi-card/ranking-focus-kpi-card.component';
 
 const TIER_CLASS: Record<RankingTierCode, string> = {
   A1: 'tier-a',
@@ -33,25 +46,6 @@ const TIER_CLASS: Record<RankingTierCode, string> = {
   B: 'tier-b',
   C: 'tier-c',
 };
-
-export type ScoreOrder = 'desc' | 'asc';
-
-export type CompositeSort = 'none' | 'scoreChange' | 'sla' | 'criteria' | 'risk';
-
-function compositeSortKey(row: RankingBoardStaffRow, sort: CompositeSort): number | null {
-  switch (sort) {
-    case 'none':
-      return null;
-    case 'scoreChange':
-      return row.quantitativeScore.change === null ? null : Math.abs(row.quantitativeScore.change);
-    case 'sla':
-      return row.onTimeSla.value;
-    case 'criteria':
-      return row.achievedCriteria;
-    case 'risk':
-      return row.riskEventCount.value;
-  }
-}
 
 @Component({
   selector: 'app-department-ranking',
@@ -63,12 +57,17 @@ function compositeSortKey(row: RankingBoardStaffRow, sort: CompositeSort): numbe
     LayoutIconComponent,
     StatusBadgeComponent,
     UiSelectComponent,
+    CompareSliderComponent,
+    RankingFocusKpiCardComponent,
+    DepartmentRankingStaffTableComponent,
+    DepartmentRankingTierTableComponent,
   ],
   templateUrl: './department-ranking.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     './department-ranking.component.scss',
+    './department-ranking.component.part2.scss',
     './department-ranking.popup.scss',
     '../evaluations.layout.scss',
   ],
@@ -88,13 +87,16 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   }
 
   signed(value: number, maxDecimals: number): string {
-    const arrow = value > 0 ? '▲' : '▼';
-    return `${arrow} ${this.i18n.formatNumber(Math.abs(value), maxDecimals)}`;
+    const sign = value > 0 ? '+' : '−';
+    return `${sign}${this.i18n.formatNumber(Math.abs(value), maxDecimals)}`;
   }
 
   lockNoticeText(): string {
     const board = this.board();
     if (!board) return '';
+    if (board.isTeam) {
+      return this.localization.evaluations.departmentRanking.teamLockNotice;
+    }
     if (board.isSentToDirector) {
       return this.localization.evaluations.departmentRanking.noticeSent;
     }
@@ -135,6 +137,8 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   readonly board = signal<RankingBoardOverview | null>(null);
   readonly loading = signal<boolean>(false);
   readonly saving = signal<boolean>(false);
+  readonly bulkCalculating = signal<boolean>(false);
+  readonly publishingNumbers = signal<boolean>(false);
   readonly exporting = signal<boolean>(false);
   readonly sending = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
@@ -142,6 +146,7 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   readonly toastType = signal<'success' | 'error'>('success');
   readonly confirmSendOpen = signal<boolean>(false);
   readonly confirmCancelOpen = signal<boolean>(false);
+  readonly departmentDeviationReason = signal<string>('');
   /** True while the manager is calibrating tiers; shows the system tier and reason columns. */
   readonly adjusting = signal<boolean>(false);
 
@@ -174,7 +179,6 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     return [
       { value: 'none', label: dict.sortComposite },
       { value: 'scoreChange', label: dict.sortScoreChange },
-      { value: 'sla', label: dict.sortSla },
       { value: 'criteria', label: dict.sortCriteria },
       { value: 'risk', label: dict.sortRisk },
     ];
@@ -187,6 +191,23 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   readonly comparePeriods = computed(() =>
     this.filteredPeriods().filter((p) => p.id !== this.selectedPeriodId()),
   );
+
+  readonly compareMode = signal<ComparePeriodMode>('PREVIOUS');
+
+  readonly currentPeriod = computed(
+    () => this.periods().find((p) => p.id === this.selectedPeriodId()) ?? null,
+  );
+
+  readonly previousPeriod = computed(() =>
+    findPreviousPeriod(this.currentPeriod(), this.comparePeriods()),
+  );
+
+  readonly sameLastYearPeriod = computed(() =>
+    findSameLastYearPeriod(this.currentPeriod(), this.periods()),
+  );
+
+  readonly hasPreviousPeriod = computed(() => !!this.previousPeriod());
+  readonly hasSameLastYearPeriod = computed(() => !!this.sameLastYearPeriod());
 
   readonly staffRows = computed<RankingBoardStaffRow[]>(() => this.board()?.staffRows ?? []);
 
@@ -231,21 +252,42 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
 
   readonly tierOptions: RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
 
-  /** Tier table rows: A1–B from the board, plus C as the remaining eligible employees (no slot). */
-  readonly tierTableRows = computed<TierTableRow[]>(() => {
-    const total = this.staffRows().length;
-    return (this.board()?.tiers ?? []).map((tier) => ({
-      tier: tier.tierCode,
-      headcount: tier.headcount,
-      actualCount: tier.actualCount,
-      isFilled: tier.isFilled,
-      share: tier.headcount === null || total === 0 ? null : (tier.headcount / total) * 100,
-    }));
+  /** Tier table rows: standardized A1..C distribution from BM target ratios when present, or board tiers fallback. */
+  readonly tierTableRows = computed<RankingBoardTierRow[]>(() => {
+    const board = this.board();
+    const rows = this.staffRows();
+    const total = rows.length;
+    if (board?.targetRatios) {
+      const pending = this.pendingTier();
+      const counts = countTiersFromList(
+        rows.map((r) => pending.get(r.employeeId) ?? r.finalTier ?? r.systemTier),
+      );
+      return buildDepartmentTierRows(
+        board.targetRatios,
+        counts,
+        total,
+        board.deviationTolerancePercent ?? 5,
+      );
+    }
+    return (board?.tiers ?? []).map((tier) => {
+      const isTierA = tier.tierCode.startsWith('A');
+      return {
+        tier: tier.tierCode,
+        headcount: tier.headcount,
+        actualCount: tier.actualCount,
+        isFilled: isTierA ? tier.isFilled : true,
+        share: tier.headcount === null || total === 0 ? null : (tier.headcount / total) * 100,
+        isFlex: !isTierA,
+      };
+    });
   });
 
-  readonly totalSlots = computed(() =>
-    this.tierTableRows().reduce((sum, row) => sum + (row.headcount ?? 0), 0),
-  );
+  readonly totalSlots = computed(() => {
+    if (this.board()?.targetRatios) {
+      return this.staffRows().length;
+    }
+    return this.tierTableRows().reduce((sum, row) => sum + (row.headcount ?? 0), 0);
+  });
 
   readonly totalActual = computed(() =>
     this.tierTableRows().reduce((sum, row) => sum + row.actualCount, 0),
@@ -253,28 +295,105 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
 
   readonly allSlotsFilled = computed(() => {
     const rows = this.tierTableRows();
-    return rows.length > 0 && rows.every((row) => row.isFilled);
+    return rows.length > 0 && rows.filter((row) => !row.isFlex).every((row) => row.isFilled);
   });
 
   readonly lockReached = computed(() => this.board()?.isLocked ?? false);
 
+  readonly isTeam = computed(() => this.board()?.isTeam ?? false);
+
   readonly canSend = computed(() => this.board()?.canSendToDirector ?? false);
 
-  /** Hạng hệ thống và lý do điều chỉnh chỉ hiện với kỳ đang diễn ra (hôm nay nằm trong khoảng ngày của kỳ). */
-  readonly isCurrentPeriod = computed(() => {
-    const period = this.periods().find((p) => p.id === this.selectedPeriodId());
-    if (!period) return false;
-    const today = new Date();
-    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    return period.startDate <= todayKey && todayKey <= period.endDate;
+  readonly isPeriodLocked = computed(() => {
+    const status = this.board()?.periodStatus ?? this.currentPeriod()?.status;
+    return status === 'LOCKED' || status === 'CLOSED' || (this.board()?.isStaticSnapshot ?? false);
   });
 
-  /** Ranking adjustment is allowed only while the record is CALCULATED or SUBMITTED. */
+  readonly isAllFinal = computed(() => {
+    const rows = this.staffRows();
+    return rows.length > 0 && rows.every((r) => r.evaluationStatus === 'FINAL');
+  });
+
+  readonly canBulkCalculate = computed(() => {
+    if (this.isPeriodLocked() || this.isAllFinal() || !this.lockReached()) return false;
+    return (
+      this.board()?.hasDraftEvaluations ??
+      this.staffRows().some((r) => r.evaluationStatus === 'DRAFT')
+    );
+  });
+
+  readonly canPublishNumbers = computed(
+    () =>
+      !this.isPeriodLocked() &&
+      !this.isAllFinal() &&
+      this.staffRows().some((r) => r.evaluationStatus === 'CALCULATED'),
+  );
+
+  /** Editable while period is not locked/closed and evaluations are not all FINAL. */
+  readonly isCurrentPeriod = computed(() => !this.isPeriodLocked() && !this.isAllFinal());
+
+  /** Ranking adjustment is allowed while the record is DRAFT, CALCULATED, or SUBMITTED (until FINAL/LOCKED). */
   canAdjustRow(row: RankingBoardStaffRow): boolean {
-    return row.evaluationStatus === 'CALCULATED' || row.evaluationStatus === 'SUBMITTED';
+    if (this.isPeriodLocked()) return false;
+    return (
+      row.evaluationStatus === 'DRAFT' ||
+      row.evaluationStatus === 'CALCULATED' ||
+      row.evaluationStatus === 'SUBMITTED'
+    );
   }
 
+  readonly staffTableRows = computed<StaffTableRow[]>(() =>
+    this.displayRows().map((row) => {
+      const finalTier = this.finalTierOf(row);
+      const isChanged = this.isTierChanged(row);
+      return {
+        row,
+        finalTier,
+        reason: this.reasonOf(row),
+        isChanged,
+        isReasonMissing: this.isReasonMissing(row),
+        canAdjust: this.canAdjustRow(row),
+      };
+    }),
+  );
+
   readonly sendBlockers = computed(() => this.board()?.sendBlockers ?? []);
+
+  readonly actualDepartmentRatios = computed(() => {
+    const nonPip = this.staffRows().filter((r) => !r.isDepartmentManager && !r.isOnPip);
+    const total = nonPip.length;
+    const count = (code: RankingTierCode) =>
+      nonPip.filter((r) => (this.finalTierOf(r) ?? r.systemTier) === code).length;
+    const pct = (c: number) => (total > 0 ? Math.round((c * 1000) / total) / 10 : 0);
+    return {
+      a1Percent: pct(count('A1')),
+      a2Percent: pct(count('A2')),
+      a3Percent: pct(count('A3')),
+      bPercent: pct(count('B')),
+      cPercent: pct(count('C')),
+    };
+  });
+
+  readonly liveExceededRatioTiers = computed<string[]>(() => {
+    const target = this.board()?.targetRatios;
+    if (!target) return [];
+    const tol = this.board()?.deviationTolerancePercent ?? 0;
+    const actual = this.actualDepartmentRatios();
+    const exceeded: string[] = [];
+    if (actual.a1Percent > target.a1Percent + tol) exceeded.push('A1');
+    if (actual.a2Percent > target.a2Percent + tol) exceeded.push('A2');
+    if (actual.a3Percent > target.a3Percent + tol) exceeded.push('A3');
+    return exceeded;
+  });
+
+  readonly needsDepartmentDeviationReason = computed(
+    () => this.liveExceededRatioTiers().length > 0,
+  );
+
+  readonly departmentDeviationMissing = computed(
+    () =>
+      this.needsDepartmentDeviationReason() && this.departmentDeviationReason().trim().length === 0,
+  );
 
   ngOnInit(): void {
     this.evaluationService
@@ -312,6 +431,16 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     this.loadBoard(periodId, comparePeriodId);
   }
 
+  onCompareModeChanged(mode: ComparePeriodMode): void {
+    this.compareMode.set(mode);
+    const target = mode === 'SAME_LAST_YEAR' ? this.sameLastYearPeriod() : this.previousPeriod();
+    const comparePeriodId = target?.id ?? null;
+    const periodId = this.selectedPeriodId();
+    if (!periodId) return;
+    this.selectedComparePeriodId.set(comparePeriodId);
+    this.loadBoard(periodId, comparePeriodId);
+  }
+
   saveDraft(): void {
     const request = this.buildRequest();
     if (!request || this.saving()) return;
@@ -329,6 +458,72 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
         },
         error: () =>
           this.showToast(this.localization.evaluations.departmentRanking.saveError, 'error'),
+      });
+  }
+
+  bulkCalculate(): void {
+    const board = this.board();
+    if (!board || this.bulkCalculating() || this.isPeriodLocked() || this.isAllFinal()) return;
+    this.bulkCalculating.set(true);
+    this.evaluationService
+      .bulkCalculateRankingBoard({
+        departmentId: board.departmentId,
+        periodId: board.periodId,
+      })
+      .pipe(
+        finalize(() => this.bulkCalculating.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (res) => {
+          this.showToast(
+            this.i18n.translate('evaluations.departmentRanking.bulkCalculateSuccess', {
+              count: res.calculatedCount,
+            }),
+            'success',
+          );
+          if (!this.isTeam()) {
+            this.publishNumbers();
+          } else {
+            this.reloadBoard();
+          }
+        },
+        error: () =>
+          this.showToast(
+            this.localization.evaluations.departmentRanking.bulkCalculateError,
+            'error',
+          ),
+      });
+  }
+
+  publishNumbers(): void {
+    const board = this.board();
+    if (!board || this.publishingNumbers() || this.isPeriodLocked() || this.isAllFinal()) return;
+    this.publishingNumbers.set(true);
+    this.evaluationService
+      .publishDepartmentNumbers({
+        departmentId: board.departmentId,
+        periodId: board.periodId,
+      })
+      .pipe(
+        finalize(() => this.publishingNumbers.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (res) => {
+          this.showToast(
+            this.i18n.translate('evaluations.departmentRanking.publishNumbersSuccess', {
+              days: res.appealWindowDays,
+            }),
+            'success',
+          );
+          this.reloadBoard();
+        },
+        error: () =>
+          this.showToast(
+            this.localization.evaluations.departmentRanking.publishNumbersError,
+            'error',
+          ),
       });
   }
 
@@ -416,7 +611,7 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   }
 
   openConfirmSend(): void {
-    if (this.canSend()) this.confirmSendOpen.set(true);
+    this.confirmSendOpen.set(true);
   }
 
   closeConfirmSend(): void {
@@ -426,6 +621,19 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   confirmSend(): void {
     const request = this.buildRequest();
     if (!request || this.sending()) return;
+    if (this.staffRows().some((r) => this.isReasonMissing(r))) {
+      this.confirmSendOpen.set(false);
+      this.showToast(this.localization.evaluations.departmentRanking.reasonRequired, 'error');
+      return;
+    }
+    if (this.departmentDeviationMissing()) {
+      this.confirmSendOpen.set(false);
+      this.showToast(
+        this.localization.evaluations.departmentRanking.departmentDeviationReasonRequired,
+        'error',
+      );
+      return;
+    }
     this.sending.set(true);
     this.evaluationService
       .sendRankingBoardToDirector(request)
@@ -441,11 +649,12 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
           this.showToast(this.localization.evaluations.departmentRanking.sentToast, 'success');
           this.reloadBoard();
         },
-        error: (error: { status?: number }) => {
+        error: (error: { status?: number; error?: { message?: string } }) => {
           const message =
-            error.status === 409
+            error.error?.message ||
+            (error.status === 409
               ? this.localization.evaluations.departmentRanking.sendBlocked
-              : this.localization.evaluations.departmentRanking.sendError;
+              : this.localization.evaluations.departmentRanking.sendError);
           this.showToast(message, 'error');
           this.reloadBoard();
         },
@@ -469,14 +678,20 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     return this.isTierChanged(row) && this.reasonOf(row).trim() === '';
   }
 
-  setFinalTier(row: RankingBoardStaffRow, event: Event): void {
-    const tier = (event.target as HTMLSelectElement).value as RankingTierCode;
+  setFinalTier(row: RankingBoardStaffRow, tier: RankingTierCode): void {
     this.pendingTier.update((map) => new Map(map).set(row.employeeId, tier));
   }
 
-  setReason(row: RankingBoardStaffRow, event: Event): void {
-    const reason = (event.target as HTMLInputElement).value;
+  setReason(row: RankingBoardStaffRow, reason: string): void {
     this.pendingReason.update((map) => new Map(map).set(row.employeeId, reason));
+  }
+
+  onStaffTierChange(event: { row: RankingBoardStaffRow; tier: RankingTierCode }): void {
+    this.setFinalTier(event.row, event.tier);
+  }
+
+  onStaffReasonChange(event: { row: RankingBoardStaffRow; reason: string }): void {
+    this.setReason(event.row, event.reason);
   }
 
   openEmployeeForm(row: RankingBoardStaffRow): void {
@@ -484,37 +699,6 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     if (!periodId) return;
     this.formTarget.save({ employeeId: row.employeeId, periodId });
     void this.router.navigate(['/evaluations/form']);
-  }
-
-  onTimeText(row: RankingBoardStaffRow): string {
-    return this.localization.evaluations.departmentRanking.hoverOnTime
-      .replace('{onTime}', String(row.onTimeCompletedCount))
-      .replace('{total}', String(row.completedWithDeadlineCount));
-  }
-
-  criteriaTitleText(row: RankingBoardStaffRow): string {
-    return this.localization.evaluations.departmentRanking.hoverCriteria
-      .replace('{achieved}', String(row.achievedCriteria ?? this.emptyValue))
-      .replace('{total}', String(row.totalCriteria));
-  }
-
-  riskTitleText(row: RankingBoardStaffRow): string {
-    return this.localization.evaluations.departmentRanking.hoverRiskTitle.replace(
-      '{count}',
-      String(row.riskEvents.length),
-    );
-  }
-
-  placePopup(event: MouseEvent, popup: HTMLElement): void {
-    const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    popup.style.top = `${anchor.bottom + 6}px`;
-    popup.style.left = `${anchor.right}px`;
-    popup.style.transform = 'translateX(-100%)';
-  }
-
-  deltaTone(delta: number | null, higherIsBetter: boolean): 'good' | 'bad' | null {
-    if (delta === null || delta === 0) return null;
-    return delta > 0 === higherIsBetter ? 'good' : 'bad';
   }
 
   tierClass(tier: RankingTierCode | null): string {
@@ -551,6 +735,7 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     this.selectedComparePeriodId.set(board.comparePeriodId);
     this.pendingTier.set(new Map());
     this.pendingReason.set(new Map());
+    this.departmentDeviationReason.set(board.departmentDeviationReason ?? '');
   }
 
   private restoreAdjusting(board: RankingBoardOverview): void {
@@ -580,7 +765,13 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
         finalTier: row.systemTier as RankingTierCode,
         reason: null,
       }));
-    return { departmentId: board.departmentId, periodId: board.periodId, adjustments };
+    const devReason = this.departmentDeviationReason().trim();
+    return {
+      departmentId: board.departmentId,
+      periodId: board.periodId,
+      adjustments,
+      ...(devReason ? { departmentDeviationReason: devReason } : {}),
+    };
   }
 
   private buildRequest(): SaveRankingBoardRequest | null {
@@ -597,7 +788,13 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
         },
       ];
     });
-    return { departmentId: board.departmentId, periodId: board.periodId, adjustments };
+    const devReason = this.departmentDeviationReason().trim();
+    return {
+      departmentId: board.departmentId,
+      periodId: board.periodId,
+      adjustments,
+      ...(devReason ? { departmentDeviationReason: devReason } : {}),
+    };
   }
 
   private showToast(message: string, type: 'success' | 'error'): void {

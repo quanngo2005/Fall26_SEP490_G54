@@ -15,8 +15,6 @@ export interface DepartmentSummary {
   childDepartmentCount: number;
   /** Derived manager; null when none can be determined (render N/A). */
   managerName: string | null;
-  /** Active employees in the subtree holding the TELLER position; 0 when none. */
-  tellerCount: number;
   /** Active employees in the subtree holding the SALES position; 0 when none. */
   salesCount: number;
   lastSyncAt: string;
@@ -124,6 +122,16 @@ export interface DepartmentTrendPoint {
   periodName: string;
   average: number | null;
 }
+export interface DepartmentYearlyTrendMonth {
+  month: number;
+  currentYearAverage: number | null;
+  previousYearAverage: number | null;
+}
+export interface DepartmentYearlyTrend {
+  currentYear: number;
+  previousYear: number;
+  months: DepartmentYearlyTrendMonth[];
+}
 export interface DepartmentOverview {
   department: DepartmentDetail;
   period: DepartmentPeriod | null;
@@ -148,6 +156,7 @@ export interface DepartmentOverview {
     evaluatedEmployeeCount: number;
     kpis: DepartmentKpi[];
     trend: DepartmentTrendPoint[];
+    yearlyTrend?: DepartmentYearlyTrend | null;
     kpiGroups: DepartmentKpiGroup[];
     positions: DepartmentPosition[];
   };

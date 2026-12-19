@@ -24,14 +24,17 @@ public sealed class KpiMappingController(IKpiMappingService service) : Controlle
 
     [HttpGet("available")]
     [ProducesResponseType<ApiResponse<List<KpiOptionDto>>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ApiResponse<List<KpiOptionDto>>>> GetAvailableKpis(CancellationToken cancellationToken)
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<List<KpiOptionDto>>>> GetAvailableKpis(
+        Guid objectiveId,
+        CancellationToken cancellationToken)
     {
-        var result = await service.GetAvailableKpisAsync(cancellationToken);
+        var result = await service.GetAvailableKpisAsync(objectiveId, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
     [HttpPost]
-    [HasPermission("kpi", "manage", "All")]
+    [HasPermission("objective", "manage", "All")]
     [ProducesResponseType<ApiResponse<ObjectiveKpiDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
@@ -46,7 +49,7 @@ public sealed class KpiMappingController(IKpiMappingService service) : Controlle
     }
 
     [HttpDelete("{kpiId:guid}")]
-    [HasPermission("kpi", "manage", "All")]
+    [HasPermission("objective", "manage", "All")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse>> RemoveObjectiveKpi(

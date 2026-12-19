@@ -23,6 +23,8 @@ public partial class Evidence
 
     public string? Description { get; set; }
 
+    public bool IsResponseEvidence { get; set; }
+
     public DateTimeOffset UploadedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

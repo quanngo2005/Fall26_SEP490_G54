@@ -1,29 +1,45 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
-import { catchError, EMPTY, finalize, forkJoin, map, of, Subject, switchMap, tap } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { PagedResult } from '../../core/paged-result.model';
+import {
+  catchError,
+  EMPTY,
+  finalize,
+  forkJoin,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   ControlStandard,
   DecisionType,
+  EvidenceItem,
   VerificationDecisionPayload,
   VerificationDecisionResult,
   VerificationDossier,
   VerificationHistoryItem,
+  VerificationQueueItem,
 } from '../../core/verification.models';
 import { VerificationService } from '../../core/verification.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { displayBytes, displayNumber, initials } from '../../shared/ui/display';
+import { openBlob } from '../appeals/appeal-display';
 
 const MIN_FEEDBACK_LENGTH = 10;
 const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
+const METRICS_COMMENT_PATTERN = /\s*<!--\s*METRICS_JSON:[\s\S]*?-->\s*/g;
 
 @Component({
   selector: 'app-review-verify',
   standalone: true,
-  imports: [FormsModule, HeaderComponent, SidebarComponent],
+  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent],
   templateUrl: './review-verify.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -32,14 +48,23 @@ const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
     '../../shared/ui/modal.scss',
     './review-verify.component.scss',
   ],
+  host: {
+    '(document:keydown.escape)': 'closeConfirm()',
+  },
 })
 export class ReviewVerifyComponent extends LocalizedComponent {
   private readonly api = inject(VerificationService);
-  private readonly route = inject(ActivatedRoute);
+  private readonly routeState = inject(RouteStateService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly reload = new Subject<void>();
 
   protected readonly submissionId = signal<string | null>(null);
+  protected readonly queuePage = signal(1);
+  protected readonly queue = signal<PagedResult<VerificationQueueItem> | null>(null);
+  protected readonly hasNextPage = computed(() => {
+    const page = this.queue();
+    return page !== null && page.page * page.pageSize < page.totalCount;
+  });
   protected readonly dossier = signal<VerificationDossier | null>(null);
   protected readonly history = signal<VerificationHistoryItem[]>([]);
   protected readonly standards = signal<ControlStandard[]>([]);
@@ -48,13 +73,13 @@ export class ReviewVerifyComponent extends LocalizedComponent {
   protected readonly notFound = signal(false);
 
   protected readonly decision = signal<DecisionType | null>(null);
-  protected readonly verifiedValue = signal<number | null>(null);
   protected readonly feedback = signal('');
   protected readonly deadline = signal('');
   protected readonly confirmOpen = signal(false);
   protected readonly submitting = signal(false);
   protected readonly result = signal<VerificationDecisionResult | null>(null);
   protected readonly errorKey = signal<string | null>(null);
+  protected readonly previewFailed = signal(false);
   protected readonly showValidation = signal(false);
 
   protected readonly canDecide = computed(() => {
@@ -72,14 +97,8 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     const time = new Date(this.deadline()).getTime();
     return Number.isFinite(time) && time > Date.now();
   });
-  protected readonly valueValid = computed(() => {
-    if (this.decision() !== 'APPROVED') return true;
-    const value = this.verifiedValue();
-    return value !== null && value >= 0;
-  });
   protected readonly formValid = computed(
-    () =>
-      this.decision() !== null && this.feedbackValid() && this.deadlineValid() && this.valueValid(),
+    () => this.decision() !== null && this.feedbackValid() && this.deadlineValid(),
   );
 
   constructor() {
@@ -88,19 +107,17 @@ export class ReviewVerifyComponent extends LocalizedComponent {
       .pipe(
         switchMap(() => {
           const id = this.submissionId();
-          if (!id) {
-            this.loading.set(false);
-            return EMPTY;
-          }
           this.loading.set(true);
           this.failed.set(false);
           this.notFound.set(false);
-          return forkJoin({
-            dossier: this.api.dossier(id),
-            // History is supplementary; the dossier must still render when it is unavailable.
-            history: this.api.history(id).pipe(catchError(() => of([]))),
-          }).pipe(
-            tap(({ dossier, history }) => this.apply(dossier, history)),
+          const request: Observable<unknown> = id
+            ? forkJoin({
+                dossier: this.api.dossier(id),
+                // History is supplementary; the dossier must still render when it is unavailable.
+                history: this.api.history(id).pipe(catchError(() => of([]))),
+              }).pipe(tap(({ dossier, history }) => this.apply(dossier, history)))
+            : this.api.queue(this.queuePage()).pipe(tap((page) => this.queue.set(page)));
+          return request.pipe(
             catchError((error: unknown) => {
               this.notFound.set(error instanceof HttpErrorResponse && error.status === 404);
               this.failed.set(true);
@@ -113,18 +130,30 @@ export class ReviewVerifyComponent extends LocalizedComponent {
       )
       .subscribe();
 
-    this.route.paramMap
-      .pipe(
-        map((params) => params.get('submissionId')),
-        takeUntilDestroyed(this.destroyRef),
-      )
+    this.routeState
+      .watch('submissionId')
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((id) => {
         this.submissionId.set(id);
         this.dossier.set(null);
         this.history.set([]);
         this.result.set(null);
+        this.queue.set(null);
+        this.queuePage.set(1);
+        this.decision.set(null);
+        this.feedback.set('');
+        this.deadline.set('');
+        this.confirmOpen.set(false);
+        this.errorKey.set(null);
+        this.previewFailed.set(false);
+        this.showValidation.set(false);
         this.reload.next();
       });
+  }
+
+  protected openQueuePage(page: number): void {
+    this.queuePage.set(page);
+    this.refresh();
   }
 
   protected refresh(): void {
@@ -144,9 +173,20 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     this.errorKey.set(null);
   }
 
-  protected setVerifiedValue(raw: string | number | null): void {
-    const value = raw === '' || raw === null ? null : Number(raw);
-    this.verifiedValue.set(value !== null && Number.isFinite(value) ? value : null);
+  protected openEvidence(file: EvidenceItem): void {
+    this.previewFailed.set(false);
+    this.api
+      .evidence(file.fileId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => openBlob(blob),
+        error: () => this.previewFailed.set(true),
+      });
+  }
+
+  protected narrativeText(raw: string | null): string {
+    const cleaned = raw?.replace(METRICS_COMMENT_PATTERN, '').trim() ?? '';
+    return cleaned.length > 0 ? cleaned : this.localization.review.notAvailable;
   }
 
   protected openConfirm(): void {
@@ -166,7 +206,6 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     if (!id || !decision || !this.formValid() || this.submitting()) return;
     const payload: VerificationDecisionPayload = {
       decision,
-      verifiedValue: decision === 'APPROVED' ? this.verifiedValue() : null,
       feedback: this.feedback().trim() || null,
       resubmitDeadline:
         decision === 'REVISION_REQUIRED' ? new Date(this.deadline()).toISOString() : null,
@@ -184,12 +223,17 @@ export class ReviewVerifyComponent extends LocalizedComponent {
       )
       .subscribe({
         next: (result) => {
+          if (this.submissionId() !== id) return;
           this.confirmOpen.set(false);
           this.result.set(result);
+          this.decision.set(null);
+          this.feedback.set('');
+          this.deadline.set('');
           this.showValidation.set(false);
           this.reload.next();
         },
         error: (error: unknown) => {
+          if (this.submissionId() !== id) return;
           this.confirmOpen.set(false);
           this.errorKey.set(this.errorKeyFor(error));
         },
@@ -257,9 +301,6 @@ export class ReviewVerifyComponent extends LocalizedComponent {
     this.dossier.set(dossier);
     this.history.set(history);
     this.standards.set(dossier.controlStandards.map((standard) => ({ ...standard })));
-    if (this.verifiedValue() === null) {
-      this.verifiedValue.set(dossier.kpiItem?.declaredValue ?? null);
-    }
   }
 
   /** Branches on the stable HTTP status / errorCode, never on the message text. */
@@ -280,6 +321,10 @@ export class ReviewVerifyComponent extends LocalizedComponent {
         return 'review.invalidStateError';
       case 'KPI_TARGET_NOT_ASSIGNED':
         return 'review.targetNotAssignedError';
+      case 'KPI_ALREADY_CONTRIBUTED':
+        return 'review.alreadyContributedError';
+      case 'PERIOD_LOCKED':
+        return 'review.periodLockedError';
       case 'VALIDATION_ERROR':
         return 'review.validationError';
       case 'NOT_FOUND':

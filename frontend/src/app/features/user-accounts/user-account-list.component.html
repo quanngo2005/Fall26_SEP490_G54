@@ -24,6 +24,20 @@
             </div>
           </header>
 
+          @if (notice(); as message) {
+            <div class="ui-banner tone-success" role="status">
+              <span>{{message}}</span>
+              <button
+                type="button"
+                class="ui-action-btn"
+                [attr.aria-label]="t.close"
+                (click)="notice.set(null)"
+              >
+                ×
+              </button>
+            </div>
+          }
+
           <div class="ui-stat-strip">
             <button
               type="button"
@@ -85,18 +99,18 @@
               }
             </div>
             <app-ui-select
+              [options]="branchOptions()"
+              [value]="branchId()"
+              [placeholder]="t.branchAll"
+              [ariaLabel]="t.branch"
+              (valueChange)="onBranchFilter($event)"
+            />
+            <app-ui-select
               [options]="roleOptions()"
               [value]="roleId()"
               [placeholder]="t.roleAll"
               [ariaLabel]="t.role"
               (valueChange)="onRoleFilter($event)"
-            />
-            <app-ui-select
-              [options]="departmentOptions()"
-              [value]="departmentId()"
-              [placeholder]="t.departmentAll"
-              [ariaLabel]="t.department"
-              (valueChange)="onDepartmentFilter($event)"
             />
             <app-ui-select
               [options]="statusOptions()"
@@ -136,8 +150,7 @@
                       <th scope="col">{{t.username}}</th>
                       <th scope="col">{{t.employeeCode}}</th>
                       <th scope="col">{{t.fullName}}</th>
-                      <th scope="col">{{t.department}}</th>
-                      <th scope="col">{{t.position}}</th>
+                      <th scope="col" class="col-branch">{{t.branch}}</th>
                       <th scope="col">{{t.role}}</th>
                       <th scope="col">{{t.status}}</th>
                     </tr>
@@ -156,8 +169,7 @@
                         <td>{{account.username}}</td>
                         <td class="col-mono">{{account.employeeCode}}</td>
                         <td class="col-primary">{{account.fullName}}</td>
-                        <td>{{account.departmentName}}</td>
-                        <td>{{account.jobPositionTitle ?? '—'}}</td>
+                        <td class="col-branch">{{branchLabel(account.branchName)}}</td>
                         <td>
                           <span class="ui-chip">{{account.roleName}}</span>
                         </td>
@@ -169,7 +181,7 @@
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="7" class="ui-empty-cell">{{t.empty}}</td>
+                        <td colspan="6" class="ui-empty-cell">{{t.empty}}</td>
                       </tr>
                     }
                   </tbody>
@@ -259,7 +271,8 @@
                     >
                     <a
                       class="ui-action-btn"
-                      [routerLink]="['/employee-detail', account.employeeCode]"
+                      routerLink="/employee-detail/profile"
+                      [state]="{ employeeCode: account.employeeCode }"
                     >
                       {{t.openProfile}}
                     </a>
@@ -267,6 +280,10 @@
 
                   <h3 class="section-title">{{t.account}}</h3>
                   <dl class="info-grid">
+                    <div>
+                      <dt>{{t.branch}}</dt>
+                      <dd>{{branchLabel(account.branchName)}}</dd>
+                    </div>
                     <div>
                       <dt>{{t.role}}</dt>
                       <dd>{{account.roleName}}</dd>
@@ -384,6 +401,7 @@
     <app-user-account-form-modal
       [account]="mode === 'edit' ? detail() : null"
       [roles]="roles()"
+      [departments]="departments()"
       (closed)="closeForm()"
       (saved)="onSaved($event)"
     />

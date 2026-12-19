@@ -2,25 +2,52 @@ name: Backend CI
 
 on:
   push:
-    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_BACKEND.md", ".github/workflows/backend-ci.yml"]
   pull_request:
-    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", ".github/workflows/backend-ci.yml"]
+    paths: ["backend/**", "scripts/codereview-backend.*", "scripts/codereview-common.psm1", "scripts/check-coverage.ps1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_BACKEND.md", ".github/workflows/backend-ci.yml"]
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: public.ecr.aws/docker/library/redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
       - name: Install dotnet-ef (BE-08 pending model changes)
         run: dotnet tool install --global dotnet-ef --version 8.*
       - name: Review backend
         shell: pwsh
         env:
-          # Makes the database tests fail instead of skip when Postgres/Redis (Testcontainers) cannot start.
+          # Makes the database tests fail instead of skip when Postgres/Redis cannot start.
           CI: "true"
+          G54_TEST_POSTGRES: "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres;Timeout=60;CommandTimeout=120"
+          G54_TEST_REDIS: "localhost:6379"
         run: ./scripts/codereview-backend.ps1
       - uses: actions/upload-artifact@v4
         if: always()

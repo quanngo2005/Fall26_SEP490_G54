@@ -27,11 +27,12 @@ Removed: `EMPLOYEE_CHECK`, `EMPLOYEE_CONFIRMED`, `IN_REVIEW`, `APPROVED`. `Perfo
 
 | From | To | Actor | Endpoint | Condition |
 | --- | --- | --- | --- | --- |
-| `DRAFT` | `CALCULATED` | DM | `POST /evaluations/submit` (`isDraft = false`) | `rankingLockDay` reached (`IsRankingLocked`); form has a total score. Sends `EVALUATION_CALCULATED` to the employee once |
-| `CALCULATED` | `SUBMITTED` | DM | `POST /evaluations/ranking-board/send-to-director` | Batch for the department. Blocked by `sendBlockers` (see below) |
-| `SUBMITTED` | `FINAL` | BM | `POST /evaluations/approvals/{departmentId}/approve`, `POST /evaluations/approvals/finalize` | Calibration approved |
+| `DRAFT` | `CALCULATED` | DM | `POST /evaluations/submit` (`isDraft = false`) or `POST /evaluations/ranking-board/bulk-calculate` | `rankingLockDay` reached (`IsRankingLocked`); form has a total score. Skips `DISPUTED`/`SUBMITTED`/`FINAL` in bulk |
+| `CALCULATED` | `SUBMITTED` | DM | `POST /evaluations/ranking-board/send-to-director` | Batch for subordinate employees (excluding DM). Blocked by `sendBlockers` |
+| `SUBMITTED` | `FINAL` | BM | `POST /evaluations/approvals/{departmentId}/approve`, `POST /evaluations/approvals/publish` | BM Publish moves all evaluations in period (employees + DMs) to `FINAL` without locking period; BM can still re-edit `FINAL` and re-publish |
+| `FINAL` | `FINAL` (Locked) | BM | `POST /evaluations/approvals/finalize` | Hard-Locks period (`LOCKED`) and freezes `snapshot_json` for static reads |
 | `SUBMITTED` | `CALCULATED` | BM | `POST /evaluations/approvals/{departmentId}/recalibrate` | BM asks for re-check; reason required |
-| any | `DISPUTED` | Employee | appeal flow | Blocks every transition above |
+| any | `DISPUTED` | Employee | `POST /submissions/{id}/appeals` or `POST /evaluations/{id}/appeals` | Blocks DM submit/send, BM approve/publish/finalize; restored on withdraw or decision |
 
 - `DRAFT` and `CALCULATED`: the form can be saved through `POST /evaluations/submit` with `isDraft = true`
   (a `CALCULATED` record stays `CALCULATED`).
@@ -51,10 +52,10 @@ notice (`evaluationForm.completeLockedNotice`) while `canEdit` is true and `canC
 `POST /evaluations/ranking-board/send-to-director` is allowed only when `sendBlockers` is empty.
 `sendBlockers` (Vietnamese text) contains:
 
-1. A tier without a configured slot.
-2. Employees with an open dispute (`DISPUTED`): "Còn N nhân viên đang khiếu nại (Disputed)."
-3. Employees not yet `CALCULATED`: "Còn N nhân viên chưa hoàn tất đánh giá (chưa ở trạng thái Calculated)."
-4. Employees whose tier was changed without a reason.
+1. Employees with an open dispute (`DISPUTED`): "Còn N nhân viên đang khiếu nại (Disputed)."
+2. Employees not yet `CALCULATED`: "Còn N nhân viên chưa hoàn tất đánh giá (chưa ở trạng thái Calculated)."
+3. Employees whose tier was changed from system recommendation without an individual adjustment reason.
+4. When BM has configured branch-wide percentage ratios (`GET/PUT /evaluations/approvals/ratio-config`) and the department's `A1`, `A2`, or `A3` percentage exceeds `Target% + DeviationTolerancePercent`, a non-empty `departmentDeviationReason` (meeting `MinReasonLength`) is required.
 
 The time gate of the old flow (lock day + `AppealRejectedHours`) is removed.
 

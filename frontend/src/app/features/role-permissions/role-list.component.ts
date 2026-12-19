@@ -13,39 +13,23 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
-  PermissionAction,
   PermissionScope,
   RoleAccount,
+  RoleAccountStatus,
+  RoleAuditHistoryItem,
+  RolePermissionItem,
   RolePermissionMatrix,
   RoleSummary,
 } from '../../core/role-permission.models';
 import { RolePermissionService } from '../../core/role-permission.service';
 import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
-import {
-  SelectOption,
-  StatusBadgeComponent,
-  StatusBadgeTone,
-  TablePaginationComponent,
-  UiSelectComponent,
-} from '../../shared/ui';
+import { StatusBadgeComponent, StatusBadgeTone, TablePaginationComponent } from '../../shared/ui';
 
-type RoleType = '' | 'system' | 'custom';
 type DetailTab = 'info' | 'permissions' | 'accounts' | 'history';
-
-/** One read-only row in the Permissions tab: actions sharing a scope on a resource. */
-interface GrantedRow {
-  key: string;
-  name: string;
-  actions: PermissionAction[];
-  scope: PermissionScope;
-  locked: boolean;
-  lockReason: string | null;
-}
 
 interface GrantedModule {
   module: string;
-  name: string;
-  rows: GrantedRow[];
+  items: RolePermissionItem[];
 }
 
 interface Remote<T> {
@@ -69,12 +53,12 @@ const DRAWER_EXIT_MS = 200;
     LayoutIconComponent,
     StatusBadgeComponent,
     TablePaginationComponent,
-    UiSelectComponent,
   ],
   templateUrl: './role-list.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/workspace-page.part2.scss',
     './role-list.component.scss',
   ],
 })
@@ -88,7 +72,6 @@ export class RoleListComponent extends LocalizedComponent {
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly keyword = signal('');
-  protected readonly typeFilter = signal<RoleType>('');
 
   protected readonly selectedId = signal<string | null>(null);
   /** Last opened role. Kept after close so the drawer can play its exit animation with content. */
@@ -97,66 +80,31 @@ export class RoleListComponent extends LocalizedComponent {
   protected readonly tab = signal<DetailTab>('permissions');
   protected readonly matrix = signal<Remote<RolePermissionMatrix>>(idle());
   protected readonly accounts = signal<Remote<RoleAccount[]>>(idle());
-
-  protected readonly typeOptions = computed<SelectOption<RoleType>[]>(() => {
-    const t = this.localization.roleList;
-    return [
-      { value: '', label: t.typeAll },
-      { value: 'system', label: t.system },
-      { value: 'custom', label: t.custom },
-    ];
-  });
+  protected readonly history = signal<Remote<RoleAuditHistoryItem[]>>(idle());
 
   protected readonly visibleRoles = computed(() => {
     const keyword = this.keyword().trim().toLowerCase();
-    const type = this.typeFilter();
     return this.roles().filter(
       (role) =>
-        (!type || role.isSystem === (type === 'system')) &&
-        (!keyword ||
-          role.code.toLowerCase().includes(keyword) ||
-          role.name.toLowerCase().includes(keyword)),
+        !keyword ||
+        role.code.toLowerCase().includes(keyword) ||
+        role.name.toLowerCase().includes(keyword) ||
+        (role.description ?? '').toLowerCase().includes(keyword),
     );
   });
 
-  protected readonly summary = computed(() => {
-    const roles = this.roles();
-    const system = roles.filter((role) => role.isSystem).length;
-    return this.localization.roleList.summary
-      .replace('{total}', String(roles.length))
-      .replace('{system}', String(system))
-      .replace('{custom}', String(roles.length - system));
-  });
+  protected readonly summary = computed(() =>
+    this.i18n.translate('roleList.summary', { total: this.visibleRoles().length }),
+  );
 
   protected readonly granted = computed<GrantedModule[]>(() => {
     const modules = this.matrix().data?.modules ?? [];
     return modules
       .map((module) => ({
         module: module.module,
-        name: module.name,
-        rows: module.resources.flatMap((resource) => {
-          const byScope = new Map<PermissionScope, GrantedRow>();
-          for (const cell of resource.cells) {
-            if (!cell.applicable || !cell.scope) continue;
-            const row = byScope.get(cell.scope) ?? {
-              key: `${resource.resource}|${cell.scope}`,
-              name: resource.name,
-              actions: [],
-              scope: cell.scope,
-              locked: false,
-              lockReason: null,
-            };
-            row.actions.push(cell.action);
-            if (cell.locked) {
-              row.locked = true;
-              row.lockReason ??= cell.lockReason ?? null;
-            }
-            byScope.set(cell.scope, row);
-          }
-          return [...byScope.values()];
-        }),
+        items: module.permissions.filter((item) => item.scope !== null),
       }))
-      .filter((module) => module.rows.length > 0);
+      .filter((module) => module.items.length > 0);
   });
 
   constructor() {
@@ -188,10 +136,6 @@ export class RoleListComponent extends LocalizedComponent {
       });
   }
 
-  protected onTypeFilter(value: RoleType): void {
-    this.typeFilter.set(value);
-  }
-
   protected toggleRow(role: RoleSummary): void {
     if (role.id === this.selectedId()) {
       this.close();
@@ -208,6 +152,7 @@ export class RoleListComponent extends LocalizedComponent {
     this.selectedId.set(role.id);
     this.matrix.set(idle());
     this.accounts.set(idle());
+    this.history.set(idle());
     this.selectTab(this.tab());
   }
 
@@ -230,30 +175,65 @@ export class RoleListComponent extends LocalizedComponent {
     if (tab === 'accounts' && !this.accounts().data && !this.accounts().loading) {
       this.fetch(this.accounts, () => this.api.accounts(roleId), roleId);
     }
+    if (tab === 'history' && !this.history().data && !this.history().loading) {
+      this.fetch(this.history, () => this.api.history(roleId), roleId);
+    }
   }
 
   protected retryTab(): void {
     if (this.tab() === 'permissions') this.matrix.set(idle());
     if (this.tab() === 'accounts') this.accounts.set(idle());
+    if (this.tab() === 'history') this.history.set(idle());
     this.selectTab(this.tab());
   }
 
   protected setupPermissions(): void {
     const roleId = this.selectedId();
-    if (roleId) this.router.navigate(['/role-permissions'], { queryParams: { roleId } });
+    if (roleId) this.router.navigate(['/role-permissions'], { state: { roleId } });
   }
 
   protected statusTone(role: RoleSummary): StatusBadgeTone {
     return role.status === 'Active' ? 'success' : 'neutral';
   }
 
-  protected actionLabels(actions: PermissionAction[]): string {
-    const labels = this.localization.permissionMatrix.actions;
-    return actions.map((action) => labels[action]).join(', ');
+  protected accountStatusTone(status: RoleAccountStatus): StatusBadgeTone {
+    if (status === 'ACTIVE') return 'success';
+    if (status === 'LOCKED') return 'danger';
+    return 'neutral';
   }
 
-  protected scopeLabel(scope: PermissionScope): string {
-    return this.localization.permissionMatrix.scopes[scope];
+  protected accountStatusLabel(status: RoleAccountStatus): string {
+    const t = this.localization.roleList;
+    if (status === 'ACTIVE') return t.accountStatusActive;
+    if (status === 'LOCKED') return t.accountStatusLocked;
+    return t.accountStatusTerminated;
+  }
+
+  protected moduleLabel(moduleKey: string): string {
+    const key = `permissionMatrix.modules.${moduleKey}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? this.localization.permissionMatrix.modules.other : resolved;
+  }
+
+  protected permissionLabel(code: string, fallbackName: string): string {
+    const key = `permissionMatrix.permissionNames.${code}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? fallbackName : resolved;
+  }
+
+  protected lockReasonLabel(reasonCode: string | null | undefined): string {
+    if (!reasonCode) return this.localization.permissionMatrix.locked;
+    const key = `permissionMatrix.lockReasons.${reasonCode}`;
+    const resolved = this.i18n.translate(key);
+    return resolved === key ? this.localization.permissionMatrix.locked : resolved;
+  }
+
+  protected scopeLabel(scope: PermissionScope | null): string {
+    return this.localization.permissionMatrix.scopes[scope ?? 'none'];
+  }
+
+  protected formatTimestamp(value: string): string {
+    return this.i18n.formatDate(value, this.i18n.currentFormatConfig().dateTime);
   }
 
   private fetch<T>(

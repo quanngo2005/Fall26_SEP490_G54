@@ -343,4 +343,125 @@ public sealed class AdminAccountServiceTests : IDisposable
         await Assert.ThrowsAsync<ValidationException>(() => service.LockAccountAsync(actor.Id, dan.Id));
         await Assert.ThrowsAsync<NotFoundException>(() => service.UnlockAccountAsync(Guid.NewGuid()));
     }
+
+    [Fact]
+    public async Task AdminCanManuallyAssignAnyActiveRoleOnUpdate()
+    {
+        var service = await SeedAsync();
+        var salesHead = new JobPosition
+        {
+            Id = Guid.NewGuid(),
+            Code = JobPositionCodes.SalesManager,
+            Title = "Trưởng bộ phận Kinh doanh",
+            Status = RecordStatus.Active,
+            LastSyncAt = Now,
+            UpdatedAt = Now,
+        };
+        var deptManager = new Role { Id = Guid.NewGuid(), Code = RoleCodes.DeptManager, Name = "Trưởng phòng", Status = RecordStatus.Active, UpdatedAt = Now };
+        var head = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "E100",
+            FullName = "Head Of Sales",
+            Email = "head@x.local",
+            DepartmentId = _dept.Id,
+            Department = _dept,
+            JobPositionId = salesHead.Id,
+            JobPosition = salesHead,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = Now,
+            UpdatedAt = Now,
+        };
+        var account = new Account { Id = Guid.NewGuid(), EmployeeId = head.Id, Username = "head", PasswordHash = "h", LastSyncAt = Now, UpdatedAt = Now };
+        _db.AddRange(salesHead, deptManager, head, account);
+        await _db.SaveChangesAsync();
+
+        var assignedAdmin = await service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(_admin.Id));
+        Assert.Equal(_admin.Id, assignedAdmin.RoleId);
+
+        var updated = await service.UpdateAccountAsync(account.Id, new UpdateUserAccountRequestDto(deptManager.Id));
+        Assert.Equal(deptManager.Id, updated.RoleId);
+    }
+
+    [Fact]
+    public async Task CreateAccount_RejectsInvalidInitialPasswordAndUnknownRole()
+    {
+        var service = await SeedAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() => service.CreateAccountAsync(new CreateUserAccountRequestDto(
+            EmployeeId: null,
+            Username: "short.pwd",
+            RoleId: _admin.Id,
+            MustChangePassword: true,
+            InitialPassword: "1234567",
+            EmployeeCode: "NV901",
+            FullName: "Short Password",
+            Email: "short.pwd@x.local",
+            DepartmentId: _dept.Id,
+            JobPositionId: _position.Id)));
+
+        await Assert.ThrowsAsync<NotFoundException>(() => service.CreateAccountAsync(new CreateUserAccountRequestDto(
+            EmployeeId: null,
+            Username: "unknown.role",
+            RoleId: Guid.NewGuid(),
+            EmployeeCode: "NV902",
+            FullName: "Unknown Role",
+            Email: "unknown.role@x.local",
+            DepartmentId: _dept.Id,
+            JobPositionId: _position.Id)));
+    }
+
+    [Fact]
+    public async Task MultiBranch_FiltersByBranchSubtreeAndReturnsBranchMetadata()
+    {
+        var service = await SeedAsync();
+        var branchA = new Department { Id = Guid.NewGuid(), Code = "CN-HN", Name = "Chi nhánh Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var branchB = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Chi nhánh Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var deptB = new Department { Id = Guid.NewGuid(), Code = "CN-HL-TS", Name = "Phòng KD Hoà Lạc", ParentDepartmentId = branchB.Id, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var bmRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.BranchManager, Name = "Giám đốc chi nhánh", Status = RecordStatus.Active, UpdatedAt = Now };
+        var employeeRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.Employee, Name = "Nhân viên", Status = RecordStatus.Active, UpdatedAt = Now };
+        _dept.ParentDepartmentId = branchA.Id;
+
+        var empBm = new Employee { Id = Guid.NewGuid(), EmployeeCode = "NV036", FullName = "GĐ Hoà Lạc", Email = "bm.hl@bpms.com", DepartmentId = branchB.Id, JobPositionId = _position.Id, Status = EmployeeStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var empStaff = new Employee { Id = Guid.NewGuid(), EmployeeCode = "NV040", FullName = "NV Hoà Lạc", Email = "staff.hl@bpms.com", DepartmentId = deptB.Id, JobPositionId = _position.Id, Status = EmployeeStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var empEligible = new Employee { Id = Guid.NewGuid(), EmployeeCode = "NV046", FullName = "NV Chờ cấp TK Hoà Lạc", Email = "wait.hl@bpms.com", DepartmentId = deptB.Id, JobPositionId = _position.Id, Status = EmployeeStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var accBm = new Account { Id = Guid.NewGuid(), EmployeeId = empBm.Id, Username = "bm.hl@bpms.com", PasswordHash = "hash", LastSyncAt = Now, UpdatedAt = Now };
+        var accStaff = new Account { Id = Guid.NewGuid(), EmployeeId = empStaff.Id, Username = "staff.hl@bpms.com", PasswordHash = "hash", LastSyncAt = Now, UpdatedAt = Now };
+
+        _db.AddRange(
+            branchA,
+            branchB,
+            deptB,
+            bmRole,
+            employeeRole,
+            empBm,
+            empStaff,
+            empEligible,
+            accBm,
+            accStaff,
+            new UserRole { Id = Guid.NewGuid(), AccountId = accBm.Id, RoleId = bmRole.Id },
+            new UserRole { Id = Guid.NewGuid(), AccountId = accStaff.Id, RoleId = employeeRole.Id });
+        await _db.SaveChangesAsync();
+
+        // Filtering by branchB returns both bm.hl (directly on branch) and staff.hl (under child dept), excluding branchA accounts
+        var hlAccounts = await service.GetAccountsAsync(new UserAccountFilterDto(BranchId: branchB.Id));
+        Assert.Equal(2, hlAccounts.TotalCount);
+        Assert.All(hlAccounts.Items, item =>
+        {
+            Assert.Equal(branchB.Id, item.BranchId);
+            Assert.Equal("CN-HL", item.BranchCode);
+            Assert.Equal("Chi nhánh Hoà Lạc", item.BranchName);
+        });
+
+        // Account detail resolves parent branch metadata
+        var detail = await service.GetAccountDetailAsync(accStaff.Id);
+        Assert.Equal(branchB.Id, detail.BranchId);
+        Assert.Equal("Chi nhánh Hoà Lạc", detail.BranchName);
+
+        // Eligible employees include branch metadata
+        var eligible = await service.GetEligibleEmployeesAsync();
+        var hlEligible = Assert.Single(eligible, item => item.Id == empEligible.Id);
+        Assert.Equal(branchB.Id, hlEligible.BranchId);
+        Assert.Equal("Chi nhánh Hoà Lạc", hlEligible.BranchName);
+    }
 }

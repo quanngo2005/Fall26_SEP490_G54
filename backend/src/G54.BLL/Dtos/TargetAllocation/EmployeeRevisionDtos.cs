@@ -1,0 +1,56 @@
+namespace G54.BLL.Dtos.TargetAllocation;
+
+// =========================================================================
+// DM re-split of a BM version waiting for the managers (PENDING_DM).
+// docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan: re-split a BM version".
+// =========================================================================
+
+/// <summary>
+/// <c>GET /target-assignments/employee-plan/revision</c>: the BM version waiting for this department, its changed
+/// numbers and the employees' changed quarters to re-split (SUM KPIs only).
+/// </summary>
+public sealed record EmployeeRevisionDto(
+    Guid VersionId,
+    int Number,
+    string Name,
+    string? Reason,
+    string Status,
+    DateTimeOffset? ConfirmedAt,
+    int DepartmentCount,
+    int ConfirmedCount,
+    IReadOnlyList<TargetPlanVersionChangeDto> Changes,
+    IReadOnlyList<EmployeeRevisionKpiDto> Kpis);
+
+/// <summary>A SUM KPI with changed quarters; every employee list is in the order of <c>Quarters</c>.</summary>
+public sealed record EmployeeRevisionKpiDto(
+    Guid KpiId,
+    string Code,
+    string Name,
+    string Unit,
+    IReadOnlyList<EmployeeRevisionQuarterDto> Quarters,
+    IReadOnlyList<EmployeeRevisionEmployeeDto> Employees);
+
+/// <summary>A changed quarter of the department: the number in effect and the BM's new one.</summary>
+public sealed record EmployeeRevisionQuarterDto(Guid PeriodId, string Code, int Index, decimal OldValue, decimal NewValue);
+
+/// <summary>
+/// One employee: target in effect, VALID actuals to date, the suggestion (new department number split in proportion
+/// to the targets in effect, largest remainder) and the numbers the manager confirmed (null before).
+/// </summary>
+public sealed record EmployeeRevisionEmployeeDto(
+    Guid EmployeeId,
+    string Code,
+    string Name,
+    IReadOnlyList<decimal> Current,
+    IReadOnlyList<decimal> Achieved,
+    IReadOnlyList<decimal> Suggested,
+    IReadOnlyList<decimal>? Confirmed);
+
+/// <summary>The new targets of one employee for the changed quarters, in the order of the KPI's <c>Quarters</c>.</summary>
+public sealed record EmployeeRevisionRowInput(Guid KpiId, Guid EmployeeId, IReadOnlyList<decimal> Values);
+
+/// <summary><c>PUT /target-assignments/employee-plan/revision</c>: confirm (or confirm again) the re-split.</summary>
+public sealed record ConfirmEmployeeRevisionRequest(Guid DepartmentId, Guid VersionId, IReadOnlyList<EmployeeRevisionRowInput> Rows);
+
+/// <summary>The BM version waiting for the department, on the year list.</summary>
+public sealed record EmployeePlanRevisionSummaryDto(Guid VersionId, int Number, string Name, string? Reason, string Status);

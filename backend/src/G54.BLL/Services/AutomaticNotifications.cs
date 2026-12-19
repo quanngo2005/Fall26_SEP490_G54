@@ -129,7 +129,8 @@ internal static class AutomaticNotifications
     public static List<NotificationDraft> BatchWorksAssigned(
         BusinessCampaign campaign,
         IEnumerable<(Guid AssigneeId, int Count)> countsByAssignee,
-        Employee creator)
+        Employee creator,
+        string unit = "đầu việc")
     {
         return countsByAssignee
             .Where(item => item.Count > 0 && item.AssigneeId != creator.Id)
@@ -137,7 +138,7 @@ internal static class AutomaticNotifications
                 item.AssigneeId,
                 NotificationType.WorkAssigned,
                 "Bạn được phân bổ công việc chiến dịch",
-                ClampBody($"{creator.FullName} đã phân bổ {item.Count} đầu việc từ chiến dịch {campaign.Code} - {campaign.Name} cho bạn."),
+                ClampBody($"{creator.FullName} đã phân bổ {item.Count} {unit} từ chiến dịch {campaign.Code} - {campaign.Name} cho bạn."),
                 NotificationSeverity.Normal,
                 NotificationRelatedType.Campaign,
                 campaign.Id,
@@ -253,6 +254,27 @@ internal static class AutomaticNotifications
             NotificationSeverity.Important,
             batchId.HasValue ? NotificationRelatedType.ImportBatch : null,
             batchId);
+    }
+
+    /// <summary>BR-17: a customer gave an employee 1 star; each department manager hears it, once per rating.</summary>
+    public static List<NotificationDraft> ServiceRatedOneStar(
+        ServiceRating rating,
+        Employee employee,
+        IEnumerable<Guid> deptManagerEmployeeIds)
+    {
+        var comment = string.IsNullOrEmpty(rating.CustomerComment) ? string.Empty : $" Nhận xét: {rating.CustomerComment}";
+        return deptManagerEmployeeIds
+            .Where(id => id != employee.Id)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.RatingOneStar,
+                ClampTitle($"Khách hàng đánh giá 1 sao: {employee.FullName}"),
+                ClampBody($"{employee.FullName} ({employee.EmployeeCode}) nhận đánh giá 1 sao cho giao dịch {rating.TransactionCode} ngày {rating.RatingDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.{comment}"),
+                NotificationSeverity.Important,
+                NotificationRelatedType.ImportBatch,
+                rating.ImportBatchId))
+            .ToList();
     }
 
     /// <summary>A risk event was recorded/confirmed against an employee.</summary>
@@ -405,6 +427,77 @@ internal static class AutomaticNotifications
             NotificationRelatedType.Appeal,
             appeal.Id,
             resolver.Id);
+    }
+
+    /// <summary>An employee filed an appeal on their calculated period evaluation.</summary>
+    public static NotificationDraft? EvaluationAppealFiled(Appeal appeal, EvaluationPeriod period, Employee filer)
+    {
+        if (filer.ManagerId is not { } managerId || managerId == filer.Id)
+        {
+            return null;
+        }
+
+        return new NotificationDraft(
+            managerId,
+            NotificationType.AppealFiled,
+            "Khiếu nại đánh giá kỳ mới cần xử lý",
+            ClampBody($"{filer.FullName} đã gửi khiếu nại đánh giá kỳ {period.Code} - {period.Name}: {appeal.Reason}"),
+            NotificationSeverity.Important,
+            NotificationRelatedType.Appeal,
+            appeal.Id,
+            filer.Id);
+    }
+
+    /// <summary>An evaluation appeal was returned by DM, forwarded, accepted/rejected by QA/BM, or synced to Head Office.</summary>
+    public static NotificationDraft EvaluationAppealDecided(Appeal appeal, EvaluationPeriod period, Employee resolver, string decision, string? note)
+    {
+        var (title, outcome) = decision switch
+        {
+            "ACCEPT" => ("Khiếu nại đánh giá được chấp nhận", "đã được chấp nhận"),
+            "RETURN" => ("Khiếu nại đánh giá được DM trả về", "được Trưởng phòng trả về"),
+            "FORWARD_BM" => ("Khiếu nại đã được chuyển tiếp lên Giám đốc chi nhánh", "đã được chuyển tiếp lên Giám đốc chi nhánh"),
+            "FORWARD_QA" => ("Khiếu nại đã được chuyển tiếp cho QA", "đã được chuyển tiếp cho bộ phận QA"),
+            "HEAD_OFFICE_SYNCED" => ("Khiếu nại công việc đã được gửi Hội sở & đồng bộ Core Banking", "đã được Giám đốc chi nhánh gửi Hội sở đồng bộ Core Banking"),
+            _ => ("Khiếu nại đánh giá bị từ chối", "đã bị từ chối"),
+        };
+
+        var body = $"Khiếu nại đánh giá kỳ {period.Code} {outcome} bởi {resolver.FullName}.";
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            body += $" Ghi chú: {note}";
+        }
+
+        return new NotificationDraft(
+            appeal.EmployeeId,
+            NotificationType.AppealDecided,
+            title,
+            ClampBody(body),
+            NotificationSeverity.Important,
+            NotificationRelatedType.Appeal,
+            appeal.Id,
+            resolver.Id);
+    }
+
+    /// <summary>DM published locked numbers for employee review &amp; appeal window.</summary>
+    public static List<NotificationDraft> EvaluationNumbersPublished(
+        EvaluationPeriod period,
+        Employee publisher,
+        IEnumerable<Guid> employeeIds,
+        int appealWindowDays)
+    {
+        return employeeIds
+            .Where(id => id != publisher.Id)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.EvaluationCalculated,
+                "Đã chốt số liệu đánh giá kỳ",
+                ClampBody($"{publisher.FullName} đã công bố số liệu đánh giá kỳ {period.Code} - {period.Name}. Bạn có {appealWindowDays} ngày để kiểm tra và khiếu nại nếu có sai sót."),
+                NotificationSeverity.Important,
+                NotificationRelatedType.EvaluationPeriod,
+                period.Id,
+                publisher.Id))
+            .ToList();
     }
 
     /// <summary>Department calibration submitted to Branch Manager for executive approval.</summary>
@@ -587,6 +680,48 @@ internal static class AutomaticNotifications
             .ToList();
     }
 
+    /// <summary>A campaign was completed or cancelled (CAMPAIGN_CONTRACT.md §5.7): each assignee whose open Works were cancelled is told once.</summary>
+    public static List<NotificationDraft> CampaignClosed(
+        BusinessCampaign campaign,
+        IEnumerable<(Guid AssigneeId, int Count)> cancelledCountsByAssignee,
+        bool completed,
+        string? reason)
+    {
+        var title = completed ? "Chiến dịch đã hoàn tất" : "Chiến dịch đã bị hủy";
+        var body = completed
+            ? $"Chiến dịch {campaign.Code} - {campaign.Name} đã hoàn tất."
+            : $"Chiến dịch {campaign.Code} - {campaign.Name} đã bị hủy.";
+        if (!completed && !string.IsNullOrWhiteSpace(reason))
+        {
+            body += $" Lý do: {reason}";
+        }
+
+        return cancelledCountsByAssignee
+            .Where(item => item.Count > 0)
+            .Select(item => new NotificationDraft(
+                item.AssigneeId,
+                NotificationType.CampaignDecided,
+                title,
+                ClampBody($"{body} {item.Count} công việc của bạn trong chiến dịch đã bị hủy."),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Campaign,
+                campaign.Id))
+            .ToList();
+    }
+
+    /// <summary>A RUNNING campaign's end date has passed: the owner (CreatedBy) is asked to complete or cancel it, once.</summary>
+    public static NotificationDraft CampaignEndReminder(BusinessCampaign campaign)
+    {
+        return new NotificationDraft(
+            campaign.CreatedBy!.Value,
+            NotificationType.CampaignEndReminder,
+            "Chiến dịch đã quá hạn kết thúc",
+            ClampBody($"Chiến dịch {campaign.Code} - {campaign.Name} đã quá ngày kết thúc ({campaign.EndDate:dd/MM/yyyy}) nhưng vẫn đang chạy. Vui lòng hoàn tất hoặc hủy chiến dịch."),
+            NotificationSeverity.Important,
+            NotificationRelatedType.Campaign,
+            campaign.Id);
+    }
+
     /// <summary>Evaluation profile approved or rejected by Branch Manager -> System Admins hear the decision.</summary>
     public static List<NotificationDraft> EvaluationProfileDecided(
         EvaluationProfile profile,
@@ -613,6 +748,73 @@ internal static class AutomaticNotifications
                 profile.Id,
                 reviewerEmployeeId))
             .ToList();
+    }
+
+    /// <summary>One summary notification to Branch Managers when an Admin batch-submits KPIs for approval.</summary>
+    public static List<NotificationDraft> KpisBatchSubmitted(
+        IReadOnlyList<KpiDefinition> submitted,
+        Guid senderEmployeeId,
+        IEnumerable<Guid> branchManagerEmployeeIds)
+    {
+        var count = submitted.Count;
+        var title = count == 1
+            ? "Có KPI mới chờ phê duyệt"
+            : $"Có {count} KPI mới chờ phê duyệt";
+        var body = count == 1
+            ? $"KPI {submitted[0].Code} - {submitted[0].Name} đã được gửi chờ bạn phê duyệt."
+            : $"Hệ thống có {count} KPI mới ({FormatCodePreview(submitted.Select(k => k.Code))}) đang chờ bạn phê duyệt.";
+        var relatedId = count == 1 ? submitted[0].Id : (Guid?)null;
+
+        return branchManagerEmployeeIds
+            .Where(id => id != senderEmployeeId)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.Announcement,
+                ClampTitle(title),
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Kpi,
+                relatedId,
+                senderEmployeeId))
+            .ToList();
+    }
+
+    /// <summary>One summary notification to Branch Managers when an Admin batch-submits Evaluation Profiles.</summary>
+    public static List<NotificationDraft> EvaluationProfilesBatchSubmitted(
+        IReadOnlyList<EvaluationProfile> submitted,
+        Guid? senderEmployeeId,
+        IEnumerable<Guid> branchManagerEmployeeIds)
+    {
+        var count = submitted.Count;
+        var title = count == 1
+            ? "Có hồ sơ đánh giá mới chờ phê duyệt"
+            : $"Có {count} hồ sơ đánh giá mới chờ phê duyệt";
+        var body = count == 1
+            ? $"Hồ sơ đánh giá {submitted[0].Code} - {submitted[0].Name} (v{submitted[0].Version}) đã được gửi chờ bạn phê duyệt."
+            : $"Hệ thống có {count} hồ sơ đánh giá mới ({FormatCodePreview(submitted.Select(p => $"{p.Code} v{p.Version}"))}) đang chờ bạn phê duyệt.";
+        var relatedId = count == 1 ? submitted[0].Id : (Guid?)null;
+
+        return branchManagerEmployeeIds
+            .Where(id => !senderEmployeeId.HasValue || id != senderEmployeeId.Value)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.Announcement,
+                ClampTitle(title),
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.EvaluationProfile,
+                relatedId,
+                senderEmployeeId))
+            .ToList();
+    }
+
+    private static string FormatCodePreview(IEnumerable<string> codes)
+    {
+        var list = codes.Take(5).ToList();
+        var joined = string.Join(", ", list);
+        return codes.Skip(5).Any() ? $"{joined}, …" : joined;
     }
 
     /// <summary>Security or unhandled runtime exception alert routed to active System Administrators.</summary>
@@ -642,6 +844,7 @@ internal static class AutomaticNotifications
         "TRANSACTION_BEFORE_HANDOVER" => "giao dịch trước thời điểm bàn giao",
         "REFERRER_MISMATCH" => "sai người giới thiệu",
         "METRIC_TYPE_MISMATCH" => "lệch loại chỉ số",
+        "NO_IMPORT_TIMEOUT" => "quá hạn chờ dữ liệu Core Banking",
         _ => reason ?? "không khớp",
     };
 

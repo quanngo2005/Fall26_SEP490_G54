@@ -19,28 +19,28 @@ public sealed class MyDashboardServiceTests
     private static readonly DateTimeOffset TestDate = new(2026, 11, 9, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Teller_ReturnsWeightedScore_Capped_AndPacingOnPace_Month()
+    public async Task OtherRole_ReturnsStandardScore_AndPacingOnPace_Month()
     {
         using var world = await TestWorld.CreateAsync(TestDate);
-        world.AddTarget(world.Teller, world.KpiHdv, world.NovMonth, targetValue: 100m);
-        world.AddTarget(world.Teller, world.KpiCsat, world.NovMonth, targetValue: 5m);
+        world.AddTarget(world.Other, world.KpiHdv, world.NovMonth, targetValue: 100m);
+        world.AddTarget(world.Other, world.KpiCsat, world.NovMonth, targetValue: 5m);
 
         // Actual progress in Nov 2026
-        world.AddActualProgress(world.Teller, world.KpiHdv, world.NovMonth, new DateOnly(2026, 11, 5), value: 80m);
-        world.AddActualProgress(world.Teller, world.KpiCsat, world.NovMonth, new DateOnly(2026, 11, 6), value: 4.5m);
+        world.AddActualProgress(world.Other, world.KpiHdv, world.NovMonth, new DateOnly(2026, 11, 5), value: 80m);
+        world.AddActualProgress(world.Other, world.KpiCsat, world.NovMonth, new DateOnly(2026, 11, 6), value: 4.5m);
 
         // Previous Oct 2026 targets and actuals (achievement 76%)
-        world.AddTarget(world.Teller, world.KpiHdv, world.OctMonth, targetValue: 100m);
-        world.AddTarget(world.Teller, world.KpiCsat, world.OctMonth, targetValue: 5m);
-        world.AddActualProgress(world.Teller, world.KpiHdv, world.OctMonth, new DateOnly(2026, 10, 15), value: 76m);
-        world.AddActualProgress(world.Teller, world.KpiCsat, world.OctMonth, new DateOnly(2026, 10, 20), value: 3.8m);
+        world.AddTarget(world.Other, world.KpiHdv, world.OctMonth, targetValue: 100m);
+        world.AddTarget(world.Other, world.KpiCsat, world.OctMonth, targetValue: 5m);
+        world.AddActualProgress(world.Other, world.KpiHdv, world.OctMonth, new DateOnly(2026, 10, 15), value: 76m);
+        world.AddActualProgress(world.Other, world.KpiCsat, world.OctMonth, new DateOnly(2026, 10, 20), value: 3.8m);
 
         await world.SaveAsync();
 
         var service = world.CreateService();
-        var result = await service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto("MONTH"));
+        var result = await service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto("MONTH"));
 
-        Assert.Equal("TELLER", result.Role);
+        Assert.Equal("OTHER", result.Role);
         Assert.Equal("Hiệu suất tháng 11", result.CardTitle);
         Assert.Equal("2026-11", result.Period.Code);
         Assert.Equal("MONTH", result.Period.PeriodType);
@@ -157,7 +157,7 @@ public sealed class MyDashboardServiceTests
 
         var service = world.CreateService();
         await Assert.ThrowsAsync<ValidationException>(() =>
-            service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto(PeriodId: dayPeriod.Id)));
+            service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto(PeriodId: dayPeriod.Id)));
     }
 
     [Fact]
@@ -166,35 +166,34 @@ public sealed class MyDashboardServiceTests
         using var world = await TestWorld.CreateAsync(TestDate);
         var service = world.CreateService();
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto(PeriodId: Guid.NewGuid())));
+            service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto(PeriodId: Guid.NewGuid())));
     }
 
     [Fact]
     public async Task LockedOrUnknownAccount_ThrowsForbiddenException()
     {
         using var world = await TestWorld.CreateAsync(TestDate);
-        world.TellerAccount.IsLocked = true;
+        world.OtherAccount.IsLocked = true;
         await world.SaveAsync();
 
         var service = world.CreateService();
         await Assert.ThrowsAsync<ForbiddenException>(() =>
-            service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto()));
+            service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto()));
     }
 
     [Fact]
-    public async Task Teller_BehindPacing_WhenActualProgressLow()
+    public async Task OtherRole_BehindPacing_WhenActualProgressLow()
     {
         using var world = await TestWorld.CreateAsync(TestDate);
-        world.AddTarget(world.Teller, world.KpiHdv, world.NovMonth, targetValue: 100m);
-        // Only 10m actual progress by day 6 on 60% weighted criteria -> current rate is 6% (expected is 29%)
-        world.AddActualProgress(world.Teller, world.KpiHdv, world.NovMonth, new DateOnly(2026, 11, 5), value: 10m);
+        world.AddTarget(world.Other, world.KpiHdv, world.NovMonth, targetValue: 100m);
+        world.AddActualProgress(world.Other, world.KpiHdv, world.NovMonth, new DateOnly(2026, 11, 5), value: 10m);
         await world.SaveAsync();
 
         var service = world.CreateService();
-        var result = await service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto("MONTH"));
+        var result = await service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto("MONTH"));
 
-        Assert.Equal("TELLER", result.Role);
-        Assert.Equal(6m, result.CurrentRate);
+        Assert.Equal("OTHER", result.Role);
+        Assert.Equal(10m, result.CurrentRate);
         Assert.Equal("BEHIND", result.PacingStatus);
         Assert.Equal("Chậm nhịp", result.PacingStatusLabel);
         Assert.Equal(29m, result.ExpectedRateToday);
@@ -206,7 +205,7 @@ public sealed class MyDashboardServiceTests
         using var world = await TestWorld.CreateAsync(TestDate);
         // No targets or actuals added
         var service = world.CreateService();
-        var result = await service.GetMyProgressCardAsync(world.TellerAccount.Id, new MyProgressCardQueryDto("MONTH"));
+        var result = await service.GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto("MONTH"));
 
         Assert.Equal(0m, result.CurrentRate);
         Assert.Equal("BEHIND", result.PacingStatus);
@@ -220,9 +219,9 @@ public sealed class MyDashboardServiceTests
     {
         public AppDbContext Db { get; }
         public DateTimeOffset Clock { get; }
-        public Employee Teller { get; }
+        public Employee Other { get; }
         public Employee Sales { get; }
-        public Account TellerAccount { get; }
+        public Account OtherAccount { get; }
         public Account SalesAccount { get; }
         public KpiDefinition KpiHdv { get; }
         public KpiDefinition KpiCsat { get; }
@@ -234,9 +233,9 @@ public sealed class MyDashboardServiceTests
         private TestWorld(
             AppDbContext db,
             DateTimeOffset clock,
-            Employee teller,
+            Employee other,
             Employee sales,
-            Account tellerAccount,
+            Account otherAccount,
             Account salesAccount,
             KpiDefinition kpiHdv,
             KpiDefinition kpiCsat,
@@ -247,9 +246,9 @@ public sealed class MyDashboardServiceTests
         {
             Db = db;
             Clock = clock;
-            Teller = teller;
+            Other = other;
             Sales = sales;
-            TellerAccount = tellerAccount;
+            OtherAccount = otherAccount;
             SalesAccount = salesAccount;
             KpiHdv = kpiHdv;
             KpiCsat = kpiCsat;
@@ -277,11 +276,11 @@ public sealed class MyDashboardServiceTests
             };
             db.Departments.Add(dept);
 
-            var posTeller = new JobPosition
+            var posOther = new JobPosition
             {
                 Id = Guid.NewGuid(),
-                Code = JobPositionCodes.Teller,
-                Title = "Giao dịch viên",
+                Code = JobPositionCodes.Qa,
+                Title = "Kiểm soát chất lượng",
                 Status = RecordStatus.Active,
                 UpdatedAt = clock
             };
@@ -293,16 +292,16 @@ public sealed class MyDashboardServiceTests
                 Status = RecordStatus.Active,
                 UpdatedAt = clock
             };
-            db.JobPositions.AddRange(posTeller, posSales);
+            db.JobPositions.AddRange(posOther, posSales);
 
-            var empTeller = new Employee
+            var empOther = new Employee
             {
                 Id = Guid.NewGuid(),
                 EmployeeCode = "NV01",
                 FullName = "Nguyễn Minh Anh",
-                Email = "teller@bpms.com",
+                Email = "qa@bpms.com",
                 DepartmentId = dept.Id,
-                JobPositionId = posTeller.Id,
+                JobPositionId = posOther.Id,
                 Status = EmployeeStatus.Active,
                 UpdatedAt = clock
             };
@@ -317,14 +316,14 @@ public sealed class MyDashboardServiceTests
                 Status = EmployeeStatus.Active,
                 UpdatedAt = clock
             };
-            db.Employees.AddRange(empTeller, empSales);
+            db.Employees.AddRange(empOther, empSales);
 
-            var accTeller = new Account
+            var accOther = new Account
             {
                 Id = Guid.NewGuid(),
-                Username = "teller@bpms.com",
+                Username = "qa@bpms.com",
                 PasswordHash = "hash",
-                EmployeeId = empTeller.Id,
+                EmployeeId = empOther.Id,
                 IsLocked = false,
                 UpdatedAt = clock
             };
@@ -337,7 +336,7 @@ public sealed class MyDashboardServiceTests
                 IsLocked = false,
                 UpdatedAt = clock
             };
-            db.Accounts.AddRange(accTeller, accSales);
+            db.Accounts.AddRange(accOther, accSales);
 
             var kpiGroup = new KpiGroup
             {
@@ -376,24 +375,24 @@ public sealed class MyDashboardServiceTests
             };
             db.KpiDefinitions.AddRange(kpiHdv, kpiCsat);
 
-            // Teller evaluation profile
-            var profileTeller = new EvaluationProfile
+            // Standard evaluation profile
+            var profileOther = new EvaluationProfile
             {
                 Id = Guid.NewGuid(),
-                JobPositionId = posTeller.Id,
-                Code = "EP-TELLER",
-                Name = "Profile Teller",
+                JobPositionId = posOther.Id,
+                Code = "EP-QA",
+                Name = "Profile QA",
                 Version = 1,
                 EffectiveFrom = new DateOnly(2026, 1, 1),
                 Status = EvaluationProfileStatus.Active,
                 UpdatedAt = clock
             };
-            db.EvaluationProfiles.Add(profileTeller);
+            db.EvaluationProfiles.Add(profileOther);
 
             var itemHdv = new EvaluationProfileItem
             {
                 Id = Guid.NewGuid(),
-                EvaluationProfileId = profileTeller.Id,
+                EvaluationProfileId = profileOther.Id,
                 KpiDefinitionId = kpiHdv.Id,
                 Name = "Huy động vốn",
                 WeightPercent = 60m,
@@ -403,7 +402,7 @@ public sealed class MyDashboardServiceTests
             var itemCsat = new EvaluationProfileItem
             {
                 Id = Guid.NewGuid(),
-                EvaluationProfileId = profileTeller.Id,
+                EvaluationProfileId = profileOther.Id,
                 KpiDefinitionId = kpiCsat.Id,
                 Name = "Chất lượng dịch vụ",
                 WeightPercent = 40m,
@@ -459,7 +458,7 @@ public sealed class MyDashboardServiceTests
 
             await db.SaveChangesAsync();
 
-            return new TestWorld(db, clock, empTeller, empSales, accTeller, accSales, kpiHdv, kpiCsat, oct, nov, q3, q4);
+            return new TestWorld(db, clock, empOther, empSales, accOther, accSales, kpiHdv, kpiCsat, oct, nov, q3, q4);
         }
 
         public TargetAssignment AddTarget(Employee emp, KpiDefinition kpi, EvaluationPeriod period, decimal targetValue)

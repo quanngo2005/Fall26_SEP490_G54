@@ -32,6 +32,7 @@ export const SYSTEM_PARAMETER_KEYS = [
   'targetImportMaxFileMb',
   'importMaxRows',
   'maxTransactionsPerWork',
+  'reconcilePendingDays',
   'handoverThresholdVnd',
   'importFormats',
   'perfAttentionDropPoints',

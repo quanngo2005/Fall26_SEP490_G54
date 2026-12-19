@@ -45,6 +45,7 @@ public sealed class BranchYearTargetCommitter(IUnitOfWork uow)
                     ParentAssignmentId = null,
                     SplitDimension = null,
                     TargetValue = targetValue,
+                    ValueSource = TargetValueSources.Imported,
                     Version = 1,
                     Status = TargetAssignmentStatus.Draft,
                     CreatedAt = now,
@@ -55,13 +56,15 @@ public sealed class BranchYearTargetCommitter(IUnitOfWork uow)
                 continue;
             }
 
-            if (existing.TargetValue == targetValue)
+            // a KPI picked in the year plan with no number yet (stored as 0) gets its first number from the file
+            if (existing.TargetValue == targetValue && existing.ValueSource != TargetValueSources.Empty)
             {
                 unchanged++;
                 continue;
             }
 
             existing.TargetValue = targetValue;
+            existing.ValueSource = TargetValueSources.Imported;
             updated++;
 
             var children = await uow.TargetAssignments.GetCurrentChildrenAsync(existing.Id, ct);

@@ -1,0 +1,146 @@
+/**
+ * Numbers typed on the year plan: money is typed in the unit the BM picked (D6) and stored in VND; a cell also takes a
+ * formula (`=TT26*1,1`, `=CN*30%`, `+10%`). Vietnamese grouping: "." thousands, "," decimals.
+ */
+import { isMoneyUnit } from './plan-engine';
+
+export type MoneyUnit = 'dong' | 'nghin' | 'trieu' | 'ty';
+
+export const MONEY_UNITS: readonly MoneyUnit[] = ['dong', 'nghin', 'trieu', 'ty'];
+export const MONEY_FACTOR: Readonly<Record<MoneyUnit, number>> = {
+  dong: 1,
+  nghin: 1e3,
+  trieu: 1e6,
+  ty: 1e9,
+};
+export const ROUND_STEPS: readonly number[] = [1e6, 1e7, 1e8, 1e9];
+
+/** Raw units per typed unit for a KPI: the money factor for VND, 1 otherwise. */
+export const scaleOf = (unit: string, money: MoneyUnit): number =>
+  isMoneyUnit(unit) ? MONEY_FACTOR[money] : 1;
+
+const grouping = (digits: number) =>
+  new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+
+/** Value as typed in a cell (no unit), e.g. 2.681.855 or 4,6. Empty for null. */
+export function toInput(value: number | null, unit: string, money: MoneyUnit): string {
+  if (value === null) {
+    return '';
+  }
+  return grouping(isMoneyUnit(unit) ? 3 : 4).format(value / scaleOf(unit, money));
+}
+
+/** Typed text to a raw value: null when empty, undefined when unreadable or negative. */
+export function fromInput(text: string, unit: string, money: MoneyUnit): number | null | undefined {
+  const t = text.trim().replace(/\./g, '').replace(',', '.');
+  if (t === '') {
+    return null;
+  }
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) {
+    return undefined;
+  }
+  const scaled = n * scaleOf(unit, money);
+  return isMoneyUnit(unit) ? Math.round(scaled) : Math.round(scaled * 1e4) / 1e4;
+}
+
+export const isFormula = (text: string): boolean =>
+  /^\s*=/.test(text) || /^\s*[+-]\s*\d+([.,]\d+)?\s*%\s*$/.test(text);
+
+export type FormulaResult =
+  | { value: number }
+  | { error: 'unknownName' | 'missingValue' | 'syntax' | 'invalid'; name?: string };
+
+/**
+ * Evaluates a formula. Names (`TT26`, `MT26`, `CN`, `NAM`…) come from `vars` in raw units and are converted to the
+ * typed unit, so `=TT26+500` adds 500 triệu when money is typed in triệu. `+10%` is `=TT26*(1+10%)`.
+ */
+export function evaluate(
+  text: string,
+  vars: Readonly<Record<string, number | null>>,
+  scale: number,
+): FormulaResult {
+  let expr = text.trim();
+  if (!expr.startsWith('=')) {
+    expr = `=TT26*(1${expr.replace(/\s/g, '')})`;
+  }
+  expr = expr.slice(1).toUpperCase().replace(/,/g, '.');
+  const state: { failure: FormulaResult | null } = { failure: null };
+  expr = expr.replace(/[A-Z][A-Z0-9]*/g, (name) => {
+    if (!(name in vars)) {
+      state.failure ??= { error: 'unknownName', name };
+      return '0';
+    }
+    const value = vars[name];
+    if (value === null || value === undefined) {
+      state.failure ??= { error: 'missingValue', name };
+      return '0';
+    }
+    return `(${(value / scale).toFixed(8)})`;
+  });
+  expr = expr.replace(/(\d+(?:\.\d+)?)\s*%/g, '($1/100)');
+  if (state.failure) {
+    return state.failure;
+  }
+  const result = calculate(expr);
+  if (result === null) {
+    return { error: 'syntax' };
+  }
+  if (!Number.isFinite(result) || result < 0) {
+    return { error: 'invalid' };
+  }
+  const shown = Math.round(result * 1e4) / 1e4;
+  return { value: scale > 1 ? Math.round(shown * scale) : shown };
+}
+
+/** Arithmetic only (+ - * / and brackets), parsed by hand: no `eval` / `Function`. */
+function calculate(expr: string): number | null {
+  const tokens = expr.match(/\d+(?:\.\d+)?|[()+\-*/]/g);
+  if (!tokens || tokens.join('') !== expr.replace(/\s/g, '')) {
+    return null;
+  }
+  let i = 0;
+  const peek = () => tokens[i];
+  const factor = (): number | null => {
+    const t = tokens[i++];
+    if (t === '-') {
+      const v = factor();
+      return v === null ? null : -v;
+    }
+    if (t === '(') {
+      const v = additive();
+      return tokens[i++] === ')' ? v : null;
+    }
+    return t !== undefined && /^\d/.test(t) ? Number(t) : null;
+  };
+  const term = (): number | null => {
+    let v = factor();
+    while (v !== null && (peek() === '*' || peek() === '/')) {
+      const op = tokens[i++];
+      const r = factor();
+      if (r === null) {
+        return null;
+      }
+      v = op === '*' ? v * r : v / r;
+    }
+    return v;
+  };
+  const additive = (): number | null => {
+    let v = term();
+    while (v !== null && (peek() === '+' || peek() === '-')) {
+      const op = tokens[i++];
+      const r = term();
+      if (r === null) {
+        return null;
+      }
+      v = op === '+' ? v + r : v - r;
+    }
+    return v;
+  };
+  const value = additive();
+  return i === tokens.length ? value : null;
+}
+
+/** Change of `now` against `base` in percent; null without a positive base. */
+export const pctOf = (now: number | null, base: number | null): number | null =>
+  now === null || base === null || !(base > 0) ? null : (now / base - 1) * 100;

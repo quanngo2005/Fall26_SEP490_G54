@@ -1,4 +1,12 @@
-import { Component, DestroyRef, inject, output, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  inject,
+  output,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, debounceTime, EMPTY, Subject, switchMap } from 'rxjs';
@@ -28,6 +36,8 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
   private readonly campaigns = inject(CampaignService);
   private readonly employees = inject(EmployeeService);
   private readonly workTypeApi = inject(WorkTypeService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly employeeSearch = new Subject<string>();
 
   readonly closed = output<void>();
@@ -52,19 +62,18 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
 
   constructor() {
     super();
-    const destroyRef = inject(DestroyRef);
     this.campaigns
       .objectives()
       .pipe(
         catchError(() => EMPTY),
-        takeUntilDestroyed(destroyRef),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((objectives) => this.objectives.set(objectives));
     this.workTypeApi
       .list({ pageSize: 100 })
       .pipe(
         catchError(() => EMPTY),
-        takeUntilDestroyed(destroyRef),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((page) =>
         this.workTypes.set(page.items.filter((workType) => workType.status === 'ACTIVE')),
@@ -79,9 +88,14 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
                 .pipe(catchError(() => EMPTY))
             : [null],
         ),
-        takeUntilDestroyed(destroyRef),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((page) => this.matches.set(page?.items ?? []));
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    this.close();
   }
 
   protected close(): void {
@@ -116,6 +130,7 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
     if (this.saving()) return;
     if (!this.isValid()) {
       this.error.set(this.localization.campaign.form.invalid);
+      this.scrollBodyToTop();
       return;
     }
     this.saving.set(true);
@@ -131,13 +146,22 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
         workTypeIds: this.workTypeIds(),
         participantEmployeeIds: this.participants().map((employee) => employee.id),
       })
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (campaign) => this.created.emit(campaign.id),
         error: (error: unknown) => {
           this.saving.set(false);
           this.error.set(serverMessage(error) ?? this.localization.campaign.genericError);
+          this.scrollBodyToTop();
         },
       });
+  }
+
+  private scrollBodyToTop(): void {
+    this.host.nativeElement.querySelector<HTMLElement>('.modal-body')?.scrollTo({
+      top: 0,
+      behavior: 'smooth',
+    });
   }
 
   private isValid(): boolean {

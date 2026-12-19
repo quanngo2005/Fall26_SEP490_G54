@@ -214,11 +214,11 @@ public sealed class WorkTypeServiceTests
             var created = await service.CreateWorkTypeAsync(dto);
 
             Assert.Equal("TD_PLATINUM", created.ProductCode);
-            Assert.Equal(1.5m, created.Kpis[0].Multiplier);
+            Assert.Equal(1m, created.Kpis[0].Multiplier);
 
             var fetched = await service.GetWorkTypeByIdAsync(created.Id);
             Assert.Equal("TD_PLATINUM", fetched!.ProductCode);
-            Assert.Equal(1.5m, fetched.Kpis[0].Multiplier);
+            Assert.Equal(1m, fetched.Kpis[0].Multiplier);
         }
     }
 

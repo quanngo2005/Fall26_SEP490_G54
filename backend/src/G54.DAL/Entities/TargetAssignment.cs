@@ -53,6 +53,20 @@ public partial class TargetAssignment
 
     public Guid? ChangedByEmployeeId { get; set; }
 
+    /// <summary>
+    /// Where a DRAFT year-plan value came from (<see cref="TargetValueSources"/>): typed by the user, filled by the
+    /// suggestion engine, imported from Excel, or still empty (a KPI picked for the year with no number yet, stored as 0).
+    /// Null for rows written before the year-plan screen.
+    /// </summary>
+    public string? ValueSource { get; set; }
+
+    /// <summary>
+    /// <see cref="TargetKinds.Primary"/> (the part that adds up to the BM's number) or <see cref="TargetKinds.Secondary"/>
+    /// (a DM stretch target on top of it). The children-sum trigger only adds up children of the parent's kind, and
+    /// the model's query filter returns primary rows unless a query asks for the secondary ones.
+    /// </summary>
+    public string TargetKind { get; set; } = TargetKinds.Primary;
+
     public virtual ICollection<ActualProgress> ActualProgresses { get; set; } = new List<ActualProgress>();
 
     public virtual BusinessObjective? BusinessObjective { get; set; }

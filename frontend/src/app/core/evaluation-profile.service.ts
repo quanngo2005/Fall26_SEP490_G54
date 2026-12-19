@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
+import { BulkSubmitResult } from './batch-submit.models';
 import {
   EvaluationProfileCreatePayload,
   EvaluationProfileDetail,
@@ -56,6 +57,20 @@ export class EvaluationProfileService {
     return this.http
       .post<ApiResponse<unknown>>(`${this.url}/${encodeURIComponent(id)}/reject`, { reason })
       .pipe(map((response) => this.ensureSuccess(response)));
+  }
+
+  submitForApproval(id: string): Observable<void> {
+    return this.http
+      .patch<ApiResponse<unknown>>(`${this.url}/${encodeURIComponent(id)}/status`, {
+        status: 'PENDING_APPROVAL',
+      })
+      .pipe(map((response) => this.ensureSuccess(response)));
+  }
+
+  submitBatch(ids: readonly string[]): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/submit-batch`, { ids: [...ids] })
+      .pipe(map((response) => this.unwrap(response)));
   }
 
   private ensureSuccess(response: ApiResponse<unknown>): void {

@@ -19,6 +19,7 @@ public sealed class RiskEventService(
     INotifier? notifier = null) : IRiskEventService
 {
     private const int MaxEventTypeLength = 50;
+    private const int MaxWorkCodeLength = 50;
     private const int MaxDescriptionLength = 2000;
 
     private static readonly Action<ILogger, string, Guid, Guid, Guid, Exception?> LogAction =
@@ -31,9 +32,8 @@ public sealed class RiskEventService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var now = time.GetUtcNow();
-        var (employeeId, eventType, description, severity, occurredAt) = Validate(request, now);
+        var (employeeId, eventType, description, severity, occurredAt, workCode) = Validate(request, now);
         var caller = await ResolveCallerAsync(userId, cancellationToken);
-        var workId = await ResolveWorkAsync(request.WorkCode, cancellationToken);
         if (employeeId == caller.Id)
         {
             throw new ForbiddenException("Bạn không thể ghi nhận sự kiện rủi ro cho chính mình.");
@@ -41,6 +41,21 @@ public sealed class RiskEventService(
 
         var subject = await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken)
             ?? throw new NotFoundException("Nhân viên", employeeId);
+        var workId = await ResolveWorkAsync(workCode, cancellationToken);
+
+        // One occurrence is penalised once: a live (not dismissed, not reversed) event of the same type at the same
+        // moment for the same employee is a duplicate, e.g. a double click or the same mismatch recorded twice.
+        var duplicate = await db.RiskEvents.AsNoTracking().AnyAsync(
+            r => r.EmployeeId == employeeId
+                && r.EventType == eventType
+                && r.OccurredAt == occurredAt
+                && r.Status != RiskEventStatus.Dismissed
+                && r.ReversedAt == null,
+            cancellationToken);
+        if (duplicate)
+        {
+            throw new ConflictException("Sự kiện rủi ro cùng nhân viên, loại và thời điểm đã được ghi nhận.");
+        }
 
         var riskEvent = new RiskEvent
         {
@@ -199,28 +214,28 @@ public sealed class RiskEventService(
         return contribution;
     }
 
-    private async Task<Guid?> ResolveWorkAsync(string? workCode, CancellationToken cancellationToken)
+    private async Task<Guid> ResolveWorkAsync(string workCode, CancellationToken cancellationToken)
     {
-        var code = workCode?.Trim();
-        if (string.IsNullOrEmpty(code))
-        {
-            return null;
-        }
-
-        return await db.Works.AsNoTracking().Where(w => w.Code == code).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(cancellationToken)
-            ?? throw new ValidationException($"Không tìm thấy công việc có mã '{code}'.");
+        return await db.Works.AsNoTracking().Where(w => w.Code == workCode).Select(w => (Guid?)w.Id).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ValidationException($"Không tìm thấy công việc có mã '{workCode}'.");
     }
 
-    private static (Guid EmployeeId, string EventType, string Description, RiskEventSeverity Severity, DateTimeOffset OccurredAt) Validate(
+    private static (Guid EmployeeId, string EventType, string Description, RiskEventSeverity Severity, DateTimeOffset OccurredAt, string WorkCode) Validate(
         CreateRiskEventRequestDto request,
         DateTimeOffset now)
     {
         var errors = new List<string>();
         var eventType = request.EventType?.Trim();
         var description = request.Description?.Trim();
+        var workCode = request.WorkCode?.Trim();
         if (request.EmployeeId is null || request.EmployeeId == Guid.Empty)
         {
             errors.Add("Nhân viên bị ghi nhận (employeeId) là bắt buộc.");
+        }
+
+        if (string.IsNullOrEmpty(workCode) || workCode.Length > MaxWorkCodeLength)
+        {
+            errors.Add($"Mã công việc (workCode) là bắt buộc, tối đa {MaxWorkCodeLength} ký tự.");
         }
 
         if (string.IsNullOrEmpty(eventType) || eventType.Length > MaxEventTypeLength)
@@ -259,7 +274,7 @@ public sealed class RiskEventService(
         }
 
         // Npgsql only writes timestamptz values with offset 0; the client sends its own offset (the screens send +07:00).
-        return (request.EmployeeId!.Value, eventType!, description!, severity!.Value, request.OccurredAt!.Value.ToUniversalTime());
+        return (request.EmployeeId!.Value, eventType!, description!, severity!.Value, request.OccurredAt!.Value.ToUniversalTime(), workCode!);
     }
 
     private async Task<Employee> ResolveCallerAsync(Guid userId, CancellationToken cancellationToken)

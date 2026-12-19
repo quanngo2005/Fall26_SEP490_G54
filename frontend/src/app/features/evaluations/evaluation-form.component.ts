@@ -13,10 +13,21 @@ import {
   EvaluationFormModel,
   EvaluationPeriodOption,
   SubmitEvaluationRequest,
+  EvaluationKpiItem,
+  FocusKpiSummary,
 } from '../../core/evaluation.models';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
-import { UiSelectComponent, StatusBadgeComponent } from '../../shared/ui';
+import {
+  MetricCardComponent,
+  UiSelectComponent,
+  StatusBadgeComponent,
+  RiskSummaryCardComponent,
+  CompareSliderComponent,
+  ComparePeriodMode,
+} from '../../shared/ui';
+import { RankingFocusKpiCardComponent } from './department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
+import { findPreviousPeriod, findSameLastYearPeriod } from '../../core/period-options';
 import { serverMessage } from '../campaigns/campaign.utils';
 import { saveFile } from '../performance-dashboard/performance-page';
 
@@ -37,6 +48,10 @@ const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
     AppNumberPipe,
     UiSelectComponent,
     StatusBadgeComponent,
+    MetricCardComponent,
+    RiskSummaryCardComponent,
+    CompareSliderComponent,
+    RankingFocusKpiCardComponent,
   ],
   templateUrl: './evaluation-form.component.html',
   styleUrls: [
@@ -45,15 +60,22 @@ const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
     './evaluation-form.component.scss',
     './evaluation-form.layout.scss',
     './evaluations.layout.scss',
-    './evaluations.metric-cards.scss',
+    '../../shared/ui/metric-cards.scss',
+    '../../shared/ui/side-cards.scss',
   ],
 })
 export class EvaluationFormComponent extends LocalizedComponent {
+  protected isVnd(unit: string | null | undefined): boolean {
+    const normalized = unit?.toUpperCase();
+    return normalized === 'VND' || normalized === 'VNĐ';
+  }
+
   private readonly router = inject(Router);
   private readonly evaluationService = inject(EvaluationService);
   private readonly formTarget = inject(EvaluationFormTargetService);
   private readonly destroyRef = inject(DestroyRef);
   private formRequest?: Subscription;
+  private focusKpiRequest?: Subscription;
   private rosterRequest?: Subscription;
   private periodsRequest?: Subscription;
   private exportRequest?: Subscription;
@@ -61,6 +83,8 @@ export class EvaluationFormComponent extends LocalizedComponent {
   private rosterKey = '';
 
   readonly form = signal<EvaluationFormModel | null>(null);
+  readonly focusKpiIds = signal<ReadonlySet<string>>(new Set());
+  readonly focusKpis = signal<FocusKpiSummary[]>([]);
   readonly maxCommentLength = computed(() => this.form()?.formSettings.maxCommentLength ?? null);
   readonly periods = signal<EvaluationPeriodOption[]>([]);
   readonly selectedEmployeeId = signal<string | null>(null);
@@ -92,6 +116,25 @@ export class EvaluationFormComponent extends LocalizedComponent {
     const type = this.selectedPeriodType();
     return this.periodOptions().filter((period) => period.periodType === type);
   });
+  readonly compareMode = signal<ComparePeriodMode>('PREVIOUS');
+
+  readonly currentPeriod = computed(() => {
+    const p = this.form()?.period;
+    if (!p) return null;
+    return this.periodOptions().find((opt) => opt.id === p.id) ?? null;
+  });
+
+  readonly previousPeriod = computed(() =>
+    findPreviousPeriod(this.currentPeriod(), this.compareOptions()),
+  );
+
+  readonly sameLastYearPeriod = computed(() =>
+    findSameLastYearPeriod(this.currentPeriod(), this.periodOptions()),
+  );
+
+  readonly hasPreviousPeriod = computed(() => !!this.previousPeriod());
+  readonly hasSameLastYearPeriod = computed(() => !!this.sameLastYearPeriod());
+
   readonly compareOptions = computed<EvaluationPeriodOption[]>(
     () => this.form()?.compareOptions ?? [],
   );
@@ -166,12 +209,20 @@ export class EvaluationFormComponent extends LocalizedComponent {
     }),
   );
 
-  readonly weightedPillText = computed(() => {
-    const previous = this.form()?.previousPeriod;
-    if (!previous || previous.scoreDifference === null)
-      return this.localization.evaluations.emptyValue;
-    const sign = previous.scoreDifference > 0 ? '+' : previous.scoreDifference < 0 ? '-' : '';
-    return `${sign}${this.i18n.formatNumber(Math.abs(previous.scoreDifference), 2)}`;
+  readonly scorePillText = computed(() => {
+    const difference = this.form()?.previousPeriod?.scoreDifference ?? null;
+    if (difference === null) return null;
+    const sign = difference > 0 ? '+' : difference < 0 ? '-' : '';
+    return `${sign}${this.i18n.formatNumber(Math.abs(difference), 2)}`;
+  });
+
+  readonly scorePillClass = computed(() =>
+    (this.form()?.previousPeriod?.scoreDifference ?? 0) < 0 ? 'pill-warning' : 'pill-success',
+  );
+
+  readonly tierPillText = computed(() => {
+    const tier = this.form()?.currentEvaluation.finalTierCode;
+    return tier ? this.i18n.translate('evaluationForm.proposedTier', { tier }) : null;
   });
 
   readonly criteriaPillText = computed(() => {
@@ -280,6 +331,30 @@ export class EvaluationFormComponent extends LocalizedComponent {
     return 'tone-bad';
   }
 
+  /** KPI points are on the 100-point scale, so the tone follows the baseline flag, not the % thresholds. */
+  kpiPointsToneClass(item: { isBaselineMet?: boolean; isIncentiveEligible?: boolean }): string {
+    return item.isBaselineMet ? 'tone-good' : 'tone-bad';
+  }
+
+  /** The actual-points cell turns green once the KPI reaches its incentive cap. */
+  kpiCapToneClass(item: EvaluationKpiItem): string {
+    return item.isIncentiveEligible ? 'tone-good' : '';
+  }
+
+  /** Actual / target in the KPI's own unit, e.g. "22 / 20 account". */
+  kpiActualTarget(item: EvaluationKpiItem): string {
+    const empty = this.localization.evaluations.emptyValue;
+    const format = (value: number | null): string =>
+      value === null
+        ? empty
+        : this.isVnd(item.unit)
+          ? this.i18n.formatBillion(value)
+          : String(value);
+    const actual = format(item.actualValue);
+    const target = format(item.targetValue);
+    return `${actual} / ${target} ${item.unit}`.trim();
+  }
+
   onPrev(): void {
     this.openRosterEntry(this.rosterIndex() - 1);
   }
@@ -315,9 +390,17 @@ export class EvaluationFormComponent extends LocalizedComponent {
   onPeriodTypeChange(value: string): void {
     const nextType = value as PeriodTypeFilter;
     this.selectedPeriodType.set(nextType);
-    const firstMatching = this.periodOptions().find((p) => p.periodType === nextType);
-    if (firstMatching) {
-      this.switchPeriod(firstMatching.id);
+    const matching = this.periodOptions().filter((p) => p.periodType === nextType);
+    const now = new Date();
+    const today = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-');
+    const current = matching.find((p) => p.startDate <= today && today <= p.endDate);
+    const targetPeriod = current ?? matching.find((p) => p.isActive) ?? matching[0];
+    if (targetPeriod) {
+      this.switchPeriod(targetPeriod.id);
     }
   }
 
@@ -331,6 +414,12 @@ export class EvaluationFormComponent extends LocalizedComponent {
     this.exporting.set(false);
     this.selectedComparePeriodId.set(compareId);
     this.loadForm(this.evaluationService.form(employeeId, periodId, compareId));
+  }
+
+  onCompareModeChanged(mode: ComparePeriodMode): void {
+    this.compareMode.set(mode);
+    const target = mode === 'SAME_LAST_YEAR' ? this.sameLastYearPeriod() : this.previousPeriod();
+    this.onCompareChange(target?.id ?? '');
   }
 
   onExportExcel(): void {
@@ -423,6 +512,7 @@ export class EvaluationFormComponent extends LocalizedComponent {
         this.commentInput.set(form.currentEvaluation.comment ?? '');
         this.loading.set(false);
         this.loadRoster(form);
+        this.loadFocusKpis(form.period.id);
       },
       error: (error: unknown) => {
         const status = error instanceof HttpErrorResponse ? error.status : null;
@@ -439,6 +529,48 @@ export class EvaluationFormComponent extends LocalizedComponent {
         this.loading.set(false);
       },
     });
+  }
+
+  private loadFocusKpis(periodId: string): void {
+    this.focusKpiRequest?.unsubscribe();
+    this.focusKpiRequest = this.evaluationService
+      .getPeriodFocusKpis(periodId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.focusKpis.set(result.focusKpis);
+          this.focusKpiIds.set(new Set(result.focusKpis.map((kpi) => kpi.id)));
+        },
+        error: () => {
+          this.focusKpis.set([]);
+          this.focusKpiIds.set(new Set());
+        },
+      });
+  }
+
+  isFocusKpi(item: EvaluationKpiItem): boolean {
+    return this.focusKpiIds().has(item.kpiDefinitionId);
+  }
+
+  /** Capped KPIs show the points they kept; the points before the cap appear on hover. */
+  kpiCapTitle(item: EvaluationKpiItem): string | null {
+    if (!item.isIncentiveEligible || item.weightedActualPoints == null) return null;
+    return `${this.localization.evaluationForm.capTooltipPrefix} ${item.weightedActualPoints.toFixed(2)}`;
+  }
+
+  /** Score change against the compared period; null when there is nothing to compare. */
+  scoreDelta(item: EvaluationKpiItem): { value: number; text: string } | null {
+    if (item.componentScore === null || item.previousComponentScore == null) return null;
+    const value = item.componentScore - item.previousComponentScore;
+    const sign = value > 0 ? '▲ +' : value < 0 ? '▼ -' : '';
+    const text = `${sign}${this.i18n.formatNumber(Math.abs(value), 2)}`;
+    return { value, text };
+  }
+
+  cappedActualPoints(item: EvaluationKpiItem): number | null {
+    if (item.weightedActualPoints == null) return null;
+    if (!item.isIncentiveEligible || item.capPoints == null) return item.weightedActualPoints;
+    return Math.min(item.weightedActualPoints, item.capPoints);
   }
 
   /**

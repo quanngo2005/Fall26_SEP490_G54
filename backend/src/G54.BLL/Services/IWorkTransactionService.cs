@@ -9,8 +9,24 @@ public interface IWorkTransactionService
 
     Task<WorkTransactionsDto> AddAsync(Guid workId, Guid userId, AddWorkTransactionsRequestDto request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Records transaction codes on a lead Work being closed from My campaigns (CAMPAIGN_CONTRACT.md §5.5): shares
+    /// the validation/limit/duplicate/submit core with <see cref="AddAsync"/>, without the ownership check (the
+    /// caller already owns the customer row, not necessarily the Work's current assignee) or the lock check.
+    /// </summary>
+    Task<WorkTransactionsDto> AddForLeadCloseAsync(G54.DAL.Entities.Work work, IReadOnlyList<string> codes, CancellationToken ct = default);
+
     Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default);
 
-    /// <summary>Re-checks every IN_REVIEW code that appears in the import batch and counts how they ended up.</summary>
+    /// <summary>
+    /// Re-checks every IN_REVIEW code (and every code that timed out with NO_IMPORT_TIMEOUT) that now has an imported row,
+    /// and counts how they ended up.
+    /// </summary>
     Task<ReconcileSummaryDto> ReconcileBatchAsync(Guid batchId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Moves IN_REVIEW codes with no imported row after <c>reconcilePendingDays</c> to NOT_MATCHED / NO_IMPORT_TIMEOUT
+    /// and notifies the assignee and their manager. Returns how many codes timed out.
+    /// </summary>
+    Task<int> ExpireStaleInReviewAsync(DateTimeOffset now, CancellationToken ct = default);
 }

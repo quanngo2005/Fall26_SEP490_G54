@@ -25,6 +25,10 @@ public sealed class WorkTransactionService(
     private const string ReasonTransactionBeforeHandover = "TRANSACTION_BEFORE_HANDOVER";
     private const string ReasonReferrerMismatch = "REFERRER_MISMATCH";
     private const string ReasonReferrerNotCredited = "REFERRER_NOT_CREDITED";
+    private const int DefaultReconcilePendingDays = 7;
+
+    /// <summary>Reason of a code that waited longer than <c>reconcilePendingDays</c> without any imported Core Banking row.</summary>
+    public const string ReasonNoImportTimeout = "NO_IMPORT_TIMEOUT";
     private int MaxCodes => parameters?.Value.MaxTransactionsPerWork ?? DefaultMaxCodes;
 
     public async Task<WorkTransactionsDto> ListAsync(Guid workId, Guid userId, CancellationToken ct = default)
@@ -33,13 +37,37 @@ public sealed class WorkTransactionService(
         return await ToDtoAsync(work, ct);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToUpper() to SQL upper().")]
     public async Task<WorkTransactionsDto> AddAsync(
         Guid workId, Guid userId, AddWorkTransactionsRequestDto request, CancellationToken ct = default)
     {
         var work = await LoadOwnWorkAsync(workId, userId, ct);
-        var codes = (request.TransactionCodes ?? []).Select(NormalizeCode).Where(c => c.Length > 0).Distinct().ToList();
+        var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, ct);
+        if (leadStatus is not null && leadStatus != CampaignContactStatus.Closed)
+        {
+            throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await AddCoreAsync(work, request.TransactionCodes, ct);
+        return await ToDtoAsync(work, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<WorkTransactionsDto> AddForLeadCloseAsync(Work work, IReadOnlyList<string> codes, CancellationToken ct = default)
+    {
+        await AddCoreAsync(work, codes, ct);
+        return await ToDtoAsync(work, ct);
+    }
+
+    /// <summary>
+    /// Shared body of <see cref="AddAsync"/> / <see cref="AddForLeadCloseAsync"/>: validates the codes, the limit
+    /// and duplicates before the first <c>SaveChanges</c> (a rejected code leaves the Work unchanged), submits the
+    /// Work if it is not already SUBMITTED, then reconciles each new code against imported transactions.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToUpper() to SQL upper().")]
+    private async Task AddCoreAsync(Work work, IReadOnlyList<string>? requestedCodes, CancellationToken ct)
+    {
+        var codes = (requestedCodes ?? []).Select(NormalizeCode).Where(c => c.Length > 0).Distinct().ToList();
         if (codes.Count == 0 || codes.Any(c => c.Length > MaxCodeLength))
         {
             throw new ValidationException($"transactionCodes must hold 1+ codes of at most {MaxCodeLength} characters.");
@@ -51,7 +79,7 @@ public sealed class WorkTransactionService(
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
         }
 
-        if (await db.WorkTransactions.CountAsync(w => w.WorkId == workId, ct) + codes.Count > MaxCodes)
+        if (await db.WorkTransactions.CountAsync(w => w.WorkId == work.Id, ct) + codes.Count > MaxCodes)
         {
             throw new BusinessRuleException(ErrorCodes.WorkTransactionLimit, statusCode: StatusCodes.Status409Conflict);
         }
@@ -65,7 +93,7 @@ public sealed class WorkTransactionService(
         var added = codes.Select(c => new WorkTransaction
         {
             Id = Guid.NewGuid(),
-            WorkId = workId,
+            WorkId = work.Id,
             TransactionCode = c,
             Status = WorkTransactionStatus.InReview,
             CreatedAt = now,
@@ -89,7 +117,6 @@ public sealed class WorkTransactionService(
 
         await CompleteIfAllMatchedAsync(work, ct);
         await NotifyMismatchedAsync([(work, added)], ct);
-        return await ToDtoAsync(work, ct);
     }
 
     public async Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default)
@@ -100,6 +127,16 @@ public sealed class WorkTransactionService(
         if (item.Status == WorkTransactionStatus.Matched)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var leadStatus = await CampaignLeadWork.LeadStatusAsync(db.CampaignCustomers, work.Id, ct);
+        if (leadStatus is not null)
+        {
+            var isLastCode = await db.WorkTransactions.CountAsync(w => w.WorkId == workId, ct) <= 1;
+            if (leadStatus != CampaignContactStatus.Closed || isLastCode)
+            {
+                throw new BusinessRuleException(ErrorCodes.CampaignWorkLocked, statusCode: StatusCodes.Status409Conflict);
+            }
         }
 
         db.WorkTransactions.Remove(item);
@@ -122,7 +159,8 @@ public sealed class WorkTransactionService(
 
     /// <summary>
     /// Reconciles every IN_REVIEW code that now has an imported row (not only the codes of <paramref name="batchId"/>),
-    /// so a code left IN_REVIEW earlier (locked period, missing target) is retried by any later import.
+    /// so a code left IN_REVIEW earlier (locked period, missing target) is retried by any later import. A code that timed
+    /// out waiting for its row (NOT_MATCHED / <see cref="ReasonNoImportTimeout"/>) is retried too, so a late import still counts.
     /// Works and imported rows are loaded in bulk; each code is saved on its own.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
@@ -131,7 +169,8 @@ public sealed class WorkTransactionService(
     public async Task<ReconcileSummaryDto> ReconcileBatchAsync(Guid batchId, CancellationToken ct = default)
     {
         var pending = await db.WorkTransactions
-            .Where(w => w.Status == WorkTransactionStatus.InReview
+            .Where(w => (w.Status == WorkTransactionStatus.InReview
+                    || (w.Status == WorkTransactionStatus.NotMatched && w.Reason == ReasonNoImportTimeout))
                 && db.ImportedTransactions.Any(t => t.TransactionCode.ToUpper() == w.TransactionCode.ToUpper()))
             .OrderBy(w => w.CreatedAt)
             .ToListAsync(ct);
@@ -172,6 +211,44 @@ public sealed class WorkTransactionService(
             pending.Count(i => i.Status == WorkTransactionStatus.Matched),
             pending.Count(i => i.Status == WorkTransactionStatus.NotMatched),
             pending.Count(i => i.Status == WorkTransactionStatus.InReview));
+    }
+
+    /// <summary>
+    /// Turns IN_REVIEW codes that still have no imported Core Banking row after <c>reconcilePendingDays</c> (counted from
+    /// when the code was added) into NOT_MATCHED / <see cref="ReasonNoImportTimeout"/> and tells the assignee and their
+    /// manager. Codes waiting for another reason (locked period, missing target) already have their row and are left alone,
+    /// and so are codes of cancelled work. Returns how many codes timed out.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToUpper() to SQL upper().")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1862:Use StringComparison", Justification = "EF Core cannot translate string.Equals with StringComparison; upper() is translated to SQL.")]
+    public async Task<int> ExpireStaleInReviewAsync(DateTimeOffset now, CancellationToken ct = default)
+    {
+        var days = parameters?.Value.ReconcilePendingDays is > 0 and var configured ? configured : DefaultReconcilePendingDays;
+        var cutoff = now.AddDays(-days);
+        var stale = await db.WorkTransactions
+            .Include(w => w.Work)
+            .Where(w => w.Status == WorkTransactionStatus.InReview
+                && w.Reason == null
+                && w.CreatedAt <= cutoff
+                && w.Work.Status != WorkStatus.Cancelled
+                && !db.ImportedTransactions.Any(t => t.TransactionCode.ToUpper() == w.TransactionCode.ToUpper()))
+            .ToListAsync(ct);
+        if (stale.Count == 0)
+        {
+            return 0;
+        }
+
+        foreach (var item in stale)
+        {
+            Set(item, WorkTransactionStatus.NotMatched, ReasonNoImportTimeout, now);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await NotifyMismatchedAsync(
+            stale.GroupBy(s => s.WorkId).Select(g => (g.First().Work, (IReadOnlyCollection<WorkTransaction>)g.ToList())),
+            ct);
+        return stale.Count;
     }
 
     /// <summary>Transaction codes are compared trimmed and upper-cased (Core Banking codes are case-insensitive).</summary>

@@ -1,0 +1,80 @@
+/* Side panel of a quarter card: plan quarters, past reach, strongest quarter. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #e0e3e5;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+  h4 {
+    margin: 0;
+    font-size: 13.5px;
+  }
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  padding: 5px 4px;
+  border-top: 1px solid #f1f1f3;
+  text-align: left;
+}
+thead th {
+  border-top: 0;
+  background: #f8fafc;
+  color: #6b7178;
+  font-size: 11px;
+  font-weight: 600;
+}
+tfoot th,
+tfoot td {
+  border-top: 1px solid #e0e3e5;
+  font-weight: 700;
+}
+.nr {
+  text-align: right;
+}
+.up {
+  color: #0b7a2a;
+}
+.down {
+  color: #b3261e;
+}
+.shift {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-weight: 600;
+}
+small {
+  color: #6b7178;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f8fafc;
+  b {
+    font-size: 17px;
+  }
+  small {
+    font-size: 10.5px;
+  }
+}

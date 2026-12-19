@@ -27,10 +27,11 @@ public sealed class EvaluationProfileItemServiceTests
         var position = new JobPosition
         {
             Id = Guid.NewGuid(),
-            Code = "TELLER",
-            Title = "Teller",
+            Code = "QA",
+            Title = "Kiểm soát chất lượng",
             Status = RecordStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            KpiDefinitions = db.KpiDefinitions.ToList(),
         };
         db.JobPositions.Add(position);
         db.SaveChanges();
@@ -65,6 +66,7 @@ public sealed class EvaluationProfileItemServiceTests
             Direction = KpiDirection.HigherBetter,
             Status = KpiStatus.Active,
             UpdatedAt = DateTimeOffset.UtcNow,
+            JobPositions = db.JobPositions.ToList(),
         };
         db.KpiDefinitions.Add(kpi);
         db.SaveChanges();
@@ -89,8 +91,8 @@ public sealed class EvaluationProfileItemServiceTests
         params EvaluationProfileItemInputDto[] items) =>
         await service.CreateProfileAsync(new CreateEvaluationProfileDto
         {
-            Code = "TELLER",
-            Name = "Teller profile",
+            Code = "QA",
+            Name = "QA profile",
             JobPositionId = position.Id,
             EffectiveFrom = Jan1,
             Items = [.. items],

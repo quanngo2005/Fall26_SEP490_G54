@@ -3,8 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
-import { AppealListItem, AppealStatus } from '../../core/appeal.models';
+import { AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
+import { canSubmitWorkAppealsToHeadOffice, isQaOnlyReviewer } from '../../core/appeal-queue.guard';
+import { AuthService } from '../../core/auth.service';
 import { EmployeeJobPositionOption } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { EvaluationPeriodOption } from '../../core/evaluation.models';
@@ -19,7 +21,15 @@ import {
   TablePaginationComponent,
   UiSelectComponent,
 } from '../../shared/ui';
-import { appealCode, appealSubject, OPEN_STATUSES, RESOLVED_STATUSES } from './appeal-display';
+import {
+  APPEAL_STATUS_TONE,
+  APPEAL_TYPE_TONE,
+  appealCode,
+  appealErrorKey,
+  appealSubject,
+  OPEN_STATUSES,
+  RESOLVED_STATUSES,
+} from './appeal-display';
 
 type DepartmentTab = 'NEEDS_ACTION' | 'RESOLVED' | 'ALL';
 
@@ -27,14 +37,6 @@ const TAB_STATUSES: Readonly<Record<DepartmentTab, readonly AppealStatus[]>> = {
   NEEDS_ACTION: OPEN_STATUSES,
   RESOLVED: RESOLVED_STATUSES,
   ALL: [],
-};
-
-const STATUS_TONE: Readonly<Record<AppealStatus, StatusBadgeTone>> = {
-  OPEN: 'warning',
-  UNDER_REVIEW: 'info',
-  ACCEPTED: 'success',
-  REJECTED: 'danger',
-  WITHDRAWN: 'neutral',
 };
 
 @Component({
@@ -53,11 +55,13 @@ const STATUS_TONE: Readonly<Record<AppealStatus, StatusBadgeTone>> = {
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/workspace-page.scss',
+    '../../shared/ui/modal.scss',
     './department-appeals.component.scss',
   ],
 })
 export class DepartmentAppealsComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(AppealService);
+  private readonly auth = inject(AuthService);
   private readonly evaluations = inject(EvaluationService);
   private readonly employees = inject(EmployeeService);
   private readonly router = inject(Router);
@@ -66,6 +70,7 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
 
   protected readonly activeTab = signal<DepartmentTab>('NEEDS_ACTION');
   protected readonly searchQuery = signal('');
+  protected readonly typeFilter = signal<AppealType | 'ALL'>('ALL');
   protected readonly periodFilter = signal('ALL');
   protected readonly positionFilter = signal('ALL');
   protected readonly page = signal(1);
@@ -73,11 +78,25 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
   protected readonly items = signal<AppealListItem[]>([]);
   protected readonly totalCount = signal(0);
   protected readonly pageSize = signal(0);
-  protected readonly counts = signal({ needsAction: 0, resolved: 0 });
+  protected readonly counts = signal({ needsAction: 0, resolved: 0, forwardedWork: 0 });
   protected readonly periods = signal<EvaluationPeriodOption[]>([]);
   protected readonly positions = signal<EmployeeJobPositionOption[]>([]);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+
+  protected readonly showHoModal = signal(false);
+  protected readonly hoNote = signal('');
+  protected readonly hoSubmitting = signal(false);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly errorKey = signal<string | null>(null);
+
+  protected readonly canSubmitToHeadOffice = computed(() =>
+    canSubmitWorkAppealsToHeadOffice(this.auth.currentUser()?.permissions),
+  );
+
+  protected readonly isQaOnly = computed(() =>
+    isQaOnlyReviewer(this.auth.currentUser()?.permissions),
+  );
 
   protected readonly filteredItems = computed(() => {
     const query = this.searchQuery().trim().toLowerCase();
@@ -88,6 +107,16 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
       return text.includes(query);
     });
   });
+
+  protected readonly typeOptions = computed<SelectOption<AppealType | 'ALL'>[]>(() =>
+    this.isQaOnly()
+      ? [{ value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT }]
+      : [
+          { value: 'ALL', label: this.localization.appeals.allTypes },
+          { value: 'WORK', label: this.localization.appeals.type.WORK },
+          { value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT },
+        ],
+  );
 
   protected readonly periodOptions = computed<SelectOption<string>[]>(() => [
     { value: 'ALL', label: this.localization.appeals.allPeriods },
@@ -107,6 +136,7 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
           this.loading.set(true);
           this.failed.set(false);
           const base = { scope: 'TEAM' as const, ...this.baseFilter() };
+          const periodOnly = this.periodFilter() !== 'ALL' ? { periodId: this.periodFilter() } : {};
           return forkJoin({
             list: this.api.list({
               ...base,
@@ -115,14 +145,24 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
             }),
             needsAction: this.api.list({ ...base, status: OPEN_STATUSES, pageSize: 1 }),
             resolved: this.api.list({ ...base, status: RESOLVED_STATUSES, pageSize: 1 }),
+            forwardedWork: this.canSubmitToHeadOffice()
+              ? this.api.list({
+                  scope: 'TEAM',
+                  ...periodOnly,
+                  appealType: 'WORK',
+                  status: ['FORWARDED_TO_BM'],
+                  pageSize: 1,
+                })
+              : of({ items: [], totalCount: 0, page: 1, pageSize: 1 }),
           }).pipe(
-            tap(({ list, needsAction, resolved }) => {
+            tap(({ list, needsAction, resolved, forwardedWork }) => {
               this.items.set(list.items);
               this.totalCount.set(list.totalCount);
               this.pageSize.set(list.pageSize);
               this.counts.set({
                 needsAction: needsAction.totalCount,
                 resolved: resolved.totalCount,
+                forwardedWork: forwardedWork.totalCount,
               });
             }),
             catchError(() => {
@@ -138,7 +178,6 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
   }
 
   ngOnInit(): void {
-    // The period and position filters are supplementary: the list must still work without them.
     this.evaluations
       .periods()
       .pipe(
@@ -166,6 +205,12 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
     this.reload.next();
   }
 
+  protected setType(type: AppealType | 'ALL'): void {
+    this.typeFilter.set(type);
+    this.page.set(1);
+    this.reload.next();
+  }
+
   protected setPeriod(periodId: string): void {
     this.periodFilter.set(periodId);
     this.page.set(1);
@@ -184,7 +229,41 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
   }
 
   protected viewDetail(item: AppealListItem): void {
-    void this.router.navigate(['/appeals/department', item.id], { state: { appealId: item.id } });
+    void this.router.navigate(['/appeals/department/detail'], { state: { appealId: item.id } });
+  }
+
+  protected openHeadOfficeModal(): void {
+    this.hoNote.set('');
+    this.errorKey.set(null);
+    this.showHoModal.set(true);
+  }
+
+  protected closeHeadOfficeModal(): void {
+    if (!this.hoSubmitting()) this.showHoModal.set(false);
+  }
+
+  protected confirmSubmitToHeadOffice(): void {
+    if (this.hoSubmitting()) return;
+    this.hoSubmitting.set(true);
+    this.errorKey.set(null);
+    const periodId = this.periodFilter() !== 'ALL' ? this.periodFilter() : null;
+    const note = this.hoNote().trim() || null;
+    this.api
+      .submitWorkAppealsToHeadOffice({ periodId, note })
+      .pipe(
+        finalize(() => this.hoSubmitting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          this.showHoModal.set(false);
+          this.notice.set(
+            this.i18n.translate('appeals.headOfficeSubmitted', { count: result.processedCount }),
+          );
+          this.reload.next();
+        },
+        error: (error: unknown) => this.errorKey.set(appealErrorKey(error)),
+      });
   }
 
   protected statusLabel(status: AppealStatus): string {
@@ -192,7 +271,15 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
   }
 
   protected statusTone(status: AppealStatus): StatusBadgeTone {
-    return STATUS_TONE[status];
+    return APPEAL_STATUS_TONE[status];
+  }
+
+  protected typeLabel(type: AppealType): string {
+    return this.localization.appeals.type[type];
+  }
+
+  protected typeTone(type: AppealType): StatusBadgeTone {
+    return APPEAL_TYPE_TONE[type];
   }
 
   protected subject(item: AppealListItem): string {
@@ -201,6 +288,11 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
 
   protected code(item: AppealListItem): string {
     return appealCode(item.id);
+  }
+
+  protected errorText(): string {
+    const key = this.errorKey();
+    return key ? this.i18n.translate(key) : '';
   }
 
   protected showingText(): string {
@@ -213,10 +305,16 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
     });
   }
 
-  private baseFilter(): { periodId?: string; jobPositionId?: string } {
+  private baseFilter(): {
+    appealType?: AppealType;
+    periodId?: string;
+    jobPositionId?: string;
+  } {
+    const type = this.isQaOnly() ? 'RISK_EVENT' : this.typeFilter();
     const period = this.periodFilter();
     const position = this.positionFilter();
     return {
+      ...(type !== 'ALL' ? { appealType: type } : {}),
       ...(period !== 'ALL' ? { periodId: period } : {}),
       ...(position !== 'ALL' ? { jobPositionId: position } : {}),
     };

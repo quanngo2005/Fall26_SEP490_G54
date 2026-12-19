@@ -1,0 +1,503 @@
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content" [class.has-drawer]="selectedId()" [attr.aria-busy]="loading()">
+      <header class="ui-page-header">
+        <div class="ui-page-heading">
+          <p class="ui-breadcrumb">
+            {{localization.businessObjectives.breadcrumbHome}} /
+            {{localization.businessObjectives.breadcrumbConfig}} /
+            {{localization.businessObjectives.title}}
+          </p>
+          <h1 class="ui-page-title">{{localization.businessObjectives.title}}</h1>
+          <p class="ui-page-subtitle">{{localization.businessObjectives.subtitle}}</p>
+        </div>
+        @if (canManage) {
+          <button
+            type="button"
+            class="button button-primary"
+            (click)="editing = false; formOpen = true"
+          >
+            + {{localization.businessObjectives.create}}
+          </button>
+        }
+      </header>
+
+      @if (notice(); as message) {
+        <div
+          class="notice"
+          [class.is-error]="isErrorNotice"
+          [attr.role]="isErrorNotice ? 'alert' : 'status'"
+        >
+          <span>
+            {{localization.businessObjectives[message]}}
+            @if (notice() === 'conflict' && traceId()) {
+              · {{traceId()}}
+            }
+          </span>
+          <button
+            type="button"
+            (click)="notice.set('')"
+            [attr.aria-label]="localization.businessObjectives.close"
+          >
+            ×
+          </button>
+        </div>
+      }
+
+      <div class="ui-filter-bar">
+        <app-ui-search-input
+          [value]="keyword"
+          [placeholder]="localization.businessObjectives.search"
+          [clearLabel]="localization.businessObjectives.clearSearch"
+          (valueChange)="keyword = $event; filter()"
+        />
+        @if (branches().length > 0) {
+          <app-ui-select
+            [options]="branchOptions"
+            [value]="branchId"
+            [ariaLabel]="localization.businessObjectives.branch"
+            (valueChange)="selectBranch($event)"
+          />
+        }
+        <app-ui-select
+          [options]="statusOptions"
+          [value]="status"
+          [ariaLabel]="localization.businessObjectives.status"
+          (valueChange)="selectStatus($event)"
+        />
+      </div>
+
+      @if (loading()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>{{localization.businessObjectives.loading}}</span>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>
+            {{failed() === 403
+                ? localization.businessObjectives.forbidden
+                : localization.businessObjectives.loadError}}
+          </p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.businessObjectives.retry}}
+          </button>
+        </div>
+      } @else if (!items().length) {
+        <div class="state-card">
+          {{keyword || status || branchId
+              ? localization.businessObjectives.noResults
+              : localization.businessObjectives.empty}}
+        </div>
+      } @else {
+        <div class="ui-table-card desktop">
+          <div class="ui-table-wrap is-sticky">
+            <table class="ui-table objective-table">
+              <thead>
+                <tr>
+                  <th scope="col">{{localization.businessObjectives.code}}</th>
+                  <th scope="col">{{localization.businessObjectives.name}}</th>
+                  <th scope="col" class="col-branch">
+                    {{localization.businessObjectives.branch}}
+                  </th>
+                  <th scope="col" class="col-parent">
+                    {{localization.businessObjectives.parent}}
+                  </th>
+                  <th scope="col">{{localization.businessObjectives.period}}</th>
+                  <th scope="col">{{localization.businessObjectives.status}}</th>
+                  <th scope="col" class="col-updated-col">
+                    {{localization.businessObjectives.updated}}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of visibleItems; track item.id) {
+                  <tr
+                    class="is-clickable"
+                    [class.is-selected]="item.id === selectedId()"
+                    [attr.aria-selected]="item.id === selectedId()"
+                    (click)="toggleRow(item.id)"
+                    (keydown.enter)="toggleRow(item.id)"
+                    (keydown.space)="toggleRow(item.id); $event.preventDefault()"
+                    tabindex="0"
+                  >
+                    <td class="col-mono nowrap">{{item.code}}</td>
+                    <td class="col-primary col-name">{{item.name}}</td>
+                    <td class="col-branch nowrap">
+                      <span class="parent-chip">{{branchLabel(item.branchName)}}</span>
+                    </td>
+                    <td class="col-parent nowrap">
+                      @if (hasParent(item.parentObjectiveId)) {
+                        <span class="parent-chip">{{parent(item.parentObjectiveId)}}</span>
+                      } @else {
+                        <span class="col-muted">{{localization.businessObjectives.none}}</span>
+                      }
+                    </td>
+                    <td class="col-period nowrap">
+                      {{formatPeriodDate(item.startDate)}} – {{formatPeriodDate(item.endDate)}}
+                    </td>
+                    <td class="nowrap">
+                      <app-status-badge [tone]="tone(item.status)">
+                        {{statusLabel(item.status)}}
+                      </app-status-badge>
+                    </td>
+                    <td class="col-muted col-updated col-updated-col nowrap">
+                      {{formatTimestamp(item.updatedAt)}}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-table-pagination
+            [page]="page"
+            [pageSize]="pageSize"
+            [totalCount]="items().length"
+            [pageSizeOptions]="[10, 20, 50]"
+            [ariaLabel]="localization.businessObjectives.pagination"
+            [pageSizeAriaLabel]="localization.businessObjectives.pageSize"
+            [pageSizeTemplate]="localization.businessObjectives.pageSizeTemplate"
+            (pageChange)="page = $event"
+            (pageSizeChange)="pageSize = $event; page = 1"
+          />
+        </div>
+
+        <div class="mobile">
+          @for (item of visibleItems; track item.id) {
+            <button
+              class="objective-card"
+              [class.is-selected]="item.id === selectedId()"
+              type="button"
+              (click)="toggleRow(item.id)"
+            >
+              <div class="card-top">
+                <span class="col-mono">{{item.code}}</span>
+                <app-status-badge [tone]="tone(item.status)">
+                  {{statusLabel(item.status)}}
+                </app-status-badge>
+              </div>
+              <strong class="card-name">{{item.name}}</strong>
+              <span class="card-meta">
+                {{localization.businessObjectives.branch}}: {{branchLabel(item.branchName)}}
+              </span>
+              <span class="card-meta">
+                {{localization.businessObjectives.parent}}: {{parent(item.parentObjectiveId)}}
+              </span>
+              <span class="card-meta">
+                {{formatPeriodDate(item.startDate)}} – {{formatPeriodDate(item.endDate)}}
+              </span>
+            </button>
+          }
+          <app-table-pagination
+            [page]="page"
+            [pageSize]="pageSize"
+            [totalCount]="items().length"
+            [pageSizeOptions]="[10, 20, 50]"
+            [ariaLabel]="localization.businessObjectives.pagination"
+            [pageSizeAriaLabel]="localization.businessObjectives.pageSize"
+            [pageSizeTemplate]="localization.businessObjectives.pageSizeTemplate"
+            (pageChange)="page = $event"
+            (pageSizeChange)="pageSize = $event; page = 1"
+          />
+        </div>
+      }
+    </main>
+  </div>
+</div>
+
+@if (selectedId()) {
+  <button
+    type="button"
+    class="ui-drawer-backdrop"
+    [attr.aria-label]="localization.businessObjectives.close"
+    (click)="close()"
+  ></button>
+  <aside
+    class="ui-drawer"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="localization.businessObjectives.details"
+  >
+    <header class="ui-drawer-head">
+      <div class="drawer-heading">
+        @if (detail(); as d) {
+          <div class="drawer-eyebrow">
+            <span class="code-pill">{{d.objective.code}}</span>
+            <app-status-badge [tone]="tone(d.objective.status)">
+              {{statusLabel(d.objective.status)}}
+            </app-status-badge>
+          </div>
+          <h2 class="drawer-full-title">{{d.objective.name}}</h2>
+        } @else {
+          <h2>{{localization.businessObjectives.details}}</h2>
+        }
+      </div>
+      <button
+        class="ui-drawer-close"
+        type="button"
+        [attr.aria-label]="localization.businessObjectives.close"
+        (click)="close()"
+      >
+        ×
+      </button>
+    </header>
+
+    <div class="ui-drawer-body">
+      @if (detailLoading()) {
+        <div class="drawer-state" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>{{localization.businessObjectives.loading}}</span>
+        </div>
+      } @else if (detailFailed()) {
+        <div class="drawer-state state-error" role="alert">
+          <p>
+            {{detailFailed() === 403
+                ? localization.businessObjectives.forbidden
+                : localization.businessObjectives.loadError}}
+          </p>
+          <button type="button" class="button button-secondary" (click)="open(selectedId()!)">
+            {{localization.businessObjectives.retry}}
+          </button>
+        </div>
+      } @else if (detail(); as d) {
+        @if (locked) {
+          <div class="lock-banner" role="status">
+            {{localization.businessObjectives.lockedBefore}} {{statusLabel(d.objective.status)}}
+            {{localization.businessObjectives.lockedAfter}}
+          </div>
+        }
+
+        <section class="drawer-section">
+          <h3 class="ui-section-title">{{localization.businessObjectives.information}}</h3>
+          <dl class="ui-info-grid">
+            <div>
+              <dt>{{localization.businessObjectives.branch}}</dt>
+              <dd>{{d.objective.branchName || localization.businessObjectives.branchHq}}</dd>
+            </div>
+            <div>
+              <dt>{{localization.businessObjectives.period}}</dt>
+              <dd class="col-period">
+                {{formatPeriodDate(d.objective.startDate)}} –
+                {{formatPeriodDate(d.objective.endDate)}}
+              </dd>
+            </div>
+            <div>
+              <dt>{{localization.businessObjectives.parent}}</dt>
+              <dd>
+                @if (hasParent(d.objective.parentObjectiveId)) {
+                  <span class="parent-chip">{{parent(d.objective.parentObjectiveId)}}</span>
+                } @else {
+                  <span class="col-muted">{{localization.businessObjectives.none}}</span>
+                }
+              </dd>
+            </div>
+            <div class="info-full">
+              <dt>{{localization.businessObjectives.description}}</dt>
+              <dd>{{d.objective.description || localization.businessObjectives.none}}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="drawer-section">
+          <h3 class="ui-section-title">{{localization.businessObjectives.usage}}</h3>
+          <div class="usage-grid">
+            <div class="usage-card" [class.has-value]="d.usage.kpiCount > 0">
+              <strong>{{d.usage.kpiCount}}</strong>
+              <span>KPI</span>
+            </div>
+            <div class="usage-card" [class.has-value]="d.usage.targetCount > 0">
+              <strong>{{d.usage.targetCount}}</strong>
+              <span>{{localization.businessObjectives.targets}}</span>
+            </div>
+            <div class="usage-card" [class.has-value]="d.usage.campaignCount > 0">
+              <strong>{{d.usage.campaignCount}}</strong>
+              <span>{{localization.businessObjectives.campaigns}}</span>
+            </div>
+            <div class="usage-card" [class.has-value]="d.usage.childObjectiveCount > 0">
+              <strong>{{d.usage.childObjectiveCount}}</strong>
+              <span>{{localization.businessObjectives.children}}</span>
+            </div>
+          </div>
+          <p class="usage-hint">{{localization.businessObjectives.usageHint}}</p>
+        </section>
+
+        <section class="drawer-section">
+          <div class="section-head">
+            <h3 class="ui-section-title">{{localization.businessObjectives.linkedKpis}}</h3>
+            @if (canManage) {
+              <button
+                type="button"
+                class="button button-secondary btn-sm"
+                [disabled]="locked || !canManageKpi"
+                [title]="
+                  locked
+                    ? localization.businessObjectives.lockedReason
+                    : !canManageKpi
+                      ? localization.businessObjectives.kpiPermission
+                      : ''
+                "
+                (click)="pickerOpen = true"
+              >
+                {{localization.businessObjectives.attach}}
+              </button>
+            }
+          </div>
+
+          @if (!d.kpis.length) {
+            <p class="empty-kpis">{{localization.businessObjectives.noKpis}}</p>
+          } @else {
+            <div class="kpi-list">
+              @for (kpi of d.kpis; track kpi.kpiDefinitionId) {
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">{{kpi.kpiName}}</span>
+                    <span class="kpi-sub">
+                      <span class="kpi-code">{{kpi.kpiCode}}</span>
+                      <span class="unit-pill">{{kpi.unit}}</span>
+                    </span>
+                  </div>
+                  @if (canManage) {
+                    <span
+                      [title]="
+                        locked
+                          ? localization.businessObjectives.lockedReason
+                          : !canManageKpi
+                            ? localization.businessObjectives.kpiPermission
+                            : ''
+                      "
+                    >
+                      <button
+                        type="button"
+                        class="button button-secondary btn-sm btn-unlink"
+                        [disabled]="locked || !canManageKpi"
+                        (click)="askUnlink(kpi)"
+                      >
+                        {{localization.businessObjectives.unlink}}
+                      </button>
+                    </span>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+
+    @if (detail(); as d) {
+      <footer class="ui-drawer-foot">
+        <span class="foot-updated">
+          {{localization.businessObjectives.updated}} {{formatTimestamp(d.objective.updatedAt)}}
+        </span>
+        <div class="foot-actions">
+          @if (canManage) {
+            <button type="button" class="button button-danger-outline" (click)="askDelete()">
+              {{localization.businessObjectives.delete}}
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="locked"
+              (click)="editing = true; formOpen = true"
+            >
+              {{localization.businessObjectives.edit}}
+            </button>
+          }
+          <button type="button" class="button button-secondary" (click)="close()">
+            {{localization.businessObjectives.close}}
+          </button>
+        </div>
+      </footer>
+    }
+  </aside>
+}
+
+@if (dialog(); as current) {
+  <div class="modal-backdrop">
+    <section
+      class="modal-dialog confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="localization.businessObjectives.confirmation"
+    >
+      <header class="modal-header">
+        <h2>
+          @if (current === 'unlink') {
+            {{localization.businessObjectives.unlinkQuestion}} {{selectedKpi()?.kpiCode}}?
+          } @else if (current === 'blocked') {
+            {{localization.businessObjectives.cannotDelete}} {{detail()?.objective?.code}}
+          } @else {
+            {{localization.businessObjectives.deleteQuestion}} {{detail()?.objective?.code}}?
+          }
+        </h2>
+        <button
+          type="button"
+          class="modal-close"
+          [disabled]="saving()"
+          [attr.aria-label]="localization.businessObjectives.close"
+          (click)="dialog.set(null)"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+      <div class="modal-body">
+        @if (current === 'blocked' && detail(); as d) {
+          <p class="confirm-text">
+            KPI: <strong>{{d.usage.kpiCount}}</strong> ·
+            {{localization.businessObjectives.targets}}:
+            <strong>{{d.usage.targetCount}}</strong> ·
+            {{localization.businessObjectives.campaigns}}:
+            <strong>{{d.usage.campaignCount}}</strong> ·
+            {{localization.businessObjectives.children}}:
+            <strong>{{d.usage.childObjectiveCount}}</strong>
+          </p>
+        } @else if (current === 'delete') {
+          <p class="confirm-text">{{localization.businessObjectives.irreversible}}</p>
+        } @else if (current === 'unlink' && selectedKpi(); as kpi) {
+          <p class="confirm-text">
+            <strong>{{kpi.kpiCode}}</strong> · {{kpi.kpiName}} ({{kpi.unit}})
+          </p>
+        }
+      </div>
+      <footer class="modal-footer">
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="saving()"
+          (click)="dialog.set(null)"
+        >
+          {{localization.businessObjectives.close}}
+        </button>
+        @if (current !== 'blocked') {
+          <button
+            type="button"
+            class="button button-danger"
+            [disabled]="saving()"
+            (click)="confirm()"
+          >
+            {{localization.businessObjectives.confirm}}
+          </button>
+        }
+      </footer>
+    </section>
+  </div>
+}
+
+@if (formOpen) {
+  <app-objective-dialog
+    [objective]="editing ? (detail()?.objective ?? null) : null"
+    [branches]="branches()"
+    (dismissed)="formOpen = false"
+    (saved)="formSaved($event)"
+    (stateChanged)="formStateChanged()"
+  />
+}
+@if (pickerOpen && detail(); as d) {
+  <app-kpi-picker
+    [objectiveId]="d.objective.id"
+    [linked]="d.kpis"
+    (dismissed)="pickerClosed($event)"
+  />
+}

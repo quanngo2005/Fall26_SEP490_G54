@@ -2,9 +2,9 @@ name: Frontend CI
 
 on:
   push:
-    paths: ["frontend/**", "scripts/codereview-frontend.*", "scripts/codereview-common.psm1", ".github/workflows/frontend-ci.yml"]
+    paths: ["frontend/**", "backend/src/G54.Api/Controllers/**", "scripts/codereview-frontend.*", "scripts/codereview-common.psm1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_FRONTEND.md", ".github/workflows/frontend-ci.yml"]
   pull_request:
-    paths: ["frontend/**", "scripts/codereview-frontend.*", "scripts/codereview-common.psm1", ".github/workflows/frontend-ci.yml"]
+    paths: ["frontend/**", "backend/src/G54.Api/Controllers/**", "scripts/codereview-frontend.*", "scripts/codereview-common.psm1", "scripts/sync-agent-skills.ps1", ".agents/**", ".claude/**", ".opencode/**", "AGENTS.md", "CLAUDE.md", "docs/codereview/CODEREVIEW_FRONTEND.md", ".github/workflows/frontend-ci.yml"]
 
 jobs:
   validate:

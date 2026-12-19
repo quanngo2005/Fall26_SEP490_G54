@@ -1,3 +1,4 @@
+using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetImport;
 
 namespace G54.BLL.Services;
@@ -9,6 +10,9 @@ namespace G54.BLL.Services;
 public interface ITargetImportService
 {
     byte[] BuildTemplate(int year);
+
+    /// <summary>The template pre-filled with a year plan: its KPIs, the "Trạng thái KPI" column and the department sheet.</summary>
+    byte[] BuildTemplate(int year, YearPlanDto plan);
 
     Task<TargetImportPreviewDto> PreviewAsync(Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken);
 

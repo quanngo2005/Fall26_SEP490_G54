@@ -9,6 +9,33 @@
         <div class="refresh-bar" aria-hidden="true"></div>
       }
 
+      @if (notice()) {
+        <div class="ui-banner tone-success" role="status">
+          <span>{{notice()}}</span>
+          <button
+            type="button"
+            class="ui-action-btn"
+            [attr.aria-label]="localization.common.close"
+            (click)="notice.set(null)"
+          >
+            ×
+          </button>
+        </div>
+      }
+      @if (errorKey()) {
+        <div class="ui-banner tone-danger alert-error" role="alert">
+          <span>{{errorText()}}</span>
+          <button
+            type="button"
+            class="ui-action-btn"
+            [attr.aria-label]="localization.common.close"
+            (click)="errorKey.set(null)"
+          >
+            ×
+          </button>
+        </div>
+      }
+
       <div class="ui-master-detail">
         <div class="ui-master-pane">
           <header class="ui-page-header">
@@ -17,6 +44,17 @@
                 <h1 class="ui-page-title">{{localization.appeals.managerTitle}}</h1>
               </div>
             </div>
+            @if (canSubmitToHeadOffice() && counts().forwardedWork > 0) {
+              <div class="ui-page-actions">
+                <button
+                  type="button"
+                  class="button button-primary ho-submit-btn"
+                  (click)="openHeadOfficeModal()"
+                >
+                  {{localization.appeals.submitToHeadOffice}} ({{counts().forwardedWork}})
+                </button>
+              </div>
+            }
           </header>
 
           <div class="ui-tabs" role="tablist" [attr.aria-label]="localization.appeals.tabsAria">
@@ -30,10 +68,6 @@
             >
               {{localization.appeals.needsAction}}
               <span class="ui-tab-count tab-count">{{counts().needsAction}}</span>
-            </button>
-            <button type="button" role="tab" class="ui-tab tab-btn" disabled aria-selected="false">
-              {{localization.appeals.tabEscalated}}
-              <span class="ui-tab-count tab-count">{{localization.appeals.notAvailable}}</span>
             </button>
             <button
               type="button"
@@ -71,6 +105,12 @@
               />
             </div>
             <app-ui-select
+              [options]="typeOptions()"
+              [value]="typeFilter()"
+              [ariaLabel]="localization.appeals.filterType"
+              (valueChange)="setType($event)"
+            />
+            <app-ui-select
               [options]="periodOptions()"
               [value]="periodFilter()"
               [ariaLabel]="localization.appeals.filterPeriod"
@@ -98,11 +138,11 @@
                   <thead>
                     <tr>
                       <th scope="col">{{localization.appeals.code}}</th>
+                      <th scope="col">{{localization.appeals.typeLabel}}</th>
                       <th scope="col">{{localization.appeals.employee}}</th>
                       <th scope="col">{{localization.appeals.position}}</th>
                       <th scope="col">{{localization.appeals.subject}}</th>
                       <th scope="col">{{localization.appeals.filedAt}}</th>
-                      <th scope="col">{{localization.appeals.deadlineLabel}}</th>
                       <th scope="col">{{localization.appeals.statusLabel}}</th>
                     </tr>
                   </thead>
@@ -115,13 +155,15 @@
                         (keydown.enter)="viewDetail(item)"
                       >
                         <td class="col-code">{{code(item)}}</td>
+                        <td>
+                          <app-status-badge [tone]="typeTone(item.appealType)">
+                            {{typeLabel(item.appealType)}}
+                          </app-status-badge>
+                        </td>
                         <td class="col-primary">{{item.employeeName}}</td>
                         <td>{{item.jobPositionTitle ?? localization.appeals.notAvailable}}</td>
                         <td class="col-mono">{{subject(item)}}</td>
                         <td class="col-nowrap">{{item.filedAt | appDate: 'DD/MM/YYYY'}}</td>
-                        <td class="col-deadline col-nowrap">
-                          {{localization.appeals.notAvailable}}
-                        </td>
                         <td>
                           <app-status-badge [tone]="statusTone(item.status)">
                             {{statusLabel(item.status)}}
@@ -152,13 +194,77 @@
               />
             </div>
           }
-
-          <div class="ui-callout">
-            <h4>{{localization.appeals.permissionTitle}}</h4>
-            <p>{{localization.appeals.permissionHint}}</p>
-          </div>
         </div>
       </div>
+
+      @if (showHoModal()) {
+        <div
+          class="modal-backdrop"
+          role="presentation"
+          (click)="closeHeadOfficeModal()"
+          (keydown.escape)="closeHeadOfficeModal()"
+        >
+          <div
+            class="modal-card ho-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ho-modal-title"
+            tabindex="-1"
+            (click)="$event.stopPropagation()"
+            (keydown)="$event.stopPropagation()"
+          >
+            <header class="modal-header">
+              <h3 id="ho-modal-title">{{localization.appeals.submitToHeadOfficeTitle}}</h3>
+              <button
+                type="button"
+                class="ui-action-btn"
+                [attr.aria-label]="localization.common.close"
+                [disabled]="hoSubmitting()"
+                (click)="closeHeadOfficeModal()"
+              >
+                ×
+              </button>
+            </header>
+            <div class="modal-body">
+              <p>
+                {{i18n.translate('appeals.submitToHeadOfficeConfirm', {
+                    count: counts().forwardedWork,
+                  })}}
+              </p>
+              <label class="field-group">
+                <span>{{localization.appeals.optionalNoteLabel}}</span>
+                <textarea
+                  rows="3"
+                  class="input"
+                  [ngModel]="hoNote()"
+                  (ngModelChange)="hoNote.set($event)"
+                  [placeholder]="localization.appeals.optionalNotePlaceholder"
+                ></textarea>
+              </label>
+            </div>
+            <footer class="modal-footer">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="hoSubmitting()"
+                (click)="closeHeadOfficeModal()"
+              >
+                {{localization.appeals.decisionCancel}}
+              </button>
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="hoSubmitting()"
+                (click)="confirmSubmitToHeadOffice()"
+              >
+                {{hoSubmitting()
+                    ? localization.appeals.decisionSaving
+                    : localization.appeals.submitToHeadOffice}}
+              </button>
+            </footer>
+          </div>
+        </div>
+      }
     </main>
   </div>
 </div>

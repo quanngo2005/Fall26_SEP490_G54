@@ -211,4 +211,18 @@ export class I18nService {
 
     return isNegative ? `-${formattedNumber}` : formattedNumber;
   }
+
+  formatBillion(value: number | null | undefined, maxDecimals = 2): string {
+    if (value == null || !Number.isFinite(value)) {
+      return '0';
+    }
+
+    // Only shorten when no digit is lost; otherwise the full number is shown.
+    const exact = Number.isInteger(value / 10 ** (9 - maxDecimals));
+    if (Math.abs(value) < 1_000_000_000 || !exact) {
+      return this.formatNumber(value);
+    }
+
+    return `${this.formatNumber(value / 1_000_000_000)} ${this.localization.common.billion}`;
+  }
 }

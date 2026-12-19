@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using G54.BLL.Common.Export;
 using G54.BLL.Dtos.Department;
 
 namespace G54.BLL.Services;
@@ -6,9 +7,6 @@ namespace G54.BLL.Services;
 /// <summary>Excel export of SCR-PRF-02 / SCR-PRF-03 (docs/api/DEPARTMENT_CONTRACT.md, overview/export).</summary>
 public sealed partial class DepartmentService
 {
-    // Fixed width: measuring text needs fonts the container image may not have.
-    private const double ColumnWidth = 18;
-
     public async Task<DepartmentOverviewExportDto> ExportOverviewAsync(
         Guid accountId,
         Guid departmentId,
@@ -24,13 +22,13 @@ public sealed partial class DepartmentService
             cancellationToken);
         var members = await BuildMembersAsync(selection, 0, selection.Rows.Count, cancellationToken);
 
-        using var workbook = new XLWorkbook();
-        WriteSummarySheet(workbook.AddWorksheet("Tong quan"), overview);
-        WriteKpiSheet(workbook.AddWorksheet("KPI"), overview);
-        WriteMemberSheet(workbook.AddWorksheet("Can bo"), members);
+        var subtitle = BuildOverviewSubtitle(overview);
+        using var workbook = ExcelExportHelper.CreateWorkbook();
+        WriteKpiSheet(workbook.AddWorksheet("KPI"), overview, subtitle);
+        WriteMemberSheet(workbook.AddWorksheet("Can bo"), members, subtitle);
         if (overview.ChildUnits.Count > 0)
         {
-            WriteChildUnitSheet(workbook.AddWorksheet("Don vi"), overview.ChildUnits);
+            WriteChildUnitSheet(workbook.AddWorksheet("Don vi"), overview.ChildUnits, subtitle);
         }
 
         using var stream = new MemoryStream();
@@ -41,27 +39,13 @@ public sealed partial class DepartmentService
             $"hieu-suat-{overview.Department.Code}-{periodCode}.xlsx");
     }
 
-    private static void WriteSummarySheet(IXLWorksheet sheet, DepartmentOverviewDto overview)
+    private static string BuildOverviewSubtitle(DepartmentOverviewDto overview)
     {
-        object?[][] rows =
-        [
-            ["Đơn vị", $"{overview.Department.Code} · {overview.Department.Name}"],
-            ["Kỳ đánh giá", overview.Period?.Name],
-            ["So với", overview.ComparePeriod?.Name],
-            ["Hiệu suất bình quân", overview.Performance.Average],
-            ["Hiệu suất kỳ so sánh", overview.Performance.PreviousAverage],
-            ["Thay đổi", overview.Performance.ChangeFromPrevious],
-            ["Số cán bộ đã chấm", overview.Performance.EvaluatedEmployeeCount],
-            ["Cán bộ giảm điểm", overview.Metrics.DeclinedEmployeeCount],
-            ["Cán bộ có điểm cả hai kỳ", overview.Metrics.ComparedEmployeeCount],
-            ["Chờ thẩm định", overview.Operational.PendingReview],
-            ["Quá hạn", overview.Operational.Overdue],
-            ["Thời điểm xuất", overview.GeneratedAt.ToString("u", System.Globalization.CultureInfo.InvariantCulture)],
-        ];
-        WriteRows(sheet, ["Chỉ số", "Giá trị"], rows);
+        var period = overview.Period?.Name ?? "Chưa có kỳ đánh giá";
+        return $"{overview.Department.Code} · {overview.Department.Name} · Kỳ: {period} · Xuất ngày {overview.GeneratedAt:dd/MM/yyyy}";
     }
 
-    private static void WriteKpiSheet(IXLWorksheet sheet, DepartmentOverviewDto overview)
+    private static void WriteKpiSheet(IXLWorksheet sheet, DepartmentOverviewDto overview, string subtitle)
     {
         var rows = overview.Performance.KpiGroups
             .SelectMany(group => group.Kpis.Select(kpi => new object?[]
@@ -74,16 +58,18 @@ public sealed partial class DepartmentService
                 kpi.ActualValue,
                 kpi.CampaignActualValue,
                 kpi.AchievementPercent,
-                kpi.PreviousAchievementPercent,
             }))
             .ToArray();
-        WriteRows(
+        ExcelExportHelper.WriteTable(
             sheet,
-            ["Nhóm", "Mã KPI", "Chỉ tiêu", "Đơn vị", "Kế hoạch", "Thực hiện", "Từ campaign", "% hoàn thành", "% kỳ so sánh"],
-            rows);
+            "CHI TIẾT CHỈ TIÊU KPI",
+            subtitle,
+            ["Nhóm", "Mã KPI", "Chỉ tiêu", "Đơn vị", "Kế hoạch", "Thực hiện", "Từ campaign", "% hoàn thành"],
+            rows,
+            [null, null, null, null, "#,##0.##", "#,##0.##", "#,##0.##", "#,##0.##"]);
     }
 
-    private static void WriteMemberSheet(IXLWorksheet sheet, List<DepartmentMemberDto> members)
+    private static void WriteMemberSheet(IXLWorksheet sheet, List<DepartmentMemberDto> members, string subtitle)
     {
         var groupNames = members
             .SelectMany(m => m.Groups)
@@ -96,7 +82,13 @@ public sealed partial class DepartmentService
         [
             "Mã cán bộ", "Họ tên", "Vị trí", "Trạng thái", "Trạng thái đánh giá",
             .. groupNames,
-            "Tổng", "Tổng kỳ so sánh", "Thay đổi", "Việc mở", "Quá hạn", "Chờ duyệt",
+            "Tổng", "Việc mở", "Quá hạn", "Chờ duyệt",
+        ];
+        string?[] formats =
+        [
+            null, null, null, null, null,
+            .. groupNames.Select(_ => (string?)"#,##0.##"),
+            "#,##0.##", "#,##0", "#,##0", "#,##0",
         ];
         var rows = members
             .Select(m => new object?[]
@@ -106,52 +98,28 @@ public sealed partial class DepartmentService
             .Concat(groupNames.Select(name => (object?)m.Groups.FirstOrDefault(g => g.Name == name)?.Score))
             .Concat(new object?[]
             {
-                m.PerformanceScore, m.PreviousPerformanceScore, m.ChangeFromPrevious,
+                m.PerformanceScore,
                 m.OpenWorkCount, m.OverdueWorkCount, m.PendingReviewCount,
             })
             .ToArray())
             .ToArray();
-        WriteRows(sheet, header, rows);
+        ExcelExportHelper.WriteTable(sheet, "CHI TIẾT HIỆU SUẤT CÁN BỘ", subtitle, header, rows, formats);
     }
 
-    private static void WriteChildUnitSheet(IXLWorksheet sheet, IReadOnlyList<DepartmentChildUnitDto> units)
+    private static void WriteChildUnitSheet(IXLWorksheet sheet, IReadOnlyList<DepartmentChildUnitDto> units, string subtitle)
     {
         var rows = units
             .Select(u => new object?[]
             {
-                u.Code, u.Name, u.EmployeeCount, u.EvaluatedEmployeeCount, u.Average, u.PreviousAverage, u.ChangeFromPrevious,
+                u.Code, u.Name, u.EmployeeCount, u.EvaluatedEmployeeCount, u.Average,
             })
             .ToArray();
-        WriteRows(sheet, ["Mã", "Đơn vị", "Cán bộ", "Đã chấm", "Hiệu suất", "Kỳ so sánh", "Thay đổi"], rows);
-    }
-
-    /// <summary>Header in bold, then the rows; a null value leaves the cell empty.</summary>
-    private static void WriteRows(IXLWorksheet sheet, string[] header, object?[][] rows)
-    {
-        for (var c = 0; c < header.Length; c++)
-        {
-            sheet.Cell(1, c + 1).Value = header[c];
-        }
-
-        sheet.Row(1).Style.Font.Bold = true;
-        var r = 2;
-        foreach (var row in rows)
-        {
-            for (var c = 0; c < row.Length; c++)
-            {
-                sheet.Cell(r, c + 1).Value = row[c] switch
-                {
-                    null => Blank.Value,
-                    decimal d => d,
-                    int i => i,
-                    string s => s,
-                    var other => other.ToString(),
-                };
-            }
-
-            r++;
-        }
-
-        sheet.Columns().Width = ColumnWidth;
+        ExcelExportHelper.WriteTable(
+            sheet,
+            "CHI TIẾT HIỆU SUẤT ĐƠN VỊ TRỰC THUỘC",
+            subtitle,
+            ["Mã", "Đơn vị", "Cán bộ", "Đã chấm", "Hiệu suất"],
+            rows,
+            [null, null, "#,##0", "#,##0", "#,##0.##"]);
     }
 }

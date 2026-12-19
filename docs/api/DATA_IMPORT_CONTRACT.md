@@ -54,7 +54,7 @@ Single sheet, header row 1, data from row 2. Columns are matched by normalized h
 | `Mã NV*` | yes | upper-cased |
 | `Họ tên*` | yes | |
 | `Email*` | yes | lower-cased; becomes the account username |
-| `Vị trí*` | yes | dropdown: `TELLER, SALES_OFFICER, DEPT_MANAGER, BRANCH_MANAGER, QA, HR_OFFICER, SYS_ADMIN` |
+| `Vị trí*` | yes | dropdown: `SALES_OFFICER, SALES_MANAGER, PGD_DIRECTOR, BRANCH_MANAGER, QA, HR_OFFICER, SYS_ADMIN` |
 | `Mã quản lý trực tiếp` | no | employee code of the direct manager |
 | `Trạng thái*` | yes | dropdown: `ACTIVE, ON_LEAVE, PENDING_RESIGNATION, TERMINATED` |
 
@@ -67,6 +67,7 @@ There is no hire-date column. (`employee.hire_date` still exists, nullable, and 
 3. `Vị trí*` and `Trạng thái*` must be one of the values above (`DATA_IMPORT_INVALID_VALUE`).
 4. Duplicate `Mã NV*` in the file keeps the **first** occurrence and flags only subsequent occurrences (`DATA_IMPORT_DUPLICATE`, referencing the first row number). The first occurrence is the first row in file order, whether or not it is valid: if that row is invalid for another reason, it is skipped and the later rows stay flagged as duplicates, so no row with that code is written. Fix the first row (or remove it) and re-import. The same rule applies to duplicate emails.
 5. `Mã quản lý trực tiếp`, when set, must not be the employee itself (`DATA_IMPORT_INVALID_VALUE`) and must exist in the database or on a **valid** row in the file (`DATA_IMPORT_REFERENCE_NOT_FOUND`). If a manager row is invalid, its subordinates cascade to invalid until stable.
+6. `Đơn vị cha` must exist in the database or be supplied by a valid row in the file. Proposed department relationships must not introduce a cycle, including through existing departments. Missing parents use `DATA_IMPORT_REFERENCE_NOT_FOUND`; cycles use `DATA_IMPORT_INVALID_VALUE`. Dependent rows are revalidated after invalid rows are removed.
 
 Deliberately **not** validated: code shape, maximum lengths, manager cycles among valid rows, branch/department consistency across rows (the first valid row of a code wins).
 
@@ -76,15 +77,17 @@ When `commit` re-validates the file:
 - If **zero** rows are valid, nothing is written: 422 `DATA_IMPORT_HAS_ERRORS`.
 - Otherwise, valid rows are committed in one transaction (`IUnitOfWork.ExecuteInTransactionAsync`) and invalid rows are skipped and returned in `skipped` + `errors`:
 
-1. Upsert Branches (`Department.LevelType = Branch`, `Status = ACTIVE`), then Departments (parent = `Đơn vị cha`, default the branch).
+1. Upsert all Branches (`Department.LevelType = Branch`, `Status = ACTIVE`) and Departments, then assign department parents (`Đơn vị cha`, default the branch), regardless of row order.
 2. Upsert Employees by `Mã NV*`; `ManagerId` is assigned in a second pass once every valid employee in the batch exists.
 3. For an employee newly created by this commit: create an `Account` (`Username` = email, random temporary password) and a `UserRole` for the role `PositionMapping` maps the position to.
-4. `Trạng thái* = TERMINATED` sets `Employee.Status = Terminated` **and** locks the account (BR-22), for new and updated employees (`ON_LEAVE` and `PENDING_RESIGNATION` keep the account unlocked).
+4. `Trạng thái* = TERMINATED` sets `Employee.Status = Terminated`, locks the account and clears `LockedUntil` (BR-22), for new and updated employees. Other statuses never unlock an account.
 5. An employee that exists in the database but is absent from the file is never touched (BR-52).
 
 A concurrent unique-index collision rolls the whole transaction back and returns 409 `DATA_IMPORT_CONFLICT`.
 
-`PositionMapping` (template position → `job_position.code` / role code): `TELLER` → `TELLER`/`EMPLOYEE` · `SALES_OFFICER` → `SALES`/`EMPLOYEE` · `DEPT_MANAGER` → `DEPT_MANAGER`/`DEPT_MANAGER` · `BRANCH_MANAGER` → `BRANCH_MANAGER`/`BRANCH_MANAGER` · `QA` → `QA`/`VERIFIER` · `HR_OFFICER` → `HR_OFFICER`/`HR_OFFICER` · `SYS_ADMIN` → `SYS_ADMIN`/`SYSTEM_ADMIN`.
+`PositionMapping` (template position → `job_position.code` / role code): `SALES_OFFICER` → `SALES`/`EMPLOYEE` · `SALES_MANAGER` (Trưởng bộ phận Kinh doanh) → `SALES_MANAGER`/`DEPT_MANAGER` · `PGD_DIRECTOR` (Giám đốc PGD) → `PGD_DIRECTOR`/`DEPT_MANAGER` · `BRANCH_MANAGER` → `BRANCH_MANAGER`/`BRANCH_MANAGER` · `QA` → `QA`/`VERIFIER` · `HR_OFFICER` → `HR_OFFICER`/`HR_OFFICER` · `SYS_ADMIN` → `SYS_ADMIN`/`SYSTEM_ADMIN`.
+The generic `DEPT_MANAGER` template code is retired (the `DEPT_MANAGER` job position is `INACTIVE`; an employee still on it keeps the `DEPT_MANAGER` role).
+The role always follows the position: a new employee's account gets the mapped role, and an updated row moves an existing account onto the mapped role of its new position.
 
 ## Error codes
 

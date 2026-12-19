@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using G54.BLL.Dtos.EvaluationPeriod;
 
 namespace G54.BLL.Dtos.Evaluation;
 
@@ -11,8 +12,22 @@ public sealed record PersonalEvaluationCriteriaItemDto(
     decimal? WeightedScore,
     bool HasDrilldown,
     Guid? KpiDefinitionId = null,
+    decimal? BaselinePoints = null,
+    decimal? WeightedActualPoints = null,
+    bool IsBaselineMet = false,
+    bool IsIncentiveEligible = false,
     string TargetDisplay = "—",
-    string ActualDisplay = "—");
+    string ActualDisplay = "—",
+    decimal? CapPoints = null,
+    decimal? PreviousScore = null);
+
+public sealed record PersonalEvaluationCriteriaGroupDto(
+    Guid EvaluationProfileItemId,
+    string GroupCode,
+    string GroupName,
+    decimal WeightPercent,
+    decimal? GroupScore,
+    IReadOnlyList<PersonalEvaluationCriteriaItemDto> Criteria);
 
 public sealed record PersonalEvaluationViewDto(
     Guid PeriodId,
@@ -28,14 +43,25 @@ public sealed record PersonalEvaluationViewDto(
     decimal? PreviousPeriodScore,
     string? Tier,
     IReadOnlyList<string> AllTiers,
-    string RankingPercentile,
-    int RankingPosition,
-    int RankingTotalEmployees,
+    string? RankingPercentile,
+    int? RankingPosition,
+    int? RankingTotalEmployees,
     string RankingRoleTitle,
     IReadOnlyList<PersonalEvaluationCriteriaItemDto> Criteria,
     decimal? QualityRatio,
     decimal RiskPenalty,
-    string? ManagerFeedback);
+    string? ManagerFeedback,
+    IReadOnlyList<PersonalEvaluationCriteriaGroupDto>? CriteriaGroups = null,
+    EvaluationCriteriaSummaryDto? CriteriaSummary = null,
+    EvaluationSlaSummaryDto? SlaSummary = null,
+    int RiskCount = 0,
+    IReadOnlyList<EvaluationRiskEventDto>? RiskEvents = null,
+    IReadOnlyList<FocusKpiSummaryDto>? FocusKpis = null,
+    Guid? EvaluationId = null,
+    string PeriodStatus = "OPEN",
+    bool IsStaticSnapshot = false,
+    DateTimeOffset? NumbersPublishedAt = null,
+    int AppealWindowDays = 0);
 
 public sealed record PersonalCriteriaLedgerItemDto(
     Guid Id,

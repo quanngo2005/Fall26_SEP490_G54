@@ -52,6 +52,8 @@ export interface CampaignOverviewMetrics {
 }
 
 export interface CampaignListOverview {
+  canCreate: boolean;
+  canReview: boolean;
   metrics: CampaignOverviewMetrics;
   campaigns: PagedResult<CampaignSummary>;
 }
@@ -98,6 +100,9 @@ export interface CampaignMetrics {
   inExecutionWorksCount: number;
   pendingWorksCount: number;
   progressPercent: number;
+  customerTotal: number;
+  customerUnassigned: number;
+  customerClosed: number;
 }
 
 export interface CampaignDetail {

@@ -44,9 +44,16 @@
         <strong>{{t.requestNoteLabel}}</strong> {{k.requestNote}}
       </p>
     }
+    @if (k.status === 'PENDING_APPROVAL') {
+      <p class="callout" role="note">{{t.pendingApproverHint}}</p>
+    }
 
     <h3>{{t.sectionDefinition}}</h3>
     <dl class="facts">
+      <div>
+        <dt>{{t.fieldGroup}}</dt>
+        <dd>{{k.kpiGroupName}}</dd>
+      </div>
       <div>
         <dt>{{t.unitDirection}}</dt>
         <dd>{{k.unit}} · {{localization.kpi[directionKey[k.direction]]}}</dd>
@@ -59,6 +66,16 @@
         <dt>{{t.dataSource}}</dt>
         <dd>{{k.dataSource === 'TRANSACTION' ? t.sourceTransactionFull : t.sourceRatingFull}}</dd>
       </div>
+      <div>
+        <dt>{{t.colCredit}}</dt>
+        <dd>{{k.creditRole === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}</dd>
+      </div>
+      @if (k.productName) {
+        <div>
+          <dt>{{t.fieldProduct}}</dt>
+          <dd>{{k.productName}}</dd>
+        </div>
+      }
       <div>
         <dt>{{t.positions}}</dt>
         <dd>
@@ -74,16 +91,20 @@
         <dd>{{effectiveText()}}</dd>
       </div>
       <div>
-        <dt>{{t.ceilingBaseline}}</dt>
-        <dd class="num">
-          {{k.maxAchievementPercent === null ? '—' : k.maxAchievementPercent + '%'}} ·
-          {{k.baselineValue === null ? '—' : k.baselineValue}}
-        </dd>
+        <dt>{{t.conversionLabel}}</dt>
+        <dd class="num">{{conversionText()}}</dd>
       </div>
+      <div>
+        <dt>{{t.colCeiling}}</dt>
+        <dd class="num">{{ceilingText()}}</dd>
+      </div>
+      @if (k.allowIncentive) {
+        <div>
+          <dt>{{t.fieldAllowIncentive}}</dt>
+          <dd>{{t.allowIncentiveHint}}</dd>
+        </div>
+      }
     </dl>
-    @if (k.formula) {
-      <p class="formula">{{k.formula}}</p>
-    }
 
     @if (loading()) {
       <p class="muted" role="status">{{t.loading}}</p>
@@ -145,22 +166,29 @@
             </dd>
           </div>
         </dl>
+        <p class="muted">{{t.usageDistinction}}</p>
+      } @else {
+        <p class="muted" role="alert">{{t.usageLoadError}}</p>
       }
 
       <h3>{{t.sectionHistory}}</h3>
-      <ol class="history">
-        @for (entry of history(); track $index) {
-          <li>
-            <span class="num">{{dateTime(entry.occurredAt)}}</span>
-            @if (entry.actorName) {
-              · {{entry.actorName}}
-            }
-            · {{entry.summary}}
-          </li>
-        } @empty {
-          <li class="muted">{{t.historyEmpty}}</li>
-        }
-      </ol>
+      @if (history(); as entries) {
+        <ol class="history">
+          @for (entry of entries; track $index) {
+            <li>
+              <span class="num">{{dateTime(entry.occurredAt)}}</span>
+              @if (entry.actorName) {
+                · {{entry.actorName}}
+              }
+              · {{entry.summary}}
+            </li>
+          } @empty {
+            <li class="muted">{{t.historyEmpty}}</li>
+          }
+        </ol>
+      } @else {
+        <p class="muted" role="alert">{{t.historyLoadError}}</p>
+      }
     }
   </div>
 

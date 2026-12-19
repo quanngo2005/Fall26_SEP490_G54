@@ -1,5 +1,14 @@
 /* Shared table, filter, pager, drawer and header styles come from ../../shared/ui. Only role-specific pieces live here. */
 
+.col-desc {
+  color: #475569;
+  max-width: 360px;
+}
+
+.drawer-title {
+  min-width: 0;
+}
+
 .muted {
   color: #64748b;
   font-size: 12.5px;
@@ -12,6 +21,7 @@
   color: #64748b;
   font-size: 13px;
   padding: 32px 0;
+  text-align: center;
 }
 
 .perm-card {
@@ -23,12 +33,22 @@
 
 .perm-row {
   display: grid;
-  grid-template-columns: 2fr 1.6fr 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid #f1f5f9;
+  color: #1e293b;
+  padding: 10px 12px;
+}
+
+.account-row {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) minmax(0, 1.3fr) minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   border-top: 1px solid #f1f5f9;
   color: #1e293b;
-  padding: 12px;
+  padding: 10px 12px;
 }
 
 .perm-head {
@@ -50,6 +70,31 @@
   text-transform: uppercase;
 }
 
+.perm-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.perm-name {
+  color: #1e293b;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.perm-code {
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.align-end {
+  justify-self: end;
+  text-align: right;
+}
+
 .lock {
   margin-left: 4px;
   font-size: 11px;
@@ -57,13 +102,20 @@
 
 .scope-chip {
   display: inline-block;
-  border: 1px solid #a5f3fc;
+  border: 1px solid #cbd5e1;
   border-radius: 4px;
-  background: #ecfeff;
-  color: #0e7490;
+  background: #f8fafc;
+  color: #475569;
   font-size: 12px;
   font-weight: 600;
   padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.scope-chip.scope-Own {
+  border-color: #a5f3fc;
+  background: #ecfeff;
+  color: #0e7490;
 }
 
 .scope-chip.scope-Dept {
@@ -73,13 +125,80 @@
 }
 
 .scope-chip.scope-Branch {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.scope-chip.scope-All {
   border-color: #ddd6fe;
   background: #f5f3ff;
   color: #6d28d9;
 }
 
-.scope-chip.scope-All {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #b45309;
+.history-list {
+  display: grid;
+  gap: 10px;
+}
+
+.history-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.history-actor {
+  color: #0f172a;
+  font-size: 13.5px;
+}
+
+.history-action {
+  margin: 4px 0 8px;
+  color: #475569;
+  font-size: 12.5px;
+}
+
+.history-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.history-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 6px;
+  font-size: 12.5px;
+}
+
+.history-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #64748b;
+}
+
+@media (max-width: 640px) {
+  .account-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .account-row.perm-head {
+    display: none;
+  }
 }

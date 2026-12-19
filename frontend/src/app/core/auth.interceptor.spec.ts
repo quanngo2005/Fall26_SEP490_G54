@@ -10,7 +10,9 @@ describe('authInterceptor', () => {
   let client: HttpClient;
   let originalApiUrl: string;
 
-  const refreshedSession: AuthResponse = {
+  let refreshedSession: AuthResponse;
+
+  const createRefreshedSession = (): AuthResponse => ({
     accessToken: 'rotated-access-token',
     refreshToken: 'rotated-refresh-token',
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -22,9 +24,10 @@ describe('authInterceptor', () => {
       roles: ['Manager'],
       permissions: ['work.read'],
     },
-  };
+  });
 
   beforeEach(() => {
+    refreshedSession = createRefreshedSession();
     originalApiUrl = environment.apiUrl;
     environment.apiUrl = '';
     localStorage.clear();
@@ -64,6 +67,8 @@ describe('authInterceptor', () => {
     '/reconciliations',
     '/transaction-imports',
     '/transaction-imports/template',
+    '/service-rating-imports',
+    '/service-rating-imports/template',
     '/data-imports/employees/preview',
   ]) {
     it(`sends the bearer token to the QA endpoint ${path}`, () => {
@@ -98,7 +103,19 @@ describe('authInterceptor', () => {
 
   it('attaches the token to admin configuration and lookup endpoints', () => {
     localStorage.setItem('g54.auth.session', JSON.stringify(refreshedSession));
-    for (const path of ['/sidebar-configurations', '/roles', '/job-positions', '/audit-logs']) {
+    for (const path of [
+      '/sidebar-configurations',
+      '/roles',
+      '/admin-dashboard',
+      '/job-positions',
+      '/audit-logs',
+      '/my-targets/2026',
+      '/data-imports',
+      '/my-dashboard',
+      '/my-campaigns/c1/customers',
+      '/notifications',
+      '/transaction-imports',
+    ]) {
       client.get(`${environment.apiUrl}${path}`).subscribe();
       const request = http.expectOne(`${environment.apiUrl}${path}`);
       expect(request.request.headers.get('Authorization')).toBe('Bearer rotated-access-token');

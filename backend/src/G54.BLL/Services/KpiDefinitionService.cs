@@ -63,7 +63,12 @@ public sealed partial class KpiDefinitionService(
         kpi.EffectiveToPeriod == null
             ? null
             : new KpiPeriodRefDto(kpi.EffectiveToPeriod.Id, kpi.EffectiveToPeriod.Code, kpi.EffectiveToPeriod.Name, kpi.EffectiveToPeriod.StartDate, kpi.EffectiveToPeriod.EndDate),
-        kpi.SubmittedAt);
+        kpi.SubmittedAt,
+        kpi.AllowIncentive,
+        kpi.StandardPoints,
+        kpi.PointsPerUnit,
+        kpi.ConversionBasis,
+        kpi.UnitSize);
 
     public async Task<PagedResult<KpiDefinitionDto>> GetKpisAsync(
         KpiFilterDto filter,
@@ -196,6 +201,41 @@ public sealed partial class KpiDefinitionService(
         await EnsureGroupExistsAsync(dto.KpiGroupId, cancellationToken);
         var catalog = await ValidateCatalogAsync(dto, kpi, cancellationToken);
 
+        var removedPositionIds = kpi.JobPositions.Select(position => position.Id)
+            .Except(catalog.JobPositions.Select(position => position.Id))
+            .ToList();
+        if (removedPositionIds.Count > 0)
+        {
+            var profileCodes = await db.EvaluationProfiles.AsNoTracking()
+                .Where(profile => removedPositionIds.Contains(profile.JobPositionId)
+                    && (profile.Status == EvaluationProfileStatus.Draft
+                        || profile.Status == EvaluationProfileStatus.Active
+                        || profile.Status == EvaluationProfileStatus.PendingApproval)
+                    && profile.EvaluationProfileItems.Any(item => item.KpiDefinitionId == id))
+                .Select(profile => profile.Code)
+                .Distinct()
+                .OrderBy(profileCode => profileCode)
+                .ToListAsync(cancellationToken);
+            if (profileCodes.Count > 0)
+            {
+                throw new ConflictException(
+                    $"Không thể gỡ vị trí khỏi KPI '{kpi.Code}' vì KPI đang được dùng trong hồ sơ đánh giá {string.Join(", ", profileCodes)}.",
+                    ErrorCodes.KpiPositionInUse);
+            }
+        }
+
+        var conversionBasis = ParseConversionBasis(dto.ConversionBasis) ?? kpi.ConversionBasis;
+        var unitSize = dto.UnitSize ?? kpi.UnitSize;
+        var pointsPerUnit = dto.PointsPerUnit ?? kpi.PointsPerUnit;
+        var conversionChanged = conversionBasis != kpi.ConversionBasis
+            || unitSize != kpi.UnitSize
+            || pointsPerUnit != kpi.PointsPerUnit;
+        if (conversionChanged && await db.WorkResultItems.AsNoTracking()
+                .AnyAsync(item => item.ActualProgress.TargetAssignment.KpiDefinitionId == id, cancellationToken))
+        {
+            throw new ConflictException("KPI đã có kết quả ghi nhận nên không thể đổi cách quy đổi điểm.");
+        }
+
         kpi.KpiGroupId = dto.KpiGroupId;
         kpi.Code = code;
         kpi.Name = dto.Name.Trim();
@@ -205,6 +245,11 @@ public sealed partial class KpiDefinitionService(
         kpi.AggregationType = aggregationType;
         kpi.Direction = direction;
         kpi.MaxAchievementPercent = dto.MaxAchievementPercent;
+        kpi.AllowIncentive = dto.AllowIncentive;
+        kpi.StandardPoints = dto.StandardPoints;
+        kpi.PointsPerUnit = pointsPerUnit;
+        kpi.ConversionBasis = conversionBasis;
+        kpi.UnitSize = unitSize;
         ApplyCatalog(kpi, dto, catalog);
         kpi.UpdatedAt = time.GetUtcNow();
 
@@ -244,6 +289,71 @@ public sealed partial class KpiDefinitionService(
         kpi.Status = target;
         kpi.UpdatedAt = time.GetUtcNow();
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<BatchSubmitResultDto> SubmitBatchAsync(
+        Guid accountId,
+        SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto);
+        var makerEmployeeId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var kpis = await db.KpiDefinitions
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status is not (KpiStatus.Draft or KpiStatus.Rejected))
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Không thể gửi duyệt KPI từ trạng thái {kpi.Status.ToEnumString()}."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.SubmittedBy = makerEmployeeId;
+                kpi.SubmittedAt = now;
+                kpi.RejectReason = null;
+                kpi.Status = KpiStatus.PendingApproval;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            await BatchSubmitHelper.NotifyBranchManagersAsync(
+                db,
+                notifier,
+                makerEmployeeId,
+                recipients => AutomaticNotifications.KpisBatchSubmitted(valid, makerEmployeeId, recipients),
+                cancellationToken);
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
     }
 
     public async Task ApproveKpiAsync(Guid accountId, Guid id, CancellationToken cancellationToken = default)
@@ -309,6 +419,11 @@ public sealed partial class KpiDefinitionService(
             AggregationType = aggregationType,
             Direction = direction,
             MaxAchievementPercent = dto.MaxAchievementPercent,
+            AllowIncentive = dto.AllowIncentive,
+            StandardPoints = dto.StandardPoints,
+            PointsPerUnit = dto.PointsPerUnit ?? 1m,
+            ConversionBasis = ParseConversionBasis(dto.ConversionBasis) ?? KpiValueSource.Count,
+            UnitSize = dto.UnitSize ?? 1m,
             Status = KpiStatus.Draft,
             RequestedBy = requestedBy,
             RequestNote = requestNote,
@@ -412,12 +527,26 @@ public sealed partial class KpiDefinitionService(
         var aggregationType = EnumApiFormat.ParseRequiredEnum<KpiAggregationType>(dto.AggregationType, "aggregationType");
         var direction = EnumApiFormat.ParseRequiredEnum<KpiDirection>(dto.Direction, "direction");
 
-        if (dto.MaxAchievementPercent is <= 0)
+        if (dto.MaxAchievementPercent is not null and (< 105m or > 110m))
         {
-            throw new ValidationException("Mức trần phần trăm hoàn thành phải lớn hơn 0.");
+            throw new ValidationException("Mức trần phải từ 105% đến 110% chỉ tiêu (vượt từ 5% đến 10%).");
         }
 
         return (aggregationType, direction);
+    }
+
+    /// <summary>The API value (COUNT / AMOUNT) as stored, or null when omitted.</summary>
+    private static string? ParseConversionBasis(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var basis = value.Trim().ToUpperInvariant();
+        return basis is KpiValueSource.Count or KpiValueSource.Amount
+            ? basis
+            : throw new ValidationException("Cách quy đổi điểm (conversionBasis) phải là COUNT hoặc AMOUNT.");
     }
 
     private static string? NormalizeOptional(string? value) =>

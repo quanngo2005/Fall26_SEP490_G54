@@ -3,6 +3,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Workflow;
+using G54.BLL.Dtos.Department;
 using G54.BLL.Dtos.Evaluation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -15,16 +16,12 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed partial class EvaluationService
 {
-    private const int ExportHeaderRow = 3;
-    private static readonly XLColor ExportHeaderFill = XLColor.FromHtml("#1F4E78");
-    private static readonly XLColor ExportZebraFill = XLColor.FromHtml("#F2F6FA");
-    private static readonly XLColor ExportBorderColor = XLColor.FromHtml("#BFC9D6");
-    private static readonly XLColor ExportMutedText = XLColor.FromHtml("#6B7280");
-    private static readonly (string Fill, string Font) ExportGoodTone = ("#E2F0D9", "#375623");
-    private static readonly (string Fill, string Font) ExportInfoTone = ("#DDEBF7", "#1F4E78");
-    private static readonly (string Fill, string Font) ExportWarnTone = ("#FFF2CC", "#7F6000");
-    private static readonly (string Fill, string Font) ExportBadTone = ("#FCE4D6", "#C00000");
-    private static readonly (string Fill, string Font) ExportNeutralTone = ("#EDEDED", "#404040");
+    private const int ExportHeaderRow = G54.BLL.Common.Export.ExcelExportHelper.HeaderRow;
+    private static readonly (string Fill, string Font) ExportGoodTone = G54.BLL.Common.Export.ExcelExportHelper.GoodTone;
+    private static readonly (string Fill, string Font) ExportInfoTone = G54.BLL.Common.Export.ExcelExportHelper.InfoTone;
+    private static readonly (string Fill, string Font) ExportWarnTone = G54.BLL.Common.Export.ExcelExportHelper.WarnTone;
+    private static readonly (string Fill, string Font) ExportBadTone = G54.BLL.Common.Export.ExcelExportHelper.BadTone;
+    private static readonly (string Fill, string Font) ExportNeutralTone = G54.BLL.Common.Export.ExcelExportHelper.NeutralTone;
 
     public async Task<DepartmentEvaluationDashboardDto> GetDepartmentEvaluationDashboardAsync(
         Guid? periodId,
@@ -32,17 +29,81 @@ public sealed partial class EvaluationService
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
         await EnsureDepartmentManagerOnlyAsync(currentUserId, cancellationToken);
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        return await BuildDepartmentEvaluationDashboardAsync(
+            reviewer.DepartmentId,
+            periodId,
+            comparePeriodId,
+            [],
+            reviewer,
+            currentUserId,
+            cancellationToken);
+    }
 
+    public async Task<DepartmentEvaluationDashboardDto> GetBranchEvaluationDashboardAsync(
+        Guid? periodId,
+        Guid? comparePeriodId,
+        Guid? departmentId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureBranchManagerOnlyAsync(currentUserId, cancellationToken);
+        var reviewer = await ResolveEmployeeAsync(currentUserId, cancellationToken);
         var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
-        var departmentId = reviewer.DepartmentId;
-        if (!hierarchy.Nodes.TryGetValue(departmentId, out var deptNode))
+
+        var branchRootId = hierarchy.BranchRoot(reviewer.DepartmentId);
+        var branchSubtree = hierarchy.Subtree(branchRootId);
+        var availableDepartments = branchSubtree
+            .Where(id => hierarchy.Nodes.TryGetValue(id, out var n)
+                         && n.Level == DepartmentLevelType.Department
+                         && n.Status == RecordStatus.Active)
+            .Select(id => hierarchy.Nodes[id])
+            .OrderBy(n => n.Code)
+            .Select(n => new DepartmentEvaluationSelectOptionDto(n.Id, n.Code, n.Name))
+            .ToList();
+
+        Guid targetDepartmentId;
+        if (departmentId.HasValue)
         {
-            throw new NotFoundException("Phòng ban", departmentId);
+            if (!hierarchy.Nodes.TryGetValue(departmentId.Value, out _)
+                || !branchSubtree.Contains(departmentId.Value))
+            {
+                throw new NotFoundException("Phòng ban", departmentId.Value);
+            }
+            targetDepartmentId = departmentId.Value;
+        }
+        else
+        {
+            targetDepartmentId = availableDepartments.FirstOrDefault()?.Id ?? reviewer.DepartmentId;
         }
 
-        var subtree = hierarchy.Subtree(departmentId);
+        return await BuildDepartmentEvaluationDashboardAsync(
+            targetDepartmentId,
+            periodId,
+            comparePeriodId,
+            availableDepartments,
+            reviewer,
+            currentUserId,
+            cancellationToken);
+    }
+
+    private async Task<DepartmentEvaluationDashboardDto> BuildDepartmentEvaluationDashboardAsync(
+        Guid departmentIdToUse,
+        Guid? periodId,
+        Guid? comparePeriodId,
+        List<DepartmentEvaluationSelectOptionDto> availableDepartments,
+        Employee reviewer,
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        if (!hierarchy.Nodes.TryGetValue(departmentIdToUse, out var deptNode))
+        {
+            throw new NotFoundException("Phòng ban", departmentIdToUse);
+        }
+
+        var subtree = hierarchy.Subtree(departmentIdToUse);
         var today = timeProvider.GetBusinessToday();
         var selectablePeriods = await LoadDashboardPeriodsAsync(cancellationToken);
         var period = await ResolveDashboardPeriodAsync(periodId, selectablePeriods, today, cancellationToken);
@@ -61,12 +122,42 @@ public sealed partial class EvaluationService
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
+        if (period is not null)
+        {
+            var currentEmpIds = activeEmployees.Select(e => e.Id).ToHashSet();
+            var transferredEmpIds = await db.PerformanceEvaluations
+                .AsNoTracking()
+                .Where(pe => pe.EvaluationPeriodId == period.Id
+                    && pe.DepartmentId.HasValue
+                    && subtree.Contains(pe.DepartmentId.Value)
+                    && !currentEmpIds.Contains(pe.EmployeeId))
+                .Select(pe => pe.EmployeeId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            if (transferredEmpIds.Count > 0)
+            {
+                var transferredEmployees = await db.Employees
+                    .AsNoTracking()
+                    .Include(e => e.JobPosition)
+                    .Where(e => transferredEmpIds.Contains(e.Id))
+                    .ToListAsync(cancellationToken);
+                activeEmployees = activeEmployees
+                    .Concat(transferredEmployees)
+                    .OrderBy(e => e.EmployeeCode)
+                    .ToList();
+            }
+        }
+
         var managerName = ResolveDepartmentManagerName(activeEmployees) ?? reviewer.FullName;
+        var isTeamDept = deptNode.Level == DepartmentLevelType.Team;
         var departmentDto = new DepartmentEvaluationDepartmentDto(
             deptNode.Id,
             deptNode.Code,
             deptNode.Name,
-            managerName);
+            managerName,
+            deptNode.Level.ToString(),
+            isTeamDept);
 
         var downgradeConfig = await LoadDowngradeConfigurationAsync(cancellationToken);
         var operations = await BuildDashboardOperationsAsync(subtree, period, today, activeEmployees.Count, cancellationToken);
@@ -98,7 +189,8 @@ public sealed partial class EvaluationService
                 new DepartmentEvaluationTierDistributionDto(DefaultTierACapPercent, emptyTiers, []),
                 [],
                 [],
-                timeProvider.GetUtcNow());
+                timeProvider.GetUtcNow(),
+                availableDepartments);
         }
 
         var employeeIds = activeEmployees.Select(e => e.Id).ToList();
@@ -143,7 +235,6 @@ public sealed partial class EvaluationService
             kvp => kvp.Key,
             kvp => EvaluationProfileTree.Build(kvp.Value.EvaluationProfileItems));
 
-        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
         var openAppealSet = (await LoadOpenAppealEmployeesAsync(employeeIds, period, cancellationToken)).ToHashSet();
 
         var subjects = activeEmployees
@@ -177,6 +268,11 @@ public sealed partial class EvaluationService
             ? await DepartmentsInSubmitScopeAsync(currentUserId, reviewer, hierarchy, cancellationToken)
             : null;
 
+        var isPeriodLocked = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+        var lockDate = RankingLockDate(period, Params.RankingLockDay);
+        var hasReachedLockDate = isPeriodLocked || today >= lockDate;
+        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
         var staffRows = new List<DepartmentEvaluationStaffRowDto>(activeEmployees.Count);
         var rankableCurrentScores = new List<decimal>();
         var rankableTiers = new List<string>();
@@ -188,21 +284,33 @@ public sealed partial class EvaluationService
         foreach (var emp in activeEmployees)
         {
             evalDict.TryGetValue(emp.Id, out var pe);
-            var scored = pe is null ? null : scoredMap.GetValueOrDefault(emp.Id);
+            var snapshot = isPeriodLocked ? TryDeserializeSnapshot(pe?.SnapshotJson) : null;
+            var scored = scoredMap.GetValueOrDefault(emp.Id);
             previousScoredMap.TryGetValue(emp.Id, out var previousScored);
-            risksByEmployee.TryGetValue(emp.Id, out var empRisks);
 
             var (_, coachingPlan, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
             var hasOpenDispute = pe?.IsDisputedPending() == true || openAppealSet.Contains(emp.Id);
             var keepsStored = KeepsStoredScore(pe);
-            var rawTotalScore = keepsStored ? pe!.TotalScore : scored?.TotalScore;
+            var rawTotalScore = snapshot?.TotalScore ?? (keepsStored ? pe!.TotalScore : scored?.TotalScore);
             var totalScore = RoundDashboardOrNull(rawTotalScore);
 
-            var proposedTier = rawTotalScore.HasValue
-                ? TierDeterminer.DetermineTier(rawTotalScore.Value, empRisks, downgradeConfig)
-                : null;
-            var tierCode = calibData?.CalibratedTier ?? proposedTier;
-            var isPip = calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D");
+            string? tierCode = null;
+            var canDiscloseTier = pe is not null
+                && pe.Status != PerformanceEvaluationStatus.Draft
+                && !hasOpenDispute
+                && (hasReachedLockDate || pe.NumbersPublishedAt.HasValue || pe.Status == PerformanceEvaluationStatus.Final);
+            if (canDiscloseTier)
+            {
+                tierCode = snapshot?.FinalTier ?? pe!.FinalTier ?? calibData?.CalibratedTier;
+                if (string.IsNullOrWhiteSpace(tierCode) && totalScore.HasValue)
+                {
+                    risksByEmployee.TryGetValue(emp.Id, out var empRisks);
+                    var directTier = TierDeterminer.DetermineTier(totalScore.Value, empRisks, downgradeConfig);
+                    var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
+                    tierCode = CapTier(directTier, focusGate.MaxAllowedTier);
+                }
+            }
+            var isPip = emp.IsOnPip || (calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D"));
 
             string rowStatus;
             if (hasOpenDispute)
@@ -225,32 +333,36 @@ public sealed partial class EvaluationService
                 rowStatus = "FINAL";
             }
 
-            if (totalScore.HasValue)
+            if (pe is not null && totalScore.HasValue)
             {
                 rankableCurrentScores.Add(totalScore.Value);
-                if (pe is not null && pe.Status != PerformanceEvaluationStatus.Draft)
+                if (pe.Status != PerformanceEvaluationStatus.Draft)
                 {
                     evaluatedCount++;
                 }
-                if (!string.IsNullOrWhiteSpace(tierCode))
-                {
-                    rankableTiers.Add(tierCode);
-                }
             }
 
-            decimal? prevScore = previousScores.TryGetValue(emp.Id, out var ps) ? RoundDashboard(ps) : null;
+            if (!hasOpenDispute && !string.IsNullOrWhiteSpace(tierCode))
+            {
+                rankableTiers.Add(tierCode);
+            }
+
+            decimal? prevScore = previousScores.TryGetValue(emp.Id, out var ps)
+                ? RoundDashboard(ps)
+                : RoundDashboardOrNull(previousScored?.TotalScore);
             var scoreDelta = ChangeDashboard(totalScore, prevScore);
 
             var empGroupScores = profileGroups
                 .Select(col =>
                 {
+                    var snapMatch = snapshot?.CriteriaGroups.FirstOrDefault(g => string.Equals(g.GroupName, col.Name, StringComparison.Ordinal));
                     var groupMatch = scored?.Groups.FirstOrDefault(g => string.Equals(g.Name, col.Name, StringComparison.Ordinal));
                     var previousMatch = previousScored?.Groups.FirstOrDefault(g => string.Equals(g.Name, col.Name, StringComparison.Ordinal));
                     return new DepartmentEvaluationStaffGroupScoreDto(
                         col.Name,
                         col.DisplayOrder,
-                         groupMatch?.WeightPercent ?? col.WeightPercent,
-                        RoundDashboardOrNull(groupMatch?.Score),
+                        snapMatch?.WeightPercent ?? groupMatch?.WeightPercent ?? col.WeightPercent,
+                        RoundDashboardOrNull(snapMatch?.GroupScore ?? groupMatch?.Score),
                         RoundDashboardOrNull(previousMatch?.Score));
                 })
                 .ToList();
@@ -271,21 +383,21 @@ public sealed partial class EvaluationService
                 totalScore,
                 prevScore,
                 scoreDelta,
-                hasOpenDispute ? null : tierCode,
-                empOps?.OnTimeSlaPercent,
+                tierCode,
+                snapshot?.SlaSummary?.OnTimeRatePercent ?? empOps?.OnTimeSlaPercent,
                 rowStatus,
                 evalStatus,
                 canOpenForm,
-                empOps?.OnTimeCompletedCount ?? 0,
-                empOps?.InProgressCount ?? 0,
-                empOps?.OverdueCount ?? 0,
+                snapshot?.SlaSummary?.OnTimeCompletedCount ?? empOps?.OnTimeCompletedCount ?? 0,
+                snapshot?.SlaSummary?.InProgressCount ?? empOps?.InProgressCount ?? 0,
+                snapshot?.SlaSummary?.OverdueCount ?? empOps?.OverdueCount ?? 0,
                 previousEmpOps?.OnTimeSlaPercent));
         }
 
         var average = MeanDashboard(rankableCurrentScores);
         var previousAverage = MeanDashboard(previousScores.Values);
         var kpiGroups = await BuildDashboardKpiGroupsAsync(
-            departmentId,
+            departmentIdToUse,
             subtree,
             period,
             comparePeriod,
@@ -294,6 +406,14 @@ public sealed partial class EvaluationService
             staffRows,
             cancellationToken);
         var trend = await BuildDashboardTrendAsync(period, selectablePeriods, employeeIds, average, cancellationToken);
+        var yearlyTrend = await BuildDashboardYearlyTrendAsync(period, selectablePeriods, employeeIds, average, cancellationToken);
+        var yearlyKpiRateTrend = await BuildDashboardYearlyKpiRateTrendAsync(
+            departmentIdToUse,
+            subtree,
+            period,
+            selectablePeriods,
+            cancellationToken);
+        var focusKpis = await EvaluationPeriodService.ResolveFocusKpiSummariesAsync(db, period.FocusKpiIds, cancellationToken);
 
         var performance = new DepartmentEvaluationPerformanceDto(
             average,
@@ -305,7 +425,9 @@ public sealed partial class EvaluationService
             pipCount,
             appealCount,
             kpiGroups,
-            trend);
+            trend,
+            yearlyTrend,
+            yearlyKpiRateTrend);
 
         var tierItems = BuildDashboardTierItems(downgradeConfig.Tiers, rankableTiers);
         var actionAlerts = BuildDashboardActionAlerts(staffRows);
@@ -325,7 +447,9 @@ public sealed partial class EvaluationService
             tierDistribution,
             profileGroups,
             staffRows,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow(),
+            availableDepartments,
+            focusKpis);
     }
 
     public async Task<DepartmentEvaluationDashboardExportDto> ExportDepartmentEvaluationDashboardAsync(
@@ -340,15 +464,32 @@ public sealed partial class EvaluationService
             currentUserId,
             cancellationToken);
 
-        using var workbook = new XLWorkbook();
-        workbook.Style.Font.FontName = "Segoe UI";
-        workbook.Style.Font.FontSize = 10;
+        return GenerateDashboardExport(dashboard);
+    }
 
-        WriteDashboardSummarySheet(workbook.AddWorksheet("Tong quan"), dashboard);
+    public async Task<DepartmentEvaluationDashboardExportDto> ExportBranchEvaluationDashboardAsync(
+        Guid? periodId,
+        Guid? comparePeriodId,
+        Guid? departmentId,
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var dashboard = await GetBranchEvaluationDashboardAsync(
+            periodId,
+            comparePeriodId,
+            departmentId,
+            currentUserId,
+            cancellationToken);
+
+        return GenerateDashboardExport(dashboard);
+    }
+
+    private static DepartmentEvaluationDashboardExportDto GenerateDashboardExport(DepartmentEvaluationDashboardDto dashboard)
+    {
+        using var workbook = G54.BLL.Common.Export.ExcelExportHelper.CreateWorkbook();
+
         WriteDashboardKpiSheet(workbook.AddWorksheet("KPI"), dashboard);
-        WriteDashboardTrendSheet(workbook.AddWorksheet("Xu huong"), dashboard);
         WriteDashboardTierAndAlertSheet(workbook.AddWorksheet("Xep loai"), dashboard);
-        WriteDashboardOperationsSheet(workbook.AddWorksheet("Cong viec & SLA"), dashboard);
         WriteDashboardStaffSheet(workbook.AddWorksheet("Can bo"), dashboard);
 
         using var stream = new MemoryStream();
@@ -370,6 +511,20 @@ public sealed partial class EvaluationService
         if (level != AccessScope.DeptLevel)
         {
             throw new ForbiddenException("Màn hình Đánh giá & Hiệu suất Phòng ban chỉ dành cho Trưởng phòng.");
+        }
+    }
+
+    /// <summary>
+    /// Enforces that only a Branch Manager (`evaluation:read` at `Branch` or `All` scope)
+    /// can open `/branch-performance/evaluations`.
+    /// </summary>
+    private async Task EnsureBranchManagerOnlyAsync(Guid actorAccountId, CancellationToken cancellationToken)
+    {
+        var granted = await permissions.GetEffectivePermissionsAsync(actorAccountId, cancellationToken);
+        var level = AccessScope.LevelFor(granted, "evaluation", "read");
+        if (level < AccessScope.BranchLevel)
+        {
+            throw new ForbiddenException("Màn hình Đánh giá & Hiệu suất Chi nhánh chỉ dành cho Giám đốc Chi nhánh.");
         }
     }
 
@@ -416,7 +571,13 @@ public sealed partial class EvaluationService
         var openOrActive = selectable
             .Where(p => p.StartDate <= today && p.EndDate >= today)
             .OrderByDescending(p => p.Status is PeriodStatus.Open or PeriodStatus.InReview)
-            .ThenByDescending(p => (int)p.PeriodType)
+            .ThenBy(p => p.PeriodType switch
+            {
+                PeriodType.Month => 1,
+                PeriodType.Quarter => 2,
+                PeriodType.Year => 3,
+                _ => 4,
+            })
             .FirstOrDefault();
         if (openOrActive is not null)
         {
@@ -424,13 +585,29 @@ public sealed partial class EvaluationService
         }
 
         var latestOpen = selectable
-            .FirstOrDefault(p => p.Status is PeriodStatus.Open or PeriodStatus.InReview);
+            .Where(p => p.Status is PeriodStatus.Open or PeriodStatus.InReview)
+            .OrderBy(p => p.PeriodType switch
+            {
+                PeriodType.Month => 1,
+                PeriodType.Quarter => 2,
+                PeriodType.Year => 3,
+                _ => 4,
+            })
+            .FirstOrDefault();
         if (latestOpen is not null)
         {
             return latestOpen;
         }
 
-        return selectable.FirstOrDefault();
+        return selectable
+            .OrderBy(p => p.PeriodType switch
+            {
+                PeriodType.Month => 1,
+                PeriodType.Quarter => 2,
+                PeriodType.Year => 3,
+                _ => 4,
+            })
+            .FirstOrDefault();
     }
 
     private static EvaluationPeriod? ResolveDashboardComparePeriod(
@@ -751,7 +928,7 @@ public sealed partial class EvaluationService
                 .ToList();
             var fallbackWeight = groupKpisRaw.Count > 0 && g.WeightPercent > 0m
                 ? g.WeightPercent / groupKpisRaw.Count
-                : 100m;
+                : 0m;
 
             var groupKpis = groupKpisRaw
                 .Select(r =>
@@ -986,6 +1163,105 @@ public sealed partial class EvaluationService
             .ToList();
     }
 
+    private async Task<DepartmentYearlyTrendDto> BuildDashboardYearlyTrendAsync(
+        EvaluationPeriod period,
+        List<EvaluationPeriod> selectable,
+        List<Guid> employeeIds,
+        decimal? currentAverage,
+        CancellationToken cancellationToken)
+    {
+        var currentYear = period.StartDate.Year;
+        var previousYear = currentYear - 1;
+
+        var monthlyPeriods = selectable
+            .Where(p => p.PeriodType == PeriodType.Month
+                && (p.StartDate.Year == currentYear || p.StartDate.Year == previousYear))
+            .ToList();
+
+        ILookup<Guid, decimal> byPeriod = Enumerable.Empty<decimal>().ToLookup(_ => Guid.Empty);
+        if (monthlyPeriods.Count > 0 && employeeIds.Count > 0)
+        {
+            var periodIds = monthlyPeriods.Select(p => p.Id).ToList();
+            var scores = await db.PerformanceEvaluations
+                .AsNoTracking()
+                .Where(pe => periodIds.Contains(pe.EvaluationPeriodId) && employeeIds.Contains(pe.EmployeeId))
+                .Where(pe => pe.TotalScore != null && pe.Status != PerformanceEvaluationStatus.Draft)
+                .Select(pe => new { pe.EvaluationPeriodId, Score = pe.TotalScore!.Value })
+                .ToListAsync(cancellationToken);
+            byPeriod = scores.ToLookup(s => s.EvaluationPeriodId, s => s.Score);
+        }
+
+        var byYearMonth = monthlyPeriods.ToLookup(p => (p.StartDate.Year, p.StartDate.Month));
+        var months = Enumerable.Range(1, 12)
+            .Select(month =>
+            {
+                var currentMonthPeriods = byYearMonth[(currentYear, month)].ToList();
+                var currentVal = period.PeriodType == PeriodType.Month
+                    && period.StartDate.Year == currentYear
+                    && period.StartDate.Month == month
+                    ? currentAverage
+                    : MeanDashboard(currentMonthPeriods.SelectMany(p => byPeriod[p.Id]));
+                var previousVal = MeanDashboard(byYearMonth[(previousYear, month)].SelectMany(p => byPeriod[p.Id]));
+                return new DepartmentYearlyTrendMonthDto(month, currentVal, previousVal);
+            })
+            .ToList();
+
+        return new DepartmentYearlyTrendDto(currentYear, previousYear, months);
+    }
+
+    private async Task<DepartmentYearlyTrendDto> BuildDashboardYearlyKpiRateTrendAsync(
+        Guid departmentId,
+        List<Guid> subtree,
+        EvaluationPeriod period,
+        List<EvaluationPeriod> selectable,
+        CancellationToken cancellationToken)
+    {
+        var currentYear = period.StartDate.Year;
+        var previousYear = currentYear - 1;
+
+        var monthlyPeriods = selectable
+            .Where(p => p.PeriodType == PeriodType.Month
+                && (p.StartDate.Year == currentYear || p.StartDate.Year == previousYear))
+            .ToList();
+
+        var rateByPeriodId = new Dictionary<Guid, decimal?>();
+        foreach (var mp in monthlyPeriods)
+        {
+            var rows = await LoadDashboardKpiRowsAsync(departmentId, subtree, mp, cancellationToken);
+            if (rows.Count == 0)
+            {
+                rateByPeriodId[mp.Id] = null;
+                continue;
+            }
+
+            var metCount = rows.Count(r => (r.AchievementPercent ?? 0m) >= 100m);
+            rateByPeriodId[mp.Id] = Math.Round(metCount * 100m / rows.Count, 1, MidpointRounding.AwayFromZero);
+        }
+
+        var byYearMonth = monthlyPeriods.ToLookup(p => (p.StartDate.Year, p.StartDate.Month));
+        var months = Enumerable.Range(1, 12)
+            .Select(month =>
+            {
+                var currentRates = byYearMonth[(currentYear, month)]
+                    .Select(p => rateByPeriodId.GetValueOrDefault(p.Id))
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .ToList();
+                var previousRates = byYearMonth[(previousYear, month)]
+                    .Select(p => rateByPeriodId.GetValueOrDefault(p.Id))
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .ToList();
+                return new DepartmentYearlyTrendMonthDto(
+                    month,
+                    MeanDashboard(currentRates),
+                    MeanDashboard(previousRates));
+            })
+            .ToList();
+
+        return new DepartmentYearlyTrendDto(currentYear, previousYear, months);
+    }
+
     private static List<DepartmentEvaluationTierItemDto> BuildDashboardTierItems(
         IReadOnlyList<RankingTierThreshold> thresholds,
         List<string> rankableTiers)
@@ -1050,52 +1326,6 @@ public sealed partial class EvaluationService
         return alerts;
     }
 
-    private static void WriteDashboardSummarySheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
-    {
-        var allKpis = dashboard.Performance.KpiGroups.SelectMany(g => g.Kpis).ToList();
-        var metKpiCount = allKpis.Count(k => (k.AchievementPercent ?? 0m) >= 100m);
-        var totalKpiCount = allKpis.Count;
-        decimal? kpiMetRatePercent = totalKpiCount == 0
-            ? null
-            : Math.Round((decimal)metKpiCount * 100m / totalKpiCount, 1, MidpointRounding.AwayFromZero);
-
-        object?[][] rows =
-        [
-            ["Đơn vị", $"{dashboard.Department.Code} · {dashboard.Department.Name}"],
-            ["Trưởng phòng", dashboard.Department.ManagerName],
-            ["Kỳ đánh giá", dashboard.Period?.Name],
-            ["Mã kỳ", dashboard.Period?.Code],
-            ["Trạng thái kỳ", dashboard.Period?.Status],
-            ["So với kỳ", dashboard.ComparePeriod?.Name],
-            ["Điểm hiệu suất bình quân phòng", dashboard.Performance.Average],
-            ["Điểm kỳ so sánh", dashboard.Performance.PreviousAverage],
-            ["Chênh lệch điểm", dashboard.Performance.ChangeFromPrevious],
-            ["Tỷ lệ KPI đạt kế hoạch (%)", kpiMetRatePercent],
-            ["Số KPI đạt kế hoạch", metKpiCount],
-            ["Tổng số KPI", totalKpiCount],
-            ["Số KPI cần lưu ý", Math.Max(0, totalKpiCount - metKpiCount)],
-            ["Hoàn thành đúng hạn SLA (%)", dashboard.Operations.OnTimeRatePercent],
-            ["Việc hoàn thành đúng hạn", dashboard.Operations.OnTimeCompletedCount],
-            ["Việc quá hạn SLA", dashboard.Operations.OverdueCount],
-            ["Việc đang xử lý", dashboard.Operations.InProgressCount],
-            ["Tải công việc TB (việc/người)", dashboard.Operations.LoadPerStaff],
-            ["Cán bộ đã chấm điểm", dashboard.Performance.EvaluatedEmployeeCount],
-            ["Tổng số cán bộ", dashboard.Performance.TotalEmployeeCount],
-            ["Cán bộ chưa chấm", dashboard.Performance.UnscoredEmployeeCount],
-            ["Số cán bộ diện PIP", dashboard.Performance.PipCount],
-            ["Số cán bộ khiếu nại", dashboard.Performance.AppealCount],
-            ["Hạn mức Loại A (%)", dashboard.TierDistribution.TierACapPercent],
-            ["Thời điểm xuất", dashboard.GeneratedAt.ToString("u", System.Globalization.CultureInfo.InvariantCulture)],
-        ];
-        WriteDashboardTable(
-            sheet,
-            dashboard,
-            "TỔNG QUAN ĐÁNH GIÁ PHÒNG BAN",
-            ["Chỉ số", "Giá trị"],
-            rows,
-            [null, "#,##0.##"]);
-    }
-
     private static void WriteDashboardKpiSheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
     {
         var rows = dashboard.Performance.KpiGroups
@@ -1111,8 +1341,6 @@ public sealed partial class EvaluationService
                 kpi.ActualValue,
                 kpi.AchievementPercent,
                 kpi.Score,
-                kpi.PreviousAchievementPercent,
-                kpi.ChangeFromPreviousPercent,
             }))
             .ToArray();
         WriteDashboardTable(
@@ -1130,8 +1358,6 @@ public sealed partial class EvaluationService
                 "Thực đạt",
                 "% Đạt",
                 "Điểm quy đổi",
-                "% Kỳ so sánh",
-                "± Kỳ trước",
             ],
             rows,
             [
@@ -1145,28 +1371,7 @@ public sealed partial class EvaluationService
                 "#,##0.0",
                 "[>=100][Color10]0.0\"%\";[Red]0.0\"%\"",
                 "0.0",
-                "0.0\"%\"",
-                "[Color10]+0.0\"%\";[Red]-0.0\"%\";0.0\"%\"",
             ]);
-    }
-
-    private static void WriteDashboardTrendSheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
-    {
-        var rows = dashboard.Performance.Trend
-            .Select(point => new object?[]
-            {
-                point.PeriodCode,
-                point.PeriodName,
-                point.Average,
-            })
-            .ToArray();
-        WriteDashboardTable(
-            sheet,
-            dashboard,
-            "XU HƯỚNG ĐIỂM BÌNH QUÂN PHÒNG",
-            ["Mã kỳ", "Kỳ đánh giá", "Điểm bình quân phòng"],
-            rows,
-            [null, null, "0.0"]);
     }
 
     private static void WriteDashboardTierAndAlertSheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
@@ -1239,26 +1444,6 @@ public sealed partial class EvaluationService
         }
     }
 
-    private static void WriteDashboardOperationsSheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
-    {
-        var operations = dashboard.Operations;
-        var total = operations.OnTimeCompletedCount + operations.InProgressCount + operations.OverdueCount;
-        object?[][] rows =
-        [
-            ["Hoàn thành đúng hạn", operations.OnTimeCompletedCount, DashboardShare(operations.OnTimeCompletedCount, total)],
-            ["Đang xử lý", operations.InProgressCount, DashboardShare(operations.InProgressCount, total)],
-            ["Quá hạn SLA", operations.OverdueCount, DashboardShare(operations.OverdueCount, total)],
-            ["Tổng việc theo dõi", total, DashboardShare(total, total)],
-        ];
-        WriteDashboardTable(
-            sheet,
-            dashboard,
-            "CÔNG VIỆC & SLA PHÒNG BAN",
-            ["Hạng mục", "Số việc", "Tỷ trọng (%)"],
-            rows,
-            [null, "#,##0", "0.0\"%\""]);
-    }
-
     private static void WriteDashboardStaffSheet(IXLWorksheet sheet, DepartmentEvaluationDashboardDto dashboard)
     {
         var groupNames = dashboard.ProfileGroups
@@ -1273,15 +1458,13 @@ public sealed partial class EvaluationService
             "Họ tên",
             "Vị trí",
             .. groupNames,
-            "Tổng điểm",
-            "Điểm kỳ so sánh",
-            "± Kỳ trước",
+            "Điểm PE",
             "Xếp loại",
             "Đúng hạn",
             "Đang xử lý",
             "Quá hạn",
             "Tổng việc",
-            "SLA đúng hạn (%)",
+            "Trễ hạn (%)",
             "Trạng thái",
             "Trạng thái phiếu",
         ];
@@ -1297,8 +1480,6 @@ public sealed partial class EvaluationService
             .Concat(new object?[]
             {
                 row.TotalScore,
-                row.PreviousTotalScore,
-                row.ScoreDelta,
                 row.TierCode,
                 row.OnTimeCompletedCount,
                 row.InProgressCount,
@@ -1318,8 +1499,6 @@ public sealed partial class EvaluationService
             null,
             .. Enumerable.Repeat<string?>("0.0", groupNames.Count),
             "0.0",
-            "0.0",
-            "[Color10]+0.0;[Red]-0.0;0.0",
             null,
             "#,##0",
             "#,##0",
@@ -1393,141 +1572,26 @@ public sealed partial class EvaluationService
         string[] header,
         object?[][] rows,
         string?[] formats,
-        int maxColumnWidth = 48)
-    {
-        var lastColumn = header.Length;
-        var lastRow = ExportHeaderRow + rows.Length;
-
-        sheet.Cell(1, 1).Value = title;
-        var titleRange = sheet.Range(1, 1, 1, lastColumn).Merge();
-        titleRange.Style.Font.Bold = true;
-        titleRange.Style.Font.FontSize = 14;
-        titleRange.Style.Font.FontColor = ExportHeaderFill;
-        titleRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        sheet.Row(1).Height = 28;
-
-        sheet.Cell(2, 1).Value = subtitle;
-        var subtitleRange = sheet.Range(2, 1, 2, lastColumn).Merge();
-        subtitleRange.Style.Font.Italic = true;
-        subtitleRange.Style.Font.FontColor = ExportMutedText;
-
-        for (var c = 0; c < lastColumn; c++)
-        {
-            sheet.Cell(ExportHeaderRow, c + 1).Value = header[c];
-        }
-
-        var headerRange = sheet.Range(ExportHeaderRow, 1, ExportHeaderRow, lastColumn);
-        headerRange.Style.Font.Bold = true;
-        headerRange.Style.Font.FontColor = XLColor.White;
-        headerRange.Style.Fill.BackgroundColor = ExportHeaderFill;
-        headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-        headerRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        headerRange.Style.Alignment.WrapText = true;
-        sheet.Row(ExportHeaderRow).Height = 32;
-
-        for (var i = 0; i < rows.Length; i++)
-        {
-            var r = ExportHeaderRow + 1 + i;
-            var row = rows[i];
-            for (var c = 0; c < row.Length; c++)
-            {
-                var cell = sheet.Cell(r, c + 1);
-                cell.Value = row[c] switch
-                {
-                    null => Blank.Value,
-                    decimal d => d,
-                    int n => n,
-                    string s => s,
-                    var other => SanitizeExcelString(other.ToString()),
-                };
-                if (row[c] is string text)
-                {
-                    cell.Value = SanitizeExcelString(text);
-                }
-
-                if (c < formats.Length && formats[c] is { } format)
-                {
-                    cell.Style.NumberFormat.Format = format;
-                }
-            }
-
-            if (i % 2 == 1)
-            {
-                sheet.Range(r, 1, r, lastColumn).Style.Fill.BackgroundColor = ExportZebraFill;
-            }
-        }
-
-        if (rows.Length > 0)
-        {
-            var body = sheet.Range(ExportHeaderRow, 1, lastRow, lastColumn);
-            body.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
-            body.Style.Border.OutsideBorderColor = ExportBorderColor;
-            body.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
-            body.Style.Border.InsideBorderColor = ExportBorderColor;
-            sheet.Range(ExportHeaderRow + 1, 1, lastRow, lastColumn).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        }
-
-        sheet.SheetView.FreezeRows(ExportHeaderRow);
-        for (var c = 1; c <= lastColumn; c++)
-        {
-            var column = sheet.Column(c);
-            column.AdjustToContents(ExportHeaderRow, lastRow);
-            column.Width = Math.Clamp(column.Width + 2, 14, maxColumnWidth);
-        }
-    }
-
-    private static string SanitizeExcelString(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        return value[0] is '=' or '+' or '-' or '@'
-            ? $"'{value}"
-            : value;
-    }
+        int maxColumnWidth = 48) =>
+        G54.BLL.Common.Export.ExcelExportHelper.WriteTable(sheet, title, subtitle, header, rows, formats, maxColumnWidth);
 
     private static string BuildDashboardSubtitle(DepartmentEvaluationDashboardDto dashboard)
     {
         var period = dashboard.Period?.Name ?? "Chưa có kỳ đánh giá";
-        var compare = dashboard.ComparePeriod is null ? string.Empty : $" · So với: {dashboard.ComparePeriod.Name}";
-        return $"{dashboard.Department.Name} · Kỳ: {period}{compare} · Xuất ngày {dashboard.GeneratedAt:dd/MM/yyyy}";
+        return $"{dashboard.Department.Name} · Kỳ: {period} · Xuất ngày {dashboard.GeneratedAt:dd/MM/yyyy}";
     }
 
-    private static decimal? DashboardShare(int count, int total) =>
-        total == 0 ? null : RoundDashboard((decimal)count * 100m / total);
+    private static void StyleBadge(IXLCell cell, (string Fill, string Font) tone) =>
+        G54.BLL.Common.Export.ExcelExportHelper.StyleBadge(cell, tone);
 
-    private static void StyleBadge(IXLCell cell, (string Fill, string Font) tone)
-    {
-        cell.Style.Fill.BackgroundColor = XLColor.FromHtml(tone.Fill);
-        cell.Style.Font.FontColor = XLColor.FromHtml(tone.Font);
-        cell.Style.Font.Bold = true;
-        cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-    }
+    private static (string Fill, string Font) TierTone(string code) =>
+        G54.BLL.Common.Export.ExcelExportHelper.TierTone(code);
 
-    private static (string Fill, string Font) TierTone(string code) => code switch
-    {
-        _ when code.StartsWith('A') => ExportGoodTone,
-        "B" => ExportInfoTone,
-        "C" => ExportWarnTone,
-        _ => ExportBadTone,
-    };
+    private static (string Fill, string Font) AlertTone(string label) =>
+        G54.BLL.Common.Export.ExcelExportHelper.AlertTone(label);
 
-    private static (string Fill, string Font) AlertTone(string label) => label switch
-    {
-        _ when label.Contains("PIP") => ExportBadTone,
-        _ when label.Contains("KHIẾU NẠI") => ExportWarnTone,
-        _ => ExportNeutralTone,
-    };
-
-    private static (string Fill, string Font) StaffStatusTone(string label) => label switch
-    {
-        "Đã chốt" => ExportGoodTone,
-        "Khiếu nại" => ExportWarnTone,
-        "PIP 30 ngày" => ExportBadTone,
-        _ => ExportNeutralTone,
-    };
+    private static (string Fill, string Font) StaffStatusTone(string label) =>
+        G54.BLL.Common.Export.ExcelExportHelper.StaffStatusTone(label);
 
     private static decimal RoundDashboard(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 

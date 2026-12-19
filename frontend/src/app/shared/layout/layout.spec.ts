@@ -68,7 +68,6 @@ describe('Shared workspace layout', () => {
     ['EMPLOYEE', 'myWork'],
     ['DEPT_MANAGER', 'teamWork'],
     ['BRANCH_MANAGER', 'organization'],
-    ['HR_OFFICER', 'employeeData'],
     ['VERIFIER', 'verificationQueue'],
     ['SYSTEM_ADMIN', 'accounts'],
   ] as const) {
@@ -87,6 +86,7 @@ describe('Shared workspace layout', () => {
     'QA',
     'HR',
     'HR_MANAGER',
+    'HR_OFFICER',
     'DEPARTMENT_MANAGER',
     'COMPLIANCE',
   ]) {
@@ -110,6 +110,24 @@ describe('Shared workspace layout', () => {
     expect(navigation.items().some((item) => item.id === 'myWork')).toBeFalse();
     user.set(null);
     expect(navigation.items()).toEqual([]);
+  });
+  it('offers the year target plan to the branch manager and employee targets to the department manager', () => {
+    signIn(['BRANCH_MANAGER']);
+    const navigation = TestBed.inject(NavigationService);
+    const ids = navigation.items().map((item) => item.id);
+    expect(ids).toContain('targetPlan');
+    expect(ids).not.toContain('targetAllocation');
+    expect(navigation.items().find((item) => item.id === 'targetPlan')?.route).toBe(
+      '/target-setup',
+    );
+
+    signIn(['DEPT_MANAGER']);
+    expect(navigation.items().some((item) => item.id === 'targetPlan')).toBeFalse();
+    expect(navigation.items().find((item) => item.id === 'targetAllocation')?.route).toBe(
+      '/target-allocation',
+    );
+    signIn(['BRANCH_MANAGER'], ['ORGANIZATION_READ']);
+    expect(navigation.items().some((item) => item.id === 'targetPlan')).toBeFalse();
   });
   it('unions multiple roles without duplicates', () => {
     signIn(['EMPLOYEE', 'DEPT_MANAGER', 'VERIFIER']);
@@ -155,14 +173,7 @@ describe('Shared workspace layout', () => {
     sidebar.destroy();
   });
   it('switches all role menus, expanded children, footer and accessibility text in both directions', () => {
-    signIn([
-      'EMPLOYEE',
-      'DEPT_MANAGER',
-      'BRANCH_MANAGER',
-      'HR_OFFICER',
-      'VERIFIER',
-      'SYSTEM_ADMIN',
-    ]);
+    signIn(['EMPLOYEE', 'DEPT_MANAGER', 'BRANCH_MANAGER', 'VERIFIER', 'SYSTEM_ADMIN']);
     const i18n = TestBed.inject(I18nService);
     const navigation = TestBed.inject(NavigationService);
     navigation.toggleGroup('organization');

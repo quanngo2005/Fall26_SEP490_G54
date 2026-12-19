@@ -336,21 +336,17 @@ public sealed class QaDashboardHttpTests : IAsyncLifetime, IAsyncDisposable
             new UserRole { Id = Guid.NewGuid(), AccountId = _verifier.Id, RoleId = verifierRole.Id });
 
         // The current calendar month, so the dashboard picks it without a periodId. The database only accepts it inside the
-        // full hierarchy YEAR > HALF_YEAR > QUARTER > MONTH.
+        // full hierarchy YEAR > QUARTER > MONTH.
         var y = today.Year;
         var quarter = (today.Month - 1) / 3;
-        var half = quarter / 2;
         var year = Period($"QAD-{y}", $"{y}", PeriodType.Year, new DateOnly(y, 1, 1), new DateOnly(y, 12, 31), null, now);
-        var halfYear = Period(
-            $"QAD-{y}-H{half + 1}", $"H{half + 1}/{y}", PeriodType.HalfYear,
-            new DateOnly(y, half * 6 + 1, 1), new DateOnly(y, half * 6 + 6, DateTime.DaysInMonth(y, half * 6 + 6)), year.Id, now);
         var quarterPeriod = Period(
             $"QAD-{y}-Q{quarter + 1}", $"Q{quarter + 1}/{y}", PeriodType.Quarter,
-            new DateOnly(y, quarter * 3 + 1, 1), new DateOnly(y, quarter * 3 + 3, DateTime.DaysInMonth(y, quarter * 3 + 3)), halfYear.Id, now);
+            new DateOnly(y, quarter * 3 + 1, 1), new DateOnly(y, quarter * 3 + 3, DateTime.DaysInMonth(y, quarter * 3 + 3)), year.Id, now);
         _period = Period(
             $"QAD-{today:yyyy-MM}", $"{today:MM/yyyy}", PeriodType.Month,
             new DateOnly(y, today.Month, 1), new DateOnly(y, today.Month, DateTime.DaysInMonth(y, today.Month)), quarterPeriod.Id, now);
-        db.EvaluationPeriods.AddRange(year, halfYear, quarterPeriod, _period);
+        db.EvaluationPeriods.AddRange(year, quarterPeriod, _period);
         await db.SaveChangesAsync();
 
         // Inside the period whatever day the test runs: the first day of the month, business time.
@@ -362,7 +358,8 @@ public sealed class QaDashboardHttpTests : IAsyncLifetime, IAsyncDisposable
             Transaction(workA, "QAD-TX-1", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", inPeriod),
             Transaction(workA, "QAD-TX-2", WorkTransactionStatus.NotMatched, "EMPLOYEE_MISMATCH", inPeriod),
             Transaction(workB, "QAD-TX-3", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH", inPeriod),
-            Transaction(workA, "QAD-TX-4", WorkTransactionStatus.InReview, null, inPeriod),
+            // Recent so WorkOverdueBackgroundService does not expire it past reconcilePendingDays when running late in the month.
+            Transaction(workA, "QAD-TX-4", WorkTransactionStatus.InReview, null, now),
             Transaction(workA, "QAD-TX-5", WorkTransactionStatus.Matched, null, inPeriod));
 
         db.RiskEvents.AddRange(

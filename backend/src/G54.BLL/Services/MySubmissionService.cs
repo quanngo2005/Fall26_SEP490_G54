@@ -71,6 +71,7 @@ public sealed class MySubmissionService(
             var pattern = ContainsPattern(filter.Keyword.Trim());
             query = query.Where(s => EF.Functions.ILike(s.Work.Code, pattern, "\\")
                 || EF.Functions.ILike(s.Work.Title, pattern, "\\")
+                || (s.Work.CustomerCif != null && EF.Functions.ILike(s.Work.CustomerCif, pattern, "\\"))
                 || db.WorkTransactions.Any(t => t.WorkId == s.WorkId && EF.Functions.ILike(t.TransactionCode, pattern, "\\")));
         }
 
@@ -82,6 +83,7 @@ public sealed class MySubmissionService(
             WorkCode = s.Work.Code,
             WorkTitle = s.Work.Title,
             WorkTypeName = s.Work.WorkType != null ? s.Work.WorkType.Name : null,
+            s.Work.CustomerCif,
             s.SubmittedAt,
             s.UpdatedAt,
             s.Status,
@@ -97,7 +99,11 @@ public sealed class MySubmissionService(
             RejectedAt = s.Verifications
                 .Where(v => v.Decision == VerificationDecision.Rejected)
                 .Max(v => v.VerifiedAt),
-            AppealInProgress = s.Appeals.Any(a => a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview),
+            AppealInProgress = db.Appeals.Any(a => a.WorkId == s.WorkId
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa)),
         });
 
         rows = matchStatus switch
@@ -138,6 +144,7 @@ public sealed class MySubmissionService(
                     r.WorkCode,
                     r.WorkTitle,
                     r.WorkTypeName,
+                    r.CustomerCif,
                     r.SubmittedAt,
                     r.Status.ToEnumString(),
                     MatchStatusOf(r.Total, r.Matched, r.NotMatched),
@@ -198,7 +205,8 @@ public sealed class MySubmissionService(
                     t.TransactionCode,
                     t.ImportedTransaction ?? importedByCode.GetValueOrDefault(t.TransactionCode),
                     work.AssigneeEmployee,
-                    expectedProduct)))
+                    expectedProduct,
+                    work.CustomerCif)))
             .ToList();
 
         var versions = await db.ResultSubmissions
@@ -213,18 +221,19 @@ public sealed class MySubmissionService(
             .Select(v => new MySubmissionVersionDto(v.Id, v.SubmissionNo, v.SubmittedAt, v.Status.ToEnumString(), matchStatus))
             .ToList();
 
-        var rejectedAt = submission.Verifications
-            .Where(v => v.Decision == VerificationDecision.Rejected)
-            .Max(v => v.VerifiedAt);
         var inProgress = await db.Appeals
             .AsNoTracking()
-            .Where(a => a.ResultSubmissionId == submission.Id
-                && (a.Status == AppealStatus.Open || a.Status == AppealStatus.UnderReview))
+            .Where(a => a.WorkId == work.Id
+                && (a.Status == AppealStatus.Open
+                    || a.Status == AppealStatus.UnderReview
+                    || a.Status == AppealStatus.ForwardedToBm
+                    || a.Status == AppealStatus.ForwardedToQa))
             .Select(a => (Guid?)a.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var window = AppealOf(submission.Status, rejectedAt, submission.UpdatedAt, inProgress is not null, inProgress, time.GetUtcNow());
-        var appeal = new MySubmissionAppealDto(window.State, window.Deadline, window.AppealId);
+        var appeal = inProgress is not null
+            ? new MySubmissionAppealDto(MySubmissionAppealState.InProgress, null, inProgress)
+            : new MySubmissionAppealDto(MySubmissionAppealState.NotApplicable, null, null);
 
         return new MySubmissionDetailDto(
             submission.Id,
@@ -234,6 +243,7 @@ public sealed class MySubmissionService(
             work.Code,
             work.Title,
             work.WorkType?.Name,
+            work.CustomerCif,
             submission.SubmittedAt,
             submission.Status.ToEnumString(),
             matchStatus,
@@ -275,7 +285,8 @@ public sealed class MySubmissionService(
         string transactionCode,
         ImportedTransaction? imported,
         Employee assignee,
-        string? expectedProduct)
+        string? expectedProduct,
+        string? expectedCustomerCif)
     {
         if (imported is null)
         {
@@ -285,19 +296,26 @@ public sealed class MySubmissionService(
                 new(MySubmissionField.TransactionCode, transactionCode, null, null),
                 new(MySubmissionField.Employee, assignee.EmployeeCode, null, null),
                 new(MySubmissionField.Product, expectedProduct, null, null),
+                new(MySubmissionField.Customer, expectedCustomerCif, null, null),
                 new(MySubmissionField.Amount, null, null, null),
             ];
         }
+
+        bool? customerMatched = !string.IsNullOrWhiteSpace(expectedCustomerCif)
+            && !string.IsNullOrWhiteSpace(imported.CustomerCode)
+            ? string.Equals(expectedCustomerCif.Trim(), imported.CustomerCode.Trim(), StringComparison.OrdinalIgnoreCase)
+            : null;
 
         return
         [
             new(MySubmissionField.TransactionCode, transactionCode, imported.TransactionCode,
                 string.Equals(transactionCode, imported.TransactionCode, StringComparison.Ordinal)),
-            // Same rules as WorkTransactionService.ReconcileAsync: the employee by id, the product ignoring case.
+            // Same rules as WorkTransactionService.ReconcileAsync: the employee by id, the product and CIF ignoring case.
             new(MySubmissionField.Employee, assignee.EmployeeCode, imported.Employee.EmployeeCode,
                 imported.EmployeeId == assignee.Id),
             new(MySubmissionField.Product, expectedProduct, imported.ProductCode,
                 string.Equals(expectedProduct, imported.ProductCode, StringComparison.OrdinalIgnoreCase)),
+            new(MySubmissionField.Customer, expectedCustomerCif, imported.CustomerCode, customerMatched),
             new(MySubmissionField.Amount, null, imported.Amount.ToString("0.####", CultureInfo.InvariantCulture), null),
         ];
     }

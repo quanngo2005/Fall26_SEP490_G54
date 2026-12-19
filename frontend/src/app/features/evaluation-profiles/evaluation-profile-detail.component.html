@@ -47,6 +47,26 @@
             >
               {{statusLabel(current.status)}}
             </span>
+            @if (canEdit()) {
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="acting()"
+                (click)="openEdit()"
+              >
+                {{localization.evaluationProfiles.edit}}
+              </button>
+            }
+            @if (canSubmit()) {
+              <button
+                type="button"
+                class="button button-primary"
+                [disabled]="acting()"
+                (click)="submitForApproval()"
+              >
+                {{acting() ? t.processing : t.submitForApproval}}
+              </button>
+            }
             @if (canDecide()) {
               <button
                 type="button"
@@ -75,6 +95,10 @@
             }
           </div>
         </section>
+
+        @if (!canEdit()) {
+          <p class="muted-note">{{t.readOnlyHint}}</p>
+        }
 
         @if (current.status === 'PENDING_APPROVAL') {
           <div class="warn-banner" role="note">
@@ -143,61 +167,64 @@
           </div>
         }
 
-        <div class="summary-grid">
-          <section class="summary-card">
-            <header>
-              <h2>{{t.criteriaCard}}</h2>
-              @if (previous()) {
-                <span class="muted">{{t.comparedWith}} {{previousPeriodText()}}</span>
-              }
-            </header>
-            <table class="summary-table">
-              <thead>
-                <tr>
-                  <th scope="col">{{t.colCriteria}}</th>
-                  <th scope="col" class="col-num">{{periodText()}}</th>
-                  @if (previous()) {
-                    <th scope="col" class="col-num">{{previousPeriodText()}}</th>
-                  }
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of criteria(); track $index) {
+        @if (tab() === 'criteria' && previous()) {
+          <div class="summary-grid">
+            <section class="summary-card">
+              <header>
+                <h2>{{t.criteriaCard}}</h2>
+                @if (previous()) {
+                  <span class="muted">{{t.comparedWith}} {{previousPeriodText()}}</span>
+                }
+              </header>
+              <table class="summary-table">
+                <thead>
                   <tr>
-                    <td>{{row.kpi}}</td>
-                    <td
-                      class="col-num"
-                      [class.is-changed]="previous() && row.previous !== row.weight"
-                    >
-                      {{weightText(row.weight)}}
-                    </td>
+                    <th scope="col">{{t.colCriteria}}</th>
+                    <th scope="col" class="col-num">{{periodText()}}</th>
                     @if (previous()) {
-                      <td class="col-num muted">{{weightText(row.previous)}}</td>
+                      <th scope="col" class="col-num">{{previousPeriodText()}}</th>
                     }
                   </tr>
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>{{t.total}}</td>
-                  <td class="col-num">{{weightText(criteriaTotal())}}</td>
-                  @if (previous()) {
-                    <td class="col-num muted">{{weightText(previousTotal())}}</td>
+                </thead>
+                <tbody>
+                  @for (row of criteria(); track $index) {
+                    <tr>
+                      <td>{{row.kpi}}</td>
+                      <td
+                        class="col-num"
+                        [class.is-changed]="previous() && row.previous !== row.weight"
+                      >
+                        {{weightText(row.weight)}}
+                      </td>
+                      @if (previous()) {
+                        <td class="col-num muted">{{weightText(row.previous)}}</td>
+                      }
+                    </tr>
                   }
-                </tr>
-              </tfoot>
-            </table>
-          </section>
-
-          <section class="summary-card">
-            <header>
-              <h2>{{t.tierCard}}</h2>
-            </header>
-            <p class="muted-note">{{t.unavailableTab}}</p>
-          </section>
-        </div>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>{{t.total}}</td>
+                    <td class="col-num">{{weightText(criteriaTotal())}}</td>
+                    @if (previous()) {
+                      <td class="col-num muted">{{weightText(previousTotal())}}</td>
+                    }
+                  </tr>
+                </tfoot>
+              </table>
+            </section>
+          </div>
+        }
       }
     </main>
+
+    @if (formOpen() && profile(); as current) {
+      <app-evaluation-profile-form-dialog
+        [profileId]="current.id"
+        (saved)="onSaved()"
+        (dismissed)="closeEdit()"
+      />
+    }
 
     @if (rejecting()) {
       <div animate.leave="g54-leave-fade" class="modal-backdrop">

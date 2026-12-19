@@ -1,123 +1,95 @@
 ---
 name: frontend-feature
-description: Use when adding or changing G54 Angular components, HTML templates, UI text, localization.json, Vietnamese/English language switching, routes, services, interceptors, guards, API calls, frontend environment variables, nginx config, or frontend tests.
+description: Use when adding or changing G54 Angular components, HTML templates, SCSS styles, UI text, localization.json, VI/EN language switching, routes, services, interceptors, guards, API calls, environment variables, nginx config, or frontend tests.
 ---
 
-# Frontend Feature
+# Frontend Feature (Strict Standard)
 
-## Layout
+## Layout & Stack
 
-```
+```text
 frontend/src/
-  app/core/          singleton services, interceptors, guards, API clients
-  app/shared/        reusable presentational components, pipes
-  app/features/<x>/  feature pages (lazy-loaded routes)
+  app/core/          Singleton API clients, models, auth interceptor, guards, i18n
+  app/shared/        Shared UI kit (styles + standalone components), layout, target widgets, pipes
+  app/features/<x>/  Lazy-loaded feature pages, drawers, modals, and feature utils
   environments/      environment.development.ts (dev), environment.ts (prod placeholders)
 ```
 
-Stack: Angular 19 standalone components, strict TypeScript, signals, Node 22.
+Stack: **Angular 22** standalone components, **strict TypeScript 6.0**, Signals, `@microsoft/signalr`, Node 22 LTS.
 
-## UI Design System
+## Mandatory Pre-Flight Before Coding
 
-Before creating or redesigning frontend UI, read `frontend/docs/DESIGN.md`. Treat it as the canonical source for brand, color, typography, spacing, elevation, shapes, and component guidance. Keep responsive behavior and accessibility intact; document intentional design deviations in the change.
+1. **Click-by-Click UX Agreement**: For any new or changed UI flow, confirm exact clicks, target route/modal/drawer, prefilled values, validation, API call, and post-save state before writing code. Build only what was asked.
+2. **GitNexus Impact Gate**: Run `impact({target: "<Symbol>", direction: "upstream", repo: "Fall26_SEP490_G54"})` or `node .gitnexus/run.cjs impact "<Symbol>" --direction upstream --repo .` before editing existing services, models, components, or shared helpers; confirm `UNKNOWN` results with a text search.
+3. **Design System & Shared UI Kit First**: Read `frontend/docs/DESIGN.md` and reuse existing shared stylesheets and components (`src/app/shared/ui/data-table.scss`, `ui-controls.scss`, `metric-cards.scss`, `drawer.scss`, `workspace-page.scss`, `modal.scss`, `StatusBadgeComponent`, `TablePaginationComponent`, `UiSelectComponent`, `UiSearchInputComponent`, `RightDrawerComponent`) instead of duplicating CSS.
 
-## Steps To Add A Feature
+## API Contract & Auth Interceptor Discipline
 
-For every user-facing text or template change, follow the Localization section below. All UI copy must use the project's typed `localization` object, with matching Vietnamese and English keys.
-Before implementing API calls, follow the API Contract section below, including when the backend has not been implemented yet.
+Read `docs/api/API_CONVENTIONS.md` and `docs/api/<FEATURE>_CONTRACT.md` first (author the contract first if missing).
 
-1. Generate: `npx ng g c features/<name>/<name>-page` (standalone by default).
-2. Add a lazy route in `app.routes.ts` with `loadComponent`.
-3. Put HTTP calls in a service under `app/core/` using `inject(HttpClient)` and `environment.apiUrl`. Type responses with interfaces.
-4. Model loading, empty, error, and success states in the component (signals).
-5. Add a `*.spec.ts` using `HttpTestingController`.
-6. Run `./scripts/codereview-frontend.ps1` until it passes.
+- **Root Resource Paths**: Call `${environment.apiUrl}/<plural-kebab-case-resource>` with **no `/api` or version prefix** and no trailing slash on `environment.apiUrl`. Use `HttpParams` for query strings.
+- **Auth Interceptor Sync (`SEC-FE-H04` Gate)**: Whenever calling or adding an authenticated root resource path, verify it is listed in the allowlist regex in `frontend/src/app/core/auth.interceptor.ts` and covered in `auth.interceptor.spec.ts`. Missing entries drop the `Bearer` token and cause 401s in the real app.
+- **Envelope & Typing**: Match `ApiResponse<T>` and `PagedResult<T>` (`app/core/api-response.model.ts`). Keep API wire interfaces separate from presentation view-models via explicit mappers. Zero `any` / `as any` in application `.ts` files (`FE-06` Gate).
+- **Never Conceal Errors or Empty Data**: Never use `catchError` to return mock success on failed reads/writes/auth, and never replace valid empty server responses (`[]`) with sample rows. Surface real loading, empty, and error states.
 
-## API Contract (Frontend First or Backend First)
+## Component, State & Fail-Closed UX Rules
 
-Read `docs/api/API_CONVENTIONS.md` and the feature contract in `docs/api/` before
-creating or changing an API client. If no feature contract exists, define
-`docs/api/<FEATURE>_CONTRACT.md` first with endpoint methods/routes, permissions,
-parameters, DTO fields/nullability, enum wire values, status/error codes and JSON examples.
-Mark planned endpoints explicitly; inspect existing backend routes before choosing paths.
+1. Use standalone components, lazy-loaded via `loadComponent` in `app.routes.ts`.
+2. Model state with Angular Signals (`signal`, `computed`, `input`, `output`) and clean up RxJS streams with `takeUntilDestroyed()`.
+3. Render all 4 states explicitly: **loading**, **empty**, **error** (localized message; never expose raw stack traces or SQL), and **success**.
+4. **Fail-Closed Permissions**: Default capability flags (`canCreate`, `canApprove`, `canComplete`, `canAdjust`, etc.) to `false` until confirmed by the API/permission state. Route guards are UX only — backend enforces security.
+5. **Money & Split Math**: Display VND in `triệu / trăm triệu / tỷ` captions/columns while keeping raw numeric values intact in form inputs and payloads. Distribute split remainders using **Largest Remainder** — never dump remainders onto Q4.
 
-- Use root resource endpoints `/<plural-kebab-case-resource>`, without API/version prefixes.
-  `environment.apiUrl` is the separate backend origin without a trailing slash;
-  append `/<resource>` once. nginx routes by Host, not Accept headers. Configure
-  FRONTEND_HOST, API_HOST, API_URL, FRONTEND_ORIGIN/CORS and CSP together; keep the auth allowlist synchronized.
-- Build typed HttpClient services immediately, even for frontend-first work.
-  Keep API models separate from presentation models; use explicit adapters.
-- Match backend `ApiResponse<T>` and the documented pagination shape. Do not define
-  competing response wrappers per feature or assume raw DTOs when the API wraps `data`.
-- Preserve backend identifier types, enum serialization and ISO date/time values.
-  Display labels/codes are not wire IDs. UI localization never changes payload values.
-- Real API is the default. Development mocks, if needed, are separate explicitly
-  selected adapters using the same contract. When backend is ready at the configured
-  API base, the real client works without rewriting component logic or endpoint paths.
-- Never use `catchError` to turn a failed write/auth request into mock success, or
-  replace a valid empty response with sample records. Render actual errors and empty states.
-- Test method, URL, query, payload, response envelope, empty data and error behavior
-  with HttpTestingController. Verify a running backend when available; report endpoints
-  that remain planned/mock-only instead of claiming they are integrated.
-- Update the contract and both affected sides together for contract changes. Run
-  `./scripts/codereview-frontend.ps1` before completion.
+## Responsive CSS & 4 kB Style Budget (Blocking Gates)
 
-## Localization
+Every UI change must hold cleanly at **`375px` (mobile)**, **`768px` (tablet)**, and **`1440px` (desktop)** with zero horizontal page overflow (`document.documentElement.scrollWidth <= window.innerWidth`):
 
-Templates use the typed dictionary exposed by `LocalizedComponent`:
+- **Toolbar / Filter Bar / Header Actions**: Always set `display: flex; flex-wrap: wrap; gap: ...;` so controls wrap instead of clipping or overflowing narrow viewports.
+- **Flex & Grid Children**: Set `min-width: 0` (and `max-width: 100%; box-sizing: border-box;`) on flex/grid children containing text, inputs, selects, or chips so long Vietnamese/English strings never blow out containers.
+- **Data Tables**: Wrap wide tables in an `overflow-x: auto` container (using sticky first column where needed) or provide a responsive stacked card layout below `768px`.
+- **Modals & Drawers**: Constrain width with `width: min(<max>px, calc(100vw - 32px))` (or `100vw` full-screen mobile sheet) and ensure header close (`Esc` + `×`) is never covered by the app header.
+- **4.00 kB Component SCSS Budget (`FE-26` Gate)**: `angular.json` warns at `4kB` (`anyComponentStyle`) and `codereview-frontend.ps1` **fails on any build warning**. Reuse `src/app/shared/ui/*.scss`; when a component genuinely requires more styles, extract subcomponents or split into `*.part2.scss` and list both files in `styleUrls` on every consuming component.
 
-```html
-<h1>{{localization.login.title}}</h1>
-<input [placeholder]="localization.login.passwordPlaceholder" />
-<button [attr.aria-label]="localization.common.close">
-  {{localization.common.close}}
-</button>
-<span>{{saving() ? localization.kpi.saving : localization.kpi.saveConfiguration}}</span>
-```
+## Localization (Strict VI / EN Parity — `FE-22` Gate)
 
-The canonical dictionary is `frontend/src/app/core/i18n/localization.json`.
-`translations.vi` and `translations.en` must have identical nested key sets and string leaves.
-`formats.vi` and `formats.en` contain only date, dateTime, currency, currencySymbol,
-thousandSeparator, and decimalSeparator settings. Never put UI copy in `formats`.
+Canonical dictionary: `frontend/src/app/core/i18n/localization.json`.
 
-### Required workflow
+1. Expose translations via `LocalizedComponent` (`get localization()`) or a reactive signal/computed — **never** capture a one-time snapshot in `constructor()`.
+2. Bind in templates with compact braces (no inner spaces, preserved by `prettier-angular-compact.mjs`):
+   ```html
+   <h1>{{localization.login.title}}</h1>
+   <input [placeholder]="localization.login.passwordPlaceholder" />
+   <button type="button" [attr.aria-label]="localization.common.close">{{localization.common.close}}</button>
+   ```
+3. Localize **all** visible text: headings, table headers, badges, placeholders, tooltips, `aria-label`s, validation errors, empty/loading/error states, toasts, and confirmation dialogs in **both** `translations.vi` and `translations.en` with real translations (never copy Vietnamese into English).
+4. `FE-22` automatically blocks on:
+   - Missing or extra keys between `translations.vi` and `translations.en`,
+   - Empty or whitespace-only translation strings,
+   - Mismatched `{placeholder}` interpolation tokens between `vi` and `en` (use `this.i18n.translate('section.key', { count })` for parameterized strings; never concatenate translated fragments),
+   - Vietnamese diacritics copied into `translations.en`,
+   - Any key in `formats.vi` / `formats.en` outside the 6 allowed formatting keys (`date`, `dateTime`, `currency`, `currencySymbol`, `thousandSeparator`, `decimalSeparator`),
+   - Any `| translate` pipe in `*.html` or `as unknown as` cast on `localization`.
+5. Never translate wire IDs, enum codes, route segments, or option values; never infer business state by comparing translated labels.
 
-1. Read `AGENTS.md`, affected templates/components, and current i18n service/types before editing. Run the required GitNexus upstream impact analysis on affected symbols.
-2. Inventory visible text, placeholders, tooltips, aria-labels, validation errors, loading/empty/error states, success messages, toasts, and confirmation dialogs.
-3. Add meaningful feature-scoped keys to both locale dictionaries. Provide real translations; do not copy Vietnamese into English as a substitute for translation.
-4. Expose the dictionary through `LocalizedComponent` or the existing typed reactive service. Read the current language in a getter/computed value; never take a one-time dictionary snapshot during component construction.
-5. Use `{{localization.section.key}}` with no padding inside braces and property/attribute bindings in HTML. Keep the compact Angular Prettier plugin enabled so formatting preserves this convention. Do not add translate pipe bindings, hardcoded localized strings, or template calls to translation methods.
-6. Component-generated notifications must come from the dictionary. For variable messages, use named placeholders and the service interpolation API; never concatenate translated fragments when word order differs across locales. Store message keys/parameters where messages must update after a language switch.
-7. Preserve stable navigation IDs, enum values, API payloads, option values, names, codes, and user-entered/business data. Translate display labels, not identifiers. Do not infer UI state from a translated label.
-8. Keep one canonical dictionary source. Do not leave a stale public copy of localization.json; investigate consumers before removing or synchronizing duplicates.
-9. Verify locale key parity, missing/empty values, named placeholder parity, and absence of translation groups under formats. Add meaningful regression tests for live language changes in rendered templates, accessibility text, and messages.
-10. Run `./scripts/codereview-frontend.ps1`, read its generated report, and resolve failures. Check the rendered UI in VI and EN at desktop/tablet/mobile sizes and keyboard/focus behavior. Report any check that could not be performed explicitly.
+## Environment Variables & Deployment
 
-### Completion report
+To add a runtime variable (e.g. `FEATURE_X_URL`):
+1. `src/environments/environment.development.ts`: dev value.
+2. `src/environments/environment.ts`: placeholder `'__FEATURE_X_URL__'` (never `http://` in prod, `SEC-FE-H06`).
+3. `frontend/scripts/replace_env.sh`: `sed` replacement `-e "s|__FEATURE_X_URL__|${FEATURE_X_URL}|g"` (enforced automatically by `FE-12` Gate).
+4. `docker/docker-compose.yml`, `docker/.env.example`, and `frontend/nginx.conf` (if `connect-src` CSP or host routing changes).
 
-State the components covered, dictionary/type changes, language-switch regression results,
-build/review results, and any remaining untranslated UI or blocked checks.
+## Testing & Verification Gates
 
-## Environment Variables
-
-To add a deployment variable (for example `FEATURE_X_URL`):
-
-1. `environment.development.ts`: real dev value.
-2. `environment.ts`: placeholder `'__FEATURE_X_URL__'`.
-3. `scripts/replace_env.sh`: add `-e "s|__FEATURE_X_URL__|${FEATURE_X_URL}|g"` with a default.
-4. `docker/docker-compose.yml` frontend `environment:` and `docker/.env.example`.
-
-## Security
-
-Load the `security-review` skill. In short: no secrets in `src/`, no `innerHTML =`, no `bypassSecurityTrust*`, interceptor sends tokens only to `environment.apiUrl`.
+- Every concrete component and service **must** be exercised by at least one `*.spec.ts` (`FE-27` Gate).
+- Verify HTTP method, exact URL, query params, request body, `ApiResponse<T>` handling, empty/error states, and live `VI <-> EN` language switching via `HttpTestingController`.
+- Keep frontend coverage above `FE-29` thresholds (`Lines >= 78%`, `Statements >= 76%`, `Functions >= 73%`, `Branches >= 58%`).
+- Run `./scripts/codereview-frontend.ps1` until `## PASSED` with 0 blocking failures and 0 warnings.
+- Drive the changed screen in the running app against the real API across `375px`, `768px`, and `1440px` in both `VI` and `EN`, run `node .gitnexus/run.cjs detect-changes --scope all --repo .`, and update `docs/FE_STATUS.md`.
 
 ## Never
 
-- Hardcode API URLs in components or services.
-- Leave `console.log` in `src/`.
-- Use `any` without justification.
-- Hardcode UI copy in templates or component logic, or introduce new `translate` pipe usage instead of `{{ localization.section.key }}`.
-- Use `as unknown as` or a broad string index signature to silence missing localization feature keys.
-- Merge translations out of `formats` to work around an incorrectly structured dictionary.
-- Claim localization success merely because a build passes; verify language switching and translated UI coverage.
-- Weaken review scripts or manually edit generated reports to pass validation.
+- Hardcode API origins/URLs (`FE-11`), secrets (`SEC-FE-C01`), or UI strings in templates/TS.
+- Leave `console.log`, `console.debug`, or `debugger` (`FE-15`), `TODO`/`FIXME`/`HACK` (`FE-28`), `fdescribe`/`fit` (`FE-23`), or `xdescribe`/`xit`/`pending` (`FE-24`).
+- Use `any` / `as any` (`FE-06`), unreviewed `bypassSecurityTrust*` (`SEC-FE-C02`), `.innerHTML =` / `eval` (`SEC-FE-C03`), unreviewed `[innerHTML]` (`SEC-FE-H02`), or `target="_blank"` / `window.open()` without `noopener` (`SEC-FE-H07`).
+- Weaken codereview scripts or edit generated reports manually.

@@ -5,6 +5,7 @@ using G54.BLL.Common.Models;
 using G54.BLL.Dtos.EvaluationProfile;
 using G54.DAL;
 using G54.DAL.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -140,7 +141,7 @@ public sealed class EvaluationProfileService(
         ValidateItems(dto.Items);
 
         await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
-        await EnsureKpiDefinitionsUsableAsync(dto.Items, new HashSet<Guid>(), cancellationToken);
+        await EnsureKpiDefinitionsUsableAsync(dto.Items, dto.JobPositionId, [], cancellationToken);
 
         var existingVersion = await db.EvaluationProfiles
             .AsNoTracking()
@@ -207,7 +208,8 @@ public sealed class EvaluationProfileService(
             await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
         }
 
-        await EnsureKpiDefinitionsUsableAsync(dto.Items, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
+        await EnsureKpiDefinitionsUsableAsync(
+            dto.Items, dto.JobPositionId, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
 
         var isInUse = await db.PerformanceEvaluations.AnyAsync(e => e.EvaluationProfileId == id, cancellationToken);
         if (isInUse && (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom || ItemsDiffer(profile, dto.Items)))
@@ -290,6 +292,90 @@ public sealed class EvaluationProfileService(
         }
 
         LogProfileAudit(logger, "CHANGE_EVALUATION_PROFILE_STATUS", id, null);
+    }
+
+    public async Task<BatchSubmitResultDto> SubmitBatchAsync(
+        SubmitBatchRequestDto dto,
+        Guid? submitterAccountId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto);
+        Guid? senderEmployeeId = null;
+        if (submitterAccountId.HasValue)
+        {
+            senderEmployeeId = await db.Accounts.AsNoTracking()
+                .Where(a => a.Id == submitterAccountId.Value && !a.IsLocked && a.Employee.Status == EmployeeStatus.Active)
+                .Select(a => (Guid?)a.EmployeeId)
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new ForbiddenException();
+        }
+
+        var profiles = await db.EvaluationProfiles
+            .Include(p => p.EvaluationProfileItems)
+            .Where(p => ids.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+        var valid = new List<EvaluationProfile>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!profiles.TryGetValue(id, out var profile))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy hồ sơ đánh giá yêu cầu."));
+                continue;
+            }
+
+            if (profile.Status is not (EvaluationProfileStatus.Draft or EvaluationProfileStatus.Rejected))
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    profile.Code,
+                    $"Không thể chuyển hồ sơ đánh giá từ {profile.Status.ToEnumString()} sang PENDING_APPROVAL."));
+                continue;
+            }
+
+            if (ValidateTreeIsComplete(profile.EvaluationProfileItems) is { } treeError)
+            {
+                failed.Add(new BatchSubmitFailureDto(id, profile.Code, treeError));
+                continue;
+            }
+
+            valid.Add(profile);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var transaction = await BeginTransactionAsync(cancellationToken);
+            foreach (var profile in valid)
+            {
+                profile.RejectReason = null;
+                profile.Status = EvaluationProfileStatus.PendingApproval;
+                profile.UpdatedAt = now;
+            }
+
+            await SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            foreach (var profile in valid)
+            {
+                LogProfileAudit(logger, "CHANGE_EVALUATION_PROFILE_STATUS", profile.Id, null);
+            }
+
+            await BatchSubmitHelper.NotifyBranchManagersAsync(
+                db,
+                notifier,
+                senderEmployeeId,
+                recipients => AutomaticNotifications.EvaluationProfilesBatchSubmitted(valid, senderEmployeeId, recipients),
+                cancellationToken);
+        }
+
+        var succeededIds = valid.Select(p => p.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
     }
 
     public async Task ApproveProfileAsync(Guid id, CancellationToken cancellationToken = default)
@@ -408,6 +494,7 @@ public sealed class EvaluationProfileService(
         {
             await EnsureKpiDefinitionsUsableAsync(
                 [new EvaluationProfileItemInputDto { KpiDefinitionId = dto.KpiDefinitionId }],
+                profile.JobPositionId,
                 PlacedKpiIds(items),
                 cancellationToken);
             if (items.Any(i => i.KpiDefinitionId == dto.KpiDefinitionId))
@@ -450,6 +537,15 @@ public sealed class EvaluationProfileService(
         if (dto.Name is not null && item.KpiDefinitionId.HasValue)
         {
             throw new ValidationException("Chỉ nhóm KPI mới có tên; KPI lấy tên từ danh mục KPI.");
+        }
+
+        if (item.KpiDefinitionId is { } kpiId)
+        {
+            await EnsureKpiDefinitionsUsableAsync(
+                [new EvaluationProfileItemInputDto { KpiDefinitionId = kpiId }],
+                profile.JobPositionId,
+                [kpiId],
+                cancellationToken);
         }
 
         // Only a changed display order is checked, so a tree that already holds a duplicate can still have its weights edited.
@@ -778,11 +874,11 @@ public sealed class EvaluationProfileService(
     }
 
     /// <summary>
-    /// Every KPI sent must exist, and a KPI that is new to the profile must be ACTIVE. A KPI already placed in the
-    /// profile is not checked again, so a profile can still be edited after one of its KPIs was deactivated.
+    /// Every KPI must exist and apply to the profile's position. Only new KPIs must be ACTIVE.
     /// </summary>
     private async Task EnsureKpiDefinitionsUsableAsync(
         List<EvaluationProfileItemInputDto> items,
+        Guid jobPositionId,
         HashSet<Guid> alreadyPlacedKpiIds,
         CancellationToken cancellationToken)
     {
@@ -799,11 +895,25 @@ public sealed class EvaluationProfileService(
         var found = await db.KpiDefinitions
             .AsNoTracking()
             .Where(k => kpiIds.Contains(k.Id))
-            .Select(k => new { k.Id, k.Status })
+            .Select(k => new { k.Id, k.Code, k.Status, AppliesToPosition = k.JobPositions.Any(p => p.Id == jobPositionId) })
             .ToListAsync(cancellationToken);
         if (found.Count != kpiIds.Count)
         {
             throw new NotFoundException("Một hoặc nhiều KPI được chọn không tồn tại.");
+        }
+
+        var unlinkedCodes = found.Where(k => !k.AppliesToPosition).Select(k => k.Code).Order(StringComparer.Ordinal).ToList();
+        if (unlinkedCodes.Count > 0)
+        {
+            var positionCode = await db.JobPositions.AsNoTracking()
+                .Where(p => p.Id == jobPositionId)
+                .Select(p => p.Code)
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new NotFoundException("Không tìm thấy vị trí công việc yêu cầu.");
+            throw new BusinessRuleException(
+                ErrorCodes.EvaluationProfileKpiNotForPosition,
+                $"KPI {string.Join(", ", unlinkedCodes)} chưa được liên kết với vị trí công việc '{positionCode}'.",
+                statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
         if (found.Any(k => k.Status != KpiStatus.Active && !alreadyPlacedKpiIds.Contains(k.Id)))
@@ -1038,26 +1148,53 @@ public sealed class EvaluationProfileService(
     /// <summary>Activation rules on the stored tree: see <see cref="EnsureTreeShape"/>.</summary>
     private static void EnsureTreeIsComplete(IEnumerable<EvaluationProfileItem> items)
     {
+        if (ValidateTreeIsComplete(items) is { } error)
+        {
+            throw new ValidationException(error);
+        }
+    }
+
+    private static string? ValidateTreeIsComplete(IEnumerable<EvaluationProfileItem> items)
+    {
         var all = items.ToList();
+        if (all.Count == 0)
+        {
+            return "Hồ sơ đánh giá phải có ít nhất một nhóm KPI trước khi kích hoạt.";
+        }
+
         var childrenOf = all.Where(i => i.ParentItemId.HasValue).ToLookup(i => i.ParentItemId!.Value);
 
         if (all.Any(i => !i.ParentItemId.HasValue && i.KpiDefinitionId.HasValue))
         {
-            throw new ValidationException("Nút gốc phải là một nhóm KPI, không phải một KPI.");
+            return "Nút gốc phải là một nhóm KPI, không phải một KPI.";
         }
 
-        EnsureSiblingsTotal(all.Where(i => !i.ParentItemId.HasValue).Sum(i => i.WeightPercent), "gốc");
+        var rootWeight = all.Where(i => !i.ParentItemId.HasValue).Sum(i => i.WeightPercent);
+        if (rootWeight != RequiredTotalWeightPercent)
+        {
+            return FormatSiblingsTotalError(rootWeight, "gốc");
+        }
+
         foreach (var group in all.Where(i => !i.KpiDefinitionId.HasValue))
         {
             var children = childrenOf[group.Id].ToList();
             if (children.Count == 0)
             {
-                throw new ValidationException($"Nhóm '{group.Name}' phải có ít nhất một nhóm con hoặc KPI.");
+                return $"Nhóm '{group.Name}' phải có ít nhất một nhóm con hoặc KPI.";
             }
 
-            EnsureSiblingsTotal(children.Sum(i => i.WeightPercent), $"nhóm '{group.Name}'");
+            var childWeight = children.Sum(i => i.WeightPercent);
+            if (childWeight != RequiredTotalWeightPercent)
+            {
+                return FormatSiblingsTotalError(childWeight, $"nhóm '{group.Name}'");
+            }
         }
+
+        return null;
     }
+
+    private static string FormatSiblingsTotalError(decimal totalWeightPercent, string where) =>
+        $"Tổng trọng số các nút cùng cấp dưới {where} phải bằng đúng {RequiredTotalWeightPercent:0}% (hiện tại {totalWeightPercent:0.####}%).";
 
     private static void EnsureTotalWeightIsComplete(List<EvaluationProfileItemInputDto> items)
     {

@@ -12,7 +12,7 @@ namespace G54.Api.Controllers;
 
 /// <summary>
 /// Operational Personal / Home Dashboard endpoints (SCR-HOME-01).
-/// Serves KPI progress cards for Teller and Sales Officer roles.
+/// Serves KPI progress cards for employee roles.
 /// Contract: docs/api/MY_DASHBOARD_PROGRESS_CARD_CONTRACT.md.
 /// </summary>
 [ApiController]

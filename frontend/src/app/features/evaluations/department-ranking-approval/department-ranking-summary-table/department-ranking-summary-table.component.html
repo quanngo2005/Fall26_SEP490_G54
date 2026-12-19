@@ -1,0 +1,205 @@
+<div class="summary-wrap">
+  <div class="summary-bar">
+    <div class="summary-stats">
+      <span class="summary-pill font-mono"
+        >Tổng: <strong>{{totalCount()}} NV</strong></span
+      >
+      <span class="summary-pill font-mono">
+        Đã xếp hạng: <strong>{{rankedCount()}}/{{totalCount()}}</strong>
+      </span>
+      @if (disputedCount() > 0) {
+        <span class="summary-pill pill-danger font-mono">
+          Khiếu nại: <strong>{{disputedCount()}}</strong>
+        </span>
+      }
+      @if (isSubmitted()) {
+        <span class="summary-tiers font-mono">
+          A1: <strong>{{tierSummary().A1}}</strong> · A2:
+          <strong>{{tierSummary().A2}}</strong> · A3: <strong>{{tierSummary().A3}}</strong> · B:
+          <strong>{{tierSummary().B}}</strong> · C:
+          <strong>{{tierSummary().C}}</strong>
+        </span>
+      }
+    </div>
+    <button
+      type="button"
+      class="summary-open-btn"
+      (click)="openDepartment.emit()"
+      [title]="'Mở chi tiết xếp hạng phòng ' + departmentName()"
+    >
+      Xem &amp; xếp hạng chi tiết →
+    </button>
+  </div>
+
+  <table class="summary-table">
+    <thead>
+      <tr>
+        <th class="col-idx">#</th>
+        <th>NHÂN SỰ</th>
+        <th>TRẠNG THÁI</th>
+        <th class="center-col target-col">{{targetLabel().toUpperCase()}}</th>
+        <th class="center-col incentive-col">{{incentiveLabel().toUpperCase()}}</th>
+        <th class="center-col risk-col">{{riskLabel().toUpperCase()}}</th>
+        <th class="num-col score-col">ĐIỂM PE</th>
+        <th class="center-col">GỢI Ý</th>
+        <th class="center-col">HẠNG CHỐT</th>
+        @if (isSubmitted()) {
+          <th>LÝ DO ĐIỀU CHỈNH</th>
+        }
+      </tr>
+    </thead>
+    <tbody>
+      @for (item of items(); track item.emp.employeeId; let idx = $index) {
+        <tr>
+          <td class="col-idx font-mono">{{idx + 1}}</td>
+          <td>
+            <div class="staff-cell">
+              <button
+                type="button"
+                class="staff-link"
+                [class.staff-link-dm]="item.emp.isDepartmentManager"
+                (click)="openEmployee.emit(item.emp.employeeId)"
+                [title]="
+                  (item.emp.isDepartmentManager ? 'Trưởng phòng · ' : '') +
+                  'Xem chi tiết điểm của ' +
+                  item.emp.fullName
+                "
+              >
+                {{item.emp.fullName}}
+              </button>
+              <span class="staff-code font-mono">{{item.emp.employeeCode}}</span>
+              @if (item.emp.isOnPip) {
+                <span class="role-tag role-pip">PIP</span>
+              }
+            </div>
+          </td>
+          <td>
+            @switch (item.emp.evaluationStatus) {
+              @case ('DRAFT') {
+                <app-status-badge tone="warning">{{statusLabels().draft}}</app-status-badge>
+              }
+              @case ('CALCULATED') {
+                <app-status-badge tone="info">{{statusLabels().calculated}}</app-status-badge>
+              }
+              @case ('SUBMITTED') {
+                <app-status-badge tone="info">{{statusLabels().submitted}}</app-status-badge>
+              }
+              @case ('DISPUTED') {
+                <app-status-badge tone="danger">{{statusLabels().disputed}}</app-status-badge>
+              }
+              @case ('FINAL') {
+                <app-status-badge tone="success">{{statusLabels().final}}</app-status-badge>
+              }
+              @default {
+                <app-status-badge tone="neutral">{{statusLabels().notStarted}}</app-status-badge>
+              }
+            }
+          </td>
+          <td class="center-col target-col font-mono" [title]="targetLabel()">
+            @if (item.totalCriteria !== null && item.totalCriteria > 0) {
+              <span
+                class="metric-pill"
+                [class.metric-good]="(item.achievedCriteria ?? 0) >= item.totalCriteria"
+                [class.metric-unmet]="(item.achievedCriteria ?? 0) < item.totalCriteria"
+              >
+                {{item.achievedCriteria ?? 0}}/{{item.totalCriteria}}
+              </span>
+            } @else {
+              <span class="text-muted">-</span>
+            }
+          </td>
+          <td class="center-col incentive-col font-mono" [title]="incentiveLabel()">
+            @if (item.incentiveKpiCount !== null) {
+              <span class="metric-pill" [class.metric-incentive]="item.incentiveKpiCount > 0">
+                {{item.incentiveKpiCount}}
+              </span>
+            } @else {
+              <span class="text-muted">-</span>
+            }
+          </td>
+          <td class="center-col risk-col font-mono" [title]="riskLabel()">
+            @if (item.riskEventCount !== null) {
+              <span class="metric-pill" [class.metric-risk]="item.riskEventCount > 0">
+                {{item.riskEventCount}}
+              </span>
+            } @else {
+              <span class="text-muted">-</span>
+            }
+          </td>
+          <td class="num-col score-col font-mono">
+            <div class="score-cell">
+              <span class="score-main">{{formatScore(item.emp.totalScore)}}</span>
+              @if (item.scoreDelta !== null) {
+                <span
+                  class="delta"
+                  [class.delta-good]="item.scoreDelta > 0"
+                  [class.delta-bad]="item.scoreDelta < 0"
+                >
+                  {{formatDelta(item.scoreDelta)}}
+                </span>
+              }
+              @if (item.emp.riskPenalty && item.emp.riskPenalty > 0) {
+                <span class="penalty-pill" title="Điểm phạt rủi ro">
+                  -{{formatScore(item.emp.riskPenalty)}}
+                </span>
+              }
+            </div>
+          </td>
+          <td class="center-col">
+            <span [class]="tierBadgeClass(item.emp.proposedTier)">
+              {{item.emp.proposedTier || '-'}}
+            </span>
+          </td>
+          <td class="center-col">
+            @if (isSubmitted()) {
+              @if (adjusting() && !locked()) {
+                <select
+                  class="tier-select"
+                  [value]="item.draftTier"
+                  (change)="onTierSelect(item.emp.employeeId, $event)"
+                >
+                  @for (tier of tierChoices(); track tier) {
+                    <option [value]="tier" [disabled]="isTierLocked(item, tier)">{{tier}}</option>
+                  }
+                </select>
+              } @else {
+                <span [class]="tierBadgeClass(item.emp.calibratedTier)">
+                  {{item.emp.calibratedTier || '-'}}
+                </span>
+              }
+            } @else {
+              <span class="text-muted">-</span>
+            }
+          </td>
+          @if (isSubmitted()) {
+            <td>
+              @if (adjusting() && !locked()) {
+                <input
+                  type="text"
+                  class="reason-input"
+                  [placeholder]="
+                    item.isTierChanged
+                      ? 'Nhập lý do điều chỉnh...'
+                      : 'Không bắt buộc nếu giữ nguyên'
+                  "
+                  [value]="item.draftReason"
+                  (input)="onReasonInput(item.emp.employeeId, $event)"
+                />
+              } @else {
+                <span class="reason-text" [title]="item.emp.adjustmentReason || ''">
+                  {{item.emp.adjustmentReason || '-'}}
+                </span>
+              }
+            </td>
+          }
+        </tr>
+      } @empty {
+        <tr>
+          <td [attr.colspan]="isSubmitted() ? 10 : 9" class="empty-cell">
+            Không có nhân viên nào trong phòng này.
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

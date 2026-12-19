@@ -1,0 +1,145 @@
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.audit-table,
+.role-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  th,
+  td {
+    border-bottom: 1px solid #eef2f6;
+    padding: 8px;
+    text-align: left;
+  }
+  th {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #64748b;
+    background: #f8fafc;
+  }
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}
+
+.audit-table tbody tr.is-clickable {
+  cursor: pointer;
+  &:hover {
+    background: #f8fafc;
+  }
+  &.is-selected {
+    background: #eff6ff;
+  }
+}
+
+.role-matrix .num-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mono {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-head-link,
+.role-link {
+  color: inherit;
+  text-decoration: none;
+  &:hover {
+    color: #2563eb;
+    text-decoration: underline;
+  }
+}
+
+.role-link,
+.dist-name {
+  min-width: 0;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.count-link {
+  display: inline-block;
+  min-width: 28px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  &:hover {
+    background: #eff6ff;
+  }
+  &.is-zero {
+    color: #94a3b8;
+    font-weight: 500;
+  }
+}
+
+.dist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dist-row {
+  gap: 4px 12px;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  text-decoration: none;
+  &:hover {
+    background: #f8fafc;
+  }
+}
+
+.empty-note {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.state-box {
+  color: #475569;
+  font-size: 14px;
+  padding: 24px;
+  text-align: center;
+  &.error {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+}
+
+.retry-btn {
+  margin-top: 8px;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  background: #fff;
+  color: #dc2626;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+}
+
+@media (max-width: 1080px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .main-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

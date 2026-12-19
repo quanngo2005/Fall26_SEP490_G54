@@ -23,26 +23,52 @@ public sealed class ControllerDelegationTests
     public async Task TargetAssignmentController_EveryActionDelegatesAndReturns2xx()
     {
         var controller = new TargetAssignmentController(
-            Stub<ITargetAllocationService>(out var allocation),
             Stub<ITargetImportService>(out var import),
-            Stub<ITargetSetupService>(out var setup));
+            Stub<ITargetSetupService>(out var setup),
+            Stub<ITargetPlanDraftService>(out _));
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(13, actions.Count);
+        Assert.Equal(22, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
-        Assert.NotEmpty(allocation.Calls);
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);
+    }
+
+    [Fact]
+    public async Task EmployeePlanController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new EmployeePlanController(
+            Stub<IEmployeePlanService>(out var plans), Stub<IEmployeePeriodService>(out var periods), Stub<ITargetPlanVersionService>(out var versions));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(17, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.Equal(11, plans.Calls.Count);
+        Assert.Equal(4, periods.Calls.Count);
+        Assert.Equal(2, versions.Calls.Count);
+    }
+
+    [Fact]
+    public async Task TargetPlanVersionsController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new TargetPlanVersionsController(Stub<ITargetPlanVersionService>(out var versions));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(6, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.Equal(6, versions.Calls.Count);
     }
 
     [Fact]
     public async Task TargetAssignmentController_RejectsMissingOrNonXlsxFiles()
     {
         var controller = Prepare(new TargetAssignmentController(
-            Stub<ITargetAllocationService>(out _),
             Stub<ITargetImportService>(out var import),
-            Stub<ITargetSetupService>(out _)));
+            Stub<ITargetSetupService>(out _),
+            Stub<ITargetPlanDraftService>(out _)));
         var notXlsx = new FormFile(new MemoryStream(XlsxBytes), 0, XlsxBytes.Length, "file", "targets.csv");
         var fakeXlsx = new FormFile(new MemoryStream([1, 2, 3, 4, 5, 6, 7, 8]), 0, 8, "file", "targets.xlsx");
 
@@ -96,6 +122,40 @@ public sealed class ControllerDelegationTests
     }
 
     [Fact]
+    public async Task ServiceRatingImportsController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new ServiceRatingImportsController(
+            Stub<IServiceRatingImportService>(out var service),
+            Options.Create(new SystemParametersOptions()),
+            Stub<IServiceRatingImportTemplateProvider>(out var template));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(6, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.Contains("ImportAsync", service.Calls);
+        Assert.Contains("ListRatingsAsync", service.Calls);
+        Assert.NotEmpty(template.Calls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ratings.csv")]
+    public async Task ServiceRatingImportsController_RejectsMissingOrNonXlsxFile(string? fileName)
+    {
+        var controller = Prepare(new ServiceRatingImportsController(
+            Stub<IServiceRatingImportService>(out var service),
+            Options.Create(new SystemParametersOptions()),
+            Stub<IServiceRatingImportTemplateProvider>(out _)));
+        IFormFile? file = fileName is null ? null : new FormFile(new MemoryStream(XlsxBytes), 0, XlsxBytes.Length, "file", fileName);
+
+        var result = await controller.Import(file, default);
+
+        Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result.Result).StatusCode);
+        Assert.DoesNotContain("ImportAsync", service.Calls);
+    }
+
+    [Fact]
     public async Task QualityAssuranceController_EveryActionDelegatesAndReturns2xx()
     {
         var controller = new QualityAssuranceController(
@@ -110,6 +170,18 @@ public sealed class ControllerDelegationTests
         Assert.NotEmpty(quality.Calls);
         Assert.NotEmpty(queue.Calls);
         Assert.NotEmpty(dashboard.Calls);
+    }
+
+    [Fact]
+    public async Task MyTargetsController_EveryActionDelegatesAndReturns2xx()
+    {
+        var controller = new MyTargetsController(Stub<IMyTargetsService>(out var service));
+
+        var actions = await RunAllAsync(controller);
+
+        Assert.Equal(9, actions.Count);
+        Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
+        Assert.NotEmpty(service.Calls);
     }
 
     private static T Stub<T>(out StubService proxy)

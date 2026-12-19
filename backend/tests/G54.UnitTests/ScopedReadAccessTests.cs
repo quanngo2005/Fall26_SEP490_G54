@@ -434,8 +434,6 @@ public sealed class ScopedReadAccessTests
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.CreateKpi))]
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.UpdateKpi))]
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.ChangeKpiStatus))]
-    [InlineData(typeof(KpiMappingController), nameof(KpiMappingController.AddObjectiveKpi))]
-    [InlineData(typeof(KpiMappingController), nameof(KpiMappingController.RemoveObjectiveKpi))]
     public void KpiWrites_RequireKpiManageAtAll(Type controller, string method)
     {
         var attribute = PermissionOf(controller, method);
@@ -449,9 +447,15 @@ public sealed class ScopedReadAccessTests
     [InlineData(typeof(BusinessObjectivesController), nameof(BusinessObjectivesController.CreateObjective), "objective", "manage", "All")]
     [InlineData(typeof(BusinessObjectivesController), nameof(BusinessObjectivesController.UpdateObjective), "objective", "manage", "All")]
     [InlineData(typeof(BusinessObjectivesController), nameof(BusinessObjectivesController.DeleteObjective), "objective", "manage", "All")]
+    [InlineData(typeof(KpiMappingController), nameof(KpiMappingController.AddObjectiveKpi), "objective", "manage", "All")]
+    [InlineData(typeof(KpiMappingController), nameof(KpiMappingController.RemoveObjectiveKpi), "objective", "manage", "All")]
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.RequestKpi), "kpi", "request", "All")]
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.ApproveKpi), "kpi", "approve", "All")]
     [InlineData(typeof(KpiDefinitionController), nameof(KpiDefinitionController.RejectKpi), "kpi", "approve", "All")]
+    [InlineData(typeof(WorkTypeMultiplierRequestsController), nameof(WorkTypeMultiplierRequestsController.Create), "work-type", "manage", "All")]
+    [InlineData(typeof(WorkTypeMultiplierRequestsController), nameof(WorkTypeMultiplierRequestsController.Queue), "work-type", "approve", "All")]
+    [InlineData(typeof(WorkTypeMultiplierRequestsController), nameof(WorkTypeMultiplierRequestsController.Approve), "work-type", "approve", "All")]
+    [InlineData(typeof(WorkTypeMultiplierRequestsController), nameof(WorkTypeMultiplierRequestsController.Reject), "work-type", "approve", "All")]
     public void ObjectiveAndKpiApprovalEndpoints_RequireTheirOwnPermission(
         Type controller, string method, string resource, string action, string scope)
     {

@@ -19,7 +19,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
     private const string Admin = "NV013";
     private const string Assignee = "NV005";
     private const string Referrer = "NV004";
-    private const string Manager = "NV002";
+    private const string Manager = "NV011";
     private const decimal TargetValue = 10m;
     private static int _nextYear = 2080;
 
@@ -49,8 +49,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var product = $"ITD{suffix}";
         var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), PeriodStatus.Open);
-        var halfId = await api.AddPeriodAsync(PeriodType.HalfYear, new DateOnly(year, 1, 1), new DateOnly(year, 6, 30), PeriodStatus.Open, yearId);
-        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, halfId);
+        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, yearId);
         var monthId = await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31), PeriodStatus.Open, quarterId);
 
         var workId = Guid.NewGuid();
@@ -93,7 +92,6 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
                 KpiDefinitionId = kpiId,
                 IsRequired = true,
                 Multiplier = 1m,
-                ValueSource = KpiValueSource.Count,
                 EffectiveFrom = start,
                 UpdatedAt = now,
             });
@@ -176,7 +174,7 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
                     WorkId = workId,
                     FromEmployeeId = employeeIds[Referrer],
                     ToEmployeeId = employeeIds[Assignee],
-                    Reason = "Khách hàng do giao dịch viên giới thiệu",
+                    Reason = "Khách hàng do nhân viên giới thiệu",
                     Status = HandoverStatus.Accepted,
                     HandoverAt = now,
                     AcceptedAt = now,

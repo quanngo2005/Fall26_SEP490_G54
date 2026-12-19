@@ -13,7 +13,7 @@ authorization.
 | --- | --- |
 | `GET /`, `/groups`, `/{id}` | `[Authorize]` only (unchanged) |
 | `GET /code-suggestion`, `/summary`, `/{id}/usage`, `/{id}/history` | permission `kpi:read`, scope `All` (granted to every role) |
-| `POST`, `PUT`, `PATCH /{id}/status` | permission `kpi:manage`, scope `All` (unchanged) |
+| `POST`, `PUT`, `PATCH /{id}/status`, `POST /submit-batch` | permission `kpi:manage`, scope `All` (unchanged) |
 | `POST /requests` | permission `kpi:request`, scope `All` |
 | `POST /{id}/approve`, `POST /{id}/reject` | permission `kpi:approve`, scope `All` |
 
@@ -35,6 +35,7 @@ No role skips the permission check; SYSTEM_ADMIN holds `kpi:manage` explicitly.
 | PUT | `/kpi-definitions/{id}` | `KpiDefinitionSave` (full replacement) | 200 `KpiDefinition` (404, 409) |
 | POST | `/kpi-definitions/requests` | `KpiRequest` | 201 `KpiDefinition`, `Location` header (400, 409) |
 | PATCH | `/kpi-definitions/{id}/status` | `{ "status": ... }` | 200 (404, 409; not used by the page) |
+| POST | `/kpi-definitions/submit-batch` | `{ "ids": ["..."] }` (1..100 unique GUIDs) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }` (400 if empty / > 100) |
 | POST | `/kpi-definitions/{id}/approve` | — | 200 (404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
 | POST | `/kpi-definitions/{id}/reject` | `{ "reason": ... }` | 200 (400, 404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
 
@@ -82,9 +83,15 @@ Added to `KpiDefinition` (response) and `KpiDefinitionSave` (request). All are o
 | `dataSource` | `TRANSACTION` or `SERVICE_RATING` | same | Imported file the KPI is measured from. Default `TRANSACTION`; omitted on update = keep |
 | `productName` | string ≤ 100, nullable | string or `null` | The list groups rows by it; `null` = not tied to a product |
 | `baselineValue` | number ≥ 0, nullable | number or `null` | |
-| `jobPositionIds` | GUID[] | `jobPositions: { id, code, title }[]` | Each must exist and be `ACTIVE`; replaces the whole set (omitted = none) |
+| `jobPositionIds` | GUID[] | `jobPositions: { id, code, title }[]` | Each must exist and be `ACTIVE`; replaces the whole set (omitted = none). Removing a position returns 409 `KPI_POSITION_IN_USE` if a `DRAFT`, `ACTIVE`, or `PENDING_APPROVAL` evaluation profile for that position contains the KPI. |
 | `effectiveFromPeriodId` / `effectiveToPeriodId` | GUID, nullable | `effectiveFrom` / `effectiveTo`: `{ id, code, name, startDate, endDate }` or `null` | Quarter periods only. `null` from = always applied, `null` to = no end. To needs From and must not be before it. A locked or closed period cannot be chosen (400, `(MSG27)`), except one the KPI already uses |
 | — | — | `submittedAt` | When the KPI was sent for approval |
+| `conversionBasis` | `COUNT` or `AMOUNT` | same | What a transaction credits: 1 per transaction (`COUNT`) or its imported amount in VND (`AMOUNT`). Default `COUNT`; omitted on update = keep. Set on the KPI, not on a work type mapping |
+| `unitSize` | number `0.0001..99999999999999.9999` | same | How many transactions (`COUNT`) or VND (`AMOUNT`) earn `pointsPerUnit`. Default 1; omitted on update = keep. Example: `AMOUNT` + `unitSize` 1000000 + `pointsPerUnit` 1 = 1 point per million VND; `COUNT` + 1 + 30 = 30 points per card |
+| `pointsPerUnit` | number `0.0001..999999.9999` | same | Points earned for each `unitSize`. Default 1; omitted on update = keep |
+
+Points of a credited value = `value / unitSize × pointsPerUnit × work-type multiplier`. The 1,000,000 VND rule is no
+longer fixed in code: it is `unitSize` of each KPI.
 
 `PUT` replaces every catalog field except `creditRole` and `dataSource` (see above).
 `GET /kpi-definitions?effectiveAtPeriodId=` keeps the KPIs in force in that period: its start lies between the start of the KPI's
@@ -143,6 +150,8 @@ Allowed transitions of `PATCH /{id}/status`:
 Any other transition (including `DRAFT -> ACTIVE`, which used to be allowed) is 409 `CONFLICT`; setting the current
 status again is a no-op (200). Sending for approval records the caller as the maker (`submittedBy`, not returned) and clears
 `rejectReason`. A `PENDING_APPROVAL` KPI cannot be edited (`PUT`: 409 `CONFLICT`); a `REJECTED` one can be edited and resubmitted.
+
+`PATCH /{id}/status` (`PENDING_APPROVAL`) moves a `DRAFT` or `REJECTED` KPI to `PENDING_APPROVAL`; `POST /submit-batch` (`{ "ids": [...] }`, 1..100 unique IDs) submits multiple `DRAFT`/`REJECTED` KPIs in a single transaction, skips invalid/missing IDs into `failed` rather than rolling back valid ones, records `submittedBy` and `AuditLog` entries, and sends one summary notification to active Branch Managers when at least one KPI succeeds.
 
 `POST /{id}/approve` moves a `PENDING_APPROVAL` KPI to `ACTIVE`; `POST /{id}/reject` moves it to `REJECTED` and
 stores `reason` (required, limited to the length of its column). Any other status is 409 `CONFLICT`. The approver must not

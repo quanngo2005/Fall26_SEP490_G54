@@ -1,5 +1,8 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
 import { DepartmentMember, DepartmentSummary } from '../../core/department.models';
 import { DepartmentService } from '../../core/department.service';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -75,7 +78,6 @@ describe('WorkWorkloadMonitorComponent', () => {
       employeeCount: 3,
       childDepartmentCount: 0,
       managerName: 'Lê Văn C',
-      tellerCount: 2,
       salesCount: 1,
       lastSyncAt: '2026-10-20T00:00:00Z',
     },
@@ -90,58 +92,57 @@ describe('WorkWorkloadMonitorComponent', () => {
       employeeCount: 2,
       childDepartmentCount: 0,
       managerName: 'Trần Văn B',
-      tellerCount: 1,
       salesCount: 1,
       lastSyncAt: '2026-10-20T00:00:00Z',
     },
   ];
 
   const defaultMembers: DepartmentMember[] = [
-    memberItem('emp-1', 'Hoàng Thị E', 'Giao dịch viên'),
+    memberItem('emp-1', 'Hoàng Thị E', 'Kiểm soát chất lượng'),
     memberItem('emp-2', 'Phạm Văn D', 'CV bán hàng'),
-    memberItem('emp-3', 'Nguyễn Văn A', 'Giao dịch viên'),
+    memberItem('emp-3', 'Nguyễn Văn A', 'Kiểm soát chất lượng'),
   ];
 
   const defaultWorks: WorkListItem[] = [
-    workItem('WK-1001', 'New', {
+    workItem('WK-1001', 'NEW', {
       assigneeEmployeeId: 'emp-1',
       assigneeEmployeeName: 'Hoàng Thị E',
     }),
-    workItem('WK-1002', 'InProgress', {
+    workItem('WK-1002', 'IN_PROGRESS', {
       assigneeEmployeeId: 'emp-1',
       assigneeEmployeeName: 'Hoàng Thị E',
     }),
-    workItem('WK-1003', 'Submitted', {
+    workItem('WK-1003', 'SUBMITTED', {
       assigneeEmployeeId: 'emp-2',
       assigneeEmployeeName: 'Phạm Văn D',
     }),
-    workItem('WK-1004', 'Verified', {
+    workItem('WK-1004', 'VERIFIED', {
       assigneeEmployeeId: 'emp-2',
       assigneeEmployeeName: 'Phạm Văn D',
     }),
-    workItem('WK-1005', 'Done', {
+    workItem('WK-1005', 'DONE', {
       assigneeEmployeeId: 'emp-3',
       assigneeEmployeeName: 'Nguyễn Văn A',
     }),
-    workItem('WK-1006', 'Overdue', {
+    workItem('WK-1006', 'OVERDUE', {
       assigneeEmployeeId: 'emp-1',
       assigneeEmployeeName: 'Hoàng Thị E',
       plannedEndDate: '2026-10-23',
     }),
-    workItem('WK-1007', 'Overdue', {
+    workItem('WK-1007', 'OVERDUE', {
       assigneeEmployeeId: 'emp-2',
       assigneeEmployeeName: 'Phạm Văn D',
       plannedEndDate: '2026-10-22',
     }),
     // Outside WorkType: counted in KPI cards & overdue, excluded from KPI stage funnel.
-    workItem('WK-1008', 'InProgress', {
+    workItem('WK-1008', 'IN_PROGRESS', {
       workTypeId: null,
       workTypeName: null,
       assigneeEmployeeId: 'emp-1',
       assigneeEmployeeName: 'Hoàng Thị E',
     }),
     // Cancelled: excluded everywhere.
-    workItem('WK-1009', 'Cancelled', {
+    workItem('WK-1009', 'CANCELLED', {
       assigneeEmployeeId: 'emp-3',
       assigneeEmployeeName: 'Nguyễn Văn A',
     }),
@@ -182,6 +183,15 @@ describe('WorkWorkloadMonitorComponent', () => {
       providers: [
         { provide: WorkService, useValue: worksApi },
         { provide: DepartmentService, useValue: departmentsApi },
+        {
+          provide: AuthService,
+          useValue: {
+            currentUser: signal({
+              roles: ['DEPT_MANAGER'],
+              permissions: ['notification:send'],
+            }),
+          },
+        },
       ],
     }).compileComponents();
 
@@ -198,6 +208,7 @@ describe('WorkWorkloadMonitorComponent', () => {
     expect(text(el.querySelector('#monitor-kpi-in-progress'))).toBe('4');
     expect(text(el.querySelector('#monitor-kpi-completed'))).toBe('2');
     expect(text(el.querySelector('#monitor-kpi-overdue .kpi-value'))).toBe('2');
+    expect(el.textContent).toContain('50%');
 
     // Funnel has exactly 4 stages (Verified is merged into Done; WK-1008 without workTypeId is excluded => 7 KPI works)
     const stages = Array.from(el.querySelectorAll<HTMLElement>('.funnel-row'));
@@ -219,8 +230,11 @@ describe('WorkWorkloadMonitorComponent', () => {
     expect(text(loadRows[0].querySelector('.cell-employee'))).toBe('Hoàng Thị E');
     expect(text(loadRows[0].querySelectorAll('td')[2])).toBe('4');
     expect(text(loadRows[0].querySelectorAll('td')[3])).toBe('1');
+    expect(text(loadRows[0].querySelector('.load-pct'))).toBe('100%');
     expect(text(loadRows[1].querySelector('.cell-employee'))).toBe('Phạm Văn D');
+    expect(text(loadRows[1].querySelector('.load-pct'))).toBe('50%');
     expect(text(loadRows[2].querySelector('.cell-employee'))).toBe('Nguyễn Văn A');
+    expect(text(loadRows[2].querySelector('.load-pct'))).toBe('0%');
 
     // Overdue alerts sorted by daysLate desc: WK-1007 (-2 ngày) before WK-1006 (-1 ngày)
     const alertRows = Array.from(el.querySelectorAll<HTMLElement>('.alert-row'));
@@ -235,38 +249,43 @@ describe('WorkWorkloadMonitorComponent', () => {
     const fixture = createFixture();
     const el = root(fixture);
 
+    const pickSelectOption = (hostSelector: string, optionIndex: number) => {
+      el.querySelector<HTMLButtonElement>(`${hostSelector} .ui-select-trigger`)!.click();
+      fixture.detectChanges();
+      el.querySelectorAll<HTMLElement>(`${hostSelector} .ui-select-option`)[optionIndex].click();
+      fixture.detectChanges();
+    };
+
     // Switch department -> reloads works & members for dept-2
-    const deptSelect = el.querySelector<HTMLSelectElement>('#monitor-department-select')!;
-    deptSelect.value = 'dept-2';
-    deptSelect.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
+    pickSelectOption('#monitor-department-select', 1);
 
     expect(worksApi.list).toHaveBeenCalledWith(
       jasmine.objectContaining({ departmentId: 'dept-2', includeChildDepartments: true }),
     );
     expect(departmentsApi.members).toHaveBeenCalledWith('dept-2', { pageSize: 100 });
 
-    // Switch period to 'week' (week of 2026-10-24 is Mon 2026-10-19 .. Sun 2026-10-25 -> only WK-1006, WK-1007)
-    const periodSelect = el.querySelector<HTMLSelectElement>('#monitor-period-select')!;
-    periodSelect.value = 'week';
-    periodSelect.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
+    // Switch period to 'week' (index 1: week of 2026-10-24 is Mon 2026-10-19 .. Sun 2026-10-25 -> only WK-1006, WK-1007)
+    pickSelectOption('#monitor-period-select', 1);
 
     expect(text(el.querySelector('#monitor-kpi-total'))).toBe('2');
     expect(text(el.querySelector('#monitor-kpi-overdue .kpi-value'))).toBe('2');
   });
 
-  it('Monitor_Interactions_EmitsOpenWorkAndTogglesOverdueHighlightAndDisabledCompose', () => {
+  it('Monitor_Interactions_EmitsOpenWorkAndTogglesOverdueHighlightAndOpensComposer', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
     const fixture = createFixture();
     const el = root(fixture);
     const openedIds: string[] = [];
     fixture.componentInstance.openWork.subscribe((id) => openedIds.push(id));
 
-    // Compose button stays disabled for now
+    // Compose button navigates to SCR-WRK-07 (/work-announcements)
     const composeBtn = el.querySelector<HTMLButtonElement>('#monitor-compose-notice')!;
-    expect(composeBtn.disabled).toBeTrue();
+    expect(composeBtn.disabled).toBeFalse();
+    composeBtn.click();
+    expect(navSpy).toHaveBeenCalledOnceWith(['/work-announcements']);
 
-    // Clicking overdue KPI card toggles highlight state
+    // Clicking overdue KPI card toggles highlight state and filters employee load rows to overdue staff
     const overdueBtn = el.querySelector<HTMLButtonElement>('#monitor-kpi-overdue')!;
     overdueBtn.click();
     fixture.detectChanges();
@@ -274,11 +293,38 @@ describe('WorkWorkloadMonitorComponent', () => {
     expect(
       el.querySelector('#monitor-overdue-alerts')?.classList.contains('is-highlighted'),
     ).toBeTrue();
+    expect(el.querySelectorAll('.load-row').length).toBe(2);
+
+    // Clicking "Bỏ lọc" restores all employees
+    el.querySelector<HTMLButtonElement>('#monitor-clear-overdue-filter')!.click();
+    fixture.detectChanges();
+    expect(overdueBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(el.querySelectorAll('.load-row').length).toBe(3);
 
     // Clicking "Xem việc" emits the work ID
     const viewBtn = el.querySelector<HTMLButtonElement>('.alert-action')!;
     viewBtn.click();
     expect(openedIds).toEqual(['id-WK-1007']);
+  });
+
+  it('Monitor_ComposeButton_DisabledWithoutNotificationSendPermission', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [WorkWorkloadMonitorComponent],
+      providers: [
+        { provide: WorkService, useValue: worksApi },
+        { provide: DepartmentService, useValue: departmentsApi },
+        {
+          provide: AuthService,
+          useValue: {
+            currentUser: signal({ roles: ['EMPLOYEE'], permissions: ['work:read'] }),
+          },
+        },
+      ],
+    });
+    const fixture = createFixture();
+    const composeBtn = root(fixture).querySelector<HTMLButtonElement>('#monitor-compose-notice')!;
+    expect(composeBtn.disabled).toBeTrue();
   });
 
   it('Monitor_ErrorAndRetry_ShowsAlertAndRecoversOnRetry', () => {
@@ -299,6 +345,9 @@ describe('WorkWorkloadMonitorComponent', () => {
   });
 
   it('Monitor_EmptyStateAndLanguageSwitch_ShowsEmptyMessagesAndUpdatesLocale', () => {
+    departmentsApi.list.and.returnValue(
+      of({ items: [defaultDepts[0]], totalCount: 1, page: 1, pageSize: 100 }),
+    );
     worksApi.list.and.returnValue(of({ items: [], totalCount: 0, page: 1, pageSize: 100 }));
     departmentsApi.members.and.returnValue(
       of({ items: [], totalCount: 0, page: 1, pageSize: 100 }),
@@ -307,6 +356,10 @@ describe('WorkWorkloadMonitorComponent', () => {
     const fixture = createFixture();
     const el = root(fixture);
 
+    expect(el.querySelector('#monitor-department-select')).toBeNull();
+    expect(text(el.querySelector('.dept-pill'))).toBe('Phòng Giao dịch 1');
+    expect(el.querySelector<HTMLButtonElement>('#monitor-kpi-overdue')!.disabled).toBeTrue();
+    expect(text(el.querySelector('#monitor-kpi-overdue .tag-success'))).toBe('Ổn định');
     expect(text(el.querySelector('#monitor-kpi-total'))).toBe('0');
     expect(text(el.querySelector('#monitor-overdue-alerts .panel-empty'))).toBe(
       'Không có công việc quá hạn trong kỳ.',
@@ -316,6 +369,7 @@ describe('WorkWorkloadMonitorComponent', () => {
     fixture.detectChanges();
 
     expect(text(el.querySelector('.monitor-section-title'))).toBe('Department workload & funnel');
+    expect(text(el.querySelector('#monitor-kpi-overdue .tag-success'))).toBe('On track');
     expect(text(el.querySelector('#monitor-overdue-alerts .panel-empty'))).toBe(
       'No overdue works in this period.',
     );

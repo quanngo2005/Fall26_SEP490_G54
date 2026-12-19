@@ -429,13 +429,16 @@ public sealed class EvaluationFormTests
         };
         context.Works.Add(work);
         context.ResultSubmissions.Add(submission);
-        foreach (var status in new[] { AppealStatus.Open, AppealStatus.UnderReview, AppealStatus.Withdrawn })
+        var eval = await context.PerformanceEvaluations.SingleAsync(e => e.EmployeeId == s.Staff1.Id && e.EvaluationPeriodId == s.Period.Id);
+        foreach (var status in new[] { AppealStatus.Open, AppealStatus.ForwardedToBm, AppealStatus.Withdrawn })
         {
             context.Appeals.Add(new Appeal
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = s.Staff1.Id,
-                ResultSubmissionId = submission.Id,
+                PerformanceEvaluationId = eval.Id,
+                AppealType = AppealTargetTypes.Work,
+                WorkId = work.Id,
                 Reason = "Disagree",
                 Status = status,
                 FiledAt = DateTimeOffset.UtcNow,
@@ -459,12 +462,24 @@ public sealed class EvaluationFormTests
         using var context = CreateContext();
         var s = await SeedAsync(context);
         await AddEvaluationAsync(context, s, s.Staff1, s.Period, 80m);
-        // 2026-10-01 00:30 UTC+7 = 2026-09-30 17:30 UTC (inside October in UTC+7, but September in UTC).
-        // 2026-11-01 00:30 UTC+7 = 2026-10-31 17:30 UTC (outside October in UTC+7, but October in UTC).
+        var octEval = await context.PerformanceEvaluations.SingleAsync(e => e.EmployeeId == s.Staff1.Id && e.EvaluationPeriodId == s.Period.Id);
+        var novPeriod = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "2026-11-TZ",
+            Name = "Nov 2026",
+            PeriodType = PeriodType.Month,
+            StartDate = new DateOnly(2026, 11, 1),
+            EndDate = new DateOnly(2026, 11, 30),
+            Status = PeriodStatus.Open,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        context.EvaluationPeriods.Add(novPeriod);
+        var novEval = await AddEvaluationAsync(context, s, s.Staff1, novPeriod, 80m);
         var octStartVn = new DateTimeOffset(2026, 9, 30, 17, 30, 0, TimeSpan.Zero);
         var novStartVn = new DateTimeOffset(2026, 10, 31, 17, 30, 0, TimeSpan.Zero);
         var number = 0;
-        foreach (var submittedAt in new[] { octStartVn, novStartVn })
+        foreach (var (submittedAt, targetEvalId) in new[] { (octStartVn, octEval.Id), (novStartVn, novEval.Id) })
         {
             var work = new Work
             {
@@ -493,7 +508,9 @@ public sealed class EvaluationFormTests
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = s.Staff1.Id,
-                ResultSubmissionId = submission.Id,
+                PerformanceEvaluationId = targetEvalId,
+                AppealType = AppealTargetTypes.Work,
+                WorkId = work.Id,
                 Reason = "Disagree",
                 Status = AppealStatus.Open,
                 FiledAt = submittedAt.AddHours(1),
@@ -921,17 +938,12 @@ public sealed class EvaluationFormTests
 
         Assert.Equal("danh-gia-nhan-vien-S1-2026-10.xlsx", export.FileName);
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(["Tong quan", "Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name));
-
-        var summary = workbook.Worksheet("Tong quan");
-        Assert.Equal("BÁO CÁO ĐÁNH GIÁ HIỆU SUẤT NHÂN VIÊN", summary.Cell(1, 1).GetString());
-        Assert.Contains("S1 · Employee S1", summary.Cell(2, 1).GetString(), StringComparison.Ordinal);
-        Assert.Equal("S1", ValueOf(summary, "Mã nhân viên"));
-        Assert.Equal("Employee S1", ValueOf(summary, "Họ và tên"));
-        Assert.Equal("Đã nộp BM", ValueOf(summary, "Trạng thái phiếu"));
-        Assert.Equal("Không", ValueOf(summary, "Yêu cầu kèm cặp"));
+        Assert.Equal(["Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name));
 
         var criteria = workbook.Worksheet("Tieu chi & KPI");
+        Assert.Equal("CHI TIẾT NHÓM TIÊU CHÍ & KPI", criteria.Cell(1, 1).GetString());
+        Assert.Contains("S1 · Employee S1", criteria.Cell(2, 1).GetString(), StringComparison.Ordinal);
+        Assert.Contains("Trạng thái: Đã nộp BM", criteria.Cell(2, 1).GetString(), StringComparison.Ordinal);
         var kpiRow = criteria.RowsUsed().Single(r => r.Cell(5).GetString() == "HDV");
         Assert.Equal("Định lượng", kpiRow.Cell(4).GetString());
         Assert.Equal("Deposits", kpiRow.Cell(6).GetString());
@@ -960,7 +972,7 @@ public sealed class EvaluationFormTests
         var export = await service.ExportEvaluationFormAsync(s.Staff1.Id, s.Period.Id, s.Manager.Id);
 
         using var workbook = new XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(label, ValueOf(workbook.Worksheet("Tong quan"), "Trạng thái phiếu"));
+        Assert.Contains($"Trạng thái: {label}", workbook.Worksheet("Tieu chi & KPI").Cell(2, 1).GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1020,11 +1032,11 @@ public sealed class EvaluationFormTests
         var export = await service.ExportEvaluationFormAsync(s.Staff1.Id, s.Period.Id, s.Manager.Id);
 
         using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(export.Content));
-        Assert.Equal(["Tong quan", "Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name).ToArray());
+        Assert.Equal(["Tieu chi & KPI", "Su kien rui ro"], workbook.Worksheets.Select(w => w.Name).ToArray());
         Assert.EndsWith(".xlsx", export.FileName);
         Assert.StartsWith("danh-gia-nhan-vien-", export.FileName);
         Assert.DoesNotContain(export.FileName, c => c is '/' or '\\' or ' ');
-        Assert.Contains(workbook.Worksheet("Tong quan").CellsUsed(), c => c.GetString() == s.Staff1.EmployeeCode);
+        Assert.Contains(s.Staff1.EmployeeCode, workbook.Worksheet("Tieu chi & KPI").Cell(2, 1).GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
