@@ -253,10 +253,6 @@ export class AdminDashboardComponent extends LocalizedComponent {
     this.selectedAuditLogId.set(null);
   }
 
-  protected shortBranchName(name: string | null): string {
-    return (name ?? '').replace(/^Chi nhánh\s+/i, '');
-  }
-
   protected roleBranchCount(role: AdminRoleAccountCount, branchId: string): number {
     return role.byBranch?.find((item) => item.branchId === branchId)?.accountCount ?? 0;
   }

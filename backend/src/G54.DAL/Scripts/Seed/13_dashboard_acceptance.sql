@@ -4,7 +4,7 @@
 -- Rows that depend on the current month are skipped when no MONTH period contains CURRENT_DATE.
 
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id)
-SELECT e.id::uuid, e.code, e.full_name, e.email, e.phone, '5eed0000-0000-0000-0001-000000000004',
+SELECT e.id::uuid, e.code, e.full_name, e.email, e.phone, '5eed0000-0000-0000-0001-000000000002',
        p.id, '5eed0000-0000-0000-0007-000000000004'
 FROM (VALUES
  ('5eed0000-0000-0000-0007-00000000002e', 'NV046-SO', 'Acceptance SO1', 'so1@bpms.com', '0901000046'),

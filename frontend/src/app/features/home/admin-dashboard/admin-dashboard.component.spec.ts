@@ -19,14 +19,14 @@ const SAMPLE_DASHBOARD: AdminDashboard = {
       {
         branchId: 'b2',
         branchCode: 'CN-HL',
-        branchName: 'Chi nhánh Hoà Lạc',
+        branchName: 'Hoà Lạc',
         activeCount: 10,
         lockedCount: 0,
       },
       {
         branchId: 'b1',
         branchCode: 'CN-HN',
-        branchName: 'Chi nhánh Phố Cổ',
+        branchName: 'Phố Cổ',
         activeCount: 34,
         lockedCount: 1,
       },

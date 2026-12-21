@@ -390,6 +390,19 @@ public sealed class DepartmentManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task GetDepartments_IncludesHeadOfficeBranch()
+    {
+        var branch = await SeedAsync("CN-HN", DepartmentLevelType.Branch);
+        await SeedAsync("HQ", DepartmentLevelType.Branch);
+        var admin = await SeedEmployeeAsync(branch.Id);
+        _db.Accounts.Add(new Account { Id = _adminAccount, EmployeeId = admin.Id, Username = "a", PasswordHash = "h", LastSyncAt = Now, UpdatedAt = Now });
+        await _db.SaveChangesAsync();
+
+        var listed = await Service().GetDepartmentsAsync(_adminAccount, new DepartmentFilterDto { LevelType = "BRANCH" });
+        Assert.Equal(["CN-HN", "HQ"], listed.Items.Select(i => i.Code));
+    }
+
+    [Fact]
     public async Task Delete_IsRefusedWhileThereAreLiveChildrenOrEmployees()
     {
         var branch = await SeedAsync("B", DepartmentLevelType.Branch);

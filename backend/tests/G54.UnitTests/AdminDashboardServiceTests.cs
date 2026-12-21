@@ -60,7 +60,7 @@ public sealed class AdminDashboardServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             Code = "CN-HN",
-            Name = "Chi nhánh Phố Cổ",
+            Name = "Phố Cổ",
             LevelType = DepartmentLevelType.Branch,
             ParentDepartmentId = hq.Id,
             Status = RecordStatus.Active,
@@ -71,7 +71,7 @@ public sealed class AdminDashboardServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             Code = "CN-HL",
-            Name = "Chi nhánh Hoà Lạc",
+            Name = "Hoà Lạc",
             LevelType = DepartmentLevelType.Branch,
             ParentDepartmentId = hq.Id,
             Status = RecordStatus.Active,
