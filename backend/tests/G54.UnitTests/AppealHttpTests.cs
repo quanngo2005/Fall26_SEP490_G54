@@ -311,7 +311,8 @@ public sealed class AppealHttpTests : IAsyncLifetime, IAsyncDisposable
             Name = "Profile",
             Version = 1,
             EffectiveFrom = period.StartDate,
-            Status = EvaluationProfileStatus.Draft,
+            Status = EvaluationProfileStatus.Inactive,
+            ApprovedAt = now,
             UpdatedAt = now,
         };
         db.EvaluationProfiles.Add(profile);

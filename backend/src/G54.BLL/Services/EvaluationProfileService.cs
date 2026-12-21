@@ -1,7 +1,9 @@
+using System.Data;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
+using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.EvaluationProfile;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -9,14 +11,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 
 namespace G54.BLL.Services;
 
 public sealed class EvaluationProfileService(
     AppDbContext db,
     ILogger<EvaluationProfileService> logger,
-    INotifier? notifier = null)
+    INotifier? notifier = null,
+    TimeProvider? timeProvider = null)
     : IEvaluationProfileService
 {
     private const decimal RequiredTotalWeightPercent = 100m;
@@ -139,7 +141,6 @@ public sealed class EvaluationProfileService(
         var description = NormalizeDescription(dto.Description);
         ValidateEffectivePeriod(dto.EffectiveFrom, dto.EffectiveTo);
         ValidateItems(dto.Items);
-
         await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
         await EnsureKpiDefinitionsUsableAsync(dto.Items, dto.JobPositionId, [], cancellationToken);
 
@@ -153,6 +154,24 @@ public sealed class EvaluationProfileService(
         {
             throw new ConflictException(
                 $"Mã hồ sơ đánh giá '{code}' đã thuộc vị trí công việc khác. Phiên bản mới phải cùng vị trí công việc.");
+        }
+
+        var items = dto.Items;
+        if (items.Count == 0 && existingVersion is not null)
+        {
+            var source = await db.EvaluationProfiles.AsNoTracking()
+                .Where(p => p.Code == code && p.Status != EvaluationProfileStatus.Archived)
+                .OrderByDescending(p => p.Status == EvaluationProfileStatus.Active)
+                .ThenByDescending(p => p.Version)
+                .Include(p => p.EvaluationProfileItems)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (source is not null)
+            {
+                items = EvaluationProfileTree.Build(source.EvaluationProfileItems).Select(CopyItem).ToList();
+                ValidateItems(items);
+                await EnsureKpiDefinitionsUsableAsync(
+                    items, dto.JobPositionId, PlacedKpiIds(source.EvaluationProfileItems), cancellationToken);
+            }
         }
 
         await EnsurePositionEffectiveFromUniqueAsync(dto.JobPositionId, dto.EffectiveFrom, null, cancellationToken);
@@ -171,7 +190,7 @@ public sealed class EvaluationProfileService(
             UpdatedAt = DateTimeOffset.UtcNow,
         };
 
-        foreach (var item in FlattenItems(profile.Id, null, dto.Items))
+        foreach (var item in FlattenItems(profile.Id, null, items))
         {
             profile.EvaluationProfileItems.Add(item);
         }
@@ -183,6 +202,15 @@ public sealed class EvaluationProfileService(
         return await GetRequiredProfileAsync(profile.Id, cancellationToken);
     }
 
+    private static EvaluationProfileItemInputDto CopyItem(ProfileNode node) => new()
+    {
+        Name = node.IsLeaf ? null : node.Item.Name,
+        KpiDefinitionId = node.Item.KpiDefinitionId,
+        WeightPercent = node.Item.WeightPercent,
+        DisplayOrder = node.Item.DisplayOrder,
+        Children = node.Children.Select(CopyItem).ToList(),
+    };
+
     public async Task<EvaluationProfileDto> UpdateProfileAsync(
         Guid id,
         UpdateEvaluationProfileDto dto,
@@ -190,9 +218,7 @@ public sealed class EvaluationProfileService(
     {
         var name = NormalizeName(dto.Name);
         var description = NormalizeDescription(dto.Description);
-        ValidateEffectivePeriod(dto.EffectiveFrom, dto.EffectiveTo);
-        ValidateItems(dto.Items);
-
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await db.EvaluationProfiles
             .Include(p => p.EvaluationProfileItems)
             .SingleOrDefaultAsync(p => p.Id == id, cancellationToken)
@@ -202,48 +228,61 @@ public sealed class EvaluationProfileService(
 
         var positionChanged = profile.JobPositionId != dto.JobPositionId;
         var periodChanged = profile.EffectiveFrom != dto.EffectiveFrom || profile.EffectiveTo != dto.EffectiveTo;
-
-        if (positionChanged)
+        if (profile.ApprovedAt.HasValue)
         {
-            await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
-        }
-
-        await EnsureKpiDefinitionsUsableAsync(
-            dto.Items, dto.JobPositionId, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
-
-        var isInUse = await db.PerformanceEvaluations.AnyAsync(e => e.EvaluationProfileId == id, cancellationToken);
-        if (isInUse && (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom || ItemsDiffer(profile, dto.Items)))
-        {
-            throw new ConflictException(
-                ErrorCodes.GetDefaultMessage(ErrorCodes.EvaluationProfileInUse),
-                ErrorCodes.EvaluationProfileInUse);
-        }
-
-        if (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom)
-        {
-            await EnsurePositionEffectiveFromUniqueAsync(dto.JobPositionId, dto.EffectiveFrom, id, cancellationToken);
-        }
-
-        if (profile.Status == EvaluationProfileStatus.Active)
-        {
-            EnsureTotalWeightIsComplete(dto.Items);
-
-            if (positionChanged || periodChanged)
+            if (positionChanged || periodChanged || ItemsDiffer(profile, dto.Items))
             {
-                await EnsureNoOverlappingActiveProfileAsync(
-                    dto.JobPositionId, profile.Code, profile.Id, dto.EffectiveFrom, dto.EffectiveTo, cancellationToken);
+                EnsureNotApproved(profile);
             }
+        }
+        else
+        {
+            ValidateEffectivePeriod(dto.EffectiveFrom, dto.EffectiveTo);
+            ValidateItems(dto.Items);
+            if (positionChanged)
+            {
+                await EnsureJobPositionExistsAsync(dto.JobPositionId, cancellationToken);
+            }
+
+            await EnsureKpiDefinitionsUsableAsync(
+                dto.Items, dto.JobPositionId, PlacedKpiIds(profile.EvaluationProfileItems), cancellationToken);
+
+            var itemsChanged = ItemsDiffer(profile, dto.Items);
+            var isInUse = await db.PerformanceEvaluations.AnyAsync(e => e.EvaluationProfileId == id, cancellationToken);
+            if (isInUse && (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom || itemsChanged))
+            {
+                throw new ConflictException(
+                    ErrorCodes.GetDefaultMessage(ErrorCodes.EvaluationProfileInUse),
+                    ErrorCodes.EvaluationProfileInUse);
+            }
+
+            if (profile.Status == EvaluationProfileStatus.Active)
+            {
+                EnsureTotalWeightIsComplete(dto.Items);
+
+                if (positionChanged || periodChanged)
+                {
+                    await EnsureNoOverlappingApprovedProfileAsync(
+                        dto.JobPositionId, profile.Id, dto.EffectiveFrom, dto.EffectiveTo, cancellationToken);
+                }
+            }
+
+            if (positionChanged || profile.EffectiveFrom != dto.EffectiveFrom)
+            {
+                await EnsurePositionEffectiveFromUniqueAsync(dto.JobPositionId, dto.EffectiveFrom, id, cancellationToken);
+            }
+
+            profile.JobPositionId = dto.JobPositionId;
+            profile.EffectiveFrom = dto.EffectiveFrom;
+            profile.EffectiveTo = dto.EffectiveTo;
+            ReplaceItems(profile, dto.Items);
         }
 
         profile.Name = name;
         profile.Description = description;
-        profile.JobPositionId = dto.JobPositionId;
-        profile.EffectiveFrom = dto.EffectiveFrom;
-        profile.EffectiveTo = dto.EffectiveTo;
         profile.UpdatedAt = DateTimeOffset.UtcNow;
-        ReplaceItems(profile, dto.Items);
 
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "UPDATE_EVALUATION_PROFILE", id, null);
         return await GetRequiredProfileAsync(id, cancellationToken);
@@ -256,6 +295,7 @@ public sealed class EvaluationProfileService(
     {
         var target = EnumApiFormat.ParseRequiredEnum<EvaluationProfileStatus>(dto.Status, "status");
 
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await db.EvaluationProfiles
             .Include(p => p.EvaluationProfileItems)
             .SingleOrDefaultAsync(p => p.Id == id, cancellationToken)
@@ -272,9 +312,10 @@ public sealed class EvaluationProfileService(
                 $"Không thể chuyển hồ sơ đánh giá từ {profile.Status.ToEnumString()} sang {target.ToEnumString()}.");
         }
 
+        EnsureNotApproved(profile);
         if (target == EvaluationProfileStatus.Active)
         {
-            await ActivateAsync(profile, cancellationToken);
+            await ActivateAsync(profile, transaction, cancellationToken);
         }
         else
         {
@@ -288,7 +329,7 @@ public sealed class EvaluationProfileService(
 
             profile.Status = target;
             profile.UpdatedAt = DateTimeOffset.UtcNow;
-            await SaveChangesAsync(cancellationToken);
+            await SaveChangesAsync(cancellationToken, transaction);
         }
 
         LogProfileAudit(logger, "CHANGE_EVALUATION_PROFILE_STATUS", id, null);
@@ -310,6 +351,7 @@ public sealed class EvaluationProfileService(
                 ?? throw new ForbiddenException();
         }
 
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profiles = await db.EvaluationProfiles
             .Include(p => p.EvaluationProfileItems)
             .Where(p => ids.Contains(p.Id))
@@ -335,6 +377,13 @@ public sealed class EvaluationProfileService(
                 continue;
             }
 
+            if (profile.ApprovedAt.HasValue)
+            {
+                failed.Add(new BatchSubmitFailureDto(id, profile.Code,
+                    ErrorCodes.GetDefaultMessage(ErrorCodes.EvaluationProfileImmutable)));
+                continue;
+            }
+
             if (ValidateTreeIsComplete(profile.EvaluationProfileItems) is { } treeError)
             {
                 failed.Add(new BatchSubmitFailureDto(id, profile.Code, treeError));
@@ -347,7 +396,6 @@ public sealed class EvaluationProfileService(
         if (valid.Count > 0)
         {
             var now = DateTimeOffset.UtcNow;
-            await using var transaction = await BeginTransactionAsync(cancellationToken);
             foreach (var profile in valid)
             {
                 profile.RejectReason = null;
@@ -355,11 +403,7 @@ public sealed class EvaluationProfileService(
                 profile.UpdatedAt = now;
             }
 
-            await SaveChangesAsync(cancellationToken);
-            if (transaction is not null)
-            {
-                await transaction.CommitAsync(cancellationToken);
-            }
+            await SaveChangesAsync(cancellationToken, transaction);
 
             foreach (var profile in valid)
             {
@@ -380,9 +424,12 @@ public sealed class EvaluationProfileService(
 
     public async Task ApproveProfileAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var profile = await GetPendingProfileAsync(id, cancellationToken);
-
-        await ActivateAsync(profile, cancellationToken);
+        EvaluationProfile profile;
+        await using (var transaction = await BeginTimelineTransactionAsync(cancellationToken))
+        {
+            profile = await GetPendingProfileAsync(id, cancellationToken);
+            await ActivateAsync(profile, transaction, cancellationToken);
+        }
 
         LogProfileAudit(logger, "APPROVE_EVALUATION_PROFILE", id, null);
         if (notifier is not null)
@@ -405,12 +452,13 @@ public sealed class EvaluationProfileService(
             throw new ValidationException("Lý do từ chối là bắt buộc và tối đa 500 ký tự.");
         }
 
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await GetPendingProfileAsync(id, cancellationToken);
 
         profile.Status = EvaluationProfileStatus.Rejected;
         profile.RejectReason = reason;
         profile.UpdatedAt = DateTimeOffset.UtcNow;
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "REJECT_EVALUATION_PROFILE", id, null);
         if (notifier is not null)
@@ -424,6 +472,7 @@ public sealed class EvaluationProfileService(
 
     public async Task DeleteProfileAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await db.EvaluationProfiles.SingleOrDefaultAsync(p => p.Id == id, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy hồ sơ đánh giá yêu cầu.");
 
@@ -432,9 +481,10 @@ public sealed class EvaluationProfileService(
             return;
         }
 
+        EnsureNotApproved(profile);
         profile.Status = EvaluationProfileStatus.Archived;
         profile.UpdatedAt = DateTimeOffset.UtcNow;
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "ARCHIVE_EVALUATION_PROFILE", id, null);
     }
@@ -458,6 +508,7 @@ public sealed class EvaluationProfileService(
     {
         ValidateNodeShape(dto.Name, dto.KpiDefinitionId, dto.WeightPercent, dto.DisplayOrder);
 
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await GetEditableProfileAsync(profileId, cancellationToken);
         var items = await db.EvaluationProfileItems.Where(i => i.EvaluationProfileId == profileId).ToListAsync(cancellationToken);
 
@@ -517,7 +568,7 @@ public sealed class EvaluationProfileService(
 
         db.EvaluationProfileItems.Add(item);
         profile.UpdatedAt = item.UpdatedAt;
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "ADD_EVALUATION_PROFILE_ITEM", profileId, null);
         return await GetRequiredItemAsync(profileId, item.Id, cancellationToken);
@@ -531,6 +582,7 @@ public sealed class EvaluationProfileService(
     {
         ValidateItemValues(dto.WeightPercent, dto.DisplayOrder);
 
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await GetEditableProfileAsync(profileId, cancellationToken);
         var item = await FindItemAsync(profileId, itemId, cancellationToken);
 
@@ -575,7 +627,7 @@ public sealed class EvaluationProfileService(
         item.DisplayOrder = dto.DisplayOrder;
         item.UpdatedAt = DateTimeOffset.UtcNow;
         profile.UpdatedAt = item.UpdatedAt;
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "UPDATE_EVALUATION_PROFILE_ITEM", profileId, null);
         return await GetRequiredItemAsync(profileId, itemId, cancellationToken);
@@ -583,6 +635,7 @@ public sealed class EvaluationProfileService(
 
     public async Task RemoveItemAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await BeginTimelineTransactionAsync(cancellationToken);
         var profile = await GetEditableProfileAsync(profileId, cancellationToken);
         var items = await db.EvaluationProfileItems.Where(i => i.EvaluationProfileId == profileId).ToListAsync(cancellationToken);
         var item = items.SingleOrDefault(i => i.Id == itemId)
@@ -595,14 +648,13 @@ public sealed class EvaluationProfileService(
         db.EvaluationProfileItems.RemoveRange(subtree);
 
         profile.UpdatedAt = DateTimeOffset.UtcNow;
-        await SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken, transaction);
 
         LogProfileAudit(logger, "REMOVE_EVALUATION_PROFILE_ITEM", profileId, null);
     }
 
     /// <summary>
-    /// Item-by-item changes are allowed only while the weights are not enforced (DRAFT, INACTIVE). An ACTIVE
-    /// profile must keep every sibling group at 100, so it is changed as a whole through the profile update.
+    /// Item-by-item changes require an editable profile with unenforced weights.
     /// </summary>
     private async Task<EvaluationProfile> GetEditableProfileAsync(Guid profileId, CancellationToken cancellationToken)
     {
@@ -610,6 +662,7 @@ public sealed class EvaluationProfileService(
             ?? throw new NotFoundException("Không tìm thấy hồ sơ đánh giá yêu cầu.");
 
         EnsureNotFrozen(profile);
+        EnsureNotApproved(profile);
 
         if (await db.PerformanceEvaluations.AnyAsync(e => e.EvaluationProfileId == profileId, cancellationToken))
         {
@@ -627,7 +680,17 @@ public sealed class EvaluationProfileService(
         return profile;
     }
 
-    /// <summary>An archived profile is retired and a pending one is under review: the approver must see what was submitted.</summary>
+    private static void EnsureNotApproved(EvaluationProfile profile)
+    {
+        if (profile.ApprovedAt.HasValue)
+        {
+            throw new ConflictException(
+                ErrorCodes.GetDefaultMessage(ErrorCodes.EvaluationProfileImmutable),
+                ErrorCodes.EvaluationProfileImmutable);
+        }
+    }
+
+    /// <summary>Preserves profiles that are retired or under review.</summary>
     private static void EnsureNotFrozen(EvaluationProfile profile)
     {
         if (profile.Status == EvaluationProfileStatus.Archived)
@@ -654,6 +717,7 @@ public sealed class EvaluationProfileService(
                 $"Chỉ hồ sơ đánh giá đang chờ duyệt mới có thể duyệt hoặc từ chối (hiện tại {profile.Status.ToEnumString()}).");
         }
 
+        EnsureNotApproved(profile);
         return profile;
     }
 
@@ -798,7 +862,8 @@ public sealed class EvaluationProfileService(
     /// The unique index allows one ACTIVE profile per code, and EF may order the updates of a single save freely,
     /// so the previous ACTIVE version is retired and saved before the new one is activated, inside one transaction.
     /// </summary>
-    private async Task ActivateAsync(EvaluationProfile profile, CancellationToken cancellationToken)
+    private async Task ActivateAsync(
+        EvaluationProfile profile, IDbContextTransaction? transaction, CancellationToken cancellationToken)
     {
         EnsureHasItems(profile);
         EnsureTreeIsComplete(profile.EvaluationProfileItems);
@@ -814,51 +879,106 @@ public sealed class EvaluationProfileService(
             throw new ValidationException("Vị trí công việc của hồ sơ đánh giá không ở trạng thái hoạt động (Active).");
         }
 
-        await EnsureNoOverlappingActiveProfileAsync(
-            profile.JobPositionId, profile.Code, profile.Id, profile.EffectiveFrom, profile.EffectiveTo, cancellationToken);
+        await EnsureApprovalRangeWritableAsync(
+            profile, profile.EffectiveFrom, profile.EffectiveTo, onlyThisProfile: false, cancellationToken);
 
         var supersededVersions = await db.EvaluationProfiles
             .Where(p => p.Code == profile.Code && p.Id != profile.Id && p.Status == EvaluationProfileStatus.Active)
             .ToListAsync(cancellationToken);
 
-        await using var transaction = await BeginTransactionAsync(cancellationToken);
+        // Business decision 21/12/2026: approving a new version closes the range of the version it supersedes on the
+        // day before the new one starts (EffectiveTo is inclusive). A previous version starting on or after that day
+        // cannot be closed and stays in the overlap check below.
+        var closed = supersededVersions.Where(p => p.EffectiveFrom < profile.EffectiveFrom
+            && (p.EffectiveTo == null || p.EffectiveTo >= profile.EffectiveFrom)).ToList();
+        await EnsureNoOverlappingApprovedProfileAsync(
+            profile.JobPositionId, profile.Id, profile.EffectiveFrom, profile.EffectiveTo, cancellationToken,
+            closed.Select(p => p.Id).ToList());
 
+        foreach (var superseded in closed)
+        {
+            await EnsureApprovalRangeWritableAsync(
+                superseded, profile.EffectiveFrom, superseded.EffectiveTo, onlyThisProfile: true, cancellationToken);
+        }
+
+        var time = timeProvider ?? TimeProvider.System;
+        var now = time.GetUtcNow();
         if (supersededVersions.Count > 0)
         {
             foreach (var superseded in supersededVersions)
             {
+                if (closed.Contains(superseded))
+                {
+                    superseded.EffectiveTo = profile.EffectiveFrom.AddDays(-1);
+                }
+
                 superseded.Status = EvaluationProfileStatus.Inactive;
-                superseded.UpdatedAt = DateTimeOffset.UtcNow;
+                superseded.UpdatedAt = now;
             }
 
-            await SaveChangesAsync(cancellationToken);
+            await SaveChangesAsync(cancellationToken, transaction, commit: false);
+        }
+
+        if (profile.Status == EvaluationProfileStatus.PendingApproval)
+        {
+            // PostgreSQL timestamptz stores the instant in UTC. Approval uses the business calendar date.
+            profile.ApprovedAt = time.GetBusinessNow().ToUniversalTime();
         }
 
         profile.Status = EvaluationProfileStatus.Active;
-        profile.UpdatedAt = DateTimeOffset.UtcNow;
-        await SaveChangesAsync(cancellationToken);
+        profile.UpdatedAt = now;
+        await SaveChangesAsync(cancellationToken, transaction);
+    }
 
-        if (transaction is not null)
+    private async Task EnsureApprovalRangeWritableAsync(
+        EvaluationProfile profile,
+        DateOnly from,
+        DateOnly? to,
+        bool onlyThisProfile,
+        CancellationToken cancellationToken)
+    {
+        var protection = await db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.EndDate >= from && (to == null || p.StartDate <= to)
+                && (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed || p.HardLockedThrough >= from))
+            .OrderByDescending(p => p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed)
+            .FirstOrDefaultAsync(cancellationToken);
+        PeriodLockGuard.EnsureWritable(protection);
+        PeriodLockGuard.EnsureMonthOpen(protection, from);
+
+        var officialResult = await db.PerformanceEvaluations.AnyAsync(e =>
+            e.EvaluationPeriod.EndDate >= from && (to == null || e.EvaluationPeriod.StartDate <= to)
+            && (onlyThisProfile ? e.EvaluationProfileId == profile.Id : e.EvaluationProfile.JobPositionId == profile.JobPositionId)
+            && (e.Status == PerformanceEvaluationStatus.Final || e.NumbersPublishedAt != null
+                || (e.Status == PerformanceEvaluationStatus.Disputed && e.PreDisputeStatus == PerformanceEvaluationStatus.Final)),
+            cancellationToken);
+        if (officialResult)
         {
-            await transaction.CommitAsync(cancellationToken);
+            throw new ConflictException(
+                ErrorCodes.GetDefaultMessage(ErrorCodes.EvaluationProfileOfficialResult),
+                ErrorCodes.EvaluationProfileOfficialResult);
         }
     }
 
-    private async Task<IDbContextTransaction?> BeginTransactionAsync(CancellationToken cancellationToken)
+    // A serializable transaction protects the range check against concurrent activations and range edits.
+    private async Task<IDbContextTransaction?> BeginTimelineTransactionAsync(CancellationToken cancellationToken)
     {
-        // The in-memory provider used by unit tests has no transaction support.
         return db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
             : null;
     }
 
-    private async Task SaveChangesAsync(CancellationToken cancellationToken)
+    private async Task SaveChangesAsync(
+        CancellationToken cancellationToken, IDbContextTransaction? transaction = null, bool commit = true)
     {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            if (commit && transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (Exception ex) when (PostgresConflict.IsUniqueViolation(ex) || PostgresConflict.IsSerializationFailure(ex))
         {
             throw new ConflictException("Hồ sơ đánh giá đã bị thay đổi hoặc trùng dữ liệu. Vui lòng tải lại và thử lại.");
         }
@@ -943,27 +1063,32 @@ public sealed class EvaluationProfileService(
         }
     }
 
-    /// <summary>Other versions of the same code are ignored: activation retires the ACTIVE one.</summary>
-    private async Task EnsureNoOverlappingActiveProfileAsync(
+    /// <summary>Inactive approved versions retain their inclusive effective range for historical scoring.</summary>
+    private async Task EnsureNoOverlappingApprovedProfileAsync(
         Guid jobPositionId,
-        string code,
         Guid profileId,
         DateOnly effectiveFrom,
         DateOnly? effectiveTo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        List<Guid>? closedOnApproval = null)
     {
-        var overlaps = await db.EvaluationProfiles.AnyAsync(
-            p => p.Id != profileId
-                && p.Code != code
+        closedOnApproval ??= [];
+        var overlap = await db.EvaluationProfiles.AsNoTracking()
+            .Where(p => p.Id != profileId
+                && !closedOnApproval.Contains(p.Id)
                 && p.JobPositionId == jobPositionId
-                && p.Status == EvaluationProfileStatus.Active
+                && (p.Status == EvaluationProfileStatus.Active
+                    || (p.Status == EvaluationProfileStatus.Inactive && p.ApprovedAt != null))
                 && (effectiveTo == null || p.EffectiveFrom <= effectiveTo)
-                && (p.EffectiveTo == null || p.EffectiveTo >= effectiveFrom),
-            cancellationToken);
-        if (overlaps)
+                && (p.EffectiveTo == null || p.EffectiveTo >= effectiveFrom))
+            .OrderBy(p => p.EffectiveFrom)
+            .ThenBy(p => p.Id)
+            .Select(p => new { p.Code, p.Version })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (overlap is not null)
         {
             throw new ConflictException(
-                "Khoảng hiệu lực chồng với một hồ sơ đánh giá đang hoạt động (Active) khác của cùng vị trí công việc.");
+                $"Khoảng hiệu lực chồng với hồ sơ đánh giá {overlap.Code} v{overlap.Version} của cùng vị trí công việc.");
         }
     }
 

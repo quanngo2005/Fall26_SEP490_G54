@@ -2122,9 +2122,14 @@ public sealed partial class EvaluationService(
                 409);
         }
 
-        var evaluations = await db.PerformanceEvaluations
-            .Where(pe => pe.EvaluationPeriodId == request.PeriodId)
-            .ToListAsync(cancellationToken);
+        var departments = await DepartmentsInFinalizeScopeAsync(currentUserId, reviewer, cancellationToken);
+        var evaluationQuery = db.PerformanceEvaluations.Where(pe => pe.EvaluationPeriodId == request.PeriodId);
+        if (departments is not null)
+        {
+            evaluationQuery = evaluationQuery.Where(pe => departments.Contains(pe.DepartmentId ?? pe.Employee.DepartmentId));
+        }
+
+        var evaluations = await evaluationQuery.ToListAsync(cancellationToken);
 
         if (evaluations.Count == 0)
         {
@@ -2206,7 +2211,23 @@ public sealed partial class EvaluationService(
             period.Status.ToEnumString(),
             now,
             evaluations.Count,
-            "Đã Publish kết quả xếp hạng toàn kỳ sang trạng thái Final. Giám đốc chi nhánh vẫn có thể điều chỉnh lại trước khi Đóng kỳ.");
+            "Đã Publish kết quả xếp hạng trong phạm vi được phép sang trạng thái Final. Giám đốc chi nhánh vẫn có thể điều chỉnh lại trước khi Đóng kỳ.");
+    }
+
+    private async Task<HashSet<Guid>?> DepartmentsInFinalizeScopeAsync(
+        Guid actorAccountId,
+        Employee reviewer,
+        CancellationToken cancellationToken)
+    {
+        var granted = await permissions.GetEffectivePermissionsAsync(actorAccountId, cancellationToken);
+        var level = AccessScope.LevelFor(granted, "evaluation", "finalize");
+        if (level >= AccessScope.AllLevel)
+        {
+            return null;
+        }
+
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), cancellationToken);
+        return AccessScope.DepartmentsInScope(level, reviewer.DepartmentId, hierarchy);
     }
 
     internal sealed record StoredPeriodRankingRatioConfig(
@@ -2485,17 +2506,36 @@ public sealed partial class EvaluationService(
             .FirstOrDefaultAsync(p => p.Id == request.PeriodId, cancellationToken)
             ?? throw new NotFoundException("Kỳ đánh giá", request.PeriodId);
 
-        if (period.Status == PeriodStatus.Locked)
+        if (period.Status is PeriodStatus.Locked or PeriodStatus.Closed)
         {
             throw new BusinessRuleException(
                 ErrorCodes.Conflict,
-                "Kỳ đánh giá đã được khóa trước đó.",
+                period.Status == PeriodStatus.Locked
+                    ? "Kỳ đánh giá đã được khóa trước đó."
+                    : "Kỳ đánh giá đã đóng, không thể khóa cứng.",
                 409);
         }
 
-        var evaluations = await db.PerformanceEvaluations
-            .Where(pe => pe.EvaluationPeriodId == request.PeriodId)
+        var departments = await DepartmentsInFinalizeScopeAsync(currentUserId, reviewer, cancellationToken);
+        var evaluationQuery = db.PerformanceEvaluations.Where(pe => pe.EvaluationPeriodId == request.PeriodId);
+        var pendingQuery = db.ResultSubmissions
+            .Where(r => r.Status == SubmissionStatus.Submitted || r.Status == SubmissionStatus.UnderReview)
+            .Where(ResultSubmissionPeriodScope.InPeriod(period.Id, period.StartDate, period.EndDate));
+
+        var evaluations = await (departments is null ? evaluationQuery : evaluationQuery.Include(pe => pe.Employee))
             .ToListAsync(cancellationToken);
+        var pendingSubmissions = await (departments is null ? pendingQuery : pendingQuery.Include(r => r.SubmitterEmployee))
+            .ToListAsync(cancellationToken);
+
+        // CP-D01: the period is shared by every branch, so locking it also locks units outside the caller's scope,
+        // even those without an evaluation yet. Only a scope covering every department may lock it.
+        if (departments is not null
+            && await db.Departments.AsNoTracking().AnyAsync(d => !departments.Contains(d.Id), cancellationToken))
+        {
+            throw new ConflictException(
+                "Kỳ đánh giá dùng chung cho mọi chi nhánh; khóa kỳ sẽ ảnh hưởng đơn vị ngoài phạm vi của bạn. Cần khóa kỳ bằng quyền toàn hệ thống (All).",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
 
         // BR-31: a score under dispute cannot be locked as FINAL before the appeal is resolved or withdrawn.
         var disputedPending = evaluations.DisputedEmployeeIds().Count;
@@ -2544,11 +2584,6 @@ public sealed partial class EvaluationService(
         // Carry-over: a result still SUBMITTED/UNDER_REVIEW when the period locks has not been through QA/import
         // reconciliation yet; it is moved to the next open period of the same type so it is not silently stranded
         // in a locked period. No next period exists yet -> lock proceeds anyway, the results stay as-is.
-        var pendingSubmissions = await db.ResultSubmissions
-            .Where(r => r.Status == SubmissionStatus.Submitted || r.Status == SubmissionStatus.UnderReview)
-            .Where(ResultSubmissionPeriodScope.InPeriod(period.Id, period.StartDate, period.EndDate))
-            .ToListAsync(cancellationToken);
-
         var nextPeriod = pendingSubmissions.Count == 0
             ? null
             : await db.EvaluationPeriods
@@ -2949,7 +2984,7 @@ public sealed partial class EvaluationService(
     }
 
     /// <summary>
-    /// A job position keeps its profile history; pick the one effective in the period, then ACTIVE, then the latest.
+    /// Pick an approved profile (ACTIVE, or INACTIVE once superseded) for the period, preferring the version effective at the start.
     /// </summary>
     private async Task<Dictionary<Guid, EvaluationProfile>> LoadProfilesByPositionAsync(
         IEnumerable<Guid> jobPositionIds,
@@ -2962,7 +2997,11 @@ public sealed partial class EvaluationService(
             .Include(ep => ep.EvaluationProfileItems)
                 .ThenInclude(epi => epi.KpiDefinition)
                     .ThenInclude(kd => kd!.KpiGroup)
-            .Where(ep => ids.Contains(ep.JobPositionId))
+            .Where(ep => ids.Contains(ep.JobPositionId)
+                && (ep.Status == EvaluationProfileStatus.Active
+                    || (ep.Status == EvaluationProfileStatus.Inactive && ep.ApprovedAt != null))
+                && ep.EffectiveFrom <= period.EndDate
+                && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
             .ToListAsync(cancellationToken);
 
         return profiles
@@ -2970,10 +3009,10 @@ public sealed partial class EvaluationService(
             .ToDictionary(
                 g => g.Key,
                 g => g
-                    .OrderByDescending(ep => ep.EffectiveFrom <= period.EndDate
-                        && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
-                    .ThenByDescending(ep => ep.Status == EvaluationProfileStatus.Active)
+                    .OrderByDescending(ep => ep.EffectiveFrom <= period.StartDate)
                     .ThenByDescending(ep => ep.EffectiveFrom)
+                    .ThenByDescending(ep => ep.Version)
+                    .ThenBy(ep => ep.Id)
                     .First());
     }
 
