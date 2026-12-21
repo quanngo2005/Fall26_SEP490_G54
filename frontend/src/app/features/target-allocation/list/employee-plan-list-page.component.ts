@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -9,22 +9,25 @@ import { EmployeePlanDraftItem, EmployeePlanSummary } from '../../../core/employ
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { PlanCompletionComponent } from '../../target-setup/list/plan-completion.component';
+import { hasResults, isYearInEffect, planSections } from '../../target-setup/list/plan-list.utils';
 
 /**
  * SCR-STRAT-05 year list (`/target-allocation`): one row per year of the DM's department with the BM's department
- * numbers and the DM's split for the employees. A row opens a drawer: progress, continue, saved versions (open, rename,
- * delete) and "delete the employee split draft", which keeps the BM numbers and is not offered once sent. A BM version
+ * numbers and the DM's split for the employees, the current year in its own section. The arrow next to the year (or the row) opens
+ * rows under it: progress, the split sent to the employees, saved versions (open, rename, delete) and "delete the
+ * employee split draft", which keeps the BM numbers and is not offered once sent. A BM version
  * waiting for the department shows a banner opening its re-split (`/target-allocation/:year/revision`).
  */
 @Component({
   selector: 'app-employee-plan-list-page',
-  imports: [HeaderComponent, SidebarComponent],
+  imports: [HeaderComponent, SidebarComponent, PlanCompletionComponent],
   templateUrl: './employee-plan-list-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
-    '../../target-setup/list/target-plan-list-page.component.scss',
-    '../../target-setup/list/target-plan-list-drawer.scss',
+    '../../../shared/ui/data-table.scss',
+    '../../target-setup/list/plan-list.scss',
     './employee-plan-list-page.component.scss',
   ],
 })
@@ -40,7 +43,10 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   protected readonly departmentId = signal<string | null>(null);
   protected readonly departmentName = signal('');
   protected readonly plans = signal<EmployeePlanSummary[]>([]);
-  protected readonly selected = signal<EmployeePlanSummary | null>(null);
+  protected readonly sections = computed(() => planSections(this.plans()));
+  protected readonly handoverTone = { NONE: null, DRAFT: 'draft', SENT: 'done' } as const;
+  /** The year whose versions are open under its row. */
+  protected readonly expanded = signal<number | null>(null);
   protected readonly versions = signal<EmployeePlanDraftItem[]>([]);
   protected readonly renamingId = signal<string | null>(null);
   protected readonly renameText = signal('');
@@ -93,11 +99,7 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
       .list(departmentId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (plans) => {
-          this.plans.set(plans);
-          const year = this.selected()?.year;
-          this.selected.set(plans.find((p) => p.year === year) ?? null);
-        },
+        next: (plans) => this.plans.set(plans),
         error: (error: HttpErrorResponse) => this.fail(error),
       });
   }
@@ -107,20 +109,34 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
     return plan.departmentStatus === 'ACTIVE' || plan.departmentStatus === 'CLOSED';
   }
 
-  protected select(plan: EmployeePlanSummary): void {
-    if (plan.status === 'SENT') {
-      void this.router.navigate(['/target-allocation', plan.year, 'YEAR']);
-      return;
-    }
-    this.selected.set(plan);
-    this.renamingId.set(null);
-    this.message.set(null);
-    this.loadVersions(plan.year);
+  protected hasResults(plan: EmployeePlanSummary): boolean {
+    return hasResults(plan.year, this.canOpen(plan));
   }
 
-  protected closeDrawer(): void {
-    this.selected.set(null);
+  protected inEffect(plan: EmployeePlanSummary): boolean {
+    return isYearInEffect(plan.year, plan.departmentStatus === 'ACTIVE');
+  }
+
+  protected tone(plan: EmployeePlanSummary): string | null {
+    if (this.inEffect(plan)) {
+      return 'live';
+    }
+    return plan.departmentStatus === 'ACTIVE' ? 'done' : null;
+  }
+
+  protected toggle(year: number): void {
+    const open = this.expanded() !== year;
+    this.expanded.set(open ? year : null);
     this.renamingId.set(null);
+    this.message.set(null);
+    if (open) {
+      this.loadVersions(year);
+    }
+  }
+
+  /** A sent year is followed on its tracking page. */
+  protected openTracking(year: number): void {
+    void this.router.navigate(['/target-allocation', year, 'YEAR']);
   }
 
   private loadVersions(year: number): void {
@@ -133,7 +149,12 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
       .listDrafts(departmentId, year)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (versions) => this.versions.set(versions),
+        next: (versions) => {
+          // a slow answer must not fill the rows of another year opened meanwhile
+          if (this.expanded() === year) {
+            this.versions.set(versions);
+          }
+        },
         error: (error: HttpErrorResponse) => this.fail(error),
       });
   }
@@ -150,12 +171,11 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
     this.renameText.set(version.name);
   }
 
-  protected commitRename(): void {
+  protected commitRename(year: number): void {
     const id = this.renamingId();
     const name = this.renameText().trim();
-    const year = this.selected()?.year;
     this.renamingId.set(null);
-    if (!id || !name || year === undefined) {
+    if (!id || !name) {
       return;
     }
     this.api
@@ -167,10 +187,9 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
       });
   }
 
-  protected removeVersion(version: EmployeePlanDraftItem): void {
-    const year = this.selected()?.year;
+  protected removeVersion(year: number, version: EmployeePlanDraftItem): void {
     const text = this.localization.targetPlan.versions;
-    if (year === undefined || !window.confirm(text.deleteConfirm.replace('{name}', version.name))) {
+    if (!window.confirm(text.deleteConfirm.replace('{name}', version.name))) {
       return;
     }
     this.api
@@ -187,15 +206,10 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   }
 
   /** Deletes the employee split of the year (numbers, quarters, versions); the BM's department numbers stay. */
-  protected deleteDraft(): void {
+  protected deleteDraft(year: number): void {
     const departmentId = this.departmentId();
-    const year = this.selected()?.year;
     const text = this.localization.employeePlan.list;
-    if (
-      !departmentId ||
-      year === undefined ||
-      !window.confirm(text.deleteConfirm.replace('{year}', `${year}`))
-    ) {
+    if (!departmentId || !window.confirm(text.deleteConfirm.replace('{year}', `${year}`))) {
       return;
     }
     this.api
@@ -203,7 +217,7 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.closeDrawer();
+          this.expanded.set(null);
           this.message.set({ kind: 'ok', text: text.deleted.replace('{year}', `${year}`) });
           this.refresh();
         },
@@ -217,7 +231,10 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
 
   protected formatTime(iso: string | null): string {
     return iso
-      ? new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+      ? new Date(iso).toLocaleString(this.i18n.currentLanguage() === 'en' ? 'en-GB' : 'vi-VN', {
+          dateStyle: 'short',
+          timeStyle: 'short',
+        })
       : '—';
   }
 

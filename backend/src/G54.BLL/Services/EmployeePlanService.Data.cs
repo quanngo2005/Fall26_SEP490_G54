@@ -168,21 +168,22 @@ public sealed partial class EmployeePlanService
                 a.ProgressDate.Year,
                 a.ProgressDate.Month,
                 a.Value,
+                a.Denominator,
             })
             .Where(x => subtree.Contains(x.Owner) || (x.EmployeeId != null && employeeIds.Contains(x.EmployeeId.Value)))
             .GroupBy(x => new { x.KpiDefinitionId, x.EmployeeId, x.Owner, x.Year, Quarter = (x.Month - 1) / 3 })
-            .Select(g => new { g.Key.KpiDefinitionId, g.Key.EmployeeId, g.Key.Owner, g.Key.Year, g.Key.Quarter, Total = g.Sum(x => x.Value), Count = g.Count() })
+            .Select(g => new { g.Key.KpiDefinitionId, g.Key.EmployeeId, g.Key.Owner, g.Key.Year, g.Key.Quarter, Total = g.Sum(x => x.Value), Count = g.Count(), Denominator = g.Sum(x => x.Denominator ?? 0m) })
             .ToListAsync(ct);
         foreach (var a in actuals)
         {
             if (subtree.Contains(a.Owner))
             {
-                history.AddActual(a.KpiDefinitionId, null, a.Year, a.Quarter, a.Total, a.Count);
+                history.AddActual(a.KpiDefinitionId, null, a.Year, a.Quarter, new ActualSum(a.Total, a.Count, a.Denominator));
             }
 
             if (a.EmployeeId is { } employeeId && employeeIds.Contains(employeeId))
             {
-                history.AddActual(a.KpiDefinitionId, employeeId, a.Year, a.Quarter, a.Total, a.Count);
+                history.AddActual(a.KpiDefinitionId, employeeId, a.Year, a.Quarter, new ActualSum(a.Total, a.Count, a.Denominator));
             }
         }
 
@@ -194,30 +195,27 @@ public sealed partial class EmployeePlanService
     {
         private readonly Dictionary<(Guid Kpi, Guid? Employee, int Year), decimal> targets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Employee, int Year, int Quarter), decimal> quarterTargets = [];
-        private readonly Dictionary<(Guid Kpi, Guid? Employee, int Year, int Quarter), (decimal Total, int Count)> actuals = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Employee, int Year, int Quarter), ActualSum> actuals = [];
 
         public void SetTarget(Guid kpi, Guid? employee, int year, decimal value) => targets[(kpi, employee, year)] = value;
 
         public void SetQuarterTarget(Guid kpi, Guid? employee, int year, int quarter, decimal value) =>
             quarterTargets[(kpi, employee, year, quarter)] = value;
 
-        public void AddActual(Guid kpi, Guid? employee, int year, int quarter, decimal total, int count)
+        public void AddActual(Guid kpi, Guid? employee, int year, int quarter, ActualSum sum)
         {
             var key = (kpi, employee, year, quarter);
-            var current = actuals.GetValueOrDefault(key);
-            actuals[key] = (current.Total + total, current.Count + count);
+            actuals[key] = actuals.GetValueOrDefault(key) + sum;
         }
 
-        /// <summary>SUM KPIs add the values up; other KPIs take their average (per quarter, then over the quarters).</summary>
+        /// <summary>SUM KPIs add the values up; a RATIO KPI divides them by their denominators; other KPIs take their average (per quarter, then over the quarters).</summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? employee, IReadOnlyList<int> years)
         {
             var additive = IsAdditive(kpi);
             return years.Select(year =>
             {
                 var quarters = Enumerable.Range(0, 4).Select(q =>
-                    actuals.TryGetValue((kpi.Id, employee, year, q), out var a) && a.Count > 0
-                        ? (decimal?)(additive ? a.Total : Math.Round(a.Total / a.Count, 4))
-                        : null).ToList();
+                    actuals.GetValueOrDefault((kpi.Id, employee, year, q)).ValueFor(kpi)).ToList();
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
                 decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
                 decimal? target = targets.TryGetValue((kpi.Id, employee, year), out var t) ? t : null;

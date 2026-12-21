@@ -1,12 +1,18 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { EvaluationService } from '../../../core/evaluation.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { YearPlan, YearPlanSummary } from '../../../core/target-plan.models';
+import {
+  PlanVersion,
+  TargetPlanDraft,
+  TargetPlanDraftItem,
+  YearPlan,
+  YearPlanSummary,
+} from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
@@ -82,7 +88,20 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
     'updateDraft',
     'deleteDraft',
     'deleteYear',
+    'completion',
   ]);
+  api.completion.and.returnValue(
+    of({
+      year: 2026,
+      kpiCount: 26,
+      met: 20,
+      near: 4,
+      low: 1,
+      noData: 1,
+      groups: [],
+      trend: { kpiCount: 0, actual: [], plan: [] },
+    }),
+  );
   api.list.and.returnValue(
     of([
       summary(2027, 'DRAFT'),
@@ -123,7 +142,24 @@ describe('TargetPlanListPageComponent', () => {
       b.textContent?.includes(text),
     ) as HTMLButtonElement;
 
+  const exactButton = (text: string): HTMLButtonElement =>
+    Array.from(page.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === text,
+    ) as HTMLButtonElement;
+
+  function openDraftYear(): void {
+    (page.querySelectorAll('tbody tr')[1] as HTMLElement).click();
+    fixture.detectChanges();
+  }
+
+  afterEach(() => jasmine.clock().uninstall());
+
   beforeEach(() => {
+    // 2026 is the year in effect
+    jasmine
+      .clock()
+      .install()
+      .mockDate(new Date(2026, 11, 21));
     api = planApi();
     const departments = jasmine.createSpyObj<DepartmentService>('DepartmentService', ['list']);
     departments.list.and.returnValue(
@@ -151,57 +187,144 @@ describe('TargetPlanListPageComponent', () => {
     page = fixture.nativeElement as HTMLElement;
   });
 
-  it('lists the years of the branch, newest first, without opening a plan', () => {
+  it('lists the current year apart from the other years, without opening a plan', () => {
     expect(api.list).toHaveBeenCalledWith('br1');
     const rows = page.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
-    expect(rows[0].textContent).toContain('2027');
-    expect(rows[0].textContent).toContain('Nháp');
-    expect(rows[1].textContent).toContain('Đã phát hành');
+    expect(rows[0].textContent).toContain('2026');
+    expect(rows[0].textContent).toContain('Đang áp dụng');
+    expect(rows[0].textContent).toContain('Đã giao phòng');
+    expect(rows[1].textContent).toContain('2027');
+    expect(rows[1].textContent).toContain('Nháp');
+    expect(rows[1].textContent).toContain('Chưa giao');
+    const titles = Array.from(page.querySelectorAll('.plan-section')).map((h) => h.textContent);
+    expect(titles).toEqual(['Kế hoạch hiện tại', 'Kế hoạch khác']);
+    expect(page.querySelectorAll('table')[0].querySelectorAll('tbody tr').length).toBe(1);
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('drops down the plans of a year and opens one', () => {
-    const toggles = page.querySelectorAll('button.expand') as NodeListOf<HTMLButtonElement>;
-    toggles[1].click();
+  it('shows a year published early as published, not in effect', () => {
+    api.list.and.returnValue(of([summary(2027, 'ACTIVE'), summary(2026, 'ACTIVE')]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
     fixture.detectChanges();
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr');
+    expect(rows[0].textContent).toContain('2026');
+    expect(rows[1].textContent).toContain('Đã phát hành');
+    expect(rows[1].textContent).not.toContain('Đang áp dụng');
+  });
 
-    expect(page.querySelector('.drawer')).toBeNull();
-    const items = page.querySelector('.plan-items') as HTMLElement;
-    expect(items.textContent).toContain('#1 · Ban hành 2026');
-    expect(items.textContent).toContain('Đang áp dụng');
-    (items.querySelector('button') as HTMLButtonElement).click();
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2026], {});
+  it('shows no current section when the current year has no plan', () => {
+    api.list.and.returnValue(of([summary(2025, 'ACTIVE'), summary(2027, 'DRAFT')]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelectorAll('table').length).toBe(1);
+    expect(host.querySelector('.plan-section')?.textContent).toBe('Kế hoạch khác');
+    expect(host.querySelector('tbody tr')?.textContent).toContain('2027');
+  });
+
+  it('opens the versions of one year at a time, the one in effect first', () => {
+    const version = (id: string, number: number, status: PlanVersion['status']): PlanVersion => ({
+      id,
+      number,
+      name: `Bản ${number}`,
+      status,
+      reason: null,
+      appliedAt: null,
+      appliedByName: null,
+    });
+    api.list.and.returnValue(
+      of([
+        summary(2027, 'DRAFT'),
+        {
+          ...summary(2026, 'ACTIVE'),
+          versions: [version('b', 2, 'PENDING_DM'), version('a', 1, 'APPLIED')],
+        },
+      ]),
+    );
+    api.listDrafts.and.returnValue(of([]));
+    fixture = TestBed.createComponent(TargetPlanListPageComponent);
+    fixture.detectChanges();
+    page = fixture.nativeElement as HTMLElement;
+    const toggles = page.querySelectorAll('.year-toggle') as NodeListOf<HTMLButtonElement>;
+    expect(page.querySelector('tbody tr')?.textContent).toContain('Chờ phòng xác nhận');
 
     toggles[0].click();
     fixture.detectChanges();
-    expect((page.querySelector('.plan-items') as HTMLElement).textContent).toContain(
-      'Bản nháp đang soạn',
-    );
+    expect(toggles[0].getAttribute('aria-expanded')).toBe('true');
+    let rows = page.querySelectorAll('.sub-row');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('#1 · Bản 1');
+    expect(rows[1].textContent).toContain('#2 · Bản 2');
+
+    toggles[1].click();
+    fixture.detectChanges();
+    rows = page.querySelectorAll('.sub-row');
+    expect(rows.length).toBe(1);
+
+    toggles[1].click();
+    fixture.detectChanges();
+    expect(page.querySelector('.sub-row')).toBeNull();
   });
 
-  it('opens the detail drawer with the saved versions when a row is clicked', () => {
-    (page.querySelector('tbody tr') as HTMLElement).click();
+  it('shows the results of a published year that has started, not of a draft', () => {
+    (page.querySelector('.year-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
+
+    expect(api.completion).toHaveBeenCalledOnceWith('br1', 2026);
+    expect(page.querySelector('app-plan-completion')?.textContent).toContain('20/26');
+    expect(page.querySelector('.summary')).toBeNull();
+
+    (page.querySelectorAll('.year-toggle')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(page.querySelector('app-plan-completion')).toBeNull();
+    expect(page.querySelector('.summary')).not.toBeNull();
+  });
+
+  it('shows the progress and the saved versions when a row is clicked', () => {
+    openDraftYear();
 
     expect(api.listDrafts).toHaveBeenCalledWith('br1', 2027);
-    const drawer = page.querySelector('.drawer') as HTMLElement;
-    expect(drawer.textContent).toContain('Kế hoạch năm 2027');
-    expect(drawer.textContent).toContain('10/26');
-    expect(drawer.textContent).toContain('Bản 1');
-    expect(buttonWith('Xoá nháp năm 2027')).toBeDefined();
-
-    buttonWith('Đóng').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.drawer')).toBeNull();
+    expect(page.querySelector('.summary')?.textContent).toContain('10/26');
+    expect(page.querySelectorAll('.sub-row')[1].textContent).toContain('Bản 1');
+    expect(buttonWith('Xoá nháp')).toBeDefined();
   });
 
-  it('continues the plan or opens a saved version from the drawer after a confirm', () => {
-    spyOn(window, 'confirm').and.returnValue(true);
-    (page.querySelector('tbody tr') as HTMLElement).click();
+  it('ignores the saved versions of a year that is no longer open', () => {
+    const slow = new Subject<TargetPlanDraftItem[]>();
+    api.listDrafts.and.returnValues(slow, of([]));
+    const triggers = page.querySelectorAll('.year-toggle') as NodeListOf<HTMLButtonElement>;
+    triggers[0].click();
+    triggers[1].click();
+    slow.next([{ id: 'v1', name: 'Bản 1', updatedAt: '', updatedByName: null }]);
     fixture.detectChanges();
 
-    buttonWith('Tiếp tục chia chỉ tiêu').click();
+    expect(page.textContent).not.toContain('Bản 1');
+  });
+
+  it('renames and deletes a saved version from its row', () => {
+    spyOn(window, 'confirm').and.returnValue(true);
+    api.updateDraft.and.returnValue(of({} as TargetPlanDraft));
+    openDraftYear();
+
+    buttonWith('Đổi tên').click();
+    fixture.detectChanges();
+    const input = page.querySelector('.sub-row input') as HTMLInputElement;
+    input.value = 'Bản 2';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(api.updateDraft).toHaveBeenCalledOnceWith('v1', { name: 'Bản 2' });
+
+    exactButton('Xoá').click();
+    expect(api.deleteDraft).toHaveBeenCalledWith('v1');
+  });
+
+  it('continues the plan or opens a saved version from its row after a confirm', () => {
+    spyOn(window, 'confirm').and.returnValue(true);
+    openDraftYear();
+
+    buttonWith('Tiếp tục chia').click();
     expect(navigate).toHaveBeenCalledWith(['/target-setup', 2027], {});
 
     buttonWith('Mở').click();
@@ -212,8 +335,7 @@ describe('TargetPlanListPageComponent', () => {
 
   it('stays on the list when opening a version is not confirmed', () => {
     spyOn(window, 'confirm').and.returnValue(false);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
     buttonWith('Mở').click();
 
@@ -222,10 +344,9 @@ describe('TargetPlanListPageComponent', () => {
 
   it('deletes the draft year after a confirm and reloads the list', () => {
     spyOn(window, 'confirm').and.returnValue(true);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
-    buttonWith('Xoá nháp năm 2027').click();
+    buttonWith('Xoá nháp').click();
     fixture.detectChanges();
 
     expect(api.deleteYear).toHaveBeenCalledWith('br1', 2027);
@@ -235,20 +356,19 @@ describe('TargetPlanListPageComponent', () => {
 
   it('keeps the draft when the delete is not confirmed', () => {
     spyOn(window, 'confirm').and.returnValue(false);
-    (page.querySelector('tbody tr') as HTMLElement).click();
-    fixture.detectChanges();
+    openDraftYear();
 
-    buttonWith('Xoá nháp năm 2027').click();
+    buttonWith('Xoá nháp').click();
 
     expect(api.deleteYear).not.toHaveBeenCalled();
   });
 
   it('offers no year delete for a published year', () => {
-    (page.querySelectorAll('tbody tr')[1] as HTMLElement).click();
+    (page.querySelector('tbody tr') as HTMLElement).click();
     fixture.detectChanges();
 
-    expect(buttonWith('Xem kế hoạch')).toBeDefined();
-    expect(buttonWith('Xoá nháp năm')).toBeUndefined();
+    expect(buttonWith('Xem')).toBeDefined();
+    expect(buttonWith('Xoá nháp')).toBeUndefined();
   });
 
   it('opens the create dialog on a free year and goes to the new plan', () => {

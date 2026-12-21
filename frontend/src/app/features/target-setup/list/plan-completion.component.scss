@@ -1,0 +1,165 @@
+:host {
+  display: block;
+  container-type: inline-size;
+}
+h3,
+p,
+ul {
+  margin: 0;
+}
+h3 {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 14px;
+  color: #64748b;
+  font-size: 13px;
+}
+.panels {
+  display: grid;
+  grid-template-columns: 432px minmax(0, 1fr) 340px;
+}
+section {
+  min-width: 0;
+  padding: 24px 28px;
+  &:first-child {
+    padding-left: 14px;
+  }
+  &:last-child {
+    padding-right: 14px;
+  }
+  & + section {
+    border-left: 1px solid #eef2f6;
+  }
+}
+[data-result='met'] {
+  fill: #2563eb;
+  background: #2563eb;
+}
+[data-result='near'] {
+  fill: #93c5fd;
+  background: #93c5fd;
+}
+[data-result='low'] {
+  fill: #f97316;
+  background: #f97316;
+}
+[data-result='noData'] {
+  fill: #e2e8f0;
+  background: #e2e8f0;
+}
+.ring {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 26px;
+  svg {
+    flex: none;
+  }
+  ul {
+    flex: 1;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 0;
+    color: #475569;
+    font-size: 13px;
+    line-height: 18px;
+    & + li {
+      border-top: 1px solid #eef2f6;
+    }
+  }
+  li i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+}
+b {
+  color: #0f172a;
+  font-weight: 700;
+}
+li b,
+.group b {
+  margin-left: auto;
+}
+.ring-value {
+  fill: #0f172a;
+  font-size: 30px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.ring-label {
+  fill: #64748b;
+  font-size: 12px;
+  text-anchor: middle;
+}
+.group {
+  margin-top: 20px;
+  p {
+    display: flex;
+    gap: 12px;
+  }
+  .name {
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .lowest {
+    color: #64748b;
+    font-size: 12px;
+    line-height: 16px;
+    b {
+      color: #475569;
+      font-weight: 600;
+    }
+  }
+}
+.bar {
+  display: block;
+  height: 6px;
+  margin: 7px 0;
+  border-radius: 3px;
+  background: #eef2f6;
+  i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: #2563eb;
+  }
+}
+/* Too narrow for three columns: the groups go side by side under the charts. */
+@container (max-width: 1240px) {
+  .panels {
+    grid-template-columns: 390px minmax(0, 1fr);
+  }
+  .trend {
+    padding-right: 14px;
+  }
+  section.groups {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 32px;
+    padding: 20px 14px 24px;
+    border-top: 1px solid #eef2f6;
+    border-left: 0;
+    h3 {
+      grid-column: 1 / -1;
+    }
+    .group {
+      margin-top: 12px;
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
   PlanCellInput,
+  PlanCompletion,
   PlanMonthInput,
   PlanQuarterInput,
   PlanVersionDetail,
@@ -35,6 +36,14 @@ export class TargetPlanService {
     const params = new HttpParams().set('branchId', branchId).set('year', year);
     return this.http
       .get<ApiResponse<YearPlan>>(`${this.url}/year-plan`, { params })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** How far a branch or a department has met its published year (`plan-completion`). */
+  completion(departmentId: string, year: number): Observable<PlanCompletion> {
+    const params = new HttpParams().set('departmentId', departmentId).set('year', year);
+    return this.http
+      .get<ApiResponse<PlanCompletion>>(`${this.url}/plan-completion`, { params })
       .pipe(map((response) => this.unwrap(response)));
   }
 

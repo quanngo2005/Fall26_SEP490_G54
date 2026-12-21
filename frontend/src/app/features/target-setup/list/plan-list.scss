@@ -1,0 +1,165 @@
+/* Year list of the BM plans and of the DM splits: one table, the versions of the open year as rows of that table. */
+.message {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 13px;
+  &[data-kind='error'] {
+    background: #fff1f2;
+    color: #be123c;
+  }
+}
+.plan-section {
+  margin: 0 0 10px;
+}
+.ui-table-card + .plan-section {
+  margin-top: 28px;
+}
+.ui-table {
+  min-width: 1100px;
+  table-layout: fixed;
+  .c-year {
+    width: 14%;
+  }
+  .c-count {
+    width: 7%;
+  }
+  .c-steps {
+    width: 11%;
+  }
+  th.c-steps:nth-child(n),
+  td.c-steps:nth-child(n) {
+    padding-left: 28px;
+  }
+  .c-state {
+    width: 11%;
+  }
+  .c-handover {
+    width: 18%;
+  }
+  .c-actions {
+    width: 218px;
+  }
+  tbody tr.sub-row td,
+  tbody tr.sub-row:hover td {
+    height: 44px;
+    background: #f8fafc;
+  }
+}
+/* The completion panel brings its own spacing. */
+.ui-table tbody tr.completion-row td,
+.ui-table tbody tr.completion-row:hover td {
+  height: auto;
+  padding: 0;
+  background: #fff;
+}
+.year-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  &::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-right: 1.5px solid #002b49;
+    border-bottom: 1.5px solid #002b49;
+    transform: rotate(45deg);
+  }
+  &[aria-expanded='true']::after {
+    margin-top: 4px;
+    transform: rotate(225deg);
+  }
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+}
+/* The box starts left of the cell so its text lines up with the column header. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  box-sizing: border-box;
+  margin-left: -10px;
+  padding: 0 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  &[data-tone='live'] {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+  }
+  &[data-tone='done'] {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  &[data-tone='draft'] {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #b45309;
+  }
+}
+.steps {
+  display: inline-flex;
+  gap: 4px;
+  i {
+    width: 28px;
+    height: 4px;
+    border-radius: 2px;
+    background: #e2e8f0;
+    &.part {
+      background: #d97706;
+    }
+    &.done {
+      background: #059669;
+    }
+  }
+}
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  color: #64748b;
+  font-size: 13px;
+  b {
+    margin-left: 6px;
+    color: #0f172a;
+    font-weight: 600;
+  }
+}
+/* Every row's buttons fill the same width, whatever their number. */
+.row-buttons {
+  display: flex;
+  gap: 8px;
+  .button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 4px;
+  }
+  .is-view {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  .is-danger {
+    border-color: #fecdd3;
+    background: #fff1f2;
+    color: #be123c;
+  }
+}

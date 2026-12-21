@@ -1128,19 +1128,20 @@ public sealed partial class TargetSetupService
                 a.ProgressDate.Year,
                 a.ProgressDate.Month,
                 a.Value,
+                a.Denominator,
             })
             .Where(x => owners.Contains(x.Owner))
             .GroupBy(x => new { x.KpiDefinitionId, x.Owner, x.Year, x.Month })
-            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Month, Total = g.Sum(x => x.Value), Count = g.Count() })
+            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Month, Total = g.Sum(x => x.Value), Count = g.Count(), Denominator = g.Sum(x => x.Denominator ?? 0m) })
             .ToListAsync(ct);
 
         foreach (var a in actuals)
         {
             var dept = ownerToDept[a.Owner];
-            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Month - 1, a.Total, a.Count);
+            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Month - 1, new ActualSum(a.Total, a.Count, a.Denominator));
             if (dept is not null)
             {
-                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Month - 1, a.Total, a.Count);
+                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Month - 1, new ActualSum(a.Total, a.Count, a.Denominator));
             }
         }
 
@@ -1153,7 +1154,7 @@ public sealed partial class TargetSetupService
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year), decimal> targets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), decimal> quarterTargets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), decimal> monthTargets = [];
-        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), (decimal Total, int Count)> actuals = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), ActualSum> actuals = [];
 
         public void SetTarget(Guid kpi, Guid? dept, int year, decimal value) => targets[(kpi, dept, year)] = value;
 
@@ -1164,27 +1165,25 @@ public sealed partial class TargetSetupService
             monthTargets[(kpi, dept, year, month)] = value;
 
         /// <param name="month">0-11.</param>
-        public void AddActual(Guid kpi, Guid? dept, int year, int month, decimal total, int count)
+        public void AddActual(Guid kpi, Guid? dept, int year, int month, ActualSum sum)
         {
             var key = (kpi, dept, year, month);
-            var current = actuals.GetValueOrDefault(key);
-            actuals[key] = (current.Total + total, current.Count + count);
+            actuals[key] = actuals.GetValueOrDefault(key) + sum;
         }
 
         /// <summary>
-        /// SUM KPIs add the values up; other KPIs take the average of the values of the month, of the quarter (all its
+        /// SUM KPIs add the values up; a RATIO KPI divides them by their denominators; other KPIs take the average of the values of the month, of the quarter (all its
         /// values) and of the year (the quarter averages, as before months were kept).
         /// </summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? dept, IReadOnlyList<int> years)
         {
             var additive = kpi.AggregationType == KpiAggregationType.Sum;
-            decimal? Value((decimal Total, int Count) a) => a.Count == 0 ? null : additive ? a.Total : Math.Round(a.Total / a.Count, 4);
             return years.Select(year =>
             {
                 var byMonth = Enumerable.Range(0, 12).Select(m => actuals.GetValueOrDefault((kpi.Id, dept, year, m))).ToList();
-                var months = byMonth.Select(Value).ToList();
+                var months = byMonth.Select(a => a.ValueFor(kpi)).ToList();
                 var quarters = Enumerable.Range(0, 4).Select(q =>
-                    Value((byMonth.Skip(q * 3).Take(3).Sum(a => a.Total), byMonth.Skip(q * 3).Take(3).Sum(a => a.Count)))).ToList();
+                    byMonth.Skip(q * 3).Take(3).Aggregate(default(ActualSum), (sum, a) => sum + a).ValueFor(kpi)).ToList();
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
                 decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
                 decimal? target = targets.TryGetValue((kpi.Id, dept, year), out var t) ? t : null;

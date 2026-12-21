@@ -1,0 +1,127 @@
+/* The running-total chart of the completion panel. */
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.legend {
+  display: flex;
+  gap: 20px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  span::before {
+    content: '';
+    display: inline-block;
+    width: 16px;
+    margin-right: 8px;
+    border-top: 2px solid #2563eb;
+    vertical-align: middle;
+  }
+  .plan::before {
+    border-top: 2px dashed #94a3b8;
+  }
+}
+.big {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 8px;
+  b {
+    font-size: 28px;
+    line-height: 36px;
+  }
+  span {
+    padding: 0 8px;
+    border-radius: 6px;
+    background: #fff7ed;
+    color: #c2410c;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .done {
+    background: #ecfdf5;
+    color: #047857;
+  }
+}
+.chart {
+  display: block;
+  width: 100%;
+  max-width: 860px;
+  touch-action: pan-y;
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+  text {
+    fill: #64748b;
+    font-size: 12px;
+  }
+  .grid,
+  .guide,
+  .plan-line,
+  .actual-line {
+    fill: none;
+  }
+  .grid {
+    stroke: #eef2f6;
+  }
+  .guide {
+    stroke: #cbd5e1;
+  }
+  .plan-line {
+    stroke: #94a3b8;
+    stroke-dasharray: 4 4;
+    stroke-width: 1.5;
+  }
+  .actual-line {
+    stroke: #2563eb;
+    stroke-linecap: round;
+    stroke-width: 2.25;
+  }
+  circle {
+    stroke: #fff;
+    stroke-width: 2;
+  }
+  .plan-dot {
+    fill: #94a3b8;
+  }
+  .actual-dot {
+    fill: #2563eb;
+  }
+  .y-label {
+    text-anchor: end;
+  }
+  .x-label {
+    text-anchor: middle;
+  }
+  .x-label.on {
+    fill: #0f172a;
+    font-weight: 600;
+  }
+}
+.tip {
+  pointer-events: none;
+  rect {
+    fill: #0f172a;
+  }
+  text {
+    fill: #cbd5e1;
+  }
+  .tip-title,
+  .tip-value {
+    fill: #fff;
+    font-weight: 600;
+  }
+  .tip-value {
+    text-anchor: end;
+  }
+}
+.hint {
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 16px;
+}

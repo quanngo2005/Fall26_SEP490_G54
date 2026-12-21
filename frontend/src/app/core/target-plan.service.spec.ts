@@ -40,6 +40,15 @@ describe('TargetPlanService', () => {
     expect(result).toEqual(plan);
   });
 
+  it('reads how far a unit has met a year', () => {
+    let met: number | undefined;
+    service.completion('d', 2026).subscribe((value) => (met = value.met));
+    const request = http.expectOne(`${base}/plan-completion?departmentId=d&year=2026`);
+    expect(request.request.method).toBe('GET');
+    request.flush({ success: true, data: { met: 14 } });
+    expect(met).toBe(14);
+  });
+
   it('lists the plans of a branch and deletes a draft year', () => {
     let years: number[] = [];
     service.list('b').subscribe((value) => (years = value.map((p) => p.year)));

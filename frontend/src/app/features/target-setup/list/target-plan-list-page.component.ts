@@ -6,11 +6,17 @@ import { switchMap, throwError } from 'rxjs';
 import { ApiResponse } from '../../../core/api-response.model';
 import { DepartmentService } from '../../../core/department.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
-import { TargetPlanDraftItem, YearPlanSummary } from '../../../core/target-plan.models';
+import {
+  PlanVersion,
+  TargetPlanDraftItem,
+  YearPlanSummary,
+} from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { fetchAllPages } from '../../../core/period.utils';
 import { defaultPlanYear } from '../plan/plan-engine';
+import { PlanCompletionComponent } from './plan-completion.component';
+import { hasResults, isYearInEffect, planSections } from './plan-list.utils';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
 
 const NO_BRANCH = 'NO_BRANCH';
@@ -18,18 +24,20 @@ const NO_BRANCH = 'NO_BRANCH';
 const YEARS_AHEAD = 3;
 
 /**
- * SCR-STRAT-04 plan list (`/target-setup`): one row per year of the branch. A row opens a drawer with the progress,
- * the saved versions (open, rename, delete) and "delete the year draft"; "Create plan" picks the year and KPI set.
+ * SCR-STRAT-04 plan list (`/target-setup`): one row per year of the branch, the current year in
+ * its own section.
+ * The arrow next to the year (or the row) opens rows under it: progress, published versions, saved versions (open,
+ * rename, delete) and "delete the year draft"; "Create plan" picks the year and KPI set.
  */
 @Component({
   selector: 'app-target-plan-list-page',
-  imports: [HeaderComponent, SidebarComponent, PlanCreateDialogComponent],
+  imports: [HeaderComponent, SidebarComponent, PlanCompletionComponent, PlanCreateDialogComponent],
   templateUrl: './target-plan-list-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
-    './target-plan-list-page.component.scss',
-    './target-plan-list-drawer.scss',
+    '../../../shared/ui/data-table.scss',
+    './plan-list.scss',
   ],
 })
 export class TargetPlanListPageComponent extends LocalizedComponent implements OnInit {
@@ -43,12 +51,19 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   protected readonly noAccess = signal(false);
   protected readonly branchId = signal<string | null>(null);
   protected readonly plans = signal<YearPlanSummary[]>([]);
-  protected readonly selected = signal<YearPlanSummary | null>(null);
+  protected readonly sections = computed(() => planSections(this.plans()));
+  protected readonly versionTone: Record<PlanVersion['status'], string | null> = {
+    DRAFT: 'draft',
+    PENDING_DM: 'draft',
+    APPLIED: 'live',
+    SUPERSEDED: null,
+  };
+  protected readonly handoverTone = { NONE: null, PENDING: 'draft', DONE: 'done' } as const;
   protected readonly versions = signal<TargetPlanDraftItem[]>([]);
   protected readonly renamingId = signal<string | null>(null);
   protected readonly renameText = signal('');
   protected readonly showCreate = signal(false);
-  /** The year whose plans (published versions, the draft in progress) are dropped down under its row. */
+  /** The year whose panel is open under its row. */
   protected readonly expanded = signal<number | null>(null);
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -106,7 +121,6 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       });
   }
 
-  /** Reloads the rows and keeps the drawer on the same year when it is still listed. */
   private refresh(): void {
     const branchId = this.branchId();
     if (!branchId) {
@@ -116,31 +130,21 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       .list(branchId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (plans) => {
-          this.plans.set(plans);
-          const year = this.selected()?.year;
-          this.selected.set(plans.find((p) => p.year === year) ?? null);
-        },
+        next: (plans) => this.plans.set(plans),
         error: (error: HttpErrorResponse) => this.fail(error),
       });
   }
 
+  // ---------------------------------------------------------------- panel
+
   protected toggle(year: number): void {
-    this.expanded.update((open) => (open === year ? null : year));
-  }
-
-  // ---------------------------------------------------------------- drawer
-
-  protected select(plan: YearPlanSummary): void {
-    this.selected.set(plan);
+    const open = this.expanded() !== year;
+    this.expanded.set(open ? year : null);
     this.renamingId.set(null);
     this.message.set(null);
-    this.loadVersions(plan.year);
-  }
-
-  protected closeDrawer(): void {
-    this.selected.set(null);
-    this.renamingId.set(null);
+    if (open) {
+      this.loadVersions(year);
+    }
   }
 
   private loadVersions(year: number): void {
@@ -153,7 +157,12 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       .listDrafts(branchId, year)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (versions) => this.versions.set(versions),
+        next: (versions) => {
+          // a slow answer must not fill the panel of another year opened meanwhile
+          if (this.expanded() === year) {
+            this.versions.set(versions);
+          }
+        },
         error: (error: HttpErrorResponse) => this.fail(error),
       });
   }
@@ -178,12 +187,11 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
     this.renameText.set(version.name);
   }
 
-  protected commitRename(): void {
+  protected commitRename(year: number): void {
     const id = this.renamingId();
     const name = this.renameText().trim();
-    const year = this.selected()?.year;
     this.renamingId.set(null);
-    if (!id || !name || year === undefined) {
+    if (!id || !name) {
       return;
     }
     this.api
@@ -195,10 +203,9 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       });
   }
 
-  protected removeVersion(version: TargetPlanDraftItem): void {
-    const year = this.selected()?.year;
+  protected removeVersion(year: number, version: TargetPlanDraftItem): void {
     const text = this.localization.targetPlan.versions;
-    if (year === undefined || !window.confirm(text.deleteConfirm.replace('{name}', version.name))) {
+    if (!window.confirm(text.deleteConfirm.replace('{name}', version.name))) {
       return;
     }
     this.api
@@ -215,15 +222,10 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   }
 
   /** Deletes a draft year with its KPIs, numbers and versions after a confirm (DELETE year-plan). */
-  protected deleteYear(): void {
+  protected deleteYear(year: number): void {
     const branchId = this.branchId();
-    const year = this.selected()?.year;
     const text = this.localization.targetPlan;
-    if (
-      !branchId ||
-      year === undefined ||
-      !window.confirm(text.deleteYearConfirm.replace('{year}', `${year}`))
-    ) {
+    if (!branchId || !window.confirm(text.deleteYearConfirm.replace('{year}', `${year}`))) {
       return;
     }
     this.api
@@ -231,7 +233,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.closeDrawer();
+          this.expanded.set(null);
           this.message.set({ kind: 'ok', text: text.deleteYearDone.replace('{year}', `${year}`) });
           this.refresh();
         },
@@ -250,6 +252,37 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   /** 'done' when every KPI has it, 'part' when some do, '' when none (or no KPI). */
   protected stepState(done: number, total: number): string {
     return total > 0 && done >= total ? 'done' : done > 0 ? 'part' : '';
+  }
+
+  protected hasResults(plan: YearPlanSummary): boolean {
+    return hasResults(plan.year, plan.status !== 'DRAFT');
+  }
+
+  protected inEffect(plan: YearPlanSummary): boolean {
+    return isYearInEffect(plan.year, plan.status === 'ACTIVE');
+  }
+
+  protected tone(plan: YearPlanSummary): string | null {
+    if (this.inEffect(plan)) {
+      return 'live';
+    }
+    return { DRAFT: 'draft', ACTIVE: 'done', CLOSED: null }[plan.status];
+  }
+
+  /** Whether the departments have their numbers; PENDING while a version waits for the department managers. */
+  protected handover(plan: YearPlanSummary): 'NONE' | 'PENDING' | 'DONE' {
+    if (plan.status === 'DRAFT') {
+      return 'NONE';
+    }
+    return plan.versions?.some((v) => v.status === 'PENDING_DM') ? 'PENDING' : 'DONE';
+  }
+
+  /** The version in effect first, then the newest. */
+  protected publishedVersions(plan: YearPlanSummary): PlanVersion[] {
+    const applied = (v: PlanVersion) => Number(v.status === 'APPLIED');
+    return [...(plan.versions ?? [])].sort(
+      (a, b) => applied(b) - applied(a) || b.number - a.number,
+    );
   }
 
   protected formatTime(iso: string | null): string {

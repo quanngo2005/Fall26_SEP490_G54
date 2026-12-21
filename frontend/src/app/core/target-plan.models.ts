@@ -152,6 +152,29 @@ export interface YearPlanSummary {
   versions?: PlanVersion[];
 }
 
+export interface PlanCompletionGroup {
+  name: string;
+  kpiCount: number;
+  /** Mean of its KPIs with a result, each capped at 100; null when none has one. */
+  percent: number | null;
+  /** The KPI furthest from its target; null once every one is met. */
+  lowest: { code: string; name: string; percent: number } | null;
+}
+
+/** How far a published year is met (`GET /target-assignments/plan-completion`). */
+export interface PlanCompletion {
+  year: number;
+  kpiCount: number;
+  met: number;
+  /** From 90% of the target. */
+  near: number;
+  low: number;
+  noData: number;
+  groups: PlanCompletionGroup[];
+  /** Running total in percent of the year: one item per started month, and the plan at the 4 quarter ends. */
+  trend: { kpiCount: number; actual: number[]; plan: number[] };
+}
+
 /** One saved version with its plan document (`payload` is a JSON object as text). */
 export interface TargetPlanDraft extends TargetPlanDraftItem {
   branchId: string;

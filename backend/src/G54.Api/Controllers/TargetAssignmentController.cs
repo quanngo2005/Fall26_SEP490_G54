@@ -111,6 +111,16 @@ public sealed class TargetAssignmentController(
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
+    [HttpGet("plan-completion")]
+    [ProducesResponseType<ApiResponse<PlanCompletionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<PlanCompletionDto>>> GetPlanCompletion(
+        [FromQuery] Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+    {
+        var result = await setupService.GetPlanCompletionAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpPost("year-plan")]
     [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]

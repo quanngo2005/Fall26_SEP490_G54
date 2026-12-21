@@ -1,0 +1,155 @@
+@let text = localization.targetPlan.completion;
+@if (failed()) {
+  <p class="note" role="alert">
+    {{text.failed}}
+    <button type="button" class="button button-secondary" (click)="load()">
+      {{localization.targetPlan.retry}}
+    </button>
+  </p>
+} @else {
+  @if (data(); as d) {
+    @if (d.kpiCount === 0) {
+      <p class="note">{{text.empty}}</p>
+    } @else {
+      <div class="panels">
+        <section class="results">
+          <h3>{{text.results}}</h3>
+          <div class="ring">
+            <svg viewBox="0 0 168 168" width="168" height="168" aria-hidden="true">
+              @for (slice of slices(); track slice.id) {
+                <path [attr.d]="slice.path" [attr.data-result]="slice.id" fill-rule="evenodd" />
+              }
+              <text x="84" y="88" class="ring-value">{{d.met}}/{{d.kpiCount}}</text>
+              <text x="84" y="109" class="ring-label">{{text.metShort}}</text>
+            </svg>
+            <ul>
+              @for (slice of slices(); track slice.id) {
+                <li>
+                  <i [attr.data-result]="slice.id" aria-hidden="true"></i>
+                  {{text.result[slice.id]}}
+                  <b>{{slice.count}}</b>
+                </li>
+              }
+            </ul>
+          </div>
+        </section>
+
+        <section class="trend">
+          <div class="head">
+            <h3 [attr.title]="text.trendHint.replace('{n}', '' + d.trend.kpiCount)">
+              {{text.trend}}
+            </h3>
+            <p class="legend" aria-hidden="true">
+              <span class="actual">{{text.actual}}</span>
+              @if (lines().plan) {
+                <span class="plan">{{text.plan}}</span>
+              }
+            </p>
+          </div>
+          @if (reached(); as r) {
+            <p class="big">
+              <b>{{percent(r.value)}}</b>
+              <span [class.done]="r.missing <= 0">
+                {{r.missing > 0 ? text.missing.replace('{value}', percent(r.missing)) : text.reached}}
+              </span>
+            </p>
+            <svg
+              class="chart"
+              [attr.viewBox]="'0 0 ' + trend.width + ' ' + trend.height"
+              role="img"
+              tabindex="0"
+              [attr.aria-label]="
+                text.trendAria
+                  .replace('{month}', '' + (marked()?.month ?? d.trend.actual.length))
+                  .replace('{value}', percent(marked()?.actual ?? r.value))
+              "
+              (pointermove)="point($event)"
+              (pointerdown)="point($event)"
+              (pointerleave)="month.set(null)"
+              (blur)="month.set(null)"
+              (keydown.arrowleft)="step($event, -1)"
+              (keydown.arrowright)="step($event, 1)"
+            >
+              <defs>
+                <linearGradient [attr.id]="'completion-' + year()" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#2563eb" stop-opacity="0.22" />
+                  <stop offset="1" stop-color="#2563eb" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              @for (line of gridLines; track line.value) {
+                <path class="grid" [attr.d]="'M' + trend.left + ' ' + line.y + 'H' + trend.right" />
+                <text [attr.x]="trend.left - 8" [attr.y]="line.y + 4" class="y-label">
+                  {{line.value}}%
+                </text>
+              }
+              @for (m of months; track m.number) {
+                <text
+                  [attr.x]="m.x"
+                  [attr.y]="trend.bottom + 22"
+                  class="x-label"
+                  [class.on]="marked()?.month === m.number"
+                >
+                  {{text.month.replace('{n}', '' + m.number)}}
+                </text>
+              }
+              <path [attr.d]="lines().area" [attr.fill]="'url(#completion-' + year() + ')'" />
+              @if (marked(); as p) {
+                <path class="guide" [attr.d]="'M' + p.x + ' ' + trend.top + 'V' + trend.bottom" />
+              }
+              <path class="plan-line" [attr.d]="lines().plan" />
+              <path class="actual-line" [attr.d]="lines().actual" />
+              @if (marked(); as p) {
+                @if (p.planY !== null) {
+                  <circle [attr.cx]="p.x" [attr.cy]="p.planY" r="4" class="plan-dot" />
+                }
+                <circle [attr.cx]="p.x" [attr.cy]="p.y" r="5" class="actual-dot" />
+                <g class="tip" [attr.transform]="'translate(' + p.tipX + ' ' + p.tipY + ')'">
+                  <rect
+                    [attr.width]="tip.width"
+                    [attr.height]="p.plan === null ? tip.height - 19 : tip.height"
+                    rx="6"
+                  />
+                  <text x="12" y="19" class="tip-title">
+                    {{text.monthFull.replace('{n}', '' + p.month)}}
+                  </text>
+                  <text x="12" y="39">{{text.actual}}</text>
+                  <text x="144" y="39" class="tip-value">{{percent(p.actual)}}</text>
+                  @if (p.plan !== null) {
+                    <text x="12" y="58">{{text.planShort}}</text>
+                    <text x="144" y="58" class="tip-value">{{percent(p.plan)}}</text>
+                  }
+                </g>
+              }
+            </svg>
+            <p class="hint">{{text.trendHint.replace('{n}', '' + d.trend.kpiCount)}}</p>
+          } @else {
+            <p class="hint">{{text.noTrend}}</p>
+          }
+        </section>
+
+        <section class="groups">
+          <h3>{{text.groups}}</h3>
+          @for (group of d.groups; track group.name) {
+            <div class="group">
+              <p class="name">
+                {{group.name}}
+                <b>{{group.percent === null ? '—' : percent(group.percent)}}</b>
+              </p>
+              <i class="bar" aria-hidden="true"><i [style.width.%]="group.percent ?? 0"></i></i>
+              <p class="lowest">
+                @if (group.lowest; as low) {
+                  {{text.lowest.replace('{name}', low.name)}}
+                  <b>{{percent(low.percent)}}</b>
+                } @else {
+                  {{group.percent === null ? text.result.noData : text.allMet}}
+                }
+              </p>
+            </div>
+          }
+        </section>
+      </div>
+    }
+  } @else {
+    <p class="note" role="status">{{text.loading}}</p>
+  }
+}

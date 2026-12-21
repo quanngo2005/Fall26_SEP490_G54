@@ -65,6 +65,9 @@ public interface ITargetSetupService
     /// <summary>The year plan of a branch: KPIs, branch / department year and quarter numbers, past years.</summary>
     Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary><c>GET /target-assignments/plan-completion</c>: how far a branch or a department has met its published year.</summary>
+    Task<PlanCompletionDto> GetPlanCompletionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Creates the DRAFT plan of a year with the picked KPIs (no numbers yet).</summary>
     Task<YearPlanDto> CreateYearPlanAsync(CreateYearPlanRequest request, Guid userId, CancellationToken cancellationToken);
 
