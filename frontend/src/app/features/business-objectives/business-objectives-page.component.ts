@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, HostListener, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, HostListener, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/auth.service';
 import {
@@ -24,6 +24,18 @@ import {
   UiSelectComponent,
 } from '../../shared/ui';
 
+interface ObjectiveTreeRow {
+  item: BusinessObjective;
+  depth: number;
+  directChildCount: number;
+  hasChildren: boolean;
+  parentMissingFromView: boolean;
+  parentTone: number | null;
+  childrenTone: number | null;
+}
+
+const TREE_TONE_COUNT = 6;
+
 @Component({
   selector: 'app-business-objectives-page',
   standalone: true,
@@ -45,6 +57,8 @@ import {
     '../../shared/ui/drawer.scss',
     '../../shared/ui/modal.scss',
     './business-objectives-page.component.scss',
+    './business-objectives-page.component.part2.scss',
+    './business-objectives-page.component.part3.scss',
   ],
 })
 export class BusinessObjectivesPageComponent extends LocalizedComponent {
@@ -53,7 +67,77 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly items = signal<BusinessObjective[]>([]);
+  private readonly catalog = signal<BusinessObjective[]>([]);
+  protected readonly collapsed = signal<ReadonlySet<string>>(new Set());
   protected readonly branches = signal<DepartmentSummary[]>([]);
+
+  private readonly objectiveMap = computed<ReadonlyMap<string, BusinessObjective>>(() => {
+    const map = new Map<string, BusinessObjective>();
+    for (const item of this.catalog()) map.set(item.id, item);
+    for (const item of this.items()) map.set(item.id, item);
+    return map;
+  });
+
+  protected readonly treeRows = computed<ObjectiveTreeRow[]>(() => {
+    const list = this.items();
+    const idSet = new Set(list.map((item) => item.id));
+    const childrenMap = new Map<string, BusinessObjective[]>();
+    const roots: BusinessObjective[] = [];
+    for (const item of list) {
+      if (item.parentObjectiveId && idSet.has(item.parentObjectiveId)) {
+        const siblings = childrenMap.get(item.parentObjectiveId) ?? [];
+        siblings.push(item);
+        childrenMap.set(item.parentObjectiveId, siblings);
+      } else {
+        roots.push(item);
+      }
+    }
+    const collapsed = this.collapsed();
+    const visited = new Set<string>();
+    const hidden = new Set<string>();
+    const rows: ObjectiveTreeRow[] = [];
+    const hideDescendants = (id: string): void => {
+      for (const child of childrenMap.get(id) ?? []) {
+        if (hidden.has(child.id)) continue;
+        hidden.add(child.id);
+        hideDescendants(child.id);
+      }
+    };
+    let nextTone = 0;
+    const allocateTone = (avoid: number | null): number => {
+      let tone = nextTone++ % TREE_TONE_COUNT;
+      if (avoid !== null && tone === avoid) {
+        tone = nextTone++ % TREE_TONE_COUNT;
+      }
+      return tone;
+    };
+    const visit = (item: BusinessObjective, depth: number, parentTone: number | null): void => {
+      if (visited.has(item.id)) return;
+      visited.add(item.id);
+      const children = childrenMap.get(item.id) ?? [];
+      const parentMissingFromView = !!item.parentObjectiveId && !idSet.has(item.parentObjectiveId);
+      const childrenTone = children.length > 0 ? allocateTone(parentTone) : null;
+      rows.push({
+        item,
+        depth,
+        directChildCount: children.length,
+        hasChildren: children.length > 0,
+        parentMissingFromView,
+        parentTone,
+        childrenTone,
+      });
+      if (collapsed.has(item.id)) {
+        hideDescendants(item.id);
+      } else {
+        for (const child of children) visit(child, depth + 1, childrenTone);
+      }
+    };
+    for (const root of roots) visit(root, 0, null);
+    for (const item of list) {
+      if (!visited.has(item.id) && !hidden.has(item.id)) visit(item, 0, null);
+    }
+    return rows;
+  });
   protected readonly detail = signal<BusinessObjectiveDetail | null>(null);
   protected readonly loading = signal(false);
   protected readonly detailLoading = signal(false);
@@ -173,12 +257,64 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
     return u ? u.kpiCount + u.targetCount + u.campaignCount + u.childObjectiveCount : 0;
   }
   protected parent(id: string | null): string {
-    return (
-      this.items().find((item) => item.id === id)?.code ?? this.localization.businessObjectives.none
+    return this.parentOf(id)?.code ?? this.localization.businessObjectives.none;
+  }
+  protected parentOf(id: string | null): BusinessObjective | null {
+    return id ? (this.objectiveMap().get(id) ?? null) : null;
+  }
+  protected childrenOf(id: string): BusinessObjective[] {
+    const children: BusinessObjective[] = [];
+    for (const item of this.objectiveMap().values()) {
+      if (item.parentObjectiveId === id) children.push(item);
+    }
+    return children;
+  }
+  protected isCollapsed(id: string): boolean {
+    return this.collapsed().has(id);
+  }
+  protected toggleExpand(id: string, event: Event): void {
+    event.stopPropagation();
+    const next = new Set(this.collapsed());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    this.collapsed.set(next);
+    const total = this.treeRows().length;
+    if (total > 0 && (this.page - 1) * this.pageSize >= total) {
+      this.page = Math.max(1, Math.ceil(total / this.pageSize));
+    }
+  }
+  protected toggleExpandLabel(item: BusinessObjective): string {
+    return this.i18n.translate(
+      this.isCollapsed(item.id) ? 'businessObjectives.expand' : 'businessObjectives.collapse',
+      { name: item.name },
     );
   }
+  protected onBranchHookClick(row: ObjectiveTreeRow, event: Event): void {
+    const targetId = row.hasChildren
+      ? row.item.id
+      : !row.parentMissingFromView
+        ? row.item.parentObjectiveId
+        : null;
+    if (targetId) this.toggleExpand(targetId, event);
+    else event.stopPropagation();
+  }
+  protected branchToggleExpanded(row: ObjectiveTreeRow): boolean | null {
+    const targetId = row.hasChildren
+      ? row.item.id
+      : !row.parentMissingFromView
+        ? row.item.parentObjectiveId
+        : null;
+    return targetId ? !this.isCollapsed(targetId) : null;
+  }
+  protected branchToggleLabel(row: ObjectiveTreeRow): string {
+    const target = row.hasChildren ? row.item : this.parentOf(row.item.parentObjectiveId);
+    return target ? this.toggleExpandLabel(target) : '';
+  }
+  protected childCountLabel(count: number): string {
+    return this.i18n.translate('businessObjectives.childCountBadge', { count });
+  }
   protected hasParent(id: string | null): boolean {
-    return !!id && this.items().some((item) => item.id === id);
+    return !!this.parentOf(id);
   }
   protected get isErrorNotice(): boolean {
     return ['kpiInUse', 'conflict', 'notFound', 'actionError'].includes(this.notice());
@@ -200,19 +336,25 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
     }
     if (this.selectedId()) this.close();
   }
-  protected get visibleItems(): BusinessObjective[] {
-    return this.items().slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  protected get visibleRows(): ObjectiveTreeRow[] {
+    return this.treeRows().slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  protected get totalRowCount(): number {
+    return this.treeRows().length;
   }
   protected load(): void {
     const request = ++this.requestId;
+    const trimmedKeyword = this.keyword.trim();
+    const isUnfiltered = !trimmedKeyword && !this.status && !this.branchId;
     this.loading.set(true);
     this.failed.set(0);
     this.api
-      .list({ keyword: this.keyword.trim(), status: this.status, branchId: this.branchId })
+      .list({ keyword: trimmedKeyword, status: this.status, branchId: this.branchId })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (items) => {
           if (request !== this.requestId) return;
+          if (isUnfiltered) this.catalog.set(items);
           this.items.set(items);
           this.loading.set(false);
         },

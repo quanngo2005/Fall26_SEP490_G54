@@ -102,7 +102,22 @@ export class ObjectiveDialogComponent extends LocalizedComponent implements OnIn
       for (const item of this.parents)
         if (item.parentObjectiveId && excluded.has(item.parentObjectiveId)) excluded.add(item.id);
     }
-    return this.parents.filter((item) => !excluded.has(item.id));
+    const selectedBranchId = this.form.branchId ?? null;
+    return this.parents.filter(
+      (item) =>
+        !excluded.has(item.id) &&
+        (this.branches.length === 0 || (item.branchId ?? null) === selectedBranchId),
+    );
+  }
+  protected onBranchChange(branchId: string | null): void {
+    this.form.branchId = branchId;
+    this.parentError = false;
+    if (
+      this.form.parentObjectiveId &&
+      !this.parentOptions.some((item) => item.id === this.form.parentObjectiveId)
+    ) {
+      this.form.parentObjectiveId = null;
+    }
   }
   protected get dirty(): boolean {
     return JSON.stringify(this.form) !== this.initial;
