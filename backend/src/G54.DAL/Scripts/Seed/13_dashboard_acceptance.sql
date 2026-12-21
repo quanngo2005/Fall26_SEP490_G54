@@ -1,6 +1,7 @@
 -- Acceptance data for the Sales dashboard (SCR-PRF-01, docs/api/MY_DASHBOARD_SALES_CONTRACT.md), cases SO01-SO07.
 -- Two extra SALES employees in the same team as NV012: NV046-SO (so1@bpms.com) and NV047-SO (so2@bpms.com).
 -- Dates are relative to CURRENT_DATE (the acceptance plan forbids fixed dates); re-running refreshes them.
+-- "Today" is the UTC date, as MyDashboardService computes it; the seeder session runs in Asia/Ho_Chi_Minh.
 -- Rows that depend on the current month are skipped when no MONTH period contains CURRENT_DATE.
 
 INSERT INTO employee (id, employee_code, full_name, email, phone, department_id, job_position_id, manager_id)
@@ -16,7 +17,7 @@ ON CONFLICT DO NOTHING;
 CREATE TEMP TABLE accept_month ON COMMIT DROP AS
 SELECT id, start_date, end_date, start_date::timestamptz AS opened_at
 FROM evaluation_period
-WHERE period_type = 'MONTH' AND start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE
+WHERE period_type = 'MONTH' AND start_date <= (now() AT TIME ZONE 'UTC')::date AND end_date >= (now() AT TIME ZONE 'UTC')::date
 LIMIT 1;
 
 -- SO07: the five previous months; the third one (offset 2) stays without a target so the trend shows a gap.
@@ -53,12 +54,12 @@ SELECT md5('accept-actual:' || a.key)::uuid, md5('accept-target:' || a.target_ke
        a.progress_date, a.value, 'VALID'
 FROM (
     SELECT 'so1-dep' AS key, 'so1-dep' AS target_key, m.id AS period_id,
-           GREATEST(m.start_date, CURRENT_DATE - 1) AS progress_date, 70000000::numeric AS value FROM accept_month m
-    UNION ALL SELECT 'so1-card', 'so1-card', m.id, GREATEST(m.start_date, CURRENT_DATE - 1), 1 FROM accept_month m
-    UNION ALL SELECT 'so1-csat-1', 'so1-csat', m.id, GREATEST(m.start_date, CURRENT_DATE - 5), 4 FROM accept_month m
-    UNION ALL SELECT 'so1-csat-2', 'so1-csat', m.id, GREATEST(m.start_date, CURRENT_DATE - 4), 5 FROM accept_month m
-    UNION ALL SELECT 'so1-csat-3', 'so1-csat', m.id, GREATEST(m.start_date, CURRENT_DATE - 3), 5 FROM accept_month m
-    UNION ALL SELECT 'so2-dep', 'so2-dep', m.id, GREATEST(m.start_date, CURRENT_DATE - 1), 30000000 FROM accept_month m
+           GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1) AS progress_date, 70000000::numeric AS value FROM accept_month m
+    UNION ALL SELECT 'so1-card', 'so1-card', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1), 1 FROM accept_month m
+    UNION ALL SELECT 'so1-csat-1', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 5), 4 FROM accept_month m
+    UNION ALL SELECT 'so1-csat-2', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 4), 5 FROM accept_month m
+    UNION ALL SELECT 'so1-csat-3', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 3), 5 FROM accept_month m
+    UNION ALL SELECT 'so2-dep', 'so2-dep', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1), 30000000 FROM accept_month m
     UNION ALL SELECT 'so1-dep-history-' || h.n, 'so1-dep-history', h.id, h.end_date, 80000000
     FROM accept_history h WHERE h.n <> 3
 ) AS a, accept_month m
@@ -70,7 +71,7 @@ INSERT INTO work (id, work_type_id, assignee_employee_id, created_by, code, titl
     planned_start_date, planned_end_date, status, target_value, customer_cif)
 SELECT md5('accept-work:' || w.code)::uuid, w.work_type_id::uuid, w.employee::uuid,
        '5eed0000-0000-0000-0007-000000000004', w.code, w.title, 'MEDIUM',
-       CURRENT_DATE + w.end_offset, CURRENT_DATE + w.end_offset, w.status::work_status, w.target_value, w.cif
+       (now() AT TIME ZONE 'UTC')::date + w.end_offset, (now() AT TIME ZONE 'UTC')::date + w.end_offset, w.status::work_status, w.target_value, w.cif
 FROM (VALUES
  ('W-ACCEPT-SO-01', '5eed0000-0000-0000-000c-000000000009', '5eed0000-0000-0000-0007-00000000002e', 'Mở tiền gửi có kỳ hạn (quá hạn)', -2, 'IN_PROGRESS', NULL, '7001001'),
  ('W-ACCEPT-SO-02', '5eed0000-0000-0000-000c-000000000009', '5eed0000-0000-0000-0007-00000000002e', 'Mở tiền gửi có kỳ hạn (hôm nay 1)', 0, 'NEW', NULL, '7001002'),
@@ -89,7 +90,7 @@ ON CONFLICT (id) DO UPDATE SET planned_start_date = EXCLUDED.planned_start_date,
 INSERT INTO result_submission (id, work_id, submitter_employee_id, submitted_at, status, comment, updated_at)
 SELECT md5('accept-submission:' || s.code)::uuid, md5('accept-work:' || s.code)::uuid,
        '5eed0000-0000-0000-0007-00000000002e', s.submitted_at, s.status::submission_status, 'Kết quả nghiệm thu.', s.submitted_at
-FROM (SELECT code, status, GREATEST(m.start_date, CURRENT_DATE - 1)::timestamptz + interval '9 hours' AS submitted_at
+FROM (SELECT code, status, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1)::timestamptz + interval '9 hours' AS submitted_at
       FROM (VALUES ('W-ACCEPT-SO-06', 'SUBMITTED'), ('W-ACCEPT-SO-07', 'REJECTED'), ('W-ACCEPT-SO-08', 'SUBMITTED'))
            AS v(code, status), accept_month m) AS s
 ON CONFLICT (id) DO UPDATE SET submitted_at = EXCLUDED.submitted_at, updated_at = EXCLUDED.updated_at;
@@ -130,8 +131,8 @@ ON CONFLICT (id) DO UPDATE SET performance_evaluation_id = EXCLUDED.performance_
 
 -- SO02: next year's targets are not yet confirmed.
 INSERT INTO employee_target_ack (id, employee_id, year, status)
-SELECT md5('accept-ack:NV046-SO:' || (extract(year FROM CURRENT_DATE)::int + 1))::uuid,
-       '5eed0000-0000-0000-0007-00000000002e', extract(year FROM CURRENT_DATE)::int + 1, 'PENDING'
+SELECT md5('accept-ack:NV046-SO:' || (extract(year FROM (now() AT TIME ZONE 'UTC')::date)::int + 1))::uuid,
+       '5eed0000-0000-0000-0007-00000000002e', extract(year FROM (now() AT TIME ZONE 'UTC')::date)::int + 1, 'PENDING'
 ON CONFLICT DO NOTHING;
 
 -- SO06/C04: service ratings 4, 5, 5 in the month (latest CURRENT_DATE - 3, so the source is partial) and one
@@ -144,10 +145,10 @@ ON CONFLICT DO NOTHING;
 INSERT INTO service_rating (id, import_batch_id, employee_id, transaction_code, rating_date, score, customer_comment, created_at)
 SELECT md5('accept-rating:' || r.code)::uuid, md5('accept-rating-batch')::uuid, '5eed0000-0000-0000-0007-00000000002e',
        r.code, r.rating_date, r.score, r.comment, now()
-FROM (SELECT 'ACC-RT-1' AS code, GREATEST(m.start_date, CURRENT_DATE - 5) AS rating_date, 4::smallint AS score,
+FROM (SELECT 'ACC-RT-1' AS code, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 5) AS rating_date, 4::smallint AS score,
              'Được giải thích rõ, nhưng chờ hơi lâu.' AS comment FROM accept_month m
-      UNION ALL SELECT 'ACC-RT-2', GREATEST(m.start_date, CURRENT_DATE - 4), 5, NULL FROM accept_month m
-      UNION ALL SELECT 'ACC-RT-3', GREATEST(m.start_date, CURRENT_DATE - 3), 5, NULL FROM accept_month m
+      UNION ALL SELECT 'ACC-RT-2', GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 4), 5, NULL FROM accept_month m
+      UNION ALL SELECT 'ACC-RT-3', GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 3), 5, NULL FROM accept_month m
       UNION ALL SELECT 'ACC-RT-4', m.start_date - 3, 1, 'Ngoài kỳ, không được tính.' FROM accept_month m) AS r
 WHERE EXISTS (SELECT 1 FROM accept_month)
 ON CONFLICT (id) DO UPDATE SET rating_date = EXCLUDED.rating_date;

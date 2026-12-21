@@ -38,6 +38,25 @@ if (bootstrapAdminEnabled
 }
 
 var services = new ServiceCollection();
+var businessDateSetting = Environment.GetEnvironmentVariable("SeedData__BusinessDate");
+var randomSeedSetting = Environment.GetEnvironmentVariable("SeedData__RandomSeed");
+DateOnly? businessDate = string.IsNullOrWhiteSpace(businessDateSetting)
+    ? null
+    : DateOnly.TryParseExact(businessDateSetting, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out var parsedBusinessDate)
+        ? parsedBusinessDate
+        : throw new InvalidOperationException("SeedData__BusinessDate must use the yyyy-MM-dd format.");
+var randomSeed = string.IsNullOrWhiteSpace(randomSeedSetting)
+    ? 49054
+    : int.TryParse(randomSeedSetting, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedSeed)
+        ? parsedSeed
+        : throw new InvalidOperationException("SeedData__RandomSeed must be an integer.");
+var seedOptions = new SeedDataOptions(
+    string.Equals(Environment.GetEnvironmentVariable("SeedData__AcceptanceFixtures"), "true", StringComparison.OrdinalIgnoreCase),
+    businessDate,
+    randomSeed);
+services.AddSingleton(seedOptions);
+Console.WriteLine($"Seed settings: BusinessDate={seedOptions.EffectiveBusinessDate:yyyy-MM-dd} (Asia/Ho_Chi_Minh), RandomSeed={seedOptions.RandomSeed}, AcceptanceFixtures={seedOptions.AcceptanceFixtures}.");
 services.AddDataAccess(connectionString);
 services.AddSingleton<IPasswordEncoder, PasswordEncoder>();
 await using var serviceProvider = services.BuildServiceProvider();

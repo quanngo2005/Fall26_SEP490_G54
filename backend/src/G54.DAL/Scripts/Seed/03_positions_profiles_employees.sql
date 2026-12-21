@@ -159,9 +159,4 @@ WHERE employee_id IN (
 )
   AND username LIKE '%.hoalac@bpms.com';
 
--- Manual account-creation demo. Reseeding must not modify an account created by an admin.
-INSERT INTO employee (id, employee_code, full_name, email, department_id, job_position_id, manager_id)
-VALUES ('5eed0000-0000-0000-0007-0000000000f1', 'DEMO-F1-NO-ACCOUNT', 'Demo F1 Account',
-        'demo.f1.account@progest.local', '5eed0000-0000-0000-0001-000000000004',
-        '5eed0000-0000-0000-0006-000000000001', '5eed0000-0000-0000-0007-000000000004')
-ON CONFLICT DO NOTHING;
+-- The manual account-creation demo employee (DEMO-F1-NO-ACCOUNT) is an acceptance fixture: Scripts/Acceptance.
