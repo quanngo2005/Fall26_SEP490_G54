@@ -2,6 +2,7 @@ using System.Net.Mail;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Import.Parsing;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Common.Import.Template;
@@ -26,7 +27,8 @@ public sealed class EmployeeImportService(
     IExcelSheetReader reader,
     IPasswordEncoder passwordEncoder,
     IOptions<SystemParametersOptions> parameters,
-    INotifier? notifier = null) : IEmployeeImportService
+    INotifier? notifier = null,
+    TimeProvider? time = null) : IEmployeeImportService
 {
     private const string BranchCodeHeader = "Mã chi nhánh*";
     private const string BranchNameHeader = "Tên chi nhánh*";
@@ -107,6 +109,10 @@ public sealed class EmployeeImportService(
             }
 
             return result;
+        }
+        catch (Exception ex) when (EmployeeService.IsDepartmentHistoryConflict(ex))
+        {
+            throw EmployeeService.PendingTransferConflict();
         }
         catch (Exception ex) when (PostgresConflict.IsUniqueViolation(ex))
         {
@@ -481,27 +487,31 @@ public sealed class EmployeeImportService(
         var newAccounts = new List<ImportNewAccountDto>();
         var created = 0;
         var updated = 0;
+        var today = (time ?? TimeProvider.System).GetBusinessToday();
 
         foreach (var row in rows)
         {
             var (jobPositionCode, roleCode) = PositionMapping.Resolve(row.Position!);
             var jobPositionId = ctx.JobPositionsByCode[jobPositionCode].Id;
+            var departmentId = departments[row.DeptCode!].Id;
 
             if (!employees.TryGetValue(row.EmployeeCode!, out var employee))
             {
-                employee = new Employee { Id = Guid.NewGuid(), EmployeeCode = row.EmployeeCode! };
+                employee = new Employee { Id = Guid.NewGuid(), EmployeeCode = row.EmployeeCode!, DepartmentId = departmentId };
                 db.Employees.Add(employee);
+                EmployeeService.AddInitialDepartmentHistory(db, employee, today);
                 employees[employee.EmployeeCode] = employee;
                 created++;
             }
             else
             {
+                await EmployeeService.ScheduleDepartmentTransferAsync(db, employee, departmentId, row.Status, today,
+                    allowCurrentDepartment: true, ct);
                 updated++;
             }
 
             employee.FullName = row.FullName!;
             employee.Email = row.Email!;
-            employee.DepartmentId = departments[row.DeptCode!].Id;
             employee.JobPositionId = jobPositionId;
             employee.Status = row.Status;
 

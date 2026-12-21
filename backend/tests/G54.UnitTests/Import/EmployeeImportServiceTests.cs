@@ -76,7 +76,11 @@ public sealed class EmployeeImportServiceTests
         return (db, service);
     }
 
-    private static MemoryStream Workbook(params (string Code, string Name, string Email, string Position, string Manager, string Status)[] employees)
+    private static MemoryStream Workbook(params (string Code, string Name, string Email, string Position, string Manager, string Status)[] employees) =>
+        WorkbookForDepartment("PGD-T1", "Phòng Giao dịch T1", employees);
+
+    private static MemoryStream WorkbookForDepartment(string departmentCode, string departmentName,
+        params (string Code, string Name, string Email, string Position, string Manager, string Status)[] employees)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add("Data");
@@ -90,7 +94,7 @@ public sealed class EmployeeImportServiceTests
             var e = employees[i];
             string[] cells =
             [
-                "cn-t01", "Chi nhánh Thử nghiệm", "", "PGD-T1", "Phòng Giao dịch T1", "",
+                "cn-t01", "Chi nhánh Thử nghiệm", "", departmentCode, departmentName, "",
                 e.Code, e.Name, e.Email, e.Position, e.Manager, e.Status,
             ];
             for (var c = 0; c < cells.Length; c++)
@@ -281,7 +285,10 @@ public sealed class EmployeeImportServiceTests
         account.IsLocked = true;
         account.LockedUntil = DateTimeOffset.UtcNow.AddMinutes(10);
         await db.SaveChangesAsync();
-        await service.CommitAsync(Workbook(("NV888", "Employee", "unrelated@bank.local", "SALES_OFFICER", "", "TERMINATED")), CancellationToken.None);
+        // KPI-CALC AD-03: Keep this fixture in the employee's current department to test account locking only.
+        using var file = WorkbookForDepartment("CN-T01", "Chi nhánh Thử nghiệm",
+            ("NV888", "Employee", "unrelated@bank.local", "SALES_OFFICER", "", "TERMINATED"));
+        await service.CommitAsync(file, CancellationToken.None);
         Assert.True(account.IsLocked);
         Assert.Null(account.LockedUntil);
     }
@@ -427,8 +434,10 @@ public sealed class EmployeeImportServiceTests
         var (db, service) = Create();
         db.ChangeTracker.Clear(); // like a real request: the entities are loaded by the service itself
 
-        await service.CommitAsync(
-            Workbook(("NV888", "Tên mới", "moi@bank.local", "SALES_OFFICER", "", "ON_LEAVE")), CancellationToken.None);
+        // KPI-CALC AD-03: This workbook updates employee details without requesting a transfer.
+        using var file = WorkbookForDepartment("CN-T01", "Chi nhánh Thử nghiệm",
+            ("NV888", "Tên mới", "moi@bank.local", "SALES_OFFICER", "", "ON_LEAVE"));
+        await service.CommitAsync(file, CancellationToken.None);
 
         var saved = await db.Employees.AsNoTracking().SingleAsync(e => e.EmployeeCode == "NV888");
         Assert.Equal("Tên mới", saved.FullName);

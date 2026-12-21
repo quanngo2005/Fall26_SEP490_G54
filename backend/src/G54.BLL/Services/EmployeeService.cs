@@ -12,6 +12,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace G54.BLL.Services;
 
@@ -19,33 +20,35 @@ public sealed class EmployeeService(
     AppDbContext db,
     ILogger<EmployeeService> logger,
     IPermissionService permissions,
-    IPasswordEncoder passwordEncoder) : IEmployeeService
+    IPasswordEncoder passwordEncoder,
+    TimeProvider? time = null) : IEmployeeService
 {
     private static readonly Action<ILogger, string, Guid, Exception?> LogEmployeeAudit =
         LoggerMessage.Define<string, Guid>(LogLevel.Information, new EventId(1, "EmployeeAudit"), "Employee audit: Action={Action}, EntityId={EntityId}");
 
     private static readonly Regex EmailRegex = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
 
-    private static readonly Expression<Func<Employee, EmployeeDetailDto>> DetailProjection = e => new EmployeeDetailDto(
-        e.Id,
-        e.EmployeeCode,
-        e.FullName,
-        e.Email,
-        e.Phone,
-        e.DepartmentId,
-        e.Department.Code,
-        e.Department.Name,
-        e.JobPositionId,
-        e.JobPosition.Code,
-        e.JobPosition.Title,
-        e.ManagerId,
-        e.Manager != null ? e.Manager.EmployeeCode : null,
-        e.Manager != null ? e.Manager.FullName : null,
-        e.Status.ToEnumString(),
-        e.InverseManager.Count,
-        e.LastSyncAt,
-        e.UpdatedAt,
-        e.Account != null ? e.Account.Username : null);
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    private IQueryable<EmployeeDetailDto> WithDetails(IQueryable<Employee> query)
+    {
+        var today = _time.GetBusinessToday();
+        return from e in query
+               from pending in db.EmployeeDepartmentHistories
+                   .Where(h => h.EmployeeId == e.Id && h.EffectiveFrom > today && db.EmployeeDepartmentHistories
+                       .Any(previous => previous.EmployeeId == e.Id && previous.EffectiveTo == h.EffectiveFrom))
+                   .OrderBy(h => h.EffectiveFrom).Take(1).DefaultIfEmpty()
+               select new EmployeeDetailDto(
+                   e.Id, e.EmployeeCode, e.FullName, e.Email, e.Phone, e.DepartmentId, e.Department.Code, e.Department.Name,
+                   e.JobPositionId, e.JobPosition.Code, e.JobPosition.Title, e.ManagerId,
+                   e.Manager != null ? e.Manager.EmployeeCode : null, e.Manager != null ? e.Manager.FullName : null,
+                   e.Status.ToEnumString(), e.InverseManager.Count, e.LastSyncAt, e.UpdatedAt, e.Account != null ? e.Account.Username : null)
+               {
+                   PendingDepartmentId = pending == null ? null : pending.DepartmentId,
+                   PendingDepartmentName = pending == null ? null : pending.Department.Name,
+                   PendingEffectiveFrom = pending == null ? null : pending.EffectiveFrom,
+               };
+    }
 
     public async Task<PagedResult<EmployeeDetailDto>> GetEmployeesAsync(
         Guid callerAccountId,
@@ -90,11 +93,10 @@ public sealed class EmployeeService(
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
+        var items = await WithDetails(query
             .OrderBy(e => e.EmployeeCode)
             .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(DetailProjection)
+            .Take(pageSize))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<EmployeeDetailDto>(items, totalCount, page, pageSize);
@@ -107,11 +109,10 @@ public sealed class EmployeeService(
         CancellationToken cancellationToken = default)
     {
         var visible = await ResolveVisibilityAsync(callerAccountId, cancellationToken);
-        return await db.Employees
+        return await WithDetails(db.Employees
             .AsNoTracking()
             .Where(e => e.Id == id)
-            .Where(visible)
-            .Select(DetailProjection)
+            .Where(visible))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -128,11 +129,10 @@ public sealed class EmployeeService(
         }
 
         var visible = await ResolveVisibilityAsync(callerAccountId, cancellationToken);
-        return await db.Employees
+        return await WithDetails(db.Employees
             .AsNoTracking()
             .Where(e => e.EmployeeCode == trimmed)
-            .Where(visible)
-            .Select(DetailProjection)
+            .Where(visible))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -234,11 +234,13 @@ public sealed class EmployeeService(
             JobPositionId = dto.JobPositionId,
             ManagerId = dto.ManagerId == Guid.Empty ? null : dto.ManagerId,
             Status = status,
+            HireDate = dto.HireDate,
             LastSyncAt = now,
             UpdatedAt = now,
         };
 
         db.Employees.Add(employee);
+        AddInitialDepartmentHistory(db, employee, _time.GetBusinessToday());
 
         // Same as the employee import: every new employee gets an account (username = email) with a one-time
         // password and the role of the job position. A terminated employee's account is locked (BR-22).
@@ -291,7 +293,7 @@ public sealed class EmployeeService(
 
         await EnsureCodeUniqueAsync(code, id, cancellationToken);
         await EnsureEmailUniqueAsync(email, id, cancellationToken);
-        await EnsureDepartmentActiveAsync(dto.DepartmentId, cancellationToken);
+        await EnsureDepartmentActiveAsync(dto.DepartmentId ?? employee.DepartmentId, cancellationToken);
         await EnsureJobPositionActiveAsync(dto.JobPositionId, cancellationToken);
 
         var managerId = dto.ManagerId == Guid.Empty ? null : dto.ManagerId;
@@ -306,27 +308,114 @@ public sealed class EmployeeService(
             await EnsureNoCircularManagerHierarchyAsync(id, managerId.Value, cancellationToken);
         }
 
-        if (employee.JobPositionId != dto.JobPositionId)
+        await using var transaction = dto.DepartmentId.HasValue
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        try
         {
-            await SyncAccountRoleAsync(id, dto.JobPositionId, cancellationToken);
+            if (dto.DepartmentId is { } destination)
+            {
+                await ScheduleDepartmentTransferAsync(db, employee, destination, status, _time.GetBusinessToday(),
+                    allowCurrentDepartment: false, cancellationToken);
+            }
+
+            if (employee.JobPositionId != dto.JobPositionId)
+            {
+                await SyncAccountRoleAsync(id, dto.JobPositionId, cancellationToken);
+            }
+
+            employee.EmployeeCode = code;
+            employee.FullName = dto.FullName.Trim();
+            employee.Email = email;
+            employee.Phone = phone;
+            employee.JobPositionId = dto.JobPositionId;
+            employee.ManagerId = managerId;
+            employee.Status = status;
+            employee.UpdatedAt = DateTimeOffset.UtcNow;
+            await LockAccountIfTerminatedAsync(id, status, cancellationToken);
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
-
-        employee.EmployeeCode = code;
-        employee.FullName = dto.FullName.Trim();
-        employee.Email = email;
-        employee.Phone = phone;
-        employee.DepartmentId = dto.DepartmentId;
-        employee.JobPositionId = dto.JobPositionId;
-        employee.ManagerId = managerId;
-        employee.Status = status;
-        employee.UpdatedAt = DateTimeOffset.UtcNow;
-        await LockAccountIfTerminatedAsync(id, status, cancellationToken);
-
-        await db.SaveChangesAsync(cancellationToken);
+        catch (Exception ex) when (IsDepartmentHistoryConflict(ex))
+        {
+            throw PendingTransferConflict();
+        }
 
         LogEmployeeAudit(logger, "UPDATE_EMPLOYEE", id, null);
         return await GetRequiredEmployeeAsync(id, cancellationToken);
     }
+
+    internal static void AddInitialDepartmentHistory(AppDbContext context, Employee employee, DateOnly today) =>
+        context.EmployeeDepartmentHistories.Add(new EmployeeDepartmentHistory
+        {
+            EmployeeId = employee.Id,
+            DepartmentId = employee.DepartmentId,
+            EffectiveFrom = employee.HireDate ?? today,
+        });
+
+    internal static async Task ScheduleDepartmentTransferAsync(AppDbContext context, Employee employee, Guid destination,
+        EmployeeStatus newStatus, DateOnly today, bool allowCurrentDepartment, CancellationToken ct)
+    {
+        var history = context.EmployeeDepartmentHistories.Where(h => h.EmployeeId == employee.Id);
+        var rows = await history.AsNoTracking().Where(h => h.EffectiveTo == null ||
+            (h.EffectiveFrom <= today && h.EffectiveTo > today)).ToListAsync(ct);
+        var current = rows.SingleOrDefault(h => h.EffectiveFrom <= today);
+        if (destination == (current?.DepartmentId ?? employee.DepartmentId))
+        {
+            if (allowCurrentDepartment)
+            {
+                return;
+            }
+
+            throw new ConflictException("Phòng ban đích trùng với phòng ban hiện tại của nhân viên.");
+        }
+
+        if (employee.Status is EmployeeStatus.Inactive or EmployeeStatus.Terminated ||
+            newStatus is EmployeeStatus.Inactive or EmployeeStatus.Terminated)
+        {
+            throw new ConflictException("Không thể chuyển phòng cho nhân viên đã nghỉ việc hoặc ngừng hoạt động.");
+        }
+
+        var open = rows.SingleOrDefault(h => h.EffectiveTo == null);
+        if (current is null || open is null)
+        {
+            throw new ConflictException("Nhân viên chưa có lịch sử phòng ban có hiệu lực. Quản trị viên cần khởi tạo lịch sử phòng ban trước khi chuyển.");
+        }
+
+        if (open.EffectiveFrom > today)
+        {
+            if (open.DepartmentId == destination)
+            {
+                return;
+            }
+
+            throw PendingTransferConflict();
+        }
+
+        var effectiveFrom = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        // Close first so PostgreSQL's immediate exclusion constraint accepts the adjacent interval.
+        await history.Where(h => h.Id == open.Id).ExecuteUpdateAsync(set => set.SetProperty(h => h.EffectiveTo, effectiveFrom), ct);
+        context.EmployeeDepartmentHistories.Add(new EmployeeDepartmentHistory
+        {
+            EmployeeId = employee.Id,
+            DepartmentId = destination,
+            EffectiveFrom = effectiveFrom,
+        });
+    }
+
+    internal static bool IsDepartmentHistoryConflict(Exception ex) =>
+        (ex is DbUpdateException ? ex.InnerException : ex) is PostgresException
+        {
+            ConstraintName: "ex_employee_department_history_no_overlap" or "uq_employee_department_history_start",
+            SqlState: PostgresErrorCodes.ExclusionViolation or PostgresErrorCodes.UniqueViolation,
+        };
+
+    internal static ConflictException PendingTransferConflict() =>
+        new("Nhân viên đã có lịch chuyển phòng. Vui lòng tải lại thông tin để xem lịch hiện tại.");
 
     public async Task ChangeStatusAsync(
         Guid id,
@@ -529,10 +618,9 @@ public sealed class EmployeeService(
 
     private async Task<EmployeeDetailDto> GetRequiredEmployeeAsync(Guid id, CancellationToken cancellationToken)
     {
-        return await db.Employees
+        return await WithDetails(db.Employees
             .AsNoTracking()
-            .Where(e => e.Id == id)
-            .Select(DetailProjection)
+            .Where(e => e.Id == id))
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("Nhân viên", id);
     }
@@ -589,7 +677,7 @@ public sealed class EmployeeService(
         }
     }
 
-    private static void ValidateInput(string employeeCode, string fullName, string email, string? phone, Guid departmentId, Guid jobPositionId)
+    private static void ValidateInput(string employeeCode, string fullName, string email, string? phone, Guid? departmentId, Guid jobPositionId)
     {
         if (string.IsNullOrWhiteSpace(employeeCode) || employeeCode.Trim().Length > 50)
         {

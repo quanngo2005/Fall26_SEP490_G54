@@ -470,7 +470,7 @@ public sealed class EmployeeServiceTests
                 FullName = "Modified Name",
                 Email = "mod@company.com",
                 Phone = "0909090909",
-                DepartmentId = dept.Id,
+                // KPI-CALC AD-03: Omit the destination for a profile-only update.
                 JobPositionId = position.Id,
                 Status = "ON_LEAVE",
             };
@@ -513,7 +513,7 @@ public sealed class EmployeeServiceTests
                 EmployeeCode = "EMP-SELF",
                 FullName = "Self Manager Employee",
                 Email = "self@company.com",
-                DepartmentId = dept.Id,
+                // KPI-CALC AD-03: Omit the destination to test manager validation in isolation.
                 JobPositionId = position.Id,
                 ManagerId = employee.Id,
                 Status = "ACTIVE",
@@ -569,7 +569,7 @@ public sealed class EmployeeServiceTests
                 EmployeeCode = "EMP-A",
                 FullName = "Employee A",
                 Email = "a@company.com",
-                DepartmentId = dept.Id,
+                // KPI-CALC AD-03: Omit the destination to test manager validation in isolation.
                 JobPositionId = position.Id,
                 ManagerId = empB.Id,
                 Status = "ACTIVE",
@@ -755,8 +755,8 @@ public sealed class EmployeeServiceTests
                 EmployeeCode = employee.EmployeeCode,
                 FullName = employee.FullName,
                 Email = employee.Email,
-                DepartmentId = dept.Id,
                 JobPositionId = position.Id,
+                // KPI-CALC AD-03: A status-only update does not request a transfer.
                 Status = "TERMINATED",
             });
 
@@ -786,7 +786,7 @@ public sealed class EmployeeServiceTests
                 EmployeeCode = employee.EmployeeCode,
                 FullName = employee.FullName,
                 Email = employee.Email,
-                DepartmentId = dept.Id,
+                // KPI-CALC AD-03: A job position update does not request a transfer.
                 JobPositionId = head.Id,
                 Status = "ACTIVE",
             });
