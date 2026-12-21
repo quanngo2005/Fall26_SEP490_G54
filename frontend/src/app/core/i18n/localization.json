@@ -5267,7 +5267,13 @@
         "branch": "Chi nhánh",
         "branchAll": "Chi nhánh: Tất cả",
         "branchHq": "Hội sở",
-        "branchHqShort": "Hội sở"
+        "branchHqShort": "Hội sở",
+        "expand": "Mở rộng {name}",
+        "collapse": "Thu gọn {name}",
+        "childCountBadge": "{count} con",
+        "underParent": "Thuộc:",
+        "openParentHint": "Mở mục tiêu cha",
+        "openChildHint": "Mở mục tiêu con"
       },
       "workTypeMultiplier": {
         "queueTitle": "Chờ duyệt hệ số",
@@ -12477,7 +12483,13 @@
         "branch": "Branch",
         "branchAll": "Branch: All",
         "branchHq": "Head Office",
-        "branchHqShort": "Head Office"
+        "branchHqShort": "Head Office",
+        "expand": "Expand {name}",
+        "collapse": "Collapse {name}",
+        "childCountBadge": "{count} sub",
+        "underParent": "Under:",
+        "openParentHint": "Open parent objective",
+        "openChildHint": "Open child objective"
       },
       "workTypeMultiplier": {
         "queueTitle": "Multiplier approvals",
