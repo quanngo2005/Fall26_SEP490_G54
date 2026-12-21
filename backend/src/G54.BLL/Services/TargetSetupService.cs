@@ -1080,7 +1080,9 @@ public sealed partial class TargetSetupService(
             bool allocationComplete = true;
 
             // Check the departments that are assigned the KPI: no number (or 0 on a SUM KPI) means not assigned
-            if (eligibleDepts.Count > 0 && !kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && kpiRow.TargetValue != 0)
+            // (0 is a real number on a lower-is-better KPI). A department given the KPI without a number is still open.
+            if (kpiDeptYearRows.Any(IsEmptyValue)
+                || (!kpiDeptYearRows.Any(r => !IsUnassigned(r, kpiRow.KpiDefinition)) && !IsUnassigned(kpiRow, kpiRow.KpiDefinition)))
             {
                 allocationComplete = false;
             }

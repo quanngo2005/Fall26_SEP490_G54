@@ -1,0 +1,125 @@
+/* Head-office file: what is picked, how many KPIs it gives, and the rows to fix. */
+:host {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: #1e293b;
+  font-size: 14px;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: #3f3f46;
+  font-size: 13px;
+  font-weight: 600;
+}
+.link {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+  &:focus-visible,
+  &:focus-within {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    cursor: pointer;
+  }
+}
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  svg {
+    flex: none;
+  }
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  small {
+    display: block;
+    color: #64748b;
+    font-size: 12.5px;
+  }
+}
+.counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  div {
+    padding: 10px 12px;
+    color: #64748b;
+    font-size: 13px;
+    & + div {
+      border-left: 1px solid #e2e8f0;
+    }
+  }
+  b {
+    display: block;
+    color: #0f172a;
+    font-size: 18px;
+  }
+}
+.rows {
+  border: 1px solid #fecdd3;
+  border-radius: 4px;
+  font-size: 13px;
+  p {
+    margin: 0;
+    padding: 9px 12px;
+    background: #fff1f2;
+    color: #be123c;
+    font-weight: 600;
+  }
+  ul {
+    max-height: 180px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 160px) minmax(0, 1fr);
+    gap: 4px 12px;
+    padding: 9px 12px;
+    border-top: 1px solid #ffe4e6;
+    overflow-wrap: anywhere;
+  }
+  em {
+    color: #be123c;
+    font-style: normal;
+  }
+}
+.muted,
+.error {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+.error {
+  color: #be123c;
+}

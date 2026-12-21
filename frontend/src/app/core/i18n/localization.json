@@ -3868,70 +3868,6 @@
         "confirmCancel": "Hủy",
         "confirmAccept": "Phát hành"
       },
-      "importBranchTargetModal": {
-        "title": "Nhập chỉ tiêu năm",
-        "close": "Đóng",
-        "stepChooseFile": "1. Chọn file",
-        "stepPreview": "2. Xem trước",
-        "stepResult": "3. Kết quả",
-        "yearLabel": "Năm",
-        "branchLabel": "Chi nhánh",
-        "chooseFileHint": "File .xlsx, tối đa 10 MB.",
-        "chooseFileAria": "Chọn file Excel chỉ tiêu năm",
-        "browseButton": "Chọn file",
-        "downloadTemplate": "Tải file mẫu",
-        "noFileChosen": "Chưa chọn file.",
-        "removeFile": "Bỏ chọn file",
-        "errorInvalidExtension": "File phải có đuôi .xlsx.",
-        "errorFileTooLarge": "File vượt quá 10 MB.",
-        "cancel": "Hủy",
-        "next": "Xem trước",
-        "back": "Quay lại",
-        "uploading": "Đang kiểm tra file...",
-        "summaryTotal": "Tổng số dòng",
-        "summaryValid": "Hợp lệ",
-        "summaryInvalid": "Lỗi",
-        "colRow": "Dòng",
-        "colCode": "Mã",
-        "colName": "Tên chỉ tiêu",
-        "colUnit": "Đơn vị",
-        "colPreviousYear": "Năm trước",
-        "colYear": "Cả năm",
-        "colDeltaPercent": "Δ%",
-        "colCheck": "Kiểm tra",
-        "colAction": "Thao tác",
-        "checkOk": "Hợp lệ",
-        "actionCreate": "Thêm mới",
-        "actionUpdate": "Cập nhật",
-        "actionUnchanged": "Không đổi",
-        "actionInvalid": "Lỗi",
-        "replaceWarning": "Năm nay đã có chỉ tiêu nháp: nhập file này sẽ thay thế. Phần chia quý và phân bổ phòng đã có sẽ cần kiểm tra lại.",
-        "kpisNotInFileTitle": "KPI đang có chỉ tiêu nhưng không có trong file (giữ nguyên)",
-        "commit": "Nhập {count} dòng hợp lệ",
-        "committing": "Đang nhập...",
-        "noValidRows": "Không có dòng hợp lệ để nhập.",
-        "resultSummary": "Đã nhập {committed}/{total} dòng, {skipped} dòng lỗi.",
-        "needsReviewWarning": "Một số phần chia quý / phân bổ phòng đã được đánh dấu cần kiểm tra lại.",
-        "done": "Hoàn tất",
-        "loadFailed": "Không kiểm tra được file. Vui lòng thử lại.",
-        "commitFailed": "Không nhập được chỉ tiêu. Vui lòng thử lại.",
-        "errors": {
-          "TARGET_IMPORT_KPI_NOT_FOUND": "Mã KPI không tồn tại trong danh mục.",
-          "TARGET_IMPORT_KPI_INACTIVE": "KPI đã ngừng sử dụng.",
-          "TARGET_IMPORT_INVALID_VALUE": "Giá trị không hợp lệ.",
-          "TARGET_IMPORT_UNIT_MISMATCH": "Đơn vị không khớp danh mục KPI.",
-          "TARGET_IMPORT_FORMULA_NOT_CALCULATED": "Ô công thức chưa có giá trị; hãy lưu lại file bằng Excel.",
-          "TARGET_IMPORT_PREV_YEAR_MISMATCH": "Giá trị năm trước khác với dữ liệu đã lưu.",
-          "TARGET_IMPORT_QUARTER_SUM_MISMATCH": "Tổng 4 quý khác với chỉ tiêu cả năm.",
-          "TARGET_IMPORT_FIELD_MISMATCH": "Giá trị khác với danh mục KPI.",
-          "DATA_IMPORT_DUPLICATE_CODE": "Mã KPI trùng lặp trong file.",
-          "DATA_IMPORT_REQUIRED": "Trường bắt buộc còn thiếu.",
-          "TARGET_IMPORT_YEAR_COLUMN_MISSING": "File không có cột năm cần nhập.",
-          "TARGET_IMPORT_BRANCH_MISMATCH": "Mã chi nhánh trong file không khớp.",
-          "TARGET_INVALID_STATE": "Năm nay đã có chỉ tiêu được phát hành; hãy chỉnh sửa qua màn phân bổ.",
-          "VALIDATION_ERROR": "File không hợp lệ: chỉ nhận .xlsx, không rỗng, tối đa 10 MB."
-        }
-      },
       "campaign": {
         "breadcrumb": "Trang chủ / Chiến dịch",
         "title": "Chiến dịch",
@@ -6672,12 +6608,9 @@
         "feedbackThisKpi": "Góp ý KPI này"
       },
       "publishStep": {
-        "loading": "Đang tải danh sách phòng nhận chỉ tiêu...",
-        "loadFailed": "Không tải được danh sách phòng nhận chỉ tiêu.",
-        "retry": "Thử lại",
         "publishedInfo": "Chỉ tiêu năm nay đã được phát hành cho các phòng.",
         "cardKpi": "KPI",
-        "kpiSummary": "{total} · {allocated} phân bổ · {inherited} kế thừa",
+        "kpiSummary": "{total} · {allocated} giao phòng · {inherited} áp dụng chung",
         "cardDepartments": "Phòng nhận chỉ tiêu",
         "tableAria": "Các phòng nhận chỉ tiêu",
         "columnDepartment": "Phòng",
@@ -6689,7 +6622,7 @@
         "noHistory": "Chưa có chỉ tiêu {year}",
         "empty": "Chưa có phòng nào nhận chỉ tiêu.",
         "blockersTitle": "Các chỉ tiêu chưa khớp:",
-        "back": "Về chia quý",
+        "back": "Về chia tháng",
         "publishNote": "Sau khi phát hành chỉ sửa qua Điều chỉnh giữa kỳ (có lịch sử).",
         "publishButton": "Phát hành cho {count} phòng"
       },
@@ -6739,7 +6672,10 @@
           "deleted": "Đã xoá phiên bản"
         },
         "list": {
-          "sections": { "current": "Kế hoạch hiện tại", "others": "Kế hoạch khác" },
+          "sections": {
+            "current": "Kế hoạch hiện tại",
+            "others": "Kế hoạch khác"
+          },
           "colHandover": "Trạng thái bàn giao phòng",
           "colActions": "Thao tác",
           "handover": {
@@ -6790,15 +6726,14 @@
         },
         "create": {
           "title": "Tạo kế hoạch năm",
+          "importTitle": "Nhập chỉ tiêu năm {year} từ Excel",
           "year": "Năm",
           "taken": "{year} · {status}, đã có kế hoạch",
-          "setLabel": "Bộ KPI",
-          "kpiPick": "Đã chọn {n} KPI",
-          "kpiPrevious": "Có trong năm trước",
-          "kpiNew": "Đang hoạt động, năm trước chưa giao",
-          "loading": "Đang tải danh mục KPI…",
-          "loadFailed": "Không tải được danh mục KPI của năm này.",
-          "submit": "Tạo và bắt đầu chia",
+          "loadFailed": "Không đọc được kế hoạch của năm này.",
+          "submit": "Tạo kế hoạch",
+          "submitWithFile": "Tạo kế hoạch với {n} KPI",
+          "submitValidOnly": "Chỉ nhập {n} KPI hợp lệ",
+          "importSubmit": "Nhập {n} KPI",
           "cancel": "Huỷ"
         },
         "kpiModal": {
@@ -6821,14 +6756,6 @@
         "byKpi": "Theo KPI",
         "byDepartment": "Theo phòng ban",
         "viewSwitchAria": "Đổi góc nhìn theo KPI hoặc theo phòng ban",
-        "pickSetAria": "Chọn bộ KPI cho năm",
-        "recommended": "Gợi ý",
-        "kpiTotal": "{n} KPI",
-        "sets": {
-          "previous": "Dùng lại bộ KPI {year}",
-          "previousPlus": "KPI {year} + KPI đang hoạt động chưa giao",
-          "empty": "Bắt đầu trống"
-        },
         "progress": {
           "title": "Tiến độ kế hoạch",
           "kpi": "KPI",
@@ -6845,34 +6772,6 @@
           "current": "Đang diễn ra",
           "viewProgress": "Tiến độ",
           "viewPlan": "Kế hoạch"
-        },
-        "wizard": {
-          "open": "Thiết lập nhanh",
-          "title": "Thiết lập kế hoạch năm {year}",
-          "close": "Đóng",
-          "step1": "1. Gắn KPI cho phòng",
-          "step2": "2. Cách tính số",
-          "step3": "3. Kết quả",
-          "matrixHint": "Không gắn tất cả KPI cho tất cả phòng: mặc định chỉ tích các cặp đã có năm trước. Phòng có nhân sự phụ trách nhưng năm trước chưa giao được gợi ý (chưa tích). Phòng không có nhân sự phụ trách bị khoá.",
-          "state": {
-            "PREV": "Năm trước có giao",
-            "SUGGEST": "Gợi ý: có nhân sự phụ trách, năm trước chưa giao",
-            "LOCKED": "Không có nhân sự phụ trách"
-          },
-          "methodsHint": "Chọn cách gợi ý cho từng cấp. Chỉ điền các ô còn trống; số đã nhập được giữ nguyên.",
-          "branchMethod": "Số năm của chi nhánh",
-          "pct": "x% tăng",
-          "deptMethod": "Chia cho phòng",
-          "quarterMethod": "Chia năm xuống quý",
-          "monthMethod": "Chia quý xuống tháng",
-          "emptyOnly": "Quý không có thực tế cùng kỳ năm ngoái sẽ không được chia tháng: cần nhập tay bằng nút Nhập tháng trước khi phát hành.",
-          "skip": "Bỏ qua",
-          "next": "Tiếp",
-          "back": "Quay lại",
-          "run": "Điền số gợi ý",
-          "finish": "Xong, xem kế hoạch",
-          "done": "Đã điền {cells} ô năm, {quarters} dòng quý và {months} quý chia tháng.",
-          "missing": "{n} quý chưa chia được tháng vì không có thực tế cùng kỳ năm ngoái, cần nhập tay:"
         },
         "version": {
           "title": "Phiên bản kế hoạch",
@@ -6907,9 +6806,6 @@
           "remind": "Nhắc",
           "reminded": "Đã gửi nhắc trưởng phòng."
         },
-        "months": {
-          "branch": "Chi nhánh"
-        },
         "deleteYearConfirm": "Xoá nháp năm {year}? Toàn bộ KPI, số chỉ tiêu, quý và bản lưu phiên bản của năm này sẽ bị xoá và không khôi phục được.",
         "deleteYearDone": "Đã xoá nháp năm {year}.",
         "stepsAria": "Các bước giao chỉ tiêu",
@@ -6919,16 +6815,6 @@
           "month": "Chia tháng {year}",
           "publish": "Phát hành",
           "review": "Xem trước & gửi DM"
-        },
-        "tiles": {
-          "branch": "Số chi nhánh {year}",
-          "done": "KPI đã xong",
-          "missing": "Ô phòng để trống (không giao)",
-          "suggested": "Số gợi ý chưa xác nhận",
-          "quarterRows": "Dòng đã chia quý",
-          "quarterOpen": "Dòng chưa chia xong",
-          "monthEntered": "Dòng đã chia đủ 12 tháng",
-          "monthOpen": "Dòng chưa chia tháng xong"
         },
         "searchPlaceholder": "Tìm KPI, mã hoặc phòng",
         "filterAria": "Lọc theo trạng thái",
@@ -6941,8 +6827,8 @@
         "expandAll": "Mở tất cả",
         "collapseAll": "Thu gọn",
         "excelMenu": "Excel",
-        "importExcel": "Import file Excel",
-        "downloadTemplate": "Tải file mẫu (KPI của năm)",
+        "importExcel": "Nhập từ Excel",
+        "downloadTemplate": "Tải file mẫu",
         "templateFailed": "Không tải được file mẫu.",
         "suggest": "Gợi ý",
         "branchMethod": "Số chi nhánh {year}",
@@ -7092,7 +6978,10 @@
           "rowsLeft": "Còn {n} dòng",
           "kpisLeft": "Còn {n} KPI",
           "complete": "Đủ",
-          "noneAssigned": "Chưa giao phòng nào"
+          "noneAssigned": "Chưa giao phòng nào",
+          "noKpi": "Chưa có KPI",
+          "allEntered": "Đã nhập đủ",
+          "departmentsLeft": "Còn {n} phòng"
         },
         "col": {
           "kpi": "KPI",
@@ -7109,15 +6998,17 @@
           "departments": "Phòng ban",
           "gap": "Chênh",
           "status": "Trạng thái",
-          "kpisEntered": "KPI đã nhập",
+          "kpisEntered": "Đã nhập số",
           "kpisSplit": "KPI đã chia quý",
-          "medianGrowth": "Tăng trung vị vs TT {year}",
+          "medianGrowth": "Tăng so với {year}",
           "rule": "Tính",
           "branchQuarter": "Q{q} CN",
           "actualQuarter": "TT Q{q}/{yy}",
           "quarter": "Q{q}/{yy}",
           "quarterTotal": "Tổng 4 quý",
-          "month": "T{m}"
+          "month": "T{m}",
+          "kpiTotal": "Số KPI",
+          "left": "Còn phải chia"
         },
         "chart": {
           "actual": "Thực tế",
@@ -7168,7 +7059,74 @@
         },
         "deptAssigned": "{done}/{total} phòng được giao",
         "monthMethod": "Chia tháng",
-        "nextReview": "Tiếp: Xem trước & gửi DM"
+        "nextReview": "Tiếp: Xem trước & gửi DM",
+        "file": {
+          "label": "File chỉ tiêu hội sở giao",
+          "template": "Tải file mẫu {year}",
+          "none": "Chưa chọn file",
+          "noneHint": "Không bắt buộc. File .xlsx, tối đa 10 MB.",
+          "choose": "Chọn file",
+          "change": "Đổi file",
+          "remove": "Bỏ file",
+          "checking": "Đang kiểm tra file…",
+          "valid": "KPI hợp lệ",
+          "notAssigned": "KPI không giao",
+          "invalid": "Dòng lỗi",
+          "fixRows": "Sửa {n} dòng này trong file rồi chọn lại",
+          "row": "Dòng {n}",
+          "notXlsx": "File phải có đuôi .xlsx.",
+          "tooLarge": "File vượt quá 10 MB.",
+          "checkFailed": "Không kiểm tra được file. Vui lòng thử lại.",
+          "errors": {
+            "TARGET_IMPORT_KPI_NOT_FOUND": "Mã KPI không tồn tại trong danh mục.",
+            "TARGET_IMPORT_KPI_INACTIVE": "KPI đã ngừng sử dụng.",
+            "TARGET_IMPORT_INVALID_VALUE": "Giá trị không hợp lệ.",
+            "TARGET_IMPORT_UNIT_MISMATCH": "Đơn vị không khớp danh mục KPI.",
+            "TARGET_IMPORT_FORMULA_NOT_CALCULATED": "Ô công thức chưa có giá trị; hãy lưu lại file bằng Excel.",
+            "DATA_IMPORT_DUPLICATE_CODE": "Mã KPI trùng lặp trong file.",
+            "DATA_IMPORT_REQUIRED": "Trường bắt buộc còn thiếu.",
+            "TARGET_IMPORT_YEAR_COLUMN_MISSING": "File không có cột năm cần nhập.",
+            "TARGET_IMPORT_BRANCH_MISMATCH": "Mã chi nhánh trong file không khớp.",
+            "TARGET_INVALID_STATE": "Năm nay đã có chỉ tiêu được phát hành; hãy chỉnh sửa qua màn phân bổ.",
+            "VALIDATION_ERROR": "File không hợp lệ: chỉ nhận .xlsx, không rỗng, tối đa 10 MB."
+          },
+          "limits": "File .xlsx, tối đa 10 MB."
+        },
+        "giveKpi": {
+          "title": "Thêm KPI cho {name}",
+          "search": "Tìm mã hoặc tên KPI",
+          "allGroups": "Tất cả nhóm",
+          "colKpi": "KPI của chi nhánh",
+          "colUnit": "Đơn vị",
+          "colLastYear": "Phòng {year}",
+          "colBranch": "Chi nhánh {year}",
+          "state": {
+            "given": "Phòng đã có KPI này",
+            "none": "Phòng không có nhân sự phụ trách"
+          },
+          "noMatch": "Không có KPI phù hợp.",
+          "noKpis": "Chi nhánh chưa có KPI. Nhập file hội sở hoặc thêm KPI ở dòng Chi nhánh trước.",
+          "targets": "Áp dụng cho",
+          "targetsHint": "Các phòng cùng nhận những KPI đang chọn.",
+          "allDepartments": "Tất cả phòng",
+          "current": "đang mở",
+          "selected": "Đã chọn {n}/{total} KPI",
+          "submit": "Thêm {n} KPI cho {m} phòng",
+          "cancel": "Huỷ"
+        },
+        "unassigned": {
+          "count": "{n} KPI",
+          "text": "của chi nhánh chưa phòng nào nhận. Cần giao hết trước khi phát hành.",
+          "show": "Xem {n} KPI",
+          "hide": "Ẩn danh sách"
+        },
+        "fillDepartment": "Chia theo gợi ý",
+        "takeLastYear": "Lấy theo {year}",
+        "branchNoKpi": "Chi nhánh chưa có KPI. Nhập file hội sở hoặc thêm KPI.",
+        "departmentNoKpi": "Phòng chưa có KPI. Bấm Thêm KPI để giao.",
+        "tiles": {
+          "suggested": "Số gợi ý chưa xác nhận"
+        }
       }
     },
     "en": {
@@ -10422,70 +10380,6 @@
         "confirmCancel": "Cancel",
         "confirmAccept": "Publish"
       },
-      "importBranchTargetModal": {
-        "title": "Import year targets",
-        "close": "Close",
-        "stepChooseFile": "1. Choose file",
-        "stepPreview": "2. Preview",
-        "stepResult": "3. Result",
-        "yearLabel": "Year",
-        "branchLabel": "Branch",
-        "chooseFileHint": ".xlsx file, up to 10 MB.",
-        "chooseFileAria": "Choose the year-target Excel file",
-        "browseButton": "Choose file",
-        "downloadTemplate": "Download template",
-        "noFileChosen": "No file chosen.",
-        "removeFile": "Remove file",
-        "errorInvalidExtension": "The file must have a .xlsx extension.",
-        "errorFileTooLarge": "The file exceeds 10 MB.",
-        "cancel": "Cancel",
-        "next": "Preview",
-        "back": "Back",
-        "uploading": "Checking the file...",
-        "summaryTotal": "Total rows",
-        "summaryValid": "Valid",
-        "summaryInvalid": "Invalid",
-        "colRow": "Row",
-        "colCode": "Code",
-        "colName": "KPI name",
-        "colUnit": "Unit",
-        "colPreviousYear": "Last year",
-        "colYear": "Full year",
-        "colDeltaPercent": "Δ%",
-        "colCheck": "Check",
-        "colAction": "Action",
-        "checkOk": "Valid",
-        "actionCreate": "Create",
-        "actionUpdate": "Update",
-        "actionUnchanged": "Unchanged",
-        "actionInvalid": "Invalid",
-        "replaceWarning": "This year already has a draft target: importing this file will replace it. Any existing quarter split and department allocation will need review.",
-        "kpisNotInFileTitle": "KPIs with a target that are not in the file (kept as-is)",
-        "commit": "Import {count} valid row(s)",
-        "committing": "Importing...",
-        "noValidRows": "There are no valid rows to import.",
-        "resultSummary": "Imported {committed}/{total} row(s), {skipped} invalid.",
-        "needsReviewWarning": "Some quarter splits / department allocations were flagged for review.",
-        "done": "Done",
-        "loadFailed": "Could not check the file. Please try again.",
-        "commitFailed": "Could not import the targets. Please try again.",
-        "errors": {
-          "TARGET_IMPORT_KPI_NOT_FOUND": "The KPI code does not exist in the catalog.",
-          "TARGET_IMPORT_KPI_INACTIVE": "The KPI is inactive.",
-          "TARGET_IMPORT_INVALID_VALUE": "Invalid value.",
-          "TARGET_IMPORT_UNIT_MISMATCH": "The unit does not match the KPI catalog.",
-          "TARGET_IMPORT_FORMULA_NOT_CALCULATED": "A formula cell has no value yet; save the file in Excel first.",
-          "TARGET_IMPORT_PREV_YEAR_MISMATCH": "The previous year's value differs from what is stored.",
-          "TARGET_IMPORT_QUARTER_SUM_MISMATCH": "The four quarters do not add up to the year value.",
-          "TARGET_IMPORT_FIELD_MISMATCH": "The value differs from the KPI catalog.",
-          "DATA_IMPORT_DUPLICATE_CODE": "Duplicate KPI code in the file.",
-          "DATA_IMPORT_REQUIRED": "A required field is missing.",
-          "TARGET_IMPORT_YEAR_COLUMN_MISSING": "The file has no column for the requested year.",
-          "TARGET_IMPORT_BRANCH_MISMATCH": "The file's branch code does not match.",
-          "TARGET_INVALID_STATE": "This year's targets are already published; revise them from the allocation screen.",
-          "VALIDATION_ERROR": "Invalid file: only non-empty .xlsx files up to 10 MB are accepted."
-        }
-      },
       "campaign": {
         "breadcrumb": "Home / Campaigns",
         "title": "Campaigns",
@@ -13669,12 +13563,9 @@
         "feedbackThisKpi": "Feedback this KPI"
       },
       "publishStep": {
-        "loading": "Loading the departments receiving targets...",
-        "loadFailed": "Could not load the departments receiving targets.",
-        "retry": "Retry",
         "publishedInfo": "This year’s targets have been published to the departments.",
         "cardKpi": "KPI",
-        "kpiSummary": "{total} · {allocated} allocated · {inherited} inherited",
+        "kpiSummary": "{total} · {allocated} given to departments · {inherited} branch-wide",
         "cardDepartments": "Departments receiving targets",
         "tableAria": "Departments receiving targets",
         "columnDepartment": "Department",
@@ -13686,7 +13577,7 @@
         "noHistory": "No {year} target",
         "empty": "No department receives a target yet.",
         "blockersTitle": "Targets not matched yet:",
-        "back": "Back to quarter split",
+        "back": "Back to months",
         "publishNote": "After publishing, changes go only through a mid-term adjustment (with history).",
         "publishButton": "Publish to {count} departments"
       },
@@ -13736,7 +13627,10 @@
           "deleted": "Version deleted"
         },
         "list": {
-          "sections": { "current": "Current plan", "others": "Other plans" },
+          "sections": {
+            "current": "Current plan",
+            "others": "Other plans"
+          },
           "colHandover": "Department handover",
           "colActions": "Actions",
           "handover": {
@@ -13787,15 +13681,14 @@
         },
         "create": {
           "title": "Create a year plan",
+          "importTitle": "Import {year} targets from Excel",
           "year": "Year",
-          "taken": "{year} · {status}, already has a plan",
-          "setLabel": "KPI set",
-          "kpiPick": "{n} KPIs selected",
-          "kpiPrevious": "Given last year",
-          "kpiNew": "Active, not given last year",
-          "loading": "Loading the KPI catalogue…",
-          "loadFailed": "The KPI catalogue of this year could not be loaded.",
-          "submit": "Create and start",
+          "taken": "{year} · {status}, already planned",
+          "loadFailed": "The plan of this year could not be read.",
+          "submit": "Create plan",
+          "submitWithFile": "Create plan with {n} KPIs",
+          "submitValidOnly": "Import only the {n} valid KPIs",
+          "importSubmit": "Import {n} KPIs",
           "cancel": "Cancel"
         },
         "kpiModal": {
@@ -13818,14 +13711,6 @@
         "byKpi": "By KPI",
         "byDepartment": "By department",
         "viewSwitchAria": "Switch between the KPI view and the department view",
-        "pickSetAria": "Choose the KPI set of the year",
-        "recommended": "Suggested",
-        "kpiTotal": "{n} KPIs",
-        "sets": {
-          "previous": "Reuse the {year} KPI set",
-          "previousPlus": "{year} KPIs + active KPIs not assigned",
-          "empty": "Start empty"
-        },
         "progress": {
           "title": "Plan progress",
           "kpi": "KPI",
@@ -13842,34 +13727,6 @@
           "current": "In progress",
           "viewProgress": "Progress",
           "viewPlan": "Plan"
-        },
-        "wizard": {
-          "open": "Quick setup",
-          "title": "Set up the {year} plan",
-          "close": "Close",
-          "step1": "1. KPIs per department",
-          "step2": "2. How numbers are suggested",
-          "step3": "3. Result",
-          "matrixHint": "KPIs are not given to every department: by default only the pairs of last year are ticked. A department staffed for a KPI it did not have last year is suggested (not ticked). A department with no staff for it is locked.",
-          "state": {
-            "PREV": "Given last year",
-            "SUGGEST": "Suggested: staffed for it, not given last year",
-            "LOCKED": "No staff for this KPI"
-          },
-          "methodsHint": "Pick the suggestion for each level. Only empty cells are filled; typed numbers stay.",
-          "branchMethod": "Branch year number",
-          "pct": "x% growth",
-          "deptMethod": "Split to departments",
-          "quarterMethod": "Split the year into quarters",
-          "monthMethod": "Split quarters into months",
-          "emptyOnly": "A quarter with no actuals in the same months last year is not split into months: type them with Enter months before publishing.",
-          "skip": "Skip",
-          "next": "Next",
-          "back": "Back",
-          "run": "Fill suggested numbers",
-          "finish": "Done, open the plan",
-          "done": "Filled {cells} year cells, {quarters} quarter rows and {months} quarters into months.",
-          "missing": "{n} quarters could not be split into months (no actuals last year) and need typing:"
         },
         "version": {
           "title": "Plan version",
@@ -13904,9 +13761,6 @@
           "remind": "Remind",
           "reminded": "The manager was reminded."
         },
-        "months": {
-          "branch": "Branch"
-        },
         "deleteYearConfirm": "Delete the draft of {year}? All KPIs, targets, quarters and saved versions of this year will be deleted and cannot be restored.",
         "deleteYearDone": "The {year} draft was deleted.",
         "stepsAria": "Target setting steps",
@@ -13916,16 +13770,6 @@
           "month": "Month split {year}",
           "publish": "Publish",
           "review": "Preview & send to managers"
-        },
-        "tiles": {
-          "branch": "Branch numbers {year}",
-          "done": "KPIs done",
-          "missing": "Empty department cells (not assigned)",
-          "suggested": "Unconfirmed suggestions",
-          "quarterRows": "Rows split by quarter",
-          "quarterOpen": "Rows not split yet",
-          "monthEntered": "Rows with all 12 months",
-          "monthOpen": "Rows not split by month yet"
         },
         "searchPlaceholder": "Search KPI, code or department",
         "filterAria": "Filter by status",
@@ -13938,8 +13782,8 @@
         "expandAll": "Expand all",
         "collapseAll": "Collapse all",
         "excelMenu": "Excel",
-        "importExcel": "Import Excel file",
-        "downloadTemplate": "Download template (year KPIs)",
+        "importExcel": "Import from Excel",
+        "downloadTemplate": "Download template",
         "templateFailed": "The template could not be downloaded.",
         "suggest": "Suggest",
         "branchMethod": "Branch number {year}",
@@ -14089,7 +13933,10 @@
           "rowsLeft": "{n} rows left",
           "kpisLeft": "{n} KPIs left",
           "complete": "Complete",
-          "noneAssigned": "Not assigned to any department"
+          "noneAssigned": "Not assigned to any department",
+          "noKpi": "No KPI yet",
+          "allEntered": "All entered",
+          "departmentsLeft": "{n} departments left"
         },
         "col": {
           "kpi": "KPI",
@@ -14106,15 +13953,17 @@
           "departments": "Departments",
           "gap": "Gap",
           "status": "Status",
-          "kpisEntered": "KPIs entered",
+          "kpisEntered": "Numbers entered",
           "kpisSplit": "KPIs split",
-          "medianGrowth": "Median growth vs actual {year}",
+          "medianGrowth": "Growth vs {year}",
           "rule": "Rule",
           "branchQuarter": "Branch Q{q}",
           "actualQuarter": "Actual Q{q}/{yy}",
           "quarter": "Q{q}/{yy}",
           "quarterTotal": "4-quarter total",
-          "month": "M{m}"
+          "month": "M{m}",
+          "kpiTotal": "KPIs",
+          "left": "Left to share"
         },
         "chart": {
           "actual": "Actual",
@@ -14165,7 +14014,74 @@
         },
         "deptAssigned": "{done}/{total} departments assigned",
         "monthMethod": "Month split",
-        "nextReview": "Next: Preview & send"
+        "nextReview": "Next: Preview & send",
+        "file": {
+          "label": "Head-office target file",
+          "template": "Download the {year} template",
+          "none": "No file chosen",
+          "noneHint": "Optional. An .xlsx file, 10 MB at most.",
+          "choose": "Choose file",
+          "change": "Change file",
+          "remove": "Remove",
+          "checking": "Checking the file…",
+          "valid": "Valid KPIs",
+          "notAssigned": "KPIs not given",
+          "invalid": "Rows with errors",
+          "fixRows": "Fix these {n} rows in the file, then choose it again",
+          "row": "Row {n}",
+          "notXlsx": "The file must end in .xlsx.",
+          "tooLarge": "The file is larger than 10 MB.",
+          "checkFailed": "The file could not be checked. Please try again.",
+          "errors": {
+            "TARGET_IMPORT_KPI_NOT_FOUND": "The KPI code does not exist in the catalog.",
+            "TARGET_IMPORT_KPI_INACTIVE": "The KPI is inactive.",
+            "TARGET_IMPORT_INVALID_VALUE": "Invalid value.",
+            "TARGET_IMPORT_UNIT_MISMATCH": "The unit does not match the KPI catalog.",
+            "TARGET_IMPORT_FORMULA_NOT_CALCULATED": "A formula cell has no value yet; save the file in Excel first.",
+            "DATA_IMPORT_DUPLICATE_CODE": "Duplicate KPI code in the file.",
+            "DATA_IMPORT_REQUIRED": "A required field is missing.",
+            "TARGET_IMPORT_YEAR_COLUMN_MISSING": "The file has no column for the requested year.",
+            "TARGET_IMPORT_BRANCH_MISMATCH": "The file's branch code does not match.",
+            "TARGET_INVALID_STATE": "This year's targets are already published; revise them from the allocation screen.",
+            "VALIDATION_ERROR": "Invalid file: only non-empty .xlsx files up to 10 MB are accepted."
+          },
+          "limits": "An .xlsx file, 10 MB at most."
+        },
+        "giveKpi": {
+          "title": "Add KPIs to {name}",
+          "search": "Search KPI code or name",
+          "allGroups": "All groups",
+          "colKpi": "Branch KPIs",
+          "colUnit": "Unit",
+          "colLastYear": "Dept. {year}",
+          "colBranch": "Branch {year}",
+          "state": {
+            "given": "The department already has this KPI",
+            "none": "No one in the department works on it"
+          },
+          "noMatch": "No matching KPI.",
+          "noKpis": "The branch has no KPI yet. Import the head-office file or add KPIs on the Branch line first.",
+          "targets": "Apply to",
+          "targetsHint": "These departments all receive the selected KPIs.",
+          "allDepartments": "All departments",
+          "current": "open",
+          "selected": "{n}/{total} KPIs selected",
+          "submit": "Add {n} KPIs to {m} departments",
+          "cancel": "Cancel"
+        },
+        "unassigned": {
+          "count": "{n} KPIs",
+          "text": "of the branch are not given to any department. Give them all out before publishing.",
+          "show": "Show {n} KPIs",
+          "hide": "Hide the list"
+        },
+        "fillDepartment": "Fill by suggestion",
+        "takeLastYear": "Same as {year}",
+        "branchNoKpi": "The branch has no KPI yet. Import the head-office file or add KPIs.",
+        "departmentNoKpi": "The department has no KPI yet. Click Add KPI to give it some.",
+        "tiles": {
+          "suggested": "Unconfirmed suggestions"
+        }
       },
       "campaignCustomers": {
         "tab": "Customers",

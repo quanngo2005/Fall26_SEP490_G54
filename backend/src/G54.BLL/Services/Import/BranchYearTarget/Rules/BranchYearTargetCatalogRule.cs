@@ -37,6 +37,13 @@ public static class BranchYearTargetCatalogRule
             return;
         }
 
+        if (data.UnitRaw == KpiTargetSheetReader.FormulaNotCalculatedMarker)
+        {
+            row.AddError(KpiTargetSheetReader.UnitColumn, ErrorCodes.TargetImportFormulaNotCalculated,
+                ErrorCodes.GetDefaultMessage(ErrorCodes.TargetImportFormulaNotCalculated));
+            return;
+        }
+
         if (!TryConvertUnit(data.UnitRaw, kpi.Unit, out var factor))
         {
             row.AddError(KpiTargetSheetReader.UnitColumn, ErrorCodes.TargetImportUnitMismatch,
@@ -73,9 +80,9 @@ public static class BranchYearTargetCatalogRule
         {
             foreach (var (column, value) in RatioFields(data))
             {
-                if (value is decimal v && (v < 0 || v > 1))
+                if (value is decimal v && (v < 0 || v > 100))
                 {
-                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"'{column}' phải trong khoảng 0-1 (đơn vị %).");
+                    row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"{v:0.##} nằm ngoài khoảng 0-100%.");
                 }
             }
         }

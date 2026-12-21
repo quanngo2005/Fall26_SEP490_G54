@@ -1,7 +1,8 @@
 @let text = localization.targetPlan.create;
-<div class="backdrop" role="presentation" (click)="closed.emit()">
+@let importing = importYear() !== null;
+<div class="modal-backdrop" role="presentation" (click)="closed.emit()">
   <div
-    class="dialog"
+    class="modal-dialog dialog"
     role="dialog"
     aria-modal="true"
     aria-labelledby="plan-create-title"
@@ -9,89 +10,59 @@
     (click)="$event.stopPropagation()"
     (keydown.escape)="closed.emit()"
   >
-    <h2 id="plan-create-title">{{text.title}}</h2>
-
-    <label class="field">
-      {{text.year}}
-      <select class="select" (change)="pickYear(+$any($event.target).value)">
-        @for (option of years(); track option.year) {
-          <option
-            [value]="option.year"
-            [disabled]="option.status !== null"
-            [selected]="option.year === year()"
-          >
-            {{yearLabel(option)}}
-          </option>
-        }
-      </select>
-    </label>
-
-    <div class="sets" role="radiogroup" [attr.aria-label]="text.setLabel">
-      <span class="label">{{text.setLabel}}</span>
-      @if (catalog() === null && !error()) {
-        <p class="muted" role="status">{{text.loading}}</p>
-      }
-      @for (option of sets(); track option.id) {
-        <button
-          type="button"
-          role="radio"
-          class="set-card"
-          [class.on]="set() === option.id"
-          [attr.aria-checked]="set() === option.id"
-          [disabled]="catalog() === null"
-          (click)="pickSet(option.id)"
-        >
-          <b>
-            {{localization.targetPlan.sets[option.id].replace('{year}', '' + (year() - 1))}}
-            @if (option.recommended) {
-              <span class="badge-rec">{{localization.targetPlan.recommended}}</span>
+    <header class="modal-header">
+      <h2 id="plan-create-title">
+        {{importing ? text.importTitle.replace('{year}', '' + year()) : text.title}}
+      </h2>
+      <button
+        type="button"
+        class="modal-close"
+        [attr.aria-label]="text.cancel"
+        (click)="closed.emit()"
+      >
+        ×
+      </button>
+    </header>
+    <div class="modal-body body">
+      @if (!importing) {
+        <label class="field">
+          {{text.year}}
+          <select class="select" (change)="pickYear(+$any($event.target).value)">
+            @for (option of years(); track option.year) {
+              <option
+                [value]="option.year"
+                [disabled]="option.status !== null"
+                [selected]="option.year === year()"
+              >
+                {{yearLabel(option)}}
+              </option>
             }
-          </b>
-          <span>{{localization.targetPlan.kpiTotal.replace('{n}', '' + option.count)}}</span>
-        </button>
+          </select>
+        </label>
+      }
+      @if (year()) {
+        <app-plan-file
+          [branchId]="branchId()"
+          [year]="year()"
+          [needed]="importing"
+          (checked)="file.set($event)"
+        />
+      }
+      @if (error(); as message) {
+        <p class="error" role="alert">{{message}}</p>
       }
     </div>
-
-    @if (catalog() !== null && set() !== 'empty') {
-      <div class="kpi-pick">
-        <span class="label">{{text.kpiPick.replace('{n}', '' + picked().length)}}</span>
-        @for (group of [previousKpis(), newKpis()]; track $index) {
-          @if (group.length > 0) {
-            <h3>{{$index === 0 ? text.kpiPrevious : text.kpiNew}}</h3>
-            <ul>
-              @for (k of group; track k.kpiId) {
-                <li>
-                  <label>
-                    <input
-                      type="checkbox"
-                      [checked]="picked().includes(k.kpiId)"
-                      (change)="toggleKpi(k.kpiId)"
-                    />
-                    <b>{{k.code}}</b> {{k.name}}
-                  </label>
-                </li>
-              }
-            </ul>
-          }
-        }
-      </div>
-    }
-
-    @if (error(); as message) {
-      <p class="error" role="alert">{{message}}</p>
-    }
-
-    <div class="actions">
+    <div class="modal-footer">
       <button type="button" class="button button-secondary" (click)="closed.emit()">
         {{text.cancel}}
       </button>
       <button
         type="button"
         class="button button-primary"
-        [disabled]="catalog() === null || creating()"
+        [disabled]="!ready() || saving() || (importing && !file())"
         (click)="submit()"
       >
-        {{text.submit}}
+        {{submitLabel()}}
       </button>
     </div>
   </div>

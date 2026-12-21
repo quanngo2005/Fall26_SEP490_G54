@@ -20,6 +20,7 @@ import {
   PlanGridComponent,
 } from './plan-grid.component';
 import { pctOf } from './plan-number';
+import { PlanGiveKpiModalComponent } from './plan-give-kpi-modal.component';
 import { PlanRowPickerComponent, RowPickerOption } from './plan-row-picker.component';
 import { TargetPlanStore } from './target-plan.store';
 
@@ -54,7 +55,12 @@ const BRANCH_GAP_ROW = '__branch_gap';
 @Component({
   selector: 'app-plan-year',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanBarsComponent, PlanRowPickerComponent],
+  imports: [
+    PlanGridComponent,
+    PlanBarsComponent,
+    PlanRowPickerComponent,
+    PlanGiveKpiModalComponent,
+  ],
   templateUrl: './plan-year.component.html',
   styleUrls: ['./plan-cards.scss', './plan-year.component.scss'],
 })
@@ -66,8 +72,14 @@ export class PlanYearComponent extends LocalizedComponent {
   readonly filter = input<PlanFilter>('all');
   readonly compareTwoYears = input(false);
   readonly notify = output<GridNotice>();
+  /** The branch line asks for the head-office file, or for KPIs of the catalogue. */
+  readonly importFile = output<void>();
+  readonly addBranchKpi = output<void>();
 
   protected readonly openKpis = signal<ReadonlySet<string>>(new Set());
+  /** The department KPIs are being given to (its dialog is open). */
+  protected readonly giving = signal<string | null>(null);
+  protected readonly showUnassigned = signal(false);
   protected readonly openScopes = signal<ReadonlySet<string>>(new Set());
   /** Row picked in each card's grid: the "clear" button of the card follows it. */
   private readonly picked = signal<Record<string, string>>({});
@@ -108,7 +120,7 @@ export class PlanYearComponent extends LocalizedComponent {
     return groups;
   });
 
-  /** Department cards: the branch first, then every department that is set for a KPI. */
+  /** Department cards: the branch first, then every department, also those with no KPI yet. */
   protected readonly scopes = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
@@ -118,14 +130,13 @@ export class PlanYearComponent extends LocalizedComponent {
     ];
     return all
       .map((s) => ({ ...s, kpis: this.kpisOfScope(s.id) }))
-      .filter((s) => s.kpis.length > 0)
       .filter(
         (s) =>
           !q ||
           s.name.toLowerCase().includes(q) ||
           s.kpis.some((k) => `${k.code} ${k.name}`.toLowerCase().includes(q)),
       )
-      .filter((s) => this.filter() !== 'open' || this.missingInScope(s.id) > 0);
+      .filter((s) => this.filter() !== 'open' || !s.kpis.length || this.missingInScope(s.id) > 0);
   });
 
   private kpisOfScope(scope: string): PlanKpi[] {
@@ -136,22 +147,26 @@ export class PlanYearComponent extends LocalizedComponent {
           .filter((k) => this.store.deptCells(k).some((d) => d.departmentId === scope));
   }
 
-  /** Branch card: KPIs still without a branch number. A department leaving a KPI empty is not assigned it (0 open). */
+  /** KPIs of the card still without a number. */
   protected missingInScope(scope: string): number {
-    return scope === BRANCH
-      ? this.kpisOfScope(scope).filter((k) => this.scopeValue(k, scope) === null).length
-      : 0;
+    return this.kpisOfScope(scope).filter((k) => this.scopeValue(k, scope) === null).length;
   }
 
-  /** KPIs with a number in the card (for a department: assigned, not 0 on a SUM KPI). */
-  protected assignedInScope(scope: string): number {
-    return this.kpisOfScope(scope).filter((k) => {
-      const v = this.scopeValue(k, scope);
-      return (
-        v !== null &&
-        (v !== 0 || scope === BRANCH || !this.store.isSum(k) || k.direction !== 'HIGHER_BETTER')
-      );
-    }).length;
+  /** Gives the department the KPIs of the plan it had last year. */
+  protected takeLastYear(departmentId: string): void {
+    this.store.setDepartments(
+      this.store.lastYearKpis(departmentId).map((k) => ({ kpiId: k.kpiId, departmentId })),
+    );
+  }
+
+  protected fillDepartment(departmentId: string): void {
+    const n = this.store.fillDepartment(departmentId);
+    this.notify.emit({
+      kind: 'ok',
+      text: n
+        ? this.localization.targetPlan.filled.replace('{n}', `${n}`)
+        : this.localization.targetPlan.nothingToFill,
+    });
   }
 
   private scopeValue(kpi: PlanKpi, scope: string): number | null {
@@ -297,10 +312,12 @@ export class PlanYearComponent extends LocalizedComponent {
   }
 
   protected addableDeptOptions(kpi: PlanKpi): RowPickerOption[] {
-    const shownIds = new Set(this.store.deptCells(kpi).map((d) => d.departmentId));
+    const free = new Set(
+      kpi.departments.filter((d) => d.eligible && d.deptYearId === null).map((d) => d.departmentId),
+    );
     return this.store
       .departments()
-      .filter((d) => !shownIds.has(d.id))
+      .filter((d) => free.has(d.id))
       .map((d) => ({
         id: d.id,
         label: d.name,
@@ -312,7 +329,7 @@ export class PlanYearComponent extends LocalizedComponent {
   }
 
   protected addDept(kpi: PlanKpi, deptId: string): void {
-    this.store.addDepartmentToKpi(kpi.kpiId, deptId);
+    this.store.setDepartments([{ kpiId: kpi.kpiId, departmentId: deptId }]);
   }
 
   protected pickedDeptInKpi(kpi: PlanKpi): string | null {
@@ -334,28 +351,6 @@ export class PlanYearComponent extends LocalizedComponent {
       delete next[kpi.kpiId];
       return next;
     });
-  }
-
-  protected addableKpiOptions(scopeId: string): RowPickerOption[] {
-    if (scopeId === BRANCH) {
-      return [];
-    }
-    const shownIds = new Set(this.kpisOfScope(scopeId).map((k) => k.kpiId));
-    return this.store
-      .kpis()
-      .filter(
-        (k) => !shownIds.has(k.kpiId) && k.departments.some((d) => d.departmentId === scopeId),
-      )
-      .map((k) => ({
-        id: k.kpiId,
-        label: `${k.code} · ${k.name}`,
-        sub: this.store.unitLabel(k.unit),
-        category: k.groupName,
-      }));
-  }
-
-  protected addKpiToScope(scopeId: string, kpiId: string): void {
-    this.store.addDepartmentToKpi(kpiId, scopeId);
   }
 
   protected pickedKpiInScope(scopeId: string): string | null {
@@ -416,10 +411,14 @@ export class PlanYearComponent extends LocalizedComponent {
     if (kpi.year.value === null) {
       return { text: t.noBranch, tone: 'err' };
     }
+    const missing = this.store.missingDepts(kpi).length;
+    if (missing) {
+      return { text: t.departmentsLeft.replace('{n}', `${missing}`), tone: 'warn' };
+    }
     if (
-      this.store.deptCells(kpi).length &&
-      !this.store.assignedDepts(kpi).length &&
-      kpi.year.value !== 0
+      this.store.deptCells(kpi).length
+        ? !this.store.assignedDepts(kpi).length && kpi.year.value !== 0
+        : this.store.isShared(kpi)
     ) {
       return { text: t.noneAssigned, tone: 'warn' };
     }
@@ -744,8 +743,8 @@ export class PlanYearComponent extends LocalizedComponent {
           ? []
           : [
               {
-                key: 'branch',
-                label: t.col.branchPlan.replace('{year}', `${this.year()}`),
+                key: 'left',
+                label: t.col.left,
                 width: 116,
                 numeric: true,
               },
@@ -791,12 +790,18 @@ export class PlanYearComponent extends LocalizedComponent {
               text: '',
               delta: this.change(value, prev?.actual, k) ?? { text: '—', good: true },
             };
-          case 'branch':
+          case 'left': {
+            // what the branch still has to share out; an average or ratio is not shared
+            const branch = this.store.isSum(k) ? k.year.value : null;
+            const left = -(this.store.deptGap(k) ?? -(branch ?? 0));
             return {
-              text: this.store.format(k.year.value, k.unit),
-              value: k.year.value,
-              unit: k.unit,
+              text:
+                branch === null
+                  ? '—'
+                  : `${left < 0 ? '−' : ''}${this.store.format(Math.abs(left), k.unit)}`,
+              tone: 'ro',
             };
+          }
           default:
             return this.historyCell(k, historyOf(k), col);
         }

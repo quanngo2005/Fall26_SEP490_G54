@@ -1,51 +1,45 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { I18nService } from '../../../core/i18n/i18n.service';
-import { KpiAllocation, TargetSetup } from '../../../core/target-assignment.models';
-import { TargetAssignmentService } from '../../../core/target-assignment.service';
+import { TargetSetup } from '../../../core/target-assignment.models';
+import { PlanKpi } from '../../../core/target-plan.models';
 import { PublishStepComponent } from './publish-step.component';
 
-function allocation(kpiId: string, d1Year: number, d1Previous: number | null): KpiAllocation {
+/** A KPI given to d1 and d2; a null number leaves the department without it. */
+function kpi(
+  code: string,
+  aggregationType: PlanKpi['aggregationType'],
+  direction: PlanKpi['direction'],
+  d1: number | null,
+  d2: number | null,
+  lastYear: number | null,
+): PlanKpi {
+  const cell = (departmentId: string, value: number | null, target: number | null) => ({
+    departmentId,
+    eligible: true,
+    headcount: 1,
+    deptYearId: value === null ? null : 'dy',
+    year: { value, source: null },
+    quarters: [],
+    history: [{ year: 2026, target, actual: null, actualQuarters: [], targetQuarters: [] }],
+  });
   return {
-    kpiId,
-    kpiName: kpiId,
-    unit: 'VND',
-    workType: 'Sales',
-    branch: { year: 300, q1: 75, q2: 75, q3: 75, q4: 75 },
-    departments: [
-      {
-        departmentId: 'd1',
-        departmentName: 'KHCN',
-        headcount: 3,
-        year: d1Year,
-        q1: 0,
-        q2: 0,
-        q3: 0,
-        q4: 0,
-        previousYear: d1Previous,
-        previousYearActual: null,
-        matched: true,
-      },
-      {
-        departmentId: 'd2',
-        departmentName: 'Dương Nội',
-        headcount: 2,
-        year: 300 - d1Year,
-        q1: 0,
-        q2: 0,
-        q3: 0,
-        q4: 0,
-        previousYear: null,
-        previousYearActual: null,
-        matched: true,
-      },
-    ],
-    totals: { year: 300, q1: 75, q2: 75, q3: 75, q4: 75 },
-    remaining: { year: 0, q1: 0, q2: 0, q3: 0, q4: 0 },
-    hiddenDepartments: [],
-  };
+    kpiId: code,
+    code,
+    name: code,
+    aggregationType,
+    direction,
+    departments: [cell('d1', d1, lastYear), cell('d2', d2, null)],
+  } as unknown as PlanKpi;
 }
+
+const kpis = [
+  kpi('SUM_1', 'SUM', 'HIGHER_BETTER', 110, 190, 100),
+  kpi('SUM_2', 'SUM', 'HIGHER_BETTER', 130, 0, 100),
+  kpi('RATIO', 'RATIO', 'HIGHER_BETTER', 98, 97, 98),
+  kpi('COMPLAINT', 'SUM', 'LOWER_BETTER', 0, 0, 0),
+  kpi('SHARED', 'NO_AGGREGATION', 'HIGHER_BETTER', null, null, null),
+];
 
 const setup: TargetSetup = {
   branchYearId: 'by-1',
@@ -61,26 +55,17 @@ const setup: TargetSetup = {
 };
 
 describe('PublishStepComponent (W7)', () => {
-  function render(load: 'ok' | 'error' = 'ok'): ComponentFixture<PublishStepComponent> {
-    const api = jasmine.createSpyObj<TargetAssignmentService>('TargetAssignmentService', [
-      'getAllAllocations',
-    ]);
-    api.getAllAllocations.and.returnValue(
-      load === 'ok'
-        ? of([allocation('k1', 110, 100), allocation('k2', 130, 100)])
-        : throwError(() => new Error('boom')),
-    );
-    TestBed.configureTestingModule({
-      providers: [{ provide: TargetAssignmentService, useValue: api }],
-    });
+  function render(): ComponentFixture<PublishStepComponent> {
     TestBed.inject(I18nService).setLanguage('vi');
     const fixture = TestBed.createComponent(PublishStepComponent);
-    fixture.componentRef.setInput('branchYearId', 'by-1');
     fixture.componentRef.setInput('year', 2027);
+    fixture.componentRef.setInput('kpis', kpis);
     fixture.componentRef.setInput('setup', setup);
     fixture.componentRef.setInput('departments', [
-      { id: 'd1', managerName: 'Phạm Thu Hà' } as DepartmentSummary,
-    ]);
+      { id: 'br', name: 'Chi nhánh', managerName: 'BM' },
+      { id: 'd1', name: 'KHCN', managerName: 'Phạm Thu Hà' },
+      { id: 'd2', name: 'Dương Nội', managerName: null },
+    ] as DepartmentSummary[]);
     fixture.detectChanges();
     return fixture;
   }
@@ -97,13 +82,13 @@ describe('PublishStepComponent (W7)', () => {
       Array.from(root(fixture).querySelectorAll('.summary-value')).map((el) =>
         el.textContent?.trim(),
       ),
-    ).toEqual(['3 · 2 phân bổ · 1 kế thừa', '2']);
+    ).toEqual(['5 · 4 giao phòng · 1 áp dụng chung', '2']);
     const rows = Array.from(root(fixture).querySelectorAll('.publish-table tbody tr')).map((row) =>
       Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim()),
     );
     expect(rows).toEqual([
-      ['KHCN', 'Phạm Thu Hà', '2', '+20,0%', '—'],
-      ['Dương Nội', 'Chưa xác định', '2', '—', 'Chưa có chỉ tiêu 2026'],
+      ['KHCN', 'Phạm Thu Hà', '4', '+20,0%', '—'],
+      ['Dương Nội', 'Chưa xác định', '3', '—', 'Chưa có chỉ tiêu 2026'],
     ]);
     const changeCells = Array.from(root(fixture).querySelectorAll('.publish-table tbody tr')).map(
       (row) => row.querySelectorAll('td')[3].className,
@@ -112,7 +97,7 @@ describe('PublishStepComponent (W7)', () => {
     expect(changeCells[1]).not.toMatch(/change-(up|down)/);
   });
 
-  it('emits publish from "Phát hành cho 2 phòng" and back from "Về chia quý"', () => {
+  it('emits publish from "Phát hành cho 2 phòng" and back from "Về chia tháng"', () => {
     const fixture = render();
     const publish = spyOn(fixture.componentInstance.publish, 'emit');
     const back = spyOn(fixture.componentInstance.back, 'emit');
@@ -121,7 +106,7 @@ describe('PublishStepComponent (W7)', () => {
     );
 
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Về chia quý',
+      'Về chia tháng',
       'Phát hành cho 2 phòng',
     ]);
     buttons[1].click();
@@ -129,13 +114,5 @@ describe('PublishStepComponent (W7)', () => {
 
     expect(publish).toHaveBeenCalled();
     expect(back).toHaveBeenCalled();
-  });
-
-  it('shows the load error state', () => {
-    const fixture = render('error');
-
-    expect(root(fixture).querySelector('.state-error')?.textContent).toContain(
-      'Không tải được danh sách phòng nhận chỉ tiêu.',
-    );
   });
 });

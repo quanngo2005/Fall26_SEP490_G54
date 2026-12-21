@@ -71,16 +71,6 @@ describe('TargetAssignmentService', () => {
     expect(result).toEqual({ committed: 5, skipped: 1 } as never);
   });
 
-  it('downloads the template for a given year', () => {
-    service.downloadTemplate(2026).subscribe();
-
-    const request = http.expectOne(
-      (r) => r.url === `${url}/import/template` && r.params.get('year') === '2026',
-    );
-    expect(request.request.responseType).toBe('blob');
-    request.flush(new Blob());
-  });
-
   it('reads the import setup state for a branch and year', () => {
     let result: unknown;
     service.getSetup('b1', 2026).subscribe((setup) => (result = setup));
@@ -91,16 +81,6 @@ describe('TargetAssignmentService', () => {
     request.flush({ success: true, status: 200, data: { hasBranchYear: false, step: 'IMPORT' } });
 
     expect(result).toEqual({ hasBranchYear: false, step: 'IMPORT' } as never);
-  });
-
-  it('reads every KPI allocation in one call for the matrix view', () => {
-    let result: unknown;
-    service.getAllAllocations('by1').subscribe((allocations) => (result = allocations));
-
-    const request = http.expectOne((r) => r.url === `${url}/by1/allocations` && r.method === 'GET');
-    request.flush({ success: true, status: 200, data: [{ kpiId: 'k1' }] });
-
-    expect(result).toEqual([{ kpiId: 'k1' }] as never);
   });
 
   it('publishes a branch year without a body', () => {

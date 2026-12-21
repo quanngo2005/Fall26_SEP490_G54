@@ -25,13 +25,10 @@ public sealed class TargetAssignmentController(
 
     [HttpGet("import/template")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetImportTemplate([FromQuery] int year, [FromQuery] Guid? branchId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetImportTemplate([FromQuery] Guid branchId, [FromQuery] int year, CancellationToken cancellationToken)
     {
-        // with a branch: pre-filled with the KPIs of its year plan (DRAFT KPIs included)
-        var bytes = branchId is { } id
-            ? importService.BuildTemplate(year, await setupService.GetYearPlanAsync(id, year, User.GetRequiredUserId(), cancellationToken))
-            : importService.BuildTemplate(year);
-        return File(bytes, EvidenceFileValidator.ContentTypeFor(XlsxExtension), $"KPI-Nam-Quy-{year}-mau.xlsx");
+        var dictionary = await setupService.GetKpiDictionaryAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        return File(importService.BuildTemplate(dictionary), EvidenceFileValidator.ContentTypeFor(XlsxExtension), $"Mau-nhap-chi-tieu-{year}.xlsx");
     }
 
     [HttpPost("import/preview")]
@@ -157,6 +154,18 @@ public sealed class TargetAssignmentController(
         [FromBody] UpdateYearPlanKpisRequest request, CancellationToken cancellationToken)
     {
         var result = await setupService.UpdateYearPlanKpisAsync(request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpPut("year-plan/departments")]
+    [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<YearPlanDto>>> UpdateYearPlanDepartments(
+        [FromBody] UpdateYearPlanDepartmentsRequest request, CancellationToken cancellationToken)
+    {
+        var result = await setupService.UpdateYearPlanDepartmentsAsync(request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

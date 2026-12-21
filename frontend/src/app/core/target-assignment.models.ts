@@ -39,7 +39,7 @@ export interface TargetAssignmentFeedback {
 // Year target import (docs/api/TARGET_ALLOCATION_CONTRACT.md, phase 1)
 // =========================================================================
 
-export type TargetImportRowAction = 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'INVALID';
+export type TargetImportRowAction = 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'NOT_ASSIGNED' | 'INVALID';
 
 export interface TargetImportError {
   column: string;
@@ -68,6 +68,8 @@ export interface TargetImportSummary {
   create: number;
   update: number;
   unchanged: number;
+  /** KPIs left without a number: not given to the branch. */
+  notAssigned: number;
 }
 
 export interface TargetImportKpiNotInFile {

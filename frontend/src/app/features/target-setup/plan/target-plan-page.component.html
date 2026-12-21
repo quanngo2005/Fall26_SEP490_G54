@@ -215,47 +215,6 @@
           }
         </nav>
 
-        <section class="tiles">
-          @if (step() === 'month') {
-            <div class="tile" data-tone="ok">
-              <span>{{localization.targetPlan.tiles.monthEntered}}</span>
-              <b>{{counts().monthEntered}}/{{counts().monthRows}}</b>
-            </div>
-            <div class="tile" data-tone="err">
-              <span>{{localization.targetPlan.tiles.monthOpen}}</span>
-              <b>{{counts().monthRows - counts().monthEntered}}</b>
-            </div>
-          } @else if (step() === 'quarter') {
-            <div class="tile" data-tone="warn">
-              <span>{{localization.targetPlan.tiles.quarterRows}}</span>
-              <b>{{counts().quarterRows - counts().quarterOpen}}/{{counts().quarterRows}}</b>
-            </div>
-            <div class="tile" data-tone="err">
-              <span>{{localization.targetPlan.tiles.quarterOpen}}</span
-              ><b>{{counts().quarterOpen}}</b>
-            </div>
-          } @else {
-            <div class="tile" data-tone="ok">
-              <span>{{localization.targetPlan.tiles.branch.replace('{year}', '' + store.year())}}</span>
-              <b>{{counts().branchSet}}/{{counts().kpis}}</b>
-            </div>
-            <div class="tile" data-tone="warn">
-              <span>{{localization.targetPlan.tiles.done}}</span
-              ><b>{{counts().yearDone}}/{{counts().kpis}}</b>
-            </div>
-            <div class="tile" data-tone="info">
-              <span>{{localization.targetPlan.tiles.missing}}</span
-              ><b>{{counts().missingCells}}</b>
-            </div>
-          }
-          @if (step() !== 'month') {
-            <div class="tile" data-tone="info">
-              <span>{{localization.targetPlan.tiles.suggested}}</span
-              ><b>{{suggestedCount()}}</b>
-            </div>
-          }
-        </section>
-
         @if (store.message(); as m) {
           <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
         }
@@ -339,11 +298,6 @@
               </button>
             </span>
             <span class="grow"></span>
-            @if (step() === 'year' && store.canShape()) {
-              <button type="button" class="tb" (click)="showWizard.set(true)">
-                {{localization.targetPlan.wizard.open}}
-              </button>
-            }
             @if (step() === 'year' && !store.isVersion()) {
               <span class="menu-anchor">
                 <button
@@ -468,18 +422,20 @@
                   </div>
                 }
               </span>
-              <button
-                type="button"
-                class="tb danger"
-                [disabled]="!suggestedCount() || !store.isDraft()"
-                (click)="clearSuggested()"
-              >
-                ✕
-                {{(step() === 'month'
-                    ? localization.targetPlan.monthStep.clearAll
-                    : localization.targetPlan.clearSuggested) +
-                    (suggestedCount() ? ' (' + suggestedCount() + ')' : '')}}
-              </button>
+              @if (suggestedCount()) {
+                <button
+                  type="button"
+                  class="tb danger"
+                  [disabled]="!store.isDraft()"
+                  (click)="clearSuggested()"
+                >
+                  ✕
+                  {{(step() === 'month'
+                      ? localization.targetPlan.monthStep.clearAll
+                      : localization.targetPlan.clearSuggested) +
+                      (suggestedCount() ? ' (' + suggestedCount() + ')' : '')}}
+                </button>
+              }
             }
             <button
               type="button"
@@ -539,8 +495,10 @@
               [filter]="filter()"
               [compareTwoYears]="store.prefs().compareTwoYears"
               (notify)="onNotify($event)"
+              (importFile)="openImport()"
+              (addBranchKpi)="showAddKpi.set(true)"
             />
-            @if (store.canShape()) {
+            @if (store.canShape() && view() === 'kpi') {
               <div class="add-row">
                 <button
                   type="button"
@@ -575,8 +533,8 @@
               <app-plan-version-review (applied)="closeVersion()" />
             } @else if (setup(); as state) {
               <app-publish-step
-                [branchYearId]="state.branchYearId!"
                 [year]="store.year()"
+                [kpis]="store.kpis()"
                 [setup]="state"
                 [departments]="departments()"
                 [publishing]="publishing()"
@@ -638,14 +596,6 @@
         </footer>
       }
 
-      @if (showWizard() && store.plan(); as plan) {
-        <app-plan-setup-wizard
-          [plan]="plan"
-          [moneyStep]="store.prefs().moneyStep"
-          (applied)="store.setPlan($event)"
-          (closed)="showWizard.set(false)"
-        />
-      }
       @if (showAddKpi() && store.plan(); as plan) {
         <app-plan-add-kpi-modal
           [year]="plan.year"
@@ -656,11 +606,11 @@
       }
 
       @if (showImport() && store.branchId()) {
-        <app-import-branch-target-modal
+        <app-plan-create-dialog
           [branchId]="store.branchId()!"
-          [year]="store.year()"
+          [importYear]="store.year()"
+          (created)="onImported()"
           (closed)="showImport.set(false)"
-          (committed)="onImported()"
         />
       }
 

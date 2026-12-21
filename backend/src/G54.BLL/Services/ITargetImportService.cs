@@ -9,10 +9,8 @@ namespace G54.BLL.Services;
 /// </summary>
 public interface ITargetImportService
 {
-    byte[] BuildTemplate(int year);
-
-    /// <summary>The template pre-filled with a year plan: its KPIs, the "Trạng thái KPI" column and the department sheet.</summary>
-    byte[] BuildTemplate(int year, YearPlanDto plan);
+    /// <summary>The workbook the branch fills in: an input sheet with every active KPI and the KPI dictionary it looks up.</summary>
+    byte[] BuildTemplate(KpiDictionaryDto dictionary);
 
     Task<TargetImportPreviewDto> PreviewAsync(Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken);
 

@@ -20,7 +20,11 @@ public static class BranchYearTargetFieldFormatRule
         var kpiCode = (data.KpiCodeRaw ?? string.Empty).Trim().ToUpperInvariant();
         data.KpiCode = kpiCode.Length > 0 ? kpiCode : null;
 
-        ParseDecimal(row, KpiTargetSheetReader.PreviousYearColumn, data.PreviousYearRaw, allowDash: true, value => data.PreviousYearValue = value);
+        // last year is only compared, never written: a look-up Excel has not calculated is no reason to refuse the row
+        if (data.PreviousYearRaw != KpiTargetSheetReader.FormulaNotCalculatedMarker)
+        {
+            ParseDecimal(row, KpiTargetSheetReader.PreviousYearColumn, data.PreviousYearRaw, allowDash: true, value => data.PreviousYearValue = value);
+        }
 
         if (string.Equals(data.YearRaw?.Trim(), "-", StringComparison.Ordinal))
         {

@@ -21,7 +21,8 @@ public sealed record TargetImportRowDto(
     IReadOnlyList<TargetImportErrorDto> Errors,
     IReadOnlyList<TargetImportErrorDto> Warnings);
 
-public sealed record TargetImportSummaryDto(int Total, int Valid, int Invalid, int Create, int Update, int Unchanged);
+/// <summary><c>NotAssigned</c> counts the KPIs left without a number: not given to the branch, neither valid nor invalid.</summary>
+public sealed record TargetImportSummaryDto(int Total, int Valid, int Invalid, int Create, int Update, int Unchanged, int NotAssigned);
 
 public sealed record TargetImportKpiNotInFileDto(string KpiCode, string KpiName);
 

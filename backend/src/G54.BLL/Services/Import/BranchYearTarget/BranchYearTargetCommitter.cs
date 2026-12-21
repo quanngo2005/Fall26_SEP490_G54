@@ -1,3 +1,4 @@
+using G54.BLL.Common.Exceptions;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
 
@@ -20,6 +21,7 @@ public sealed class BranchYearTargetCommitter(IUnitOfWork uow)
         BranchYearTargetContext context,
         CancellationToken ct)
     {
+        var yearPeriod = context.YearPeriod ?? throw new NotFoundException("Chưa có kỳ năm của kế hoạch này.");
         var created = 0;
         var updated = 0;
         var unchanged = 0;
@@ -41,7 +43,7 @@ public sealed class BranchYearTargetCommitter(IUnitOfWork uow)
                     Id = Guid.NewGuid(),
                     DepartmentId = context.Branch.Id,
                     KpiDefinitionId = kpi.Id,
-                    EvaluationPeriodId = context.YearPeriod.Id,
+                    EvaluationPeriodId = yearPeriod.Id,
                     ParentAssignmentId = null,
                     SplitDimension = null,
                     TargetValue = targetValue,
@@ -50,7 +52,7 @@ public sealed class BranchYearTargetCommitter(IUnitOfWork uow)
                     Status = TargetAssignmentStatus.Draft,
                     CreatedAt = now,
                     AssignedAt = now,
-                    EffectiveFrom = context.YearPeriod.StartDate,
+                    EffectiveFrom = yearPeriod.StartDate,
                 }, ct);
                 created++;
                 continue;

@@ -6,6 +6,7 @@ import { ApiResponse } from './api-response.model';
 import {
   PlanCellInput,
   PlanCompletion,
+  PlanDepartmentKpi,
   PlanMonthInput,
   PlanQuarterInput,
   PlanVersionDetail,
@@ -116,6 +117,23 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** `PUT year-plan/departments`: gives KPIs to departments (no number yet) or takes them back. */
+  updateDepartments(
+    branchId: string,
+    year: number,
+    add: PlanDepartmentKpi[],
+    remove: PlanDepartmentKpi[],
+  ): Observable<YearPlan> {
+    return this.http
+      .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/departments`, {
+        branchId,
+        year,
+        add,
+        remove,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   saveCells(branchId: string, year: number, cells: PlanCellInput[]): Observable<YearPlan> {
     return this.http
       .put<ApiResponse<YearPlan>>(`${this.url}/year-plan/cells`, { branchId, year, cells })
@@ -177,7 +195,7 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** `GET /import/template?year&branchId`: the workbook pre-filled with the plan's KPIs and department sheet. */
+  /** `GET /import/template?branchId&year`: the workbook to fill in with the numbers of the head office. */
   downloadTemplate(branchId: string, year: number): Observable<Blob> {
     return this.http.get(`${this.url}/import/template`, {
       params: new HttpParams().set('year', year).set('branchId', branchId),

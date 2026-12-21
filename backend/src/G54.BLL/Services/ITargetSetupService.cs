@@ -74,6 +74,12 @@ public interface ITargetSetupService
     /// <summary>Adds or removes KPIs of a DRAFT plan.</summary>
     Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>Gives KPIs of a DRAFT plan to departments (no number yet) or takes them back with their numbers.</summary>
+    Task<YearPlanDto> UpdateYearPlanDepartmentsAsync(UpdateYearPlanDepartmentsRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Every KPI of the catalogue with the branch numbers of the two years before (the import template).</summary>
+    Task<KpiDictionaryDto> GetKpiDictionaryAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Deletes a year that is still a DRAFT (its rows and saved versions); refused once published.</summary>
     Task DeleteYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken);
 

@@ -45,7 +45,7 @@ function plan(months: (number | null)[] = Array.from({ length: 12 }, () => 100))
     ...values,
     departments: [
       { departmentId: 'd1', eligible: true, headcount: 3, deptYearId: 'dy', ...values },
-      { departmentId: 'd2', eligible: true, headcount: 2, deptYearId: null, ...values },
+      { departmentId: 'd2', eligible: true, headcount: 2, deptYearId: 'dy2', ...values },
     ],
   };
   return {

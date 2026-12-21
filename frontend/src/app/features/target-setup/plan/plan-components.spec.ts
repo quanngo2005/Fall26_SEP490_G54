@@ -75,7 +75,7 @@ function samplePlan(
         departmentId: 'd1',
         eligible: true,
         headcount: 3,
-        deptYearId: null,
+        deptYearId: 'dy',
         year: { value: overrides.d1 ?? null, source: overrides.d1 == null ? null : 'USER' },
         quarters: noQuarters(),
         history: [hist(2026, 500, 600)],
@@ -84,7 +84,7 @@ function samplePlan(
         departmentId: 'd2',
         eligible: true,
         headcount: 2,
-        deptYearId: null,
+        deptYearId: 'dy',
         year: { value: overrides.d2 ?? null, source: overrides.d2 == null ? null : 'USER' },
         quarters: noQuarters(),
         history: [hist(2026, 400, 400)],
@@ -127,6 +127,7 @@ function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
     'get',
     'create',
     'updateKpis',
+    'updateDepartments',
     'saveCells',
     'saveQuarters',
     'downloadTemplate',
@@ -140,6 +141,7 @@ function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
   api.listDrafts.and.returnValue(of([]));
   api.saveCells.and.returnValue(of(plan));
   api.saveQuarters.and.returnValue(of(plan));
+  api.updateDepartments.and.returnValue(of(plan));
   return api;
 }
 
@@ -467,9 +469,9 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const cards = fixture.nativeElement.querySelectorAll('article.card');
     expect(cards.length).toBe(2);
     expect(cards[0].textContent).toContain('KH_MOI');
-    // one department left empty is not assigned the KPI: no "missing" badge, the count reads "assigned"
+    // a department that has the KPI without a number keeps it open
     expect(cards[0].querySelector('.rdot')).toBeNull();
-    expect(cards[0].textContent).toContain('phòng được giao');
+    expect(cards[0].textContent).toContain('Còn 1 phòng');
 
     fixture.componentInstance.openFirstPending();
     fixture.detectChanges();
@@ -601,6 +603,102 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     );
     expect(names.length).toBe(3);
     expect(names.slice(1)).toEqual(['Phòng Một', 'Phòng Hai']);
+  });
+
+  /** The sample plan with its KPIs given to no department. */
+  const notGiven = (): YearPlan => {
+    const plan = samplePlan();
+    return {
+      ...plan,
+      kpis: plan.kpis.map((k) => ({
+        ...k,
+        departments: k.departments.map((d) => ({ ...d, deptYearId: null, year: empty })),
+      })),
+    };
+  };
+
+  function deptView(plan: YearPlan, api = planApi(plan)) {
+    storeWith(plan, api);
+    const fixture = TestBed.createComponent(PlanYearComponent);
+    fixture.componentRef.setInput('view', 'dept');
+    fixture.detectChanges();
+    return { fixture, api, page: fixture.nativeElement as HTMLElement };
+  }
+
+  it('shows every department of a new year with no KPI, and lists the KPIs nobody has', () => {
+    const { fixture, page } = deptView(notGiven());
+    const cards = page.querySelectorAll('article.card');
+    expect(cards.length).toBe(3);
+    expect(cards[1].textContent).toContain('Chưa có KPI');
+    expect(page.querySelector('.reminder')?.textContent).toContain('2 KPI');
+
+    buttonIn(fixture, 'Xem 2 KPI').click();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.reminder li').length).toBe(2);
+  });
+
+  it('gives a department the KPIs it had last year', () => {
+    const { fixture, api } = deptView(notGiven());
+    buttonIn(fixture, 'Lấy theo 2026').click();
+    expect(api.updateDepartments).toHaveBeenCalledOnceWith(
+      'br1',
+      2027,
+      [
+        { kpiId: 'k1', departmentId: 'd1' },
+        { kpiId: 'k2', departmentId: 'd1' },
+      ],
+      [],
+    );
+  });
+
+  it('fills the empty numbers of one department only', () => {
+    const { fixture, api } = deptView(samplePlan());
+    buttonIn(fixture, 'Chia theo gợi ý').click();
+    const cells = api.saveCells.calls.mostRecent().args[2];
+    expect(cells.map((c) => [c.kpiId, c.departmentId])).toEqual([['k1', 'd1']]);
+    expect(cells[0].value).toBeGreaterThan(0);
+  });
+
+  it('gives the picked KPIs to several departments, skipping the pairs already given', () => {
+    const plan = notGiven();
+    plan.kpis[0].departments[1] = { ...plan.kpis[0].departments[1], deptYearId: 'dy' };
+    const { fixture, api, page } = deptView(plan);
+    [...page.querySelectorAll('article.card')][1].querySelectorAll('button').forEach((b) => {
+      if (b.textContent?.includes('Thêm KPI')) b.click();
+    });
+    fixture.detectChanges();
+    const modal = page.querySelector('app-plan-give-kpi-modal') as HTMLElement;
+    const boxes = modal.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(modal.textContent).toContain('Thêm KPI cho Phòng Một');
+    expect(buttonIn(fixture, 'Thêm 0 KPI cho 0 phòng').disabled).toBeTrue();
+
+    boxes[0].click(); // every KPI shown
+    boxes[3].click(); // every department
+    fixture.detectChanges();
+    buttonIn(fixture, 'Thêm 2 KPI cho 2 phòng').click();
+
+    expect(api.updateDepartments.calls.mostRecent().args[2]).toEqual([
+      { kpiId: 'k1', departmentId: 'd1' },
+      { kpiId: 'k2', departmentId: 'd1' },
+      { kpiId: 'k2', departmentId: 'd2' },
+    ]);
+    fixture.detectChanges();
+    expect(page.querySelector('app-plan-give-kpi-modal')).toBeNull();
+  });
+
+  it('does not offer a KPI nobody in the department works on', () => {
+    const plan = notGiven();
+    plan.kpis[1].departments[0] = { ...plan.kpis[1].departments[0], eligible: false };
+    const { fixture, page } = deptView(plan);
+    [...page.querySelectorAll('article.card')][1].querySelectorAll('button').forEach((b) => {
+      if (b.textContent?.includes('Thêm KPI')) b.click();
+    });
+    fixture.detectChanges();
+    const row = [...page.querySelectorAll('app-plan-give-kpi-modal .row')].find((r) =>
+      r.textContent?.includes('NPS'),
+    )!;
+    expect(row.querySelector('input')?.disabled).toBeTrue();
+    expect(row.textContent).toContain('Phòng không có nhân sự phụ trách');
   });
 
   it('only splits SUM KPIs by quarter and counts the fixed ones', () => {
@@ -775,7 +873,7 @@ describe('TargetPlanPageComponent', () => {
     expect(api.downloadTemplate).toHaveBeenCalledWith('br1', 2027);
     expect(click).toHaveBeenCalled();
     const link = click.calls.mostRecent().object as HTMLAnchorElement;
-    expect(link.download).toBe('KPI-Nam-Quy-2027-mau.xlsx');
+    expect(link.download).toBe('Mau-nhap-chi-tieu-2027.xlsx');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:plan');
   });
 
@@ -794,16 +892,16 @@ describe('TargetPlanPageComponent', () => {
   it('opens the Excel import of the branch year and reloads the plan after a commit', () => {
     const { fixture, api } = render(samplePlan());
 
-    menuItem(fixture, 'Excel', 'Import file Excel').click();
+    menuItem(fixture, 'Excel', 'Nhập từ Excel').click();
     fixture.detectChanges();
-    const modal = fixture.debugElement.query(By.css('app-import-branch-target-modal'));
+    const modal = fixture.debugElement.query(By.css('app-plan-create-dialog'));
     expect(modal).not.toBeNull();
-    expect(modal.componentInstance.branchId).toBe('br1');
-    expect(modal.componentInstance.year).toBe(2027);
+    expect(modal.componentInstance.branchId()).toBe('br1');
+    expect(modal.componentInstance.importYear()).toBe(2027);
 
-    modal.triggerEventHandler('committed');
+    modal.triggerEventHandler('created', 2027);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-import-branch-target-modal')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-plan-create-dialog')).toBeNull();
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 });

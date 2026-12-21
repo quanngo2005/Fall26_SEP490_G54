@@ -4,67 +4,58 @@ using G54.BLL.Services.Import.BranchYearTarget;
 
 namespace G54.UnitTests.Import;
 
-/// <summary>The template pre-filled from a year plan keeps the importable layout and adds the department sheet.</summary>
+/// <summary>The year-target template: an input sheet that looks its KPIs up in a dictionary of every KPI.</summary>
 public sealed class BranchYearTargetTemplatePrefillTests
 {
-    private static readonly Guid DeptA = Guid.NewGuid();
-    private static readonly Guid DeptB = Guid.NewGuid();
+    private static KpiDictionaryItemDto Kpi(string code, string unit, string aggregation, bool active = true, decimal? target = null, string? formula = null) =>
+        new(code, $"Tên {code}", "Kinh doanh", unit, formula, aggregation, "HIGHER_BETTER", "Định nghĩa", active,
+            [new KpiDictionaryYearDto(2025, 800_000_000m, 820_000_000m), new KpiDictionaryYearDto(2026, 900_000_000m, null)], target);
 
-    private static YearPlanDto Plan()
+    private static XLWorkbook Write() => new(new MemoryStream(BranchYearTargetTemplateWriter.Write(new KpiDictionaryDto("CN-HN", 2027,
+    [
+        Kpi("KPI_CASA", "VND", "SUM", target: 1_000_000_000m, formula: "Cuối kỳ − đầu kỳ"),
+        Kpi("KPI_OLD", "KH", "SUM", active: false),
+        Kpi("KPI_ACTIVE", "KH", "NO_AGGREGATION"),
+    ]))));
+
+    [Fact]
+    public void InputSheet_ListsTheActiveKpisUnderOneBandPerYear()
     {
-        YearPlanValueDto V(decimal? v) => new(v, v is null ? null : "USER");
-        var quarters = new[] { V(100m), V(200m), V(300m), V(400m) };
-        var history = new[] { new YearPlanHistoryDto(2026, 900m, 950m, [null, null, null, null], [null, null, null, null]) };
-        var sum = new YearPlanKpiDto(Guid.NewGuid(), "DU_NO", "Dư nợ", "VND", "SUM", "HIGHER_BETTER", "G", "Kinh doanh", Guid.NewGuid(), "DRAFT",
-            V(1000m), quarters, history,
-            [
-                new YearPlanDepartmentCellDto(DeptA, true, 3, Guid.NewGuid(), V(600m), quarters, []),
-                new YearPlanDepartmentCellDto(DeptB, false, 0, null, V(null), quarters, []),
-            ]);
-        var shared = new YearPlanKpiDto(Guid.NewGuid(), "TY_LE", "Tỷ lệ", "%", "NO_AGGREGATION", "LOWER_BETTER", "G", "Kinh doanh", Guid.NewGuid(), "DRAFT",
-            V(null), [V(null), V(null), V(null), V(null)], [], []);
-        return new YearPlanDto(Guid.NewGuid(), "CN-HN", 2027, true, "DRAFT", [2025, 2026],
-            [new YearPlanDepartmentDto(DeptA, "A", "Phòng A"), new YearPlanDepartmentDto(DeptB, "B", "Phòng B")], [sum, shared], []);
+        using var workbook = Write();
+        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.InputSheetName);
+
+        Assert.Equal("CN-HN", sheet.Cell(2, 2).GetString());
+        Assert.Equal(("Năm 2025", "Năm 2026", "Năm 2027"), (sheet.Cell(6, 5).GetString(), sheet.Cell(6, 8).GetString(), sheet.Cell(6, 11).GetString()));
+        Assert.Equal(("Mã KPI", "Chỉ tiêu", "So với 2026"), (sheet.Cell(7, 1).GetString(), sheet.Cell(7, 11).GetString(), sheet.Cell(7, 12).GetString()));
+        Assert.Equal(("KPI_CASA", "KPI_ACTIVE", ""), (sheet.Cell(8, 1).GetString(), sheet.Cell(9, 1).GetString(), sheet.Cell(10, 1).GetString()));
+        Assert.Equal(1000m, sheet.Cell(8, 11).GetValue<decimal>());
+        Assert.True(sheet.Cell(9, 11).IsEmpty());
     }
 
     [Fact]
-    public void Write_WithPlan_PrefillsTheKpisInTheImportLayout()
+    public void InputSheet_OnlyTheCodeAndTheNumberCanBeTyped()
     {
-        using var workbook = new XLWorkbook(new MemoryStream(BranchYearTargetTemplateWriter.Write(2027, Plan(), "CN-HN")));
-        var main = workbook.Worksheet(BranchYearTargetTemplateWriter.MainSheetName);
+        using var workbook = Write();
+        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.InputSheetName);
 
-        Assert.Equal("CN-HN", main.Cell(1, 2).GetString());
-        Assert.Equal("Năm 2027", main.Cell(4, 7).GetString());
-        Assert.Equal("Trạng thái KPI", main.Cell(4, 13).GetString());
-        Assert.Equal("DU_NO", main.Cell(5, 1).GetString());
-        Assert.Equal("HIGHER_BETTER", main.Cell(5, 4).GetString());
-        Assert.Equal(900m, main.Cell(5, 6).GetValue<decimal>());
-        Assert.Equal(1000m, main.Cell(5, 7).GetValue<decimal>());
-        Assert.Equal(400m, main.Cell(5, 11).GetValue<decimal>());
-        Assert.Equal("SUM", main.Cell(5, 12).GetString());
-        Assert.Equal("TY_LE", main.Cell(6, 1).GetString());
-        Assert.True(main.Cell(6, 7).IsEmpty());
+        Assert.True(sheet.Protection.IsProtected);
+        Assert.False(sheet.Cell(8, 1).Style.Protection.Locked);
+        Assert.False(sheet.Cell(8, 11).Style.Protection.Locked);
+        Assert.True(sheet.Cell(8, 2).Style.Protection.Locked);
+        Assert.Equal(2, sheet.DataValidations.Count());
     }
 
     [Fact]
-    public void Write_WithPlan_AddsTheDepartmentSheet()
+    public void DictionarySheet_HoldsEveryKpiWithItsFormulaAndPastYears()
     {
-        using var workbook = new XLWorkbook(new MemoryStream(BranchYearTargetTemplateWriter.Write(2027, Plan(), "CN-HN")));
-        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.DepartmentSheetName);
+        using var workbook = Write();
+        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.DictionarySheetName);
 
-        Assert.Equal("Phòng A", sheet.Cell(3, 5).GetString());
-        Assert.Equal("DU_NO", sheet.Cell(4, 1).GetString());
-        Assert.Equal(600m, sheet.Cell(4, 5).GetValue<decimal>());
-        Assert.Equal("-", sheet.Cell(4, 6).GetString());
-        Assert.True(sheet.Cell(5, 1).IsEmpty()); // the branch-wide KPI has no department numbers
-    }
-
-    [Fact]
-    public void Write_WithoutPlan_KeepsTheEmptyTemplate()
-    {
-        using var workbook = new XLWorkbook(new MemoryStream(BranchYearTargetTemplateWriter.Write(2027)));
-
-        Assert.Single(workbook.Worksheets);
-        Assert.True(workbook.Worksheet(1).Cell(5, 1).IsEmpty());
+        Assert.Equal("triệu VND", sheet.Cell(5, 4).GetString());
+        Assert.Equal("Cuối kỳ − đầu kỳ", sheet.Cell(5, 5).GetString());
+        Assert.Equal((800m, 820m, 900m), (sheet.Cell(5, 10).GetValue<decimal>(), sheet.Cell(5, 11).GetValue<decimal>(), sheet.Cell(5, 12).GetValue<decimal>()));
+        Assert.True(sheet.Cell(5, 13).IsEmpty());
+        Assert.Equal("Ngừng dùng", sheet.Cell(6, 9).GetString());
+        Assert.Equal(("Số cuối kỳ", "Không chia cho phòng"), (sheet.Cell(7, 5).GetString(), sheet.Cell(7, 6).GetString()));
     }
 }

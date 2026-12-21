@@ -31,9 +31,7 @@ public sealed class TargetImportService(
 {
     private const string AuditEntityName = "BranchYearTargetImport";
 
-    public byte[] BuildTemplate(int year) => BranchYearTargetTemplateWriter.Write(year);
-
-    public byte[] BuildTemplate(int year, YearPlanDto plan) => BranchYearTargetTemplateWriter.Write(year, plan, plan.BranchCode);
+    public byte[] BuildTemplate(KpiDictionaryDto dictionary) => BranchYearTargetTemplateWriter.Write(dictionary);
 
     public async Task<TargetImportPreviewDto> PreviewAsync(
         Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken)
@@ -51,13 +49,15 @@ public sealed class TargetImportService(
             Ratio(KpiTargetSheetReader.Q3Column), Ratio(KpiTargetSheetReader.Q4Column));
 
         var invalid = rows.Count(r => r.Action == "INVALID");
+        var notAssigned = rows.Count(r => r.IsNotAssigned);
         var summary = new TargetImportSummaryDto(
             rows.Count,
-            rows.Count - invalid,
+            rows.Count - invalid - notAssigned,
             invalid,
             rows.Count(r => r.Action == "CREATE"),
             rows.Count(r => r.Action == "UPDATE"),
-            rows.Count(r => r.Action == "UNCHANGED"));
+            rows.Count(r => r.Action == "UNCHANGED"),
+            notAssigned);
 
         return new TargetImportPreviewDto(
             fileName, branchId, year, summary, quarterRatios, kpisNotInFile, rows.Select(ToRowDto).ToList());
@@ -69,7 +69,8 @@ public sealed class TargetImportService(
         var (sheet, rows, context) = await AnalyzeAsync(branchId, year, file, userId, cancellationToken);
 
         // D9: partial import - the valid rows are written, the invalid ones are reported as skipped.
-        var valid = rows.Where(r => r.Errors.Count == 0).ToList();
+        var given = rows.Where(r => !r.IsNotAssigned).ToList();
+        var valid = given.Where(r => r.Errors.Count == 0).ToList();
         if (valid.Count == 0)
         {
             throw new BusinessRuleException(ErrorCodes.TargetImportNoValidRows, null, 422);
@@ -98,7 +99,7 @@ public sealed class TargetImportService(
 
         var tree = await targetSetupService.GetTreeAsync(branchId, year, null, userId, cancellationToken);
         var committed = result.Created + result.Updated + result.Unchanged;
-        return new TargetImportCommitResultDto(branchId, year, tree, committed, rows.Count - valid.Count, result.NeedsReview);
+        return new TargetImportCommitResultDto(branchId, year, tree, committed, given.Count - valid.Count, result.NeedsReview);
     }
 
     private async Task<(KpiTargetSheetResult Sheet, List<BranchYearTargetRow> Rows, BranchYearTargetContext Context)> AnalyzeAsync(

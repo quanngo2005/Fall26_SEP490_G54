@@ -167,7 +167,7 @@ public sealed partial class TargetSetupService
                     }
 
                     var deptQuarters = quarterPeriods.Select(q =>
-                        deptYear is null
+                        deptYear is null || IsEmptyValue(deptYear)
                             ? new YearPlanValueDto(null, null)
                             : additive ? PlanValue(tree.QuarterOf(deptYear.Id, q.Id)) : new YearPlanValueDto(deptYear.TargetValue, null)).ToList();
                     deptCells.Add(new YearPlanDepartmentCellDto(
@@ -486,30 +486,21 @@ public sealed partial class TargetSetupService
                 {
                     if (deptYear is not null)
                     {
-                        removed.AddRange(tree.WithDescendants([deptYear]));
-                        tree.Forget(deptYear);
+                        // the department keeps the KPI, without a number
+                        var below = tree.WithDescendants(tree.QuartersOf(deptYear.Id));
+                        below.ForEach(tree.Forget);
+                        removed.AddRange(below);
+                        deptYear.TargetValue = 0m;
+                        deptYear.ValueSource = TargetValueSources.Empty;
                     }
 
                     continue;
                 }
 
-                var oldValue = deptYear?.TargetValue;
+                var oldValue = deptYear is null || IsEmptyValue(deptYear) ? null : (decimal?)deptYear.TargetValue;
                 if (deptYear is null)
                 {
-                    deptYear = new TargetAssignment
-                    {
-                        Id = Guid.NewGuid(),
-                        ParentAssignmentId = row.Id,
-                        DepartmentId = deptId,
-                        KpiDefinitionId = row.KpiDefinitionId,
-                        EvaluationPeriodId = yearPeriod.Id,
-                        SplitDimension = TargetSplitDimension.Org,
-                        Status = TargetAssignmentStatus.Draft,
-                        Version = 1,
-                        CreatedAt = now,
-                        AssignedAt = now,
-                        EffectiveFrom = yearPeriod.StartDate,
-                    };
+                    deptYear = NewEmptyDepartmentYear(row, deptId, yearPeriod);
                     await uow.TargetAssignments.AddAsync(deptYear, ct);
                     tree.Remember(deptYear);
                 }
@@ -583,7 +574,7 @@ public sealed partial class TargetSetupService
             (input.Sources ?? []).ToList().ForEach(s => { if (s is not null) { NormalizeSource(s); } });
             if (input.DepartmentId is { } deptId)
             {
-                if (tree.DeptYearOf(row.Id, deptId) is null)
+                if (tree.DeptYearOf(row.Id, deptId) is not { } deptYear || IsEmptyValue(deptYear))
                 {
                     throw new ConflictException("Phòng chưa có số năm cho KPI này.", ErrorCodes.TargetQuartersNotReady);
                 }
@@ -1040,6 +1031,7 @@ public sealed partial class TargetSetupService
                     && t.ParentAssignmentId == null
                     && t.SplitDimension == null
                     && t.Status != TargetAssignmentStatus.Superseded
+                    && t.ValueSource != TargetValueSources.Empty
                     && kpiIds.Contains(t.KpiDefinitionId))
                 .Select(t => new { t.Id, t.KpiDefinitionId, t.TargetValue })
                 .ToListAsync(ct);
@@ -1053,6 +1045,7 @@ public sealed partial class TargetSetupService
                 .AsNoTracking()
                 .Where(t => t.ParentAssignmentId != null && rootIds.Contains(t.ParentAssignmentId.Value)
                     && t.SplitDimension == TargetSplitDimension.Org
+                    && t.ValueSource != TargetValueSources.Empty
                     && t.Status != TargetAssignmentStatus.Superseded)
                 .Select(t => new { t.Id, t.KpiDefinitionId, t.DepartmentId, t.TargetValue })
                 .ToListAsync(ct);
@@ -1173,7 +1166,8 @@ public sealed partial class TargetSetupService
 
         /// <summary>
         /// SUM KPIs add the values up; a RATIO KPI divides them by their denominators; other KPIs take the average of the values of the month, of the quarter (all its
-        /// values) and of the year (the quarter averages, as before months were kept).
+        /// values) and of the year (the quarter averages, as before months were kept). A NO_AGGREGATION KPI is a balance at the
+        /// end of the period: its latest month counts.
         /// </summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? dept, IReadOnlyList<int> years)
         {
@@ -1182,10 +1176,12 @@ public sealed partial class TargetSetupService
             {
                 var byMonth = Enumerable.Range(0, 12).Select(m => actuals.GetValueOrDefault((kpi.Id, dept, year, m))).ToList();
                 var months = byMonth.Select(a => a.ValueFor(kpi)).ToList();
-                var quarters = Enumerable.Range(0, 4).Select(q =>
-                    byMonth.Skip(q * 3).Take(3).Aggregate(default(ActualSum), (sum, a) => sum + a).ValueFor(kpi)).ToList();
+                var closing = kpi.AggregationType == KpiAggregationType.NoAggregation;
+                var quarters = Enumerable.Range(0, 4).Select(q => closing
+                    ? months.Skip(q * 3).Take(3).LastOrDefault(v => v is not null)
+                    : byMonth.Skip(q * 3).Take(3).Aggregate(default(ActualSum), (sum, a) => sum + a).ValueFor(kpi)).ToList();
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
-                decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
+                decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : closing ? present[^1] : Math.Round(present.Average(), 4);
                 decimal? target = targets.TryGetValue((kpi.Id, dept, year), out var t) ? t : null;
                 var targetQuarters = Enumerable.Range(0, 4)
                     .Select(q => quarterTargets.TryGetValue((kpi.Id, dept, year, q), out var v) ? (decimal?)v : null)

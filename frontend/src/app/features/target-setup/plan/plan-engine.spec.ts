@@ -4,6 +4,7 @@ import {
   DeptBasis,
   distribute,
   splitDepartments,
+  splitMonths,
   splitQuarters,
   suggestAverage,
   suggestBranch,
@@ -106,5 +107,65 @@ describe('plan-number', () => {
     expect(defaultPlanYear(new Date(2026, 11, 2))).toBe(2027);
     expect(defaultPlanYear(new Date(2026, 9, 1))).toBe(2027);
     expect(defaultPlanYear(new Date(2027, 2, 15))).toBe(2027);
+  });
+});
+
+const ramp = Array.from({ length: 12 }, (_, i) => i + 1);
+
+function history(
+  year: number,
+  target: number | null,
+  actualMonths: (number | null)[],
+): PlanHistory {
+  const quarters = [0, 1, 2, 3].map((q) =>
+    actualMonths.slice(q * 3, q * 3 + 3).reduce<number>((s, x) => s + (x ?? 0), 0),
+  );
+  return {
+    year,
+    target,
+    actual: quarters.reduce((s, x) => s + x, 0),
+    actualQuarters: quarters,
+    targetQuarters:
+      target === null ? [null, null, null, null] : [target / 4, target / 4, target / 4, target / 4],
+    actualMonths,
+    targetMonths: Array.from({ length: 12 }, () => (target === null ? null : target / 12)),
+  };
+}
+
+describe('plan engine additions', () => {
+  it("suggests the branch from the two-year average and splits by last year's quarter targets", () => {
+    const h = [
+      history(
+        2025,
+        600,
+        ramp.map(() => 50),
+      ),
+      history(2026, 780, ramp),
+    ];
+    expect(suggestBranch(h, 2026, 'AVG2', 10, 'HIGHER_BETTER', 1)).toBe(
+      Math.round(((600 + 78) / 2) * 1.1),
+    );
+    expect(splitQuarters(400, [history(2026, 400, ramp)], 2026, 'TARGET_PREV', 1)).toEqual([
+      100, 100, 100, 100,
+    ]);
+  });
+
+  it('splits a quarter into months by the same months last year, or not at all without history', () => {
+    expect(splitMonths(60, 1, [history(2026, null, ramp)], 2026, 'MONTH_PREV', 1)).toEqual([
+      10, 20, 30,
+    ]);
+    expect(splitMonths(60, 1, [history(2026, 120, ramp)], 2026, 'MONTH_TARGET_PREV', 1)).toEqual([
+      20, 20, 20,
+    ]);
+    const twoYears = [
+      history(
+        2025,
+        null,
+        ramp.map(() => 5),
+      ),
+      history(2026, null, ramp),
+    ];
+    expect(splitMonths(60, 1, twoYears, 2026, 'MONTH_AVG', 1)!.reduce((s, x) => s + x, 0)).toBe(60);
+    expect(splitMonths(60, 1, [], 2026, 'MONTH_PREV', 1)).toBeNull();
   });
 });

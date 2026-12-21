@@ -61,7 +61,7 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
-    public async Task SaveYearPlanCells_NullValue_ClearsTheCell()
+    public async Task SaveYearPlanCells_NullValue_ClearsTheNumberAndTheDepartmentKeepsTheKpi()
     {
         var f = await CreateAsync();
         var year = await AddYearAsync(f, 2028);
@@ -75,7 +75,9 @@ public sealed partial class TargetSetupServiceTests
 
         var kpi = Assert.Single(plan.Kpis);
         Assert.Null(kpi.Year.Value);
-        Assert.Null(kpi.Departments.Single(d => d.DepartmentId == deptA).DeptYearId);
+        var cell = kpi.Departments.Single(d => d.DepartmentId == deptA);
+        Assert.Null(cell.Year.Value);
+        Assert.NotNull(cell.DeptYearId);
     }
 
     [Fact]

@@ -27,7 +27,7 @@ const YEARS_AHEAD = 3;
  * SCR-STRAT-04 plan list (`/target-setup`): one row per year of the branch, the current year in
  * its own section.
  * The arrow next to the year (or the row) opens rows under it: progress, published versions, saved versions (open,
- * rename, delete) and "delete the year draft"; "Create plan" picks the year and KPI set.
+ * rename, delete) and "delete the year draft"; "Create plan" picks the year and the head-office file.
  */
 @Component({
   selector: 'app-target-plan-list-page',
@@ -238,10 +238,10 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
 
   // ---------------------------------------------------------------- rows
 
-  /** A new year opens on its setup wizard (KPIs per department, suggested numbers). */
+  /** A new year opens on its plan, where the KPIs are given to the departments. */
   protected onCreated(year: number): void {
     this.showCreate.set(false);
-    void this.router.navigate(['/target-setup', year], { queryParams: { wizard: 1 } });
+    void this.router.navigate(['/target-setup', year]);
   }
 
   /** 'done' when every KPI has it, 'part' when some do, '' when none (or no KPI). */

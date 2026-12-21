@@ -6,6 +6,11 @@ import { of, Subject, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { EvaluationService } from '../../../core/evaluation.service';
+import {
+  TargetImportCommitResult,
+  TargetImportPreview,
+} from '../../../core/target-assignment.models';
+import { TargetAssignmentService } from '../../../core/target-assignment.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import {
   PlanVersion,
@@ -407,12 +412,13 @@ describe('TargetPlanListPageComponent', () => {
     expect(options.some((o) => o.status === null)).toBeTrue();
 
     dialog.triggerEventHandler('created', 2028);
-    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028], { queryParams: { wizard: 1 } });
+    expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028]);
   });
 });
 
 describe('PlanCreateDialogComponent', () => {
   let api: jasmine.SpyObj<TargetPlanService>;
+  let targets: jasmine.SpyObj<TargetAssignmentService>;
   let periods: jasmine.SpyObj<EvaluationService>;
   let fixture: ComponentFixture<PlanCreateDialogComponent>;
   let created: number[];
@@ -422,9 +428,44 @@ describe('PlanCreateDialogComponent', () => {
     { year: 2028, status: null },
     { year: 2029, status: null },
   ];
+  const preview = (valid: number, invalid: number): TargetImportPreview => ({
+    fileName: 'a.xlsx',
+    branchId: 'br1',
+    year: 2028,
+    summary: {
+      total: 26,
+      valid,
+      invalid,
+      create: valid,
+      update: 0,
+      unchanged: 0,
+      notAssigned: 26 - valid - invalid,
+    },
+    quarterRatios: { q1: null, q2: null, q3: null, q4: null },
+    kpisNotInFile: [],
+    rows: Array.from({ length: invalid }, (_, i) => ({
+      rowNumber: 8 + i,
+      kpiCode: 'KPI_TRAINING',
+      kpiName: null,
+      unit: '%',
+      value: 120,
+      previousYearValue: null,
+      delta: null,
+      deltaPercent: null,
+      action: 'INVALID' as const,
+      errors: [{ column: 'Năm nay', code: 'TARGET_IMPORT_INVALID_VALUE', message: 'Quá 100%' }],
+      warnings: [],
+    })),
+  });
 
   beforeEach(() => {
     api = planApi();
+    targets = jasmine.createSpyObj<TargetAssignmentService>('TargetAssignmentService', [
+      'importPreview',
+      'importCommit',
+    ]);
+    targets.importPreview.and.returnValue(of(preview(20, 0)));
+    targets.importCommit.and.returnValue(of({ committed: 20 } as TargetImportCommitResult));
     periods = jasmine.createSpyObj<EvaluationService>('EvaluationService', ['createYearPeriods']);
     periods.createYearPeriods.and.returnValue(
       of({ yearPeriodId: 'p2028', year: 2028, createdCount: 5 }),
@@ -432,6 +473,7 @@ describe('PlanCreateDialogComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: TargetPlanService, useValue: api },
+        { provide: TargetAssignmentService, useValue: targets },
         { provide: EvaluationService, useValue: periods },
       ],
     });
@@ -442,55 +484,112 @@ describe('PlanCreateDialogComponent', () => {
     fixture.componentRef.setInput('initialYear', 2028);
     created = [];
     fixture.componentInstance.created.subscribe((y) => created.push(y));
-    fixture.detectChanges();
   });
 
-  it('shows years with a plan as disabled and counts the KPI sets of the picked year', () => {
-    const options = fixture.nativeElement.querySelectorAll(
-      'option',
-    ) as NodeListOf<HTMLOptionElement>;
+  const page = () => fixture.nativeElement as HTMLElement;
+  const submit = () => page().querySelector('.modal-footer .button-primary') as HTMLButtonElement;
+  function choose(name = 'hoi-so.xlsx', size = 2048): void {
+    const field = page().querySelector('input[type="file"]') as HTMLInputElement;
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(size)], name));
+    field.files = files.files;
+    field.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
+
+  it('shows years with a plan as disabled and reads the picked year again', () => {
+    fixture.detectChanges();
+    const options = page().querySelectorAll('option');
     expect(options[0].disabled).toBeTrue();
     expect(options[0].textContent).toContain('đã có kế hoạch');
     expect(options[1].selected).toBeTrue();
-    expect(api.get).toHaveBeenCalledWith('br1', 2028);
-    const cards = fixture.nativeElement.querySelectorAll('.set-card');
-    expect(cards[0].textContent).toContain('1 KPI');
-    expect(cards[1].textContent).toContain('2 KPI');
-  });
 
-  it('reloads the catalogue when another year is picked', () => {
-    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    const select = page().querySelector('select')!;
     select.value = '2029';
     select.dispatchEvent(new Event('change'));
-    expect(api.get).toHaveBeenCalledWith('br1', 2029);
+    expect(api.get.calls.allArgs()).toEqual([
+      ['br1', 2028],
+      ['br1', 2029],
+    ]);
   });
 
-  it('creates the year periods and the plan with the previous-year KPIs', () => {
-    const submit = Array.from(
-      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
-    ).find((b) => b.textContent?.includes('Tạo và bắt đầu chia'))!;
-    submit.click();
+  it('creates an empty plan with its year periods when there is no file', () => {
+    fixture.detectChanges();
+    submit().click();
 
     expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
-    expect(api.create).toHaveBeenCalledWith('br1', 2028, ['k1']);
+    expect(api.create).toHaveBeenCalledWith('br1', 2028, []);
+    expect(targets.importCommit).not.toHaveBeenCalled();
     expect(created).toEqual([2028]);
   });
 
-  it('lists the KPIs by group and creates the plan with the ones ticked', () => {
-    const boxes = fixture.nativeElement.querySelectorAll(
-      '.kpi-pick input',
-    ) as NodeListOf<HTMLInputElement>;
-    expect(boxes.length).toBe(2);
-    expect(boxes[0].checked).toBeTrue();
-    expect(boxes[1].checked).toBeFalse();
-    boxes[1].click();
+  it('checks the file as soon as it is chosen and creates the plan from it', () => {
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.kpi-pick').textContent).toContain('Đã chọn 2 KPI');
+    choose();
+    expect(targets.importPreview).toHaveBeenCalledWith('br1', 2028, jasmine.any(File));
+    expect(page().querySelector('.counts')?.textContent).toContain('6');
+    expect(submit().textContent).toContain('Tạo kế hoạch với 20 KPI');
 
-    const submit = Array.from(
-      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
-    ).find((b) => b.textContent?.includes('Tạo và bắt đầu chia'))!;
-    submit.click();
-    expect(api.create.calls.mostRecent().args[2].length).toBe(2);
+    submit().click();
+    expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2028, jasmine.any(File));
+    expect(api.create).not.toHaveBeenCalled();
+    expect(created).toEqual([2028]);
+  });
+
+  it('lists the rows to fix and offers the valid KPIs only', () => {
+    targets.importPreview.and.returnValue(of(preview(18, 2)));
+    fixture.detectChanges();
+    choose();
+    const rows = page().querySelectorAll('.rows li');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('Dòng 8');
+    expect(rows[0].textContent).toContain('Quá 100%');
+    expect(submit().textContent).toContain('Chỉ nhập 18 KPI hợp lệ');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(page().querySelector('.rows li')?.textContent).not.toContain('Quá 100%');
+  });
+
+  it('refuses a file that is not .xlsx or too large, and shows what the server refuses', () => {
+    fixture.detectChanges();
+    choose('hoi-so.csv');
+    expect(page().querySelector('.error')?.textContent).toContain('.xlsx');
+    choose('hoi-so.xlsx', 10 * 1024 * 1024 + 1);
+    expect(page().querySelector('.error')?.textContent).toContain('10 MB');
+    expect(targets.importPreview).not.toHaveBeenCalled();
+
+    targets.importPreview.and.returnValue(
+      throwError(() => new HttpErrorResponse({ status: 400, error: { message: 'Sai chi nhánh' } })),
+    );
+    choose();
+    expect(page().querySelector('.error')?.textContent).toContain('Sai chi nhánh');
+    expect(submit().textContent?.trim()).toBe('Tạo kế hoạch');
+  });
+
+  it('only imports into a draft year, and needs a file for it', () => {
+    fixture.componentRef.setInput('importYear', 2027);
+    fixture.detectChanges();
+    expect(page().querySelector('select')).toBeNull();
+    expect(submit().disabled).toBeTrue();
+
+    choose();
+    expect(submit().textContent).toContain('Nhập 20 KPI');
+    submit().click();
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File));
+    expect(periods.createYearPeriods).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog open with the reason when saving fails', () => {
+    targets.importCommit.and.returnValue(
+      throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Đã phát hành' } })),
+    );
+    fixture.detectChanges();
+    choose();
+    submit().click();
+    fixture.detectChanges();
+    expect(created).toEqual([]);
+    expect(page().querySelector('.body > .error')?.textContent).toContain('Đã phát hành');
   });
 });

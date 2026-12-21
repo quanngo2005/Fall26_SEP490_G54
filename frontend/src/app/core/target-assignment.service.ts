@@ -4,7 +4,6 @@ import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
-  KpiAllocation,
   PublishResult,
   TargetAssignment,
   TargetAssignmentFilter,
@@ -52,32 +51,11 @@ export class TargetAssignmentService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** `GET /target-assignments/import/template?year`: downloads the blank workbook. */
-  downloadTemplate(year: number): Observable<Blob> {
-    return this.http.get(`${this.url}/import/template`, {
-      params: new HttpParams().set('year', year),
-      responseType: 'blob',
-    });
-  }
-
   /** `GET /target-assignments/setup?branchId&year`: wizard state and completion counts (phase 2). */
   getSetup(branchId: string, year: number): Observable<TargetSetup> {
     const params = new HttpParams().set('branchId', branchId).set('year', year);
     return this.http
       .get<ApiResponse<TargetSetup>>(`${this.url}/setup`, { params })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /**
-   * `GET /target-assignments/{branchYearId}/allocations`: every allocatable KPI's department allocation in one
-   * call (matrix view), ordered by KPI group code then KPI code. Omits ratio KPIs and KPIs whose quarter split
-   * is not ready yet.
-   */
-  getAllAllocations(branchYearId: string): Observable<KpiAllocation[]> {
-    return this.http
-      .get<ApiResponse<KpiAllocation[]>>(
-        `${this.url}/${encodeURIComponent(branchYearId)}/allocations`,
-      )
       .pipe(map((response) => this.unwrap(response)));
   }
 

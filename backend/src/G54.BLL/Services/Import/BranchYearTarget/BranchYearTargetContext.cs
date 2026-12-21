@@ -7,7 +7,8 @@ public sealed class BranchYearTargetContext
 {
     public required Department Branch { get; init; }
 
-    public required EvaluationPeriod YearPeriod { get; init; }
+    /// <summary>Null for a year with no period yet: the file can be previewed, not committed.</summary>
+    public required EvaluationPeriod? YearPeriod { get; init; }
 
     public required Dictionary<string, KpiDefinition> KpiByCode { get; init; }
 

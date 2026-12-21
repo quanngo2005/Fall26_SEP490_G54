@@ -12,7 +12,7 @@ import { TargetAssignmentService } from '../../../core/target-assignment.service
 import { PlanVersionDetail } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { ImportBranchTargetModalComponent } from '../import-branch-target-modal/import-branch-target-modal.component';
+import { PlanCreateDialogComponent } from '../list/plan-create-dialog.component';
 import { fetchAllPages } from '../../../core/period.utils';
 import { PublishStepComponent } from '../publish-step/publish-step.component';
 import {
@@ -32,7 +32,6 @@ import { PlanQuarterComponent } from './plan-quarter.component';
 import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
 import { PlanProgressComponent } from './plan-progress.component';
 import { PlanVersionReviewComponent } from './plan-version-review.component';
-import { PlanSetupWizardComponent } from './plan-setup-wizard.component';
 import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
@@ -43,7 +42,7 @@ const NO_BRANCH = 'NO_BRANCH';
 
 /**
  * SCR-STRAT-04 (year plan, D1): the BM sets the year of the branch and of every department, then the quarters, then
- * publishes. Replaces the import → quarter split → allocation wizard. Cards per KPI or per department, red dots for
+ * publishes. Cards per KPI or per department, red dots for
  * what is still empty, Excel-like grids, suggestions from the plan engine. Plans are created, listed and their saved
  * versions managed on the plan list (`/target-setup`); `?version=<id>` opens a saved version after loading.
  */
@@ -55,12 +54,11 @@ const NO_BRANCH = 'NO_BRANCH';
     PlanAddKpiModalComponent,
     PlanProgressComponent,
     PlanVersionReviewComponent,
-    PlanSetupWizardComponent,
     PlanYearComponent,
     PlanQuarterComponent,
     PlanMonthComponent,
     PublishStepComponent,
-    ImportBranchTargetModalComponent,
+    PlanCreateDialogComponent,
   ],
   providers: [TargetPlanStore],
   templateUrl: './target-plan-page.component.html',
@@ -107,8 +105,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   protected readonly modes = ['progress', 'plan'] as const;
   /** Saved version to open once the plan is loaded (`?version=` from the plan list). */
   private pendingVersion: string | null = null;
-  /** Opened once after a new year is created from the list (`?wizard=1`) or from the toolbar. */
-  protected readonly showWizard = signal(false);
 
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'month', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
@@ -161,10 +157,13 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
         dept: scopes.size,
       };
     }
-    const branchEmpty = kpis.some((k) => k.year.value === null);
     return {
       kpi: kpis.filter((k) => !this.store.yearDone(k)).length,
-      dept: branchEmpty ? 1 : 0,
+      dept: [null, ...this.store.departments().map((d) => d.id)].filter((scope) =>
+        kpis.some((k) =>
+          scope === null ? k.year.value === null : this.store.missingDepts(k).includes(scope),
+        ),
+      ).length,
     };
   });
 
@@ -206,7 +205,6 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   ngOnInit(): void {
     this.pendingVersion = this.route.snapshot.queryParamMap.get('version');
-    this.showWizard.set(this.route.snapshot.queryParamMap.get('wizard') === '1');
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const year = Number(params.get('year'));
       this.yearParam.set(Number.isInteger(year) && year > 0 ? year : null);
@@ -296,8 +294,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           this.store.loadDrafts();
           this.loading.set(false);
           this.openPendingVersion();
-          this.showWizard.update((open) => open && plan.status === 'DRAFT' && plan.kpis.length > 0);
-          this.openEmptyYearByDepartment();
+          this.openNewYearByDepartment();
           this.step.set(
             this.yearDone()
               ? this.quarterDone()
@@ -324,10 +321,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
       });
   }
 
-  /** A year started with no KPI has nothing to pick per KPI: it opens on the department view. */
-  private openEmptyYearByDepartment(): void {
+  /** A draft with KPIs no department has yet opens on the department view, where they are given out. */
+  private openNewYearByDepartment(): void {
     const plan = this.store.plan();
-    if (plan?.status === 'DRAFT' && plan.kpis.length === 0) {
+    if (plan?.status === 'DRAFT' && (!plan.kpis.length || this.store.unassignedKpis().length)) {
       this.view.set('dept');
     }
   }
@@ -496,7 +493,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url;
-          link.download = `KPI-Nam-Quy-${year}-mau.xlsx`;
+          link.download = `Mau-nhap-chi-tieu-${year}.xlsx`;
           link.click();
           URL.revokeObjectURL(url);
         },

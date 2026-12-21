@@ -22,6 +22,7 @@ public sealed partial class EmployeePlanService
                 && t.SplitDimension == TargetSplitDimension.Org
                 && t.EmployeeId == null
                 && t.ParentAssignmentId != null
+                && t.ValueSource != TargetValueSources.Empty
                 && t.Status != TargetAssignmentStatus.Superseded)
             .ToListAsync(ct);
         deptYears = deptYears.OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code).ToList();

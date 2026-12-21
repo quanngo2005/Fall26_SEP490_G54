@@ -17,22 +17,59 @@ INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, unit, agg
  ('5eed0000-0000-0000-0005-00000000010d', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CROSS_SELL', 'Số sản phẩm bình quân / KH', 'Tổng sản phẩm đang dùng / số KH active', 'SP/KH', 'AVG', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-00000000010e', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CHURN', 'Tỷ lệ KH rời bỏ', 'KH đóng toàn bộ tài khoản / KH đầu kỳ', '%', 'AVG', 'LOWER_BETTER'),
  ('5eed0000-0000-0000-0005-00000000010f', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CARD_DEBIT', 'Thẻ ghi nợ phát hành', 'Thẻ debit đã kích hoạt', 'thẻ', 'SUM', 'HIGHER_BETTER'),
- ('5eed0000-0000-0000-0005-000000000110', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CARD_CREDIT', 'Thẻ tín dụng phát hành', 'Thẻ tín dụng phát hành, quy đổi theo hệ số hạng thẻ (BR-33/BR-48)', 'thẻ', 'SUM', 'HIGHER_BETTER'),
+ ('5eed0000-0000-0000-0005-000000000110', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CARD_CREDIT', 'Thẻ tín dụng phát hành', 'Thẻ tín dụng phát hành, quy đổi theo hệ số hạng thẻ', 'thẻ', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000111', '5eed0000-0000-0000-0003-00000000000a', 'KPI_EBANK_ACTIVE', 'Kích hoạt eBanking', 'KH đăng nhập eBanking lần đầu', 'KH', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000112', '5eed0000-0000-0000-0003-00000000000a', 'KPI_INSURANCE_CNT', 'Hợp đồng bảo hiểm bán mới', 'HĐ bảo hiểm đã phát hành', 'HĐ', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000113', '5eed0000-0000-0000-0003-00000000000a', 'KPI_AUTO_SAVING', 'Đăng ký dịch vụ sinh lời tự động', 'KH đăng ký tính năng sinh lời tự động', 'KH', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000114', '5eed0000-0000-0000-0003-00000000000b', 'KPI_CSAT', 'Điểm hài lòng bình quân', 'Bình quân điểm khảo sát sau giao dịch', 'điểm/5', 'AVG', 'HIGHER_BETTER'),
- ('5eed0000-0000-0000-0005-000000000115', '5eed0000-0000-0000-0003-00000000000b', 'KPI_1STAR_RATE', 'Tỷ lệ đánh giá 1 sao', 'Số đánh giá 1 sao / tổng đánh giá (BR-17)', '%', 'AVG', 'LOWER_BETTER'),
+ ('5eed0000-0000-0000-0005-000000000115', '5eed0000-0000-0000-0003-00000000000b', 'KPI_1STAR_RATE', 'Tỷ lệ đánh giá 1 sao', 'Số đánh giá 1 sao / tổng đánh giá', '%', 'AVG', 'LOWER_BETTER'),
  ('5eed0000-0000-0000-0005-00000000011b', '5eed0000-0000-0000-0003-00000000000c', 'KPI_RISK_SEVERE', 'Sự kiện rủi ro nghiêm trọng', 'RiskEvent mức nghiêm trọng do QA ghi nhận', 'vụ', 'SUM', 'LOWER_BETTER'),
- ('5eed0000-0000-0000-0005-00000000011c', '5eed0000-0000-0000-0003-00000000000c', 'KPI_TRAINING', 'Hoàn thành đào tạo bắt buộc', 'Nhân viên hoàn thành khoá AML/tuân thủ (BR-44)', '%', 'AVG', 'HIGHER_BETTER'),
+ ('5eed0000-0000-0000-0005-00000000011c', '5eed0000-0000-0000-0003-00000000000c', 'KPI_TRAINING', 'Hoàn thành đào tạo bắt buộc', 'Nhân viên hoàn thành khoá AML/tuân thủ', '%', 'AVG', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-00000000011d', '5eed0000-0000-0000-0003-00000000000a', 'KPI_LOAN_DISB', 'Giải ngân từ khách hàng do Sales giới thiệu', 'Giải ngân từ KH do Sales giới thiệu (qua file đối soát)', 'VND', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-00000000011e', '5eed0000-0000-0000-0003-00000000000a', 'KPI_FX_FEE', 'Thu phí kinh doanh ngoại hối', 'Phí mua bán và chuyển đổi ngoại tệ', 'VND', 'SUM', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000122', '5eed0000-0000-0000-0003-00000000000a', 'KPI_CARD_ACTIVE', 'Tỷ lệ thẻ kích hoạt', 'Kích hoạt thẻ trên app, chặn mở thẻ ảo', '%', 'RATIO', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000123', '5eed0000-0000-0000-0003-00000000000a', 'KPI_QR', 'Mở QR thanh toán', 'QR nhận tiền cho hộ kinh doanh', 'QR', 'SUM', 'HIGHER_BETTER'),
- ('5eed0000-0000-0000-0005-000000000124', '5eed0000-0000-0000-0003-00000000000a', 'KPI_LEAD_CONV', 'Tỷ lệ chuyển đổi lead', 'Lead chiến dịch (campaign customers); bỏ HANDOVER khỏi định nghĩa', '%', 'RATIO', 'HIGHER_BETTER'),
+ ('5eed0000-0000-0000-0005-000000000124', '5eed0000-0000-0000-0003-00000000000a', 'KPI_LEAD_CONV', 'Tỷ lệ chuyển đổi lead', 'Lead chiến dịch (campaign customers)', '%', 'RATIO', 'HIGHER_BETTER'),
  ('5eed0000-0000-0000-0005-000000000125', '5eed0000-0000-0000-0003-00000000000b', 'KPI_COMPLAINT', 'Khiếu nại hợp lệ', 'Risk event do QA ghi nhận', 'vụ', 'SUM', 'LOWER_BETTER'),
- ('5eed0000-0000-0000-0005-000000000126', '5eed0000-0000-0000-0003-00000000000c', 'KPI_DOC_COMPLIANCE', 'Hồ sơ đúng quy trình', 'Hồ sơ mở TK / phát hành thẻ đủ KYC (thay TUAN_THU)', '%', 'RATIO', 'HIGHER_BETTER')
+ ('5eed0000-0000-0000-0005-000000000126', '5eed0000-0000-0000-0003-00000000000c', 'KPI_DOC_COMPLIANCE', 'Hồ sơ đúng quy trình', 'Hồ sơ mở TK / phát hành thẻ đủ KYC', '%', 'RATIO', 'HIGHER_BETTER')
 ON CONFLICT DO NOTHING;
+
+-- How each KPI is calculated, shown in the year-target template. A formula entered on the KPI screen is kept.
+UPDATE kpi_definition k
+SET formula = v.formula
+FROM (VALUES
+    ('KPI_DOC_COMPLIANCE', 'Hồ sơ đủ KYC ÷ Tổng hồ sơ × 100'),
+    ('KPI_RISK_SEVERE', 'Tổng số sự kiện rủi ro nghiêm trọng trong năm'),
+    ('KPI_TRAINING', 'NV hoàn thành khoá ÷ Tổng NV × 100, trung bình các tháng'),
+    ('KPI_ACC_OPEN', 'Tổng TK mở mới có giao dịch trong 30 ngày'),
+    ('KPI_ACTIVE_CUST', 'Số KH có ít nhất 1 giao dịch trong 90 ngày'),
+    ('KPI_AUTO_SAVING', 'Tổng KH đăng ký trong năm'),
+    ('KPI_CARD_ACTIVE', 'Thẻ đã kích hoạt ÷ Thẻ đã phát hành × 100'),
+    ('KPI_CARD_CREDIT', 'Tổng (số thẻ × hệ số hạng thẻ)'),
+    ('KPI_CARD_DEBIT', 'Tổng thẻ ghi nợ đã kích hoạt'),
+    ('KPI_CASA', 'Số dư không kỳ hạn cuối kỳ − đầu kỳ'),
+    ('KPI_CHURN', 'KH đóng hết TK ÷ KH đầu kỳ × 100, trung bình các tháng'),
+    ('KPI_CROSS_SELL', 'Sản phẩm đang dùng ÷ KH hoạt động, trung bình các tháng'),
+    ('KPI_EBANK_ACTIVE', 'Tổng KH đăng nhập eBanking lần đầu'),
+    ('KPI_FEE_CARD', 'Phí phát hành + thường niên + giao dịch thẻ'),
+    ('KPI_FX_FEE', 'Tổng phí mua bán và chuyển đổi ngoại tệ'),
+    ('KPI_INSURANCE', 'Tổng hoa hồng hợp đồng đã xác minh'),
+    ('KPI_INSURANCE_CNT', 'Tổng hợp đồng bảo hiểm đã phát hành'),
+    ('KPI_LEAD_CONV', 'Lead thành khách hàng ÷ Tổng lead × 100'),
+    ('KPI_LOAN_DISB', 'Tổng tiền giải ngân từ KH do Sales giới thiệu'),
+    ('KPI_NEW_CUST', 'Tổng KH cá nhân mới mở mã CIF'),
+    ('KPI_NFI', 'Tổng phí dịch vụ thu được'),
+    ('KPI_QR', 'Tổng QR nhận tiền mở cho hộ kinh doanh'),
+    ('KPI_TERM_DEP', 'Tổng giá trị sổ tiết kiệm mở mới'),
+    ('KPI_1STAR_RATE', 'Đánh giá 1 sao ÷ Tổng đánh giá × 100, trung bình các tháng'),
+    ('KPI_COMPLAINT', 'Tổng khiếu nại hợp lệ trong năm'),
+    ('KPI_CSAT', 'Tổng điểm khảo sát ÷ Số lượt khảo sát, trung bình các tháng')) AS v(code, formula)
+WHERE k.code = v.code AND k.formula IS NULL;
+
+-- Internal notes that older seeds left in the descriptions.
+UPDATE kpi_definition
+SET description = regexp_replace(description, '( \((BR-[^)]*|thay TUAN_THU)\)|; bỏ HANDOVER khỏi định nghĩa)$', '')
+WHERE description ~ '( \((BR-[^)]*|thay TUAN_THU)\)|; bỏ HANDOVER khỏi định nghĩa)$';
 
 -- Point-based scoring: volume KPIs (SUM, higher is better) score transaction points against the baseline; points above
 -- 110% of the baseline are cut and flag the incentive. Quality and ratio KPIs earn the standard points.

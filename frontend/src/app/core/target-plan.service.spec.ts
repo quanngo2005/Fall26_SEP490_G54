@@ -159,7 +159,16 @@ describe('TargetPlanService', () => {
     request.flush({ success: true, data: plan });
   });
 
-  it('downloads the pre-filled template', () => {
+  it('gives KPIs to departments and takes them back', () => {
+    const add = [{ kpiId: 'k', departmentId: 'd' }];
+    service.updateDepartments('b', 2027, add, []).subscribe();
+    const request = http.expectOne(`${base}/year-plan/departments`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ branchId: 'b', year: 2027, add, remove: [] });
+    request.flush({ success: true, data: plan });
+  });
+
+  it('downloads the template to fill in', () => {
     service.downloadTemplate('b', 2027).subscribe();
     const request = http.expectOne(`${base}/import/template?year=2027&branchId=b`);
     expect(request.request.responseType).toBe('blob');

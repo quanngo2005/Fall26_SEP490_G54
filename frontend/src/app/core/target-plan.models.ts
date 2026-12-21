@@ -48,6 +48,7 @@ export interface PlanDepartmentCell {
   departmentId: string;
   eligible: boolean;
   headcount: number;
+  /** Null while the department does not have the KPI. */
   deptYearId: string | null;
   year: PlanValue;
   quarters: PlanValue[];
@@ -191,6 +192,14 @@ export interface PlanSnapshot {
   kpiIds: string[];
   cells: PlanCellInput[];
   quarters: PlanQuarterInput[];
+  /** The departments of each KPI, with or without a number. */
+  departments: PlanDepartmentKpi[];
+}
+
+/** A KPI given to a department. */
+export interface PlanDepartmentKpi {
+  kpiId: string;
+  departmentId: string;
 }
 
 /** A number of a version: `applied` is the value in effect; `editable` false for a closed period. */

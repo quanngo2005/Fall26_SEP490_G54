@@ -1,0 +1,70 @@
+@let text = localization.targetPlan.file;
+<div class="head">
+  <span>{{text.label}}</span>
+  <button type="button" class="link" (click)="downloadTemplate()">
+    {{text.template.replace('{year}', '' + year())}}
+  </button>
+</div>
+<div class="picked">
+  <svg viewBox="0 0 24 28" width="24" height="28" fill="none" aria-hidden="true">
+    <path d="M2 1h13l7 7v19H2z" fill="#ecfdf5" stroke="#059669" stroke-width="1.4" />
+    <path d="M8 13l8 9M16 13l-8 9" stroke="#059669" stroke-width="1.8" />
+  </svg>
+  @if (file(); as f) {
+    <span class="name"
+      >{{f.name}}<small>{{size(f)}}</small></span
+    >
+    <button type="button" class="link" (click)="clear()">{{text.remove}}</button>
+  } @else {
+    <span class="name"
+      >{{text.none}}<small>{{needed() ? text.limits : text.noneHint}}</small></span
+    >
+  }
+  <label class="link">
+    {{file() ? text.change : text.choose}}
+    <input
+      #field
+      type="file"
+      accept=".xlsx"
+      [attr.aria-label]="text.choose"
+      (change)="pick(field)"
+    />
+  </label>
+</div>
+
+@if (checking()) {
+  <p class="muted" role="status">{{text.checking}}</p>
+}
+@if (error(); as message) {
+  <p class="error" role="alert">{{message}}</p>
+}
+@if (preview(); as p) {
+  <div class="counts" role="status">
+    <div>
+      <b>{{p.summary.valid}}</b
+      >{{text.valid}}
+    </div>
+    <div>
+      <b>{{p.summary.notAssigned}}</b
+      >{{text.notAssigned}}
+    </div>
+    <div>
+      <b>{{p.summary.invalid}}</b
+      >{{text.invalid}}
+    </div>
+  </div>
+  @if (invalidRows().length) {
+    <div class="rows">
+      <p>{{text.fixRows.replace('{n}', '' + invalidRows().length)}}</p>
+      <ul>
+        @for (row of invalidRows(); track row.rowNumber) {
+          <li>
+            <span>{{text.row.replace('{n}', '' + row.rowNumber)}}</span>
+            <b>{{row.kpiCode}}</b>
+            <em>{{errorText(row.errors[0].code, row.errors[0].message)}}</em>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+}

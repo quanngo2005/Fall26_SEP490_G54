@@ -42,31 +42,32 @@ public sealed class TargetAssignmentControllerTests
     }
 
     [Fact]
-    public async Task GetImportTemplate_ReturnsFileContentResultWithTemplateBytes()
+    public async Task GetImportTemplate_BuildsTheWorkbookFromTheKpiDictionaryOfTheBranch()
     {
+        var dictionary = new KpiDictionaryDto("CN-HN", 2027, []);
         var importService = new StubTargetImportService { TemplateBytes = [1, 2, 3] };
-        var controller = CreateController(importService: importService);
+        var controller = CreateController(importService: importService, setupService: new StubTargetSetupService { DictionaryResult = dictionary });
 
-        var result = await controller.GetImportTemplate(2026, null, CancellationToken.None);
+        var result = await controller.GetImportTemplate(Guid.NewGuid(), 2027, CancellationToken.None);
 
         var fileResult = Assert.IsType<FileContentResult>(result);
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileResult.ContentType);
-        Assert.Equal("KPI-Nam-Quy-2026-mau.xlsx", fileResult.FileDownloadName);
+        Assert.Equal("Mau-nhap-chi-tieu-2027.xlsx", fileResult.FileDownloadName);
         Assert.Equal([1, 2, 3], fileResult.FileContents);
+        Assert.Same(dictionary, importService.LastDictionary);
     }
 
     [Fact]
-    public async Task GetImportTemplate_WithBranch_PrefillsTheTemplateFromTheYearPlan()
+    public async Task UpdateYearPlanDepartments_ForwardsTheRequestAndWrapsThePlan()
     {
         var plan = new YearPlanDto(Guid.NewGuid(), "CN-HN", 2027, true, "DRAFT", [2025, 2026], [], [], []);
-        var importService = new StubTargetImportService { TemplateBytes = [9] };
-        var controller = CreateController(importService: importService, setupService: new StubTargetSetupService { YearPlanResult = plan });
+        var setup = new StubTargetSetupService { YearPlanResult = plan };
+        var request = new UpdateYearPlanDepartmentsRequest(plan.BranchId, 2027, [new YearPlanDepartmentKpiInput(Guid.NewGuid(), Guid.NewGuid())], null);
 
-        var result = await controller.GetImportTemplate(2027, plan.BranchId, CancellationToken.None);
+        var result = await CreateController(setupService: setup).UpdateYearPlanDepartments(request, CancellationToken.None);
 
-        var fileResult = Assert.IsType<FileContentResult>(result);
-        Assert.Equal("KPI-Nam-Quy-2027-mau.xlsx", fileResult.FileDownloadName);
-        Assert.Same(plan, importService.LastTemplatePlan);
+        Assert.Same(plan, Assert.IsType<ApiResponse<YearPlanDto>>(Assert.IsType<OkObjectResult>(result.Result).Value).Data);
+        Assert.Same(request, setup.LastYearPlanRequest);
     }
 
     [Fact]
@@ -82,17 +83,6 @@ public sealed class TargetAssignmentControllerTests
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Same(plan, Assert.IsType<ApiResponse<YearPlanDto>>(ok.Value).Data);
         Assert.Same(request, setup.LastYearPlanRequest);
-    }
-
-    [Fact]
-    public async Task GetImportTemplate_WithoutBranch_KeepsTheEmptyTemplate()
-    {
-        var importService = new StubTargetImportService();
-        var controller = CreateController(importService: importService);
-
-        await controller.GetImportTemplate(2027, null, CancellationToken.None);
-
-        Assert.Null(importService.LastTemplatePlan);
     }
 
     [Fact]
@@ -142,7 +132,7 @@ public sealed class TargetAssignmentControllerTests
         var branchId = Guid.NewGuid();
         var preview = new TargetImportPreviewDto(
             "import.xlsx", branchId, 2026,
-            new TargetImportSummaryDto(10, 10, 0, 10, 0, 0),
+            new TargetImportSummaryDto(10, 10, 0, 10, 0, 0, 0),
             new TargetImportQuarterRatiosDto(25, 25, 25, 25),
             [],
             []);
@@ -267,13 +257,11 @@ public sealed class TargetAssignmentControllerTests
         public TargetImportPreviewDto PreviewResult { get; set; } = null!;
         public TargetImportCommitResultDto CommitResult { get; set; } = null!;
 
-        public byte[] BuildTemplate(int year) => TemplateBytes;
+        public KpiDictionaryDto? LastDictionary { get; private set; }
 
-        public YearPlanDto? LastTemplatePlan { get; private set; }
-
-        public byte[] BuildTemplate(int year, YearPlanDto plan)
+        public byte[] BuildTemplate(KpiDictionaryDto dictionary)
         {
-            LastTemplatePlan = plan;
+            LastDictionary = dictionary;
             return TemplateBytes;
         }
 
@@ -342,6 +330,17 @@ public sealed class TargetAssignmentControllerTests
         }
 
         public Task<YearPlanDto> UpdateYearPlanKpisAsync(UpdateYearPlanKpisRequest request, Guid userId, CancellationToken cancellationToken)
+        {
+            LastYearPlanRequest = request;
+            return Task.FromResult(YearPlanResult);
+        }
+
+        public KpiDictionaryDto DictionaryResult { get; set; } = null!;
+
+        public Task<KpiDictionaryDto> GetKpiDictionaryAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(DictionaryResult);
+
+        public Task<YearPlanDto> UpdateYearPlanDepartmentsAsync(UpdateYearPlanDepartmentsRequest request, Guid userId, CancellationToken cancellationToken)
         {
             LastYearPlanRequest = request;
             return Task.FromResult(YearPlanResult);

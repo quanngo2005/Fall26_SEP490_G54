@@ -19,7 +19,7 @@ columns, Q1-Q4 ratios). See `docs/design/BRANCH_YEAR_KPI_IMPORT_DESIGN.md` for t
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| `GET` | `/target-assignments/import/template?year` | none | 200, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| `GET` | `/target-assignments/import/template?branchId&year` | none | 200, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | `POST` | `/target-assignments/import/preview?branchId&year` | multipart `file` (.xlsx, max 10 MB, max 500 data rows) | 200 |
 | `POST` | `/target-assignments/import/commit?branchId&year` | multipart `file` (the same file as the preview) | 201 |
 | `GET` | `/target-assignments/setup?branchId&year` | none | 200 (phase 1 returns the step-1 state) |
@@ -33,6 +33,10 @@ Sheet named `KPI Năm-Quý *` (first sheet if none matches). Header row is found
 `^KPI_[A-Z0-9_]+$`; group/total/note rows are skipped. Formula cells use the file's cached value only (never
 recalculated); a needed cell with no cache is a row error (`TARGET_IMPORT_FORMULA_NOT_CALCULATED`).
 
+The downloaded template is read too: its `Chỉ tiêu` column is the one under the `Năm {year}` band of the row above. A `%`
+KPI takes 0-100; a cell shown as a percent (98%) is read as 98. A row with a code and no number is `NOT_ASSIGNED`:
+neither valid nor invalid, never written. A year with no period yet can be previewed; committing needs the period (404).
+
 ### `POST /import/preview?branchId&year`
 
 Request: multipart `file`. Response `data`:
@@ -42,7 +46,7 @@ Request: multipart `file`. Response `data`:
   "fileName": "KPI_Chi_nhanh_2026.xlsx",
   "branchId": "guid",
   "year": 2026,
-  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2 },
+  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2, "notAssigned": 0 },
   "quarterRatios": { "q1": 0.22, "q2": 0.24, "q3": 0.25, "q4": 0.29 },
   "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "..." } ],
   "rows": [
@@ -63,7 +67,7 @@ Request: multipart `file`. Response `data`:
 }
 ```
 
-`action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `INVALID`. A row with any entry in `errors` always has
+`action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `NOT_ASSIGNED`, `INVALID`. A row with any entry in `errors` always has
 `action = INVALID` and is excluded from commit (R8).
 
 ### `POST /import/commit?branchId&year`
@@ -74,17 +78,20 @@ transaction. 0 valid rows -> 422 `TARGET_IMPORT_NO_VALID_ROWS`, nothing written.
 (`branchId`, `year`, `targets: TargetNodeDto[]`) plus `committed`, `skipped`, and `needsReview` (true when any
 DRAFT child row was marked `NEEDS_REVIEW: re-imported`, G6). 201 on success.
 
-### `GET /import/template?year[&branchId]`
+### `GET /import/template?branchId&year`
 
-Workbook with the same layout as the sample file: ratio row 2, header row 4 with columns `Mã KPI, Tên KPI, Đơn vị,
-Chiều, Trọng số, Năm {year-1}, Năm {year}, Q1, Q2, Q3, Q4, Tổng hợp`, and a `Mã chi nhánh` cell.
+Workbook `Mau-nhap-chi-tieu-{year}.xlsx` with two sheets (21/12/2026; it replaces the sheet with the department numbers):
 
-With `branchId` the template is pre-filled from the branch's year plan: one row per KPI of the plan (code, name, unit,
-`Chiều` as `HIGHER_BETTER`/`LOWER_BETTER`/`ON_TARGET`, `Năm {year-1}` = last year's branch target, `Năm {year}` and the
-SUM quarters when already set, `Tổng hợp` as `SUM`/`AVG`/`RATIO`/`NO_AGGREGATION`), plus a trailing column
-`Trạng thái KPI` (the plan row status) and a second sheet `Phân bổ phòng ban` (header row 3: `Mã KPI, Tên KPI, Đơn vị,
-Năm {year}`, then one column per department of the branch; `-` where the department has no staff for the KPI).
-The import reader ignores both additions, so the file stays importable as is.
+- `Nhập chỉ tiêu`, the sheet that is read. Every ACTIVE KPI is listed; only `Mã KPI` and the `Chỉ tiêu` under the
+  `Năm {year}` band can be typed (filled with the branch number when the year already has one). Name, unit, formula,
+  target / actual / % reached of the two years before, the change against last year's actual and a check are formulas
+  looking the code up in the second sheet. A KPI left without a number is not given to the branch. Codes removed from
+  the list are shown beside it.
+- `Từ điển KPI`, read only: every ACTIVE, INACTIVE or ARCHIVED KPI with its formula (`kpi_definition.formula`, a text by
+  aggregation type when empty), how it is shared between departments, direction, definition and the past numbers.
+
+Money is typed in `triệu VND`. Percent KPIs are in percentage points (98 for 98%). Excel must have saved the file: the
+look-ups have no value before that (`TARGET_IMPORT_FORMULA_NOT_CALCULATED`).
 
 ### `GET /setup?branchId&year`
 
@@ -341,6 +348,7 @@ Phase 2 (branch-year, branch-quarter, dept-year `ORG`, dept-quarter `PERIOD`, al
 | `POST` | `/target-assignments/year-plan` | `{ "branchId", "year", "kpiIds": [guid] }` | 201 |
 | `DELETE` | `/target-assignments/year-plan?branchId&year` | none | 204; 409 `TARGET_INVALID_STATE` once any row is published or has actuals. Removes every row under the branch-year rows (any depth) and soft-deletes the saved versions in one transaction |
 | `PUT` | `/target-assignments/year-plan/kpis` | `{ "branchId", "year", "add": [guid], "remove": [guid] }` | 200 |
+| `PUT` | `/target-assignments/year-plan/departments` | `{ "branchId", "year", "add": [{ "kpiId", "departmentId" }], "remove": [{ "kpiId", "departmentId" }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/cells` | `{ "branchId", "year", "cells": [{ "kpiId", "departmentId": guid or null, "value": number or null, "source": "USER" or "SUGGESTED" or "IMPORTED" or null }] }` | 200 |
 | `PUT` | `/target-assignments/year-plan/quarters` | `{ "branchId", "year", "rows": [{ "kpiId", "departmentId": guid or null, "quarters": [4 × number or null], "sources": [4 × source or null] or null }] }` | 200 |
 | `GET` | `/target-assignments/year-plan/drafts?branchId&year` | none | 200 `[{ "id", "name", "updatedAt", "updatedByName" }]` |
@@ -417,7 +425,12 @@ Rules:
   the year). An AVG/RATIO KPI no department is staffed for keeps its branch number and does not block publishing.
 - Department cells need a department of the branch (422 `TARGET_DEPARTMENT_NOT_IN_BRANCH`) with staff for the KPI
   (headcount > 0 through evaluation profiles / work types at 01/01 of the year, 422 `TARGET_DEPARTMENT_NOT_ELIGIBLE`).
-  `value: null` deletes the department-year row and its quarters.
+  `value: null` clears the number and its quarters; the department keeps the KPI.
+- A department has a KPI when `deptYearId` is not null. `PUT /year-plan/departments` gives KPIs of the plan to departments
+  (`add`: a row with `value_source = 'EMPTY'`; a pair already given is left as it is) or takes them back (`remove`: the
+  row with everything below it). Same department checks as the cells; 404 for a KPI outside the plan, 409 once published,
+  400 for a NO_AGGREGATION KPI. Writing a number for a department gives it the KPI too. Publishing is blocked while a KPI
+  some department can work on has no department, or a department has a KPI without a number.
 - Quarters are only for SUM KPIs (400 otherwise). A department row needs its department year first (409
   `TARGET_QUARTERS_NOT_READY`). The branch quarters of a KPI split by department are recomputed as the department
   totals; a KPI with no department takes its branch quarters directly (`departmentId: null`, 400 when it has departments).
@@ -427,7 +440,7 @@ Rules:
   version, so it is not created twice) and
   422 `TARGET_IMPORT_KPI_INACTIVE` for an unknown or inactive KPI.
 - `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
-  by quarter (a team counts for its department; SUM KPIs add up, other KPIs average).
+  by quarter (a team counts for its department; SUM KPIs add up, NO_AGGREGATION KPIs take the latest month, other KPIs average).
 
 ## Year plan: months, progress and versions (BM, 13/12/2026)
 
