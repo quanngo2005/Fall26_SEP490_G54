@@ -556,7 +556,11 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     public async Task TwoBranchesPhoCoAndHoaLacAreSeededWithAccountsObjectivesAndQuotas()
     {
         var branches = await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'BRANCH' ORDER BY code");
-        Assert.Equal(["CN-HL=Chi nhánh Hoà Lạc", "CN-HN=Chi nhánh Phố Cổ"], branches);
+        Assert.Equal(["CN-HL=Hoà Lạc", "CN-HN=Phố Cổ"], branches);
+        var departments = await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'DEPARTMENT' ORDER BY code");
+        Assert.Equal(["CN-HL-TS=Phòng Kinh doanh Hoà Lạc", "CN-HN-TS=Phòng Kinh doanh Phố Cổ"], departments);
+        Assert.Equal(["0"], await QueryAsync("SELECT count(*)::text FROM department WHERE level_type = 'TEAM'"));
+        Assert.Equal(["4"], await QueryAsync("SELECT count(*)::text FROM department"));
 
         var hlAccounts = await QueryAsync("""
             SELECT a.username
@@ -687,34 +691,35 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^1]);
-        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^2]);
-        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^3]);
-        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^4]);
-        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^5]);
-        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^6]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^7]);
-        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^8]);
-        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^9]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^10]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^11]);
-        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^12]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^13]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^14]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^15]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^16]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^17]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^18]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^19]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^20]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^21]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^22]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^23]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^24]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^25]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^26]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^27]);
-        var migrations = allMigrations[..^27];
+        Assert.Equal("20261221141636_RenameBranchesAndRemoveUnusedTeams", allMigrations[^1]);
+        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^2]);
+        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^3]);
+        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^4]);
+        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^5]);
+        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^6]);
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^7]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^8]);
+        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^9]);
+        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^10]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^11]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^12]);
+        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^13]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^14]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^15]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^16]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^17]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^18]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^19]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^20]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^21]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^22]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^23]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^24]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^25]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^26]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^27]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^28]);
+        var migrations = allMigrations[..^28];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);
@@ -795,6 +800,49 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             FROM sidebar_configurations WHERE role = 'sidebar-clean'
             """));
         await ExecuteAsync("DELETE FROM sidebar_configurations WHERE role IN ('sidebar-old', 'sidebar-clean')");
+    }
+
+    [PostgresFact]
+    public async Task TheRenameBranchesAndRemoveUnusedTeamsMigrationUpgradesAndRollsBackCleanly()
+    {
+        await using var scope = fixture.Provider!.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        await migrator.MigrateAsync("20261216194920_AddBranchIdToBusinessObjective");
+
+        // Down() restores legacy branch/department names, 4 PGDs, and 4 TEAM rows.
+        Assert.Equal(
+            ["CN-HL=Chi nhánh Hoà Lạc", "CN-HN=Chi nhánh Phố Cổ"],
+            await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'BRANCH' ORDER BY code"));
+        Assert.Equal(
+            ["CN-HN-TS=Điểm giao dịch Trụ sở"],
+            await QueryAsync("SELECT code || '=' || name FROM department WHERE code = 'CN-HN-TS'"));
+        Assert.Equal(["4"], await QueryAsync("SELECT count(*)::text FROM department WHERE level_type = 'TEAM'"));
+        Assert.Equal(["12"], await QueryAsync("SELECT count(*)::text FROM department"));
+
+        // Attach a legacy employee row to Team 1 before upgrading.
+        await ExecuteAsync("""
+            UPDATE employee SET department_id = '5eed0000-0000-0000-0001-000000000004'
+            WHERE employee_code = 'DEMO-F1-NO-ACCOUNT';
+            """);
+
+        await migrator.MigrateAsync();
+        await migrator.MigrateAsync();
+
+        Assert.Equal(
+            ["CN-HL=Hoà Lạc", "CN-HN=Phố Cổ"],
+            await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'BRANCH' ORDER BY code"));
+        Assert.Equal(
+            ["CN-HL-TS=Phòng Kinh doanh Hoà Lạc", "CN-HN-TS=Phòng Kinh doanh Phố Cổ"],
+            await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'DEPARTMENT' ORDER BY code"));
+        Assert.Equal(["0"], await QueryAsync("SELECT count(*)::text FROM department WHERE level_type = 'TEAM'"));
+        Assert.Equal(["4"], await QueryAsync("SELECT count(*)::text FROM department"));
+        Assert.Equal(
+            ["CN-HN-TS"],
+            await QueryAsync("""
+                SELECT d.code FROM employee e
+                JOIN department d ON d.id = e.department_id
+                WHERE e.employee_code = 'DEMO-F1-NO-ACCOUNT'
+                """));
     }
 
     /// <summary>The role's grants as <c>CODE=Scope</c>, ordered.</summary>

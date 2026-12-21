@@ -115,7 +115,7 @@ export class BusinessObjectivesPageComponent extends LocalizedComponent {
       .list({ levelType: 'BRANCH', status: 'ACTIVE', pageSize: 100 })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (result) => this.branches.set(result.items),
+        next: (result) => this.branches.set(result.items.filter((d) => d.code !== 'HQ')),
         error: () => this.branches.set([]),
       });
     this.load();

@@ -137,20 +137,29 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
         {
             var now = DateTimeOffset.UtcNow;
             var department = await _dbContext.Departments
-                .SingleOrDefaultAsync(item => item.Code == "DEV_ADMIN", cancellationToken);
+                .SingleOrDefaultAsync(item => item.Code == "HQ" || item.Code == "DEV_ADMIN", cancellationToken);
             if (department is null)
             {
                 department = new Department
                 {
-                    Code = "DEV_ADMIN",
-                    Name = "Development Administration",
-                    Description = "Local development bootstrap data.",
-                    LevelType = DepartmentLevelType.Department,
+                    Code = "HQ",
+                    Name = "Hội sở",
+                    Description = "Hội sở chính",
+                    LevelType = DepartmentLevelType.Branch,
                     Status = RecordStatus.Active,
                     LastSyncAt = now,
                     UpdatedAt = now,
                 };
                 _dbContext.Departments.Add(department);
+            }
+            else if (department.Code == "DEV_ADMIN")
+            {
+                department.Code = "HQ";
+                department.Name = "Hội sở";
+                department.Description = "Hội sở chính";
+                department.LevelType = DepartmentLevelType.Branch;
+                department.ParentDepartmentId = null;
+                department.UpdatedAt = now;
             }
 
             var jobPosition = await _dbContext.JobPositions

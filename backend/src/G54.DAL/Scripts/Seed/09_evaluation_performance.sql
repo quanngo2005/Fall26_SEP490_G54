@@ -16,7 +16,7 @@ CROSS JOIN evaluation_period ep
 JOIN evaluation_profile profile ON profile.job_position_id = e.job_position_id
     AND profile.code = CASE WHEN j.code = 'SALES_MANAGER' THEN 'EP-SALES-MANAGER'
                             WHEN ep.code < '2026-01' THEN 'EP-SALES-YEARKPI' ELSE 'EP-SALES' END
-WHERE e.status = 'ACTIVE' AND e.employee_code ~ '^NV[0-9][0-9][0-9]$' AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
+WHERE e.status = 'ACTIVE' AND e.employee_code ~ '^NV[0-9][0-9][0-9]$' AND d.code = 'CN-HN-TS'
   AND ((ep.period_type = 'MONTH' AND ep.code BETWEEN '2025-01' AND '2026-12')
        OR (ep.period_type = 'QUARTER' AND ep.start_date >= DATE '2025-01-01' AND ep.end_date < DATE '2026-12-01')
        OR ep.code = '2025');

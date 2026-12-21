@@ -168,7 +168,7 @@ export const routes: Routes = [
   {
     path: 'departments',
     canActivate: [authGuard, organizationGuard],
-    title: 'Phòng ban',
+    title: 'Chi nhánh',
     loadComponent: () =>
       import('./features/departments/department-list.component').then(
         (module) => module.DepartmentListComponent,

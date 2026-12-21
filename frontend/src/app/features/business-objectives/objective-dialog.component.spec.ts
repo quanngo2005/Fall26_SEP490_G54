@@ -72,14 +72,14 @@ describe('ObjectiveDialogComponent', () => {
       {
         id: 'b-pc',
         code: 'CN-HN',
-        name: 'Chi nhánh Phố Cổ',
+        name: 'Phố Cổ',
         levelType: 'BRANCH',
         status: 'ACTIVE',
       } as never,
       {
         id: 'b-hl',
         code: 'CN-HL',
-        name: 'Chi nhánh Hoà Lạc',
+        name: 'Hoà Lạc',
         levelType: 'BRANCH',
         status: 'ACTIVE',
       } as never,
@@ -102,7 +102,7 @@ describe('ObjectiveDialogComponent', () => {
     setInput('#objective-name', 'Mục tiêu Hoà Lạc');
     setInput('#objective-start', '2026-01-01');
     setInput('#objective-end', '2026-12-31');
-    branchSelect.selectedIndex = 2; // Chi nhánh Hoà Lạc
+    branchSelect.selectedIndex = 2; // Hoà Lạc
     branchSelect.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
