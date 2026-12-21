@@ -887,7 +887,7 @@ public sealed class EvaluationScopeTests
 
         Assert.True(board.IsTeam);
         Assert.False(board.CanSendToDirector);
-        Assert.Contains(board.SendBlockers, b => b.Contains("Cấp nhóm (Team Lead) chỉ được phép lưu đề xuất xếp loại"));
+        Assert.Contains(board.SendBlockers, b => b.Contains("Cấp nhóm chỉ được phép lưu đề xuất xếp loại"));
     }
 
     [Fact]

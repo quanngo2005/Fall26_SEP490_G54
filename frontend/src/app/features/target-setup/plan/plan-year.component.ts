@@ -125,7 +125,23 @@ export class PlanYearComponent extends LocalizedComponent {
           s.name.toLowerCase().includes(q) ||
           s.kpis.some((k) => `${k.code} ${k.name}`.toLowerCase().includes(q)),
       )
-      .filter((s) => this.filter() !== 'open' || this.missingInScope(s.id) > 0);
+      .filter((s) => {
+        const f = this.filter();
+        if (f === 'open') {
+          return s.id === BRANCH
+            ? this.missingInScope(s.id) > 0
+            : s.kpis.some((k) => !this.store.yearDone(k));
+        }
+        if (f === 'sug') {
+          return s.id === BRANCH
+            ? s.kpis.some((k) => k.year.source === 'SUGGESTED')
+            : s.kpis.some(
+                (k) =>
+                  k.departments.find((d) => d.departmentId === s.id)?.year.source === 'SUGGESTED',
+              );
+        }
+        return true;
+      });
   });
 
   private kpisOfScope(scope: string): PlanKpi[] {

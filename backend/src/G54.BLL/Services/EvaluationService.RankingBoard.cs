@@ -57,12 +57,12 @@ public sealed partial class EvaluationService
         hierarchy.Nodes.TryGetValue(reviewer.DepartmentId, out var reviewerNode);
         var isTeam = node?.Level == DepartmentLevelType.Team || reviewerNode?.Level == DepartmentLevelType.Team;
 
-        var blockers = BuildRankingSendBlockers(tiers, staffRows, calibration.DisputedPendingCount);
+        var isLocked = IsRankingLocked(period);
+        var blockers = BuildRankingSendBlockers(tiers, staffRows, calibration.DisputedPendingCount, isLocked);
         if (isTeam)
         {
-            blockers.Add("Cấp nhóm (Team Lead) chỉ được phép lưu đề xuất xếp loại cho Trưởng phòng kiểm soát, không gửi trực tiếp lên Giám đốc chi nhánh.");
+            blockers.Add("Cấp nhóm chỉ được phép lưu đề xuất xếp loại cho Trưởng phòng kiểm soát, không gửi trực tiếp lên Giám đốc chi nhánh.");
         }
-        var isLocked = IsRankingLocked(period);
         var subordinateRows = staffRows.Where(r => !r.IsDepartmentManager).ToList();
         var isSent = subordinateRows.Count > 0 && subordinateRows.All(r => r.EvaluationStatus is "SUBMITTED" or "FINAL");
         var rosterDepartments = (await RosterDepartmentIdsAsync(deptId, includeSubDepartments: true, cancellationToken)).ToList();
@@ -836,22 +836,27 @@ public sealed partial class EvaluationService
     private static List<string> BuildRankingSendBlockers(
         IReadOnlyList<RankingBoardTierDto> tiers,
         IReadOnlyList<RankingBoardStaffRowDto> staffRows,
-        int disputedCount)
+        int disputedCount,
+        bool isLocked)
     {
         var blockers = new List<string>();
         _ = tiers;
 
-        if (disputedCount > 0)
+        if (!isLocked)
         {
-            blockers.Add($"Còn {disputedCount} nhân viên đang khiếu nại (Disputed).");
+            blockers.Add("Chưa đến ngày chốt số liệu.");
         }
 
-        var subordinateRows = staffRows.Where(r => !r.IsDepartmentManager).ToList();
-        var rowsToCheck = subordinateRows.Count > 0 ? subordinateRows : staffRows.ToList();
+        if (disputedCount > 0)
+        {
+            blockers.Add($"Còn {disputedCount} nhân viên đang khiếu nại.");
+        }
+
+        var rowsToCheck = staffRows.ToList();
         var notCalculated = rowsToCheck.Count(r => r.EvaluationStatus is not "CALCULATED");
         if (notCalculated > 0)
         {
-            blockers.Add($"Còn {notCalculated} nhân viên chưa hoàn tất đánh giá (chưa ở trạng thái Calculated).");
+            blockers.Add($"Còn {notCalculated} nhân viên chưa hoàn tất tính điểm.");
         }
 
         var missingReason = rowsToCheck.Count(r => r.FinalTier is not null && r.FinalTier != r.SystemTier && string.IsNullOrWhiteSpace(r.AdjustmentReason));

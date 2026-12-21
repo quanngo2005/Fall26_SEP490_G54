@@ -73,16 +73,8 @@
             @if (!isTeam()) {
               <button
                 type="button"
-                class="button button-secondary"
-                [disabled]="publishingNumbers() || !canPublishNumbers()"
-                (click)="publishNumbers()"
-              >
-                {{localization.evaluations.departmentRanking.publishNumbers}}
-              </button>
-              <button
-                type="button"
                 class="button button-primary"
-                [disabled]="sending() || !board()"
+                [disabled]="sending() || !board() || !canSend()"
                 (click)="openConfirmSend()"
               >
                 {{localization.evaluations.departmentRanking.sendToDirector}}
@@ -191,6 +183,7 @@
               [rows]="staffTableRows()"
               [adjusting]="adjusting() && !isPeriodLocked() && !isAllFinal()"
               [editable]="isCurrentPeriod() && !isPeriodLocked() && !isAllFinal()"
+              [showTiers]="lockReached()"
               (tierChange)="onStaffTierChange($event)"
               (reasonChange)="onStaffReasonChange($event)"
               (openEmployee)="openEmployeeForm($event)"

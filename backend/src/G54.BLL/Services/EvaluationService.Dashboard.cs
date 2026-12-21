@@ -269,6 +269,10 @@ public sealed partial class EvaluationService
             : null;
 
         var isPeriodLocked = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+        var lockDate = RankingLockDate(period, Params.RankingLockDay);
+        var hasReachedLockDate = isPeriodLocked || today >= lockDate;
+        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
+        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
         var staffRows = new List<DepartmentEvaluationStaffRowDto>(activeEmployees.Count);
         var rankableCurrentScores = new List<decimal>();
         var rankableTiers = new List<string>();
@@ -281,7 +285,7 @@ public sealed partial class EvaluationService
         {
             evalDict.TryGetValue(emp.Id, out var pe);
             var snapshot = isPeriodLocked ? TryDeserializeSnapshot(pe?.SnapshotJson) : null;
-            var scored = pe is null ? null : scoredMap.GetValueOrDefault(emp.Id);
+            var scored = scoredMap.GetValueOrDefault(emp.Id);
             previousScoredMap.TryGetValue(emp.Id, out var previousScored);
 
             var (_, coachingPlan, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
@@ -290,8 +294,22 @@ public sealed partial class EvaluationService
             var rawTotalScore = snapshot?.TotalScore ?? (keepsStored ? pe!.TotalScore : scored?.TotalScore);
             var totalScore = RoundDashboardOrNull(rawTotalScore);
 
-            var isFinal = pe is not null && pe.Status == PerformanceEvaluationStatus.Final;
-            var tierCode = snapshot?.FinalTier ?? (isFinal && !hasOpenDispute ? ResolveFinalTierCode(pe!) : null);
+            string? tierCode = null;
+            var canDiscloseTier = pe is not null
+                && pe.Status != PerformanceEvaluationStatus.Draft
+                && !hasOpenDispute
+                && (hasReachedLockDate || pe.NumbersPublishedAt.HasValue || pe.Status == PerformanceEvaluationStatus.Final);
+            if (canDiscloseTier)
+            {
+                tierCode = snapshot?.FinalTier ?? pe!.FinalTier ?? calibData?.CalibratedTier;
+                if (string.IsNullOrWhiteSpace(tierCode) && totalScore.HasValue)
+                {
+                    risksByEmployee.TryGetValue(emp.Id, out var empRisks);
+                    var directTier = TierDeterminer.DetermineTier(totalScore.Value, empRisks, downgradeConfig);
+                    var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
+                    tierCode = CapTier(directTier, focusGate.MaxAllowedTier);
+                }
+            }
             var isPip = emp.IsOnPip || (calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D"));
 
             string rowStatus;
@@ -315,21 +333,23 @@ public sealed partial class EvaluationService
                 rowStatus = "FINAL";
             }
 
-            if (totalScore.HasValue)
+            if (pe is not null && totalScore.HasValue)
             {
                 rankableCurrentScores.Add(totalScore.Value);
-                if (pe is not null && pe.Status != PerformanceEvaluationStatus.Draft)
+                if (pe.Status != PerformanceEvaluationStatus.Draft)
                 {
                     evaluatedCount++;
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(tierCode))
+            if (!hasOpenDispute && !string.IsNullOrWhiteSpace(tierCode))
             {
                 rankableTiers.Add(tierCode);
             }
 
-            decimal? prevScore = previousScores.TryGetValue(emp.Id, out var ps) ? RoundDashboard(ps) : null;
+            decimal? prevScore = previousScores.TryGetValue(emp.Id, out var ps)
+                ? RoundDashboard(ps)
+                : RoundDashboardOrNull(previousScored?.TotalScore);
             var scoreDelta = ChangeDashboard(totalScore, prevScore);
 
             var empGroupScores = profileGroups
@@ -363,7 +383,7 @@ public sealed partial class EvaluationService
                 totalScore,
                 prevScore,
                 scoreDelta,
-                hasOpenDispute ? null : tierCode,
+                tierCode,
                 snapshot?.SlaSummary?.OnTimeRatePercent ?? empOps?.OnTimeSlaPercent,
                 rowStatus,
                 evalStatus,
