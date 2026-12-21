@@ -364,7 +364,7 @@ public sealed class MySubmissionService(
 
     private static string SubmissionCode(string workCode, int submissionNo) => $"#SUB-{workCode}-V{submissionNo}";
 
-    private static string MatchStatusOf(int total, int matched, int notMatched) =>
+    internal static string MatchStatusOf(int total, int matched, int notMatched) =>
         total == 0 ? VerificationMatchStatus.None
         : notMatched > 0 ? VerificationMatchStatus.NotMatched
         : matched == total ? VerificationMatchStatus.Matched

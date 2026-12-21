@@ -1,0 +1,141 @@
+@let selected = view();
+<section class="panel">
+  <div class="panel-header">
+    <h2 id="sales-kpi-heading">
+      {{localization.salesDashboard.progress}} · {{monthLabel(dashboard().period.startDate)}}
+    </h2>
+    <div class="scopes" role="group" [attr.aria-label]="localization.salesDashboard.scopeLabel">
+      @for (scope of scopes; track scope) {
+        <button
+          class="control"
+          type="button"
+          [attr.aria-pressed]="selected.scope === scope"
+          (click)="scopeChanged.emit(scope)"
+        >
+          {{localization.salesDashboard.scope[scope]}}
+        </button>
+      }
+    </div>
+    <button
+      class="control"
+      type="button"
+      (click)="filterChanged.emit(filter() === 'ATTENTION' ? 'ALL' : 'ATTENTION')"
+    >
+      {{filter() === 'ATTENTION'
+          ? message('showAllKpis', { count: number(selected.kpis.length) })
+          : localization.salesDashboard.attentionOnly}}
+    </button>
+  </div>
+  @if (statusFilter(); as status) {
+    <div class="filter-chip" role="status">
+      <app-status-badge [tone]="statusTone[status]">{{message('statusFilter', {
+          status: localization.salesDashboard.status[status],
+          count: number(rows().length),
+        })}}</app-status-badge>
+      <button class="text-button" type="button" (click)="filterChanged.emit('ALL')">
+        {{localization.salesDashboard.clearFilter}}
+      </button>
+    </div>
+  }
+  <div class="table-scroll" role="region" aria-labelledby="sales-kpi-heading" tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{localization.salesDashboard.kpi}}</th>
+          <th class="num" scope="col">{{localization.salesDashboard.actual}}</th>
+          <th class="num" scope="col">{{localization.salesDashboard.targetThreshold}}</th>
+          <th class="num" scope="col">{{localization.salesDashboard.progressColumn}}</th>
+          <th class="num" scope="col">{{localization.salesDashboard.gap}}</th>
+          <th scope="col">{{localization.salesDashboard.statusLabel}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (kpi of rows(); track kpi.kpiId) {
+          <tr>
+            <th scope="row">
+              <button
+                #name
+                class="text-button kpi-name"
+                type="button"
+                aria-haspopup="dialog"
+                (click)="kpiOpened.emit({ kpiId: kpi.kpiId, opener: name })"
+              >
+                {{kpi.name}}
+              </button>
+              <span class="muted sub"
+                >{{localization.salesDashboard.source[kpi.source]}} ·
+                {{date(
+                    kpi.source === 'SERVICE_RATING' ? dashboard().qualityDate : dashboard().dataDate
+                  )}}</span
+              >
+            </th>
+            <td class="num">{{amount(kpi.actual, kpi.unit)}}</td>
+            <td class="num">{{thresholdSign(kpi)}}{{amount(kpi.target, kpi.unit)}}</td>
+            <td class="num">
+              @if (isVolumeKpi(kpi) && kpi.status !== 'NO_TARGET') {
+                <div>{{percent(kpi.achievementRate)}} / {{percent(selected.expectedRate)}}</div>
+                <div class="progress" aria-hidden="true">
+                  <span
+                    [attr.data-tone]="statusTone[kpi.status]"
+                    [style.width.%]="barPosition(kpi.achievementRate)"
+                  ></span>
+                  @if (selected.expectedRate !== null) {
+                    <i [style.left.%]="barPosition(selected.expectedRate)"></i>
+                  }
+                </div>
+              } @else {
+                —
+              }
+            </td>
+            <td class="num">
+              {{gapText(kpi)}}
+            </td>
+            <td>
+              <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+              @if (kpi.isPartial) {
+                @let sourceDate =
+                  kpi.source === 'SERVICE_RATING' ? dashboard().qualityDate : dashboard().dataDate;
+                <span
+                  class="partial-indicator"
+                  tabindex="0"
+                  [attr.aria-describedby]="'sales-partial-' + kpi.kpiId"
+                >
+                  <app-status-badge tone="warning">{{localization.salesDashboard.partial}}</app-status-badge>
+                  <span [id]="'sales-partial-' + kpi.kpiId" role="tooltip">
+                    {{message('lateSource', {
+                        source: localization.salesDashboard.source[kpi.source],
+                        date: sourceDate
+                          ? date(sourceDate)
+                          : localization.salesDashboard.unavailable,
+                      })}}
+                  </span>
+                </span>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6" aria-live="polite">
+              {{filter() === 'ATTENTION'
+                  ? localization.salesDashboard.noAttention
+                  : localization.salesDashboard.emptyKpis}}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <div class="table-note muted" aria-live="polite">
+    <app-status-badge [tone]="selected.scope === 'MONTH' ? 'neutral' : 'info'">
+      {{localization.salesDashboard.basis[selected.scope]}}
+    </app-status-badge>
+    <app-status-badge [tone]="dashboard().period.isClosed ? 'success' : 'warning'">
+      {{closingLabel(dashboard().period.isClosed)}}
+    </app-status-badge>
+    {{date(selected.startDate)}} – {{date(selected.endDate)}}
+    @if (selected.scope !== 'MONTH') {
+      · {{localization.salesDashboard.referenceNote}}
+    }
+    <span>{{localization.salesDashboard.progressNote}}</span>
+  </div>
+</section>

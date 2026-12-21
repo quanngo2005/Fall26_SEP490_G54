@@ -56,3 +56,7 @@ WHERE k.code = v.code;
 UPDATE kpi_definition
 SET conversion_basis = 'AMOUNT', unit_size = 1000000
 WHERE trim(unit) = 'VND';
+
+-- Both KPIs are measured from the imported customer service ratings, not from Core Banking transactions.
+UPDATE kpi_definition SET data_source = 'SERVICE_RATING'
+WHERE code IN ('KPI_CSAT', 'KPI_1STAR_RATE') AND data_source <> 'SERVICE_RATING';

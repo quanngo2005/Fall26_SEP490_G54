@@ -59,6 +59,9 @@ public sealed class SystemParameterServiceTests : IDisposable
             ("importMaxFileMb", 12),
             ("handoverThresholdVnd", 750_000_000m),
             ("perfAttentionDropPoints", 2.75m),
+            ("personalOnTrackPercent", 94m),
+            ("personalSlowPercent", 84m),
+            ("personalQualityTolerance", 0.25m),
             ("tierAQuotaPercent", 25m),
             ("kpiLockTime", "22:30:00"),
             ("workOverdueEnabled", false)));
@@ -80,6 +83,9 @@ public sealed class SystemParameterServiceTests : IDisposable
         var secondNodeStore = new SystemParameterStore();
         var secondNodeService = new SystemParameterService(_db, secondNodeStore, _cache);
         await secondNodeService.RefreshAsync();
+        Assert.Equal(94m, secondNodeStore.Current.PersonalOnTrackPercent);
+        Assert.Equal(84m, secondNodeStore.Current.PersonalSlowPercent);
+        Assert.Equal(0.25m, secondNodeStore.Current.PersonalQualityTolerance);
         Assert.Equal(25m, secondNodeStore.Current.TierAQuotaPercent);
         Assert.Equal("22:30:00", secondNodeStore.Current.KpiLockTime);
     }
@@ -113,6 +119,12 @@ public sealed class SystemParameterServiceTests : IDisposable
     [InlineData("importMaxFileMb", 0)]
     [InlineData("importMaxFileMb", 2.5)]
     [InlineData("handoverThresholdVnd", 0)]
+    [InlineData("personalOnTrackPercent", 0)]
+    [InlineData("personalOnTrackPercent", 101)]
+    [InlineData("personalSlowPercent", -1)]
+    [InlineData("personalSlowPercent", 101)]
+    [InlineData("personalQualityTolerance", -1)]
+    [InlineData("personalQualityTolerance", 6)]
     [InlineData("handoverThresholdVnd", -5)]
     [InlineData("importFormats", ".csv")]
     [InlineData("kpiLockTime", "25:99:00")]

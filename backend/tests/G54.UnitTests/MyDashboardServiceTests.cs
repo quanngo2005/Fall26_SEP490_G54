@@ -503,7 +503,8 @@ public sealed class MyDashboardServiceTests
                 Db,
                 new WeekdayWorkingDayCalendar(),
                 new PerformanceScoreFormula(),
-                new FixedTimeProvider(Clock));
+                new FixedTimeProvider(Clock),
+                Microsoft.Extensions.Options.Options.Create(new SystemParametersOptions()));
         }
 
         public Task<int> SaveAsync() => Db.SaveChangesAsync();

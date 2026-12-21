@@ -140,6 +140,8 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         "NV043=EMPLOYEE",
         "NV044=EMPLOYEE",
         "NV045=EMPLOYEE",
+        "NV046-SO=EMPLOYEE",
+        "NV047-SO=EMPLOYEE",
     ];
 
     [PostgresFact]

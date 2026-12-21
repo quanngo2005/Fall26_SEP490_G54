@@ -1,0 +1,231 @@
+@let metric = kpi();
+@let scope = view();
+@let panel = state();
+@let isQuality = metric.source === 'SERVICE_RATING';
+@let isVolume = isVolumeKpi(metric);
+<!-- A service-rating rate (1-star share, unit %) is not an average score. -->
+@let isScore = isQuality && metric.unit !== '%';
+<app-right-drawer
+  [open]="true"
+  [titleText]="metric.name"
+  [subtitleText]="localization.salesDashboard.progress"
+  (closed)="closed.emit()"
+>
+  <div class="context">
+    <app-status-badge [tone]="scope.scope === 'MONTH' ? 'neutral' : 'info'">
+      {{localization.salesDashboard.basis[scope.scope]}}
+    </app-status-badge>
+    <app-status-badge [tone]="dashboard().period.isClosed ? 'success' : 'warning'">
+      {{closingLabel(dashboard().period.isClosed)}}
+    </app-status-badge>
+    <app-status-badge [tone]="statusTone[metric.status]">{{localization.salesDashboard.status[metric.status]}}</app-status-badge>
+    <p class="muted">
+      {{date(scope.startDate)}} – {{date(scope.endDate)}} ·
+      {{localization.salesDashboard.source[metric.source]}}
+    </p>
+    <p class="muted">
+      {{isQuality ? localization.salesDashboard.qualityDate : localization.salesDashboard.dataDate}}
+      {{date(isQuality ? dashboard().qualityDate : dashboard().dataDate)}}
+    </p>
+  </div>
+  <dl class="stats">
+    <div>
+      <dt>
+        {{isScore ? localization.salesDashboard.ratingAverage : localization.salesDashboard.recorded}}
+      </dt>
+      <dd>
+        @if (isScore && metric.actual !== null) {
+          {{i18n.formatNumber(metric.actual, 2)}}
+        } @else {
+          {{amount(metric.actual, metric.unit)}}
+        }
+      </dd>
+    </div>
+    <div>
+      <dt>{{localization.salesDashboard.target[scope.scope]}}</dt>
+      <dd>{{thresholdSign(metric)}}{{amount(metric.target, metric.unit)}}</dd>
+    </div>
+    @if (isVolume) {
+      <div>
+        <dt>{{localization.salesDashboard.achievement}}</dt>
+        <dd>{{percent(metric.achievementRate)}}</dd>
+      </div>
+    }
+    @if (isQuality) {
+      <div>
+        <dt>{{localization.salesDashboard.sampleCount}}</dt>
+        <dd>{{number(metric.sampleCount)}}</dd>
+      </div>
+    } @else if (isVolume) {
+      <div>
+        <dt>{{localization.salesDashboard.gap}}</dt>
+        <dd>{{amount(metric.direction === 'LOWER_BETTER' ? null : metric.gap, metric.unit)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.dailyPace}}</dt>
+        <dd>{{amount(metric.requiredDailyPace, metric.unit)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.expectedLabel}}</dt>
+        <dd>{{percent(scope.expectedRate)}}</dd>
+      </div>
+    }
+    <div>
+      <dt>
+        <a routerLink="/submissions"
+          >{{localization.salesDashboard.pending}} ·
+          {{localization.salesDashboard.monthCumulative}}</a
+        >
+      </dt>
+      <dd>{{number(metric.pendingCount)}}</dd>
+      <span class="muted">{{amount(metric.pendingValue, metric.unit)}}</span>
+    </div>
+    <div>
+      <dt>
+        <a routerLink="/submissions"
+          >{{localization.salesDashboard.returned}} ·
+          {{localization.salesDashboard.monthCumulative}}</a
+        >
+      </dt>
+      <dd>{{number(metric.returnedCount)}}</dd>
+      <span class="muted">{{amount(metric.returnedValue, metric.unit)}}</span>
+    </div>
+  </dl>
+
+  @if (isQuality && metric.ratingDistribution; as distribution) {
+    <h3 id="sales-rating-distribution">{{localization.salesDashboard.ratingDistribution}}</h3>
+    <ul class="ratings" aria-labelledby="sales-rating-distribution">
+      @for (count of distribution; track $index) {
+        @let score = message('ratingLevel', { score: number($index + 1) });
+        <li>
+          <span>{{score}}</span
+          ><meter [max]="metric.sampleCount || 1" [value]="count" [attr.aria-label]="score"></meter
+          ><span>{{number(count)}}</span>
+        </li>
+      }
+    </ul>
+  }
+
+  <details class="muted">
+    <summary>{{localization.salesDashboard.calculations}}</summary>
+    <ul>
+      <li>{{localization.salesDashboard.expectedFormula}}</li>
+      <li>{{localization.salesDashboard.referenceFormula}}</li>
+      <li>{{localization.salesDashboard.achievementFormula}}</li>
+      <li>{{localization.salesDashboard.businessFormula}}</li>
+      <li>{{localization.salesDashboard.paceFormula}}</li>
+      <li>{{localization.salesDashboard.statusFormula}}</li>
+    </ul>
+  </details>
+
+  <h3 id="sales-evidence-heading">
+    {{isQuality
+        ? localization.salesDashboard.feedback
+        : localization.salesDashboard.outstandingResults}}
+    · {{monthLabel(dashboard().period.startDate)}}
+  </h3>
+  @switch (panel.kind) {
+    @case ('loading') {
+      <p class="muted" role="status" aria-busy="true">
+        {{localization.salesDashboard.detailLoading}}
+      </p>
+    }
+    @case ('error') {
+      <div role="alert">
+        <p>{{localization.salesDashboard.detailError}}</p>
+        @if (panel.trace) {
+          <p class="muted">{{message('trace', { id: panel.trace })}}</p>
+        }
+        <button class="control" type="button" (click)="load()">
+          {{localization.salesDashboard.retry}}
+        </button>
+      </div>
+    }
+    @case ('ready') {
+      @if (isQuality) {
+        @if (panel.detail.feedback.length) {
+          <div
+            class="table-scroll"
+            role="region"
+            aria-labelledby="sales-evidence-heading"
+            tabindex="0"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{localization.salesDashboard.ratingDate}}</th>
+                  <th class="num" scope="col">{{localization.salesDashboard.score}}</th>
+                  <th scope="col">{{localization.salesDashboard.transactionCode}}</th>
+                  <th scope="col">{{localization.salesDashboard.comment}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (feedback of panel.detail.feedback; track $index) {
+                  <tr>
+                    <td>{{date(feedback.ratingDate)}}</td>
+                    <td class="num">{{number(feedback.score)}}</td>
+                    <td>{{feedback.transactionCode}}</td>
+                    <td>{{feedback.comment}}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="muted">{{localization.salesDashboard.emptyFeedback}}</p>
+        }
+      } @else {
+        @if (panel.detail.results.length) {
+          <div
+            class="table-scroll"
+            role="region"
+            aria-labelledby="sales-evidence-heading"
+            tabindex="0"
+          >
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{localization.salesDashboard.workCode}}</th>
+                  <th class="num" scope="col">{{localization.salesDashboard.value}}</th>
+                  <th scope="col">{{localization.salesDashboard.statusLabel}}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (result of panel.detail.results; track result.submissionId) {
+                  <tr>
+                    <td>
+                      <a routerLink="/submissions">{{result.workCode}}</a>
+                      @if (result.customerCif) {
+                        <span class="muted sub"
+                          >{{localization.salesDashboard.cif}} {{result.customerCif}}</span
+                        >
+                      }
+                    </td>
+                    <td class="num">{{amount(result.value, metric.unit)}}</td>
+                    <td>
+                      <app-status-badge
+                        [tone]="result.state === 'IN_REVIEW' ? 'neutral' : 'warning'"
+                      >
+                        {{localization.salesDashboard.action[result.state]}}
+                      </app-status-badge>
+                      @if (result.reason) {
+                        <span class="muted sub">{{result.reason}}</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="muted">{{localization.salesDashboard.emptyResults}}</p>
+        }
+      }
+    }
+  }
+  <div drawerFooter>
+    @if (panel.kind === 'ready') {
+      <a routerLink="/my-work">{{message('viewWorks', { count: number(panel.detail.openWorkCount) })}}</a>
+    }
+  </div>
+</app-right-drawer>
