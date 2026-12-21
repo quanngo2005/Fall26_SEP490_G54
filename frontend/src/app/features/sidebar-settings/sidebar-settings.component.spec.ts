@@ -237,4 +237,21 @@ describe('SidebarSettingsComponent', () => {
     });
     fixture.destroy();
   });
+
+  it('uses the shared light admin configuration theme tokens', () => {
+    const fixture = TestBed.createComponent(SidebarSettingsComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    const layout = el.querySelector<HTMLElement>('.workspace-layout')!;
+    const heading = el.querySelector<HTMLElement>('h1')!;
+    const primaryBtn = el.querySelector<HTMLElement>('.btn.primary')!;
+    const card = el.querySelector<HTMLElement>('.card')!;
+
+    expect(getComputedStyle(layout).backgroundColor).toBe('rgb(248, 250, 252)');
+    expect(getComputedStyle(heading).color).toBe('rgb(0, 43, 73)');
+    expect(getComputedStyle(primaryBtn).backgroundColor).toBe('rgb(0, 43, 73)');
+    expect(getComputedStyle(card).borderColor).toBe('rgb(226, 232, 240)');
+    fixture.destroy();
+  });
 });
