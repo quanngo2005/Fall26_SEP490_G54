@@ -1,3 +1,5 @@
+using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Quality;
 using G54.BLL.Dtos.RiskEvent;
@@ -262,6 +264,31 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
     {
         await using var scope = _provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().ActualProgresses.AsNoTracking().SingleAsync();
+    }
+
+    [Theory]
+    [InlineData("QR-M", PeriodStatus.Locked, false)]
+    [InlineData("QR-M", PeriodStatus.Closed, false)]
+    [InlineData("QR-Q", PeriodStatus.Locked, false)]
+    [InlineData("QR-Y", PeriodStatus.Open, true)]
+    public async Task Rework_BlockedByProgressMonthOrParent_KeepsVerifiedResult(
+        string code, PeriodStatus status, bool hardLocked)
+    {
+        var submissionId = await ApproveWorkAsync(_goldTypeId, 10m);
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var period = await db.EvaluationPeriods.SingleAsync(p => p.Code == code);
+        period.Status = status;
+        period.HardLockedThrough = hardLocked ? new DateOnly(Today.Year, Today.Month, 1) : null;
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => ReworkAsync(submissionId));
+
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, error.ErrorCode);
+        Assert.Equal(VerifiedResultStatus.Valid, await db.VerifiedWorkResults.Select(r => r.Status).SingleAsync());
+        Assert.Equal(WorkStatus.Verified, await db.Works.Select(w => w.Status).SingleAsync());
+        Assert.Equal(10m, (await ProgressAsync()).Value);
+        Assert.Null(await db.QualityFlags.Select(f => f.ReworkRequestedAt).SingleAsync());
     }
 
     [PostgresFact]

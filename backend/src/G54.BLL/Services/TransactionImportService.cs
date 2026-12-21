@@ -1,4 +1,5 @@
 using G54.BLL.Common;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Parsing;
 using G54.BLL.Common.Import.Reading;
@@ -30,14 +31,17 @@ public sealed class TransactionImportService(
         var importerEmployeeId = await ImportBatchSupport.ResolveEmployeeIdAsync(uow, userId, ct);
         var employees = await LoadEmployeesAsync(rows, ct);
         var products = await LoadProductCodesAsync(ct);
-        var lockedPeriods = await ImportBatchSupport.LoadLockedPeriodsAsync(uow, rows.Where(r => r.Date is not null).Select(r => r.Date!.Value).ToList(), ct);
+        var dates = rows.Where(r => r.Date is not null).Select(r => r.Date!.Value).ToList();
+        var productKpis = await LoadProductKpisAsync(dates, ct);
+        var lockedPeriods = await ImportBatchSupport.LoadLockedPeriodsAsync(uow, dates, ct);
+        var hardLockedPeriods = await LoadHardLockedPeriodsAsync(dates, ct);
 
         // A concurrent import of the same codes can win the unique index between our read and our insert:
         // reload what exists and classify the rows again, once, instead of failing the whole request.
         for (var attempt = 0; ; attempt++)
         {
             var existing = await LoadExistingAsync(rows, ct);
-            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, rows, fields, employees, products, lockedPeriods, existing);
+            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, rows, fields, employees, products, productKpis, lockedPeriods, hardLockedPeriods, existing);
             await uow.ImportBatches.AddAsync(batch, ct);
             try
             {
@@ -101,6 +105,26 @@ public sealed class TransactionImportService(
         return new PagedResult<ImportedTransactionDto>(items, total, page, pageSize);
     }
 
+    private async Task<List<(DateOnly Start, DateOnly End)>> LoadHardLockedPeriodsAsync(List<DateOnly> dates, CancellationToken ct)
+    {
+        if (dates.Count == 0)
+        {
+            return [];
+        }
+
+        var min = dates.Min();
+        var max = dates.Max();
+        var periods = await uow.EvaluationPeriods.Query().AsNoTracking()
+            .Where(p => p.HardLockedThrough != null && p.StartDate <= max && p.EndDate >= min)
+            .Select(p => new { p.StartDate, p.EndDate, Through = p.HardLockedThrough!.Value })
+            .ToListAsync(ct);
+        return periods.Select(p =>
+        {
+            var monthEnd = new DateOnly(p.Through.Year, p.Through.Month, DateTime.DaysInMonth(p.Through.Year, p.Through.Month));
+            return (p.StartDate, p.EndDate < monthEnd ? p.EndDate : monthEnd);
+        }).ToList();
+    }
+
     // Row order: required/format/employee/product/refer, then locked period (BR-29), then duplicates (BR-08).
     private (ImportBatch Batch, List<ImportRowErrorDto> Errors) Build(
         string fileName,
@@ -109,7 +133,9 @@ public sealed class TransactionImportService(
         FieldNames fields,
         Dictionary<string, EmployeeLookup> employees,
         HashSet<string> products,
+        ILookup<string, WorkTypeKpi> productKpis,
         List<(DateOnly Start, DateOnly End)> lockedPeriods,
+        List<(DateOnly Start, DateOnly End)> hardLockedPeriods,
         Dictionary<string, ImportedTransaction> existing)
     {
         var errors = new List<ImportRowErrorDto>();
@@ -126,10 +152,14 @@ public sealed class TransactionImportService(
         var duplicates = 0;
         foreach (var row in rows)
         {
-            var error = Validate(row, fields, employees, products);
+            var error = Validate(row, fields, employees, products, productKpis[row.ProductCode]);
             if (error is null && ImportBatchSupport.IsLocked(lockedPeriods, row.Date!.Value))
             {
                 error = (fields.TransactionDate, ImportBatchSupport.PeriodLockedCode, PeriodLockedMessage);
+            }
+            else if (error is null && ImportBatchSupport.IsLocked(hardLockedPeriods, row.Date!.Value))
+            {
+                error = (fields.TransactionDate, ErrorCodes.MonthHardLocked, PeriodLockedMessage);
             }
 
             if (error is not null)
@@ -234,6 +264,24 @@ public sealed class TransactionImportService(
         return new HashSet<string>(productCodes, StringComparer.OrdinalIgnoreCase);
     }
 
+    private async Task<ILookup<string, WorkTypeKpi>> LoadProductKpisAsync(List<DateOnly> dates, CancellationToken ct)
+    {
+        if (dates.Count == 0)
+        {
+            return Array.Empty<WorkTypeKpi>().ToLookup(_ => string.Empty);
+        }
+
+        var from = dates.Min();
+        var to = dates.Max();
+        var mappings = await uow.WorkTypeKpis.Query().AsNoTracking()
+            .Include(m => m.WorkType)
+            .Include(m => m.KpiDefinition)
+            .Where(m => m.WorkType.ProductCode != null && m.KpiDefinition.DataSource == KpiDataSource.Transaction
+                && m.EffectiveFrom <= to && (m.EffectiveTo == null || m.EffectiveTo >= from))
+            .ToListAsync(ct);
+        return mappings.ToLookup(m => m.WorkType.ProductCode!, StringComparer.OrdinalIgnoreCase);
+    }
+
     // Codes in the file are already upper-cased; rows imported before that may be stored in another case.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "Translated to PostgreSQL upper().")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "Npgsql translates only the parameterless ToUpper() to SQL upper().")]
@@ -258,7 +306,8 @@ public sealed class TransactionImportService(
         Row row,
         FieldNames fields,
         Dictionary<string, EmployeeLookup> employees,
-        HashSet<string> products)
+        HashSet<string> products,
+        IEnumerable<WorkTypeKpi> productKpis)
     {
         if (row.TransactionCode.Length == 0)
         {
@@ -310,7 +359,10 @@ public sealed class TransactionImportService(
             return (fields.TransactionDate, "INVALID_VALUE", $"'{fields.TransactionDate}' không đúng định dạng ngày (dd/MM/yyyy hoặc yyyy-MM-dd).");
         }
 
-        if (row.Amount is null or < 0)
+        // The file has no KPI or work identifier. A negative amount needs an unambiguous signed mapping.
+        var kpis = productKpis.Where(m => m.EffectiveFrom <= row.Date && (m.EffectiveTo == null || m.EffectiveTo >= row.Date))
+            .Select(m => m.KpiDefinition).ToArray();
+        if (row.Amount is null || (row.Amount < 0m && (kpis.Length == 0 || kpis.Any(k => !VerifiedResultRecorder.AllowsSignedActual(k)))))
         {
             return (fields.Amount, "INVALID_VALUE", $"'{fields.Amount}' phải là số không âm (>= 0).");
         }
@@ -318,6 +370,16 @@ public sealed class TransactionImportService(
         if (row.RawDenominator.Length > 0 && row.Denominator is null or <= 0)
         {
             return (fields.Denominator, "INVALID_VALUE", $"'{fields.Denominator}' phải là số lớn hơn 0.");
+        }
+
+        if (row.Denominator is null && kpis.Any(k => k.AggregationType == KpiAggregationType.Ratio))
+        {
+            return (fields.Denominator, "INVALID_VALUE", $"'{fields.Denominator}' phải là số lớn hơn 0.");
+        }
+
+        if (row.Denominator.HasValue && kpis.Any(k => k.AggregationType is not (KpiAggregationType.Ratio or KpiAggregationType.Avg)))
+        {
+            return (fields.Denominator, "INVALID_VALUE", "Chỉ KPI dạng tỷ lệ (RATIO) hoặc trung bình (AVG) được nhập mẫu số.");
         }
 
         if (row.ReferEmployeeCode is { Length: > 50 })

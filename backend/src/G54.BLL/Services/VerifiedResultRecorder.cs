@@ -54,13 +54,19 @@ internal static class VerifiedResultRecorder
             foreach (var metric in metrics.DistinctBy(m => m.KpiDefinitionId))
             {
                 var mapping = SelectInEffectMapping(work.WorkType, progressDate, metric.KpiDefinitionId);
-                var aggregation = mapping?.KpiDefinition.AggregationType;
-                if (mapping is null || aggregation == KpiAggregationType.NoAggregation)
+                if (mapping is null)
                 {
                     continue;
                 }
 
-                var denominator = DenominatorOf(aggregation!.Value, metric);
+                EnsureActualSign(mapping.KpiDefinition, metric.Value);
+                var aggregation = mapping.KpiDefinition.AggregationType;
+                var denominator = DenominatorOf(aggregation, metric.Denominator);
+                if (aggregation == KpiAggregationType.NoAggregation)
+                {
+                    continue;
+                }
+
                 var processorId = submitterEmployeeId;
                 var processorValue = metric.Value;
                 if (handover is not null)
@@ -91,7 +97,7 @@ internal static class VerifiedResultRecorder
 
         if (lines.Count > 0)
         {
-            await PeriodLockGuard.EnsureDateWritableAsync(db, progressDate, cancellationToken);
+            await EnsureProgressDateWritableAsync(db, progressDate, cancellationToken);
         }
 
         var verifiedResult = new VerifiedWorkResult
@@ -146,13 +152,11 @@ internal static class VerifiedResultRecorder
     {
         var progressDate = imported.TransactionDate;
 
-        // A result carried over to the next period (FinalizeAndLockPeriodAsync) when its own period locked while it
-        // was still SUBMITTED/UNDER_REVIEW now belongs to that next period; a late-arriving transaction dated before
-        // the next period started is attributed to the next period's start instead, so the lookup below (and the
-        // period-lock check on the resolved target) is against the period the result actually lives in now.
-        if (carriedOverToPeriod is not null && progressDate < carriedOverToPeriod.StartDate)
+        // Check the original business date before looking up targets for a carried-over submission.
+        var predatesCarryover = carriedOverToPeriod is not null && progressDate < carriedOverToPeriod.StartDate;
+        if (predatesCarryover)
         {
-            progressDate = carriedOverToPeriod.StartDate;
+            await EnsureProgressDateWritableAsync(db, progressDate, cancellationToken);
         }
 
         var inEffect = InEffectMappings(work.WorkType, progressDate)
@@ -179,15 +183,9 @@ internal static class VerifiedResultRecorder
                 throw new BusinessRuleException(ErrorCodes.KpiAggregationNotSupported, statusCode: StatusCodes.Status409Conflict);
             }
 
+            EnsureActualSign(mapping.KpiDefinition, imported.Amount);
             var raw = mapping.KpiDefinition.ConversionBasis == KpiValueSource.Amount ? imported.Amount : 1m;
-            var denominator = aggregation switch
-            {
-                KpiAggregationType.Ratio => imported.Denominator is > 0m
-                    ? imported.Denominator
-                    : throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
-                KpiAggregationType.Avg => 1m,
-                _ => null,
-            };
+            var denominator = DenominatorOf(aggregation, imported.Denominator);
             var processorValue = raw;
             if (referral is not null)
             {
@@ -226,9 +224,9 @@ internal static class VerifiedResultRecorder
             throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
         }
 
-        if (lines.Count > 0)
+        if (!predatesCarryover)
         {
-            await PeriodLockGuard.EnsureDateWritableAsync(db, progressDate, cancellationToken);
+            await EnsureProgressDateWritableAsync(db, progressDate, cancellationToken);
         }
 
         var verifiedResult = new VerifiedWorkResult
@@ -286,14 +284,29 @@ internal static class VerifiedResultRecorder
         workType?.WorkTypeKpis.Where(k => k.EffectiveFrom <= date && (k.EffectiveTo == null || k.EffectiveTo >= date))
         ?? [];
 
-    // RATIO adds the submitted denominator, AVG counts one entry per contribution, SUM has none.
-    private static decimal? DenominatorOf(KpiAggregationType aggregation, SubmissionMetricInputDto metric) =>
+    internal static bool AllowsSignedActual(KpiDefinition kpi) =>
+        kpi.AggregationType == KpiAggregationType.Sum && kpi.AllowsNegativeActual
+            && kpi.ConversionBasis == KpiValueSource.Amount;
+
+    private static void EnsureActualSign(KpiDefinition kpi, decimal value)
+    {
+        if (value < 0m && !AllowsSignedActual(kpi))
+        {
+            throw new ValidationException($"Giá trị KPI '{kpi.Code}' không được là số âm (giá trị hiện tại: {value}).");
+        }
+    }
+
+    private static decimal? DenominatorOf(KpiAggregationType aggregation, decimal? denominator) =>
         aggregation switch
         {
-            KpiAggregationType.Ratio => metric.Denominator is > 0m
-                ? metric.Denominator
-                : throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
-            KpiAggregationType.Avg => 1m,
+            KpiAggregationType.Ratio when denominator is null or <= 0m =>
+                throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
+            KpiAggregationType.Avg when denominator is <= 0m =>
+                throw new ValidationException("Số quan sát của KPI dạng trung bình (AVG) phải lớn hơn 0."),
+            KpiAggregationType.Avg => denominator ?? 1m,
+            KpiAggregationType.Ratio => denominator,
+            _ when denominator.HasValue =>
+                throw new ValidationException("Chỉ KPI dạng tỷ lệ (RATIO) hoặc trung bình (AVG) được nhập mẫu số."),
             _ => null,
         };
 
@@ -379,6 +392,7 @@ internal static class VerifiedResultRecorder
             ?? await db.ActualProgresses.FirstOrDefaultAsync(
                 p => p.TargetAssignmentId == target.Id && p.ProgressDate == progressDate,
                 cancellationToken);
+        var existingObservation = progress is { Status: ActualProgressStatus.Valid, Denominator: null };
         if (progress is null)
         {
             progress = new ActualProgress
@@ -405,7 +419,8 @@ internal static class VerifiedResultRecorder
         progress.Value += value;
         if (denominator.HasValue)
         {
-            progress.Denominator = (progress.Denominator ?? 0m) + denominator.Value;
+            // An existing undenominated row represents one legacy AVG observation.
+            progress.Denominator = (progress.Denominator ?? (existingObservation ? 1m : 0m)) + denominator.Value;
         }
 
         progress.UpdatedAt = now;

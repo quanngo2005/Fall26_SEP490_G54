@@ -283,6 +283,11 @@ public sealed class QualityAssuranceService(
             PeriodLockGuard.EnsureWritable(item.ActualProgress.TargetAssignment.EvaluationPeriod);
         }
 
+        foreach (var date in results.SelectMany(r => r.WorkResultItems).Select(i => i.ActualProgress.ProgressDate).Distinct())
+        {
+            await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, date, cancellationToken);
+        }
+
         foreach (var result in results)
         {
             result.Status = VerifiedResultStatus.Invalid;

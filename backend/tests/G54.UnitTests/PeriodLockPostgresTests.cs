@@ -341,6 +341,32 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         Assert.Equal(2, await CountAsync(db => db.WorkResultItems));
     }
 
+    [Theory]
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, false)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Year, PeriodStatus.Open, true)]
+    public async Task Approve_BlockedByBusinessMonthOrParent_WritesNothing(
+        PeriodType type, PeriodStatus status, bool hardLocked)
+    {
+        var submissionId = await SeedSubmittedWorkAsync(PeriodStatus.Open);
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var period = await db.EvaluationPeriods.SingleAsync(p => p.PeriodType == type && p.Code.StartsWith("LK"));
+        period.Status = status;
+        period.HardLockedThrough = hardLocked ? new DateOnly(Today.Year, Today.Month, 1) : null;
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => ApproveAsync(submissionId, 10m));
+
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, error.ErrorCode);
+        Assert.Equal(0, await CountAsync(x => x.Verifications));
+        Assert.Equal(0, await CountAsync(x => x.VerifiedWorkResults));
+        Assert.Equal(0, await CountAsync(x => x.WorkResultItems));
+        Assert.Equal(0, await CountAsync(x => x.ActualProgresses));
+        Assert.Equal(SubmissionStatus.Submitted, await db.ResultSubmissions.Select(s => s.Status).SingleAsync());
+    }
+
     // ----- carried_over_to_period_id: migration / FK sanity against the real schema ------------------------
 
     [PostgresFact]

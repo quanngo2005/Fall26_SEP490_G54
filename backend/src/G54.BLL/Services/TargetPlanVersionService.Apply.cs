@@ -125,6 +125,7 @@ public sealed partial class TargetPlanVersionService
             throw new ValidationException("Phiên bản chưa có thay đổi nào so với kế hoạch đang áp dụng.");
         }
 
+        await EnsureChangesOpenAsync(version, plan, cancellationToken);
         var changedDepartments = changed.Where(c => c.Line.DepartmentId is not null).Select(c => c.Line.DepartmentId!.Value).Distinct().ToList();
         var waiting = await DepartmentsToConfirmAsync(changed, plan, cancellationToken);
         var now = DateTimeOffset.UtcNow;
