@@ -34,6 +34,11 @@ INSERT INTO kpi_definition (id, kpi_group_id, code, name, description, unit, agg
  ('5eed0000-0000-0000-0005-000000000126', '5eed0000-0000-0000-0003-00000000000c', 'KPI_DOC_COMPLIANCE', 'Hồ sơ đúng quy trình', 'Hồ sơ mở TK / phát hành thẻ đủ KYC (thay TUAN_THU)', '%', 'RATIO', 'HIGHER_BETTER')
 ON CONFLICT DO NOTHING;
 
+-- KPI Phase 2 contract §10: CASA is the signed net-movement SUM (T05). The migration sets this flag only on a
+-- database that already had the KPI, so the catalog sets it too; every other KPI keeps the FALSE default.
+UPDATE kpi_definition SET allows_negative_actual = TRUE
+WHERE code = 'KPI_CASA' AND aggregation_type = 'SUM' AND NOT allows_negative_actual;
+
 -- Point-based scoring: volume KPIs (SUM, higher is better) score transaction points against the baseline; points above
 -- 110% of the baseline are cut and flag the incentive. Quality and ratio KPIs earn the standard points.
 UPDATE kpi_definition

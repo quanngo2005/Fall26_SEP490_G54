@@ -16,6 +16,8 @@ CROSS JOIN evaluation_period ep
 JOIN evaluation_profile profile ON profile.job_position_id = e.job_position_id
     AND profile.code = CASE WHEN j.code = 'SALES_MANAGER' THEN 'EP-SALES-MANAGER'
                             WHEN ep.code < '2026-01' THEN 'EP-SALES-YEARKPI' ELSE 'EP-SALES' END
+    -- The version in effect for the period: Profile B (EP-SALES v2, File 15) starts in 2027.
+    AND profile.effective_from <= ep.start_date AND (profile.effective_to IS NULL OR profile.effective_to >= ep.start_date)
 WHERE e.status = 'ACTIVE' AND e.employee_code ~ '^NV[0-9][0-9][0-9]$' AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD')
   AND ((ep.period_type = 'MONTH' AND ep.code BETWEEN '2025-01' AND '2026-12')
        OR (ep.period_type = 'QUARTER' AND ep.start_date >= DATE '2025-01-01' AND ep.end_date < DATE '2026-12-01')
@@ -161,17 +163,53 @@ WITH kpi_work (kpi_code, work_type_code, transactions) AS (VALUES
     JOIN kpi_definition k ON k.id = m.kpi_definition_id
     WHERE v.decision = 'APPROVED'
     GROUP BY 1, 2, 3
-), running AS (
-    SELECT p.*, GREATEST(round(sum(p.planned_value) OVER w) - sum(COALESCE(x.value, 0)) OVER w, 0) AS shortfall
+), quarter_load AS (
+    -- Per employee, KPI and quarter: the band plan and what the cases above already credit.
+    SELECT p.employee_id, p.kpi_code, date_trunc('quarter', p.start_date) AS quarter,
+           sum(p.planned_value) AS planned, sum(COALESCE(x.value, 0)) AS credited
     FROM planned p
     LEFT JOIN credited x ON x.employee_id = p.employee_id AND x.period_code = p.period_code AND x.kpi_code = p.kpi_code
-    WINDOW w AS (PARTITION BY p.employee_id, p.kpi_code, date_trunc('quarter', p.start_date) ORDER BY p.period_code)
+    GROUP BY 1, 2, 3
+), factor AS (
+    -- D04: scale the bands so the CN-HN year lands on its Spec 01 §1.2 Actual anchor (File 08 seed_hn_actual).
+    -- A quarter whose cases already exceed the scaled plan keeps its cases and gets no bulk work, so the
+    -- factor is solved on the other quarters: (anchor - those cases) / their plan.
+    SELECT l.kpi_code,
+           GREATEST(a.value - COALESCE(sum(l.credited) FILTER (WHERE l.credited >= l.planned * f0.f), 0), 0)
+             / NULLIF(sum(l.planned) FILTER (WHERE l.credited < l.planned * f0.f), 0) AS f
+    FROM quarter_load l
+    JOIN seed_hn_actual a ON a.kpi_code = l.kpi_code AND a.year_no = 2026
+    CROSS JOIN LATERAL (SELECT a.value / sum(x.planned) AS f FROM quarter_load x WHERE x.kpi_code = l.kpi_code) f0
+    GROUP BY l.kpi_code, a.value
+), anchored AS (
+    SELECT p.employee_id, p.employee_code, p.manager_id, p.department_id, p.period_code, p.start_date,
+           p.kpi_code, p.work_type_code, p.transactions,
+           p.planned_value * COALESCE(f.f, 1) AS planned_value
+    FROM planned p
+    LEFT JOIN factor f ON f.kpi_code = p.kpi_code
+), netted AS (
+    -- WT_ACCOUNT_OPEN also counts as a new customer (work_type_kpi), so new-customer work only covers what the
+    -- account openings of the same employee and month leave open; otherwise each opening is credited twice.
+    SELECT p.employee_id, p.employee_code, p.manager_id, p.department_id, p.period_code, p.start_date,
+           p.kpi_code, p.work_type_code, p.transactions,
+           CASE WHEN p.kpi_code = 'KPI_NEW_CUST' THEN GREATEST(p.planned_value - COALESCE(acc.planned_value, 0), 0)
+                ELSE p.planned_value END AS planned_value
+    FROM anchored p
+    LEFT JOIN anchored acc ON p.kpi_code = 'KPI_NEW_CUST' AND acc.kpi_code = 'KPI_ACC_OPEN'
+        AND acc.employee_id = p.employee_id AND acc.period_code = p.period_code
+), running AS (
+    SELECT p.*, sum(p.planned_value) OVER w AS planned_to_date, sum(p.planned_value) OVER q AS planned_quarter,
+           GREATEST(round(sum(p.planned_value) OVER q) - sum(COALESCE(x.value, 0)) OVER q, 0) AS quarter_need
+    FROM netted p
+    LEFT JOIN credited x ON x.employee_id = p.employee_id AND x.period_code = p.period_code AND x.kpi_code = p.kpi_code
+    WINDOW w AS (PARTITION BY p.employee_id, p.kpi_code, date_trunc('quarter', p.start_date) ORDER BY p.period_code),
+           q AS (PARTITION BY p.employee_id, p.kpi_code, date_trunc('quarter', p.start_date))
 ), topped AS (
-    -- Work credited above plan in one month counts towards the rest of its quarter, so each
-    -- quarter keeps its own share of the year for the next year's suggestion.
-    SELECT r.*, max(r.shortfall) OVER w AS bulk_to_date
+    -- Work credited in any month of a quarter counts towards the whole quarter: the quarter needs its plan less
+    -- those cases, spread over the months by the running plan, so each quarter keeps its own share of the year
+    -- for the next year's suggestion and a late case never leaves extra work behind.
+    SELECT r.*, round(r.quarter_need * r.planned_to_date / NULLIF(r.planned_quarter, 0)) AS bulk_to_date
     FROM running r
-    WINDOW w AS (PARTITION BY r.employee_id, r.kpi_code, date_trunc('quarter', r.start_date) ORDER BY r.period_code)
 )
 SELECT t.*, t.bulk_to_date - COALESCE(lag(t.bulk_to_date) OVER (
            PARTITION BY t.employee_id, t.kpi_code, date_trunc('quarter', t.start_date) ORDER BY t.period_code), 0) AS gap
@@ -198,11 +236,13 @@ FROM seed_bulk_need n
 JOIN department office ON office.code = 'CN-HN-TS'
 JOIN employee verifier ON verifier.employee_code = CASE WHEN n.department_id = office.id THEN 'NV014' ELSE 'NV022' END
 JOIN work_type wt ON wt.code = n.work_type_code
+-- Premiums ride on the policy works. Pool the premium need per department (SD-KPI-05): an RM whose policy count is
+-- already covered by scenario works has no bulk policy to carry it, so a per-RM ratio would drop that premium.
 LEFT JOIN (
-    SELECT employee_id, round(sum(gap) FILTER (WHERE kpi_code = 'KPI_INSURANCE')
+    SELECT department_id, round(sum(gap) FILTER (WHERE kpi_code = 'KPI_INSURANCE')
                / NULLIF(sum(gap) FILTER (WHERE kpi_code = 'KPI_INSURANCE_CNT'), 0)) AS amount
-    FROM seed_bulk_need GROUP BY employee_id
-) premium ON premium.employee_id = n.employee_id
+    FROM seed_bulk_need GROUP BY department_id
+) premium ON premium.department_id = n.department_id
 CROSS JOIN LATERAL (SELECT LEAST(COALESCE(n.transactions, n.gap::int), 16) AS count) units
 CROSS JOIN LATERAL generate_series(1, units.count) unit(no)
 CROSS JOIN LATERAL (SELECT n.start_date

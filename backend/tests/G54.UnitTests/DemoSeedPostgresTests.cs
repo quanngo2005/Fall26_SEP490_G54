@@ -9,8 +9,17 @@ using Npgsql;
 
 namespace G54.UnitTests;
 
+/// <summary>
+/// Acceptance-mode seed (SeedData__AcceptanceFixtures=true): the demo data plus the fixed acceptance cases of
+/// 13_dashboard_acceptance.sql and the account-creation demo employee.
+/// </summary>
+public sealed class DemoSeedDatabaseFixture() : SeedDatabaseFixture(acceptanceFixtures: true);
+
+/// <summary>Default (dev/demo) seed: no acceptance fixtures.</summary>
+public sealed class OperationalSeedDatabaseFixture() : SeedDatabaseFixture(acceptanceFixtures: false);
+
 /// <summary>One database and one EF service provider for the whole class (xunit builds a class instance per test).</summary>
-public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
+public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifetime
 {
     private string _database = null!;
 
@@ -35,6 +44,7 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
 
         ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
+        services.AddSingleton(new SeedDataOptions(acceptanceFixtures));
         services.AddDataAccess(ConnectionString);
         // This fixture owns its EF services so each class can use a separate data source
         // without adding an entry to EF Core's process-wide provider cache.
@@ -66,6 +76,39 @@ public sealed class DemoSeedDatabaseFixture : IAsyncLifetime
             UPDATE employee SET job_position_id = (SELECT id FROM job_position WHERE code = 'SALES')
             WHERE job_position_id IN (SELECT id FROM job_position WHERE code <> 'SALES');
             """, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Parks the seeded rows that the KPI Phase 2 migration's Down guard refuses to roll back over (contract, decision
+    /// 6B option b) in backup tables: department history, balance snapshots (TRUNCATE, the table is append-only),
+    /// approval dates and signed CASA readings (zeroed, so evaluation contributions keep their rows).
+    /// <see cref="RestorePhase2RollbackBlockersAsync"/> puts them back once the schema is migrated forward again.
+    /// </summary>
+    public Task SuspendPhase2RollbackBlockersAsync() => ExecuteAsync("""
+        CREATE TABLE phase2_backup_history AS SELECT * FROM employee_department_history;
+        CREATE TABLE phase2_backup_snapshot AS SELECT * FROM kpi_balance_snapshot;
+        CREATE TABLE phase2_backup_approved AS SELECT id, approved_at FROM evaluation_profile WHERE approved_at IS NOT NULL;
+        CREATE TABLE phase2_backup_signed AS SELECT id, value FROM actual_progress WHERE value < 0;
+        DELETE FROM employee_department_history;
+        TRUNCATE kpi_balance_snapshot;
+        UPDATE evaluation_profile SET approved_at = NULL WHERE approved_at IS NOT NULL;
+        UPDATE actual_progress SET value = 0 WHERE value < 0;
+        """);
+
+    public Task RestorePhase2RollbackBlockersAsync() => ExecuteAsync("""
+        INSERT INTO employee_department_history SELECT * FROM phase2_backup_history ON CONFLICT DO NOTHING;
+        INSERT INTO kpi_balance_snapshot SELECT * FROM phase2_backup_snapshot b WHERE NOT EXISTS (SELECT 1 FROM kpi_balance_snapshot s WHERE s.employee_id = b.employee_id AND s.kpi_definition_id = b.kpi_definition_id AND s.business_date = b.business_date AND s.revision = b.revision) ORDER BY business_date, revision;
+        UPDATE evaluation_profile p SET approved_at = b.approved_at FROM phase2_backup_approved b WHERE b.id = p.id;
+        UPDATE actual_progress a SET value = b.value FROM phase2_backup_signed b WHERE b.id = a.id;
+        DROP TABLE phase2_backup_history, phase2_backup_snapshot, phase2_backup_approved, phase2_backup_signed;
+        """);
+
+    private async Task ExecuteAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
     }
 
@@ -361,25 +404,27 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             SELECT ep.code || '=' || ep.status || '=' || trim_scale(sum(i.weight_percent))::text || '=' || count(*)
             FROM evaluation_profile ep
             JOIN evaluation_profile_item i ON i.evaluation_profile_id = ep.id AND i.parent_item_id IS NULL
-            GROUP BY ep.code, ep.status
-            ORDER BY ep.code
+            GROUP BY ep.code, ep.version, ep.status
+            ORDER BY ep.code, ep.version
             """);
         Assert.Equal(
-            ["EP-SALES=ACTIVE=100=3", "EP-SALES-MANAGER=ACTIVE=100=3", "EP-SALES-YEARKPI=ACTIVE=100=22"],
+            ["EP-SALES=ACTIVE=100=3", "EP-SALES=DRAFT=100=3", "EP-SALES-MANAGER=ACTIVE=100=3", "EP-SALES-YEARKPI=INACTIVE=100=22"],
             totals);
 
+        // EP-SALES v2 is Profile B of the Master Spec (File 15): 17 business KPIs in place of 16.
         var groups = await QueryAsync("""
             SELECT ep.code || '=' || root.display_order || '=' || trim_scale(root.weight_percent)::text
                 || '=' || trim_scale(sum(leaf.weight_percent))::text || '=' || count(*)
             FROM evaluation_profile ep
             JOIN evaluation_profile_item root ON root.evaluation_profile_id = ep.id
             JOIN evaluation_profile_item leaf ON leaf.parent_item_id = root.id
-            GROUP BY ep.code, root.id
-            ORDER BY ep.code, root.display_order
+            GROUP BY ep.code, ep.version, root.id
+            ORDER BY ep.code, ep.version, root.display_order
             """);
         Assert.Equal(
             [
                 "EP-SALES=1=70=100=16", "EP-SALES=2=20=100=3", "EP-SALES=3=10=100=3",
+                "EP-SALES=1=70=100=17", "EP-SALES=2=20=100=3", "EP-SALES=3=10=100=3",
                 "EP-SALES-MANAGER=1=70=100=16", "EP-SALES-MANAGER=2=20=100=3", "EP-SALES-MANAGER=3=10=100=3",
             ],
             groups);
@@ -444,9 +489,9 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
                 "COMPLIANCE=KPI_DOC_COMPLIANCE", "COMPLIANCE=KPI_RISK_SEVERE", "COMPLIANCE=KPI_TRAINING",
                 "SALES=KPI_ACC_OPEN", "SALES=KPI_ACTIVE_CUST", "SALES=KPI_AUTO_SAVING",
                 "SALES=KPI_CARD_ACTIVE", "SALES=KPI_CARD_CREDIT", "SALES=KPI_CARD_DEBIT", "SALES=KPI_CASA",
-                "SALES=KPI_CHURN", "SALES=KPI_CROSS_SELL", "SALES=KPI_EBANK_ACTIVE", "SALES=KPI_FEE_CARD",
-                "SALES=KPI_FX_FEE", "SALES=KPI_INSURANCE", "SALES=KPI_INSURANCE_CNT", "SALES=KPI_LEAD_CONV",
-                "SALES=KPI_LOAN_DISB", "SALES=KPI_NEW_CUST", "SALES=KPI_NFI",
+                "SALES=KPI_CHURN", "SALES=KPI_CROSS_SELL", "SALES=KPI_DIRECT_LOAN_DISB", "SALES=KPI_EBANK_ACTIVE",
+                "SALES=KPI_FEE_CARD", "SALES=KPI_FX_FEE", "SALES=KPI_INSURANCE", "SALES=KPI_INSURANCE_CNT",
+                "SALES=KPI_LEAD_CONV", "SALES=KPI_LOAN_DISB", "SALES=KPI_LOAN_OUTSTANDING", "SALES=KPI_NEW_CUST", "SALES=KPI_NFI",
                 "SALES=KPI_QR", "SALES=KPI_TERM_DEP",
                 "SERVICE_QUALITY=KPI_1STAR_RATE", "SERVICE_QUALITY=KPI_COMPLAINT", "SERVICE_QUALITY=KPI_CSAT",
             ],
@@ -472,7 +517,8 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
              "KPI_DOC_COMPLIANCE=98.0", "KPI_LEAD_CONV=25.0", "KPI_TRAINING=100.0"],
             percentTargets);
 
-        // Only the KPIs whose target is zero incidents have no nonzero 2026 actual.
+        // Only the KPIs whose target is zero incidents, and the two D20 credit KPIs that start in 2027, have no nonzero
+        // 2026 actual.
         var withoutActuals = await QueryAsync("""
             SELECT k.code FROM kpi_definition k
             WHERE NOT EXISTS (
@@ -483,7 +529,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             ORDER BY k.code
             """);
 
-        Assert.Equal(["KPI_COMPLAINT", "KPI_RISK_SEVERE"], withoutActuals);
+        Assert.Equal(["KPI_COMPLAINT", "KPI_DIRECT_LOAN_DISB", "KPI_LOAN_OUTSTANDING", "KPI_RISK_SEVERE"], withoutActuals);
     }
 
     /// <summary>SCR-STRAT-05 needs every feedback state on the Hoàn Kiếm Q4 term deposit targets, and the demo employee needs a target.</summary>
@@ -656,9 +702,11 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             }
 
             await rollbackFixture.MoveEmployeesToStaffPositionAsync();
+            await rollbackFixture.SuspendPhase2RollbackBlockersAsync();
             await migrator.MigrateAsync("20261027120000_SeedOrganizationReadAccess");
             var afterRollback = await GrantsAsync("DEPT_MANAGER", rollbackFixture.ConnectionString);
             await migrator.MigrateAsync();
+            await rollbackFixture.RestorePhase2RollbackBlockersAsync();
 
             await using (var restore = new NpgsqlCommand("""
                 UPDATE employee e SET job_position_id = p.id
@@ -687,34 +735,35 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^1]);
-        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^2]);
-        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^3]);
-        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^4]);
-        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^5]);
-        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^6]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^7]);
-        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^8]);
-        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^9]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^10]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^11]);
-        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^12]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^13]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^14]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^15]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^16]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^17]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^18]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^19]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^20]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^21]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^22]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^23]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^24]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^25]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^26]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^27]);
-        var migrations = allMigrations[..^27];
+        Assert.Equal("20261221015257_KpiCalculationPhase2HistorySnapshotSignedActual", allMigrations[^1]);
+        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^2]);
+        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^3]);
+        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^4]);
+        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^5]);
+        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^6]);
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^7]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^8]);
+        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^9]);
+        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^10]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^11]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^12]);
+        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^13]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^14]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^15]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^16]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^17]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^18]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^19]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^20]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^21]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^22]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^23]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^24]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^25]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^26]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^27]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^28]);
+        var migrations = allMigrations[..^28];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);
@@ -771,6 +820,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     {
         await using var scope = fixture.Provider!.CreateAsyncScope();
         var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        await fixture.SuspendPhase2RollbackBlockersAsync();
         await migrator.MigrateAsync("20261104090000_GrantAppealDecisionToBranchManager");
         await ExecuteAsync("""
             DELETE FROM sidebar_configurations WHERE role IN ('sidebar-old', 'sidebar-clean');
@@ -783,6 +833,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
 
         await migrator.MigrateAsync();
         await migrator.MigrateAsync();
+        await fixture.RestorePhase2RollbackBlockersAsync();
 
         Assert.Equal(["appeals,overview|3|appeals"], await QueryAsync("""
             SELECT (SELECT string_agg(i, ',' ORDER BY i) FROM unnest(item_ids) i) || '|' || version || '|'
@@ -844,7 +895,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             statuses);
 
         var sources = await QueryAsync("SELECT conversion_basis || '=' || count(*) FROM kpi_definition k JOIN work_type_kpi m ON m.kpi_definition_id = k.id GROUP BY conversion_basis ORDER BY conversion_basis");
-        Assert.Equal(["AMOUNT=5", "COUNT=12"], sources);
+        Assert.Equal(["AMOUNT=6", "COUNT=12"], sources);
 
         var mappings = await QueryAsync("""
             SELECT wt.code || '=' || k.code || '=' || trim_scale(m.multiplier)::text || '=' || k.conversion_basis
@@ -860,6 +911,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
                 "WT_ACCOUNT_OPEN=KPI_NEW_CUST=1=COUNT",
                 "WT_AUTO_SAVING=KPI_AUTO_SAVING=1=COUNT", "WT_CARD_DEBIT_GOLD=KPI_CARD_DEBIT=1=COUNT",
                 "WT_CARD_DEBIT_STD=KPI_CARD_DEBIT=1=COUNT", "WT_DEPOSIT=KPI_CASA=1=AMOUNT",
+                "WT_DIRECT_LOAN=KPI_DIRECT_LOAN_DISB=1=AMOUNT",
                 "WT_EBANKING=KPI_EBANK_ACTIVE=1=COUNT", "WT_FX=KPI_FX_FEE=1=AMOUNT",
                 "WT_INSURANCE=KPI_INSURANCE=1=AMOUNT", "WT_INSURANCE=KPI_INSURANCE_CNT=1=COUNT",
                 "WT_NEW_CUSTOMER=KPI_NEW_CUST=1=COUNT", "WT_QR_MERCHANT=KPI_QR=1=COUNT",
@@ -874,7 +926,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             JOIN work_type_kpi m ON m.work_type_id = link.work_type_id
             GROUP BY p.code ORDER BY p.code
             """);
-        Assert.Equal(["PGD_DIRECTOR=15", "SALES=15", "SALES_MANAGER=15"], positionLinks);
+        Assert.Equal(["PGD_DIRECTOR=15", "SALES=16", "SALES_MANAGER=15"], positionLinks);
     }
 
     private async Task<List<string>> QueryAsync(string sql, string? connectionString = null)

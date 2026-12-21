@@ -29,10 +29,11 @@ CROSS JOIN (VALUES
 ) t(row_no, code, same_employee, product, amount)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO work (id, work_type_id, assignee_employee_id, created_by, code, title, status)
+-- Fixed assignment time (the transaction day) so two fresh databases are identical (N-02).
+INSERT INTO work (id, work_type_id, assignee_employee_id, created_by, code, title, status, assigned_at)
 SELECT ('5eed0000-0000-0000-0042-' || lpad(to_hex(b.id_offset + w.row_no), 12, '0'))::uuid,
        '5eed0000-0000-0000-000c-000000000005', b.assignee_id, b.manager_id,
-       w.code || b.suffix, w.title, w.status::work_status
+       w.code || b.suffix, w.title, w.status::work_status, TIMESTAMPTZ '2026-11-02 08:30:00+07'
 FROM seed_reconcile_unit b
 CROSS JOIN (VALUES
     (1, 'W-DEMO-TX-MATCHED',    'Thẻ Classic đã khớp giao dịch',  'DONE'),
@@ -44,7 +45,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO work_transaction (id, work_id, transaction_code, status, reason, imported_transaction_id, created_at, updated_at)
 SELECT ('5eed0000-0000-0000-0043-' || lpad(to_hex(b.id_offset + x.row_no), 12, '0'))::uuid,
        ('5eed0000-0000-0000-0042-' || lpad(to_hex(b.id_offset + x.work_no), 12, '0'))::uuid,
-       x.code || b.suffix, x.status, x.reason, it.id, now(), now()
+       x.code || b.suffix, x.status, x.reason, it.id, TIMESTAMPTZ '2026-11-03 09:00:00+07', TIMESTAMPTZ '2026-11-03 09:00:00+07'
 FROM seed_reconcile_unit b
 CROSS JOIN (VALUES
     (1, 1, 'TX-DEMO-001',     'MATCHED',     NULL),
