@@ -174,7 +174,7 @@ describe('EmployeePlanListPageComponent', () => {
     create();
     openRow(2);
     expect(api.listDrafts).toHaveBeenCalledWith('d1', 2027);
-    expect(page.textContent).toContain('Bản A');
+    expect((page.querySelector('.name-cell') as HTMLInputElement).value).toBe('Bản A');
 
     buttonWith('Tiếp tục giao').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2027], {});
@@ -184,16 +184,39 @@ describe('EmployeePlanListPageComponent', () => {
     });
   });
 
+  it('puts the old name back on Escape, when emptied, and when the server refuses it', () => {
+    create();
+    openRow(2);
+    const input = page.querySelector('.name-cell') as HTMLInputElement;
+    const old = input.value;
+
+    input.focus();
+    input.value = 'Khác';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+
+    input.value = '  ';
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+    expect(api.updateDraft).not.toHaveBeenCalled();
+
+    api.updateDraft.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    input.value = 'Khác';
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(input.value).toBe(old);
+    expect(page.querySelector('.message')?.getAttribute('data-kind')).toBe('error');
+  });
+
   it('renames and deletes a version', () => {
     spyOn(window, 'confirm').and.returnValue(true);
     create();
     openRow(2);
-    buttonWith('Đổi tên').click();
-    fixture.detectChanges();
     const input = page.querySelector('.sub-row input') as HTMLInputElement;
     input.value = 'Bản mới';
     input.dispatchEvent(new Event('input'));
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    input.dispatchEvent(new Event('blur'));
     expect(api.updateDraft).toHaveBeenCalledWith('v1', { name: 'Bản mới' });
 
     fixture.detectChanges();

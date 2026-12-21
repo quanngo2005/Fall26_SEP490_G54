@@ -15,7 +15,7 @@ import { hasResults, isYearInEffect, planSections } from '../../target-setup/lis
 /**
  * SCR-STRAT-05 year list (`/target-allocation`): one row per year of the DM's department with the BM's department
  * numbers and the DM's split for the employees, the current year in its own section. The arrow next to the year (or the row) opens
- * rows under it: progress, the split sent to the employees, saved versions (open, rename, delete) and "delete the
+ * rows under it: progress, the split sent to the employees, saved versions (open, rename in the cell, delete) and "delete the
  * employee split draft", which keeps the BM numbers and is not offered once sent. A BM version
  * waiting for the department shows a banner opening its re-split (`/target-allocation/:year/revision`).
  */
@@ -26,7 +26,6 @@ import { hasResults, isYearInEffect, planSections } from '../../target-setup/lis
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
-    '../../../shared/ui/data-table.scss',
     '../../target-setup/list/plan-list.scss',
     './employee-plan-list-page.component.scss',
   ],
@@ -48,8 +47,6 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   /** The year whose versions are open under its row. */
   protected readonly expanded = signal<number | null>(null);
   protected readonly versions = signal<EmployeePlanDraftItem[]>([]);
-  protected readonly renamingId = signal<string | null>(null);
-  protected readonly renameText = signal('');
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   ngOnInit(): void {
@@ -127,7 +124,6 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   protected toggle(year: number): void {
     const open = this.expanded() !== year;
     this.expanded.set(open ? year : null);
-    this.renamingId.set(null);
     this.message.set(null);
     if (open) {
       this.loadVersions(year);
@@ -166,24 +162,23 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
     );
   }
 
-  protected startRename(version: EmployeePlanDraftItem): void {
-    this.renamingId.set(version.id);
-    this.renameText.set(version.name);
-  }
-
-  protected commitRename(year: number): void {
-    const id = this.renamingId();
-    const name = this.renameText().trim();
-    this.renamingId.set(null);
-    if (!id || !name) {
+  /** Saves the name typed in the cell. An empty name, or one the server refuses, goes back to the old one. */
+  protected rename(version: EmployeePlanDraftItem, input: HTMLInputElement): void {
+    const name = input.value.trim();
+    if (!name || name === version.name) {
+      input.value = version.name;
       return;
     }
     this.api
-      .updateDraft(id, { name })
+      .updateDraft(version.id, { name })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => this.loadVersions(year),
-        error: (error: HttpErrorResponse) => this.fail(error),
+        next: (saved) =>
+          this.versions.update((rows) => rows.map((row) => (row.id === saved.id ? saved : row))),
+        error: (error: HttpErrorResponse) => {
+          input.value = version.name;
+          this.fail(error);
+        },
       });
   }
 

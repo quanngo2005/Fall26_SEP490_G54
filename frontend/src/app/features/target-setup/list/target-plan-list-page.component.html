@@ -185,18 +185,17 @@
                       @for (version of versions(); track version.id) {
                         <tr class="sub-row">
                           <td colspan="4">
-                            @if (renamingId() === version.id) {
-                              <input
-                                class="input"
-                                [value]="renameText()"
-                                [attr.aria-label]="localization.targetPlan.versions.newName"
-                                (input)="renameText.set($any($event.target).value)"
-                                (keydown.enter)="commitRename(plan.year)"
-                                (blur)="commitRename(plan.year)"
-                              />
-                            } @else {
-                              {{version.name}}
-                            }
+                            <input
+                              #nameInput
+                              class="name-cell"
+                              maxlength="120"
+                              [value]="version.name"
+                              [attr.aria-label]="localization.targetPlan.versions.newName"
+                              [attr.title]="localization.targetPlan.versions.rename"
+                              (keydown.enter)="nameInput.blur()"
+                              (keydown.escape)="nameInput.value = version.name; nameInput.blur()"
+                              (blur)="rename(version, nameInput)"
+                            />
                           </td>
                           <td>
                             <span class="state">{{localization.targetPlan.list.saved}}</span>
@@ -216,13 +215,6 @@
                                   {{localization.targetPlan.versions.open}}
                                 </button>
                               }
-                              <button
-                                type="button"
-                                class="button button-secondary"
-                                (click)="startRename(version)"
-                              >
-                                {{localization.targetPlan.versions.rename}}
-                              </button>
                               <button
                                 type="button"
                                 class="button is-danger"

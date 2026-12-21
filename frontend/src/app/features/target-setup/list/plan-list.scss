@@ -20,6 +20,11 @@
 .ui-table {
   min-width: 1100px;
   table-layout: fixed;
+  thead th.col-num {
+    font:
+      600 13px/18px 'Nunito Sans',
+      sans-serif;
+  }
   .c-year {
     width: 14%;
   }
@@ -161,5 +166,27 @@
     border-color: #fecdd3;
     background: #fff1f2;
     color: #be123c;
+  }
+}
+/* Editable name: like .state, the box starts left of the cell so the text lines up with the column. */
+.name-cell {
+  width: 100%;
+  max-width: 420px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-left: -10px;
+  padding: 0 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  &:hover {
+    border-color: #94a3b8;
+  }
+  &:focus {
+    border-color: #1d4ed8;
+    outline: 2px solid #bfdbfe;
   }
 }

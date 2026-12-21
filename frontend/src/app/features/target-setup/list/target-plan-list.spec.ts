@@ -1,7 +1,8 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { EvaluationService } from '../../../core/evaluation.service';
@@ -286,7 +287,7 @@ describe('TargetPlanListPageComponent', () => {
 
     expect(api.listDrafts).toHaveBeenCalledWith('br1', 2027);
     expect(page.querySelector('.summary')?.textContent).toContain('10/26');
-    expect(page.querySelectorAll('.sub-row')[1].textContent).toContain('Bản 1');
+    expect((page.querySelector('.name-cell') as HTMLInputElement).value).toBe('Bản 1');
     expect(buttonWith('Xoá nháp')).toBeDefined();
   });
 
@@ -299,7 +300,31 @@ describe('TargetPlanListPageComponent', () => {
     slow.next([{ id: 'v1', name: 'Bản 1', updatedAt: '', updatedByName: null }]);
     fixture.detectChanges();
 
-    expect(page.textContent).not.toContain('Bản 1');
+    expect(page.querySelector('.name-cell')).toBeNull();
+  });
+
+  it('puts the old name back on Escape, when emptied, and when the server refuses it', () => {
+    openDraftYear();
+    const input = page.querySelector('.name-cell') as HTMLInputElement;
+    const old = input.value;
+
+    input.focus();
+    input.value = 'Khác';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+
+    input.value = '  ';
+    input.dispatchEvent(new Event('blur'));
+    expect(input.value).toBe(old);
+    expect(api.updateDraft).not.toHaveBeenCalled();
+
+    api.updateDraft.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    input.value = 'Khác';
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(input.value).toBe(old);
+    expect(page.querySelector('.message')?.getAttribute('data-kind')).toBe('error');
   });
 
   it('renames and deletes a saved version from its row', () => {
@@ -307,8 +332,6 @@ describe('TargetPlanListPageComponent', () => {
     api.updateDraft.and.returnValue(of({} as TargetPlanDraft));
     openDraftYear();
 
-    buttonWith('Đổi tên').click();
-    fixture.detectChanges();
     const input = page.querySelector('.sub-row input') as HTMLInputElement;
     input.value = 'Bản 2';
     input.dispatchEvent(new Event('input'));

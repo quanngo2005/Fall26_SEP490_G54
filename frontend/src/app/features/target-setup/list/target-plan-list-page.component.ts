@@ -36,7 +36,6 @@ const YEARS_AHEAD = 3;
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
-    '../../../shared/ui/data-table.scss',
     './plan-list.scss',
   ],
 })
@@ -60,8 +59,6 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   };
   protected readonly handoverTone = { NONE: null, PENDING: 'draft', DONE: 'done' } as const;
   protected readonly versions = signal<TargetPlanDraftItem[]>([]);
-  protected readonly renamingId = signal<string | null>(null);
-  protected readonly renameText = signal('');
   protected readonly showCreate = signal(false);
   /** The year whose panel is open under its row. */
   protected readonly expanded = signal<number | null>(null);
@@ -140,7 +137,6 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   protected toggle(year: number): void {
     const open = this.expanded() !== year;
     this.expanded.set(open ? year : null);
-    this.renamingId.set(null);
     this.message.set(null);
     if (open) {
       this.loadVersions(year);
@@ -182,24 +178,23 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
     }
   }
 
-  protected startRename(version: TargetPlanDraftItem): void {
-    this.renamingId.set(version.id);
-    this.renameText.set(version.name);
-  }
-
-  protected commitRename(year: number): void {
-    const id = this.renamingId();
-    const name = this.renameText().trim();
-    this.renamingId.set(null);
-    if (!id || !name) {
+  /** Saves the name typed in the cell. An empty name, or one the server refuses, goes back to the old one. */
+  protected rename(version: TargetPlanDraftItem, input: HTMLInputElement): void {
+    const name = input.value.trim();
+    if (!name || name === version.name) {
+      input.value = version.name;
       return;
     }
     this.api
-      .updateDraft(id, { name })
+      .updateDraft(version.id, { name })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => this.loadVersions(year),
-        error: (error: HttpErrorResponse) => this.fail(error),
+        next: (saved) =>
+          this.versions.update((rows) => rows.map((row) => (row.id === saved.id ? saved : row))),
+        error: (error: HttpErrorResponse) => {
+          input.value = version.name;
+          this.fail(error);
+        },
       });
   }
 
