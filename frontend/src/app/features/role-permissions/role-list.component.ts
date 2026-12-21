@@ -232,6 +232,10 @@ export class RoleListComponent extends LocalizedComponent {
     return this.localization.permissionMatrix.scopes[scope ?? 'none'];
   }
 
+  protected scopeHint(scope: PermissionScope | null): string {
+    return this.localization.permissionMatrix.scopeHints[scope ?? 'none'];
+  }
+
   protected formatTimestamp(value: string): string {
     return this.i18n.formatDate(value, this.i18n.currentFormatConfig().dateTime);
   }

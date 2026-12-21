@@ -204,4 +204,78 @@ describe('RolePermissionMatrixComponent', () => {
     navBtn.click();
     expect(navSpy).toHaveBeenCalledWith(['/sidebar-settings'], { state: { role: 'admin' } });
   });
+
+  it('keeps permission row cells matching in background and preserves scope select border color', () => {
+    const fixture = setup();
+    flushSidebarRequests();
+    const el: HTMLElement = fixture.nativeElement;
+    const row = el.querySelector<HTMLTableRowElement>('tbody tr:not(.group-row)')!;
+    const permCell = row.querySelector<HTMLTableCellElement>('th[scope="row"]')!;
+    const scopeCell = row.querySelector<HTMLTableCellElement>('td.col-scope')!;
+    const select = row.querySelector<HTMLSelectElement>('select.scope-cell.scope-Dept')!;
+
+    expect(getComputedStyle(permCell).backgroundColor).toBe(
+      getComputedStyle(scopeCell).backgroundColor,
+    );
+    expect(getComputedStyle(select).borderColor).toBe('rgb(191, 219, 254)');
+
+    const component = fixture.componentInstance as unknown as {
+      setScope: (item: RolePermissionItem, v: string) => void;
+    };
+    component.setScope(matrix.modules[0].permissions[0], 'Branch');
+    fixture.detectChanges();
+
+    expect(row.classList.contains('is-dirty')).toBe(true);
+    expect(getComputedStyle(permCell).backgroundColor).toBe('rgb(254, 252, 232)');
+    expect(getComputedStyle(scopeCell).backgroundColor).toBe('rgb(254, 252, 232)');
+  });
+
+  it('renders Option 1 scope labels, data scope header, and localized tooltips in VI and EN', () => {
+    const fixture = setup();
+    flushSidebarRequests();
+    const el: HTMLElement = fixture.nativeElement;
+
+    expect(el.querySelector('thead .col-scope')?.textContent?.trim()).toBe('Phạm vi dữ liệu');
+    expect(el.querySelector('.scope-legend')?.textContent).toContain('Phạm vi dữ liệu:');
+    expect(el.querySelector('.scope-legend .scope-Own')?.textContent?.trim()).toBe('Của bản thân');
+    expect(el.querySelector('.scope-legend .scope-Dept')?.textContent?.trim()).toBe('Trong phòng');
+    expect(el.querySelector('.scope-legend .scope-Branch')?.textContent?.trim()).toBe(
+      'Trong chi nhánh',
+    );
+    expect(el.querySelector('.scope-legend .scope-All')?.textContent?.trim()).toBe('Toàn hệ thống');
+    expect(el.querySelector('.scope-legend .scope-Own')?.getAttribute('title')).toBe(
+      'Chỉ dữ liệu do tài khoản tự tạo hoặc được giao',
+    );
+    expect(el.querySelector('select.scope-cell')?.getAttribute('title')).toBe(
+      'Dữ liệu thuộc phòng ban của tài khoản',
+    );
+
+    const optionsVi = Array.from(
+      el.querySelectorAll<HTMLOptionElement>('select.scope-cell option'),
+    ).map((o) => o.textContent?.trim());
+    expect(optionsVi).toEqual([
+      'Không cấp',
+      'Của bản thân',
+      'Trong phòng',
+      'Trong chi nhánh',
+      'Toàn hệ thống',
+    ]);
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(el.querySelector('thead .col-scope')?.textContent?.trim()).toBe('Data scope');
+    expect(el.querySelector('.scope-legend')?.textContent).toContain('Data scope:');
+    expect(el.querySelector('.scope-legend .scope-Own')?.textContent?.trim()).toBe('Own only');
+    expect(el.querySelector('.scope-legend .scope-Dept')?.textContent?.trim()).toBe(
+      'Own department',
+    );
+    expect(el.querySelector('.scope-legend .scope-Branch')?.textContent?.trim()).toBe('Own branch');
+    expect(el.querySelector('.scope-legend .scope-All')?.textContent?.trim()).toBe('System-wide');
+    expect(el.querySelector('.scope-legend .scope-Own')?.getAttribute('title')).toBe(
+      'Only records created by or assigned to the user',
+    );
+    expect(el.querySelector('select.scope-cell')?.getAttribute('title')).toBe(
+      "Records within the user's department",
+    );
+  });
 });
