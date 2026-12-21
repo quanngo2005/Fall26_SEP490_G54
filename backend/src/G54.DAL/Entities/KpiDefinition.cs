@@ -71,6 +71,9 @@ public partial class KpiDefinition
 
     public KpiAggregationType AggregationType { get; set; }
     public KpiDirection Direction { get; set; }
+
+    /// <summary>A SUM KPI whose Actual is a signed movement (e.g. CASA net change); false rejects negative Actual (KPI-CALC CP-D06).</summary>
+    public bool AllowsNegativeActual { get; set; }
     public KpiStatus Status { get; set; }
 
     /// <summary>Why the approver rejected the KPI; set while <see cref="KpiStatus.Rejected"/>, cleared on resubmission.</summary>
