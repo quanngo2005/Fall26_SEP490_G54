@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -938,7 +939,9 @@ public sealed partial class EvaluationService
                         ChangeDashboard(r.AchievementPercent, prevAch),
                         RoundDashboard(weightPercent),
                         convertedScore,
-                        previousScore);
+                        previousScore,
+                        r.UnattributedActualCount,
+                        r.BalanceStatus);
                 })
                 .ToList();
 
@@ -1008,6 +1011,9 @@ public sealed partial class EvaluationService
                 && t.Status == TargetAssignmentStatus.Active
                 && t.Employee != null
                 && t.Employee.Status != EmployeeStatus.Terminated
+                && (t.Employee.HireDate == null || t.Employee.HireDate <= period.EndDate
+                    || t.KpiDefinition.AggregationType == KpiAggregationType.Balance
+                    || t.KpiDefinition.AggregationType == KpiAggregationType.NoAggregation)
                 && subtree.Contains(t.Employee.DepartmentId))
             .Select(t => new DashboardTargetRow(
                 t.KpiDefinitionId,
@@ -1051,25 +1057,38 @@ public sealed partial class EvaluationService
             return [];
         }
 
-        var kpiIds = latest.Select(a => a.KpiDefinitionId).ToList();
-        var progress = await db.ActualProgresses
-            .AsNoTracking()
-            .Where(a => a.Status == ActualProgressStatus.Valid
-                && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId)
-                && a.ProgressDate >= period.StartDate
-                && a.ProgressDate <= period.EndDate
-                && a.TargetAssignment.Employee != null
-                && a.TargetAssignment.Employee.Status != EmployeeStatus.Terminated
-                && subtree.Contains(a.TargetAssignment.Employee.DepartmentId))
-            .Select(a => new DashboardProgressRow(a.TargetAssignment.KpiDefinitionId, a.Value, a.Denominator))
-            .ToListAsync(cancellationToken);
+        var progress = await EmployeeDepartmentTimeline.ReadActualsAsync(db.ActualProgresses, db.EmployeeDepartmentHistories,
+            latest.Select(a => a.KpiDefinitionId).ToList(),
+            latest.Where(a => EmployeeDepartmentTimeline.UsesHistory(a.AggregationType)).Select(a => a.KpiDefinitionId).ToList(),
+            subtree, period.StartDate, period.EndDate, cancellationToken);
+        var byKpi = progress.Where(p => !p.Unattributed).ToLookup(p => p.KpiDefinitionId);
+        var unattributed = progress.Where(p => p.Unattributed).ToLookup(p => p.KpiDefinitionId);
 
-        var byKpi = progress.ToLookup(p => p.KpiDefinitionId);
+        var balances = await LoadDashboardBalanceActualsAsync(
+            latest.Where(a => a.AggregationType == KpiAggregationType.Balance).Select(a => a.KpiDefinitionId).ToList(),
+            subtree, period, cancellationToken);
 
         return latest
             .Select(a =>
             {
-                var actual = AggregateDashboardActual(a, byKpi[a.KpiDefinitionId].ToList());
+                if (a.AggregationType == KpiAggregationType.Balance)
+                {
+                    var (balanceValue, balanceStatus) = balances[a.KpiDefinitionId];
+                    return new DashboardKpiRow(
+                        a.KpiDefinitionId,
+                        a.Code,
+                        a.Name,
+                        a.Unit,
+                        a.Direction,
+                        a.TargetValue,
+                        balanceValue,
+                        DepartmentService.Achievement(a.Direction, a.TargetValue, balanceValue, a.MaxAchievementPercent),
+                        0,
+                        balanceStatus);
+                }
+
+                var actual = AggregateDashboardActual(a, byKpi[a.KpiDefinitionId]
+                    .Select(p => new DashboardProgressRow(p.Value, p.Denominator)).ToList());
                 return new DashboardKpiRow(
                     a.KpiDefinitionId,
                     a.Code,
@@ -1078,9 +1097,46 @@ public sealed partial class EvaluationService
                     a.Direction,
                     a.TargetValue,
                     actual,
-                    DepartmentService.Achievement(a.Direction, a.TargetValue, actual, a.MaxAchievementPercent));
+                    DepartmentService.Achievement(a.Direction, a.TargetValue, actual, a.MaxAchievementPercent),
+                    unattributed[a.KpiDefinitionId].Count());
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// BALANCE KPIs (B06/B08) on the department evaluation dashboard: same rule as
+    /// <see cref="DepartmentService"/> — sum of each attributed employee's closing-date balance snapshot,
+    /// attribution decided by department HISTORY at the closing date.
+    /// </summary>
+    private async Task<Dictionary<Guid, (decimal? Value, string Status)>> LoadDashboardBalanceActualsAsync(
+        List<Guid> balanceKpiIds,
+        List<Guid> subtree,
+        EvaluationPeriod period,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, (decimal?, string)>();
+        if (balanceKpiIds.Count == 0)
+        {
+            return result;
+        }
+
+        var closingDate = KpiBalanceSnapshotReader.ClosingDate(period.EndDate, timeProvider.GetBusinessToday());
+        var candidateEmployeeIds = await db.EmployeeDepartmentHistories.AsNoTracking()
+            .Where(h => h.EffectiveFrom <= closingDate && (h.EffectiveTo == null || h.EffectiveTo > closingDate)
+                && subtree.Contains(h.DepartmentId))
+            .Select(h => h.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var timeline = await EmployeeDepartmentTimeline.LoadAsync(
+            db.EmployeeDepartmentHistories, candidateEmployeeIds, closingDate, closingDate, cancellationToken);
+
+        foreach (var kpiId in balanceKpiIds)
+        {
+            result[kpiId] = await KpiBalanceSnapshotReader.UnitBalanceAsync(
+                db, candidateEmployeeIds, subtree, kpiId, closingDate, timeline.DepartmentOn, cancellationToken);
+        }
+
+        return result;
     }
 
     private static decimal? AggregateDashboardActual(DashboardTargetRow target, List<DashboardProgressRow> rows)
@@ -1598,7 +1654,7 @@ public sealed partial class EvaluationService
         KpiAggregationType AggregationType,
         decimal? MaxAchievementPercent);
 
-    private sealed record DashboardProgressRow(Guid KpiDefinitionId, decimal Value, decimal? Denominator);
+    private sealed record DashboardProgressRow(decimal Value, decimal? Denominator);
 
     private sealed record DashboardEmployeeOperations(
         int OnTimeCompletedCount,
@@ -1614,5 +1670,7 @@ public sealed partial class EvaluationService
         KpiDirection Direction,
         decimal TargetValue,
         decimal? ActualValue,
-        decimal? AchievementPercent);
+        decimal? AchievementPercent,
+        int UnattributedActualCount,
+        string? BalanceStatus = null);
 }

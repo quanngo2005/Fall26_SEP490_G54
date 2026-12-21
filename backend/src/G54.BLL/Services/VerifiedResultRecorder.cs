@@ -248,6 +248,18 @@ internal static class VerifiedResultRecorder
         return referrerCredited;
     }
 
+    internal static async Task EnsureProgressDateWritableAsync(AppDbContext db, DateOnly date, CancellationToken ct)
+    {
+        await PeriodLockGuard.EnsureDateWritableAsync(db, date, ct);
+        var watermarkedPeriods = await db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.HardLockedThrough != null && p.StartDate <= date && p.EndDate >= date)
+            .ToListAsync(ct);
+        foreach (var period in watermarkedPeriods)
+        {
+            PeriodLockGuard.EnsureMonthOpen(period, date);
+        }
+    }
+
     /// <summary>
     /// The WorkTypeKpi mapping in effect on <paramref name="date"/>
     /// (<c>EffectiveFrom &lt;= date &amp;&amp; (EffectiveTo == null || EffectiveTo &gt;= date)</c>): a required KPI first,

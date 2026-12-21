@@ -1016,6 +1016,14 @@ public sealed class DepartmentServiceTests
             var none = Kpi("KPI_NONE", group, KpiAggregationType.Sum, KpiDirection.HigherBetter, null);
             Db.KpiDefinitions.AddRange(sum, avg, none);
 
+            Db.EmployeeDepartmentHistories.AddRange(new[] { e1, e2 }.Select(employee => new EmployeeDepartmentHistory
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = employee.Id,
+                DepartmentId = employee.DepartmentId,
+                EffectiveFrom = new DateOnly(2026, 1, 1),
+            }));
+
             Db.TargetAssignments.AddRange(
                 Target(sum, month, 1, 100m, TargetAssignmentStatus.Superseded),
                 Target(sum, month, 2, 200m, TargetAssignmentStatus.Active),

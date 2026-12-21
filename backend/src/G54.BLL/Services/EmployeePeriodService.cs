@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -17,7 +18,8 @@ namespace G54.BLL.Services;
 /// moves numbers between employees of a period that has not ended. Department totals and ended periods never change.
 /// </summary>
 public sealed partial class EmployeePeriodService(
-    IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier) : IEmployeePeriodService
+    IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier,
+    TimeProvider? time = null) : IEmployeePeriodService
 {
     private const int MaxReasonLength = 500;
 
@@ -59,6 +61,13 @@ public sealed partial class EmployeePeriodService(
             var kpiEditable = editable && sent.Count > 0 && sent.All(r => r!.Status == TargetAssignmentStatus.Active)
                 && (additive || scope.Kind == PeriodKind.Year);
             var deptSeries = Combine(cells.Select(c => c.Series).ToList(), additive);
+            var historical = EmployeeDepartmentTimeline.UsesHistory(kpi.AggregationType);
+            if (historical)
+            {
+                deptSeries = Series(m, kpi, null, scope)
+                    .Select((p, i) => p with { Target = deptSeries.ElementAtOrDefault(i)?.Target }).ToList();
+            }
+
             var deptChildren = scope.Kind switch
             {
                 PeriodKind.Year => Enumerable.Range(0, 4).Select(i => Point(m, kpi, employeeIds, PeriodScope.Quarter(i), additive)).ToList(),
@@ -69,7 +78,7 @@ public sealed partial class EmployeePeriodService(
                 kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
                 kpi.KpiGroup.Name, kpiEditable,
                 Aggregate(cells.Select(c => c.Target), additive),
-                Aggregate(cells.Select(c => c.Actual), additive),
+                historical ? m.Actual(kpi, null, start, end) : Aggregate(cells.Select(c => c.Actual), additive),
                 Aggregate(cells.Select(c => c.Expected), additive),
                 m.DepartmentTarget(deptYear, scope),
                 deptChildren, deptSeries, cells));
@@ -97,11 +106,12 @@ public sealed partial class EmployeePeriodService(
         return new EmployeePeriodPointDto(
             scope.Code,
             Aggregate(employees.Select(e => m.Target(kpi, e, scope, out _)), additive),
-            Aggregate(employees.Select(e => m.Actual(kpi, e, start, end)), additive));
+            EmployeeDepartmentTimeline.UsesHistory(kpi.AggregationType)
+                ? m.Actual(kpi, null, start, end) : Aggregate(employees.Select(e => m.Actual(kpi, e, start, end)), additive));
     }
 
     /// <summary>Months of a year or quarter; weeks (days 1-7, 8-14, ...) of a month, the month target prorated by days.</summary>
-    private static List<EmployeePeriodPointDto> Series(PeriodModel m, KpiDefinition kpi, Guid employee, PeriodScope scope)
+    private static List<EmployeePeriodPointDto> Series(PeriodModel m, KpiDefinition kpi, Guid? employee, PeriodScope scope)
     {
         if (scope.Kind != PeriodKind.Month)
         {
@@ -109,12 +119,13 @@ public sealed partial class EmployeePeriodService(
             return months.Select(j =>
             {
                 var (start, end, _) = m.Range(PeriodScope.Month(j));
-                return new EmployeePeriodPointDto($"T{j + 1}", m.Target(kpi, employee, PeriodScope.Month(j), out _), m.Actual(kpi, employee, start, end));
+                var target = employee.HasValue ? m.Target(kpi, employee.Value, PeriodScope.Month(j), out _) : null;
+                return new EmployeePeriodPointDto($"T{j + 1}", target, m.Actual(kpi, employee, start, end));
             }).ToList();
         }
 
         var (monthStart, monthEnd, _) = m.Range(scope);
-        var monthTarget = m.Target(kpi, employee, scope, out _);
+        var monthTarget = employee.HasValue ? m.Target(kpi, employee.Value, scope, out _) : null;
         var days = monthEnd.DayNumber - monthStart.DayNumber + 1;
         var points = new List<EmployeePeriodPointDto>();
         for (var first = 1; first <= days; first += 7)
@@ -262,19 +273,16 @@ public sealed partial class EmployeePeriodService(
             eligible[kpiId] = list.Select(e => e.Id).ToHashSet();
         }
 
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var today = (time ?? TimeProvider.System).GetBusinessToday();
         var actualFrom = yearPeriod.StartDate;
         var actualTo = today < yearPeriod.EndDate ? today : yearPeriod.EndDate;
-        var actuals = await uow.ActualProgresses.Query(false)
-            .AsNoTracking()
-            .Where(a => a.Status == ActualProgressStatus.Valid
-                && a.ProgressDate >= actualFrom && a.ProgressDate <= actualTo
-                && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId)
-                && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value))
-            .Select(a => new ActualPoint(a.TargetAssignment.KpiDefinitionId, a.TargetAssignment.EmployeeId!.Value, a.ProgressDate, a.Value))
-            .ToListAsync(ct);
+        var historicalKpiIds = anyStatus ? [] : deptYears.Where(t => EmployeeDepartmentTimeline.UsesHistory(t.KpiDefinition.AggregationType))
+            .Select(t => t.KpiDefinitionId).Distinct().ToList();
+        var actuals = await EmployeeDepartmentTimeline.ReadActualsAsync(uow.ActualProgresses.Query(false),
+            uow.Repository<EmployeeDepartmentHistory>().Query(false), kpiIds, historicalKpiIds,
+            subtree, actualFrom, actualTo, ct, employeeIds);
 
-        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today);
+        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today, !anyStatus);
     }
 
     /// <summary>A period of the request: YEAR, Q1..Q4 or M1..M12 (400 otherwise).</summary>
@@ -322,8 +330,6 @@ public sealed partial class EmployeePeriodService(
         Quarter,
         Month,
     }
-
-    private sealed record ActualPoint(Guid KpiId, Guid EmployeeId, DateOnly Date, decimal Value);
 
     private static string AuditJson(object value) => JsonSerializer.Serialize(value);
 }

@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.DAL.Entities;
 
 namespace G54.BLL.Services;
@@ -10,13 +11,16 @@ public sealed partial class EmployeePeriodService
         private readonly Dictionary<(Guid Kpi, Guid Employee), TargetAssignment> empYears = [];
         private readonly Dictionary<(Guid Parent, Guid Period), TargetAssignment> byParentPeriod = [];
         private readonly Dictionary<Guid, TargetAssignment> byId = [];
-        private readonly Dictionary<(Guid Kpi, Guid Employee), List<ActualPoint>> actuals;
+        private readonly ILookup<(Guid Kpi, Guid Employee), EmployeeDepartmentTimeline.ScopedActual> actuals;
+        private readonly ILookup<Guid, EmployeeDepartmentTimeline.ScopedActual> departmentActuals;
+        private readonly bool useHistoricalActuals;
         private readonly Dictionary<Guid, HashSet<Guid>> eligible;
 
         public PeriodModel(
             Department department, int year, EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months,
             List<TargetAssignment> deptYears, List<Employee> employees, List<TargetAssignment> rows,
-            Dictionary<Guid, HashSet<Guid>> eligible, List<ActualPoint> actuals, DateOnly today)
+            Dictionary<Guid, HashSet<Guid>> eligible, List<EmployeeDepartmentTimeline.ScopedActual> actuals,
+            DateOnly today, bool useHistoricalActuals)
         {
             Department = department;
             Year = year;
@@ -27,7 +31,10 @@ public sealed partial class EmployeePeriodService
             Employees = employees;
             Today = today;
             this.eligible = eligible;
-            this.actuals = actuals.GroupBy(a => (a.KpiId, a.EmployeeId)).ToDictionary(g => g.Key, g => g.ToList());
+            this.useHistoricalActuals = useHistoricalActuals;
+            var included = actuals.Where(a => !a.Unattributed).ToList();
+            this.actuals = included.ToLookup(a => (a.KpiDefinitionId, a.EmployeeId));
+            departmentActuals = included.ToLookup(a => a.KpiDefinitionId);
             foreach (var row in rows.Concat(deptYears))
             {
                 Remember(row);
@@ -118,22 +125,30 @@ public sealed partial class EmployeePeriodService
             }
         }
 
-        /// <summary>VALID actuals dated in the range up to today: summed for SUM KPIs, averaged otherwise; null when none.</summary>
-        public decimal? Actual(KpiDefinition kpi, Guid employee, DateOnly start, DateOnly end)
+        /// <summary>VALID actuals dated in the range up to today. A null employee reads the department's raw rows.</summary>
+        public decimal? Actual(KpiDefinition kpi, Guid? employee, DateOnly start, DateOnly end)
         {
             if (start > Today)
             {
                 return null;
             }
 
-            var points = actuals.GetValueOrDefault((kpi.Id, employee)) ?? [];
-            var inRange = points.Where(p => p.Date >= start && p.Date <= end).Select(p => p.Value).ToList();
+            var points = employee is { } id ? actuals[(kpi.Id, id)] : departmentActuals[kpi.Id];
+            var inRange = points.Where(p => p.Date >= start && p.Date <= end).ToList();
             if (kpi.AggregationType == KpiAggregationType.Sum)
             {
-                return inRange.Sum();
+                return employee is null && inRange.Count == 0 ? null : inRange.Sum(p => p.Value);
             }
 
-            return inRange.Count == 0 ? null : Math.Round(inRange.Average(), 4);
+            if (useHistoricalActuals && EmployeeDepartmentTimeline.UsesHistory(kpi.AggregationType))
+            {
+                var average = kpi.AggregationType == KpiAggregationType.Avg;
+                var denominator = inRange.Sum(p => p.Denominator ?? (average ? 1m : 0m));
+                var scale = !average && kpi.Unit.Trim() == "%" ? 100m : 1m;
+                return denominator == 0m ? null : Math.Round(scale * inRange.Sum(p => p.Value) / denominator, 4);
+            }
+
+            return inRange.Count == 0 ? null : Math.Round(inRange.Average(p => p.Value), 4);
         }
 
         public (DateOnly Start, DateOnly End, string Name) Range(PeriodScope scope) => scope.Kind switch

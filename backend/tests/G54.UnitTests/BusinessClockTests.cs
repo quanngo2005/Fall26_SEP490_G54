@@ -111,6 +111,41 @@ public sealed class BusinessClockTests
         Assert.Contains(expectedMessage, error.Message);
     }
 
+    [Theory]
+    [InlineData("2026-06-30", 30)]
+    [InlineData("2026-12-21", 100)]
+    public async Task EmployeePeriod_UsesConfiguredDateToCutOffHistoricalActuals(string date, int expectedActual)
+    {
+        using var data = new KpiCalcHistoricalAttributionTests.Scenario();
+        var juneClosing = new DateOnly(2026, 6, 30);
+        data.Record(data.EmployeeTarget, juneClosing, 30m);
+        data.Record(data.EmployeeTarget, juneClosing.AddDays(1), 70m);
+        for (var month = 1; month <= 12; month++)
+        {
+            var start = new DateOnly(2026, month, 1);
+            data.Period($"2026-{month:00}", PeriodType.Month, start, start.AddMonths(1).AddDays(-1));
+            if ((month - 1) % 3 == 0)
+            {
+                data.Period($"2026-Q{(month + 2) / 3}", PeriodType.Quarter, start, start.AddMonths(3).AddDays(-1));
+            }
+        }
+
+        await data.Db.SaveChangesAsync();
+        using var provider = Services(FixedSettings(date))
+            .AddScoped<IUnitOfWork>(_ => new UnitOfWork(data.Db))
+            .AddScoped<IPermissionService>(_ => new AllocationPermissions(admin: true))
+            .AddScoped<ITargetChangeLogService, NoOpTargetChangeLogService>()
+            .AddScoped<INotifier, RecordingNotifier>()
+            .BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IEmployeePeriodService>();
+
+        var result = await service.GetAsync(data.SourceId, 2026, "YEAR", data.SourceManager.Id, CancellationToken.None);
+
+        Assert.Equal(DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture), result.Today);
+        Assert.Equal((decimal)expectedActual, Assert.Single(result.Kpis).Actual);
+    }
+
     private static IServiceCollection Services(
         IEnumerable<KeyValuePair<string, string?>> settings, string environment = Development)
     {

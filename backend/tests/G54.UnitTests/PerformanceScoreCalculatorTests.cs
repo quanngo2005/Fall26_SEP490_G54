@@ -242,6 +242,153 @@ public sealed class PerformanceScoreCalculatorTests
     }
 
     [Fact]
+    public async Task Calculate_TransitionDayBelongsToTheNewVersionAndFullAchievementScores100()
+    {
+        using var w = await World.CreateAsync();
+        var oldTarget = w.AddTarget(w.Hdv, 310m);
+        oldTarget.Status = TargetAssignmentStatus.Superseded;
+        oldTarget.EffectiveFrom = PeriodStart;
+        var transition = PeriodStart.AddDays(15);
+        oldTarget.EffectiveTo = transition;
+        var newTarget = w.AddTarget(w.Hdv, 620m, version: 2);
+        newTarget.EffectiveFrom = transition;
+        newTarget.PreviousVersionId = oldTarget.Id;
+        w.AddProgress(w.Hdv, 150m, transition.AddDays(-1));
+        w.AddProgress(w.Hdv, 320m, transition);
+        w.AddTarget(w.Kh, 100m);
+        w.AddProgress(w.Kh, 100m);
+
+        var sales = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales");
+        var segments = sales.Kpis.Where(k => k.Code == "HDV").ToArray();
+
+        Assert.Equal<decimal?>([150m, 320m], segments.Select(s => s.ActualValue));
+        Assert.Equal<decimal?>([150m, 320m], segments.Select(s => s.TargetValue));
+        Assert.Equal(w.Db.EvaluationProfileItems.Single(i => i.KpiDefinitionId == w.Hdv.Id).WeightPercent,
+            segments.Sum(s => s.ItemWeightPercent));
+        Assert.All(segments, s => Assert.Equal(100m, s.AchievementPercentRaw));
+        Assert.Equal(100m, sales.Score);
+    }
+
+    [Fact]
+    public async Task Calculate_TargetSupersededOnItsFirstDayProducesNoSecondRow()
+    {
+        using var w = await World.CreateAsync();
+        var oldTarget = w.AddTarget(w.Hdv, 500m);
+        oldTarget.Status = TargetAssignmentStatus.Superseded;
+        oldTarget.EffectiveFrom = PeriodStart;
+        oldTarget.EffectiveTo = PeriodStart;
+        var newTarget = w.AddTarget(w.Hdv, 100m, version: 2);
+        newTarget.EffectiveFrom = PeriodStart;
+        newTarget.PreviousVersionId = oldTarget.Id;
+        w.AddProgress(w.Hdv, 100m, PeriodStart);
+
+        var segment = Assert.Single((await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis,
+            k => k.Code == "HDV");
+
+        Assert.Equal(2, segment.TargetVersion);
+        Assert.Equal(100m, segment.ActualValue);
+        Assert.Equal(100m, segment.TargetValue);
+    }
+
+    [Theory]
+    [InlineData(EvaluationProfileStatus.Draft)]
+    [InlineData(EvaluationProfileStatus.PendingApproval)]
+    [InlineData(EvaluationProfileStatus.Active)]
+    public async Task Form_ScoresWithApprovedProfileAtPeriodStart(EvaluationProfileStatus laterStatus)
+    {
+        using var w = await World.CreateAsync();
+        w.Profile.EffectiveTo = InPeriod.AddDays(-1);
+        w.Db.EvaluationProfiles.Add(new EvaluationProfile
+        {
+            Id = Guid.NewGuid(),
+            JobPositionId = w.Profile.JobPositionId,
+            Code = w.Profile.Code,
+            Name = "Later profile",
+            Version = 2,
+            EffectiveFrom = InPeriod,
+            Status = laterStatus,
+        });
+        w.AddTarget(w.Hdv, 100m);
+        w.AddProgress(w.Hdv, 100m);
+        await w.Db.SaveChangesAsync();
+
+        var form = await w.FormAsync(w.Staff1);
+
+        Assert.Equal(1, form.Profile.Version);
+        Assert.NotEmpty(form.CriteriaGroups);
+    }
+
+    // KPI-CALC spec §6 / P1-09: approving v2 sets v1 INACTIVE (EvaluationProfileService), yet a past period keeps
+    // being scored with the approved version that was in effect for it.
+    [Fact]
+    public async Task Form_PastPeriodKeepsItsSupersededApprovedProfile()
+    {
+        using var w = await World.CreateAsync();
+        w.Profile.Status = EvaluationProfileStatus.Inactive;
+        w.Profile.ApprovedAt = new DateTimeOffset(PeriodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        w.Db.EvaluationProfiles.Add(new EvaluationProfile
+        {
+            Id = Guid.NewGuid(),
+            JobPositionId = w.Profile.JobPositionId,
+            Code = w.Profile.Code,
+            Name = "Next year profile",
+            Version = 2,
+            EffectiveFrom = PeriodStart.AddYears(1),
+            Status = EvaluationProfileStatus.Active,
+        });
+        w.AddTarget(w.Hdv, 100m);
+        w.AddProgress(w.Hdv, 100m);
+        await w.Db.SaveChangesAsync();
+
+        var form = await w.FormAsync(w.Staff1);
+
+        Assert.Equal(1, form.Profile.Version);
+        Assert.NotEmpty(form.CriteriaGroups);
+    }
+
+    [Theory]
+    [InlineData(EvaluationProfileStatus.Draft)]
+    [InlineData(EvaluationProfileStatus.PendingApproval)]
+    [InlineData(EvaluationProfileStatus.Rejected)]
+    [InlineData(EvaluationProfileStatus.Inactive)]
+    [InlineData(EvaluationProfileStatus.Archived)]
+    public async Task Form_RejectsUnapprovedProfileWhenTheActiveVersionIsOutOfPeriod(EvaluationProfileStatus status)
+    {
+        using var w = await World.CreateAsync();
+        w.Profile.EffectiveTo = PeriodStart.AddDays(-1);
+        w.Db.EvaluationProfiles.Add(new EvaluationProfile
+        {
+            Id = Guid.NewGuid(),
+            JobPositionId = w.Profile.JobPositionId,
+            Code = w.Profile.Code,
+            Name = "Unapproved profile",
+            Version = 2,
+            EffectiveFrom = PeriodStart,
+            Status = status,
+        });
+        await w.Db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => w.FormAsync(w.Staff1));
+    }
+
+    [Theory]
+    [InlineData(EvaluationProfileStatus.Draft)]
+    [InlineData(EvaluationProfileStatus.PendingApproval)]
+    [InlineData(EvaluationProfileStatus.Rejected)]
+    [InlineData(EvaluationProfileStatus.Inactive)]
+    [InlineData(EvaluationProfileStatus.Archived)]
+    public async Task CalculateEndpoint_RejectsAnEvaluationPinnedToAnUnapprovedProfile(EvaluationProfileStatus status)
+    {
+        using var w = await World.CreateAsync();
+        w.Profile.Status = status;
+        var evaluation = w.AddEvaluation(w.Staff1, null, PerformanceEvaluationStatus.Draft);
+        await w.Db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() => w.CalculateEndpointAsync(evaluation.Id));
+        Assert.Null(evaluation.TotalScore);
+    }
+
+    [Fact]
     public async Task Calculate_ProgressOutsideThePeriodOrNotValid_IsIgnored()
     {
         using var w = await World.CreateAsync();

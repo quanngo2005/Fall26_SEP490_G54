@@ -8,4 +8,6 @@ public sealed record DepartmentKpiPerformanceDto(
     string Direction,
     decimal TargetValue,
     decimal? ActualValue,
-    decimal? AchievementPercent);
+    decimal? AchievementPercent,
+    int UnattributedActualCount = 0,
+    string? BalanceStatus = null);
