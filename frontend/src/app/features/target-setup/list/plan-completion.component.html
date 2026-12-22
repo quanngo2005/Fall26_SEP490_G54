@@ -1,4 +1,16 @@
 @let text = localization.targetPlan.completion;
+@if (data()?.kpiCount) {
+  <div class="bar-row">
+    <h3>{{text.title}}</h3>
+    <app-ui-select
+      [prefix]="text.period"
+      [ariaLabel]="text.period"
+      [options]="periods()"
+      [value]="period()"
+      (valueChange)="pick($event)"
+    />
+  </div>
+}
 @if (failed()) {
   <p class="note" role="alert">
     {{text.failed}}
@@ -13,7 +25,7 @@
     } @else {
       <div class="panels">
         <section class="results">
-          <h3>{{text.results}}</h3>
+          <h3>{{label(text.results, text.resultsQuarter)}}</h3>
           <div class="ring">
             <svg viewBox="0 0 168 168" width="168" height="168" aria-hidden="true">
               @for (slice of slices(); track slice.id) {
@@ -37,12 +49,12 @@
         <section class="trend">
           <div class="head">
             <h3 [attr.title]="text.trendHint.replace('{n}', '' + d.trend.kpiCount)">
-              {{text.trend}}
+              {{label(text.trend, text.trendQuarter)}}
             </h3>
             <p class="legend" aria-hidden="true">
               <span class="actual">{{text.actual}}</span>
               @if (lines().plan) {
-                <span class="plan">{{text.plan}}</span>
+                <span class="plan">{{label(text.plan, text.planMonths)}}</span>
               }
             </p>
           </div>
@@ -60,7 +72,10 @@
               tabindex="0"
               [attr.aria-label]="
                 text.trendAria
-                  .replace('{month}', '' + (marked()?.month ?? d.trend.actual.length))
+                  .replace(
+                    '{month}',
+                    '' + (marked()?.month ?? months()[d.trend.actual.length - 1].number)
+                  )
                   .replace('{value}', percent(marked()?.actual ?? r.value))
               "
               (pointermove)="point($event)"
@@ -82,7 +97,7 @@
                   {{line.value}}%
                 </text>
               }
-              @for (m of months; track m.number) {
+              @for (m of months(); track m.number) {
                 <text
                   [attr.x]="m.x"
                   [attr.y]="trend.bottom + 22"
@@ -98,6 +113,16 @@
               }
               <path class="plan-line" [attr.d]="lines().plan" />
               <path class="actual-line" [attr.d]="lines().actual" />
+              @if (quarter() !== null) {
+                @for (p of lines().points; track p.x) {
+                  <circle [attr.cx]="p.x" [attr.cy]="p.y" r="4.5" class="actual-dot" />
+                  @if (!$last) {
+                    <text [attr.x]="p.x - 10" [attr.y]="p.y - 10" class="point-label">
+                      {{percent(p.value)}}
+                    </text>
+                  }
+                }
+              }
               @if (marked(); as p) {
                 @if (p.planY !== null) {
                   <circle [attr.cx]="p.x" [attr.cy]="p.planY" r="4" class="plan-dot" />
@@ -128,7 +153,7 @@
         </section>
 
         <section class="groups">
-          <h3>{{text.groups}}</h3>
+          <h3>{{label(text.groups, text.groupsQuarter)}}</h3>
           @for (group of d.groups; track group.name) {
             <div class="group">
               <p class="name">

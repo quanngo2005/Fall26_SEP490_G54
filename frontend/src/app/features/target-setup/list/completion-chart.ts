@@ -16,8 +16,9 @@ export const TREND = {
 } as const;
 const TREND_MAX = 104;
 
-export const trendX = (month: number): number =>
-  TREND.left + ((TREND.right - TREND.left) * month) / 12;
+/** Where the end of a month sits when the chart shows `months` months. */
+export const trendX = (month: number, months: number): number =>
+  TREND.left + ((TREND.right - TREND.left) * month) / months;
 
 export const trendY = (percent: number): number =>
   TREND.bottom - ((TREND.bottom - TREND.top) * percent) / TREND_MAX;
@@ -77,7 +78,8 @@ export function ringPaths(values: readonly number[]): string[] {
     const from = start;
     const to = start + (2 * Math.PI * value) / total;
     start = to;
-    const large = to - from > Math.PI ? 1 : 0;
+    // measured without the gap: a slice of exactly one half is drawn as the short way round
+    const large = to - from - (2 * GAP) / OUTER > Math.PI ? 1 : 0;
     return (
       `M${at(OUTER, from + GAP / OUTER)}` +
       `A${OUTER} ${OUTER} 0 ${large} 1 ${at(OUTER, to - GAP / OUTER)}` +

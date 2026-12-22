@@ -40,9 +40,16 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  /** How far a branch or a department has met its published year (`plan-completion`). */
-  completion(departmentId: string, year: number): Observable<PlanCompletion> {
-    const params = new HttpParams().set('departmentId', departmentId).set('year', year);
+  /** How far a branch or a department has met its published year, or one quarter of it (`plan-completion`). */
+  completion(
+    departmentId: string,
+    year: number,
+    quarter: number | null = null,
+  ): Observable<PlanCompletion> {
+    let params = new HttpParams().set('departmentId', departmentId).set('year', year);
+    if (quarter !== null) {
+      params = params.set('quarter', quarter);
+    }
     return this.http
       .get<ApiResponse<PlanCompletion>>(`${this.url}/plan-completion`, { params })
       .pipe(map((response) => this.unwrap(response)));

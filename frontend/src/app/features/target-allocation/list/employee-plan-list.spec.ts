@@ -88,6 +88,8 @@ describe('EmployeePlanListPageComponent', () => {
     results.completion.and.returnValue(
       of({
         year: 2026,
+        quarter: null,
+        startedMonths: 12,
         kpiCount: 25,
         met: 20,
         near: 5,

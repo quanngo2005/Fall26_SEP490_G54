@@ -47,6 +47,12 @@ describe('TargetPlanService', () => {
     expect(request.request.method).toBe('GET');
     request.flush({ success: true, data: { met: 14 } });
     expect(met).toBe(14);
+
+    service.completion('d', 2026, 3).subscribe();
+    http.expectOne(`${base}/plan-completion?departmentId=d&year=2026&quarter=3`).flush({
+      success: true,
+      data: { met: 13 },
+    });
   });
 
   it('lists the plans of a branch and deletes a draft year', () => {

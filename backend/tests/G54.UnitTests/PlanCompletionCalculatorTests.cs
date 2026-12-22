@@ -12,7 +12,8 @@ public sealed class PlanCompletionCalculatorTests
 
     private static (KpiDefinition, YearPlanHistoryDto) Row(
         string code, decimal? target, decimal? actual, KpiGroup? group = null, KpiDirection direction = KpiDirection.HigherBetter,
-        KpiAggregationType aggregation = KpiAggregationType.Sum, decimal?[]? months = null, decimal?[]? quarters = null) =>
+        KpiAggregationType aggregation = KpiAggregationType.Sum, decimal?[]? months = null, decimal?[]? quarters = null,
+        decimal?[]? actualQuarters = null, decimal?[]? targetMonths = null) =>
         (new KpiDefinition
         {
             Id = Guid.NewGuid(),
@@ -22,7 +23,11 @@ public sealed class PlanCompletionCalculatorTests
             KpiGroup = group ?? Business,
             Direction = direction,
             AggregationType = aggregation,
-        }, new YearPlanHistoryDto(2026, target, actual, [], quarters ?? [null, null, null, null]) { ActualMonths = months ?? [] });
+        }, new YearPlanHistoryDto(2026, target, actual, actualQuarters ?? [], quarters ?? [null, null, null, null])
+        {
+            ActualMonths = months ?? [],
+            TargetMonths = targetMonths ?? [],
+        });
 
     [Theory]
     [InlineData(KpiDirection.HigherBetter, 200, 100, 50)]
@@ -47,7 +52,7 @@ public sealed class PlanCompletionCalculatorTests
     [Fact]
     public void Calculate_CountsEveryKpiOnceAndNamesTheLowestOfEachGroup()
     {
-        var result = PlanCompletionCalculator.Calculate(2026,
+        var result = PlanCompletionCalculator.Calculate(2026, null,
             [Row("MET", 100m, 300m), Row("NEAR", 100m, 90m), Row("LOW", 100m, 50m), Row("NONE", 100m, null), Row("QUALITY", 5m, 5m, Quality)], 12);
 
         Assert.Equal((5, 2, 1, 1, 1), (result.KpiCount, result.Met, result.Near, result.Low, result.NoData));
@@ -61,7 +66,7 @@ public sealed class PlanCompletionCalculatorTests
     [Fact]
     public void Calculate_JustBelowTarget_IsNotShownAs100()
     {
-        var group = PlanCompletionCalculator.Calculate(2026, [Row("K", 100000m, 99999m)], 12).Groups[0];
+        var group = PlanCompletionCalculator.Calculate(2026, null, [Row("K", 100000m, 99999m)], 12).Groups[0];
 
         Assert.Equal(99.9m, group.Percent);
         Assert.Equal(99.9m, group.Lowest!.Percent);
@@ -71,7 +76,7 @@ public sealed class PlanCompletionCalculatorTests
     public void Trend_AddsUpStartedMonthsAndQuarterTargetsOfAdditiveKpisOnly()
     {
         decimal?[] months = [10m, null, 30m, null, null, null, null, null, null, null, null, null];
-        var trend = PlanCompletionCalculator.Calculate(2026,
+        var trend = PlanCompletionCalculator.Calculate(2026, null,
             [
                 Row("SUM", 100m, 40m, months: months, quarters: [20m, 30m, 25m, 25m]),
                 Row("AVG", 5m, 4m, aggregation: KpiAggregationType.Avg, months: months),
@@ -85,9 +90,38 @@ public sealed class PlanCompletionCalculatorTests
     [Fact]
     public void Trend_WithoutQuarterTargets_HasNoPlanLine()
     {
-        var trend = PlanCompletionCalculator.Calculate(2026, [Row("SUM", 100m, 40m, months: [40m])], 1).Trend;
+        var trend = PlanCompletionCalculator.Calculate(2026, null, [Row("SUM", 100m, 40m, months: [40m])], 1).Trend;
 
         Assert.Equal([40m], trend.Actual);
         Assert.Empty(trend.Plan);
+    }
+
+    [Fact]
+    public void Calculate_ForAQuarter_MeasuresTheQuarterAgainstItsOwnTarget()
+    {
+        decimal?[] months = [50m, null, null, 6m, 9m, 3m, null, null, null, null, null, null];
+        decimal?[] targetMonths = [null, null, null, 5m, 5m, 10m, null, null, null, null, null, null];
+        var result = PlanCompletionCalculator.Calculate(2026, 2,
+            [
+                Row("SUM", 100m, 68m, months: months, quarters: [50m, 20m, 15m, 15m], actualQuarters: [50m, 18m, null, null], targetMonths: targetMonths),
+                Row("AVG", 5m, 1m, aggregation: KpiAggregationType.Avg, actualQuarters: [1m, 5m, null, null]),
+                Row("NOT-SPLIT", 100m, 68m, actualQuarters: [50m, 18m, null, null]),
+            ], 5);
+
+        Assert.Equal((2, 5), (result.Quarter, result.StartedMonths));
+        // SUM 18 of 20 is near; AVG 5 of the year's 5 is met; a SUM KPI without quarter targets cannot be measured
+        Assert.Equal((3, 1, 1, 0, 1), (result.KpiCount, result.Met, result.Near, result.Low, result.NoData));
+        Assert.Equal(1, result.Trend.KpiCount);
+        Assert.Equal([30m, 75m], result.Trend.Actual);
+        Assert.Equal([25m, 50m, 100m], result.Trend.Plan);
+    }
+
+    [Fact]
+    public void Calculate_ForAQuarterThatHasNotStarted_HasNoResult()
+    {
+        var result = PlanCompletionCalculator.Calculate(2026, 4, [Row("SUM", 100m, 40m, months: [40m], quarters: [25m, 25m, 25m, 25m], actualQuarters: [40m, null, null, null])], 2);
+
+        Assert.Equal(1, result.NoData);
+        Assert.Empty(result.Trend.Actual);
     }
 }

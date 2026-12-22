@@ -91,8 +91,13 @@
   .actual-dot {
     fill: #2563eb;
   }
-  .y-label {
+  .y-label,
+  .point-label {
     text-anchor: end;
+  }
+  .point-label {
+    fill: #0f172a;
+    font-weight: 600;
   }
   .x-label {
     text-anchor: middle;

@@ -165,6 +165,10 @@ export interface PlanCompletionGroup {
 /** How far a published year is met (`GET /target-assignments/plan-completion`). */
 export interface PlanCompletion {
   year: number;
+  /** 1-4, or null for the whole year. */
+  quarter: number | null;
+  /** Months of the year that have started, 0-12. */
+  startedMonths: number;
   kpiCount: number;
   met: number;
   /** From 90% of the target. */
@@ -172,7 +176,10 @@ export interface PlanCompletion {
   low: number;
   noData: number;
   groups: PlanCompletionGroup[];
-  /** Running total in percent of the year: one item per started month, and the plan at the 4 quarter ends. */
+  /**
+   * Running total in percent of the period: one item per started month; the plan has the 4 quarter ends of a year or
+   * the 3 months of a quarter (empty when it is not split that far).
+   */
   trend: { kpiCount: number; actual: number[]; plan: number[] };
 }
 

@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { PlanCompletion } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
@@ -8,6 +8,8 @@ import { PlanCompletionComponent } from './plan-completion.component';
 
 const completion: PlanCompletion = {
   year: 2026,
+  quarter: null,
+  startedMonths: 4,
   kpiCount: 26,
   met: 14,
   near: 11,
@@ -25,6 +27,13 @@ const completion: PlanCompletion = {
   ],
   trend: { kpiCount: 15, actual: [10, 20, 30, 40], plan: [22, 46, 71, 100] },
 };
+const firstQuarter: PlanCompletion = {
+  ...completion,
+  quarter: 1,
+  met: 11,
+  near: 14,
+  trend: { kpiCount: 15, actual: [45, 77.3, 98.2], plan: [30, 60, 100] },
+};
 
 describe('PlanCompletionComponent', () => {
   let api: jasmine.SpyObj<TargetPlanService>;
@@ -39,6 +48,15 @@ describe('PlanCompletionComponent', () => {
     host = fixture.nativeElement as HTMLElement;
   }
 
+  const openPeriods = (): HTMLElement[] => {
+    (host.querySelector('.ui-select-trigger') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    return Array.from(host.querySelectorAll<HTMLElement>('.ui-select-option'));
+  };
+  const pick = (index: number): void => {
+    openPeriods()[index].click();
+    fixture.detectChanges();
+  };
   const chart = (): SVGElement => host.querySelector('.chart') as SVGElement;
   const press = (key: string): void => {
     chart().dispatchEvent(new KeyboardEvent('keydown', { key }));
@@ -57,7 +75,7 @@ describe('PlanCompletionComponent', () => {
   it('shows the results that exist, the running total and the groups', () => {
     create();
 
-    expect(api.completion).toHaveBeenCalledOnceWith('d1', 2026);
+    expect(api.completion).toHaveBeenCalledOnceWith('d1', 2026, null);
     expect(host.querySelector('.ring-value')?.textContent).toBe('14/26');
     const legend = Array.from(host.querySelectorAll('.ring li')).map((li) => li.textContent);
     expect(legend.length).toBe(3);
@@ -107,6 +125,89 @@ describe('PlanCompletionComponent', () => {
     expect(host.querySelector('.tip')).toBeNull();
   });
 
+  it('offers the year and its quarters, without the ones that have not started', () => {
+    create();
+    expect(host.querySelector('.ui-select-trigger')?.textContent).toContain('Cả năm');
+
+    const options = openPeriods();
+    expect(options.length).toBe(5);
+    expect(options[1].textContent).toContain('Quý 1');
+    expect(options[1].textContent).toContain('Tháng 1 – 3');
+    expect(options.map((o) => o.classList.contains('is-disabled'))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it('shows the picked quarter in all three parts, and the year again', () => {
+    create();
+    api.completion.and.returnValue(of(firstQuarter));
+    pick(1);
+
+    expect(api.completion).toHaveBeenCalledWith('d1', 2026, 1);
+    expect(host.querySelector('.ring-value')?.textContent).toBe('11/26');
+    const titles = Array.from(host.querySelectorAll('section h3')).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(titles).toEqual([
+      'KPI đạt chỉ tiêu quý 1',
+      'Lũy kế thực hiện so với chỉ tiêu quý 1',
+      'Theo nhóm KPI · quý 1',
+    ]);
+    expect(host.querySelector('.legend')?.textContent).toContain('Kế hoạch theo tháng');
+    expect(host.querySelector('.big')?.textContent).toContain('98,2%');
+    const months = Array.from(host.querySelectorAll('.x-label')).map((m) => m.textContent?.trim());
+    expect(months).toEqual(['T1', 'T2', 'T3']);
+    expect(host.querySelectorAll('.point-label').length).toBe(2);
+
+    api.completion.and.returnValue(of(completion));
+    pick(0);
+    expect(api.completion.calls.mostRecent().args).toEqual(['d1', 2026, null]);
+    expect(host.querySelectorAll('.x-label').length).toBe(12);
+    expect(host.querySelector('.point-label')).toBeNull();
+  });
+
+  it('names the months of a later quarter by their place in the year', () => {
+    api.completion.and.returnValue(
+      of({
+        ...firstQuarter,
+        quarter: 2,
+        trend: { kpiCount: 15, actual: [40], plan: [30, 60, 100] },
+      }),
+    );
+    create();
+
+    press('ArrowLeft');
+    expect(host.querySelector('.tip-title')?.textContent).toContain('Tháng 4');
+    expect(host.querySelector('.tip')?.textContent).toContain('30%');
+  });
+
+  it('keeps the numbers and titles on screen until the picked quarter has arrived', () => {
+    create();
+    api.completion.and.returnValue(NEVER);
+    pick(1);
+
+    expect(host.querySelector('.ring-value')?.textContent).toBe('14/26');
+    expect(host.querySelector('.results h3')?.textContent).toBe('KPI đạt chỉ tiêu');
+  });
+
+  it('keeps the period after a failure, for the retry and for another pick', () => {
+    create();
+    api.completion.and.returnValue(throwError(() => new Error('down')));
+    pick(1);
+    expect(host.querySelector('[role=alert]')).not.toBeNull();
+    expect(host.querySelector('.ui-select-trigger')?.textContent).toContain('Quý 1');
+
+    api.completion.and.returnValue(of(firstQuarter));
+    (host.querySelector('[role=alert] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(api.completion.calls.mostRecent().args).toEqual(['d1', 2026, 1]);
+    expect(host.querySelector('.ring-value')?.textContent).toBe('11/26');
+  });
+
   it('says so when nothing is published or nothing adds up', () => {
     api.completion.and.returnValue(of({ ...completion, kpiCount: 0 }));
     create();
@@ -140,6 +241,13 @@ describe('completion chart geometry', () => {
     expect(paths[0].match(/M/g)?.length).toBe(2);
     expect(paths[1]).toBe('');
     expect(ringPaths([1, 3])[1]).toContain('0 1 1');
+  });
+
+  it('draws two equal halves the short way round', () => {
+    for (const path of ringPaths([13, 13])) {
+      expect(path).toContain('A84 84 0 0 1');
+      expect(path).toContain('A65 65 0 0 0');
+    }
   });
 
   it('keeps a flat stretch flat', () => {

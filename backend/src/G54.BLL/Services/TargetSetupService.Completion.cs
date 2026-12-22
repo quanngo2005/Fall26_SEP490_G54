@@ -9,8 +9,14 @@ namespace G54.BLL.Services;
 
 public sealed partial class TargetSetupService
 {
-    public async Task<PlanCompletionDto> GetPlanCompletionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken)
+    public async Task<PlanCompletionDto> GetPlanCompletionAsync(
+        Guid departmentId, int year, int? quarter, Guid userId, CancellationToken cancellationToken)
     {
+        if (quarter is < 1 or > 4)
+        {
+            throw new ValidationException("Quý phải từ 1 đến 4.");
+        }
+
         var unit = await uow.Departments.Query(false)
             .AsNoTracking()
             .FirstOrDefaultAsync(
@@ -33,18 +39,18 @@ public sealed partial class TargetSetupService
                     ? t.ParentAssignmentId == null && t.SplitDimension == null
                     : t.ParentAssignmentId != null && t.SplitDimension == TargetSplitDimension.Org))
             .ToListAsync(cancellationToken);
+        var today = TimeProvider.System.GetBusinessToday();
+        var startedMonths = year < today.Year ? 12 : year > today.Year ? 0 : today.Month;
         var kpis = rows.Select(r => r.KpiDefinition).DistinctBy(k => k.Id).ToList();
         if (kpis.Count == 0)
         {
-            return PlanCompletionCalculator.Calculate(year, [], 0);
+            return PlanCompletionCalculator.Calculate(year, quarter, [], startedMonths);
         }
 
         var branchId = isBranch ? unit.Id : unit.ParentDepartmentId ?? throw new NotFoundException("Không tìm thấy chi nhánh.");
         List<Department> departments = isBranch ? await LoadPlanDepartmentsAsync(branchId, cancellationToken) : [unit];
         var history = await LoadPlanHistoryAsync(branchId, departments, kpis, [year], cancellationToken);
         Guid? owner = isBranch ? null : departmentId;
-        var today = TimeProvider.System.GetBusinessToday();
-        var startedMonths = year < today.Year ? 12 : year > today.Year ? 0 : today.Month;
-        return PlanCompletionCalculator.Calculate(year, kpis.Select(k => (k, history.For(k, owner, [year])[0])).ToList(), startedMonths);
+        return PlanCompletionCalculator.Calculate(year, quarter, kpis.Select(k => (k, history.For(k, owner, [year])[0])).ToList(), startedMonths);
     }
 }

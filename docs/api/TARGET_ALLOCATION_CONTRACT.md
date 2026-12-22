@@ -372,23 +372,29 @@ versions per year (409 `TARGET_INVALID_STATE`).
 `yearDone` counts KPIs whose branch year number is set; `quarterDone` those whose 4 branch quarters are set (an AVG /
 RATIO / NO_AGGREGATION KPI counts once its year is set). A year with only saved versions is `DRAFT` with `kpiCount 0`.
 
-`GET /target-assignments/plan-completion?departmentId&year` (`target:manage`, `DepartmentAccessGuard`; 403 outside the
+`GET /target-assignments/plan-completion?departmentId&year&quarter` (`target:manage`, `DepartmentAccessGuard`; 403 outside the
 caller's scope, 404 for an id that is neither a branch nor a department) says how far a published year is met. The
 same route serves the branch (BM list) and a department (DM list):
 
 ```json
-{ "year": 2026, "kpiCount": 26, "met": 14, "near": 11, "low": 0, "noData": 1,
+{ "year": 2026, "quarter": null, "startedMonths": 12, "kpiCount": 26, "met": 14, "near": 11, "low": 0, "noData": 1,
   "groups": [{ "name": "Kinh doanh", "kpiCount": 20, "percent": 98.3,
                "lowest": { "code": "KPI_EBANK_ACTIVE", "name": "Kích hoạt eBanking", "percent": 95.6 } }],
   "trend": { "kpiCount": 15, "actual": [9.9, 18.4], "plan": [22, 46, 71, 100] } }
 ```
 
+- `quarter` is optional: 1-4 measures that quarter alone, without it the whole year (400 outside 1-4). A SUM KPI is
+  compared with its own quarter target (`noData` when the year is not split into quarters); any other KPI with the year
+  target, unless the quarter has its own.
+- `startedMonths` (0-12) counts the months of the year that have started, whatever the quarter: a quarter whose first
+  month has not started has no results yet.
 - Only `ACTIVE` / `CLOSED` year rows count; a draft or missing year answers 200 with `kpiCount: 0`.
 - A KPI's percent is actual / target, capped at 100. LOWER_BETTER is 100 at or under the target, else target / actual.
   `met` is 100, `near` from 90, `low` below; `noData` has no actual, or no target it can be measured against.
 - `groups[].percent` is the mean of its KPIs with a result (null when none); `lowest` is null once every one is met.
-- `trend` averages the running total of SUM, HIGHER_BETTER KPIs: `actual` per started month, `plan` at the 4 quarter
-  ends (empty without quarter targets).
+- `trend` averages the running total of SUM, HIGHER_BETTER KPIs: `actual` per started month of the
+  period, `plan` at the 4 quarter ends of a year (empty without quarter targets) or at the 3 month ends of a quarter
+  (empty without month targets).
 - Actuals here and in the plan `history` / `progress`: a RATIO KPI is the sum of its values over the sum of its
   denominators, in percentage points (98, not 0.98) when its unit is `%`, like its target.
 

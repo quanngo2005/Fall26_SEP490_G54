@@ -110,11 +110,12 @@ public sealed class TargetAssignmentController(
 
     [HttpGet("plan-completion")]
     [ProducesResponseType<ApiResponse<PlanCompletionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<PlanCompletionDto>>> GetPlanCompletion(
-        [FromQuery] Guid departmentId, [FromQuery] int year, CancellationToken cancellationToken)
+        [FromQuery] Guid departmentId, [FromQuery] int year, [FromQuery] int? quarter, CancellationToken cancellationToken)
     {
-        var result = await setupService.GetPlanCompletionAsync(departmentId, year, User.GetRequiredUserId(), cancellationToken);
+        var result = await setupService.GetPlanCompletionAsync(departmentId, year, quarter, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

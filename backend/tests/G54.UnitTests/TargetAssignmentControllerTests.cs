@@ -314,8 +314,8 @@ public sealed class TargetAssignmentControllerTests
         public YearPlanDto YearPlanResult { get; set; } = null!;
         public object? LastYearPlanRequest { get; private set; }
 
-        public Task<PlanCompletionDto> GetPlanCompletionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PlanCompletionDto(year, 0, 0, 0, 0, 0, [], new PlanCompletionTrendDto(0, [], [])));
+        public Task<PlanCompletionDto> GetPlanCompletionAsync(Guid departmentId, int year, int? quarter, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(new PlanCompletionDto(year, quarter, 12, 0, 0, 0, 0, 0, [], new PlanCompletionTrendDto(0, [], [])));
 
         public Task<IReadOnlyList<YearPlanSummaryDto>> ListYearPlansAsync(Guid branchId, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<YearPlanSummaryDto>>([]);

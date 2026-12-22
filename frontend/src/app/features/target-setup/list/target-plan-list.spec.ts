@@ -99,6 +99,8 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
   api.completion.and.returnValue(
     of({
       year: 2026,
+      quarter: null,
+      startedMonths: 12,
       kpiCount: 26,
       met: 20,
       near: 4,
@@ -277,7 +279,7 @@ describe('TargetPlanListPageComponent', () => {
     (page.querySelector('.year-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    expect(api.completion).toHaveBeenCalledOnceWith('br1', 2026);
+    expect(api.completion).toHaveBeenCalledOnceWith('br1', 2026, null);
     expect(page.querySelector('app-plan-completion')?.textContent).toContain('20/26');
     expect(page.querySelector('.summary')).toBeNull();
 

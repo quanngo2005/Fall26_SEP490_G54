@@ -3,20 +3,30 @@ using G54.DAL.Entities;
 
 namespace G54.BLL.Services;
 
-/// <summary>Turns the targets and actuals of a year into the completion shown on the plan lists.</summary>
+/// <summary>Turns the targets and actuals of a year into the completion shown on the plan lists, for the year or one quarter.</summary>
 public static class PlanCompletionCalculator
 {
     /// <summary>A KPI below its target counts as "near" from this percent.</summary>
     public const decimal NearPercent = 90m;
 
     private const decimal Full = 100m;
-    private const int QuartersPerYear = 4;
+    private const int MonthsPerQuarter = 3;
 
+    /// <summary>
+    /// One KPI over the shown period. <c>ActualMonths</c> are the months of the period, <c>PlanSteps</c> the targets
+    /// one level below it: the 4 quarters of a year, the 3 months of a quarter.
+    /// </summary>
+    private sealed record PeriodRow(
+        KpiDefinition Kpi, decimal? Target, decimal? Actual, IReadOnlyList<decimal?> ActualMonths, IReadOnlyList<decimal?> PlanSteps);
+
+    /// <param name="quarter">1-4, or null for the whole year.</param>
     /// <param name="startedMonths">Months of the year that have started: 12 for a past year, 0 for a coming one.</param>
     public static PlanCompletionDto Calculate(
-        int year, IReadOnlyList<(KpiDefinition Kpi, YearPlanHistoryDto Progress)> rows, int startedMonths)
+        int year, int? quarter, IReadOnlyList<(KpiDefinition Kpi, YearPlanHistoryDto Progress)> kpis, int startedMonths)
     {
-        var scored = rows.Select(r => (r.Kpi, r.Progress, Percent: Percent(r.Kpi.Direction, r.Progress.Target, r.Progress.Actual))).ToList();
+        var rows = kpis.Select(k => ForPeriod(k.Kpi, k.Progress, quarter)).ToList();
+        var startedInPeriod = quarter is { } q ? Math.Clamp(startedMonths - ((q - 1) * MonthsPerQuarter), 0, MonthsPerQuarter) : startedMonths;
+        var scored = rows.Select(r => (r.Kpi, Percent: Percent(r.Kpi.Direction, r.Target, r.Actual))).ToList();
         var percents = scored.Where(s => s.Percent is not null).Select(s => s.Percent!.Value).ToList();
         var groups = scored
             .GroupBy(s => (s.Kpi.KpiGroup.Code, s.Kpi.KpiGroup.Name))
@@ -35,7 +45,26 @@ public static class PlanCompletionCalculator
         var met = percents.Count(p => p >= Full);
         var near = percents.Count(p => p is >= NearPercent and < Full);
         return new PlanCompletionDto(
-            year, rows.Count, met, near, percents.Count - met - near, rows.Count - percents.Count, groups, Trend(rows, startedMonths));
+            year, quarter, startedMonths, rows.Count, met, near, percents.Count - met - near, rows.Count - percents.Count, groups,
+            Trend(rows, startedInPeriod));
+    }
+
+    /// <summary>A KPI that does not add up is measured against its year target in every quarter, unless the quarter has its own.</summary>
+    private static PeriodRow ForPeriod(KpiDefinition kpi, YearPlanHistoryDto progress, int? quarter)
+    {
+        if (quarter is not { } q)
+        {
+            return new PeriodRow(kpi, progress.Target, progress.Actual, progress.ActualMonths, progress.TargetQuarters);
+        }
+
+        var own = progress.TargetQuarters.ElementAtOrDefault(q - 1);
+        var firstMonth = (q - 1) * MonthsPerQuarter;
+        return new PeriodRow(
+            kpi,
+            kpi.AggregationType == KpiAggregationType.Sum ? own : own ?? progress.Target,
+            progress.ActualQuarters.ElementAtOrDefault(q - 1),
+            progress.ActualMonths.Skip(firstMonth).Take(MonthsPerQuarter).ToList(),
+            progress.TargetMonths.Skip(firstMonth).Take(MonthsPerQuarter).ToList());
     }
 
     /// <summary>Completion of one KPI, 0-100; null without a result or without a target it can be measured against.</summary>
@@ -60,14 +89,13 @@ public static class PlanCompletionCalculator
         return Math.Clamp(percent, 0m, Full);
     }
 
-    private static PlanCompletionTrendDto Trend(IReadOnlyList<(KpiDefinition Kpi, YearPlanHistoryDto Progress)> rows, int startedMonths)
+    private static PlanCompletionTrendDto Trend(IReadOnlyList<PeriodRow> rows, int startedMonths)
     {
         var additive = rows
             .Where(r => r.Kpi.AggregationType == KpiAggregationType.Sum
                 && r.Kpi.Direction == KpiDirection.HigherBetter
-                && r.Progress.Target is > 0m
-                && r.Progress.Actual is not null)
-            .Select(r => r.Progress)
+                && r.Target is > 0m
+                && r.Actual is not null)
             .ToList();
         if (additive.Count == 0)
         {
@@ -77,11 +105,11 @@ public static class PlanCompletionCalculator
         var actual = Enumerable.Range(1, startedMonths)
             .Select(m => Shown(additive.Average(p => Math.Clamp(p.ActualMonths.Take(m).Sum(v => v ?? 0m) / p.Target!.Value * Full, 0m, Full))))
             .ToList();
-        var planned = additive.Where(p => p.TargetQuarters.Count == QuartersPerYear && p.TargetQuarters.All(q => q is not null)).ToList();
+        var planned = additive.Where(p => p.PlanSteps.Count > 0 && p.PlanSteps.All(v => v is not null)).ToList();
         var plan = planned.Count == 0
             ? []
-            : Enumerable.Range(1, QuartersPerYear)
-                .Select(q => Shown(planned.Average(p => p.TargetQuarters.Take(q).Sum(v => v ?? 0m) / p.Target!.Value * Full)))
+            : Enumerable.Range(1, planned[0].PlanSteps.Count)
+                .Select(step => Shown(planned.Average(p => p.PlanSteps.Take(step).Sum(v => v ?? 0m) / p.Target!.Value * Full)))
                 .ToList();
         return new PlanCompletionTrendDto(additive.Count, actual, plan);
     }

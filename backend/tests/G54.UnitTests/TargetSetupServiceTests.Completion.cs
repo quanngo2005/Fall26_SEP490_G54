@@ -15,8 +15,8 @@ public sealed partial class TargetSetupServiceTests
         var f = await CreateAsync();
         var (deptA, _) = await PublishedPastYearAsync(f);
 
-        var branch = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, f.UserId, CancellationToken.None);
-        var department = await f.Service.GetPlanCompletionAsync(deptA, 2024, f.UserId, CancellationToken.None);
+        var branch = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, null, f.UserId, CancellationToken.None);
+        var department = await f.Service.GetPlanCompletionAsync(deptA, 2024, null, f.UserId, CancellationToken.None);
 
         // branch: 60 + 20 of 200; department A: 60 of 100
         Assert.Equal((1, 1), (branch.KpiCount, branch.Low));
@@ -27,13 +27,65 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task GetPlanCompletion_ForAQuarter_ReadsItsTargetsAndActuals()
+    {
+        var f = await CreateAsync();
+        await PublishedPastYearAsync(f);
+        var root = await f.Db.TargetAssignments.SingleAsync(t => t.DepartmentId == f.BranchId && t.TargetValue == 200m);
+        var period = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "Q1-2024",
+            Name = "Q1/2024",
+            PeriodType = PeriodType.Quarter,
+            StartDate = new DateOnly(2024, 1, 1),
+            EndDate = new DateOnly(2024, 3, 31),
+        };
+        f.Db.EvaluationPeriods.Add(period);
+        f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = root.Id,
+            SplitDimension = TargetSplitDimension.Period,
+            DepartmentId = f.BranchId,
+            KpiDefinitionId = f.NonRatioKpiId,
+            EvaluationPeriodId = period.Id,
+            TargetValue = 80m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            EffectiveFrom = period.StartDate,
+        });
+        await f.Db.SaveChangesAsync();
+
+        var first = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, 1, f.UserId, CancellationToken.None);
+        var third = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, 3, f.UserId, CancellationToken.None);
+
+        // 60 in February of the 80 planned for the first quarter; nothing planned for the third
+        Assert.Equal(75m, Assert.Single(first.Groups).Percent);
+        Assert.Equal([0m, 75m, 75m], first.Trend.Actual);
+        Assert.Equal(12, first.StartedMonths);
+        Assert.Equal((1, 1), (third.KpiCount, third.NoData));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task GetPlanCompletion_UnknownQuarter_IsRefused(int quarter)
+    {
+        var f = await CreateAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            f.Service.GetPlanCompletionAsync(f.BranchId, 2024, quarter, f.UserId, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task GetPlanCompletion_DraftOrMissingYear_IsEmpty()
     {
         var f = await CreateAsync();
         await PublishedPastYearAsync(f, TargetAssignmentStatus.Draft);
 
-        var draft = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, f.UserId, CancellationToken.None);
-        var missing = await f.Service.GetPlanCompletionAsync(f.BranchId, 1999, f.UserId, CancellationToken.None);
+        var draft = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, null, f.UserId, CancellationToken.None);
+        var missing = await f.Service.GetPlanCompletionAsync(f.BranchId, 1999, null, f.UserId, CancellationToken.None);
 
         Assert.Equal(0, draft.KpiCount);
         Assert.Equal(0, missing.KpiCount);
@@ -48,8 +100,8 @@ public sealed partial class TargetSetupServiceTests
         var outsider = new TargetSetupService(new UnitOfWork(f.Db), new AllocationPermissions(admin: false),
             new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), f.Drafts);
 
-        await Assert.ThrowsAnyAsync<AppException>(() => outsider.GetPlanCompletionAsync(deptA, 2024, Guid.NewGuid(), CancellationToken.None));
-        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.GetPlanCompletionAsync(Guid.NewGuid(), 2024, f.UserId, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<AppException>(() => outsider.GetPlanCompletionAsync(deptA, 2024, null, Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.GetPlanCompletionAsync(Guid.NewGuid(), 2024, null, f.UserId, CancellationToken.None));
     }
 
     [Theory]
@@ -65,7 +117,7 @@ public sealed partial class TargetSetupServiceTests
         AddActual(f, row, 1, 90m, 200m);
         await f.Db.SaveChangesAsync();
 
-        var result = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, f.UserId, CancellationToken.None);
+        var result = await f.Service.GetPlanCompletionAsync(f.BranchId, 2024, null, f.UserId, CancellationToken.None);
 
         // (30 + 90) / (100 + 200) = 0.4 of 0.8, or 40 of 80 percentage points
         Assert.Equal(50m, Assert.Single(result.Groups).Percent);
