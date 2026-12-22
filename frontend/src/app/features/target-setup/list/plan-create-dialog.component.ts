@@ -28,8 +28,9 @@ export interface YearOption {
 
 /**
  * "Create plan" dialog of the plan list: the year (years with a plan are shown but disabled) and, when there is one, the
- * Excel file of the head office. Creates the year periods when the year has none, then the DRAFT plan: with the KPIs and
- * branch numbers of the file, or empty. With `importYear` it only imports the file into that draft year.
+ * Excel file with the assigned targets. Creates the year periods when the year has none, then the DRAFT plan: with the
+ * KPIs and branch numbers of the file, or with last year's KPIs and no number. With `importYear` it only imports the
+ * file into that draft year.
  */
 @Component({
   selector: 'app-plan-create-dialog',
@@ -58,9 +59,12 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
 
   protected readonly year = signal(0);
   protected readonly file = signal<CheckedPlanFile | null>(null);
+  protected readonly fileBlocked = signal(false);
   private readonly hasYearPeriod = signal(true);
   /** The year has been read, so the plan can be created. */
   protected readonly ready = signal(false);
+  /** Without a file the plan starts with the KPIs that had a target the year before. */
+  private readonly lastYearKpis = signal<string[]>([]);
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -68,8 +72,11 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
     const text = this.localization.targetPlan.create;
     const file = this.file();
     const importing = this.importYear() !== null;
+    const kept = this.lastYearKpis().length;
     if (!file && !importing) {
-      return text.submit;
+      return kept && !this.fileBlocked()
+        ? text.submitWithFile.replace('{n}', `${kept}`)
+        : text.submit;
     }
     const label = file?.invalid
       ? text.submitValidOnly
@@ -92,6 +99,7 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
   protected pickYear(year: number): void {
     this.year.set(year);
     this.ready.set(false);
+    this.lastYearKpis.set([]);
     this.error.set(null);
     this.api
       .get(this.branchId(), year)
@@ -100,6 +108,9 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
         next: (plan) => {
           if (this.year() === year) {
             this.hasYearPeriod.set(plan.hasYearPeriod);
+            this.lastYearKpis.set(
+              plan.catalog.filter((k) => k.hadPreviousYearTarget).map((k) => k.kpiId),
+            );
             this.ready.set(true);
           }
         },
@@ -120,7 +131,7 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
       return;
     }
     const year = this.year();
-    const file = this.file()?.file;
+    const checked = this.file();
     const periods: Observable<unknown> = this.hasYearPeriod()
       ? of(null)
       : this.evaluationApi.createYearPeriods(year);
@@ -130,9 +141,9 @@ export class PlanCreateDialogComponent extends LocalizedComponent implements OnI
       .pipe(
         switchMap((): Observable<unknown> => {
           this.hasYearPeriod.set(true);
-          return file
-            ? this.targetApi.importCommit(this.branchId(), year, file)
-            : this.api.create(this.branchId(), year, []);
+          return checked
+            ? this.targetApi.importCommit(this.branchId(), year, checked.file, checked.removeOthers)
+            : this.api.create(this.branchId(), year, this.lastYearKpis());
         }),
         takeUntilDestroyed(this.destroyRef),
       )

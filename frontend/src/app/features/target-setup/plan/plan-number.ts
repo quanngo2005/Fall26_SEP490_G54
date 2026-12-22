@@ -22,12 +22,63 @@ export const scaleOf = (unit: string, money: MoneyUnit): number =>
 const grouping = (digits: number) =>
   new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 
-/** Value as typed in a cell (no unit), e.g. 2.681.855 or 4,6. Empty for null. */
+/** Decimals that hold every VND in the unit the money is typed in. */
+const MONEY_DIGITS: Readonly<Record<MoneyUnit, number>> = { dong: 0, nghin: 3, trieu: 6, ty: 9 };
+
+/** The stored value as it is typed in a cell (no unit, never rounded), e.g. 2.681.855 or 4,6. Empty for null. */
 export function toInput(value: number | null, unit: string, money: MoneyUnit): string {
   if (value === null) {
     return '';
   }
-  return grouping(isMoneyUnit(unit) ? 3 : 4).format(value / scaleOf(unit, money));
+  return grouping(isMoneyUnit(unit) ? MONEY_DIGITS[money] : 4).format(value / scaleOf(unit, money));
+}
+
+/** Decimals shown for a value: tỷ 2, other money and counts 0, points 2, a percentage 1 (2 when under 10). */
+export function shownDigits(value: number, unit: string, money: MoneyUnit): number {
+  if (isMoneyUnit(unit)) {
+    return money === 'ty' ? 2 : 0;
+  }
+  return unit.includes('%') ? (Math.abs(value) < 10 ? 2 : 1) : /điểm|\//i.test(unit) ? 2 : 0;
+}
+
+/** Value as shown in a table (no unit): rounded for reading, but a number that is not 0 never reads "0". */
+export function toShown(value: number | null, unit: string, money: MoneyUnit): string {
+  if (value === null) {
+    return '';
+  }
+  const text = grouping(shownDigits(value, unit, money)).format(value / scaleOf(unit, money));
+  return value !== 0 && /^-?0$/.test(text) ? toInput(value, unit, money) : text;
+}
+
+/** Catalogue units written in full, by their key in `targetPlan.units`. */
+const UNIT_KEYS = {
+  TK: 'accounts',
+  KH: 'customers',
+  HĐ: 'contracts',
+  QR: 'qrCodes',
+  'điểm/5': 'pointsOf5',
+  điểm: 'points',
+  'SP/KH': 'productsPerCustomer',
+  thẻ: 'cards',
+  vụ: 'cases',
+} as const;
+
+/** The unit in words: "triệu đồng" for money, "tài khoản" for TK; any other unit as the catalogue has it. */
+export function unitName(
+  unit: string,
+  money: MoneyUnit,
+  text: {
+    money: Record<MoneyUnit, string>;
+    units: Record<(typeof UNIT_KEYS)[keyof typeof UNIT_KEYS], string>;
+  },
+): string {
+  if (isMoneyUnit(unit)) {
+    return text.money[money];
+  }
+  const key = (UNIT_KEYS as Partial<Record<string, (typeof UNIT_KEYS)[keyof typeof UNIT_KEYS]>>)[
+    unit.trim()
+  ];
+  return key ? text.units[key] : unit;
 }
 
 /** Typed text to a raw value: null when empty, undefined when unreadable or negative. */

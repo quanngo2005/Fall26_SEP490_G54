@@ -1,75 +1,28 @@
-/* DM employee cards: column templates on top of the shared plan-cards.scss. */
-.cards-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
+/* An employee lines up with the columns of the table. */
+.scope-count {
+  grid-column: unit / span 2;
 }
-.ep-year-cols {
-  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px 104px 88px 150px 128px 22px;
-  min-width: 882px;
+.scope-growth {
+  grid-column: change;
+  text-align: right;
 }
-.ep-quarter-cols {
-  grid-template-columns: 18px minmax(190px, 1.6fr) 62px 104px repeat(4, 80px) 150px 128px 22px;
-  min-width: 1002px;
+.scope > .actions {
+  grid-column: 8 / -1;
 }
-.ep-emp-cols {
-  grid-template-columns: 18px minmax(220px, 2fr) 160px 170px 130px 150px 22px;
-  min-width: 882px;
-}
-.warn {
-  color: #a15c00;
-  font-weight: 700;
-}
-.rule {
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: #f7f9fb;
-  color: #42474d;
+.method {
+  height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
   font-size: 12.5px;
-  &.warn {
-    background: #fff6e5;
+}
+/* the buttons of an open employee take the room of the growth */
+@media (max-width: 1599.9px) {
+  .scope.is-open > .scope-growth {
+    display: none;
   }
-}
-.card-actions {
-  flex-wrap: wrap;
-  align-items: center;
-}
-.balance {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 20px;
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border: 1px solid #e0e3e5;
-  border-radius: 8px;
-  font-size: 13px;
-  small {
-    color: #6b7178;
-    font-size: 12px;
-  }
-}
-.balance-gap {
-  display: flex;
-  flex-direction: column;
-  b {
-    color: #b3261e;
-  }
-}
-.balance-methods {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-}
-.balance-preview {
-  margin-left: auto;
 }

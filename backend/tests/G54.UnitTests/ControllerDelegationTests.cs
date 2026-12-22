@@ -76,7 +76,7 @@ public sealed class ControllerDelegationTests
         {
             (await controller.PreviewImport(Guid.NewGuid(), 2026, null, default)).Result,
             (await controller.PreviewImport(Guid.NewGuid(), 2026, notXlsx, default)).Result,
-            (await controller.CommitImport(Guid.NewGuid(), 2026, fakeXlsx, default)).Result,
+            (await controller.CommitImport(Guid.NewGuid(), 2026, fakeXlsx, false, default)).Result,
         };
 
         Assert.All(results, r => Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(r).StatusCode));

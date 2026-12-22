@@ -9,10 +9,9 @@ import {
   PlanVersion,
   YearPlan,
 } from '../../../core/target-plan.models';
-import { TargetMoneyPipe } from '../../../shared/target/pipes/target-money.pipe';
-import { isMoneyUnit } from './plan-engine';
+import { toShown, unitName } from './plan-number';
 
-const plainNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 });
+const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 
 /** A column of the progress table: the year, a quarter (1-4) or a month (1-12). */
 export interface ProgressColumn {
@@ -27,8 +26,7 @@ export interface ProgressCell {
   actual: number | null;
   pct: number | null;
   compare: { year: number; target: number | null; actual: number | null }[];
-  /** Money KPI: shown in triệu / tỷ; other KPIs keep their decimals. */
-  money: boolean;
+  unit: string;
 }
 
 /** One target and actual at a column: the year, a quarter or a month of a history-shaped record. */
@@ -69,7 +67,7 @@ export const progressPct = (target: number | null, actual: number | null): numbe
  */
 @Component({
   selector: 'app-plan-progress',
-  imports: [NgTemplateOutlet, TargetMoneyPipe],
+  imports: [NgTemplateOutlet],
   templateUrl: './plan-progress.component.html',
   styleUrls: ['./plan-progress.component.scss', './plan-progress.component.part2.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -217,7 +215,7 @@ export class PlanProgressComponent extends LocalizedComponent {
       actual,
       pct: progressPct(shownTarget, actual),
       compare: years.map((h) => ({ year: h.year, ...valueAt(h, column) })),
-      money: isMoneyUnit(unit),
+      unit,
     };
   }
 
@@ -234,8 +232,16 @@ export class PlanProgressComponent extends LocalizedComponent {
     }
   }
 
-  protected plain(value: number): string {
-    return plainNumber.format(value);
+  protected unitLabel(unit: string): string {
+    return unitName(unit, 'trieu', this.localization.targetPlan);
+  }
+
+  protected show(value: number | null, unit: string): string {
+    return value === null ? '—' : toShown(value, unit, 'trieu');
+  }
+
+  protected percent(value: number): string {
+    return `${percentNumber.format(value)}%`;
   }
 
   protected columnLabel(column: ProgressColumn): string {

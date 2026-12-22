@@ -24,7 +24,11 @@ public sealed record TargetImportRowDto(
 /// <summary><c>NotAssigned</c> counts the KPIs left without a number: not given to the branch, neither valid nor invalid.</summary>
 public sealed record TargetImportSummaryDto(int Total, int Valid, int Invalid, int Create, int Update, int Unchanged, int NotAssigned);
 
-public sealed record TargetImportKpiNotInFileDto(string KpiCode, string KpiName);
+/// <summary>
+/// A KPI of the plan with no number in the file. <c>HasTypedNumbers</c>: removing it would lose what people entered, a typed
+/// branch number, quarter or month, or any department number.
+/// </summary>
+public sealed record TargetImportKpiNotInFileDto(string KpiCode, string KpiName, bool HasTypedNumbers);
 
 public sealed record TargetImportQuarterRatiosDto(decimal? Q1, decimal? Q2, decimal? Q3, decimal? Q4);
 

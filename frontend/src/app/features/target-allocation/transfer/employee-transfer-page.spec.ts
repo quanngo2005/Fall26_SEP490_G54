@@ -224,6 +224,20 @@ describe('EmployeeTransferPageComponent', () => {
     expect(sent.receivers.map((r) => r.values[0])).toEqual([1.4286, 1.0714]);
   });
 
+  it('shows rounded money and keeps the full number to edit', () => {
+    const money = { ...transfer().kpis[0], unit: 'VND', secondary: null };
+    create(
+      transfer({
+        kpis: [{ ...money, current: [40_600_000], transfer: [30_600_000], achieved: [10_000_000] }],
+      }),
+    );
+    click(checkWith('NV2 · Bình'));
+    expect(page.textContent).toContain('Đơn vị: triệu đồng');
+    expect(page.textContent).toContain('41');
+    expect(page.textContent).not.toContain('40,6');
+    expect(page.querySelector<HTMLInputElement>('td input')?.value).toBe('30,6');
+  });
+
   it('marks a leaver who has left, and reloads keeping the picks when the numbers changed', () => {
     create(transfer({ employees: [{ ...people[0], active: false }, people[1], people[2]] }));
     expect(page.querySelector('select')?.textContent).toContain('NV1 · An (đã nghỉ)');

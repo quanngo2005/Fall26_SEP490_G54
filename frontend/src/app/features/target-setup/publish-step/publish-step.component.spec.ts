@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { DepartmentSummary } from '../../../core/department.models';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { TargetSetup } from '../../../core/target-assignment.models';
@@ -54,65 +54,76 @@ const setup: TargetSetup = {
   blockers: [],
 };
 
-describe('PublishStepComponent (W7)', () => {
-  function render(): ComponentFixture<PublishStepComponent> {
+describe('PublishStepComponent', () => {
+  function render(inputs: Record<string, unknown> = {}): HTMLElement {
     TestBed.inject(I18nService).setLanguage('vi');
     const fixture = TestBed.createComponent(PublishStepComponent);
-    fixture.componentRef.setInput('year', 2027);
-    fixture.componentRef.setInput('kpis', kpis);
-    fixture.componentRef.setInput('setup', setup);
-    fixture.componentRef.setInput('departments', [
-      { id: 'br', name: 'Chi nhánh', managerName: 'BM' },
-      { id: 'd1', name: 'KHCN', managerName: 'Phạm Thu Hà' },
-      { id: 'd2', name: 'Dương Nội', managerName: null },
-    ] as DepartmentSummary[]);
+    const all = {
+      year: 2027,
+      kpis,
+      setup,
+      departments: [
+        { id: 'br', name: 'Chi nhánh', managerName: 'BM' },
+        { id: 'd1', name: 'KHCN', managerName: 'Phạm Thu Hà' },
+        { id: 'd2', name: 'Dương Nội', managerName: null },
+      ] as DepartmentSummary[],
+      ...inputs,
+    };
+    Object.entries(all).forEach(([name, value]) => fixture.componentRef.setInput(name, value));
     fixture.detectChanges();
-    return fixture;
+    return fixture.nativeElement as HTMLElement;
   }
 
-  const root = (fixture: ComponentFixture<PublishStepComponent>) =>
-    fixture.nativeElement as HTMLElement;
+  const alerts = (root: HTMLElement) =>
+    [...root.querySelectorAll('[role="alert"]')].map((el) =>
+      el.textContent?.replace(/\s+/g, ' ').trim(),
+    );
 
   afterEach(() => localStorage.clear());
 
-  it('shows the summary cards and one row per department receiving targets', () => {
-    const fixture = render();
+  it('counts the KPIs and shows one row per department receiving targets', () => {
+    const root = render();
 
-    expect(
-      Array.from(root(fixture).querySelectorAll('.summary-value')).map((el) =>
-        el.textContent?.trim(),
-      ),
-    ).toEqual(['5 · 4 giao phòng · 1 áp dụng chung', '2']);
-    const rows = Array.from(root(fixture).querySelectorAll('.publish-table tbody tr')).map((row) =>
-      Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim()),
+    expect(root.querySelector('caption')?.textContent?.trim()).toBe(
+      '5 KPI, 4 giao phòng, 1 không chia phòng',
     );
-    expect(rows).toEqual([
-      ['KHCN', 'Phạm Thu Hà', '4', '+20,0%', '—'],
-      ['Dương Nội', 'Chưa xác định', '3', '—', 'Chưa có chỉ tiêu 2026'],
+    expect(root.querySelector('thead')?.textContent).toContain('So với 2026 (trung bình)');
+    const rows = [...root.querySelectorAll('tbody tr')].map((row) => [...row.children]);
+    expect(rows.map((cells) => cells.map((td) => td.textContent?.trim()))).toEqual([
+      ['KHCN', 'Phạm Thu Hà', '4', '+20,0%'],
+      ['Dương Nội', 'Chưa xác định', '3', '—'],
     ]);
-    const changeCells = Array.from(root(fixture).querySelectorAll('.publish-table tbody tr')).map(
-      (row) => row.querySelectorAll('td')[3].className,
-    );
-    expect(changeCells[0]).toContain('change-up');
-    expect(changeCells[1]).not.toMatch(/change-(up|down)/);
+    expect(rows[0][3].className).toContain('change-up');
+    expect(rows[1][3].className).not.toMatch(/change-(up|down)/);
+    expect(alerts(root)).toEqual([]);
   });
 
-  it('emits publish from "Phát hành cho 2 phòng" and back from "Về chia tháng"', () => {
-    const fixture = render();
-    const publish = spyOn(fixture.componentInstance.publish, 'emit');
-    const back = spyOn(fixture.componentInstance.back, 'emit');
-    const buttons = Array.from(
-      root(fixture).querySelectorAll<HTMLButtonElement>('.publish-footer button'),
+  it('leaves publishing to the page', () => {
+    expect(render().querySelector('button')).toBeNull();
+  });
+
+  it('says so when no department receives a target', () => {
+    const root = render({ kpis: [kpis[4]] });
+
+    expect(root.querySelector('tbody')?.textContent?.trim()).toBe(
+      'Chưa có phòng nào nhận chỉ tiêu.',
     );
+  });
 
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Về chia tháng',
-      'Phát hành cho 2 phòng',
+  it('names the KPIs that block publishing until the year is published', () => {
+    const blockers = ['Mở thẻ', 'Huy động'].map((kpiName) => ({
+      kpiId: kpiName,
+      kpiCode: kpiName,
+      kpiName,
+    }));
+
+    expect(alerts(render({ setup: { ...setup, canPublish: false, blockers } }))).toEqual([
+      'Chỉ tiêu chưa chia đủ: Mở thẻ, Huy động',
     ]);
-    buttons[1].click();
-    buttons[0].click();
+    expect(alerts(render({ setup: { ...setup, step: 'PUBLISHED', blockers } }))).toEqual([]);
+  });
 
-    expect(publish).toHaveBeenCalled();
-    expect(back).toHaveBeenCalled();
+  it('shows why publishing failed', () => {
+    expect(alerts(render({ error: 'Không phát hành được.' }))).toEqual(['Không phát hành được.']);
   });
 });

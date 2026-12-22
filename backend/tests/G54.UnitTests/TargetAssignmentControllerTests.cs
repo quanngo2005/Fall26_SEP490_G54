@@ -152,7 +152,7 @@ public sealed class TargetAssignmentControllerTests
     {
         var controller = CreateController();
 
-        var result = await controller.CommitImport(Guid.NewGuid(), 2026, null, CancellationToken.None);
+        var result = await controller.CommitImport(Guid.NewGuid(), 2026, null, false, CancellationToken.None);
 
         var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse>(bad.Value);
@@ -168,13 +168,14 @@ public sealed class TargetAssignmentControllerTests
         var importService = new StubTargetImportService { CommitResult = commitResult };
         var controller = CreateController(importService: importService);
 
-        var result = await controller.CommitImport(branchId, 2026, MakeXlsxFile(), CancellationToken.None);
+        var result = await controller.CommitImport(branchId, 2026, MakeXlsxFile(), true, CancellationToken.None);
 
         var status = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status201Created, status.StatusCode);
         var envelope = Assert.IsType<ApiResponse<TargetImportCommitResultDto>>(status.Value);
         Assert.True(envelope.Success);
         Assert.Same(commitResult, envelope.Data);
+        Assert.True(importService.LastRemoveKpisNotInFile);
     }
 
     [Fact]
@@ -259,6 +260,8 @@ public sealed class TargetAssignmentControllerTests
 
         public KpiDictionaryDto? LastDictionary { get; private set; }
 
+        public bool LastRemoveKpisNotInFile { get; private set; }
+
         public byte[] BuildTemplate(KpiDictionaryDto dictionary)
         {
             LastDictionary = dictionary;
@@ -270,8 +273,11 @@ public sealed class TargetAssignmentControllerTests
             Task.FromResult(PreviewResult);
 
         public Task<TargetImportCommitResultDto> CommitAsync(
-            Guid branchId, int year, string fileName, Stream file, Guid userId, CancellationToken cancellationToken) =>
-            Task.FromResult(CommitResult);
+            Guid branchId, int year, string fileName, Stream file, bool removeKpisNotInFile, Guid userId, CancellationToken cancellationToken)
+        {
+            LastRemoveKpisNotInFile = removeKpisNotInFile;
+            return Task.FromResult(CommitResult);
+        }
     }
 
     private sealed class StubTargetSetupService : ITargetSetupService

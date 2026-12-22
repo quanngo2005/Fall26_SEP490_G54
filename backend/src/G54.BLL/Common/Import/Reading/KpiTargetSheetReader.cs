@@ -12,7 +12,7 @@ namespace G54.BLL.Common.Import.Reading;
 /// ratio row is the nearest row above the header with numeric Q1-Q4 cells, and any row with a value in the KPI
 /// code column is a data row. Formula cells use the value Excel last cached - re-evaluating them is unreliable
 /// across sheets.
-/// Two layouts are read: one header row with "Năm {year}" and optional Q1-Q4 (the head-office file), and the downloaded
+/// Two layouts are read: one header row with "Năm {year}" and optional Q1-Q4 (the file sent to the branch), and the downloaded
 /// template, whose "Chỉ tiêu" column sits under a "Năm {year}" band. A cell shown as a percent (98%) is read as 98.
 /// </summary>
 public static class KpiTargetSheetReader
@@ -79,6 +79,12 @@ public static class KpiTargetSheetReader
             .FirstOrDefault(found => found.Row is not null);
         if (worksheet is null || headerRow is not { } headerRowNumber)
         {
+            // the KPI codes are there, so the layout is right and only the year differs (a template of another year)
+            if (workbook.Worksheets.Any(sheet => KpiCodeRows(sheet).Count > 0))
+            {
+                throw YearColumnMissing(year);
+            }
+
             throw new BusinessRuleException(ErrorCodes.ImportTemplateInvalid, "File không đúng mẫu quy định (không tìm thấy cột 'Mã KPI').", 400);
         }
 
@@ -118,15 +124,22 @@ public static class KpiTargetSheetReader
     /// </summary>
     private static int? FindHeaderRow(IXLWorksheet worksheet, int year)
     {
-        var candidates = Enumerable.Range(1, MaxHeaderScanRows)
-            .Select(row => (Row: row, Texts: HeaderTexts(worksheet, row)))
-            .Where(c => c.Texts.Any(t => Aliases[KpiCodeColumn].Contains(t.Text)))
-            .ToList();
+        var candidates = KpiCodeRows(worksheet);
         var header = candidates.FirstOrDefault(c => c.Texts.Any(t => Aliases[Q1Column].Contains(t.Text)));
         return header.Row > 0
             ? header.Row
             : candidates.Where(c => FindYearColumn(worksheet, c.Row, c.Texts, year) is not null).Select(c => (int?)c.Row).FirstOrDefault();
     }
+
+    /// <summary>The top rows with a KPI-code header.</summary>
+    private static List<(int Row, List<(string Text, int Column)> Texts)> KpiCodeRows(IXLWorksheet worksheet) =>
+        Enumerable.Range(1, MaxHeaderScanRows)
+            .Select(row => (Row: row, Texts: HeaderTexts(worksheet, row)))
+            .Where(c => c.Texts.Any(t => Aliases[KpiCodeColumn].Contains(t.Text)))
+            .ToList();
+
+    private static BusinessRuleException YearColumnMissing(int year) =>
+        new(ErrorCodes.TargetImportYearColumnMissing, $"File không có cột 'Năm {year}' của năm cần nhập.", 400);
 
     private static List<(string Text, int Column)> HeaderTexts(IXLWorksheet worksheet, int row) =>
         worksheet.Row(row).CellsUsed()
@@ -146,11 +159,18 @@ public static class KpiTargetSheetReader
             }
         }
 
+        return FindBandTargetColumn(worksheet, headerRow, headers, year);
+    }
+
+    /// <summary>The "Chỉ tiêu" column under the "Năm {year}" band: the layout of the downloaded template.</summary>
+    private static int? FindBandTargetColumn(IXLWorksheet worksheet, int headerRow, List<(string Text, int Column)> headers, int year)
+    {
         if (headerRow == 1)
         {
             return null;
         }
 
+        var aliases = YearAliases(year);
         var bands = HeaderTexts(worksheet, headerRow - 1);
         var bandOf = (int column) => bands.Where(b => b.Column <= column).Select(b => b.Text).LastOrDefault();
         return headers
@@ -184,10 +204,15 @@ public static class KpiTargetSheetReader
         }
 
         var headers = HeaderTexts(worksheet, headerRow);
-        columns[YearColumn] = FindYearColumn(worksheet, headerRow, headers, year) ?? throw new BusinessRuleException(
-            ErrorCodes.TargetImportYearColumnMissing,
-            $"File không có cột 'Năm {year}' của năm cần nhập.",
-            400);
+        columns[YearColumn] = FindYearColumn(worksheet, headerRow, headers, year) ?? throw YearColumnMissing(year);
+
+        // The template of a later year shows this year as looked-up history, proposed and typed numbers included:
+        // read as input, they would all become assigned numbers.
+        if (FindBandTargetColumn(worksheet, headerRow, headers, year + 1) is not null)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TargetImportYearColumnMissing, $"File là mẫu của năm sau, không phải mẫu nhập chỉ tiêu năm {year}.", 400);
+        }
 
         if (FindYearColumn(worksheet, headerRow, headers, year - 1) is { } previousYearCol)
         {

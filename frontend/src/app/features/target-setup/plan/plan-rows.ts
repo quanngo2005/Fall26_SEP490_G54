@@ -1,0 +1,222 @@
+import { Directive, output, signal } from '@angular/core';
+import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { GridCell, GridColumn, GridNotice, GridRow } from './plan-grid.component';
+import { MoneyUnit, pctOf } from './plan-number';
+
+/** How the tables read numbers: the stores of the branch and of the department plan. */
+interface NumberFormat {
+  format(value: number | null, unit: string): string;
+  raw(value: number | null, unit: string): string;
+  withUnit(value: number, unit: string): string;
+  prefs(): { money: MoneyUnit };
+}
+
+interface Measured {
+  unit: string;
+  direction: string;
+}
+
+/** A row the step draws itself; `ref` is the KPI, department or row it is about. */
+export const slotRow = (slot: string, ref = ''): GridRow => ({ id: `${slot}/${ref}`, slot });
+/** A slot row whose parts line up with the columns. */
+export const scopeRow = (slot: string, ref: string): GridRow => ({
+  ...slotRow(slot, ref),
+  wide: true,
+});
+export const refOf = (row: GridRow) => row.id.slice(row.id.indexOf('/') + 1);
+
+export function sourceTone(source: string | null | undefined): 'user' | 'sug' | 'imp' {
+  return source === 'SUGGESTED' ? 'sug' : source === 'IMPORTED' ? 'imp' : 'user';
+}
+
+/**
+ * What every plan table shares: rows that open and close, one picked row the buttons and charts follow, and the way
+ * numbers read. Row ids: `kpi` for the number of a KPI, `kpi|unit` for a department or an employee under it.
+ */
+@Directive()
+export abstract class PlanRows extends LocalizedComponent {
+  protected abstract readonly store: NumberFormat;
+
+  readonly notify = output<GridNotice>();
+
+  /** Ids of the open rows. */
+  protected readonly open = signal<ReadonlySet<string>>(new Set());
+  protected readonly picked = signal<string | null>(null);
+  protected readonly refOf = refOf;
+
+  protected toggle(id: string): void {
+    this.open.update((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  collapseAll(): void {
+    this.open.set(new Set());
+  }
+
+  /** Opens only this row and forgets the pick. */
+  protected openOnly(id: string | undefined): void {
+    this.picked.set(null);
+    this.open.set(new Set(id ? [id] : []));
+  }
+
+  /** A click on the name of the picked row lets it go again; any other cell keeps it. */
+  protected pick(event: { row: GridRow; column: GridColumn }): void {
+    const again = this.picked() === event.row.id && event.column.key === 'name';
+    this.picked.set(again ? null : event.row.id);
+  }
+
+  /** Department or employee of a child row; undefined for the row of the KPI itself. */
+  protected unitOf(row: GridRow): string | undefined {
+    return row.id.split('|')[1];
+  }
+
+  /** Department or employee picked under a KPI. */
+  protected pickedUnit(kpiId: string): string | null {
+    const [id, unit] = this.picked()?.split('|') ?? [];
+    return id === kpiId && unit ? unit : null;
+  }
+
+  /** KPI picked under a department or an employee. */
+  protected pickedKpiId(unit: string): string | null {
+    const [id, of] = this.picked()?.split('|') ?? [];
+    return of === unit ? id : null;
+  }
+
+  /** Rows with a title row before each KPI group. */
+  protected banded<K extends { groupName: string }>(
+    kpis: K[],
+    rowsOf: (kpi: K) => GridRow[],
+  ): GridRow[] {
+    let group = '';
+    return kpis.flatMap((k) => {
+      const rows = rowsOf(k);
+      if (k.groupName === group) {
+        return rows;
+      }
+      group = k.groupName;
+      return [{ id: `band/${group}`, band: group }, ...rows];
+    });
+  }
+
+  // ---------------------------------------------------------------- numbers
+
+  /** Width of a number column: dong and thousands of dong take more digits. */
+  protected numberWidth(width: number): number {
+    const money = this.store.prefs().money;
+    return width + (money === 'dong' ? 48 : money === 'nghin' ? 20 : 0);
+  }
+
+  protected numberCell(value: number | null | undefined, kpi: Measured): GridCell {
+    return value == null
+      ? { text: '—', tone: 'na' }
+      : {
+          text: this.store.format(value, kpi.unit),
+          raw: this.store.raw(value, kpi.unit),
+          value,
+          unit: kpi.unit,
+        };
+  }
+
+  /** "▲ +10,0%" against a past number, green when it goes the right way. */
+  protected changeCell(kpi: Measured, value: number | null, base: number | null): GridCell {
+    const p = pctOf(value, base);
+    const change = signedPercent(p ?? 0);
+    return p === null
+      ? { text: '—', tone: 'na' }
+      : {
+          text: `${change === '0%' ? '' : p > 0 ? '▲ ' : '▼ '}${change}`,
+          tone: change === '0%' ? 'ro' : isGood(kpi, p) ? 'ok' : 'bad',
+        };
+  }
+
+  /** What is still to split: amber, or red when more was split than there is. */
+  protected leftCell(kpi: Measured, left: number | null): GridCell {
+    return left !== null && Math.abs(left) > 1e-6
+      ? { ...this.numberCell(left, kpi), tone: left < 0 ? 'bad' : 'warn' }
+      : this.numberCell(left === null ? null : 0, kpi);
+  }
+
+  /** A period of the plan, with its change against the same period last year. */
+  protected periodCell(
+    kpi: Measured,
+    value: number | null,
+    base: number | null,
+    edit: boolean,
+  ): GridCell {
+    if (value === null) {
+      return { text: edit ? '' : '—', value, edit, tone: edit ? 'empty' : 'na' };
+    }
+    const p = pctOf(value, base);
+    return {
+      ...this.numberCell(value, kpi),
+      edit,
+      tone: edit ? 'user' : 'ro',
+      delta:
+        p === null
+          ? null
+          : {
+              text: `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.round(Math.abs(p))}%`,
+              good: isGood(kpi, p),
+            },
+    };
+  }
+
+  protected percent(a: number | null | undefined, b: number | null | undefined): string {
+    return a == null || !b ? '—' : `${((a / b) * 100).toFixed(1).replace('.', ',')}%`;
+  }
+
+  /** Total of the selected cells, with its unit. */
+  protected readonly formatTotal = (value: number, unit: string) =>
+    this.store.withUnit(value, unit);
+
+  protected notifyFilled(n: number): void {
+    const t = this.localization.targetPlan;
+    this.notify.emit({
+      kind: 'ok',
+      text: n ? t.filled.replace('{n}', `${n}`) : t.nothingToFill,
+    });
+  }
+
+  // ---------------------------------------------------------------- chart
+
+  /** "CASA tăng ròng theo quý · PGD Cổ Linh · đạt 105% năm 2025, 96% năm 2026". */
+  protected chartHeading(
+    title: string,
+    kpi: Measured & { name: string },
+    unit: string | null,
+    history: { year: number; target: number | null; actual: number | null }[],
+  ): string {
+    const t = this.localization.targetPlan.chart;
+    const reached =
+      kpi.direction === 'HIGHER_BETTER'
+        ? [...history]
+            .sort((a, b) => a.year - b.year)
+            .filter((h) => h.target && h.actual !== null)
+            .slice(-2)
+            .map((h) =>
+              t.reachedYear
+                .replace('{pct}', `${Math.round((100 * h.actual!) / h.target!)}`)
+                .replace('{year}', `${h.year}`),
+            )
+        : [];
+    return [
+      title.replace('{kpi}', kpi.name),
+      ...(unit === null ? [] : [unit]),
+      ...(reached.length ? [t.reachedList.replace('{list}', reached.join(', '))] : []),
+    ].join(' · ');
+  }
+}
+
+export function signedPercent(value: number): string {
+  const text = Math.abs(value).toFixed(1).replace('.', ',');
+  return text === '0,0' ? '0%' : `${value > 0 ? '+' : '−'}${text}%`;
+}
+
+function isGood(kpi: Measured, change: number): boolean {
+  return kpi.direction === 'LOWER_BETTER' ? change <= 0 : change >= 0;
+}

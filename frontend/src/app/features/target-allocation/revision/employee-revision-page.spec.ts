@@ -122,13 +122,35 @@ describe('EmployeeRevisionPageComponent', () => {
     create(revision());
     expect(api.getRevision).toHaveBeenCalledWith('d1', 2026);
     expect(page.querySelector('h1')?.textContent).toContain('Chia lại theo phiên bản #3 · 2026');
-    expect(page.textContent).toContain('Lý do của BM: Thị trường chậm');
+    expect(page.textContent).toContain('Lý do: Thị trường chậm');
     expect(page.textContent).toContain('0/2 phòng đã xác nhận');
     expect(page.textContent).toContain('KPI_CSAT');
     const inputs = page.querySelectorAll<HTMLInputElement>('td input');
     expect(Array.from(inputs).map((i) => i.value)).toEqual(['93', '177']);
     expect(page.textContent).toContain('✓ Khớp số mới');
     expect(buttonWith('Xác nhận').disabled).toBeFalse();
+  });
+
+  it('shows rounded money and keeps the full number to edit', () => {
+    const money = revision().kpis[0];
+    create(
+      revision({
+        kpis: [
+          {
+            ...money,
+            unit: 'VND',
+            employees: [
+              { ...money.employees[0], current: [100_600_000], suggested: [93_400_000] },
+              money.employees[1],
+            ],
+          },
+        ],
+      }),
+    );
+    expect(page.textContent).toContain('Đơn vị: triệu đồng');
+    expect(page.querySelector<HTMLInputElement>('td input')?.value).toBe('93,4');
+    expect(page.textContent).toContain('101');
+    expect(page.textContent).not.toContain('100,6');
   });
 
   it('blocks confirming until the total matches, then confirms and shows the state', () => {
@@ -190,7 +212,7 @@ describe('EmployeeRevisionPageComponent', () => {
 
     TestBed.resetTestingModule();
     create(null);
-    expect(page.textContent).toContain('Không có phiên bản BM nào đang chờ phòng chia lại.');
+    expect(page.textContent).toContain('Không có phiên bản nào đang chờ phòng chia lại.');
     buttonWith('Danh sách năm').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation']);
   });

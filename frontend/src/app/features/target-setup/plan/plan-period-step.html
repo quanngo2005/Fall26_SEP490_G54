@@ -1,0 +1,73 @@
+@let t = localization.targetPlan;
+<app-plan-grid
+  [columns]="columns()"
+  [rows]="rows()"
+  [cell]="cell"
+  [parse]="parse"
+  [formatTotal]="formatTotal"
+  [version]="store.version()"
+  [pickedRow]="picked()"
+  (commit)="commit($event)"
+  (notify)="notify.emit($event)"
+  (selectRow)="picked.set($event.id)"
+  (clickRow)="pick($event)"
+  (toggleRow)="toggle($event.id)"
+  (removeRow)="remove($event)"
+>
+  <ng-template #slot let-row>
+    @switch (row.slot) {
+      @case ('department') {
+        @let id = refOf(row);
+        @let total = kpisOfScope(id).length;
+        @let done = doneIn(id);
+        @let target = departmentClear(id);
+        <div class="scope" [class.is-open]="open().has(id)">
+          <button
+            type="button"
+            class="scope-name"
+            [attr.aria-expanded]="open().has(id)"
+            (click)="toggle(id)"
+          >
+            <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
+            {{scopeName(id)}}
+          </button>
+          @if (store.canShape() && target.count && open().has(id)) {
+            <span class="actions">
+              <button type="button" class="act plain" (click)="target.run()">
+                {{target.label}}
+              </button>
+            </span>
+          }
+          <span class="scope-done" [class.up]="done === total" [class.warn]="done < total"
+            >{{done}}/{{total}}</span
+          >
+        </div>
+      }
+      @case ('chart') {
+        @let c = chartOf(refOf(row));
+        <app-plan-period-chart
+          [heading]="c.heading"
+          [target]="c.target"
+          [actual]="c.actual"
+          [plan]="c.plan"
+          [planActual]="c.planActual"
+          [planYear]="year()"
+          [tick]="c.tick"
+          [format]="c.format"
+        >
+          @if (store.isDraft()) {
+            <span class="actions">
+              <button type="button" class="act" (click)="fill(c.kpi)">{{t.splitKpi}}</button>
+              @if (c.count && store.canShape()) {
+                <button type="button" class="act plain" (click)="c.clear()">{{c.label}}</button>
+              }
+            </span>
+          }
+        </app-plan-period-chart>
+      }
+      @default {
+        <p class="empty">{{t.noMatch}}</p>
+      }
+    }
+  </ng-template>
+</app-plan-grid>

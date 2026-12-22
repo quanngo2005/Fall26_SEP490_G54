@@ -13,8 +13,7 @@ import {
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { isMoneyUnit } from '../../target-setup/plan/plan-engine';
-import { fromInput, toInput } from '../../target-setup/plan/plan-number';
+import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
 import { zeroIsNone } from '../plan/employee-plan.store';
 import { EmployeePeriodChartComponent, PeriodChartModel } from './employee-period-chart.component';
 import {
@@ -480,7 +479,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
       }
       if (!this.balance().get(kpiId)?.ok) {
         this.error.set(
-          t.mustMatch.replace('{kpi}', k.code).replace('{total}', this.show(k.target, k)),
+          t.mustMatch.replace('{kpi}', k.code).replace('{total}', this.exact(k.target, k)),
         );
         return;
       }
@@ -515,13 +514,15 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
 
   // ---------------------------------------------------------------- display
 
-  protected show(value: number | null | undefined, kpi: EmployeePeriodKpi): string {
-    if (value === null || value === undefined) {
-      return '—';
-    }
-    return isMoneyUnit(kpi.unit)
+  /** Totals that have to match: the full number, rounded only once they do. */
+  protected exact(value: number | null, kpi: EmployeePeriodKpi): string {
+    return this.balance().get(kpi.kpiId)?.ok === false
       ? toInput(value, kpi.unit, 'trieu')
-      : toInput(Math.round(value * 100) / 100, kpi.unit, 'dong');
+      : this.show(value, kpi);
+  }
+
+  protected show(value: number | null | undefined, kpi: EmployeePeriodKpi): string {
+    return value === null || value === undefined ? '—' : toShown(value, kpi.unit, 'trieu');
   }
 
   protected input(value: number | null, kpi: EmployeePeriodKpi): string {
@@ -529,7 +530,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
   }
 
   protected unitLabel(kpi: EmployeePeriodKpi): string {
-    return isMoneyUnit(kpi.unit) ? this.localization.targetPlan.money.trieu : kpi.unit;
+    return unitName(kpi.unit, 'trieu', this.localization.targetPlan);
   }
 
   protected pct(value: number | null): string {

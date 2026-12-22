@@ -62,6 +62,7 @@ public sealed class TargetAssignmentController(
         [FromQuery] Guid branchId,
         [FromQuery] int year,
         IFormFile? file,
+        [FromForm] bool removeKpisNotInFile,
         CancellationToken cancellationToken)
     {
         if (!await IsAcceptedFileAsync(file))
@@ -70,7 +71,7 @@ public sealed class TargetAssignmentController(
         }
 
         await using var stream = file!.OpenReadStream();
-        var result = await importService.CommitAsync(branchId, year, file.FileName, stream, User.GetRequiredUserId(), cancellationToken);
+        var result = await importService.CommitAsync(branchId, year, file.FileName, stream, removeKpisNotInFile, User.GetRequiredUserId(), cancellationToken);
         return StatusCode(StatusCodes.Status201Created, ApiResponse.Ok(result, "Import year targets succeeded.", HttpContext.TraceIdentifier));
     }
 

@@ -1,5 +1,7 @@
-import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { fakeAsync, flush, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { of, throwError } from 'rxjs';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import {
   PlanKpi,
@@ -11,7 +13,7 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetOverviewService } from '../../../core/target-overview.service';
 import { TargetPlanService } from '../../../core/target-plan.service';
-import { GridColumn, GridRow } from './plan-grid.component';
+import { GridChange, GridNotice, PlanGridComponent } from './plan-grid.component';
 import { PlanMonthComponent } from './plan-month.component';
 import { PlanVersionReviewComponent } from './plan-version-review.component';
 import { overlayVersion, TargetPlanStore } from './target-plan.store';
@@ -118,6 +120,7 @@ function setup(start: YearPlan = plan()): TargetPlanStore {
   api = jasmine.createSpyObj<TargetPlanService>('TargetPlanService', [
     'saveVersionCells',
     'saveMonths',
+    'saveQuarters',
     'versionImpact',
     'applyVersion',
   ]);
@@ -158,8 +161,9 @@ describe('version mode of the year plan', () => {
     expect(closed.locked).toBeTrue();
     const changed = store.versionCell({ text: '80', edit: true }, kpi, 'd1', 'MONTH', 12);
     expect(changed.edit).toBeTrue();
-    expect(changed.text).toContain('●');
-    expect(changed.title).toContain('100');
+    expect(changed.text).toBe('80');
+    expect(changed.tone).toBe('changed');
+    expect(changed.title).toBe('đang: 100');
     // the branch of a KPI split by department is their sum
     expect(store.versionCell({ text: '1200', edit: true }, kpi, null, 'YEAR', 1).edit).toBeFalse();
 
@@ -190,14 +194,30 @@ describe('PlanVersionReviewComponent', () => {
         newValue: 80,
       },
     ],
-    employees: [],
+    employees: [
+      {
+        kpiId: 'k',
+        kpiCode: 'MO_THE',
+        employeeId: 'e1',
+        employeeCode: 'NV1',
+        employeeName: 'An',
+        departmentId: 'd1',
+        periodCode: '2027-Q4',
+        oldValue: 50,
+        newValue: 40,
+        actual: 42.5,
+        oldPercent: 85,
+        newPercent: 106.25,
+        belowActual: true,
+      },
+    ],
   };
   const button = (el: HTMLElement, label: string) =>
     (Array.from(el.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
       b.textContent?.includes(label),
     )!;
 
-  it('shows the impact, requires a reason and applies', () => {
+  it('shows the impact, requires a reason and applies', fakeAsync(() => {
     const store = setup();
     store.openPlanVersion(detail());
     api.versionImpact.and.returnValue(of(impact));
@@ -205,6 +225,9 @@ describe('PlanVersionReviewComponent', () => {
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('100 → 80');
+    expect(el.textContent).toContain('Tháng 12/2027');
+    expect(el.textContent).toContain('Quý 4/2027');
+    expect(el.textContent).toContain('85% → 106,3%');
 
     button(el, 'Áp dụng phiên bản').click();
     fixture.detectChanges();
@@ -221,7 +244,8 @@ describe('PlanVersionReviewComponent', () => {
     expect(api.applyVersion).toHaveBeenCalledWith('v2', 'Thị trường');
     expect(applied).toBeTrue();
     expect(store.message()?.text).toContain('Chờ trưởng phòng');
-  });
+    flush();
+  }));
 
   it('reminds a manager of a version waiting for them', () => {
     const store = setup();
@@ -241,51 +265,282 @@ describe('PlanVersionReviewComponent', () => {
 });
 
 describe('PlanMonthComponent', () => {
-  type Grid = {
-    columns: GridColumn[];
-    cell: (r: GridRow, c: GridColumn) => { text: string; edit?: boolean; sub?: string };
-    commit: (changes: { rowId: string; colKey: string; value: number | null }[]) => void;
-  };
+  const noMonths = Array.from({ length: 12 }, () => null);
+  const draftPlan = (months?: (number | null)[]): YearPlan => ({
+    ...plan(months),
+    status: 'DRAFT',
+  });
 
-  it('shows prior-year month targets and actuals for the selected quarter and saves once months add up', () => {
-    const draft = { ...plan(Array.from({ length: 12 }, () => null)), status: 'DRAFT' as const };
-    const store = setup(draft);
-    api.saveMonths.and.returnValue(of(draft));
+  function render(start: YearPlan, quarter = 0) {
+    const store = setup(start);
+    api.saveMonths.and.returnValue(of(start));
     const fixture = TestBed.createComponent(PlanMonthComponent);
+    const notices: GridNotice[] = [];
+    fixture.componentInstance.notify.subscribe((n) => notices.push(n));
+    fixture.componentRef.setInput('quarter', quarter);
     fixture.detectChanges();
-    const cmp = fixture.componentInstance as unknown as { kpiGrid(id: string): Grid };
-    const grid = cmp.kpiGrid('k');
-    expect(grid.columns.map((c) => c.key)).toEqual([
-      'scope',
-      'mt:2026:0',
-      'mt:2026:1',
-      'mt:2026:2',
-      'at:2026:0',
-      'at:2026:1',
-      'at:2026:2',
-      'q:0',
-      'm:0:0',
-      'm:0:1',
-      'm:0:2',
-      'total',
-      'diff',
-    ]);
-    const colM0 = grid.columns.find((c) => c.key === 'm:0:0')!;
-    const colM2 = grid.columns.find((c) => c.key === 'm:0:2')!;
-    expect(grid.cell({ id: 'd1' }, colM0).edit).toBeTrue();
+    const grid = fixture.debugElement.query(By.directive(PlanGridComponent));
+    const table = grid.componentInstance as PlanGridComponent;
+    return {
+      store,
+      fixture,
+      notices,
+      page: fixture.nativeElement as HTMLElement,
+      columns: () => table.columns().map((c) => c.key),
+      cell: (id: string, key: string) =>
+        table.cell()(
+          { id },
+          table.columns().find((c) => c.key === key)!,
+        ),
+      commit: (...changes: GridChange[]) => grid.triggerEventHandler('commit', changes),
+    };
+  }
 
-    // 2 of 3 months: kept on screen, not saved
-    grid.commit([
-      { rowId: 'd1', colKey: 'm:0:0', value: 90 },
-      { rowId: 'd1', colKey: 'm:0:1', value: 100 },
+  const month = (m: number, value: number | null, q = 0): GridChange => ({
+    rowId: 'k|d1',
+    colKey: `plan-${q}-${m}`,
+    value,
+  });
+
+  it('shows the months of the chosen quarter next to the same months last year', () => {
+    const start = draftPlan();
+    start.kpis[0].departments[0].history = [
+      {
+        year: 2026,
+        target: 1200,
+        actual: 1100,
+        targetQuarters: [300, 300, 300, 300],
+        actualQuarters: [null, 270, null, null],
+        actualMonths: Array.from({ length: 12 }, (_, i) => 80 + i),
+      },
+    ];
+    const { page, columns, cell } = render(start, 1);
+
+    expect(columns()).toEqual([
+      'name',
+      'unit',
+      'target-2026-0',
+      'target-2026-1',
+      'target-2026-2',
+      'actual-2026-0',
+      'actual-2026-1',
+      'actual-2026-2',
+      'quarter',
+      'plan-1-0',
+      'plan-1-1',
+      'plan-1-2',
+      'left',
+      'done',
+      'remove',
     ]);
+    expect(page.querySelector('thead')?.textContent).toContain('Tháng 4');
+    // last year was not split by month: a third of its quarter
+    expect(cell('k|d1', 'target-2026-0')).toEqual(
+      jasmine.objectContaining({
+        text: '100',
+        title: 'Mục tiêu quý chia 3 (năm đó chưa chia tháng)',
+      }),
+    );
+    expect(cell('k|d1', 'actual-2026-0').text).toBe('83');
+    expect(cell('k|d1', 'quarter').text).toBe('300');
+  });
+
+  it('keeps the typed months on screen and saves them once they add up', () => {
+    const { store, cell, commit, notices } = render(draftPlan(noMonths));
+    expect(cell('k|d1', 'plan-0-0').edit).toBeTrue();
+    expect(cell('k', 'plan-0-0').edit).toBeFalse();
+
+    commit(month(0, 90), month(1, 100));
     expect(api.saveMonths).not.toHaveBeenCalled();
-    expect(grid.cell({ id: 'd1' }, colM2).sub).toContain('110');
+    expect(cell('k|d1', 'plan-0-1').text).toBe('100');
+    expect(cell('k|d1', 'left')).toEqual(jasmine.objectContaining({ text: '110', tone: 'warn' }));
+    // the KPI shows the total of its departments
+    expect(cell('k', 'plan-0-0').text).toBe('90');
 
-    grid.commit([{ rowId: 'd1', colKey: 'm:0:2', value: 110 }]);
-    expect(api.saveMonths).toHaveBeenCalledWith('b', 2027, [
+    commit(month(2, 120));
+    expect(api.saveMonths).not.toHaveBeenCalled();
+    expect(cell('k|d1', 'left').tone).toBe('bad');
+    expect(notices.at(-1)).toEqual({
+      kind: 'error',
+      text: 'Chưa lưu: 3 tháng phải cộng lại bằng 300.',
+    });
+    expect(store.hasMonthDrafts()).toBeTrue();
+
+    commit(month(2, 110));
+    expect(notices.at(-1)?.kind).toBe('ok');
+    expect(store.hasMonthDrafts()).toBeFalse();
+    expect(api.saveMonths).toHaveBeenCalledOnceWith('b', 2027, [
       { kpiId: 'k', departmentId: 'd1', quarter: 1, months: [90, 100, 110] },
     ]);
     expect(store.counts().monthRows).toBe(2);
+  });
+
+  it('counts a quarter with unsaved months as not split, also after leaving the step', () => {
+    const { store, fixture, commit } = render(draftPlan(Array.from({ length: 12 }, () => 100)));
+    const kpi = () => store.kpis()[0];
+    expect(store.monthQuarterEntered(kpi(), 'd1', 0)).toBeTrue();
+
+    commit(month(0, 120));
+    fixture.destroy();
+
+    expect(store.monthQuarterEntered(kpi(), 'd1', 0)).toBeFalse();
+    expect(store.monthDraft(kpi(), 'd1', 0)).toEqual([120, 100, 100]);
+  });
+
+  it('writes an undone month to its own quarter, not to the one on screen', () => {
+    const { commit } = render(draftPlan(Array.from({ length: 12 }, () => 100)), 1);
+    commit(month(0, null), month(1, null), month(2, null));
+
+    expect(api.saveMonths).toHaveBeenCalledOnceWith('b', 2027, [
+      { kpiId: 'k', departmentId: 'd1', quarter: 1, months: [null, null, null] },
+    ]);
+  });
+
+  it('ignores the undo of a KPI that was taken out of the plan', () => {
+    const { commit } = render(draftPlan(noMonths));
+    commit({ rowId: 'gone|d1', colKey: 'plan-0-0', value: 5 });
+
+    expect(api.saveMonths).not.toHaveBeenCalled();
+  });
+
+  it('forgets the typed months when the months or the quarter are replaced', () => {
+    const { store, cell, commit } = render(draftPlan(noMonths));
+    api.saveQuarters.and.returnValue(of(draftPlan(noMonths)));
+    commit(month(0, 90));
+    store.clearMonths((_, scope) => scope === 'd1');
+    expect(cell('k|d1', 'plan-0-0')).toEqual(jasmine.objectContaining({ text: '', value: null }));
+
+    commit(month(0, 90));
+    store.saveQuarters([
+      { kpiId: 'k', departmentId: 'd1', quarters: [1, 1, 1, 1], sources: [null, null, null, null] },
+    ]);
+    expect(store.hasMonthDrafts()).toBeFalse();
+  });
+
+  it('keeps typed months whose save failed and sends them again', () => {
+    const { store, cell, commit } = render(draftPlan(noMonths));
+    api.saveMonths.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    commit(month(0, 90), month(1, 100), month(2, 110));
+    expect(cell('k|d1', 'plan-0-2').text).toBe('110');
+    expect(store.hasMonthDrafts()).toBeTrue();
+
+    api.saveMonths.and.returnValue(of(draftPlan(noMonths)));
+    store.fillEmptyMonths(store.kpis()[0], 1);
+    expect(api.saveMonths.calls.mostRecent().args[2]).toContain({
+      kpiId: 'k',
+      departmentId: 'd1',
+      quarter: 1,
+      months: [90, 100, 110],
+    });
+    expect(store.hasMonthDrafts()).toBeFalse();
+  });
+
+  it('fills only the months that were not typed', () => {
+    const { store, commit } = render(draftPlan(noMonths));
+    commit(month(0, 90));
+    store.fillEmptyMonths(store.kpis()[0], 1);
+
+    const sent = api.saveMonths.calls.mostRecent().args[2];
+    const months = sent.find((r) => r.departmentId === 'd1')!.months;
+    expect(months[0]).toBe(90);
+    expect(months.reduce<number>((s, v) => s + (v ?? 0), 0)).toBe(300);
+  });
+
+  it('leaves typed months that do not add up as they are when filling', () => {
+    const { store, commit } = render(draftPlan(Array.from({ length: 12 }, () => 100)));
+    commit(month(0, 120));
+
+    expect(store.fillEmptyMonths()).toBe(0);
+    expect(store.monthDraft(store.kpis()[0], 'd1', 0)).toEqual([120, 100, 100]);
+  });
+
+  it('keeps cleared months of a version waiting for new numbers', () => {
+    const { store, page, fixture, commit } = render(plan(Array.from({ length: 12 }, () => 100)), 3);
+    store.openPlanVersion(detail('DRAFT', val(100, 100)));
+    commit(month(0, null, 3), month(1, null, 3), month(2, null, 3));
+    fixture.detectChanges();
+
+    expect(api.saveVersionCells).not.toHaveBeenCalled();
+    expect(store.hasMonthDrafts()).toBeTrue();
+    expect(page.textContent).not.toContain('Xoá tháng');
+  });
+
+  it('drops the typed months of a KPI taken out of the plan', () => {
+    const { store, commit } = render(draftPlan(noMonths));
+    commit(month(0, 90));
+    store.setPlan({ ...draftPlan(noMonths), kpis: [] });
+
+    expect(store.hasMonthDrafts()).toBeFalse();
+  });
+
+  it('keeps the typed months of a quarter whose number did not change', () => {
+    const { store, commit } = render(draftPlan(noMonths));
+    api.saveQuarters.and.returnValue(of(draftPlan(noMonths)));
+    commit(month(0, 90));
+    const [q1, q2, q3, q4] = store.quartersOf(store.kpis()[0], 'd1').map((v) => v.value);
+    store.saveQuarters([
+      {
+        kpiId: 'k',
+        departmentId: 'd1',
+        quarters: [q1, q2, q3! - 50, q4! + 50],
+        sources: [null, null, null, null],
+      },
+    ]);
+
+    expect(store.hasMonthDrafts()).toBeTrue();
+  });
+
+  it('keeps the number of a locked month and saves the others', () => {
+    const start = draftPlan();
+    start.periods = [
+      {
+        id: 'm1',
+        code: '2027-01',
+        type: 'MONTH',
+        index: 1,
+        startDate: '2027-01-01',
+        endDate: '2027-01-31',
+        status: 'LOCKED',
+        state: 'ENDED',
+        locked: true,
+      },
+    ];
+    const { cell, commit } = render(start);
+    expect(cell('k|d1', 'plan-0-0')).toEqual(
+      jasmine.objectContaining({ edit: false, locked: true, title: 'Tháng đã khoá (chỉ xem)' }),
+    );
+
+    commit(month(1, 80), month(2, 120));
+
+    expect(api.saveMonths).toHaveBeenCalledOnceWith('b', 2027, [
+      { kpiId: 'k', departmentId: 'd1', quarter: 1, months: [null, 80, 120] },
+    ]);
+  });
+
+  it('clears the months of the open KPI and says how many', () => {
+    const { fixture, page } = render(draftPlan());
+    const notices: GridNotice[] = [];
+    fixture.componentInstance.notify.subscribe((n) => notices.push(n));
+    fixture.componentInstance.expandAll();
+    fixture.detectChanges();
+    expect(page.querySelector('app-plan-period-chart')?.textContent).toContain('Mở thẻ theo tháng');
+
+    [...page.querySelectorAll('button')]
+      .find((b) => b.textContent?.includes('Xoá tháng (24)'))!
+      .click();
+
+    const rows = api.saveMonths.calls.mostRecent().args[2];
+    expect(rows.length).toBe(8);
+    expect(rows.every((r) => r.months.every((v) => v === null))).toBeTrue();
+    expect(notices).toEqual([{ kind: 'ok', text: 'Đã xoá số của 24 tháng, giữ nguyên số quý.' }]);
+  });
+
+  it('shows equal months for a published year that was never split by month', () => {
+    const { cell } = render(plan(noMonths));
+
+    expect(cell('k|d1', 'plan-0-0')).toEqual(
+      jasmine.objectContaining({ text: '100', edit: false }),
+    );
+    expect(cell('k|d1', 'left').text).toBe('0');
   });
 });

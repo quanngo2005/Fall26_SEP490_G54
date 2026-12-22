@@ -101,8 +101,10 @@ thead th:first-child {
 .kpi-meta {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-width: 0;
+  text-align: left;
 }
 
 .kpi-code-line {

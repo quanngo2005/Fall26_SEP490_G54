@@ -4,8 +4,8 @@ using G54.BLL.Dtos.TargetAllocation;
 namespace G54.BLL.Services.Import.BranchYearTarget;
 
 /// <summary>
-/// The workbook of <c>GET /target-assignments/import/template</c>. Sheet 1 is filled in: a KPI code and the number the head
-/// office gives the branch; the name, unit, formula and the two years before are looked up in sheet 2 (every KPI of the
+/// The workbook of <c>GET /target-assignments/import/template</c>. Sheet 1 is filled in: a KPI code and the number assigned
+/// to the branch; the name, unit, formula and the two years before are looked up in sheet 2 (every KPI of the
 /// system, read only), and each row is checked while typing. <c>KpiTargetSheetReader</c> reads sheet 1.
 /// Excel calculates the look-ups when it opens the file: a row's unit is only known once it was saved in Excel.
 /// </summary>
@@ -121,12 +121,12 @@ public static class BranchYearTargetTemplateWriter
         var typedCodes = $"$A${FirstInputRow}:$A${last}";
         var checks = $"$M${FirstInputRow}:$M${last}";
 
-        Title(sheet, $"Chỉ tiêu hội sở giao năm {year}");
+        Title(sheet, $"Chỉ tiêu được giao năm {year}");
         sheet.TabColor = XLColor.FromHtml(Yellow);
         sheet.Cell(2, 1).Value = "Mã chi nhánh:";
         sheet.Cell(2, 2).Value = dictionary.BranchCode;
         sheet.Cell(2, 2).Style.Font.Bold = true;
-        sheet.Cell(3, 1).Value = "Điền cột vàng: số tổng của cả chi nhánh. Hội sở không giao KPI nào thì để trống. "
+        sheet.Cell(3, 1).Value = "Điền cột vàng: số tổng của cả chi nhánh. KPI nào không được giao thì để trống. "
             + $"Cột So với {year - 1} lấy chỉ tiêu {year} so với thực đạt {year - 1}.";
         sheet.Range(2, 1, 3, 1).Style.Font.FontColor = XLColor.FromHtml(Muted);
         sheet.Cell(4, 1).FormulaA1 = $"\"Đã điền \"&COUNT($K${FirstInputRow}:$K${last})&\"/{active.Count}     Xem lại \"&COUNTIF({checks},\"Xem lại*\")"

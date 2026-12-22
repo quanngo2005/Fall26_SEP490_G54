@@ -79,7 +79,7 @@
                     <input
                       class="input"
                       inputmode="decimal"
-                      [value]="store.format(secondaryOf(e.employeeId), unit)"
+                      [value]="store.raw(secondaryOf(e.employeeId), unit)"
                       [attr.aria-label]="text.secondaryCol"
                       (change)="setValue(e.employeeId, $any($event.target).value)"
                     />

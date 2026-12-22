@@ -32,10 +32,18 @@ import {
   splitMonths,
   splitQuarters,
   stepOf,
-  suggestAverage,
   suggestBranch,
 } from './plan-engine';
-import { evaluate, fromInput, isFormula, MoneyUnit, scaleOf, toInput } from './plan-number';
+import {
+  evaluate,
+  fromInput,
+  isFormula,
+  MoneyUnit,
+  scaleOf,
+  toInput,
+  toShown,
+  unitName,
+} from './plan-number';
 import { GridCell } from './plan-grid.component';
 
 /** Settings the BM picks on the toolbar menus, remembered per browser (D5 / D6). */
@@ -89,6 +97,8 @@ function parseSnapshot(payload: string): PlanSnapshot {
 export type VersionPeriod = VersionCellInput['periodType'];
 
 const rowKey = (kpiId: string, scope: Scope) => `${kpiId}:${scope ?? ''}`;
+const monthKey = (kpiId: string, scope: Scope, qIndex: number) =>
+  `${rowKey(kpiId, scope)}:${qIndex}`;
 const asPlanValue = (v: VersionValue | undefined): PlanValue => ({
   value: v?.value ?? null,
   source: v?.value == null ? null : 'USER',
@@ -147,6 +157,7 @@ export class TargetPlanStore {
   readonly plan = signal<YearPlan | null>(null);
   readonly saving = signal(false);
   readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  private messageTimer?: ReturnType<typeof setTimeout>;
   readonly prefs = signal<PlanPrefs>(this.readPrefs());
   /** Bumped after every write so the grids re-read their cells. */
   readonly version = signal(0);
@@ -165,6 +176,7 @@ export class TargetPlanStore {
   readonly versionDetail = signal<PlanVersionDetail | null>(null);
   /** The published plan the version is laid over. */
   private basePlan: YearPlan | null = null;
+  readonly isPublished = computed(() => this.plan()?.status === 'ACTIVE');
   readonly isVersion = computed(() => this.versionDetail() !== null);
   /** Numbers can be typed: a year being set up, or a version still in draft. */
   readonly isDraft = computed(() => {
@@ -195,6 +207,15 @@ export class TargetPlanStore {
       : kpi.departments.filter((d) => d.deptYearId !== null);
   }
 
+  /** The KPI is in the plan, and the department (when given) has it. */
+  inPlan(kpiId: string, department: Scope): boolean {
+    const kpi = this.kpis().find((k) => k.kpiId === kpiId);
+    return (
+      !!kpi &&
+      (department === null || this.deptCells(kpi).some((d) => d.departmentId === department))
+    );
+  }
+
   /** Gives KPIs of a new year to departments, or takes them back with their numbers. */
   setDepartments(add: PlanDepartmentKpi[], remove: PlanDepartmentKpi[] = []): void {
     if (add.length || remove.length) {
@@ -204,27 +225,6 @@ export class TargetPlanStore {
 
   removeDepartmentFromKpi(kpiId: string, departmentId: string): void {
     this.setDepartments([], [{ kpiId, departmentId }]);
-  }
-
-  /** Takes every KPI back from a department; for the branch, removes the KPIs no department has. */
-  removeAllKpisForDepartment(departmentId: string): void {
-    const has = (k: PlanKpi) => this.deptCells(k).some((d) => d.departmentId === departmentId);
-    if (departmentId === '__branch') {
-      const branchOnly = this.kpis().filter((k) => !this.deptCells(k).length);
-      if (branchOnly.length) {
-        this.updateKpis(
-          [],
-          branchOnly.map((k) => k.kpiId),
-        );
-      }
-      return;
-    }
-    this.setDepartments(
-      [],
-      this.kpis()
-        .filter(has)
-        .map((k) => ({ kpiId: k.kpiId, departmentId })),
-    );
   }
 
   /** KPIs of the plan a department does not have yet but can work on. */
@@ -254,6 +254,19 @@ export class TargetPlanStore {
   /** The KPI is worked on by departments: it must be given to one of them. */
   isShared(kpi: PlanKpi): boolean {
     return this.deptCells(kpi).length > 0 || kpi.departments.some((d) => d.eligible);
+  }
+
+  /** The branch number was given with the Excel file: only a new file changes it. */
+  isAssigned(kpi: PlanKpi): boolean {
+    return kpi.year.source === 'IMPORTED';
+  }
+
+  /** The plan has numbers given with a file: the branch numbers are not suggested any more. */
+  readonly hasAssigned = computed(() => this.kpis().some((k) => this.isAssigned(k)));
+
+  /** The KPI can be taken out of a year being set up. */
+  removable(kpi: PlanKpi): boolean {
+    return this.canShape() && !this.isAssigned(kpi);
   }
 
   isSum(kpi: PlanKpi): boolean {
@@ -327,6 +340,31 @@ export class TargetPlanStore {
       : (kpi.departments.find((d) => d.departmentId === scope)?.months ?? []);
   }
 
+  /** Months typed in a quarter that does not add up yet (`kpi:scope:quarter`): not saved until they do. */
+  private readonly monthDrafts = signal<Record<string, (number | null)[]>>({});
+  readonly hasMonthDrafts = computed(() => Object.keys(this.monthDrafts()).length > 0);
+
+  monthDraft(kpi: PlanKpi, scope: Scope, qIndex: number): (number | null)[] | undefined {
+    return this.monthDrafts()[monthKey(kpi.kpiId, scope, qIndex)];
+  }
+
+  /** Keeps the typed months of a quarter on screen until they are saved. */
+  setMonthDraft(kpi: PlanKpi, scope: Scope, qIndex: number, months: (number | null)[]): void {
+    this.monthDrafts.update((d) => ({ ...d, [monthKey(kpi.kpiId, scope, qIndex)]: months }));
+    this.version.update((v) => v + 1);
+  }
+
+  /** Forgets, once a write has succeeded, the typed months it replaced; those typed since stay. */
+  private forgetsMonths(keys: string[]): () => void {
+    const sent = this.monthDrafts();
+    return () =>
+      this.monthDrafts.update((drafts) =>
+        Object.fromEntries(
+          Object.entries(drafts).filter(([key, v]) => !keys.includes(key) || v !== sent[key]),
+        ),
+      );
+  }
+
   isQuarterLocked(quarterNumber: number): boolean {
     const period = (this.plan()?.periods ?? []).find(
       (p) => p.type === 'QUARTER' && p.index === quarterNumber,
@@ -365,6 +403,9 @@ export class TargetPlanStore {
 
   /** True when the 3 months of quarter `qIndex` (0..3) are explicitly filled and add up to the quarter target. */
   monthQuarterEntered(kpi: PlanKpi, scope: Scope, qIndex: number): boolean {
+    if (this.monthDraft(kpi, scope, qIndex)) {
+      return false;
+    }
     // a version of a plan published without months has nothing to split by month
     if (
       this.isVersion() &&
@@ -463,13 +504,22 @@ export class TargetPlanStore {
 
   // ---------------------------------------------------------------- numbers
 
+  /** A number as the tables show it: rounded, without its unit. */
   format(value: number | null, unit: string): string {
+    return toShown(value, unit, this.prefs().money);
+  }
+
+  /** The full number, as it is typed. */
+  raw(value: number | null, unit: string): string {
     return toInput(value, unit, this.prefs().money);
   }
 
   unitLabel(unit: string): string {
-    const money = this.i18n.localization.targetPlan.money;
-    return /VND|đồng/i.test(unit) ? money[this.prefs().money] : unit;
+    return unitName(unit, this.prefs().money, this.i18n.localization.targetPlan);
+  }
+
+  withUnit(value: number, unit: string): string {
+    return `${this.format(value, unit)} ${this.unitLabel(unit)}`;
   }
 
   /** Text typed in a year / quarter cell: a number in the chosen unit or a formula over the row's values. */
@@ -511,11 +561,21 @@ export class TargetPlanStore {
 
   load(branchId: string, year: number): Observable<YearPlan> {
     this.branchId.set(branchId);
+    this.forgetUndo();
     return this.api.get(branchId, year);
   }
 
   setPlan(plan: YearPlan): void {
     this.plan.set(plan);
+    // a KPI or a department taken out of the plan takes its typed months along
+    const keys = new Set(
+      this.kpis().flatMap((k) =>
+        this.quarterScopes(k).flatMap((s) => [0, 1, 2, 3].map((q) => monthKey(k.kpiId, s, q))),
+      ),
+    );
+    this.monthDrafts.update((drafts) =>
+      Object.fromEntries(Object.entries(drafts).filter(([key]) => keys.has(key))),
+    );
     this.version.update((v) => v + 1);
   }
 
@@ -524,6 +584,7 @@ export class TargetPlanStore {
   /** Opens a version in the steps, over the published plan on screen. */
   openPlanVersion(version: PlanVersionDetail): void {
     this.basePlan ??= this.plan();
+    this.forgetUndo();
     this.showVersion(version);
   }
 
@@ -533,9 +594,15 @@ export class TargetPlanStore {
       this.versionDetail.set(null);
       this.setPlan(this.basePlan);
       this.basePlan = null;
-      this.undoStack.length = 0;
-      this.canUndo.set(false);
+      this.forgetUndo();
     }
+  }
+
+  /** The numbers were replaced from outside (a file, a version): older steps cannot be undone over them. */
+  forgetUndo(): void {
+    this.monthDrafts.set({});
+    this.undoStack.length = 0;
+    this.canUndo.set(false);
   }
 
   private showVersion(version: PlanVersionDetail): void {
@@ -554,7 +621,7 @@ export class TargetPlanStore {
 
   /**
    * A cell of the steps in version mode: closed periods and the branch total of a KPI split by department are read
-   * only (🔒 for a closed period); a number that differs from the one in effect gets a dot and its old value as a
+   * only (🔒 for a closed period); a number that differs from the one in effect is highlighted, its old value in the
    * tooltip. Outside version mode the cell is returned as it is.
    */
   versionCell(
@@ -587,9 +654,8 @@ export class TargetPlanStore {
     return {
       ...cell,
       edit,
-      tone: edit ? (changed ? 'imp' : 'user') : 'ro',
+      tone: changed ? 'changed' : edit ? 'user' : 'ro',
       locked: !value.editable,
-      text: `${changed ? '● ' : ''}${cell.text}`,
       title: changed
         ? t.was.replace('{value}', this.format(value.applied, kpi.unit))
         : value.editable
@@ -601,7 +667,7 @@ export class TargetPlanStore {
   /** The branch number of a KPI can be typed on its card (a version: not when it is the sum of its departments). */
   branchEditable(kpi: PlanKpi): boolean {
     if (!this.isVersion()) {
-      return kpi.status === 'DRAFT';
+      return kpi.status === 'DRAFT' && !this.isAssigned(kpi);
     }
     const follows = this.isSum(kpi) && kpi.departments.length > 0;
     return this.isDraft() && !follows && !!this.versionValue(kpi.kpiId, null, 'YEAR', 1)?.editable;
@@ -634,9 +700,10 @@ export class TargetPlanStore {
       }));
   }
 
-  private runVersion(cells: VersionCellInput[]): void {
+  private runVersion(cells: VersionCellInput[], saved: () => void): void {
     const version = this.versionDetail();
     if (!version || !cells.length) {
+      saved();
       this.version.update((v) => v + 1);
       return;
     }
@@ -644,6 +711,7 @@ export class TargetPlanStore {
     this.api.saveVersionCells(version.id, cells).subscribe({
       next: (detail) => {
         this.saving.set(false);
+        saved();
         this.showVersion(detail);
       },
       error: (error: HttpErrorResponse) => {
@@ -655,16 +723,30 @@ export class TargetPlanStore {
   }
 
   private writeCells(cells: PlanCellInput[]): void {
+    const saved = this.forgetsMonths(
+      cells.flatMap((c) => [0, 1, 2, 3].map((q) => monthKey(c.kpiId, c.departmentId, q))),
+    );
     if (this.isVersion()) {
       this.runVersion(
         this.versionInputs(cells.map((c) => ({ ...c, type: 'YEAR' as const, index: 1 }))),
+        saved,
       );
     } else {
-      this.run(this.api.saveCells(this.branchId()!, this.year(), cells));
+      this.run(this.api.saveCells(this.branchId()!, this.year(), cells), saved);
     }
   }
 
   private writeQuarters(rows: PlanQuarterInput[]): void {
+    // a quarter that keeps its number keeps its months
+    const saved = this.forgetsMonths(
+      rows.flatMap((r) => {
+        const kpi = this.kpis().find((k) => k.kpiId === r.kpiId);
+        const old = kpi ? this.quartersOf(kpi, r.departmentId) : [];
+        return [0, 1, 2, 3]
+          .filter((q) => (old[q]?.value ?? null) !== r.quarters[q])
+          .map((q) => monthKey(r.kpiId, r.departmentId, q));
+      }),
+    );
     if (this.isVersion()) {
       this.runVersion(
         this.versionInputs(
@@ -678,13 +760,17 @@ export class TargetPlanStore {
             })),
           ),
         ),
+        saved,
       );
     } else {
-      this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows));
+      this.run(this.api.saveQuarters(this.branchId()!, this.year(), rows), saved);
     }
   }
 
   private writeMonths(rows: PlanMonthInput[]): void {
+    const saved = this.forgetsMonths(
+      rows.map((r) => monthKey(r.kpiId, r.departmentId, r.quarter - 1)),
+    );
     if (this.isVersion()) {
       this.runVersion(
         this.versionInputs(
@@ -698,9 +784,10 @@ export class TargetPlanStore {
             })),
           ),
         ),
+        saved,
       );
     } else {
-      this.run(this.api.saveMonths(this.branchId()!, this.year(), rows));
+      this.run(this.api.saveMonths(this.branchId()!, this.year(), rows), saved);
     }
   }
 
@@ -739,12 +826,13 @@ export class TargetPlanStore {
   /**
    * Auto-fills empty month rows (for all SUM KPIs or a single KPI, all 4 quarters or one quarter) using last year's
    * same-period monthly actuals as weights (falling back to equal 1/3 split when no history exists). Respects locked
-   * months by keeping their existing values and distributing the remainder over open months.
+   * months and typed ones by keeping their values and distributing the remainder over the other months.
    */
   fillEmptyMonths(onlyKpi?: PlanKpi, onlyQuarter?: number): number {
     const kpis = onlyKpi ? [onlyKpi] : this.kpis().filter((k) => this.isSum(k));
     const quartersToFill = onlyQuarter !== undefined ? [onlyQuarter - 1] : [0, 1, 2, 3];
     const inputs: PlanMonthInput[] = [];
+    let filled = 0;
     for (const kpi of kpis) {
       const unitStep = stepOf(kpi.unit, this.prefs().moneyStep);
       for (const scope of this.quarterScopes(kpi)) {
@@ -758,16 +846,16 @@ export class TargetPlanStore {
             .slice(qIndex * 3, qIndex * 3 + 3)
             .map((v) => v.value);
           const lockedFlags = [0, 1, 2].map((m) => this.isMonthLocked(qIndex * 3 + m + 1));
-          const openIndices = [0, 1, 2].filter((m) => !lockedFlags[m]);
-          if (openIndices.length === 0) {
-            continue;
-          }
-          const lockedSum = [0, 1, 2].reduce(
-            (sum, m) => sum + (lockedFlags[m] ? (serverMonths[m] ?? 0) : 0),
-            0,
+          const typed = this.monthDraft(kpi, scope, qIndex);
+          const months = [0, 1, 2].map((m) => (lockedFlags[m] ? null : (typed?.[m] ?? null)));
+          const openIndices = [0, 1, 2].filter((m) => !lockedFlags[m] && months[m] === null);
+          const remaining = [0, 1, 2].reduce(
+            (rest, m) => rest - (lockedFlags[m] ? (serverMonths[m] ?? 0) : (months[m] ?? 0)),
+            qVal,
           );
-          const remaining = qVal - lockedSum;
-          if (remaining < 0) {
+          // typed months that add up but could not be saved are sent again
+          const again = !openIndices.length && !!typed && Math.abs(remaining) <= 1e-6;
+          if (!again && (!openIndices.length || remaining < 0)) {
             continue;
           }
           const rawWeights = openIndices.map((m) =>
@@ -797,10 +885,10 @@ export class TargetPlanStore {
             remaining === 0
               ? openIndices.map(() => 0)
               : (byMethod ?? distribute(remaining, weights, step));
-          const months: (number | null)[] = [null, null, null];
           openIndices.forEach((m, idx) => {
             months[m] = parts[idx];
           });
+          filled += openIndices.length || months.filter((v) => v !== null).length;
           inputs.push({
             kpiId: kpi.kpiId,
             departmentId: scope,
@@ -810,46 +898,44 @@ export class TargetPlanStore {
         }
       }
     }
-    if (inputs.length) {
-      this.saveMonths(inputs);
-    }
-    return inputs.length;
+    this.saveMonths(inputs);
+    return filled;
   }
 
-  /** Month rows (KPI, scope, quarter) with an open month entered that `match` picks. */
-  private monthRowsToClear(match: QuarterMatch): PlanMonthInput[] {
-    const rows: PlanMonthInput[] = [];
-    for (const kpi of this.kpis().filter((k) => this.isSum(k))) {
-      for (const scope of this.quarterScopes(kpi).filter((s) => match(kpi, s))) {
-        const months = this.monthsOf(kpi, scope);
-        [0, 1, 2, 3]
-          .filter((q) =>
-            [0, 1, 2].some(
-              (m) => !this.isMonthLocked(q * 3 + m + 1) && months[q * 3 + m]?.value != null,
-            ),
-          )
-          .forEach((q) =>
-            rows.push({
-              kpiId: kpi.kpiId,
-              departmentId: scope,
-              quarter: q + 1,
-              months: [null, null, null],
-            }),
-          );
-      }
-    }
-    return rows;
+  /** Open months entered in a quarter (0-2), saved or only typed. */
+  private openMonths(kpi: PlanKpi, scope: Scope, q: number): number[] {
+    const saved = this.monthsOf(kpi, scope).slice(q * 3, q * 3 + 3);
+    const months = this.monthDraft(kpi, scope, q) ?? saved.map((v) => v.value);
+    return [0, 1, 2].filter((m) => !this.isMonthLocked(q * 3 + m + 1) && months[m] != null);
   }
 
-  monthClearCount(match: QuarterMatch): number {
-    return this.monthRowsToClear(match).length;
+  /** Quarters with open months entered, of the rows `match` picks. */
+  private quartersWithMonths(match: QuarterMatch) {
+    return this.kpis()
+      .filter((k) => this.isSum(k))
+      .flatMap((kpi) =>
+        this.quarterScopes(kpi)
+          .filter((scope) => match(kpi, scope))
+          .flatMap((scope) => [0, 1, 2, 3].map((q) => ({ kpi, scope, q }))),
+      )
+      .map((x) => ({ ...x, count: this.openMonths(x.kpi, x.scope, x.q).length }))
+      .filter((x) => x.count);
   }
 
-  /** Clears the open months of the picked rows, quarter by quarter. */
-  clearMonths(match: QuarterMatch): number {
-    const rows = this.monthRowsToClear(match);
-    this.saveMonths(rows);
-    return rows.length;
+  monthClearCount(match: QuarterMatch = () => true): number {
+    return this.quartersWithMonths(match).reduce((n, x) => n + x.count, 0);
+  }
+
+  /** Clears the open months of the picked rows; the quarter numbers stay. */
+  clearMonths(match: QuarterMatch = () => true): void {
+    this.saveMonths(
+      this.quartersWithMonths(match).map((x) => ({
+        kpiId: x.kpi.kpiId,
+        departmentId: x.scope,
+        quarter: x.q + 1,
+        months: [null, null, null],
+      })),
+    );
   }
 
   // ---------------------------------------------------------------- saved versions
@@ -983,7 +1069,7 @@ export class TargetPlanStore {
 
   /**
    * Makes the plan equal to `snapshot`: KPIs added or removed first, then their departments, then the year numbers and
-   * quarters that differ.
+   * quarters that differ. Assigned branch numbers and their KPIs stay as they are; the version cannot assign a number.
    */
   private restore(snapshot: PlanSnapshot): Observable<YearPlan> {
     const plan = this.plan()!;
@@ -991,26 +1077,43 @@ export class TargetPlanStore {
 
     const onScreen = plan.kpis.map((k) => k.kpiId);
     const add = snapshot.kpiIds.filter((id) => !onScreen.includes(id));
-    const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id));
+    const assigned = new Map(
+      plan.kpis.filter((k) => this.isAssigned(k)).map((k) => [k.kpiId, k.year.value]),
+    );
+    const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id) && !assigned.has(id));
     const cellKey = (c: PlanCellInput) => `${c.kpiId}|${c.departmentId ?? ''}`;
     const before = new Map(current.cells.map((c) => [cellKey(c), c]));
-    const cells = snapshot.cells.filter((c) => {
-      const old = before.get(cellKey(c));
-      return !old || old.value !== c.value || old.source !== c.source;
-    });
+    const cells = snapshot.cells
+      .filter((c) => c.departmentId !== null || !assigned.has(c.kpiId))
+      .map((c) => (c.source === 'IMPORTED' ? { ...c, source: 'USER' as const } : c))
+      .filter((c) => {
+        const old = before.get(cellKey(c));
+        return !old || old.value !== c.value || old.source !== c.source;
+      });
+    // the quarters of the version add up to its own year number, not to an assigned one that differs
+    const otherYear = new Set(
+      snapshot.cells
+        .filter(
+          (c) =>
+            c.departmentId === null && assigned.has(c.kpiId) && c.value !== assigned.get(c.kpiId),
+        )
+        .map((c) => c.kpiId),
+    );
     const quarterKey = (r: PlanQuarterInput) => `${r.kpiId}|${r.departmentId ?? ''}`;
     const quarterBefore = new Map(
       current.quarters.map((r) => [quarterKey(r), JSON.stringify(r.quarters)]),
     );
     const quarters = snapshot.quarters.filter(
-      (r) => quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
+      (r) =>
+        !(r.departmentId === null && otherYear.has(r.kpiId)) &&
+        quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
     );
     const pairKey = (p: PlanDepartmentKpi) => `${p.kpiId}|${p.departmentId}`;
     const pairsBefore = new Set(current.departments.map(pairKey));
     const pairsAfter = new Set(snapshot.departments.map(pairKey));
     const give = snapshot.departments.filter((p) => !pairsBefore.has(pairKey(p)));
     const take = current.departments.filter(
-      (p) => !pairsAfter.has(pairKey(p)) && !remove.includes(p.kpiId),
+      (p) => !pairsAfter.has(pairKey(p)) && snapshot.kpiIds.includes(p.kpiId),
     );
     const branchId = this.branchId()!;
     const year = this.year();
@@ -1047,11 +1150,14 @@ export class TargetPlanStore {
     if (!entry) {
       return;
     }
-    if (entry.cells.length) {
-      this.writeCells(entry.cells);
+    // what was taken out of the plan since cannot get its numbers back
+    const cells = entry.cells.filter((c) => this.inPlan(c.kpiId, c.departmentId));
+    const quarters = entry.quarters.filter((r) => this.inPlan(r.kpiId, r.departmentId));
+    if (cells.length) {
+      this.writeCells(cells);
     }
-    if (entry.quarters.length) {
-      this.writeQuarters(entry.quarters);
+    if (quarters.length) {
+      this.writeQuarters(quarters);
     }
     this.notify('ok', this.i18n.localization.targetPlan.undone.replace('{label}', entry.label));
   }
@@ -1088,11 +1194,12 @@ export class TargetPlanStore {
     this.canUndo.set(true);
   }
 
-  private run(request: Observable<YearPlan>): void {
+  private run(request: Observable<YearPlan>, saved?: () => void): void {
     this.saving.set(true);
     request.subscribe({
       next: (plan) => {
         this.saving.set(false);
+        saved?.();
         this.setPlan(plan);
       },
       error: (error: HttpErrorResponse) => {
@@ -1104,8 +1211,14 @@ export class TargetPlanStore {
     });
   }
 
+  /** A success disappears by itself; an error stays until the next message. */
   notify(kind: 'ok' | 'error', text: string): void {
-    this.message.set({ kind, text });
+    const message = { kind, text };
+    this.message.set(message);
+    clearTimeout(this.messageTimer);
+    if (kind === 'ok') {
+      this.messageTimer = setTimeout(() => this.message.set(null), 5000);
+    }
   }
 
   // ---------------------------------------------------------------- suggestions
@@ -1118,24 +1231,24 @@ export class TargetPlanStore {
     }));
   }
 
-  /** Suggested branch number (or the one already set). */
+  /** The branch number already set, else a suggested one (never next to numbers given with a file). */
   branchFor(kpi: PlanKpi): number | null {
     const p = this.prefs();
-    return (
-      kpi.year.value ??
-      suggestBranch(
-        kpi.history,
-        this.prevYear(),
-        p.branchMethod,
-        p.pct,
-        kpi.direction,
-        stepOf(kpi.unit, p.moneyStep),
-      )
-    );
+    return kpi.year.value !== null || this.hasAssigned()
+      ? kpi.year.value
+      : suggestBranch(
+          kpi.history,
+          this.prevYear(),
+          p.branchMethod,
+          p.pct,
+          kpi.direction,
+          stepOf(kpi.unit, p.moneyStep),
+          kpi.aggregationType,
+        );
   }
 
-  /** Empty department cells of one KPI: SUM from what the branch still has left, AVG / RATIO per department (D4). */
-  splitChanges(kpi: PlanKpi, total = this.branchFor(kpi)): PlanCellInput[] {
+  /** Empty department cells of one KPI: SUM from what the branch still has left, a level KPI gets the branch number. */
+  splitChanges(kpi: PlanKpi, total = kpi.year.value): PlanCellInput[] {
     const cells = this.deptCells(kpi);
     const empty = cells.filter((d) => d.year.value === null);
     if (total === null || !empty.length) {
@@ -1148,9 +1261,7 @@ export class TargetPlanStore {
       source: 'SUGGESTED',
     });
     if (!this.isSum(kpi)) {
-      return this.basisOf(kpi)
-        .filter((b) => empty.some((d) => d.departmentId === b.departmentId))
-        .map((b) => sug(b.departmentId, suggestAverage(total, b, this.prevYear())));
+      return empty.map((d) => sug(d.departmentId, total));
     }
     const step = stepOf(kpi.unit, this.prefs().moneyStep);
     const all = this.basisOf(kpi);
@@ -1186,7 +1297,7 @@ export class TargetPlanStore {
   /** Fills the empty numbers of one department from what the branch still has left. */
   fillDepartment(departmentId: string): number {
     const cells = this.kpis()
-      .flatMap((k) => this.splitChanges(k, k.year.value))
+      .flatMap((k) => this.splitChanges(k))
       .filter((c) => c.departmentId === departmentId);
     this.saveCells(cells, this.i18n.localization.targetPlan.fillEmpty);
     return cells.length;
@@ -1238,15 +1349,24 @@ export class TargetPlanStore {
         });
       }
     }
+    const filled = rows.reduce(
+      (n, r) =>
+        n +
+        this.quartersOf(
+          this.kpis().find((k) => k.kpiId === r.kpiId)!,
+          r.departmentId,
+        ).filter((q) => q.value === null).length,
+      0,
+    );
     this.saveQuarters(rows, this.i18n.localization.targetPlan.fillEmpty);
-    return rows.length;
+    return filled;
   }
 
   /**
    * Clears the suggested quarters of the rows `match` keeps (all rows by default: a KPI card passes its KPI, a
    * department row or card its department); typed and imported quarters stay.
    */
-  clearSuggestedQuarters(match: QuarterMatch = () => true): number {
+  clearSuggestedQuarters(match: QuarterMatch = () => true): void {
     const rows: PlanQuarterInput[] = [];
     for (const k of this.kpis()) {
       for (const scope of this.quarterScopes(k).filter((s) => match(k, s))) {
@@ -1262,7 +1382,6 @@ export class TargetPlanStore {
       }
     }
     this.saveQuarters(rows, this.i18n.localization.targetPlan.clearSuggested);
-    return rows.length;
   }
 
   /** Suggested quarter cells of the rows `match` keeps (all rows by default). */

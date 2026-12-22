@@ -118,7 +118,7 @@
                             <input
                               class="input"
                               inputmode="decimal"
-                              [value]="format(v, k.unit)"
+                              [value]="raw(v, k.unit)"
                               [attr.aria-label]="e.name + ' ' + q.code"
                               (change)="setValue(k, e.employeeId, i, $any($event.target))"
                             />
@@ -133,11 +133,13 @@
                         <th scope="row">{{text.total}}</th>
                         <td class="num">{{format(q.oldValue, k.unit)}}</td>
                         <td colspan="2"></td>
-                        <td class="num">{{format(kt[i].sum, k.unit)}}</td>
+                        <td class="num">
+                          {{kt[i].ok ? format(kt[i].sum, k.unit) : raw(kt[i].sum, k.unit)}}
+                        </td>
                         <td colspan="2">
                           {{kt[i].ok
                               ? '✓ ' + text.matched
-                              : '✗ ' + text.mustEqual.replace('{value}', format(q.newValue, k.unit))}}
+                              : '✗ ' + text.mustEqual.replace('{value}', raw(q.newValue, k.unit))}}
                         </td>
                       </tr>
                     </tfoot>

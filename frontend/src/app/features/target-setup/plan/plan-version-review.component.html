@@ -40,7 +40,7 @@
                   <tr>
                     <th scope="row">{{c.departmentName}}</th>
                     <td>{{c.kpiCode}}</td>
-                    <td>{{c.periodCode}}</td>
+                    <td>{{period(c.periodCode)}}</td>
                     <td>
                       {{amount(c.kpiId, c.oldValue)}} → <b>{{amount(c.kpiId, c.newValue)}}</b>
                     </td>
@@ -69,13 +69,13 @@
                   <tr [class.warn]="e.belowActual">
                     <th scope="row">{{e.employeeCode}} · {{e.employeeName}}</th>
                     <td>{{e.kpiCode}}</td>
-                    <td>{{e.periodCode}}</td>
+                    <td>{{period(e.periodCode)}}</td>
                     <td>
                       {{amount(e.kpiId, e.oldValue)}} → <b>{{amount(e.kpiId, e.newValue)}}</b>
                     </td>
-                    <td>{{amount(e.kpiId, e.actual)}}</td>
+                    <td>{{amount(e.kpiId, e.actual, false)}}</td>
                     <td>
-                      {{e.oldPercent ?? '—'}}% → {{e.newPercent ?? '—'}}%
+                      {{percent(e.oldPercent)}} → {{percent(e.newPercent)}}
                       @if (e.belowActual) {
                         <small>⚠ {{text.belowActual}}</small>
                       }
@@ -99,7 +99,7 @@
           <button
             type="button"
             class="button button-primary"
-            [disabled]="busy() || i.departments.length === 0"
+            [disabled]="busy() || store.hasMonthDrafts() || i.departments.length === 0"
             (click)="apply()"
           >
             {{text.apply}}

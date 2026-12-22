@@ -162,7 +162,10 @@ public sealed record YearPlanDepartmentKpiInput(Guid KpiId, Guid DepartmentId);
 public sealed record UpdateYearPlanDepartmentsRequest(
     Guid BranchId, int Year, IReadOnlyList<YearPlanDepartmentKpiInput>? Add, IReadOnlyList<YearPlanDepartmentKpiInput>? Remove);
 
-/// <summary>One KPI of the catalogue with the branch numbers of the two years before (newest last) for the import template.</summary>
+/// <summary>
+/// One KPI of the catalogue with the branch numbers of the two years before (newest last) for the import template.
+/// <c>Target</c> is the number of the plan year when it was imported, never a proposed or typed one.
+/// </summary>
 public sealed record KpiDictionaryItemDto(
     string Code,
     string Name,

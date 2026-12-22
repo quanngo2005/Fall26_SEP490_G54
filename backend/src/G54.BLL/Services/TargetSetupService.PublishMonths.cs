@@ -22,7 +22,7 @@ public sealed partial class TargetSetupService
     {
         var rows = await LoadBranchYearRowsAsync(branchId, yearPeriod.Id, false, ct);
         var sumRows = rows.Where(r => IsPeriodAdditive(r.KpiDefinition.AggregationType)).ToList();
-        var tree = await LoadPlanTreeAsync(sumRows, false, ct);
+        var tree = await PlanTree.LoadAsync(uow, sumRows, false, ct);
         var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, ct))
             .OrderBy(p => p.StartDate).ToList();
         var departments = await LoadPlanDepartmentsAsync(branchId, ct);

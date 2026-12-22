@@ -24,7 +24,7 @@ public sealed partial class TargetSetupService
             .ToDictionary(r => r.KpiDefinitionId);
         var departmentIds = (await LoadPlanDepartmentsAsync(request.BranchId, cancellationToken)).Select(d => d.Id).ToList();
         var headcount = await CountEligibleHeadcountBatchAsync([.. kpiIds], departmentIds, yearPeriod.StartDate, cancellationToken);
-        var tree = await LoadPlanTreeAsync(rowByKpi.Values, true, cancellationToken);
+        var tree = await PlanTree.LoadAsync(uow, rowByKpi.Values, true, cancellationToken);
 
         foreach (var pair in add.Concat(remove))
         {
@@ -71,11 +71,7 @@ public sealed partial class TargetSetupService
                 .SelectMany(r => tree.WithDescendants([r!]))
                 .ToList();
 
-            // children first: the parent FK is RESTRICT
-            uow.TargetAssignments.RemoveRange(removed.Where(r => r.SplitDimension == TargetSplitDimension.Period).ToList());
-            await uow.SaveChangesAsync(ct);
-            uow.TargetAssignments.RemoveRange(removed.Where(r => r.SplitDimension != TargetSplitDimension.Period).ToList());
-            await uow.SaveChangesAsync(ct);
+            await PlanTree.DeleteAsync(uow, removed, ct);
         }, cancellationToken);
 
         return await GetYearPlanAsync(request.BranchId, request.Year, userId, cancellationToken);

@@ -40,9 +40,15 @@ export class TargetAssignmentService {
   }
 
   /** `POST /target-assignments/import/commit?branchId&year`: re-uploads the previewed file and writes its valid rows (D9 partial import). */
-  importCommit(branchId: string, year: number, file: File): Observable<TargetImportCommitResult> {
+  importCommit(
+    branchId: string,
+    year: number,
+    file: File,
+    removeKpisNotInFile = false,
+  ): Observable<TargetImportCommitResult> {
     const formData = new FormData();
     formData.append('file', file, file.name);
+    formData.append('removeKpisNotInFile', `${removeKpisNotInFile}`);
     const params = new HttpParams().set('branchId', branchId).set('year', year);
     return this.http
       .post<ApiResponse<TargetImportCommitResult>>(`${this.url}/import/commit`, formData, {

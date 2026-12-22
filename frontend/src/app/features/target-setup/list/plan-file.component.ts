@@ -23,6 +23,8 @@ export interface CheckedPlanFile {
   file: File;
   valid: number;
   invalid: number;
+  /** Take the KPIs the file gives no number for out of the plan. */
+  removeOthers: boolean;
 }
 
 /**
@@ -41,6 +43,8 @@ export class PlanFileComponent extends LocalizedComponent {
   /** The dialog cannot go on without a file. */
   readonly needed = input(false);
   readonly checked = output<CheckedPlanFile | null>();
+  /** A file is picked that cannot be used: still being checked, or refused. */
+  readonly blocked = output<boolean>();
 
   private readonly targetApi = inject(TargetAssignmentService);
   private readonly planApi = inject(TargetPlanService);
@@ -52,6 +56,8 @@ export class PlanFileComponent extends LocalizedComponent {
   protected readonly invalidRows = computed(() =>
     (this.preview()?.rows ?? []).filter((r) => r.action === 'INVALID'),
   );
+  /** The KPIs of the plan the file gives no number for leave the plan. */
+  protected readonly removeOthers = signal(false);
   /** Only the answer to the latest check counts (another file or year may have been picked meanwhile). */
   private run = 0;
 
@@ -94,6 +100,7 @@ export class PlanFileComponent extends LocalizedComponent {
     this.preview.set(null);
     this.error.set(null);
     this.checked.emit(null);
+    this.blocked.emit(file !== null);
     this.checking.set(file !== null);
     if (!file) {
       return;
@@ -105,8 +112,10 @@ export class PlanFileComponent extends LocalizedComponent {
         }
         this.checking.set(false);
         this.preview.set(preview);
-        const { valid, invalid } = preview.summary;
-        this.checked.emit(valid ? { file, valid, invalid } : null);
+        // a refused row may be a mistyped code of one of them
+        this.setRemoveOthers(
+          !preview.summary.invalid && !preview.kpisNotInFile.some((k) => k.hasTypedNumbers),
+        );
       },
       error: (error: HttpErrorResponse) => {
         if (run === this.run) {
@@ -115,6 +124,14 @@ export class PlanFileComponent extends LocalizedComponent {
         }
       },
     });
+  }
+
+  protected setRemoveOthers(remove: boolean): void {
+    this.removeOthers.set(remove);
+    const file = this.file();
+    const { valid, invalid } = this.preview()!.summary;
+    this.checked.emit(file && valid ? { file, valid, invalid, removeOthers: remove } : null);
+    this.blocked.emit(!valid);
   }
 
   protected downloadTemplate(): void {

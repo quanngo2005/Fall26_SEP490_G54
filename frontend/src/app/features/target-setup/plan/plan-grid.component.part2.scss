@@ -1,0 +1,176 @@
+td.tone-ok {
+  color: #047857;
+}
+td.tone-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+td.tone-bad {
+  color: #b91c1c;
+}
+td.tone-na {
+  color: #9aa1a9;
+}
+td.tone-imp {
+  background: #f1f4f8;
+  color: #0f172a;
+}
+td.tone-changed {
+  background: #fffbeb;
+  color: #92400e;
+  font-weight: 600;
+}
+td.locked-col {
+  background: #f8fafc;
+  color: #64748b;
+}
+td.ed {
+  cursor: cell;
+  color: #0f172a;
+  background: #fbfdff;
+  &:hover {
+    background: #eff6ff;
+  }
+}
+td.tone-sug {
+  background: #ecfdf5;
+  color: #047857;
+  font-style: italic;
+}
+td.in-rng {
+  background-image: linear-gradient(rgba(37, 99, 235, 0.08), rgba(37, 99, 235, 0.08));
+}
+td.act {
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+tr.is-open > td:first-child,
+tr.picked > td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+tr.picked > td {
+  background-color: #eff6ff;
+}
+tr.is-open > td:first-child .cell-text {
+  font-weight: 700;
+}
+tr[aria-expanded] > td:first-child {
+  cursor: pointer;
+}
+tr.row-note td {
+  height: 24px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 11.5px;
+}
+td.level-1 {
+  padding-left: 8px;
+}
+td.level-2 {
+  padding-left: 27px;
+}
+.cell-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+td.num .cell-line {
+  justify-content: flex-end;
+}
+.cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  &.strong {
+    font-weight: 700;
+  }
+}
+.arrow {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px 0 3px;
+  border: solid #64748b;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(-45deg);
+  &.down {
+    transform: translateY(-2px) rotate(45deg);
+  }
+}
+.enter {
+  color: #94a3b8;
+  font-style: normal;
+}
+.cell-lock {
+  margin-right: auto;
+  font-size: 10px;
+  opacity: 0.7;
+}
+.delta {
+  flex: none;
+  font-size: 10.5px;
+  font-style: normal;
+  color: #64748b;
+  width: 31px;
+  text-align: left;
+  &.up {
+    color: #047857;
+  }
+  &.down {
+    color: #b91c1c;
+  }
+}
+/* the code stays whole, the name after it is cut */
+.cell-text:has(+ .sub) {
+  flex: none;
+  max-width: 100%;
+}
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 400;
+}
+.bars {
+  display: grid;
+  gap: 2px;
+  i {
+    height: 5px;
+    min-width: 1px;
+    border-radius: 0 2px 2px 0;
+  }
+}
+.remove {
+  border: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  cursor: pointer;
+  &:hover,
+  &:focus-visible {
+    color: #b91c1c;
+  }
+}
+.grid-editor {
+  width: 100%;
+  height: 24px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  text-align: right;
+}
+td:has(> .remove) {
+  padding: 0 2px;
+  text-align: center;
+}
+/* a row that does not open lines up with the names of the rows that do */
+td.level-1:not(:has(.arrow)) {
+  padding-left: 27px;
+}
+/* right-aligned headings may use the padding on their left */
+thead th.num {
+  padding-left: 2px;
+}

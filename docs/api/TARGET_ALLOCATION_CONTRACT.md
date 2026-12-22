@@ -21,7 +21,7 @@ columns, Q1-Q4 ratios). See `docs/design/BRANCH_YEAR_KPI_IMPORT_DESIGN.md` for t
 |---|---|---|---|
 | `GET` | `/target-assignments/import/template?branchId&year` | none | 200, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | `POST` | `/target-assignments/import/preview?branchId&year` | multipart `file` (.xlsx, max 10 MB, max 500 data rows) | 200 |
-| `POST` | `/target-assignments/import/commit?branchId&year` | multipart `file` (the same file as the preview) | 201 |
+| `POST` | `/target-assignments/import/commit?branchId&year` | multipart `file` (the same file as the preview), optional `removeKpisNotInFile` (`true` / `false`, default `false`) | 201 |
 | `GET` | `/target-assignments/setup?branchId&year` | none | 200 (phase 1 returns the step-1 state) |
 
 ### File layout (year = the query parameter)
@@ -35,7 +35,10 @@ recalculated); a needed cell with no cache is a row error (`TARGET_IMPORT_FORMUL
 
 The downloaded template is read too: its `Chỉ tiêu` column is the one under the `Năm {year}` band of the row above. A `%`
 KPI takes 0-100; a cell shown as a percent (98%) is read as 98. A row with a code and no number is `NOT_ASSIGNED`:
-neither valid nor invalid, never written. A year with no period yet can be previewed; committing needs the period (404).
+neither valid nor invalid, never written. A file with a `Mã KPI` header but no column for the year (the template of another
+year) is 400 `TARGET_IMPORT_YEAR_COLUMN_MISSING`; `IMPORT_TEMPLATE_INVALID` is for a file with no `Mã KPI` header.
+The template of a later year is refused with the same `TARGET_IMPORT_YEAR_COLUMN_MISSING`: it shows this year only as history. A year
+number written `-` needs all of Q1-Q4, else the row is an error (`TARGET_IMPORT_INVALID_VALUE`). A year with no period yet can be previewed; committing needs the period (404).
 
 ### `POST /import/preview?branchId&year`
 
@@ -48,7 +51,7 @@ Request: multipart `file`. Response `data`:
   "year": 2026,
   "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2, "notAssigned": 0 },
   "quarterRatios": { "q1": 0.22, "q2": 0.24, "q3": 0.25, "q4": 0.29 },
-  "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "..." } ],
+  "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "...", "hasTypedNumbers": false } ],
   "rows": [
     {
       "rowNumber": 6,
@@ -70,20 +73,36 @@ Request: multipart `file`. Response `data`:
 `action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `NOT_ASSIGNED`, `INVALID`. A row with any entry in `errors` always has
 `action = INVALID` and is excluded from commit (R8).
 
+`kpisNotInFile` lists the KPIs of the plan the file gives no number for: absent, or a `NOT_ASSIGNED` row. A KPI whose row has
+an error is in the file. `hasTypedNumbers` (bool, 22/12/2026) is true when removing the KPI would lose what people entered: a
+typed branch number, quarter or month, or any department number (a proposed one too). A branch number that is only proposed or
+imported gives false.
+
 ### `POST /import/commit?branchId&year`
 
-Request: multipart `file`, the same workbook the preview used. It is read and validated again against the current
+Request: multipart `file`, the same workbook the preview used, and the optional form field `removeKpisNotInFile`. The file is read and validated again against the current
 DB state, so commit writes exactly what it checked; the AuditLog entry and the Branch-Year rows are written in one
 transaction. 0 valid rows -> 422 `TARGET_IMPORT_NO_VALID_ROWS`, nothing written. Response `data`: `TargetImportResultDto`
 (`branchId`, `year`, `targets: TargetNodeDto[]`) plus `committed`, `skipped`, and `needsReview` (true when any
 DRAFT child row was marked `NEEDS_REVIEW: re-imported`, G6). 201 on success.
+
+What a commit does to the numbers already in the DRAFT plan (22/12/2026):
+
+- Every valid number of the file becomes the branch number with source `IMPORTED`, also when it equals the stored one
+  (still counted `UNCHANGED`). It is then an assigned number, see "Assigned numbers" under "Year plan".
+- A KPI of `kpisNotInFile` whose branch number is `SUGGESTED` loses that number (the KPI stays, not entered). A typed or
+  imported number stays.
+- When a branch number changes or is cleared, the `SUGGESTED` department year numbers under it are cleared with their quarters and
+  months, the same way as `value: null` in `PUT /year-plan/cells`: the department keeps the KPI. Typed ones stay.
+- `removeKpisNotInFile=true` takes every KPI of `kpisNotInFile` out of the plan with everything below it, whatever its
+  source, like `remove` in `PUT /year-plan/kpis`. A KPI whose row has an error is never removed or cleared.
 
 ### `GET /import/template?branchId&year`
 
 Workbook `Mau-nhap-chi-tieu-{year}.xlsx` with two sheets (21/12/2026; it replaces the sheet with the department numbers):
 
 - `Nhập chỉ tiêu`, the sheet that is read. Every ACTIVE KPI is listed; only `Mã KPI` and the `Chỉ tiêu` under the
-  `Năm {year}` band can be typed (filled with the branch number when the year already has one). Name, unit, formula,
+  `Năm {year}` band can be typed (filled only with the branch numbers that were imported, never with a proposed or typed one). Name, unit, formula,
   target / actual / % reached of the two years before, the change against last year's actual and a check are formulas
   looking the code up in the second sheet. A KPI left without a number is not given to the branch. Codes removed from
   the list are shown beside it.
@@ -425,6 +444,12 @@ Rules:
   `value_source = 'EMPTY'` and returned as `null`; it blocks publishing (`GET /setup` blocker).
 - `value_source` (`USER`/`SUGGESTED`/`IMPORTED`) is kept per DRAFT row so the screen can colour suggested and imported
   numbers and clear the suggested ones after a reload. Import commit sets `IMPORTED`.
+- **Assigned numbers** (22/12/2026): a branch year number with source `IMPORTED` is assigned and changes only through another
+  import. In `PUT /year-plan/cells`, another value or `null` for it is 409 `TARGET_YEAR_NUMBER_IMPORTED`; the same value,
+  whatever the `source` sent, changes nothing and keeps `IMPORTED`. `source: "IMPORTED"` for a branch cell that is not already
+  imported is 400 `VALIDATION_ERROR`. `remove` of such a KPI in `PUT /year-plan/kpis` is 409 `TARGET_YEAR_NUMBER_IMPORTED`.
+  Nothing of a refused request is written. Department cells, quarters, months, `DELETE /year-plan` and the versions of a
+  published plan are not restricted.
 - D4: SUM, AVG and RATIO KPIs take a number per department; NO_AGGREGATION stays one branch value (a department cell
   for it is 400). Only SUM KPIs must have department years equal to the branch year and department quarters adding
   up to the branch quarters. AVG/RATIO department quarters are stored equal to the department year (written with

@@ -1,4 +1,4 @@
-import { Component, computed, EventEmitter, Input, Output, signal } from '@angular/core';
+import { Component, computed, Input, signal } from '@angular/core';
 import { DepartmentSummary } from '../../../core/department.models';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { TargetSetup } from '../../../core/target-assignment.models';
@@ -14,9 +14,8 @@ interface PublishDepartmentRow {
 }
 
 /**
- * W7 (design/v3/w07-publish.png): last step of the year plan. Summary cards, one row per department receiving targets
- * (its manager, the KPIs it receives and the average change against last year) and "Phát hành cho N phòng", all read
- * from the plan on screen.
+ * Last step of the year plan: one row per department receiving targets (its manager, the KPIs it receives and the
+ * average change against last year), read from the plan on screen. The page publishes.
  */
 @Component({
   selector: 'app-publish-step',
@@ -34,10 +33,7 @@ export class PublishStepComponent extends LocalizedComponent {
   @Input() set departments(value: readonly DepartmentSummary[]) {
     this.units.set(value);
   }
-  @Input() publishing = false;
   @Input() error: string | null = null;
-  @Output() readonly back = new EventEmitter<void>();
-  @Output() readonly publish = new EventEmitter<void>();
 
   protected readonly setupState = signal<TargetSetup | null>(null);
   private readonly planKpis = signal<readonly PlanKpi[]>([]);
@@ -74,7 +70,7 @@ export class PublishStepComponent extends LocalizedComponent {
     return cell.history.find((h) => h.year === this.year - 1)?.target ?? null;
   }
 
-  /** "20 · 19 giao phòng · 1 áp dụng chung": every KPI, those departments receive and the branch-wide ones. */
+  /** "20 KPI · 19 giao phòng · 1 không chia phòng". */
   protected kpiSummary(): string {
     const total = this.planKpis().length;
     const given = this.planKpis().filter((k) => k.departments.some((d) => receives(k, d))).length;
@@ -86,10 +82,6 @@ export class PublishStepComponent extends LocalizedComponent {
 
   protected changeHeader(): string {
     return this.localization.publishStep.columnChange.replace('{year}', `${this.year - 1}`);
-  }
-
-  protected noHistoryNote(): string {
-    return this.localization.publishStep.noHistory.replace('{year}', `${this.year - 1}`);
   }
 
   protected changeText(percent: number | null): string {
@@ -105,10 +97,6 @@ export class PublishStepComponent extends LocalizedComponent {
       },
     ).format(percent);
     return `${formatted}%`;
-  }
-
-  protected publishLabel(): string {
-    return this.localization.publishStep.publishButton.replace('{count}', `${this.rows().length}`);
   }
 }
 

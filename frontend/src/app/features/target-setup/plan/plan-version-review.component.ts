@@ -15,6 +15,8 @@ import { TargetPlanService } from '../../../core/target-plan.service';
 import { TargetOverviewService } from '../../../core/target-overview.service';
 import { TargetPlanStore } from './target-plan.store';
 
+const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+
 /**
  * Last step of a version of the published plan (docs/plans/TARGET_LOCK_FLEX_PLAN.md, 8b/9d): the changes by
  * department and the estimate per employee, a reason, then apply (takes effect, or waits for the department
@@ -50,10 +52,24 @@ export class PlanVersionReviewComponent extends LocalizedComponent implements On
     }
   }
 
-  /** A number of the impact tables, in the unit of its KPI. */
-  protected amount(kpiId: string, value: number): string {
+  /** A number of the impact tables, in the unit of its KPI; a change in full, so a small one shows. */
+  protected amount(kpiId: string, value: number, full = true): string {
     const kpi = this.store.kpis().find((k) => k.kpiId === kpiId);
-    return kpi ? this.store.format(value, kpi.unit) : `${value}`;
+    return kpi ? this.store[full ? 'raw' : 'format'](value, kpi.unit) : `${value}`;
+  }
+
+  /** "2026-Q4" and "2026-12" in words. */
+  protected period(code: string): string {
+    const [, year, quarter, month] = /^(\d{4})(?:-Q(\d)|-M?(\d{1,2}))?$/.exec(code) ?? [];
+    const { quarterN, monthN } = this.localization.targetPlan.col;
+    if (!quarter && !month) {
+      return code;
+    }
+    return `${quarter ? quarterN.replace('{n}', quarter) : monthN.replace('{n}', `${+month}`)}/${year}`;
+  }
+
+  protected percent(value: number | null): string {
+    return value === null ? '—' : `${percentNumber.format(value)}%`;
   }
 
   private loadImpact(): void {

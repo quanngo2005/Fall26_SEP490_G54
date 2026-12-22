@@ -135,13 +135,6 @@
   font-weight: 600;
 }
 
-.dot-ok {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #16a34a;
-}
-
 .search-input {
   height: 34px;
   width: 240px;
@@ -176,6 +169,7 @@
 
 .field-inline {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   font-size: 12.5px;

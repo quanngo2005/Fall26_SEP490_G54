@@ -1,5 +1,5 @@
 import { Component } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, fakeAsync, flush, TestBed, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { BehaviorSubject, of, throwError } from 'rxjs';
@@ -14,6 +14,8 @@ import {
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { GridNotice } from '../../target-setup/plan/plan-grid.component';
+import { PlanRowPickerComponent } from '../../target-setup/plan/plan-row-picker.component';
 import { EmployeePlanCardsComponent } from './employee-plan-cards.component';
 import { EmployeePlanPageComponent } from './employee-plan-page.component';
 import { EmployeePlanReviewComponent } from './employee-plan-review.component';
@@ -179,9 +181,7 @@ describe('EmployeePlanStore', () => {
 
   it('loads the plan and counts what is left', () => {
     expect(api.get).toHaveBeenCalledWith('d1', 2027);
-    expect(store.counts()).toEqual(
-      jasmine.objectContaining({ kpis: 2, yearDone: 0, missingCells: 4 }),
-    );
+    expect(store.counts()).toEqual(jasmine.objectContaining({ kpis: 2, yearDone: 0 }));
     expect(store.employeeName('e2')).toBe('Trần Bình');
     expect(store.kpisOf('e1').length).toBe(2);
   });
@@ -216,7 +216,7 @@ describe('EmployeePlanStore', () => {
 
   it('fills empty quarters in the department quarter shape and clears them again', () => {
     store.setPlan(plan([sumKpi([cell('e1', 40, 40), cell('e2', null, 60)])]));
-    expect(store.fillEmptyQuarters()).toBe(1);
+    expect(store.fillEmptyQuarters()).toBe(4);
     const rows = api.saveQuarters.calls.mostRecent().args[2];
     expect(rows[0].quarters).toEqual([8, 10, 10, 12]);
     expect(rows[0].sources).toEqual(['SUGGESTED', 'SUGGESTED', 'SUGGESTED', 'SUGGESTED']);
@@ -231,7 +231,7 @@ describe('EmployeePlanStore', () => {
     ]);
   });
 
-  it('re-splits a changed department number in current proportions and can undo it', () => {
+  it('re-splits a changed department number in current proportions and can undo it', fakeAsync(() => {
     store.setPlan(
       plan([
         sumKpi([cell('e1', 30, 40), cell('e2', 50, 60)], {
@@ -250,7 +250,8 @@ describe('EmployeePlanStore', () => {
     expect(store.canUndo()).toBeTrue();
     store.undo();
     expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.value)).toEqual([30, 50]);
-  });
+    flush();
+  }));
 
   it('balances an over KPI to exactly the department number, three ways, quarters following', () => {
     const sug = (c: ReturnType<typeof cell>) => ({
@@ -293,6 +294,7 @@ describe('EmployeePlanStore', () => {
     expect(store.assigned(k).map((e) => e.employeeId)).toEqual(['e1']);
     expect(store.yearDone(k)).toBeTrue();
     expect(store.quarterDone(k)).toBeTrue();
+    expect(['e1', 'e2', 'e3'].every((e) => store.employeeDone(e, 'quarter'))).toBeTrue();
     // matched KPI: suggesting changes nothing, the unassigned people stay out
     expect(store.splitChanges(k)).toEqual([]);
   });
@@ -365,7 +367,7 @@ describe('EmployeePlanStore', () => {
     expect(api.publish).toHaveBeenCalledWith('dy1');
   });
 
-  it('saves versions and puts a saved version back on screen', () => {
+  it('saves versions and puts a saved version back on screen', fakeAsync(() => {
     store.loadDrafts();
     expect(store.drafts().length).toBe(1);
     store.saveVersion(false);
@@ -398,7 +400,8 @@ describe('EmployeePlanStore', () => {
     ]);
     expect(api.saveQuarters).toHaveBeenCalled();
     expect(store.activeDraftId()).toBe('v1');
-  });
+    flush();
+  }));
 
   it('reads numbers, formulas and errors in the chosen money unit', () => {
     const k = sumKpi([cell('e1', null, 40)], {
@@ -415,8 +418,28 @@ describe('EmployeePlanStore', () => {
     expect('error' in store.read('abc', k, 'e1')).toBeTrue();
     expect('error' in store.read('=XYZ', k, 'e1')).toBeTrue();
     store.setPrefs({ money: 'ty' });
-    expect(store.unitLabel('VND')).toBe('tỷ đ');
+    expect(store.unitLabel('VND')).toBe('tỷ đồng');
   });
+
+  it('shows rounded numbers with the unit in words and keeps the full number to type', () => {
+    expect(store.format(12_345_600_000, 'VND')).toBe('12.346');
+    expect(store.raw(12_345_600_000, 'VND')).toBe('12.345,6');
+    expect(store.withUnit(12_345_600_000, 'VND')).toBe('12.346 triệu đồng');
+    expect(store.withUnit(12, 'TK')).toBe('12 tài khoản');
+  });
+
+  it('lets a done message go after 5 seconds and keeps an error', fakeAsync(() => {
+    store.notify('ok', 'Đã lưu');
+    tick(4999);
+    expect(store.message()?.text).toBe('Đã lưu');
+    tick(1);
+    expect(store.message()).toBeNull();
+
+    store.notify('ok', 'Đã lưu');
+    store.notify('error', 'Hỏng');
+    tick(5000);
+    expect(store.message()).toEqual({ kind: 'error', text: 'Hỏng' });
+  }));
 
   it('reports a failed save', () => {
     api.saveCells.and.returnValue(
@@ -471,12 +494,12 @@ describe('EmployeePlanPageComponent', () => {
     page = fixture.nativeElement as HTMLElement;
   }
 
-  it('loads the DM department plan with the three steps and the KPI cards', () => {
+  it('loads the DM department plan with the three steps and the KPI table', () => {
     create(emptyPlan());
     expect(api.get).toHaveBeenCalledWith('d1', 2027);
-    expect(page.querySelector('h1')?.textContent).toContain(
-      'Giao chỉ tiêu 2027 · Phòng Kinh doanh',
-    );
+    expect(page.querySelector('.breadcrumb')?.textContent).toContain('Giao chỉ tiêu cho nhân viên');
+    expect(page.querySelector('.breadcrumb')?.textContent).toContain('Phòng Kinh doanh');
+    expect(page.querySelector('h1')?.textContent).toBe('2027');
     expect(page.querySelectorAll('.step').length).toBe(3);
     expect(page.textContent).toContain('KPI_ACC');
     expect(page.textContent).toContain('KPI_CSAT');
@@ -488,21 +511,21 @@ describe('EmployeePlanPageComponent', () => {
         { ...cell('e1', 40, 40), secondary: { year: 5, quarters: [1, 1, 1, 2] } },
         cell('e2', 60, 60),
       ]),
-      avgKpi([cell('e1', 4, 4.5)]),
       sumKpi([cell('e1', null, 3), cell('e2', 50, 50)], {
         kpiId: 'k3',
         code: 'KPI_NEW',
         deptYearId: 'dy3',
         department: { year: 50, quarters: [10, 10, 15, 15], previousValue: null, changedAt: null },
       }),
+      avgKpi([cell('e1', 4, 4.5)]),
     ]);
     create(withPrimary);
-    buttonWith('+ Chỉ tiêu phụ').click();
+    buttonWith('Chỉ tiêu phụ').click();
     fixture.detectChanges();
     const dialog = fixture.debugElement.query(By.directive(EmployeeSecondaryModalComponent))
       .nativeElement as HTMLElement;
     expect(dialog.textContent).toContain(
-      'Chính 100 / BM 100 · Phụ 5 · Mục tiêu nội bộ 105 (105% số BM)',
+      'Chỉ tiêu chính 100 / phòng 100 · Chỉ tiêu phụ 5 · Tổng 105 (105% chỉ tiêu phòng)',
     );
     expect(dialog.querySelectorAll('select option').length).toBe(2);
 
@@ -512,13 +535,13 @@ describe('EmployeePlanPageComponent', () => {
     inputs[1].value = '-3';
     inputs[1].dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(dialog.textContent).toContain('Phụ 1.005');
+    expect(dialog.textContent).toContain('Chỉ tiêu phụ 1.005');
 
     Array.from(dialog.querySelectorAll('button'))
       .find((b) => b.textContent?.includes('Áp dụng'))!
       .click();
     fixture.detectChanges();
-    expect(dialog.textContent).toContain('Phụ 10 ');
+    expect(dialog.textContent).toContain('Chỉ tiêu phụ 10 ');
 
     // another KPI: someone without a primary target gets one, and the first KPI's edits are kept
     const select = dialog.querySelector('select') as HTMLSelectElement;
@@ -532,7 +555,7 @@ describe('EmployeePlanPageComponent', () => {
     select.value = 'k1';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(dialog.textContent).toContain('Phụ 10 ');
+    expect(dialog.textContent).toContain('Chỉ tiêu phụ 10 ');
     Array.from(dialog.querySelectorAll('button'))
       .find((b) => b.textContent?.includes('Lưu chỉ tiêu phụ'))!
       .click();
@@ -544,20 +567,21 @@ describe('EmployeePlanPageComponent', () => {
     ]);
     expect(page.querySelector('app-employee-secondary-modal')).toBeNull();
 
-    buttonWith('+ Chỉ tiêu phụ').click();
+    buttonWith('Chỉ tiêu phụ').click();
     fixture.detectChanges();
     (page.querySelector('.modal-backdrop') as HTMLElement).click();
     fixture.detectChanges();
     expect(page.querySelector('app-employee-secondary-modal')).toBeNull();
   });
 
-  it('fills empty cells from the suggest menu and moves between steps', () => {
+  it('fills empty cells from the suggest menu and moves between steps', fakeAsync(() => {
     create(emptyPlan());
     buttonWith('Gợi ý').click();
     fixture.detectChanges();
     buttonWith('Điền ô trống').click();
     fixture.detectChanges();
     expect(api.saveCells).toHaveBeenCalled();
+    expect(page.querySelector('.message')?.textContent).toContain('Đã điền 4 số gợi ý.');
 
     buttonWith('Tiếp: Chia quý').click();
     fixture.detectChanges();
@@ -565,27 +589,48 @@ describe('EmployeePlanPageComponent', () => {
       [],
       jasmine.objectContaining({ queryParams: { step: 'quarter' } }),
     );
-    expect(page.textContent).toContain('giữ số năm ở mỗi quý');
+    expect(page.querySelector('tr[data-row="k1"]')).not.toBeNull();
+    expect(page.querySelector('tr[data-row="k2"]')).toBeNull();
 
     buttonWith('Theo nhân viên').click();
     fixture.detectChanges();
     expect(page.textContent).toContain('Nguyễn An');
-  });
+    flush();
+  }));
 
-  it('saves a new version from the header', () => {
+  it('clears the suggested numbers of the step from the toolbar', fakeAsync(() => {
+    create(
+      plan([
+        sumKpi([
+          { ...cell('e1', 30, 40), year: { value: 30, source: 'SUGGESTED' } },
+          cell('e2', 50, 60),
+        ]),
+      ]),
+    );
+    buttonWith('Xoá gợi ý (1)').click();
+    fixture.detectChanges();
+    expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+      { kpiId: 'k1', employeeId: 'e1', value: null, source: null },
+    ]);
+    expect(page.querySelector('.message')?.textContent).toContain('Đã xoá 1 số gợi ý.');
+    flush();
+  }));
+
+  it('saves a new version from the header', fakeAsync(() => {
     create(emptyPlan());
     buttonWith('Lưu phiên bản').click();
     fixture.detectChanges();
     buttonWith('Lưu thành phiên bản mới').click();
     expect(api.createDraft).toHaveBeenCalledWith('d1', 2027, null, jasmine.any(String));
-  });
+    flush();
+  }));
 
-  it('waits for the BM when the department numbers are not published', () => {
+  it('waits for the branch when the department numbers are not published', () => {
     create(plan([], { departmentStatus: 'DRAFT' }));
-    expect(page.textContent).toContain('chưa được BM phát hành');
+    expect(page.textContent).toContain('Chỉ tiêu năm 2027 của phòng chưa được phát hành.');
   });
 
-  it('shows the BM change banner and splits the difference', () => {
+  it('says when the branch changed a number and splits the difference', fakeAsync(() => {
     create(
       plan([
         sumKpi([cell('e1', 30, 40), cell('e2', 50, 60)], {
@@ -598,21 +643,26 @@ describe('EmployeePlanPageComponent', () => {
         }),
       ]),
     );
+    expect(page.querySelector('.banner')?.textContent).toContain(
+      'Chi nhánh đã đổi chỉ tiêu KPI_ACC của phòng',
+    );
+    expect(page.querySelector('.banner')?.textContent).toContain('80 → 160');
     buttonWith('Chia phần chênh').click();
     expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.value)).toEqual([60, 100]);
-  });
+    flush();
+  }));
 
-  it('opens a KPI card and clears only the picked employee', () => {
-    create(plan([sumKpi([cell('e1', 40, 40), cell('e2', 60, 60)])]));
-    const cards = fixture.debugElement.query(
-      (d) => d.componentInstance instanceof EmployeePlanCardsComponent,
-    ).componentInstance as EmployeePlanCardsComponent;
-    cards.expandAll();
+  it('opens the first KPI with something left, and every KPI on demand', () => {
+    create(emptyPlan());
     fixture.detectChanges();
-    expect(page.querySelector('app-plan-grid')).not.toBeNull();
-    expect(buttonWith('Xoá số nhân viên')).toBeDefined();
-    buttonWith('Xoá số nhân viên').click();
-    expect(api.saveCells.calls.mostRecent().args[2].length).toBe(2);
+    const open = () =>
+      Array.from(page.querySelectorAll('tr[aria-expanded="true"]')).map((r) =>
+        r.getAttribute('data-row'),
+      );
+    expect(open()).toEqual(['k1']);
+    page.querySelector<HTMLButtonElement>('[aria-label="Mở tất cả"]')!.click();
+    fixture.detectChanges();
+    expect(open()).toEqual(['k1', 'k2']);
   });
 
   describe('review step', () => {
@@ -634,7 +684,9 @@ describe('EmployeePlanPageComponent', () => {
         sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 60, 60, [15, 15, 15, 15])]),
       ]);
       create(ready, 'review');
-      expect(page.textContent).toContain('Sẵn sàng gửi');
+      expect(page.textContent).not.toContain('KPI cần xử lý');
+      expect(page.textContent).toContain('1 KPI đã giao đủ');
+      expect(buttonWith('Gửi cho 2 nhân viên').disabled).toBeFalse();
       buttonWith('Gửi cho').click();
       fixture.detectChanges();
       expect(page.querySelector('.confirm-dialog')).not.toBeNull();
@@ -656,7 +708,7 @@ describe('EmployeePlanPageComponent', () => {
       expect(page.querySelector<HTMLInputElement>('input.search')?.value).toBe('KPI_ACC');
     });
 
-    it('opens the transfer of a sent year, for everyone or one employee, and shows its result', () => {
+    it('opens the transfer of a sent year, for everyone or one employee, and shows its result', fakeAsync(() => {
       const sent = plan(
         [
           sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 60, 60, [15, 15, 15, 15])], {
@@ -678,16 +730,14 @@ describe('EmployeePlanPageComponent', () => {
       fixture.detectChanges();
       buttonWith('Theo nhân viên').click();
       fixture.detectChanges();
-      page.querySelector<HTMLButtonElement>('article [aria-expanded="false"]')?.click();
-      fixture.detectChanges();
-      const perEmployee = Array.from(page.querySelectorAll('.card-actions button')).find((b) =>
-        b.textContent?.includes('Chuyển chỉ tiêu…'),
-      ) as HTMLButtonElement;
-      perEmployee.click();
+      const [employee] = Array.from(page.querySelectorAll('.scope'));
+      expect(employee.textContent).toContain('Nguyễn An');
+      employee.querySelector<HTMLButtonElement>('.act')!.click();
       expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2027, 'transfer'], {
-        queryParams: { from: jasmine.any(String) },
+        queryParams: { from: 'e1' },
       });
-    });
+      flush();
+    }));
 
     it('needs a reason to send changes again after publishing', () => {
       const sent = plan(
@@ -710,6 +760,373 @@ describe('EmployeePlanPageComponent', () => {
       input.dispatchEvent(new Event('input'));
       buttonWith('Gửi lại cho nhân viên').click();
       expect(api.adjust).toHaveBeenCalledWith('dy1', jasmine.any(Array), 'Điều chỉnh giữa kỳ');
+    });
+  });
+});
+
+describe('EmployeePlanCardsComponent', () => {
+  let api: jasmine.SpyObj<EmployeePlanService>;
+  let store: EmployeePlanStore;
+  let fixture: ComponentFixture<EmployeePlanCardsComponent>;
+  let host: HTMLElement;
+  let notices: GridNotice[];
+
+  function create(initial: EmployeePlan, inputs: Record<string, string> = {}): void {
+    localStorage.removeItem('bpms_employee_plan_prefs');
+    api = planApi(initial);
+    TestBed.configureTestingModule({
+      providers: [EmployeePlanStore, { provide: EmployeePlanService, useValue: api }],
+    });
+    TestBed.inject(I18nService).setLanguage('vi');
+    store = TestBed.inject(EmployeePlanStore);
+    store.load('d1', 2027).subscribe();
+    notices = [];
+    fixture = TestBed.createComponent(EmployeePlanCardsComponent);
+    fixture.componentInstance.notify.subscribe((n) => notices.push(n));
+    set(inputs);
+    host = fixture.nativeElement as HTMLElement;
+  }
+
+  function set(inputs: Record<string, string>): void {
+    Object.entries(inputs).forEach(([name, value]) => fixture.componentRef.setInput(name, value));
+    fixture.detectChanges();
+  }
+
+  function openAll(): void {
+    fixture.componentInstance.expandAll();
+    fixture.detectChanges();
+  }
+
+  const rowIds = () =>
+    Array.from(host.querySelectorAll('tr[data-row]')).map((r) => r.getAttribute('data-row'));
+  const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
+  const buttonWith = (label: string) =>
+    Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+
+  /** Cell of a row under a heading; `last` takes the last column of that name (the plan, not last year). */
+  function at(rowId: string, heading: string, last = false): HTMLElement {
+    const headings = Array.from(host.querySelectorAll('thead tr:last-child th')).map(text);
+    const c = last ? headings.lastIndexOf(heading) : headings.indexOf(heading);
+    return host.querySelector(`tr[data-row="${rowId}"] td[data-c="${c}"]`) as HTMLElement;
+  }
+
+  function click(cell: HTMLElement): void {
+    cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, detail: 1 }));
+    fixture.detectChanges();
+  }
+
+  function startEdit(cell: HTMLElement): HTMLInputElement | null {
+    click(cell);
+    cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    fixture.detectChanges();
+    return cell.querySelector('input.grid-editor');
+  }
+
+  function type(cell: HTMLElement, value: string): void {
+    const editor = startEdit(cell)!;
+    editor.value = value;
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+  }
+
+  const typedPlan = () => plan([sumKpi([cell('e1', 30, 40), cell('e2', 50, 60)])]);
+
+  describe('year by KPI', () => {
+    it('lists the KPIs by group and opens one on its employees', () => {
+      create(emptyPlan());
+      expect(Array.from(host.querySelectorAll('.band')).map(text)).toEqual([
+        'Kinh doanh',
+        'Dịch vụ',
+      ]);
+      expect(rowIds()).toEqual(['k1', 'k2']);
+
+      click(at('k1', 'KPI / nhân viên'));
+      expect(rowIds()).toEqual(['k1', 'k1|e1', 'k1|e2', 'k2']);
+      expect(text(at('k1|e1', 'KPI / nhân viên'))).toBe('Nguyễn AnNV001');
+      click(at('k1', 'KPI / nhân viên'));
+      expect(rowIds()).toEqual(['k1', 'k2']);
+    });
+
+    it('shows the department number, what is given and what is left', () => {
+      create(typedPlan());
+      expect(text(at('k1', 'Đơn vị'))).toBe('tài khoản');
+      expect(text(at('k1', 'Chỉ tiêu 2027'))).toBe('100');
+      expect(text(at('k1', 'So với 2026'))).toBe('▲ +11,1%');
+      expect(text(at('k1', 'Đã giao'))).toBe('80');
+      expect(text(at('k1', 'Còn phải giao'))).toBe('20');
+      expect(at('k1', 'Còn phải giao').classList).toContain('tone-warn');
+      expect(text(at('k1', 'Nhân viên'))).toBe('2/2');
+
+      store.setPlan(plan([sumKpi([cell('e1', 70, 40), cell('e2', 50, 60)])]));
+      fixture.detectChanges();
+      expect(text(at('k1', 'Còn phải giao'))).toBe('-20');
+      expect(at('k1', 'Còn phải giao').classList).toContain('tone-bad');
+    });
+
+    it('does not let the manager change the number of the department', () => {
+      create(typedPlan());
+      expect(startEdit(at('k1', 'Chỉ tiêu 2027'))).toBeNull();
+      expect(notices).toEqual([{ kind: 'error', text: 'Ô này chỉ đọc.' }]);
+    });
+
+    it('rounds an amount in the table and edits the full number', () => {
+      create(
+        plan([sumKpi([cell('e1', 12_345_600_000, 40), cell('e2', null, 60)], { unit: 'VND' })]),
+      );
+      openAll();
+      const amount = at('k1|e1', 'Chỉ tiêu 2027');
+      expect(text(amount)).toBe('12.346');
+      expect(startEdit(amount)!.value).toBe('12.345,6');
+      type(amount, '12.345,7');
+      expect(api.saveCells).toHaveBeenCalledOnceWith('d1', 2027, [
+        { kpiId: 'k1', employeeId: 'e1', value: 12_345_700_000, source: 'USER' },
+      ]);
+    });
+
+    it('takes a formula over the row and refuses text', () => {
+      create(typedPlan());
+      openAll();
+      type(at('k1|e1', 'Chỉ tiêu 2027'), '=PB*45%');
+      expect(api.saveCells.calls.mostRecent().args[2][0].value).toBe(45);
+      type(at('k1|e2', 'Chỉ tiêu 2027'), 'abc');
+      expect(notices.at(-1)?.kind).toBe('error');
+      expect(api.saveCells).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the picked employee, or everyone once the pick is let go', () => {
+      create(typedPlan());
+      openAll();
+      const name = at('k1|e1', 'KPI / nhân viên');
+      click(name);
+      expect(host.querySelector('tr.picked')?.getAttribute('data-row')).toBe('k1|e1');
+      buttonWith('Xoá số · Nguyễn An').click();
+      expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+        { kpiId: 'k1', employeeId: 'e1', value: null, source: null },
+      ]);
+
+      click(name);
+      expect(host.querySelector('tr.picked')).toBeNull();
+      buttonWith('Xoá số các nhân viên').click();
+      expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.employeeId)).toEqual([
+        'e1',
+        'e2',
+      ]);
+    });
+
+    it('fills the empty employees of one KPI', () => {
+      create(emptyPlan());
+      click(at('k1', 'KPI / nhân viên'));
+      buttonWith('Chia ô trống theo gợi ý').click();
+      const cells = api.saveCells.calls.mostRecent().args[2];
+      expect(cells.every((c) => c.kpiId === 'k1' && c.source === 'SUGGESTED')).toBeTrue();
+      expect(cells.reduce((s, c) => s + (c.value ?? 0), 0)).toBe(100);
+      expect(notices).toEqual([{ kind: 'ok', text: 'Đã điền 2 số gợi ý.' }]);
+    });
+
+    it('brings the employees back to the department number, or says it cannot', () => {
+      create(typedPlan());
+      openAll();
+      const method = host.querySelector('select.method') as HTMLSelectElement;
+      buttonWith('Chia lại cho đủ').click();
+      expect(notices).toEqual([
+        { kind: 'error', text: jasmine.stringContaining('Không cân được') as unknown as string },
+      ]);
+
+      method.value = 'PROPORTIONAL';
+      buttonWith('Chia lại cho đủ').click();
+      const cells = api.saveCells.calls.mostRecent().args[2];
+      expect(cells.reduce((s, c) => s + (c.value ?? 0), 0)).toBe(100);
+    });
+
+    it('takes one employee, or every employee, off a KPI', () => {
+      create(typedPlan());
+      openAll();
+      host.querySelector<HTMLButtonElement>('[aria-label="Bỏ KPI_ACC khỏi Nguyễn An"]')!.click();
+      expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+        { kpiId: 'k1', employeeId: 'e1', value: null, source: null },
+      ]);
+      store.setPlan(typedPlan());
+      fixture.detectChanges();
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Bỏ KPI_ACC khỏi mọi nhân viên"]')!
+        .click();
+      expect(api.saveCells.calls.mostRecent().args[2].length).toBe(2);
+    });
+
+    it('offers the employees a KPI does not have yet', () => {
+      create(plan([sumKpi([cell('e1', 30, 40)])]));
+      openAll();
+      const picker = fixture.debugElement.query(By.directive(PlanRowPickerComponent));
+      const { options, pick } = picker.componentInstance as PlanRowPickerComponent;
+      expect(options()).toEqual([{ id: 'e2', label: 'Trần Bình', sub: 'NV002', category: 'RM' }]);
+      pick.emit(['e2']);
+      fixture.detectChanges();
+      expect(rowIds()).toEqual(['k1', 'k1|e1', 'k1|e2']);
+    });
+
+    it('finds a KPI by its code or an employee, and by what is left to do', () => {
+      create(plan([sumKpi([cell('e1', 100, 40)]), avgKpi([cell('e2', null, 4)])]), {
+        query: 'bình',
+      });
+      expect(rowIds()).toEqual(['k2']);
+      set({ query: 'kpi_acc' });
+      expect(rowIds()).toEqual(['k1']);
+      set({ query: '', filter: 'open' });
+      expect(rowIds()).toEqual(['k2']);
+      set({ filter: 'done' });
+      expect(rowIds()).toEqual(['k1']);
+      set({ query: 'không có' });
+      expect(host.querySelector('.empty')?.textContent).toBe('Không có mục nào khớp bộ lọc.');
+    });
+  });
+
+  describe('quarters by KPI', () => {
+    const quarterPlan = () =>
+      plan([
+        sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), cell('e2', 60, 60, [15, 15, 15, null])]),
+        avgKpi([cell('e1', 4, 4)]),
+      ]);
+
+    it('splits only the KPIs that add up and shows what each quarter still has to give', () => {
+      create(quarterPlan(), { step: 'quarter' });
+      expect(rowIds()).toEqual(['k1']);
+      openAll();
+      expect(rowIds()).toEqual(['k1', 'k1|e1', 'k1|e2', 'k1||gap']);
+      expect(text(at('k1', 'Nhân viên'))).toBe('1/2');
+      expect(text(at('k1|e2', 'Cả năm'))).toBe('60');
+      expect(text(at('k1|e2', 'Còn phải chia'))).toBe('15');
+      expect([1, 2, 3, 4].map((n) => text(at('k1||gap', `Quý ${n}`, true)))).toEqual([
+        '-5',
+        '0',
+        '0',
+        '20',
+      ]);
+      expect(host.querySelector('app-plan-period-chart')).not.toBeNull();
+    });
+
+    it('saves a typed quarter with the other quarters of the row', () => {
+      create(quarterPlan(), { step: 'quarter' });
+      openAll();
+      type(at('k1|e2', 'Quý 4', true), '=NAM-Q1-Q2-Q3');
+      expect(api.saveQuarters).toHaveBeenCalledOnceWith('d1', 2027, [
+        {
+          kpiId: 'k1',
+          employeeId: 'e2',
+          quarters: [15, 15, 15, 15],
+          sources: ['USER', 'USER', 'USER', 'USER'],
+        },
+      ]);
+      expect(api.saveCells).not.toHaveBeenCalled();
+    });
+
+    it('cannot split an employee without a year number', () => {
+      create(plan([sumKpi([cell('e1', null, 40)])]), { step: 'quarter' });
+      openAll();
+      expect(startEdit(at('k1|e1', 'Quý 1', true))).toBeNull();
+    });
+
+    it('follows the picked employee in the chart and its clear button', () => {
+      create(quarterPlan(), { step: 'quarter' });
+      openAll();
+      const heading = () => text(host.querySelector('app-plan-period-chart header b'));
+      expect(heading()).toContain('Mở tài khoản theo quý');
+      expect(heading()).not.toContain('Nguyễn An');
+      expect(buttonWith('Xoá số quý')).toBeDefined();
+
+      click(at('k1|e1', 'KPI / nhân viên'));
+      expect(heading()).toContain('Mở tài khoản theo quý · Nguyễn An');
+      buttonWith('Xoá số · Nguyễn An').click();
+      expect(api.saveQuarters.calls.mostRecent().args[2]).toEqual([
+        {
+          kpiId: 'k1',
+          employeeId: 'e1',
+          quarters: [null, null, null, null],
+          sources: [null, null, null, null],
+        },
+      ]);
+    });
+
+    it('fills the empty quarters of the KPI', () => {
+      create(quarterPlan(), { step: 'quarter' });
+      openAll();
+      buttonWith('Chia ô trống theo gợi ý').click();
+      expect(api.saveQuarters.calls.mostRecent().args[2][0].quarters).toEqual([15, 15, 15, 15]);
+      expect(notices).toEqual([{ kind: 'ok', text: 'Đã điền 1 số gợi ý.' }]);
+    });
+  });
+
+  describe('by employee', () => {
+    const twoKpis = () =>
+      plan([sumKpi([cell('e1', 44, 40), cell('e2', 50, 60)]), avgKpi([cell('e1', 4, 4)])]);
+    const scope = (name: string) =>
+      Array.from(host.querySelectorAll<HTMLElement>('.scope')).find((s) =>
+        s.textContent?.includes(name),
+      )!;
+
+    it('lists the KPIs of each employee with how many are given and the growth', () => {
+      create(twoKpis(), { view: 'emp' });
+      expect(host.querySelectorAll('.scope').length).toBe(2);
+      expect(text(scope('Nguyễn An').querySelector('.scope-count'))).toBe('2/2 KPI được giao');
+      expect(text(scope('Nguyễn An').querySelector('.scope-growth'))).toBe('+10,0%');
+      expect(text(scope('Trần Bình').querySelector('.scope-growth'))).toBe('−16,7%');
+      expect(rowIds()).toEqual([]);
+
+      scope('Nguyễn An').querySelector<HTMLButtonElement>('.scope-name')!.click();
+      fixture.detectChanges();
+      expect(rowIds()).toEqual(['k1|e1', 'k2|e1']);
+      expect(text(at('k1|e1', 'Nhân viên / KPI'))).toBe('KPI_ACCMở tài khoản');
+      expect(text(at('k1|e1', 'Đơn vị'))).toBe('tài khoản');
+    });
+
+    it('clears the picked KPI of the employee, or all of them', () => {
+      create(twoKpis(), { view: 'emp' });
+      openAll();
+      const plain = () => scope('Nguyễn An').querySelector<HTMLButtonElement>('.act.plain')!;
+      expect(text(plain())).toBe('Xoá số');
+      plain().click();
+      expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.kpiId)).toEqual(['k1', 'k2']);
+
+      click(at('k1|e1', 'Nhân viên / KPI'));
+      expect(text(plain())).toBe('Xoá số · KPI_ACC');
+      plain().click();
+      expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+        { kpiId: 'k1', employeeId: 'e1', value: null, source: null },
+      ]);
+    });
+
+    it('fills the empty numbers of one employee', () => {
+      create(emptyPlan(), { view: 'emp' });
+      openAll();
+      scope('Trần Bình').querySelector<HTMLButtonElement>('.act')!.click();
+      const cells = api.saveCells.calls.mostRecent().args[2];
+      expect(cells.map((c) => [c.kpiId, c.employeeId])).toEqual([
+        ['k1', 'e2'],
+        ['k2', 'e2'],
+      ]);
+    });
+
+    it('offers an employee the KPIs they do not have', () => {
+      create(twoKpis(), { view: 'emp' });
+      openAll();
+      const picker = fixture.debugElement.queryAll(By.directive(PlanRowPickerComponent)).at(-1)!
+        .componentInstance as PlanRowPickerComponent;
+      expect(picker.options().map((o) => [o.id, o.sub])).toEqual([['k2', 'điểm']]);
+    });
+
+    it('says how many KPIs still have quarters to split', () => {
+      create(plan([sumKpi([cell('e1', 40, 40), cell('e2', 60, 60, [15, 15, 15, 15])])]), {
+        view: 'emp',
+        step: 'quarter',
+      });
+      expect(text(scope('Nguyễn An').querySelector('.scope-count'))).toBe('Còn 1 KPI');
+      expect(text(scope('Trần Bình').querySelector('.scope-count'))).toBe('1/1 KPI được giao');
+      set({ filter: 'open' });
+      expect(host.querySelectorAll('.scope').length).toBe(1);
+
+      fixture.componentInstance.openFirstPending();
+      fixture.detectChanges();
+      expect(rowIds()).toEqual(['k1|e1']);
     });
   });
 });

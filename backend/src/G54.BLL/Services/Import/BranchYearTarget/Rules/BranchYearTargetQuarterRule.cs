@@ -14,8 +14,22 @@ public static class BranchYearTargetQuarterRule
     public static void Validate(BranchYearTargetRow row)
     {
         var data = row;
-        if (row.Errors.Count > 0 || data.Q1 is null || data.Q2 is null || data.Q3 is null || data.Q4 is null)
+        if (row.Errors.Count > 0)
         {
+            return;
+        }
+
+        if (data.Q1 is null || data.Q2 is null || data.Q3 is null || data.Q4 is null)
+        {
+            if (data.IsRatioYear)
+            {
+                // "-" takes the year from the quarters; without them the row has no number to write
+                row.AddError(
+                    KpiTargetSheetReader.YearColumn,
+                    ErrorCodes.TargetImportInvalidValue,
+                    "Chỉ tiêu năm ghi '-' thì phải có đủ Q1-Q4; KPI không được giao thì để trống.");
+            }
+
             return;
         }
 

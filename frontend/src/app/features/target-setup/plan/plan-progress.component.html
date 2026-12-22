@@ -3,22 +3,22 @@
 <section class="progress" [attr.aria-label]="text.title">
   <div class="summary-tiles">
     <div class="tile">
-      <small>Tổng số KPI</small>
+      <small>{{text.total}}</small>
       <b>{{s.total}}</b>
     </div>
     <div class="tile tile-ok">
-      <small>Đạt ≥ 100%</small>
+      <small>{{text.done}}</small>
       <b
         >{{s.done}} <span class="tile-sub">/ {{s.total}}</span></b
       >
     </div>
     <div class="tile tile-warn">
-      <small>Chưa đạt (&lt; 100%)</small>
+      <small>{{text.low}}</small>
       <b>{{s.low}}</b>
     </div>
     <div class="tile tile-info">
-      <small>Tiến độ trung bình</small>
-      <b>{{s.avgPct === null ? '—' : s.avgPct + '%'}}</b>
+      <small>{{text.average}}</small>
+      <b>{{s.avgPct === null ? '—' : percent(s.avgPct)}}</b>
     </div>
   </div>
 
@@ -41,11 +41,10 @@
         </div>
         @if (applied(); as v) {
           <span class="applied-pill">
-            <i class="dot-ok" aria-hidden="true"></i>
             {{text.applied
                 .replace('{n}', '' + v.number)
                 .replace('{name}', v.name)
-                .replace('{date}', v.appliedAt ? v.appliedAt.slice(0, 10) : '—')}}
+                .replace('{date}', v.appliedAt ? i18n.formatDate(v.appliedAt) : '—')}}
           </span>
         }
       </div>
@@ -81,31 +80,32 @@
         <input
           type="search"
           class="input search-input"
-          placeholder="Tìm KPI theo mã hoặc tên..."
+          [placeholder]="localization.targetPlan.rowPicker.searchKpi"
+          [attr.aria-label]="localization.targetPlan.rowPicker.searchKpi"
           [value]="query()"
           (input)="query.set($any($event.target).value)"
         />
-        <div class="seg-filter" role="group" aria-label="Lọc tiến độ">
+        <div class="seg-filter" role="group" [attr.aria-label]="localization.targetPlan.filterAria">
           <button
             type="button"
             [class.on]="statusFilter() === 'all'"
             (click)="statusFilter.set('all')"
           >
-            Tất cả ({{s.total}})
+            {{localization.targetPlan.filter.all}} ({{s.total}})
           </button>
           <button
             type="button"
             [class.on]="statusFilter() === 'done'"
             (click)="statusFilter.set('done')"
           >
-            Đạt ≥ 100% ({{s.done}})
+            {{text.done}} ({{s.done}})
           </button>
           <button
             type="button"
             [class.on]="statusFilter() === 'low'"
             (click)="statusFilter.set('low')"
           >
-            Chưa đạt ({{s.low}})
+            {{text.low}} ({{s.low}})
           </button>
         </div>
       </div>
@@ -180,7 +180,7 @@
                   <div class="kpi-meta">
                     <div class="kpi-code-line">
                       <b class="kpi-code">{{kpi.code}}</b>
-                      <span class="unit-pill">{{kpi.unit}}</span>
+                      <span class="unit-pill">{{unitLabel(kpi.unit)}}</span>
                     </div>
                     <span class="name" [attr.title]="kpi.name">{{kpi.name}}</span>
                   </div>
@@ -210,7 +210,7 @@
         } @empty {
           <tr>
             <td [attr.colspan]="columns().length + 1" class="empty-cell">
-              Không có KPI nào khớp bộ lọc.
+              {{localization.targetPlan.noMatch}}
             </td>
           </tr>
         }
@@ -222,11 +222,8 @@
 <ng-template #value let-c>
   <div class="metric-cell">
     <div class="metric-nums">
-      <span class="tt">{{c.actual === null ? '—' : c.money ? (c.actual | targetMoney) : plain(c.actual)}}</span>
-      <span class="kh"
-        >/
-        {{c.target === null ? '—' : c.money ? (c.target | targetMoney) : plain(c.target)}}</span
-      >
+      <span class="tt">{{show(c.actual, c.unit)}}</span>
+      <span class="kh">/ {{show(c.target, c.unit)}}</span>
     </div>
     @if (c.pct !== null) {
       <div class="metric-bar-row">
@@ -244,15 +241,14 @@
           [class.mid]="c.pct >= 70 && c.pct < 100"
           [class.low]="c.pct < 70"
         >
-          {{c.pct}}%
+          {{percent(c.pct)}}
         </span>
       </div>
     }
     @for (old of c.compare; track old.year) {
       <small class="old">
-        {{old.year}}:
-        {{old.actual === null ? '—' : c.money ? (old.actual | targetMoney) : plain(old.actual)}} /
-        {{old.target === null ? '—' : c.money ? (old.target | targetMoney) : plain(old.target)}}
+        {{old.year}}: {{show(old.actual, c.unit)}} /
+        {{show(old.target, c.unit)}}
       </small>
     }
   </div>

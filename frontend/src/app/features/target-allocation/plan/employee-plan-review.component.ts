@@ -23,14 +23,13 @@ type Step = 'year' | 'quarter';
   templateUrl: './employee-plan-review.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
-    '../../target-setup/plan/target-plan-page.component.part2.scss',
+    '../../target-setup/plan/target-plan-page.component.part3.scss',
     './employee-plan-review.component.scss',
   ],
 })
 export class EmployeePlanReviewComponent extends LocalizedComponent {
   protected readonly store = inject(EmployeePlanStore);
 
-  readonly back = output<void>();
   readonly goStep = output<Step>();
   /** "Open to fix": the step and the KPI code to search for. */
   readonly goKpi = output<{ step: Step; code: string }>();

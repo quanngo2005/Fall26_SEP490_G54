@@ -3,89 +3,154 @@
   <div class="workspace-main">
     <app-header />
     <main class="workspace-content">
+      @let t = localization.targetPlan;
       <div class="page-toolbar">
-        <div class="page-heading">
-          <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
-            <button
-              type="button"
-              class="crumb"
-              [attr.title]="localization.targetPlan.list.backToList"
-              (click)="backToList()"
-            >
-              {{localization.targetPlan.list.title}}
-            </button>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">{{yearParam()}}</span>
-          </nav>
-          <h1>{{title()}}</h1>
-        </div>
+        <nav class="breadcrumb" [attr.aria-label]="t.list.breadcrumbAria">
+          <button
+            type="button"
+            class="crumb"
+            [attr.title]="t.list.backToList"
+            (click)="backToList()"
+          >
+            {{t.list.title}}
+          </button>
+          <span aria-hidden="true">/</span>
+          <h1 aria-current="page" [attr.aria-label]="title()">{{yearParam()}}</h1>
+          @if (hasPlan()) {
+            <span class="draft" [attr.data-status]="store.plan()?.status">{{store.isPublished() ? t.published : t.draft}}</span>
+          }
+          @if (store.saving()) {
+            <span class="muted" role="status">{{t.saving}}</span>
+          }
+        </nav>
         @if (hasPlan()) {
           <div class="heading-row">
-            <button
-              type="button"
-              class="view-switch"
-              [attr.aria-label]="localization.targetPlan.viewSwitchAria"
-              [attr.aria-pressed]="view() === 'dept'"
-              (click)="toggleView()"
-            >
-              <span [class.on]="view() === 'kpi'">
-                {{localization.targetPlan.byKpi}}
-                @if (dots().kpi) {
-                  <span class="rdot">{{dots().kpi}}</span>
+            @if (store.isPublished() && !store.isVersion()) {
+              <div class="segments" role="radiogroup" [attr.aria-label]="t.progress.title">
+                @for (v of modes; track v) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [class.on]="mode() === v"
+                    [attr.aria-checked]="mode() === v"
+                    (click)="mode.set(v)"
+                  >
+                    {{v === 'progress' ? t.progress.viewProgress : t.progress.viewPlan}}
+                  </button>
                 }
-              </span>
-              <span [class.on]="view() === 'dept'">
-                {{localization.targetPlan.byDepartment}}
-                @if (dots().dept) {
-                  <span class="rdot">{{dots().dept}}</span>
+              </div>
+            }
+            @if (showsSteps() && step() !== 'publish') {
+              <div class="segments" role="radiogroup" [attr.aria-label]="t.viewSwitchAria">
+                @for (v of views; track v) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [class.on]="view() === v"
+                    [attr.aria-checked]="view() === v"
+                    (click)="setView(v)"
+                  >
+                    {{v === 'kpi' ? t.byKpi : t.byDepartment}}
+                    @if (dots()[v]) {
+                      <span class="rdot">{{dots()[v]}}</span>
+                    }
+                  </button>
                 }
-              </span>
-            </button>
-            <span class="menu-anchor">
-              <button
-                type="button"
-                class="tb"
-                [disabled]="!store.canShape()"
-                [attr.aria-expanded]="menu() === 'save'"
-                (click)="toggleMenu('save')"
-              >
-                {{localization.targetPlan.versions.button}}
-              </button>
-              @if (menu() === 'save') {
-                <div
-                  class="menu wide"
-                  role="dialog"
-                  [attr.aria-label]="localization.targetPlan.versions.button"
+              </div>
+            }
+            @if (store.canShape()) {
+              <span class="menu-anchor">
+                <button
+                  type="button"
+                  class="tb"
+                  [attr.aria-expanded]="menu() === 'save'"
+                  (click)="toggleMenu('save')"
                 >
-                  <p class="status">
-                    {{activeVersionName()
-                        ? localization.targetPlan.versions.openLabel.replace(
-                            '{name}',
-                            activeVersionName()!
-                          )
-                        : localization.targetPlan.versions.unsaved}}
-                  </p>
-                  <div class="version-actions">
-                    <button
-                      type="button"
-                      class="button button-secondary"
-                      (click)="saveNewVersion()"
-                    >
-                      {{localization.targetPlan.versions.saveNew}}
-                    </button>
-                    @if (store.activeDraftId()) {
+                  {{t.versions.button}}
+                </button>
+                @if (menu() === 'save') {
+                  <div class="menu wide" role="dialog" [attr.aria-label]="t.versions.button">
+                    <p class="status">
+                      {{activeVersionName()
+                          ? t.versions.openLabel.replace('{name}', activeVersionName()!)
+                          : t.versions.unsaved}}
+                    </p>
+                    <div class="version-actions">
                       <button
                         type="button"
-                        class="button button-primary"
-                        (click)="saveOpenVersion()"
+                        class="button button-secondary"
+                        (click)="saveNewVersion()"
                       >
-                        {{localization.targetPlan.versions.saveOpen}}
+                        {{t.versions.saveNew}}
                       </button>
-                    }
+                      @if (store.activeDraftId()) {
+                        <button
+                          type="button"
+                          class="button button-primary"
+                          (click)="saveOpenVersion()"
+                        >
+                          {{t.versions.saveOpen}}
+                        </button>
+                      }
+                    </div>
                   </div>
-                </div>
+                }
+              </span>
+            }
+            @if (showsSteps()) {
+              @switch (step()) {
+                @case ('year') {
+                  <button
+                    type="button"
+                    class="button button-primary"
+                    [disabled]="!yearDone()"
+                    [attr.title]="yearDone() ? null : t.yearNotDone"
+                    (click)="goTo('quarter')"
+                  >
+                    {{t.nextQuarter}}
+                  </button>
+                }
+                @case ('quarter') {
+                  <button type="button" class="tb" (click)="goTo('year')">{{t.backYear}}</button>
+                  <button
+                    type="button"
+                    class="button button-primary"
+                    [disabled]="!quarterDone()"
+                    (click)="goTo('month')"
+                  >
+                    {{t.nextMonth}}
+                  </button>
+                }
+                @case ('month') {
+                  <button type="button" class="tb" (click)="goTo('quarter')">
+                    {{t.backQuarter}}
+                  </button>
+                  <button
+                    type="button"
+                    class="button button-primary"
+                    [disabled]="!monthDone()"
+                    (click)="goTo('publish')"
+                  >
+                    {{store.isVersion() ? t.nextReview : t.nextPublish}}
+                  </button>
+                }
+                @case ('publish') {
+                  <button type="button" class="tb" (click)="goTo('month')">
+                    {{t.backMonth}}
+                  </button>
+                  @if (store.canShape()) {
+                    <button
+                      type="button"
+                      class="button button-primary"
+                      [disabled]="!setup()?.canPublish || store.hasMonthDrafts() || publishing()"
+                      (click)="askPublish()"
+                    >
+                      {{t.steps.publish}}
+                    </button>
+                  }
+                }
               }
-            </span>
+            }
           </div>
         }
       </div>
@@ -93,51 +158,31 @@
       @if (loading()) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{localization.targetPlan.loading}}</p>
+          <p>{{t.loading}}</p>
         </div>
       } @else if (failed()) {
         <div class="state-card state-error" role="alert">
           @if (noAccess()) {
-            <p>{{localization.targetPlan.noAccess}}</p>
+            <p>{{t.noAccess}}</p>
           } @else {
-            <p>{{localization.targetPlan.loadFailed}}</p>
+            <p>{{t.loadFailed}}</p>
             <button type="button" class="button button-secondary" (click)="load()">
-              {{localization.targetPlan.retry}}
+              {{t.retry}}
             </button>
           }
         </div>
       } @else if (!hasPlan()) {
         <div class="state-card" role="status">
           <p>
-            {{localization.targetPlan.list.noPlan.replace('{year}', '' + (yearParam() ?? ''))}}
+            {{t.list.noPlan.replace('{year}', '' + (yearParam() ?? ''))}}
           </p>
           <button type="button" class="button button-primary" (click)="backToList()">
-            {{localization.targetPlan.list.backToList}}
+            {{t.list.backToList}}
           </button>
         </div>
       } @else if (
         store.plan()?.status === 'ACTIVE' && mode() === 'progress' && !store.isVersion()
       ) {
-        <div
-          class="view-switch"
-          role="radiogroup"
-          [attr.aria-label]="localization.targetPlan.progress.title"
-        >
-          @for (v of modes; track v) {
-            <button
-              type="button"
-              role="radio"
-              class="tb"
-              [class.on]="mode() === v"
-              [attr.aria-checked]="mode() === v"
-              (click)="mode.set(v)"
-            >
-              {{v === 'progress'
-                  ? localization.targetPlan.progress.viewProgress
-                  : localization.targetPlan.progress.viewPlan}}
-            </button>
-          }
-        </div>
         <app-plan-progress
           [plan]="store.plan()!"
           (createVersion)="createVersion($event)"
@@ -145,16 +190,16 @@
         />
       } @else {
         @if (store.versionDetail(); as v) {
-          @let vt = localization.targetPlan.version;
+          @let vt = t.version;
           <section class="version-bar" [attr.aria-label]="vt.title">
             <div>
               <h2>
                 {{vt.heading.replace('{n}', '' + v.number).replace('{name}', v.name)}}
-                <span class="badge" [attr.data-version]="v.status">{{localization.targetPlan.list.versionStatus[v.status]}}</span>
+                <span class="draft">{{t.list.versionStatus[v.status]}}</span>
               </h2>
-              <p class="muted">
-                {{v.status === 'DRAFT' ? vt.hint : vt.reasonLabel + ': ' + (v.reason ?? '')}}
-              </p>
+              @if (v.reason) {
+                <p class="muted">{{vt.reasonLabel}}: {{v.reason}}</p>
+              }
             </div>
             <div class="version-actions">
               @if (v.status === 'DRAFT' || v.status === 'PENDING_DM') {
@@ -167,34 +212,14 @@
               </button>
             </div>
           </section>
-        } @else if (store.plan()?.status === 'ACTIVE') {
-          <div
-            class="view-switch"
-            role="radiogroup"
-            [attr.aria-label]="localization.targetPlan.progress.title"
-          >
-            @for (v of modes; track v) {
-              <button
-                type="button"
-                role="radio"
-                class="tb"
-                [class.on]="mode() === v"
-                [attr.aria-checked]="mode() === v"
-                (click)="mode.set(v)"
-              >
-                {{v === 'progress'
-                    ? localization.targetPlan.progress.viewProgress
-                    : localization.targetPlan.progress.viewPlan}}
-              </button>
-            }
-          </div>
         }
-        <nav class="steps" [attr.aria-label]="localization.targetPlan.stepsAria">
+        <nav class="steps" [attr.aria-label]="t.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
             @let done =
               (s === 'year' && yearDone()) ||
               (s === 'quarter' && quarterDone()) ||
-              (s === 'month' && monthDone());
+              (s === 'month' && monthDone()) ||
+              (s === 'publish' && store.isPublished() && !store.isVersion());
             <button
               type="button"
               class="step"
@@ -204,10 +229,10 @@
               (click)="goTo(s)"
             >
               <i>{{done ? '✓' : i + 1}}</i
-              >{{(s === 'publish' && store.isVersion()
-                  ? localization.targetPlan.steps.review
-                  : localization.targetPlan.steps[s]
-                ).replace('{year}', '' + store.year())}}
+              >{{(s === 'publish' && store.isVersion() ? t.steps.review : t.steps[s]).replace(
+                  '{year}',
+                  '' + store.year()
+                )}}
               @if (stepProgress(s); as p) {
                 <small class="step-count">{{p}}</small>
               }
@@ -224,16 +249,12 @@
             <input
               class="input search"
               type="search"
-              [placeholder]="localization.targetPlan.searchPlaceholder"
-              [attr.aria-label]="localization.targetPlan.searchPlaceholder"
+              [placeholder]="t.searchPlaceholder"
+              [attr.aria-label]="t.searchPlaceholder"
               [value]="query()"
               (input)="query.set($any($event.target).value)"
             />
-            <div
-              class="segments"
-              role="radiogroup"
-              [attr.aria-label]="localization.targetPlan.filterAria"
-            >
+            <div class="segments" role="radiogroup" [attr.aria-label]="t.filterAria">
               @for (seg of segments(); track seg.id) {
                 <button
                   type="button"
@@ -247,19 +268,41 @@
                 </button>
               }
             </div>
+            @if (step() === 'month') {
+              <div class="segments" role="radiogroup" [attr.aria-label]="t.monthStep.quarterAria">
+                @for (tab of quarterTabs(); track tab.q) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [class.on]="quarter() === tab.q"
+                    [attr.aria-checked]="quarter() === tab.q"
+                    (click)="quarter.set(tab.q)"
+                  >
+                    {{t.monthStep.quarterOption.replace('{n}', '' + (tab.q + 1))}}
+                    @if (tab.locked) {
+                      <span aria-hidden="true">🔒</span>
+                    } @else if (tab.missing) {
+                      <span class="rdot" [attr.title]="t.monthStep.missingTitle">{{tab.missing}}</span>
+                    } @else {
+                      <span class="tick" aria-hidden="true">✓</span>
+                    }
+                  </button>
+                }
+              </div>
+            }
             <label class="switch">
               <input
                 type="checkbox"
                 [checked]="store.prefs().compareTwoYears"
                 (change)="store.setPrefs({ compareTwoYears: $any($event.target).checked })"
               />
-              {{localization.targetPlan.compareTwoYears.replace('{year}', '' + (store.year() - 2))}}
+              {{t.compareTwoYears.replace('{year}', '' + (store.year() - 2))}}
             </label>
             <span class="pair">
               <button
                 type="button"
-                [attr.aria-label]="localization.targetPlan.expandAll"
-                [attr.title]="localization.targetPlan.expandAll"
+                [attr.aria-label]="t.expandAll"
+                [attr.title]="t.expandAll"
                 (click)="expandAll()"
               >
                 <svg
@@ -278,8 +321,8 @@
               </button>
               <button
                 type="button"
-                [attr.aria-label]="localization.targetPlan.collapseAll"
-                [attr.title]="localization.targetPlan.collapseAll"
+                [attr.aria-label]="t.collapseAll"
+                [attr.title]="t.collapseAll"
                 (click)="collapseAll()"
               >
                 <svg
@@ -306,7 +349,7 @@
                   [attr.aria-expanded]="menu() === 'excel'"
                   (click)="toggleMenu('excel')"
                 >
-                  {{localization.targetPlan.excelMenu}}
+                  {{t.excelMenu}}
                 </button>
                 @if (menu() === 'excel') {
                   <div class="menu" role="menu">
@@ -316,150 +359,58 @@
                       [disabled]="!store.isDraft()"
                       (click)="openImport()"
                     >
-                      ⬆ {{localization.targetPlan.importExcel}}
+                      {{t.importExcel}}
                     </button>
                     <button type="button" role="menuitem" (click)="downloadTemplate()">
-                      ⬇ {{localization.targetPlan.downloadTemplate}}
+                      {{t.downloadTemplate}}
                     </button>
                   </div>
                 }
               </span>
             }
-            @if (!store.isVersion()) {
-              <span class="menu-anchor">
-                <button
-                  type="button"
-                  class="tb accent"
-                  [disabled]="!store.isDraft()"
-                  [attr.aria-expanded]="menu() === 'suggest'"
-                  (click)="toggleMenu('suggest')"
-                >
-                  ✦ {{localization.targetPlan.suggest}}
-                </button>
-                @if (menu() === 'suggest') {
-                  <div
-                    class="menu wide"
-                    role="dialog"
-                    [attr.aria-label]="localization.targetPlan.suggest"
-                  >
-                    @if (step() === 'year') {
-                      <label>
-                        {{localization.targetPlan.branchMethod.replace('{year}', '' + store.year())}}
-                        <select
-                          class="select"
-                          (change)="setBranchMethod($any($event.target).value)"
-                        >
-                          @for (m of branchMethods; track m) {
-                            <option [value]="m" [selected]="store.prefs().branchMethod === m">
-                              {{localization.targetPlan.methods.branch[m]}}
-                            </option>
-                          }
-                        </select>
-                      </label>
-                      @if (
-                        store.prefs().branchMethod === 'PCT_ACTUAL' ||
-                        store.prefs().branchMethod === 'PCT_TARGET'
-                      ) {
-                        <label>
-                          x (%)
-                          <input
-                            class="input"
-                            inputmode="decimal"
-                            [value]="store.prefs().pct"
-                            (change)="setPct($any($event.target).value)"
-                          />
-                        </label>
-                      }
-                      <label>
-                        {{localization.targetPlan.deptMethod}}
-                        <select class="select" (change)="setDeptMethod($any($event.target).value)">
-                          @for (m of deptMethods; track m) {
-                            <option [value]="m" [selected]="store.prefs().deptMethod === m">
-                              {{localization.targetPlan.methods.dept[m]}}
-                            </option>
-                          }
-                        </select>
-                      </label>
-                    } @else if (step() === 'quarter') {
-                      <label>
-                        {{localization.targetPlan.quarterMethod}}
-                        <select
-                          class="select"
-                          (change)="setQuarterMethod($any($event.target).value)"
-                        >
-                          @for (m of quarterMethods; track m) {
-                            <option [value]="m" [selected]="store.prefs().quarterMethod === m">
-                              {{localization.targetPlan.methods.quarter[m]}}
-                            </option>
-                          }
-                        </select>
-                      </label>
-                    } @else {
-                      <label>
-                        {{localization.targetPlan.monthMethod}}
-                        <select class="select" (change)="setMonthMethod($any($event.target).value)">
-                          @for (m of monthMethods; track m) {
-                            <option [value]="m" [selected]="store.prefs().monthMethod === m">
-                              {{localization.targetPlan.methods.month[m]}}
-                            </option>
-                          }
-                        </select>
-                      </label>
-                    }
-                    <label>
-                      {{localization.targetPlan.rounding}}
-                      <select class="select" (change)="setStep($any($event.target).value)">
-                        @for (s of roundSteps; track s) {
-                          <option [value]="s" [selected]="store.prefs().moneyStep === s">
-                            {{roundLabel(s)}}
-                          </option>
-                        }
-                      </select>
-                    </label>
-                    <button type="button" class="button button-primary" (click)="fillEmpty()">
-                      {{localization.targetPlan.fillEmpty}}
-                    </button>
-                  </div>
-                }
-              </span>
+            @if (store.canShape()) {
+              <button
+                type="button"
+                class="tb accent"
+                [attr.aria-expanded]="menu() === 'suggest'"
+                (click)="toggleMenu('suggest')"
+              >
+                ✦ {{t.suggest}}
+              </button>
               @if (suggestedCount()) {
-                <button
-                  type="button"
-                  class="tb danger"
-                  [disabled]="!store.isDraft()"
-                  (click)="clearSuggested()"
-                >
-                  ✕
-                  {{(step() === 'month'
-                      ? localization.targetPlan.monthStep.clearAll
-                      : localization.targetPlan.clearSuggested) +
-                      (suggestedCount() ? ' (' + suggestedCount() + ')' : '')}}
+                <button type="button" class="tb danger" (click)="clearSuggested()">
+                  {{(step() === 'month' ? t.monthStep.clearCount : t.clearSuggestedCount).replace(
+                      '{n}',
+                      '' + suggestedCount()
+                    )}}
                 </button>
               }
             }
-            <button
-              type="button"
-              class="tb"
-              [disabled]="!store.canUndo()"
-              [attr.aria-label]="localization.targetPlan.undo"
-              [attr.title]="localization.targetPlan.undo"
-              (click)="store.undo()"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                width="14"
-                height="14"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+            @if (store.isDraft()) {
+              <button
+                type="button"
+                class="tb"
+                [disabled]="!store.canUndo()"
+                [attr.aria-label]="t.undo"
+                [attr.title]="t.undo"
+                (click)="store.undo()"
               >
-                <path d="M5 3L2 6l3 3" />
-                <path d="M2 6h7.5a4 4 0 010 8H7" />
-              </svg>
-            </button>
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 3L2 6l3 3" />
+                  <path d="M2 6h7.5a4 4 0 010 8H7" />
+                </svg>
+              </button>
+            }
             <span class="menu-anchor">
               <button
                 type="button"
@@ -467,16 +418,16 @@
                 [attr.aria-expanded]="menu() === 'display'"
                 (click)="toggleMenu('display')"
               >
-                ⚙ {{localization.targetPlan.money[store.prefs().money]}}
+                ⚙ {{t.money[store.prefs().money]}}
               </button>
               @if (menu() === 'display') {
-                <div class="menu" role="dialog" [attr.aria-label]="localization.targetPlan.display">
+                <div class="menu" role="dialog" [attr.aria-label]="t.display">
                   <label>
-                    {{localization.targetPlan.moneyUnit}}
+                    {{t.moneyUnit}}
                     <select class="select" (change)="setMoney($any($event.target).value)">
                       @for (u of moneyUnits; track u) {
                         <option [value]="u" [selected]="store.prefs().money === u">
-                          {{localization.targetPlan.money[u]}}
+                          {{t.money[u]}}
                         </option>
                       }
                     </select>
@@ -485,6 +436,95 @@
               }
             </span>
           </div>
+
+          @if (menu() === 'suggest') {
+            <div class="suggest-strip" role="group" [attr.aria-label]="t.suggest">
+              @if (step() === 'year') {
+                @if (!store.hasAssigned()) {
+                  <label>
+                    {{t.branchMethod.replace('{year}', '' + store.year())}}
+                    <select class="select" (change)="setBranchMethod($any($event.target).value)">
+                      @for (m of branchMethods; track m) {
+                        <option [value]="m" [selected]="store.prefs().branchMethod === m">
+                          {{t.methods.branch[m]}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  @if (
+                    store.prefs().branchMethod === 'PCT_ACTUAL' ||
+                    store.prefs().branchMethod === 'PCT_TARGET'
+                  ) {
+                    <label>
+                      {{t.growthPercent}}
+                      <input
+                        class="input"
+                        inputmode="decimal"
+                        [value]="store.prefs().pct"
+                        (change)="setPct($any($event.target).value)"
+                      />
+                    </label>
+                  }
+                }
+                @if (sharesOut()) {
+                  <label>
+                    {{t.deptMethod}}
+                    <select class="select" (change)="setDeptMethod($any($event.target).value)">
+                      @for (m of deptMethods; track m) {
+                        <option [value]="m" [selected]="store.prefs().deptMethod === m">
+                          {{t.methods.dept[m]}}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                }
+              } @else if (step() === 'quarter') {
+                <label>
+                  {{t.quarterMethod}}
+                  <select class="select" (change)="setQuarterMethod($any($event.target).value)">
+                    @for (m of quarterMethods; track m) {
+                      <option [value]="m" [selected]="store.prefs().quarterMethod === m">
+                        {{t.methods.quarter[m]}}
+                      </option>
+                    }
+                  </select>
+                </label>
+              } @else {
+                <label>
+                  {{t.monthMethod}}
+                  <select class="select" (change)="setMonthMethod($any($event.target).value)">
+                    @for (m of monthMethods; track m) {
+                      <option [value]="m" [selected]="store.prefs().monthMethod === m">
+                        {{t.methods.month[m]}}
+                      </option>
+                    }
+                  </select>
+                </label>
+              }
+              <label>
+                {{t.rounding}}
+                <select class="select" (change)="setStep($any($event.target).value)">
+                  @for (s of roundSteps; track s) {
+                    <option [value]="s" [selected]="store.prefs().moneyStep === s">
+                      {{roundLabel(s)}}
+                    </option>
+                  }
+                </select>
+              </label>
+              <button type="button" class="button button-primary" (click)="fillEmpty()">
+                {{t.fillEmpty}}
+              </button>
+
+              <button
+                type="button"
+                class="close"
+                [attr.aria-label]="t.closeSuggest"
+                (click)="menu.set(null)"
+              >
+                ✕
+              </button>
+            </div>
+          }
         }
 
         @switch (step()) {
@@ -498,17 +538,6 @@
               (importFile)="openImport()"
               (addBranchKpi)="showAddKpi.set(true)"
             />
-            @if (store.canShape() && view() === 'kpi') {
-              <div class="add-row">
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  (click)="showAddKpi.set(true)"
-                >
-                  ＋ {{localization.targetPlan.addKpi}}
-                </button>
-              </div>
-            }
           }
           @case ('quarter') {
             <app-plan-quarter
@@ -521,6 +550,7 @@
           }
           @case ('month') {
             <app-plan-month
+              [quarter]="quarter()"
               [view]="view()"
               [query]="query()"
               [filter]="filter()"
@@ -537,63 +567,11 @@
                 [kpis]="store.kpis()"
                 [setup]="state"
                 [departments]="departments()"
-                [publishing]="publishing()"
                 [error]="publishError()"
-                (back)="goTo('month')"
-                (publish)="askPublish()"
               />
             }
           }
         }
-
-        <footer class="plan-foot">
-          <span class="draft">{{store.versionDetail()
-              ? localization.targetPlan.list.versionStatus[store.versionDetail()!.status]
-              : store.plan()?.status === 'ACTIVE'
-                ? localization.targetPlan.published
-                : localization.targetPlan.draft}}</span>
-          @if (store.saving()) {
-            <span class="muted" role="status">{{localization.targetPlan.saving}}</span>
-          }
-          <span class="grow"></span>
-          @if (step() === 'year') {
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="!yearDone()"
-              [attr.title]="yearDone() ? null : localization.targetPlan.yearNotDone"
-              (click)="goTo('quarter')"
-            >
-              {{localization.targetPlan.nextQuarter}}
-            </button>
-          } @else if (step() === 'quarter') {
-            <button type="button" class="button button-secondary" (click)="goTo('year')">
-              {{localization.targetPlan.backYear}}
-            </button>
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="!quarterDone()"
-              (click)="goTo('month')"
-            >
-              {{localization.targetPlan.nextMonth}}
-            </button>
-          } @else if (step() === 'month') {
-            <button type="button" class="button button-secondary" (click)="goTo('quarter')">
-              {{localization.targetPlan.backQuarter}}
-            </button>
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="!monthDone()"
-              (click)="goTo('publish')"
-            >
-              {{store.isVersion()
-                  ? localization.targetPlan.nextReview
-                  : localization.targetPlan.nextPublish}}
-            </button>
-          }
-        </footer>
       }
 
       @if (showAddKpi() && store.plan(); as plan) {

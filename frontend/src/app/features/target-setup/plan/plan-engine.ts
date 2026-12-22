@@ -3,7 +3,7 @@
  * history the API returns (`PlanHistory`, the two previous years), so the screen can preview and apply suggestions
  * without a round trip. Every split adds up to its total exactly (largest remainder, the odd amount on the largest part).
  */
-import { PlanDirection, PlanHistory } from '../../../core/target-plan.models';
+import { PlanAggregation, PlanDirection, PlanHistory } from '../../../core/target-plan.models';
 
 export type BranchMethod = 'PCT_ACTUAL' | 'PCT_TARGET' | 'TREND' | 'AVG2' | 'MANUAL';
 export type DeptMethod =
@@ -78,6 +78,21 @@ export const historyOf = (history: readonly PlanHistory[], year: number): PlanHi
 
 // ---------------------------------------------------------------- branch year
 
+/**
+ * Suggested number of a level KPI (average, ratio): last year's target, or last year's actual where that is better. A
+ * level does not grow by x%: 98% + 10% means nothing. Kept at 2 decimals, rounded to the better side.
+ */
+function suggestLevel(prev: PlanHistory | undefined, direction: PlanDirection): number | null {
+  const values = [prev?.target, prev?.actual].filter((v): v is number => v != null);
+  if (!values.length) {
+    return null;
+  }
+  const lower = direction === 'LOWER_BETTER';
+  const best = direction === 'ON_TARGET' ? values[0] : (lower ? Math.min : Math.max)(...values);
+  const cents = Math.round(best * 1e6) / 1e4;
+  return (lower ? Math.floor(cents) : Math.ceil(cents)) / 100;
+}
+
 /** Suggested branch number for the year after `prevYear`; null when the method has no data (or MANUAL). */
 export function suggestBranch(
   history: readonly PlanHistory[],
@@ -86,7 +101,11 @@ export function suggestBranch(
   pct: number,
   direction: PlanDirection,
   step: number,
+  aggregation: PlanAggregation = 'SUM',
 ): number | null {
+  if (method !== 'MANUAL' && (aggregation === 'AVG' || aggregation === 'RATIO')) {
+    return suggestLevel(historyOf(history, prevYear), direction);
+  }
   const sign = direction === 'LOWER_BETTER' ? -1 : 1;
   const prev = historyOf(history, prevYear);
   const before = historyOf(history, prevYear - 1);
@@ -226,10 +245,6 @@ export function splitDepartments(
   return distribute(total, weights, step);
 }
 
-/** D4: an average / ratio KPI follows each department's own last-year target, else the branch number. */
-export const suggestAverage = (total: number, dept: DeptBasis, prevYear: number): number =>
-  historyOf(dept.history, prevYear)?.target ?? total;
-
 // ---------------------------------------------------------------- quarters
 
 /** Splits a SUM year number over the 4 quarters by last year's quarter shape (or two years, or evenly). */
@@ -298,3 +313,19 @@ export function splitMonths(
 /** Year the plan menu opens: next year from October (the BM sets it up in Q4), else the current year. */
 export const defaultPlanYear = (today: Date): number =>
   today.getMonth() >= 9 ? today.getFullYear() + 1 : today.getFullYear();
+
+/** Whole-number parts (%) of the periods in their year, adding up to 100 (largest remainder); nulls without a total. */
+export function shares(values: (number | null)[]): (number | null)[] {
+  const total = values.reduce<number>((s, v) => s + (v ?? 0), 0);
+  if (!(total > 0)) {
+    return values.map(() => null);
+  }
+  const exact = values.map((v) => (100 * (v ?? 0)) / total);
+  const parts = exact.map(Math.floor);
+  const order = exact.map((v, i) => ({ i, r: v - Math.floor(v) })).sort((a, b) => b.r - a.r);
+  const missing = 100 - parts.reduce((s, v) => s + v, 0);
+  for (let k = 0; k < missing; k++) {
+    parts[order[k].i]++;
+  }
+  return parts;
+}

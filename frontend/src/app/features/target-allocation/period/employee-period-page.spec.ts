@@ -120,10 +120,12 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('h1')?.textContent).toContain('Theo dõi chỉ tiêu tháng 12/2026');
     expect(page.querySelector('.strip')?.textContent).toContain('29% · ngày 9/31');
     expect(page.querySelector('.kpi .badge')?.textContent).toContain('Chậm tiến độ');
-    expect(page.querySelector('.glossary')?.textContent).toContain('TĐ chuẩn');
+    expect(page.querySelector('.glossary')?.textContent).toContain(
+      'Tiến độ chuẩn = ngày đã qua ÷ ngày của kỳ',
+    );
     const rows = page.querySelectorAll('.people tbody tr');
     expect(rows[0].textContent).toContain('Trần Thị Bình');
-    expect(rows[0].textContent).toContain('Nguy cơ không HT');
+    expect(rows[0].textContent).toContain('Nguy cơ không đạt');
     expect(page.querySelector('app-employee-period-chart')).not.toBeNull();
   });
 
@@ -149,7 +151,9 @@ describe('EmployeePeriodPageComponent', () => {
     type(cells[0], '3');
     button('Lưu điều chỉnh').click();
     fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('tổng KH mới phải bằng 12');
+    expect(page.querySelector('.field-error')?.textContent).toContain(
+      'tổng chỉ tiêu mới phải bằng 12',
+    );
 
     type(cells[1], '9');
     button('Lưu điều chỉnh').click();
@@ -164,6 +168,28 @@ describe('EmployeePeriodPageComponent', () => {
       { kpiId: 'k1', employeeId: 'e2', value: 9 },
     ]);
     expect(page.querySelector('.message')?.textContent).toContain('Đã lưu điều chỉnh 2 ô');
+  });
+
+  it('shows rounded money with its unit in words and keeps the full number to edit', () => {
+    create(
+      period({
+        kpis: [
+          {
+            ...acc,
+            unit: 'VND',
+            target: 12_345_600_000,
+            departmentTarget: 12_345_600_000,
+            employees: [{ ...acc.employees[0], target: 12_345_600_000 }],
+          },
+        ],
+      }),
+    );
+    expect(page.querySelector('.kpi')?.textContent).toContain('12.346');
+    expect(page.querySelector('.kpi')?.textContent).toContain('triệu đồng');
+
+    button('Điều chỉnh giao chỉ tiêu').click();
+    fixture.detectChanges();
+    expect(page.querySelector<HTMLInputElement>('input.cell')?.value).toBe('12.345,6');
   });
 
   it('shows the API error when saving fails', () => {
@@ -239,7 +265,7 @@ describe('EmployeePeriodChartComponent', () => {
     const fixture = TestBed.createComponent(EmployeePeriodChartComponent);
     const model: PeriodChartModel = {
       title: 'KPI · KH và TH',
-      sub: 'ĐVT: TK',
+      sub: 'Đơn vị: TK',
       hint: 'gợi ý',
       legend: { target: 'KH', actual: 'TH', future: 'Chưa tới' },
       aria: 'biểu đồ',

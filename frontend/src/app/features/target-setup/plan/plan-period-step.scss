@@ -1,0 +1,8 @@
+.scope > .actions {
+  grid-column: unit-end / left;
+}
+.scope-done {
+  grid-column: done;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

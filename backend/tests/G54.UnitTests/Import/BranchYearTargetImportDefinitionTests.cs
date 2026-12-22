@@ -22,7 +22,7 @@ namespace G54.UnitTests.Import;
 /// backend/tests/G54.UnitTests/Import/Fixtures/KPI_Chi_nhanh_2025_chuan_hoa.xlsx) and small synthetic fixtures for the paths that need
 /// specific DB state (partial commit, ACTIVE block, needs-review, access control).
 /// </summary>
-public sealed class BranchYearTargetImportDefinitionTests
+public sealed partial class BranchYearTargetImportDefinitionTests
 {
     private const int SampleKpiRowCount = 28;
 
@@ -154,7 +154,7 @@ public sealed class BranchYearTargetImportDefinitionTests
     private static async Task<TargetImportCommitResultDto> CommitSampleAsync(TargetImportService service, Guid branchId, int year)
     {
         using var stream = OpenSampleFile();
-        return await service.CommitAsync(branchId, year, "sample.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+        return await service.CommitAsync(branchId, year, "sample.xlsx", stream, false, Guid.NewGuid(), CancellationToken.None);
     }
 
     /// <summary>A minimal workbook in the head-office layout (header on row 4) with one data row per (code, unit, year value).</summary>
@@ -221,7 +221,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         var f = await CreateAsync();
         using var stream = FilledTemplate(2026, ("KPI_NEW_CUST", "KH", 1200), ("KPI_ACC_OPEN", "TK", Blank.Value));
 
-        var result = await f.Service.CommitAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+        var result = await f.Service.CommitAsync(f.BranchId, 2026, "mau.xlsx", stream, false, Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal((1, 0), (result.Committed, result.Skipped));
         Assert.Equal(1200m, (await f.Db.TargetAssignments.SingleAsync()).TargetValue);
@@ -237,7 +237,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         var result = await f.Service.PreviewAsync(f.BranchId, 2030, "mau.xlsx", preview, Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(1, result.Summary.Create);
-        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.CommitAsync(f.BranchId, 2030, "mau.xlsx", commit, Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Service.CommitAsync(f.BranchId, 2030, "mau.xlsx", commit, false, Guid.NewGuid(), CancellationToken.None));
         Assert.Empty(f.Db.TargetAssignments);
     }
 
@@ -491,7 +491,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         var f = await CreateAsync();
         using var file = BuildWorkbook(2026, ("KPI_NFI", "VND", "6000000000"), ("KPI_DOES_NOT_EXIST", "VND", "100"));
 
-        var result = await f.Service.CommitAsync(f.BranchId, 2026, "partial.xlsx", file, Guid.NewGuid(), CancellationToken.None);
+        var result = await f.Service.CommitAsync(f.BranchId, 2026, "partial.xlsx", file, false, Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(1, result.Committed);
         Assert.Equal(1, result.Skipped);
@@ -507,7 +507,7 @@ public sealed class BranchYearTargetImportDefinitionTests
         using var file = BuildWorkbook(2026, ("KPI_DOES_NOT_EXIST", "VND", "100"));
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => f.Service.CommitAsync(f.BranchId, 2026, "invalid.xlsx", file, Guid.NewGuid(), CancellationToken.None));
+            () => f.Service.CommitAsync(f.BranchId, 2026, "invalid.xlsx", file, false, Guid.NewGuid(), CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetImportNoValidRows, ex.ErrorCode);
         Assert.Equal(422, ex.StatusCode);
         Assert.Empty(f.Db.AuditLogs);

@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -5,6 +6,7 @@ using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetAssignment;
 using G54.BLL.Services;
+using G54.BLL.Services.Import.BranchYearTarget;
 using G54.DAL;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
@@ -216,6 +218,108 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
             .ToListAsync();
         Assert.Equal(10, statuses.Count);
         Assert.All(statuses, s => Assert.Equal(TargetAssignmentStatus.Active, s));
+    }
+
+    /// <summary>
+    /// The parent FK is RESTRICT and nothing in the in-memory provider checks it: an import that clears proposed department
+    /// numbers and takes a KPI out with its quarters and months must delete in an order the database accepts, and a commit
+    /// that fails must leave the plan as it was.
+    /// </summary>
+    [PostgresFact]
+    public async Task Import_ClearsProposedDepartmentsAndRemovesKpis_InOneTransaction()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var year = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2033", Name = "2033", PeriodType = PeriodType.Year, Status = PeriodStatus.Open, StartDate = new(2033, 1, 1), EndDate = new(2033, 12, 31), UpdatedAt = now };
+        var quarter = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2033-Q1", Name = "Q1", PeriodType = PeriodType.Quarter, ParentPeriodId = year.Id, Status = PeriodStatus.Open, StartDate = new(2033, 1, 1), EndDate = new(2033, 3, 31), UpdatedAt = now };
+        var month = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2033-01", Name = "T1", PeriodType = PeriodType.Month, ParentPeriodId = quarter.Id, Status = PeriodStatus.Open, StartDate = new(2033, 1, 1), EndDate = new(2033, 1, 31), UpdatedAt = now };
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.Add(quarter);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.Add(month);
+        var groupId = (await db.KpiDefinitions.SingleAsync(k => k.Id == _kpiId)).KpiGroupId;
+        var dropped = new KpiDefinition { Id = Guid.NewGuid(), KpiGroupId = groupId, Code = "PG-DROP", Name = "Drop", Unit = "VND", AggregationType = KpiAggregationType.Sum, Direction = KpiDirection.HigherBetter, Status = KpiStatus.Active, UpdatedAt = now };
+        db.KpiDefinitions.Add(dropped);
+        await db.SaveChangesAsync();
+
+        TargetAssignment Row(Guid kpiId, Guid departmentId, EvaluationPeriod period, decimal value, Guid? parentId, TargetSplitDimension? split) => new()
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = departmentId,
+            KpiDefinitionId = kpiId,
+            EvaluationPeriodId = period.Id,
+            ParentAssignmentId = parentId,
+            SplitDimension = split,
+            TargetValue = value,
+            ValueSource = TargetValueSources.Suggested,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+            CreatedAt = now,
+            AssignedAt = now,
+            EffectiveFrom = period.StartDate,
+        };
+        foreach (var kpiId in new[] { _kpiId, dropped.Id })
+        {
+            var branchYear = Row(kpiId, _branchId, year, 400m, null, null);
+            var branchQuarter = Row(kpiId, _branchId, quarter, 100m, branchYear.Id, TargetSplitDimension.Period);
+            var deptYear = Row(kpiId, _deptA, year, 400m, branchYear.Id, TargetSplitDimension.Org);
+            var deptQuarter = Row(kpiId, _deptA, quarter, 100m, deptYear.Id, TargetSplitDimension.Period);
+            db.TargetAssignments.AddRange(
+                branchYear, branchQuarter, deptYear, deptQuarter,
+                Row(kpiId, _branchId, month, 30m, branchQuarter.Id, TargetSplitDimension.Period),
+                Row(kpiId, _deptA, month, 30m, deptQuarter.Id, TargetSplitDimension.Period));
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        async Task ImportAsync(decimal value)
+        {
+            using var workbook = new XLWorkbook();
+            var sheet = workbook.Worksheets.Add("KPI");
+            string[] cells = ["Mã KPI", "Đơn vị", "Năm 2033"];
+            for (var i = 0; i < cells.Length; i++)
+            {
+                sheet.Cell(1, i + 1).Value = cells[i];
+            }
+
+            (sheet.Cell(2, 1).Value, sheet.Cell(2, 2).Value, sheet.Cell(2, 3).Value) = ("PG-SUM", "VND", value);
+            using var file = new MemoryStream();
+            workbook.SaveAs(file);
+            file.Position = 0;
+            var uow = new UnitOfWork(db);
+            var import = new TargetImportService(
+                uow, db, new BranchYearTargetImportDefinition(uow, new AdminPermissions()), new BranchYearTargetCommitter(uow),
+                new TargetSetupService(uow, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService()),
+                Microsoft.Extensions.Options.Options.Create(new SystemParametersOptions()), TimeProvider.System);
+            try
+            {
+                await import.CommitAsync(_branchId, 2033, "giao.xlsx", file, true, _adminAccount, CancellationToken.None);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        Task<List<TargetAssignment>> StoredAsync() =>
+            db.TargetAssignments.AsNoTracking().Where(t => t.EffectiveFrom.Year == 2033).ToListAsync();
+
+        // numeric(18,4) refuses the number: nothing of the commit is kept, the KPI to remove included
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => ImportAsync(1_000_000_000_000_000m));
+        Assert.Equal(12, (await StoredAsync()).Count);
+
+        await ImportAsync(500m);
+
+        var stored = await StoredAsync();
+        Assert.All(stored, r => Assert.Equal(_kpiId, r.KpiDefinitionId));
+        var branch = stored.Single(r => r.ParentAssignmentId == null);
+        Assert.Equal((500m, TargetValueSources.Imported), (branch.TargetValue, branch.ValueSource));
+        var department = stored.Single(r => r.SplitDimension == TargetSplitDimension.Org);
+        Assert.Equal((0m, TargetValueSources.Empty), (department.TargetValue, department.ValueSource));
+        Assert.Equal(4, stored.Count); // the branch quarter and its month stay, the department's are gone
     }
 
     /// <summary>

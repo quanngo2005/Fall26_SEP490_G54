@@ -152,7 +152,7 @@ describe('EmployeePlanListPageComponent', () => {
     );
     create();
     const banner = page.querySelector('.revision') as HTMLElement;
-    expect(banner.textContent).toContain('BM phiên bản #3 "Dời Q4": Thị trường chậm');
+    expect(banner.textContent).toContain('Phiên bản #3 "Dời Q4": Thị trường chậm');
     expect(banner.textContent).toContain('Cần chia lại cho nhân viên');
     buttonWith('Chia lại').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'revision']);
@@ -168,7 +168,7 @@ describe('EmployeePlanListPageComponent', () => {
     expect(rows[0].textContent).toContain('Đang áp dụng');
     expect(rows[0].textContent).toContain('Đã gửi');
     expect(rows[1].textContent).toContain('Chưa phát hành');
-    expect(rows[2].textContent).toContain('BM đổi số');
+    expect(rows[2].textContent).toContain('Chi nhánh đổi số');
     expect(rows[2].textContent).toContain('Đã phát hành');
   });
 
@@ -268,7 +268,7 @@ describe('EmployeePlanListPageComponent', () => {
   it('asks to wait for the BM on an unpublished year', () => {
     create();
     openRow(1);
-    expect(page.querySelector('.summary')?.textContent).toContain('Chờ BM phát hành');
+    expect(page.querySelector('.summary')?.textContent).toContain('Chờ chi nhánh phát hành');
     expect(page.querySelectorAll('tbody tr')[1].querySelector('.button')).toBeNull();
   });
 

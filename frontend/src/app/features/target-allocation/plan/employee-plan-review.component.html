@@ -1,20 +1,11 @@
 @let r = localization.employeePlan.review;
 @let tb = localization.employeePlan.balance;
 @let k = kpiRows();
-<header class="head">
-  <h3 [class.ok]="ready()">
-    {{ready() ? r.readyTitle : r.openTitle.replace('{n}', '' + k.open.length)}}
-  </h3>
-  <p>
-    {{ready()
-        ? r.readyBody.replace('{kpis}', '' + k.matched.length).replace('{n}', '' + rows().length)
-        : r.openBody}}
-  </p>
-</header>
-
+@if (k.open.length) {
+  <h2>{{r.openTitle.replace('{n}', '' + k.open.length)}}</h2>
+}
 @for (o of k.open; track o.kpi.kpiId) {
   <div class="issue">
-    <i class="dot" data-tone="err"></i>
     <span class="name">
       <code>{{o.kpi.code}}</code>
       <small>{{o.kpi.name}}</small>
@@ -51,7 +42,6 @@
 
 @if (k.matched.length) {
   <div class="issue matched">
-    <i class="dot" data-tone="ok"></i>
     <span class="name">{{r.matched.replace('{n}', '' + k.matched.length)}}</span>
     @if (showMatched()) {
       <small class="what">{{k.matched.join(', ')}}</small>
@@ -62,7 +52,7 @@
   </div>
 }
 
-<h3 class="sub">{{r.receives}}</h3>
+<h2>{{r.receives}}</h2>
 <div class="table-wrap">
   <table class="people" [attr.aria-label]="r.tableAria">
     <thead>
@@ -103,7 +93,6 @@
 }
 
 <div class="actions">
-  <button type="button" class="button button-secondary" (click)="back.emit()">{{r.back}}</button>
   <span class="grow"></span>
   @if (!store.isSent()) {
     @if (!ready()) {

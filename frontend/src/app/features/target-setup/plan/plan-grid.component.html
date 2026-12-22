@@ -1,21 +1,4 @@
 <div class="grid" (mouseup)="onMouseUp()" (mouseleave)="onMouseUp()">
-  <div class="grid-fbar">
-    <span class="grid-name" [attr.aria-label]="localization.targetPlan.grid.activeCellAria">
-      {{activeCell() ? address()(activeCell()!.row, activeCell()!.col) : ''}}
-    </span>
-    <span class="grid-fx" [attr.title]="fxHelp()" tabindex="0">fx</span>
-    <input
-      class="grid-formula"
-      autocomplete="off"
-      [attr.aria-label]="localization.targetPlan.grid.formulaAria"
-      [value]="formulaText()"
-      [readOnly]="!activeCell()?.cell?.edit"
-      [placeholder]="activeCell()?.cell?.edit ? fxHint() : ''"
-      (input)="onFormulaInput($any($event.target).value)"
-      (keydown.enter)="commitFormula()"
-    />
-  </div>
-
   <div
     #scroller
     class="grid-scroll"
@@ -26,27 +9,46 @@
     (copy)="onCopy($event)"
     (paste)="onPaste($event)"
   >
-    <table class="grid-table">
-      <thead>
+    <table class="grid-table" [style.min-width.px]="minWidth()" [style.--grid-tracks]="tracks()">
+      <colgroup>
+        @for (col of shown(); track col.key; let first = $first) {
+          <col [style.width.px]="first ? null : col.width" />
+        }
+      </colgroup>
+      <thead [class.two-lines]="groups().length">
+        @if (groups().length) {
+          <tr>
+            @for (group of groups(); track group.key; let c = $index) {
+              <th
+                [attr.colspan]="group.span"
+                [attr.scope]="group.label ? 'colgroup' : null"
+                [class.grouped]="group.label"
+                [class.ed-h]="group.plan"
+                [class.fz]="group.column.frozen"
+                [style.left.px]="group.column.frozen ? 0 : null"
+              >
+                {{group.label}}
+              </th>
+            }
+          </tr>
+        }
         <tr>
-          @for (col of columns(); track col.key; let c = $index) {
+          @for (col of shown(); track col.key; let c = $index) {
             <th
               scope="col"
               [class.num]="col.numeric"
               [class.fz]="col.frozen"
-              [class.ed-h]="col.editable && !col.toggleable"
-              [class.sub-col]="col.subCol"
+              [class.ed-h]="col.editable"
               [class.locked-col]="col.locked"
               [style.left.px]="col.frozen ? frozenLeft()[c] : null"
-              [style.min-width.px]="col.width"
-              [style.max-width.px]="col.width"
+              [attr.title]="col.hint ?? null"
             >
-              @if (col.toggleable) {
-                <button type="button" class="col-toggle" (click)="headerClick.emit(col)">
-                  {{col.label}}
-                </button>
-              } @else {
-                {{col.label}}
+              @for (item of col.legend ?? []; track item.label) {
+                <span class="key"><i [style.background]="item.color"></i>{{item.label}}</span>
+              }
+              {{col.label}}
+              @if (col.locked) {
+                <span aria-hidden="true">🔒</span>
               }
             </th>
           }
@@ -54,18 +56,32 @@
       </thead>
       <tbody>
         @for (item of view(); track item.row.id) {
-          @if (item.row.band) {
+          @if (item.row.band !== undefined) {
             <tr class="band">
-              <td [attr.colspan]="columns().length">
+              <td [attr.colspan]="shown().length">
                 <span class="band-text">{{item.row.band}}</span>
+              </td>
+            </tr>
+          } @else if (item.row.slot !== undefined) {
+            <tr class="slot">
+              <td [attr.colspan]="shown().length">
+                <div class="slot-inner" [class.wide]="item.row.wide">
+                  <ng-container
+                    [ngTemplateOutlet]="slot() ?? null"
+                    [ngTemplateOutletContext]="{ $implicit: item.row }"
+                  />
+                </div>
               </td>
             </tr>
           } @else {
             <tr
               [class.picked]="item.row.id === pickedRow()"
-              [class]="item.row.kind ? 'row-total row-' + item.row.kind : ''"
+              [class.is-open]="item.row.open"
+              [class]="item.row.kind ? 'row-' + item.row.kind : ''"
+              [attr.data-row]="item.row.id"
+              [attr.aria-expanded]="item.row.open ?? null"
             >
-              @for (col of columns(); track col.key; let c = $index) {
+              @for (col of shown(); track col.key; let c = $index) {
                 @let x = cellOf(item.row, col);
                 <td
                   [attr.data-r]="item.r"
@@ -73,71 +89,71 @@
                   [class.num]="col.numeric"
                   [class.fz]="col.frozen"
                   [class.ed]="x.edit"
-                  [class.sub-col]="col.subCol"
                   [class.locked-col]="col.locked"
                   [class.in-rng]="inRange(item.r, c)"
                   [class.act]="isActive(item.r, c)"
-                  [class]="'tone-' + (x.tone ?? (x.edit ? 'user' : 'ro'))"
+                  [class]="
+                    'tone-' +
+                    (x.tone ?? (x.edit ? 'user' : 'ro')) +
+                    (c === 0 && item.row.level ? ' level-' + item.row.level : '')
+                  "
                   [style.left.px]="col.frozen ? frozenLeft()[c] : null"
                   [attr.title]="x.title ?? null"
                   (mousedown)="onMouseDown($event, item.r, c)"
                   (mouseenter)="onMouseEnter(item.r, c)"
                   (dblclick)="startEdit()"
                 >
-                  @if (editing()?.pos?.r === item.r && editing()?.pos?.c === c) {
+                  @if (editing()?.rowId === item.row.id && editing()?.colKey === col.key) {
                     <input
                       #editor
                       class="grid-editor"
                       [value]="editing()!.text"
-                      [attr.aria-label]="address()(item.row, col)"
+                      [attr.aria-label]="col.label"
                       (input)="onEditorInput($any($event.target).value)"
                       (keydown)="onEditorKey($event)"
                       (blur)="onEditorBlur()"
                     />
-                  } @else if (x.badge) {
-                    <span class="badge" [class]="'badge-' + x.badge.tone">{{x.badge.text}}</span>
+                  } @else if (x.bars) {
+                    <span class="bars" aria-hidden="true">
+                      @for (value of x.bars; track $index) {
+                        <i
+                          [style.width.%]="barWidth(value, x.bars)"
+                          [style.background]="col.legend?.[$index]?.color"
+                        ></i>
+                      }
+                    </span>
+                  } @else if (x.remove) {
+                    <button
+                      type="button"
+                      class="remove"
+                      [attr.title]="x.remove"
+                      [attr.aria-label]="x.remove"
+                      (click)="removeRow.emit(item.row)"
+                    >
+                      ✕
+                    </button>
                   } @else {
                     <span class="cell-line">
-                      @if (canRemoveRow() && c === 0 && !item.row.kind) {
-                        <button
-                          type="button"
-                          style="
-                            border: 0;
-                            background: transparent;
-                            color: #b91c1c;
-                            font-size: 15px;
-                            font-weight: 700;
-                            line-height: 1;
-                            cursor: pointer;
-                            padding: 2px 4px;
-                            border-radius: 4px;
-                            flex-shrink: 0;
-                          "
-                          title="Xoá dòng này"
-                          aria-label="Xoá dòng này"
-                          (mousedown)="$event.stopPropagation()"
-                          (click)="$event.stopPropagation(); removeRow.emit(item.row)"
-                        >
-                          ×
-                        </button>
+                      @if (c === 0 && item.row.open !== undefined) {
+                        <i class="arrow" [class.down]="item.row.open" aria-hidden="true"></i>
                       }
                       @if (x.locked) {
                         <span class="cell-lock" aria-hidden="true">🔒</span>
                       }
-                      @if (x.missing) {
-                        <span class="dot" [attr.title]="localization.targetPlan.notEntered"></span>
+                      <span class="cell-text" [class.strong]="x.strong">{{x.text}}</span>
+                      @if (x.tone === 'empty' && !x.text) {
+                        <span class="enter">{{localization.targetPlan.enter}}</span>
                       }
-                      <span class="cell-text">{{x.text}}</span>
-                      @if (x.delta) {
+                      @if (col.deltas && x.text) {
                         <span
                           class="delta"
-                          [class.up]="x.delta.good"
-                          [class.down]="!x.delta.good"
-                          >{{x.delta.text}}</span
+                          [class.up]="x.delta?.good"
+                          [class.down]="x.delta && !x.delta.good"
+                          >{{x.delta?.text}}</span
                         >
                       }
                       @if (x.sub) {
-                        <small class="sub">{{x.sub}}</small>
+                        <small class="sub" [attr.title]="x.sub">{{x.sub}}</small>
                       }
                     </span>
                   }

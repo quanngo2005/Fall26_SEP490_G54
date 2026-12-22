@@ -166,7 +166,11 @@ thead th {
   cursor: pointer;
 }
 .plan-foot {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
   .reason {
     flex: 1 1 260px;
     min-width: 0;

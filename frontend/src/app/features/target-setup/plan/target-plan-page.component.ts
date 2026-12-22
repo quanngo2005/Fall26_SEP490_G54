@@ -1,4 +1,14 @@
-import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  Injector,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -32,7 +42,8 @@ import { PlanQuarterComponent } from './plan-quarter.component';
 import { PlanAddKpiModalComponent } from './plan-add-kpi-modal.component';
 import { PlanProgressComponent } from './plan-progress.component';
 import { PlanVersionReviewComponent } from './plan-version-review.component';
-import { PlanFilter, PlanView, PlanYearComponent } from './plan-year.component';
+import { PlanFilter, PlanView } from './plan-step';
+import { PlanYearComponent } from './plan-year.component';
 import { TargetPlanStore } from './target-plan.store';
 
 type PlanStep = 'year' | 'quarter' | 'month' | 'publish';
@@ -79,6 +90,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   private readonly targetApi = inject(TargetAssignmentService);
   private readonly planApi = inject(TargetPlanService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   private readonly yearCards = viewChild(PlanYearComponent);
   private readonly quarterCards = viewChild(PlanQuarterComponent);
@@ -106,6 +118,10 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   /** Saved version to open once the plan is loaded (`?version=` from the plan list). */
   private pendingVersion: string | null = null;
 
+  protected readonly views = ['kpi', 'dept'] as const;
+  /** Quarter whose months are on screen (0-3). */
+  protected readonly quarter = signal(0);
+
   protected readonly stepIds: readonly PlanStep[] = ['year', 'quarter', 'month', 'publish'];
   protected readonly branchMethods = BRANCH_METHODS;
   protected readonly deptMethods = DEPT_METHODS;
@@ -118,6 +134,14 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     this.localization.targetPlan.title.replace('{year}', `${this.yearParam() ?? ''}`),
   );
   protected readonly hasPlan = computed(() => (this.store.plan()?.status ?? 'NONE') !== 'NONE');
+  /** The steps are on screen: not the progress of a published plan. */
+  protected readonly showsSteps = computed(
+    () => !this.store.isPublished() || this.mode() === 'plan' || this.store.isVersion(),
+  );
+  /** A department has KPIs: suggestions share the branch numbers out. */
+  protected readonly sharesOut = computed(() =>
+    this.store.kpis().some((k) => this.store.deptCells(k).length > 0),
+  );
   protected readonly counts = this.store.counts;
   protected readonly yearDone = computed(
     () => this.counts().kpis > 0 && this.counts().yearDone === this.counts().kpis,
@@ -167,6 +191,20 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     };
   });
 
+  protected readonly quarterTabs = computed(() => {
+    this.store.version();
+    const rows = this.store
+      .kpis()
+      .flatMap((kpi) => this.store.quarterScopes(kpi).map((scope) => ({ kpi, scope })));
+    return [0, 1, 2, 3].map((q) => ({
+      q,
+      missing: rows.filter((r) => !this.store.monthQuarterEntered(r.kpi, r.scope, q)).length,
+      locked:
+        this.store.isQuarterLocked(q + 1) ||
+        [1, 2, 3].every((m) => this.store.isMonthLocked(q * 3 + m)),
+    }));
+  });
+
   protected readonly segments = computed(() => {
     const t = this.localization.targetPlan.filter;
     const c = this.counts();
@@ -195,7 +233,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     return s === 'quarter'
       ? this.store.suggestedQuarterCount()
       : s === 'month'
-        ? this.store.monthClearCount(() => true)
+        ? this.store.monthClearCount()
         : this.counts().suggested;
   });
 
@@ -371,18 +409,19 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
     }
     this.step.set(step);
     this.filter.set('all');
+    this.menu.set(null);
     if (step === 'publish') {
       if (!this.store.isVersion()) {
         this.loadSetup();
       }
     } else {
-      queueMicrotask(() => this.openFirstPending());
+      this.openFirstPending();
     }
   }
 
-  protected toggleView(): void {
-    this.view.update((v) => (v === 'kpi' ? 'dept' : 'kpi'));
-    queueMicrotask(() => this.openFirstPending());
+  protected setView(view: PlanView): void {
+    this.view.set(view);
+    this.openFirstPending();
   }
 
   private activeStepCards() {
@@ -395,7 +434,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   }
 
   private openFirstPending(): void {
-    this.activeStepCards()?.openFirstPending();
+    afterNextRender(() => this.activeStepCards()?.openFirstPending(), { injector: this.injector });
   }
 
   protected expandAll(): void {
@@ -430,20 +469,18 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   }
 
   protected clearSuggested(): void {
-    const s = this.step();
-    const n =
-      s === 'month'
-        ? this.store.clearMonths(() => true)
-        : s === 'quarter'
-          ? this.store.clearSuggestedQuarters()
-          : this.store.clearSuggestedYear();
+    const t = this.localization.targetPlan;
+    const n = this.suggestedCount();
+    if (this.step() === 'month') {
+      this.store.clearMonths();
+    } else if (this.step() === 'quarter') {
+      this.store.clearSuggestedQuarters();
+    } else {
+      this.store.clearSuggestedYear();
+    }
     this.store.notify(
       'ok',
-      n
-        ? s === 'month'
-          ? this.localization.targetPlan.monthStep.cleared.replace('{n}', `${n * 3}`)
-          : this.localization.targetPlan.cleared.replace('{n}', `${n}`)
-        : this.localization.targetPlan.nothingToClear,
+      (this.step() === 'month' ? t.monthStep.cleared : t.cleared).replace('{n}', `${n}`),
     );
   }
 
@@ -508,6 +545,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   protected onImported(): void {
     this.showImport.set(false);
+    this.store.forgetUndo();
     this.load();
   }
 

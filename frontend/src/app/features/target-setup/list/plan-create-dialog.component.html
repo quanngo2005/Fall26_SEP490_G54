@@ -46,6 +46,7 @@
           [year]="year()"
           [needed]="importing"
           (checked)="file.set($event)"
+          (blocked)="fileBlocked.set($event)"
         />
       }
       @if (error(); as message) {
@@ -59,7 +60,7 @@
       <button
         type="button"
         class="button button-primary"
-        [disabled]="!ready() || saving() || (importing && !file())"
+        [disabled]="!ready() || saving() || fileBlocked() || (importing && !file())"
         (click)="submit()"
       >
         {{submitLabel()}}

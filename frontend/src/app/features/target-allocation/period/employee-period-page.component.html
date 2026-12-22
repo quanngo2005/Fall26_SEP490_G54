@@ -284,9 +284,9 @@
                             {{t.note.edit
                                 .replace(
                                   '{sum}',
-                                  show(balance().get(k.kpiId)?.total ?? k.target, k)
+                                  exact(balance().get(k.kpiId)?.total ?? k.target, k)
                                 )
-                                .replace('{total}', show(k.target, k))}}
+                                .replace('{total}', exact(k.target, k))}}
                           } @else if (ended()) {
                             {{t.note.ended.replace('{date}', date(d.period.endDate))}}
                             {{t.note.sort}}
@@ -436,7 +436,7 @@
                                   @let b = balance().get(k.kpiId);
                                   <td class="nr">{{show(k.target, k)}}</td>
                                   <td class="nr" [attr.data-tone]="b?.ok === false ? 'err' : 'ok'">
-                                    {{show(b?.total ?? k.target, k)}} / {{show(k.target, k)}}
+                                    {{exact(b?.total ?? k.target, k)}} / {{exact(k.target, k)}}
                                   </td>
                                   <td class="nr"></td>
                                 } @else {

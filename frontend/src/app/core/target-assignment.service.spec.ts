@@ -65,10 +65,20 @@ describe('TargetAssignmentService', () => {
     const request = http.expectOne((r) => r.url === `${url}/import/commit` && r.method === 'POST');
     expect(request.request.params.get('branchId')).toBe('b1');
     expect(request.request.params.get('year')).toBe('2026');
-    expect(request.request.body instanceof FormData).toBeTrue();
+    const body = request.request.body as FormData;
+    expect((body.get('file') as File).name).toBe('kpi.xlsx');
+    expect(body.get('removeKpisNotInFile')).toBe('false');
     request.flush({ success: true, status: 201, data: { committed: 5, skipped: 1 } });
 
     expect(result).toEqual({ committed: 5, skipped: 1 } as never);
+  });
+
+  it('asks the commit to take the KPIs that are not in the file out of the plan', () => {
+    service.importCommit('b1', 2026, new File(['x'], 'kpi.xlsx'), true).subscribe();
+
+    const request = http.expectOne((r) => r.url === `${url}/import/commit`);
+    expect((request.request.body as FormData).get('removeKpisNotInFile')).toBe('true');
+    request.flush({ success: true, status: 201, data: { committed: 1, skipped: 0 } });
   });
 
   it('reads the import setup state for a branch and year', () => {

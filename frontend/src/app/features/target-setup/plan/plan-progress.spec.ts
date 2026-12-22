@@ -144,6 +144,43 @@ describe('PlanProgressComponent', () => {
     expect(fixture.nativeElement.querySelector('.lock')).not.toBeNull();
   });
 
+  it('sums the KPIs up and writes the unit in words', () => {
+    const tiles = Array.from(
+      fixture.nativeElement.querySelectorAll('.tile') as NodeListOf<HTMLElement>,
+    ).map((tile) => tile.textContent?.replace(/\s+/g, ' ').trim());
+    expect(tiles).toEqual([
+      'Tổng số KPI1',
+      'Đạt từ 100%0 / 1',
+      'Chưa đạt1',
+      'Tiến độ trung bình95%',
+    ]);
+
+    const accounts = plan();
+    accounts.kpis[0].unit = 'TK';
+    fixture.componentRef.setInput('plan', accounts);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.unit-pill').textContent).toBe('tài khoản');
+  });
+
+  it('filters the KPIs by result and by text', () => {
+    const buttons = fixture.nativeElement.querySelectorAll(
+      '.seg-filter button',
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(buttons[1].textContent).toContain('Đạt từ 100% (0)');
+    buttons[1].click();
+    fixture.detectChanges();
+    expect(text()).toContain('Không có mục nào khớp bộ lọc.');
+    buttons[2].click();
+    fixture.detectChanges();
+    expect(text()).toContain('MO_THE');
+
+    const search = fixture.nativeElement.querySelector('input[type=search]') as HTMLInputElement;
+    search.value = 'khác';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(text()).not.toContain('MO_THE');
+  });
+
   it('drills into a quarter and back to the year', () => {
     const quarter = fixture.nativeElement.querySelector('thead th button') as HTMLButtonElement;
     quarter.click();

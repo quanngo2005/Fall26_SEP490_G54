@@ -30,6 +30,8 @@ import {
   MoneyUnit,
   scaleOf,
   toInput,
+  toShown,
+  unitName,
 } from '../../target-setup/plan/plan-number';
 
 export type BalanceMethod = 'KEEP_OWN' | 'PROPORTIONAL' | 'PREV_ACTUAL';
@@ -91,6 +93,7 @@ export class EmployeePlanStore {
   readonly plan = signal<EmployeePlan | null>(null);
   readonly saving = signal(false);
   readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  private messageTimer?: ReturnType<typeof setTimeout>;
   readonly prefs = signal<EmployeePlanPrefs>(this.readPrefs());
   /** Bumped after every change so the grids re-read their cells. */
   readonly version = signal(0);
@@ -215,32 +218,6 @@ export class EmployeePlanStore {
     }
   }
 
-  /** Remove all KPI rows from an employee (clears every assigned value for that employee). */
-  removeAllKpisFromEmployee(employeeId: string): void {
-    const toClear: EmployeePlanCellInput[] = [];
-    let removedAny = false;
-    for (const kpi of this.kpis()) {
-      const idx = kpi.employees.findIndex((e) => e.employeeId === employeeId);
-      if (idx < 0) {
-        continue;
-      }
-      this.cacheHistory(kpi.kpiId, employeeId, kpi.employees[idx].history);
-      if (kpi.employees[idx].year.value !== null) {
-        toClear.push({ kpiId: kpi.kpiId, employeeId, value: null, source: null });
-      }
-      kpi.employees.splice(idx, 1);
-      removedAny = true;
-    }
-    if (!removedAny) {
-      return;
-    }
-    if (toClear.length) {
-      this.saveCells(toClear);
-    } else {
-      this.version.update((v) => v + 1);
-    }
-  }
-
   /** Employees with no number: they are not assigned the KPI (not an error). */
   missing(kpi: EmployeePlanKpi): string[] {
     return kpi.employees.filter((e) => e.year.value === null).map((e) => e.employeeId);
@@ -288,6 +265,17 @@ export class EmployeePlanStore {
     return this.isSum(kpi) ? sumOf(q) === year : q.every((v) => v === year);
   }
 
+  /** No KPI of the employee waits for a number in this step (a KPI given out in full waits for nobody). */
+  employeeDone(employeeId: string, step: 'year' | 'quarter'): boolean {
+    return this.kpisOf(employeeId).every((k) => {
+      if (step === 'year') {
+        return this.yearOf(k, employeeId) !== null || this.yearDone(k);
+      }
+      const given = this.assigned(k).some((e) => e.employeeId === employeeId);
+      return !given || !this.isSum(k) || this.quarterRowDone(k, employeeId);
+    });
+  }
+
   quarterDone(kpi: EmployeePlanKpi): boolean {
     return (
       this.yearDone(kpi) && this.assigned(kpi).every((e) => this.quarterRowDone(kpi, e.employeeId))
@@ -310,13 +298,7 @@ export class EmployeePlanStore {
     return {
       kpis: kpis.length,
       yearDone: kpis.filter((k) => this.yearDone(k)).length,
-      off: kpis.filter((k) => (this.gap(k) ?? 0) !== 0).length,
-      missingCells: kpis.reduce((n, k) => n + k.employees.length - this.assigned(k).length, 0),
       quarterDone: kpis.filter((k) => this.quarterDone(k)).length,
-      quarterOpen: kpis.reduce(
-        (n, k) => n + this.assigned(k).filter((e) => !this.quarterRowDone(k, e.employeeId)).length,
-        0,
-      ),
       suggestedYear: this.suggestedCount(false),
       suggestedQuarter: this.suggestedCount(true),
     };
@@ -329,8 +311,10 @@ export class EmployeePlanStore {
     ),
   );
 
+  /** Suggested years, or suggested quarters of the KPIs that are split by quarter. */
   private suggestedCount(quarters: boolean): number {
-    return this.kpis().reduce(
+    const kpis = this.kpis().filter((k) => !quarters || this.isSum(k));
+    return kpis.reduce(
       (n, k) =>
         n +
         k.employees.reduce(
@@ -349,13 +333,22 @@ export class EmployeePlanStore {
 
   // ---------------------------------------------------------------- numbers
 
+  /** A number as the tables show it: rounded, without its unit. */
   format(value: number | null, unit: string): string {
+    return toShown(value, unit, this.prefs().money);
+  }
+
+  /** The full number, as it is typed. */
+  raw(value: number | null, unit: string): string {
     return toInput(value, unit, this.prefs().money);
   }
 
   unitLabel(unit: string): string {
-    const money = this.i18n.localization.targetPlan.money;
-    return /VND|đồng/i.test(unit) ? money[this.prefs().money] : unit;
+    return unitName(unit, this.prefs().money, this.i18n.localization.targetPlan);
+  }
+
+  withUnit(value: number, unit: string): string {
+    return `${this.format(value, unit)} ${this.unitLabel(unit)}`;
   }
 
   /** Typed text: a number in the chosen unit, or a formula over the employee's row (`=TT26*1,1`, `=PB*30%`, `+10%`). */
@@ -547,8 +540,14 @@ export class EmployeePlanStore {
     });
   }
 
+  /** A success disappears by itself; an error stays until the next message. */
   notify(kind: 'ok' | 'error', text: string): void {
-    this.message.set({ kind, text });
+    const message = { kind, text };
+    this.message.set(message);
+    clearTimeout(this.messageTimer);
+    if (kind === 'ok') {
+      this.messageTimer = setTimeout(() => this.message.set(null), 5000);
+    }
   }
 
   notifyError(error: HttpErrorResponse): void {
@@ -713,6 +712,7 @@ export class EmployeePlanStore {
 
   /** Empty quarters of SUM rows with a year: what the typed quarters leave, in the proportions of the method. */
   fillEmptyQuarters(match: CellMatch = () => true): number {
+    let filled = 0;
     const rows: EmployeePlanQuarterInput[] = [];
     const p = this.prefs();
     for (const k of this.kpis().filter((x) => this.isSum(x))) {
@@ -732,6 +732,7 @@ export class EmployeePlanStore {
           step,
         );
         const values = e.quarters.map((q) => q.value);
+        filled += open.length;
         open.forEach((i, j) => (values[i] = shares[j]));
         rows.push({
           kpiId: k.kpiId,
@@ -744,7 +745,7 @@ export class EmployeePlanStore {
       }
     }
     this.saveQuarters(rows, this.i18n.localization.targetPlan.fillEmpty);
-    return rows.length;
+    return filled;
   }
 
   private quarterShape(

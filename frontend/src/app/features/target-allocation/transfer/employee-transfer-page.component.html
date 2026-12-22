@@ -180,7 +180,7 @@
                             <input
                               class="input"
                               inputmode="decimal"
-                              [value]="format(v, k.unit)"
+                              [value]="raw(v, k.unit)"
                               [attr.aria-label]="employeeName(r.employeeId) + ' ' + m.code"
                               (change)="setValue(k, r.employeeId, i, $any($event.target))"
                             />
@@ -191,7 +191,9 @@
                           </td>
                         }
                         <td class="num total">
-                          {{kt[i].ok ? '✓' : '✗'}} {{format(kt[i].sum, k.unit)}}
+                          {{kt[i].ok
+                              ? '✓ ' + format(kt[i].sum, k.unit)
+                              : '✗ ' + raw(kt[i].sum, k.unit) + ' / ' + raw(k.transfer[i], k.unit)}}
                         </td>
                       </tr>
                     }
@@ -225,14 +227,19 @@
                               <input
                                 class="input"
                                 inputmode="decimal"
-                                [value]="format(value(k.kpiId, r.employeeId, i, true), k.unit)"
+                                [value]="raw(value(k.kpiId, r.employeeId, i, true), k.unit)"
                                 [attr.aria-label]="employeeName(r.employeeId) + ' ' + q.code"
                                 (change)="setValue(k, r.employeeId, i, $any($event.target), true)"
                               />
                             </td>
                           }
                           <td class="num total">
-                            {{st[i].ok ? '✓' : '✗'}} {{format(st[i].sum, k.unit)}}
+                            {{st[i].ok
+                                ? '✓ ' + format(st[i].sum, k.unit)
+                                : '✗ ' +
+                                  raw(st[i].sum, k.unit) +
+                                  ' / ' +
+                                  raw(k.secondary[i], k.unit)}}
                           </td>
                         </tr>
                       }

@@ -111,6 +111,7 @@ public static class ErrorCodes
     public const string TargetImportNoValidRows = "TARGET_IMPORT_NO_VALID_ROWS";
     public const string TargetImportQuarterSumMismatch = "TARGET_IMPORT_QUARTER_SUM_MISMATCH";
     public const string TargetImportFieldMismatch = "TARGET_IMPORT_FIELD_MISMATCH";
+    public const string TargetYearNumberImported = "TARGET_YEAR_NUMBER_IMPORTED"; // an assigned (imported) branch year number changes by import only
 
     // Quarter split & allocation (Phase 2, docs/api/TARGET_ALLOCATION_CONTRACT.md)
     public const string TargetQuarterSumMismatch = "TARGET_QUARTER_SUM_MISMATCH";           // MSG14, BR-24: quarters must equal year
@@ -225,6 +226,7 @@ public static class ErrorCodes
         [TargetImportNoValidRows] = ("Không có dòng hợp lệ nào để nhập.", "There are no valid rows to import."),
         [TargetImportQuarterSumMismatch] = ("Tổng 4 quý trong file khác với chỉ tiêu cả năm.", "The file's four quarters do not add up to the year value."),
         [TargetImportFieldMismatch] = ("Giá trị trong file khác với danh mục KPI.", "The file's value does not match the KPI catalog."),
+        [TargetYearNumberImported] = ("Chỉ tiêu được giao nhập từ file Excel nên không sửa tay được; hãy nhập lại file để thay đổi.", "This assigned number came from the Excel file and cannot be changed by hand; import the file again to change it."),
         [ImportTemplateInvalid] = ("File không đúng mẫu quy định.", "The file does not match the required template."),
         [DataImportHasErrors] = ("File còn dòng lỗi, không thể xác nhận import.", "The file still has invalid rows and cannot be committed."),
         [DataImportInvalidValue] = ("Giá trị không hợp lệ.", "Invalid value."),

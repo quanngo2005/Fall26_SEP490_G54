@@ -14,7 +14,7 @@ import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { distribute, isMoneyUnit } from '../../target-setup/plan/plan-engine';
-import { fromInput, toInput } from '../../target-setup/plan/plan-number';
+import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
 
 /** One column check: what the receivers add up to and whether it matches what moves. */
 /** The money rounding step of the employee plan (10 triệu), as its default preference. */
@@ -205,11 +205,16 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
   }
 
   protected format(value: number, unit: string): string {
+    return toShown(value, unit, 'trieu');
+  }
+
+  /** The full number, as it is typed. */
+  protected raw(value: number, unit: string): string {
     return toInput(value, unit, 'trieu');
   }
 
   protected unitLabel(unit: string): string {
-    return isMoneyUnit(unit) ? this.localization.targetPlan.money.trieu : unit;
+    return unitName(unit, 'trieu', this.localization.targetPlan);
   }
 
   protected setValue(
@@ -222,7 +227,7 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
     const parsed = fromInput(input.value, kpi.unit, 'trieu');
     if (parsed === undefined) {
       this.message.set(this.localization.employeePlan.transfer.invalid);
-      input.value = this.format(this.value(kpi.kpiId, employeeId, i, secondary), kpi.unit);
+      input.value = this.raw(this.value(kpi.kpiId, employeeId, i, secondary), kpi.unit);
       return;
     }
     const target = secondary ? this.secondaryValues : this.values;

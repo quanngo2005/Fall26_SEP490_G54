@@ -515,14 +515,23 @@ describe('PlanCreateDialogComponent', () => {
     ]);
   });
 
-  it('creates an empty plan with its year periods when there is no file', () => {
+  it('creates the plan with the KPIs of last year and its year periods when there is no file', () => {
     fixture.detectChanges();
+    expect(submit().textContent).toContain('Tạo kế hoạch với 1 KPI');
     submit().click();
 
     expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
-    expect(api.create).toHaveBeenCalledWith('br1', 2028, []);
+    expect(api.create).toHaveBeenCalledWith('br1', 2028, ['k1']);
     expect(targets.importCommit).not.toHaveBeenCalled();
     expect(created).toEqual([2028]);
+  });
+
+  it('creates an empty plan when no KPI had a target last year', () => {
+    api.get.and.returnValue(of({ ...yearPlan(2028), catalog: [] }));
+    fixture.detectChanges();
+    expect(submit().textContent?.trim()).toBe('Tạo kế hoạch');
+    submit().click();
+    expect(api.create).toHaveBeenCalledWith('br1', 2028, []);
   });
 
   it('checks the file as soon as it is chosen and creates the plan from it', () => {
@@ -534,7 +543,7 @@ describe('PlanCreateDialogComponent', () => {
 
     submit().click();
     expect(periods.createYearPeriods).toHaveBeenCalledWith(2028);
-    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2028, jasmine.any(File));
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2028, jasmine.any(File), true);
     expect(api.create).not.toHaveBeenCalled();
     expect(created).toEqual([2028]);
   });
@@ -568,6 +577,7 @@ describe('PlanCreateDialogComponent', () => {
     choose();
     expect(page().querySelector('.error')?.textContent).toContain('Sai chi nhánh');
     expect(submit().textContent?.trim()).toBe('Tạo kế hoạch');
+    expect(submit().disabled).toBeTrue();
   });
 
   it('only imports into a draft year, and needs a file for it', () => {
@@ -579,8 +589,58 @@ describe('PlanCreateDialogComponent', () => {
     choose();
     expect(submit().textContent).toContain('Nhập 20 KPI');
     submit().click();
-    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File));
+    expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), true);
     expect(periods.createYearPeriods).not.toHaveBeenCalled();
+  });
+
+  describe('KPIs of the plan that are not in the file', () => {
+    const removeOthers = () => page().querySelector('.others input') as HTMLInputElement;
+    const notInFile = (...typed: boolean[]): TargetImportPreview => ({
+      ...preview(20, 0),
+      kpisNotInFile: typed.map((hasTypedNumbers, i) => ({
+        kpiCode: `KPI_${i}`,
+        kpiName: `KPI ${i}`,
+        hasTypedNumbers,
+      })),
+    });
+    function chooseFor(file: TargetImportPreview): void {
+      targets.importPreview.and.returnValue(of(file));
+      fixture.componentRef.setInput('importYear', 2027);
+      fixture.detectChanges();
+      choose();
+    }
+
+    it('takes them out by default when nobody typed a number for them', () => {
+      chooseFor(notInFile(false, false));
+      expect(page().querySelector('.others')?.textContent).toContain(
+        'Bỏ 2 KPI không được giao khỏi kế hoạch',
+      );
+      expect(removeOthers().checked).toBeTrue();
+      submit().click();
+      expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), true);
+    });
+
+    it('keeps them by default when one has typed numbers, until the box is ticked', () => {
+      chooseFor(notInFile(false, true));
+      expect(removeOthers().checked).toBeFalse();
+      submit().click();
+      expect(targets.importCommit).toHaveBeenCalledWith('br1', 2027, jasmine.any(File), false);
+
+      removeOthers().click();
+      fixture.detectChanges();
+      submit().click();
+      expect(targets.importCommit.calls.mostRecent().args[3]).toBeTrue();
+    });
+
+    it('keeps them by default when a row is refused, as its code may be mistyped', () => {
+      chooseFor({ ...preview(18, 2), kpisNotInFile: notInFile(false).kpisNotInFile });
+      expect(removeOthers().checked).toBeFalse();
+    });
+
+    it('asks nothing when the file has every KPI of the plan', () => {
+      chooseFor(preview(20, 0));
+      expect(page().querySelector('.others')).toBeNull();
+    });
   });
 
   it('keeps the dialog open with the reason when saving fails', () => {

@@ -33,6 +33,16 @@ public sealed class BranchYearTargetTemplatePrefillTests
     }
 
     [Fact]
+    public void Workbook_SpeaksOfAssignedTargets_NotOfTheHeadOffice()
+    {
+        using var workbook = Write();
+
+        Assert.Equal("Chỉ tiêu được giao năm 2027", workbook.Worksheet(BranchYearTargetTemplateWriter.InputSheetName).Cell(1, 1).GetString());
+        Assert.DoesNotContain(workbook.Worksheets.SelectMany(s => s.CellsUsed(c => !c.HasFormula)),
+            c => c.GetString().Contains("hội sở", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void InputSheet_OnlyTheCodeAndTheNumberCanBeTyped()
     {
         using var workbook = Write();

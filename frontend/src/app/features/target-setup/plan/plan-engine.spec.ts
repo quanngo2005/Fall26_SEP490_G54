@@ -3,13 +3,12 @@ import {
   defaultPlanYear,
   DeptBasis,
   distribute,
+  shares,
   splitDepartments,
   splitMonths,
   splitQuarters,
-  suggestAverage,
   suggestBranch,
 } from './plan-engine';
-import { evaluate, fromInput, isFormula, toInput } from './plan-number';
 
 const h = (
   year: number,
@@ -58,11 +57,28 @@ describe('plan-engine', () => {
     expect(splitDepartments(400, depts, 'MOMENTUM', 2026, 1)).toEqual([100, 300]);
   });
 
-  it('gives an average KPI the department last-year target, else the branch number', () => {
-    expect(
-      suggestAverage(4.5, { departmentId: 'a', headcount: 1, history: [h(2026, 4.7, 4.6)] }, 2026),
-    ).toBe(4.7);
-    expect(suggestAverage(4.5, { departmentId: 'b', headcount: 1, history: [] }, 2026)).toBe(4.5);
+  it('keeps the level of an average KPI, never worse than last year', () => {
+    const level = (target: number | null, actual: number | null, lower = false) =>
+      suggestBranch(
+        [h(2026, target, actual)],
+        2026,
+        'PCT_ACTUAL',
+        10,
+        lower ? 'LOWER_BETTER' : 'HIGHER_BETTER',
+        1,
+        'AVG',
+      );
+    expect(level(98, 92.2)).toBe(98);
+    expect(level(2.8, 2.844)).toBe(2.85);
+    expect(level(null, 4.45)).toBe(4.45);
+    expect(level(3.5, 3.65, true)).toBe(3.5);
+    expect(level(3.5, 3.219, true)).toBe(3.21);
+    expect(level(null, null)).toBeNull();
+    // one number for the whole branch still grows
+    const count = [h(2026, 100, 120)];
+    expect(suggestBranch(count, 2026, 'PCT_ACTUAL', 10, 'HIGHER_BETTER', 1, 'NO_AGGREGATION')).toBe(
+      132,
+    );
   });
 
   it('splits quarters by last year shape, else 1:2:3:4', () => {
@@ -71,42 +87,6 @@ describe('plan-engine', () => {
     ]);
     expect(splitQuarters(100, [], 2026, 'SEASON_PREV', 1)).toEqual([10, 20, 30, 40]);
     expect(splitQuarters(100, [], 2026, 'EVEN', 1)).toEqual([25, 25, 25, 25]);
-  });
-});
-
-describe('plan-number', () => {
-  it('types money in the chosen unit and stores VND', () => {
-    expect(toInput(2_681_855_000_000, 'VND', 'trieu')).toBe('2.681.855');
-    expect(fromInput('2.681.855', 'VND', 'trieu')).toBe(2_681_855_000_000);
-    expect(fromInput('2,5', 'VND', 'ty')).toBe(2_500_000_000);
-    expect(fromInput('4,6', 'điểm', 'trieu')).toBe(4.6);
-    expect(fromInput('', 'VND', 'trieu')).toBeNull();
-    expect(fromInput('-1', 'VND', 'trieu')).toBeUndefined();
-    expect(fromInput('abc', 'VND', 'trieu')).toBeUndefined();
-  });
-
-  it('evaluates formulas against the row values', () => {
-    const vars = { TT26: 2_438_050_000_000, CN: 2_681_855_000_000 };
-    expect(isFormula('=TT26*1,1')).toBeTrue();
-    expect(isFormula('+10%')).toBeTrue();
-    expect(isFormula('123')).toBeFalse();
-    expect(evaluate('=TT26*1,1', vars, 1e6)).toEqual({ value: 2_681_855_000_000 });
-    expect(evaluate('=CN*25%', vars, 1e6)).toEqual({ value: 670_463_750_000 });
-    expect(evaluate('+10%', vars, 1e6)).toEqual({ value: 2_681_855_000_000 });
-    expect(evaluate('=(TT26+CN)/2', { TT26: 10, CN: 20 }, 1)).toEqual({ value: 15 });
-  });
-
-  it('reports unknown names, missing values and bad syntax', () => {
-    expect(evaluate('=TT99', { TT26: 1 }, 1)).toEqual({ error: 'unknownName', name: 'TT99' });
-    expect(evaluate('=MT26', { MT26: null }, 1)).toEqual({ error: 'missingValue', name: 'MT26' });
-    expect(evaluate('=TT26*(', { TT26: 1 }, 1)).toEqual({ error: 'syntax' });
-    expect(evaluate('=TT26-5', { TT26: 1 }, 1)).toEqual({ error: 'invalid' });
-  });
-
-  it('opens next year from October and the current year before', () => {
-    expect(defaultPlanYear(new Date(2026, 11, 2))).toBe(2027);
-    expect(defaultPlanYear(new Date(2026, 9, 1))).toBe(2027);
-    expect(defaultPlanYear(new Date(2027, 2, 15))).toBe(2027);
   });
 });
 
@@ -167,5 +147,17 @@ describe('plan engine additions', () => {
     ];
     expect(splitMonths(60, 1, twoYears, 2026, 'MONTH_AVG', 1)!.reduce((s, x) => s + x, 0)).toBe(60);
     expect(splitMonths(60, 1, [], 2026, 'MONTH_PREV', 1)).toBeNull();
+  });
+
+  it('opens next year from October and the current year before', () => {
+    expect(defaultPlanYear(new Date(2026, 11, 2))).toBe(2027);
+    expect(defaultPlanYear(new Date(2026, 9, 1))).toBe(2027);
+    expect(defaultPlanYear(new Date(2027, 2, 15))).toBe(2027);
+  });
+
+  it('gives whole percentages that add up to 100, or none without a total', () => {
+    expect(shares([1, 1, 1, null])).toEqual([34, 33, 33, 0]);
+    expect(shares([30, 33, 35, 42])).toEqual([21, 24, 25, 30]);
+    expect(shares([null, 0])).toEqual([null, null]);
   });
 });

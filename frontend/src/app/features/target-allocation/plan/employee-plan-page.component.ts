@@ -83,6 +83,7 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
   protected readonly secondaryOpen = signal(false);
 
   protected readonly stepIds = STEPS;
+  protected readonly views = ['kpi', 'emp'] as const;
   protected readonly employeeMethods = EMPLOYEE_METHODS;
   protected readonly quarterMethods = EMPLOYEE_QUARTER_METHODS;
   protected readonly moneyUnits = MONEY_UNITS;
@@ -114,17 +115,7 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     const finished =
       this.view() === 'kpi'
         ? kpis.filter(done).length
-        : this.store
-            .employees()
-            .filter((e) =>
-              kpis
-                .filter((k) => k.employees.some((c) => c.employeeId === e.id))
-                .every((k) =>
-                  step === 'year'
-                    ? this.store.yearOf(k, e.id) !== null
-                    : this.store.quarterRowDone(k, e.id),
-                ),
-            ).length;
+        : this.store.employees().filter((e) => this.store.employeeDone(e.id, step)).length;
     return [
       { id: 'all' as const, label: t.all, n: total },
       { id: 'open' as const, label: t.open, n: total - finished },
@@ -210,8 +201,8 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     this.openFirstPending();
   }
 
-  protected toggleView(): void {
-    this.view.update((v) => (v === 'kpi' ? 'emp' : 'kpi'));
+  protected setView(view: EmployeePlanView): void {
+    this.view.set(view);
     this.openFirstPending();
   }
 
@@ -248,11 +239,13 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
 
   protected clearSuggested(): void {
     const t = this.localization.targetPlan;
-    const n =
-      this.step() === 'quarter'
-        ? this.store.clearQuarters(() => true, false, t.clearSuggested)
-        : this.store.clearSuggestedYear();
-    this.store.notify('ok', n ? t.cleared.replace('{n}', `${n}`) : t.nothingToClear);
+    const n = this.suggestedCount();
+    if (this.step() === 'quarter') {
+      this.store.clearQuarters(() => true, false, t.clearSuggested);
+    } else {
+      this.store.clearSuggestedYear();
+    }
+    this.store.notify('ok', t.cleared.replace('{n}', `${n}`));
   }
 
   protected setEmployeeMethod(value: string): void {

@@ -75,6 +75,8 @@ export interface TargetImportSummary {
 export interface TargetImportKpiNotInFile {
   kpiCode: string;
   kpiName: string;
+  /** Removing the KPI would lose numbers people entered. */
+  hasTypedNumbers: boolean;
 }
 
 export interface TargetImportQuarterRatios {

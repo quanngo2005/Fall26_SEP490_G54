@@ -5,11 +5,6 @@ namespace G54.DAL.Repositories;
 public interface ITargetAssignmentRepository : IRepository<TargetAssignment>
 {
     /// <summary>
-    /// Current (Draft or Active) direct children of a parent. Tracked.
-    /// </summary>
-    Task<IReadOnlyList<TargetAssignment>> GetCurrentChildrenAsync(Guid parentId, CancellationToken ct = default);
-
-    /// <summary>
     /// Whole tree for branch + year period. No tracking. Includes KpiDefinition, Department, EvaluationPeriod, ActualProgresses.
     /// </summary>
     Task<IReadOnlyList<TargetAssignment>> GetTreeAsync(Guid branchId, Guid yearPeriodId, CancellationToken ct = default);

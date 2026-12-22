@@ -1,4 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { LocalizedComponent } from '../../../core/i18n/localized.component';
 
 export interface RowPickerOption {
   id: string;
@@ -15,10 +26,12 @@ export interface RowPickerOption {
   selector: 'app-plan-row-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="picker-anchor">
+    @let text = localization.targetPlan.rowPicker;
+<span class="picker-anchor">
   <button
+    #trigger
     type="button"
-    class="button button-secondary picker-trigger"
+    class="picker-trigger"
     [disabled]="!options().length"
     [attr.aria-expanded]="open()"
     (click)="toggle()"
@@ -27,10 +40,12 @@ export interface RowPickerOption {
   </button>
   @if (open()) {
     <div
+      #menu
+      popover
       class="picker-menu"
       role="dialog"
       [attr.aria-label]="buttonLabel()"
-      (keydown.escape)="close()"
+      (toggle)="$event.newState === 'closed' && close()"
     >
       <div class="picker-filters">
         <input
@@ -63,7 +78,7 @@ export interface RowPickerOption {
             [indeterminate]="someFilteredSelected()"
             (change)="toggleAllFiltered()"
           />
-          <span>Chọn tất cả ({{filtered().length}})</span>
+          <span>{{text.selectAll.replace('{n}', '' + filtered().length)}}</span>
         </label>
       }
 
@@ -104,16 +119,18 @@ export interface RowPickerOption {
           [disabled]="filtered().length === 0"
           (click)="applyAll()"
         >
-          Thêm tất cả ({{filtered().length}})
+          {{text.addAll.replace('{n}', '' + filtered().length)}}
         </button>
-        <button type="button" class="picker-btn-cancel" (click)="close()">Huỷ</button>
+        <button type="button" class="picker-btn-cancel" (click)="close()">
+          {{text.cancel}}
+        </button>
         <button
           type="button"
           class="picker-btn-apply"
           [disabled]="selected().size === 0"
           (click)="apply()"
         >
-          Thêm{{selected().size ? ' (' + selected().size + ')' : ''}}
+          {{text.add}}{{selected().size ? ' (' + selected().size + ')' : ''}}
         </button>
       </div>
     </div>
@@ -123,26 +140,44 @@ export interface RowPickerOption {
   styles: [
     `
       .picker-anchor {
-        position: relative;
         display: inline-block;
         font-family: inherit;
       }
+      .picker-trigger {
+        height: 28px;
+        padding: 0 14px;
+        border: 1px solid #bfdbfe;
+        border-radius: 4px;
+        background: #eff6ff;
+        color: #1d4ed8;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .picker-trigger:disabled {
+        color: #94a3b8;
+        cursor: not-allowed;
+      }
       .picker-menu {
-        position: absolute;
-        left: 0;
-        bottom: calc(100% + 8px);
-        z-index: 40;
+        position: fixed;
+        inset: auto;
+        margin: 0;
         width: 350px;
-        max-width: 90vw;
+        max-width: calc(100vw - 16px);
+        box-sizing: border-box;
         background: #fff;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
         box-shadow: 0 12px 32px rgb(15 23 42 / 16%);
         padding: 12px;
+        font-family: inherit;
+      }
+      .picker-menu:popover-open {
         display: flex;
         flex-direction: column;
         gap: 8px;
-        font-family: inherit;
       }
       .picker-filters {
         display: flex;
@@ -324,13 +359,17 @@ export interface RowPickerOption {
     `,
   ],
 })
-export class PlanRowPickerComponent {
+export class PlanRowPickerComponent extends LocalizedComponent {
   readonly buttonLabel = input.required<string>();
   readonly searchPlaceholder = input('');
   readonly allCategoriesLabel = input('');
   readonly emptyLabel = input('');
   readonly options = input<readonly RowPickerOption[]>([]);
-  readonly pick = output<string>();
+  /** Ids of the options added together. */
+  readonly pick = output<string[]>();
+
+  private readonly trigger = viewChild.required<ElementRef<HTMLElement>>('trigger');
+  private readonly menu = viewChild<ElementRef<HTMLElement>>('menu');
 
   protected readonly open = signal(false);
   protected readonly query = signal('');
@@ -378,6 +417,23 @@ export class PlanRowPickerComponent {
     return count > 0 && count < list.length;
   });
 
+  constructor() {
+    super();
+    // a popover: the table around the button cannot cut the list off
+    effect(() => {
+      const menu = this.menu()?.nativeElement;
+      if (!menu) {
+        return;
+      }
+      menu.showPopover();
+      const button = this.trigger().nativeElement.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = menu;
+      const below = button.bottom + 6 + height <= window.innerHeight;
+      menu.style.left = `${Math.max(8, Math.min(button.left, window.innerWidth - width - 8))}px`;
+      menu.style.top = `${Math.max(8, below ? button.bottom + 6 : button.top - 6 - height)}px`;
+    });
+  }
+
   protected toggle(): void {
     this.open.update((v) => !v);
     if (this.open()) {
@@ -421,16 +477,12 @@ export class PlanRowPickerComponent {
   }
 
   protected apply(): void {
-    for (const id of this.selected()) {
-      this.pick.emit(id);
-    }
+    this.pick.emit([...this.selected()]);
     this.close();
   }
 
   protected applyAll(): void {
-    for (const opt of this.filtered()) {
-      this.pick.emit(opt.id);
-    }
+    this.pick.emit(this.filtered().map((o) => o.id));
     this.close();
   }
 }

@@ -5,15 +5,6 @@ namespace G54.DAL.Repositories;
 
 public sealed class TargetAssignmentRepository(AppDbContext dbContext) : Repository<TargetAssignment>(dbContext), ITargetAssignmentRepository
 {
-    public async Task<IReadOnlyList<TargetAssignment>> GetCurrentChildrenAsync(Guid parentId, CancellationToken ct = default)
-    {
-        return await DbSet
-            .Include(t => t.EvaluationPeriod)
-            .Where(t => t.ParentAssignmentId == parentId
-                     && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active))
-            .ToListAsync(ct);
-    }
-
     public async Task<IReadOnlyList<TargetAssignment>> GetTreeAsync(Guid branchId, Guid yearPeriodId, CancellationToken ct = default)
     {
         var l1Ids = await DbSet

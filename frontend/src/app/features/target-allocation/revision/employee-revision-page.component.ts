@@ -9,8 +9,7 @@ import { EmployeeRevision, EmployeeRevisionKpi } from '../../../core/employee-pl
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { isMoneyUnit } from '../../target-setup/plan/plan-engine';
-import { fromInput, toInput } from '../../target-setup/plan/plan-number';
+import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
 
 /**
  * DM re-split of a BM version waiting for the department (`/target-allocation/:year/revision`, contract "Employee
@@ -103,11 +102,16 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
   }
 
   protected format(value: number | null, unit: string): string {
+    return toShown(value, unit, 'trieu');
+  }
+
+  /** The full number, as it is typed. */
+  protected raw(value: number | null, unit: string): string {
     return toInput(value, unit, 'trieu');
   }
 
   protected unitLabel(unit: string): string {
-    return isMoneyUnit(unit) ? this.localization.targetPlan.money.trieu : unit;
+    return unitName(unit, 'trieu', this.localization.targetPlan);
   }
 
   protected percent(achieved: number, target: number): string {
@@ -123,7 +127,7 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
     const parsed = fromInput(input.value, kpi.unit, 'trieu');
     if (parsed === undefined) {
       this.message.set({ kind: 'error', text: this.localization.employeePlan.revision.invalid });
-      input.value = this.format(this.value(kpi.kpiId, employeeId, i), kpi.unit);
+      input.value = this.raw(this.value(kpi.kpiId, employeeId, i), kpi.unit);
       return;
     }
     const key = this.key(kpi.kpiId, employeeId);

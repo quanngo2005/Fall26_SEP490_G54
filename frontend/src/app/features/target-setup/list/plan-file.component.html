@@ -53,6 +53,16 @@
       >{{text.invalid}}
     </div>
   </div>
+  @if (p.kpisNotInFile.length; as others) {
+    <label class="others">
+      <input
+        type="checkbox"
+        [checked]="removeOthers()"
+        (change)="setRemoveOthers($any($event.target).checked)"
+      />
+      {{text.removeOthers.replace('{n}', '' + others)}}
+    </label>
+  }
   @if (invalidRows().length) {
     <div class="rows">
       <p>{{text.fixRows.replace('{n}', '' + invalidRows().length)}}</p>

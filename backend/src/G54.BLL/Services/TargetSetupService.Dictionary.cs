@@ -20,11 +20,17 @@ public sealed partial class TargetSetupService
         var years = Enumerable.Range(year - YearPlanHistoryDepth, YearPlanHistoryDepth).ToList();
         // the branch counts what its departments achieved
         var departments = await LoadPlanDepartmentsAsync(branchId, cancellationToken);
-        var history = await LoadPlanHistoryAsync(branchId, departments, kpis, [.. years, year], cancellationToken);
+        var history = await LoadPlanHistoryAsync(branchId, departments, kpis, years, cancellationToken);
+        // only assigned numbers go into the file: a proposed or typed one read back would become assigned
+        var yearPeriod = await uow.EvaluationPeriods.GetYearAsync(year, cancellationToken);
+        List<TargetAssignment> yearRows = yearPeriod is null ? [] : await LoadBranchYearRowsAsync(branchId, yearPeriod.Id, false, cancellationToken);
+        var assigned = yearRows
+            .Where(r => r.ValueSource == TargetValueSources.Imported)
+            .ToDictionary(r => r.KpiDefinitionId, r => (decimal?)r.TargetValue);
         return new KpiDictionaryDto(branch.Code, year, kpis.Select(k => new KpiDictionaryItemDto(
             k.Code, k.Name, k.KpiGroup.Name, k.Unit, k.Formula, k.AggregationType.ToEnumString(), k.Direction.ToEnumString(),
             k.Description, k.Status == KpiStatus.Active,
             history.For(k, null, years).Select(h => new KpiDictionaryYearDto(h.Year, h.Target, h.Actual)).ToList(),
-            history.For(k, null, [year])[0].Target)).ToList());
+            assigned.GetValueOrDefault(k.Id))).ToList());
     }
 }

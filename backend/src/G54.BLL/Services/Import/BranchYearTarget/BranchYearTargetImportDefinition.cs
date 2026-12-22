@@ -56,8 +56,8 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
         return (rows, context);
     }
 
-    /// <summary>KPIs that already have a Branch-Year target for this branch+year but are absent from the file
-    /// (section 3.5: they are left untouched, only listed so the preview can show them).</summary>
+    /// <summary>KPIs of the plan the file gives no number for: absent, or listed with an empty number. A row with an error
+    /// still counts as in the file.</summary>
     public static IReadOnlyList<KpiDefinition> KpisNotInFile(IReadOnlyList<BranchYearTargetRow> rows, BranchYearTargetContext context)
     {
         var codesInFile = rows.Select(r => r.KpiCode).Where(c => c is not null).Select(c => c!)
@@ -71,7 +71,7 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
 
     private static void Validate(List<BranchYearTargetRow> rows, BranchYearTargetContext context)
     {
-        // A KPI left without a number is one the head office did not assign: it is neither written nor an error.
+        // A KPI left without a number is not assigned to the branch: it is neither written nor an error.
         foreach (var row in rows.Where(r => !r.IsNotAssigned))
         {
             Require(row, KpiTargetSheetReader.KpiCodeColumn, row.KpiCodeRaw);
@@ -106,7 +106,8 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
             return "CREATE";
         }
 
-        return existing.TargetValue == row.YearValue ? "UNCHANGED" : "UPDATE";
+        // a KPI with no number yet is stored as 0: a 0 from the file is its first number, as the committer counts it
+        return existing.TargetValue == row.YearValue && existing.ValueSource != TargetValueSources.Empty ? "UNCHANGED" : "UPDATE";
     }
 
     private async Task<BranchYearTargetContext> LoadContextAsync(
