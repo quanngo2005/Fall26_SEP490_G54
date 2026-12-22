@@ -3,18 +3,25 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content kpi-page" [attr.aria-busy]="loading()">
-      <p class="breadcrumb ui-breadcrumb">
-        {{t.breadcrumbHome}} / {{isApprover() ? t.breadcrumbStrategy : t.breadcrumbSystem}} /
-        {{t.breadcrumbCurrent}}
-      </p>
+    <main
+      class="workspace-content"
+      [class.has-drawer]="selected() !== null"
+      [attr.aria-busy]="loading()"
+    >
+      @if (loading() && kpis().length > 0) {
+        <div class="refresh-bar" aria-hidden="true"></div>
+      }
 
-      <header class="ui-page-header page-head">
+      <header class="ui-page-header">
         <div class="ui-page-heading">
-          <h1 class="ui-page-title">{{t.title}}</h1>
-          <p class="ui-page-subtitle subtitle">
-            {{isApprover() ? t.subtitleApprover : t.subtitleAdmin}}
+          <p class="breadcrumb ui-breadcrumb">
+            {{t.breadcrumbHome}} /
+            {{isApprover() ? t.breadcrumbStrategy : t.breadcrumbSystem}} /
+            {{t.breadcrumbCurrent}}
           </p>
+          <div class="ui-title-row">
+            <h1 class="ui-page-title">{{t.title}}</h1>
+          </div>
         </div>
         <div class="ui-page-actions">
           @if (canManage()) {
@@ -38,6 +45,26 @@
           }
         </div>
       </header>
+
+      @if (notice(); as n) {
+        <div
+          animate.leave="g54-leave-toast"
+          class="ui-banner notice-banner"
+          [class.tone-success]="n.kind === 'success'"
+          [class.tone-danger]="n.kind === 'error'"
+          [attr.role]="n.kind === 'error' ? 'alert' : 'status'"
+        >
+          <span>{{n.text}}</span>
+          <button
+            type="button"
+            class="ui-action-btn"
+            (click)="dismissNotice()"
+            [attr.aria-label]="localization.common.close"
+          >
+            ×
+          </button>
+        </div>
+      }
 
       <nav class="ui-tabs tabs" role="tablist">
         @for (item of tabs(); track item.id) {
@@ -63,7 +90,8 @@
           <app-layout-icon name="search" />
           <input
             id="kpi-filter-keyword"
-            class="input filter-search"
+            class="input"
+            [class.has-clear]="!!filters.keyword"
             type="search"
             name="keyword"
             [placeholder]="t.searchPlaceholder"
@@ -72,90 +100,70 @@
             (keydown.enter)="refresh(true)"
             (blur)="refresh(true)"
           />
+          @if (filters.keyword) {
+            <button
+              type="button"
+              class="ui-search-clear"
+              [attr.aria-label]="t.clearSearch"
+              (click)="clearKeyword()"
+            >
+              ×
+            </button>
+          }
         </div>
         @if (!isApprover()) {
-          <select
-            class="select"
-            name="period"
-            [attr.aria-label]="t.filterPeriod"
-            [(ngModel)]="filters.periodId"
-            (ngModelChange)="refresh(true)"
-          >
-            <option value="">{{t.filterPeriodAll}}</option>
-            @for (period of quarters(); track period.id) {
-              <option [value]="period.id">{{t.filterPeriod}}: {{periodLabel(period)}}</option>
-            }
-          </select>
+          <app-ui-select
+            class="filter-select filter-select-wide"
+            triggerId="kpi-filter-period"
+            [options]="periodOptions()"
+            [value]="filters.periodId"
+            [prefix]="filters.periodId ? t.filterPeriod : ''"
+            [placeholder]="t.filterPeriodAll"
+            [ariaLabel]="t.filterPeriod"
+            (valueChange)="filters.periodId = $event; refresh(true)"
+          />
         }
-        <select
-          class="select"
-          name="position"
-          [attr.aria-label]="t.filterPosition"
-          [(ngModel)]="filters.positionId"
-          (ngModelChange)="refresh(true)"
-        >
-          <option value="">{{t.filterPositionAll}}</option>
-          @for (position of positions(); track position.id) {
-            <option [value]="position.id">{{t.filterPosition}}: {{position.title}}</option>
-          }
-        </select>
-        <select
-          class="select"
-          name="credit"
-          [attr.aria-label]="t.filterCredit"
-          [(ngModel)]="filters.creditRole"
-          (ngModelChange)="refresh(true)"
-        >
-          <option value="">{{t.filterCreditAll}}</option>
-          @for (role of creditRoles; track role) {
-            <option [value]="role">
-              {{role === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
-            </option>
-          }
-        </select>
+        <app-ui-select
+          class="filter-select"
+          triggerId="kpi-filter-position"
+          [options]="positionOptions()"
+          [value]="filters.positionId"
+          [prefix]="filters.positionId ? t.filterPosition : ''"
+          [placeholder]="t.filterPositionAll"
+          [ariaLabel]="t.filterPosition"
+          (valueChange)="filters.positionId = $event; refresh(true)"
+        />
+        <app-ui-select
+          class="filter-select"
+          triggerId="kpi-filter-credit"
+          [options]="creditOptions()"
+          [value]="filters.creditRole"
+          [prefix]="filters.creditRole ? t.filterCredit : ''"
+          [placeholder]="t.filterCreditAll"
+          [ariaLabel]="t.filterCredit"
+          (valueChange)="filters.creditRole = $event; refresh(true)"
+        />
         @if (!isApprover()) {
-          <select
-            class="select"
-            name="source"
-            [attr.aria-label]="t.filterSource"
-            [(ngModel)]="filters.dataSource"
-            (ngModelChange)="refresh(true)"
-          >
-            <option value="">{{t.filterSourceAll}}</option>
-            @for (source of dataSources; track source) {
-              <option [value]="source">
-                {{source === 'TRANSACTION' ? t.sourceTransaction : t.sourceRating}}
-              </option>
-            }
-          </select>
-          <select
-            class="select"
-            name="group"
-            [attr.aria-label]="t.filterGroup"
-            [(ngModel)]="filters.groupId"
-            (ngModelChange)="refresh(true)"
-          >
-            <option value="">{{t.filterGroupAll}}</option>
-            @for (group of groups(); track group.id) {
-              <option [value]="group.id">{{group.name}} · {{group.code}}</option>
-            }
-          </select>
-          <button
-            type="button"
-            id="kpi-save-filters"
-            class="ui-filter-clear"
-            (click)="rememberFilters()"
-          >
-            {{t.saveFilters}}
-          </button>
-          <button
-            type="button"
-            id="kpi-clear-filters"
-            class="ui-filter-clear"
-            (click)="clearFilters()"
-          >
-            {{t.clearFilters}}
-          </button>
+          <app-ui-select
+            class="filter-select"
+            triggerId="kpi-filter-source"
+            [options]="sourceOptions()"
+            [value]="filters.dataSource"
+            [prefix]="filters.dataSource ? t.filterSource : ''"
+            [placeholder]="t.filterSourceAll"
+            [ariaLabel]="t.filterSource"
+            (valueChange)="filters.dataSource = $event; refresh(true)"
+          />
+          <app-ui-select
+            class="filter-select filter-select-wide"
+            triggerId="kpi-filter-group"
+            [options]="groupOptions()"
+            [value]="filters.groupId"
+            [prefix]="filters.groupId ? t.filterGroup : ''"
+            [placeholder]="t.filterGroupAll"
+            [ariaLabel]="t.filterGroup"
+            (valueChange)="filters.groupId = $event; refresh(true)"
+          />
         }
       </div>
 
@@ -172,13 +180,9 @@
           </button>
         </div>
       } @else {
-        <p role="status">
-          {{i18n.translate('kpiCatalog.filterResultHint', { count: totalCount() })}}
-          {{t.effectivePeriodHint}}
-        </p>
         @if (showSelection()) {
           @if (eligibleOnPage().length === 0) {
-            <p role="note">{{t.noEligibleOnPage}}</p>
+            <p class="filter-note" role="note">{{t.noEligibleOnPage}}</p>
           }
           <app-bulk-submit-bar
             [items]="selectedCandidates()"
@@ -208,7 +212,7 @@
         }
 
         <section class="ui-table-card">
-          <div class="ui-table-wrap">
+          <div class="ui-table-wrap is-sticky">
             <table class="ui-table kpi-table">
               <thead>
                 <tr>
@@ -235,7 +239,7 @@
                   }
                   <th scope="col">{{t.colAggregation}}</th>
                   @if (!isApprover()) {
-                    <th scope="col" class="num-col">{{t.colCeiling}}</th>
+                    <th scope="col" class="col-num">{{t.colCeiling}}</th>
                   }
                   <th scope="col">{{t.colEffective}}</th>
                   @if (isApprover()) {
@@ -260,11 +264,12 @@
                   </tr>
                   @for (kpi of group.items; track kpi.id) {
                     <tr
-                      class="kpi-row"
+                      class="kpi-row is-clickable"
                       tabindex="0"
                       [class.is-muted]="kpi.status === 'INACTIVE' || kpi.status === 'ARCHIVED'"
                       [class.is-selected]="selected()?.id === kpi.id"
                       [class.is-bulk-selected]="isRowSelected(kpi)"
+                      [attr.aria-selected]="selected()?.id === kpi.id"
                       (click)="open(kpi)"
                       (keydown.enter)="open(kpi)"
                     >
@@ -287,11 +292,11 @@
                           />
                         </td>
                       }
-                      <th scope="row" class="code">{{kpi.code}}</th>
-                      <td>{{kpi.name}}</td>
+                      <td class="col-code">{{kpi.code}}</td>
+                      <td class="col-primary">{{kpi.name}}</td>
                       <td>{{positionsText(kpi)}}</td>
                       <td>
-                        <span class="chip" [attr.data-credit]="kpi.creditRole">
+                        <span class="ui-chip credit-chip" [attr.data-credit]="kpi.creditRole">
                           {{kpi.creditRole === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
                         </span>
                       </td>
@@ -304,7 +309,7 @@
                         {{localization.kpi[aggregationKey[kpi.aggregationType]]}} ({{kpi.unit}})
                       </td>
                       @if (!isApprover()) {
-                        <td class="num-col num">
+                        <td class="col-num">
                           {{kpi.maxAchievementPercent === null
                               ? '—'
                               : kpi.maxAchievementPercent + '%'}}
@@ -312,14 +317,12 @@
                       }
                       <td [class.is-warning]="expiring(kpi)">{{effectiveText(kpi)}}</td>
                       @if (isApprover()) {
-                        <td class="num">{{dateTime(kpi.submittedAt)}}</td>
+                        <td class="col-mono">{{dateTime(kpi.submittedAt)}}</td>
                       } @else {
                         <td>
-                          @if (expiring(kpi)) {
-                            <span class="chip" data-status="EXPIRING">{{t.expiringSoon}}</span>
-                          } @else {
-                            <span class="chip" [attr.data-status]="kpi.status">{{statusLabel(kpi.status)}}</span>
-                          }
+                          <app-status-badge [tone]="statusTone(kpi)">
+                            {{expiring(kpi) ? t.expiringSoon : statusLabel(kpi.status)}}
+                          </app-status-badge>
                         </td>
                       }
                       <td class="row-actions" (click)="$event.stopPropagation()">
@@ -410,7 +413,7 @@
                   <tr>
                     <td
                       [attr.colspan]="isApprover() ? 8 : showSelection() ? 11 : 10"
-                      class="empty-cell"
+                      class="ui-empty-cell"
                     >
                       {{t.empty}}
                     </td>
@@ -432,13 +435,6 @@
             (pageSizeChange)="setPageSize($event)"
           />
         </section>
-
-        @if (!isApprover()) {
-          <div class="notice" role="note">
-            <strong>{{t.creditNoteTitle}}</strong>
-            <span>{{t.creditNoteBody}}</span>
-          </div>
-        }
       }
     </main>
   </div>
@@ -478,18 +474,4 @@
     (closed)="decision.set(null)"
     (decided)="onDecided($event)"
   />
-}
-
-@if (notice(); as n) {
-  <div
-    animate.leave="g54-leave-toast"
-    class="toast"
-    [class.toast-error]="n.kind === 'error'"
-    [attr.role]="n.kind === 'error' ? 'alert' : 'status'"
-  >
-    <span>{{n.text}}</span>
-    <button type="button" (click)="dismissNotice()" [attr.aria-label]="localization.common.close">
-      ×
-    </button>
-  </div>
 }

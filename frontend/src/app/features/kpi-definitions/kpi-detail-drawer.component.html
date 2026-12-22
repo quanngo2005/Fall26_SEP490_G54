@@ -1,39 +1,44 @@
 @let t = localization.kpiCatalog;
 @let k = kpi();
-<div animate.leave="g54-leave-fade" class="backdrop" (click)="close()" aria-hidden="true"></div>
+<div
+  animate.leave="g54-leave-fade"
+  class="ui-drawer-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
 <aside
   animate.leave="g54-leave-drawer"
-  class="drawer"
+  class="ui-drawer"
   role="dialog"
   aria-modal="true"
   aria-labelledby="kpi-drawer-title"
   cdkTrapFocus
   [cdkTrapFocusAutoCapture]="true"
 >
-  <header class="drawer-head">
-    <div>
+  <header class="ui-drawer-head">
+    <div class="drawer-title-wrap">
+      <div class="drawer-badges">
+        <app-status-badge [tone]="statusTone(k.status)">{{statusLabel(k.status)}}</app-status-badge>
+        @if (expiring()) {
+          <app-status-badge tone="warning">{{t.expiringSoon}}</app-status-badge>
+        }
+      </div>
       <h2 id="kpi-drawer-title">{{k.code}} · {{k.name}}</h2>
       @if (k.submittedAt) {
         <p class="num">{{submittedText()}}</p>
       }
     </div>
-    <div class="head-side">
-      <span class="chip" [attr.data-status]="k.status">{{statusLabel(k.status)}}</span>
-      @if (expiring()) {
-        <span class="chip" data-status="EXPIRING">{{t.expiringSoon}}</span>
-      }
-      <button
-        type="button"
-        class="drawer-close"
-        [attr.aria-label]="t.closeDrawer"
-        (click)="close()"
-      >
-        ×
-      </button>
-    </div>
+    <button
+      type="button"
+      class="ui-drawer-close"
+      [attr.aria-label]="t.closeDrawer"
+      (click)="close()"
+    >
+      ×
+    </button>
   </header>
 
-  <div class="drawer-body">
+  <div class="ui-drawer-body">
     @if (k.status === 'REJECTED' && k.rejectReason) {
       <p class="callout callout-danger" role="note">
         <strong>{{t.rejectReasonLabel}}</strong> {{k.rejectReason}}
@@ -48,8 +53,8 @@
       <p class="callout" role="note">{{t.pendingApproverHint}}</p>
     }
 
-    <h3>{{t.sectionDefinition}}</h3>
-    <dl class="facts">
+    <h3 class="ui-section-title">{{t.sectionDefinition}}</h3>
+    <dl class="ui-info-grid facts">
       <div>
         <dt>{{t.fieldGroup}}</dt>
         <dd>{{k.kpiGroupName}}</dd>
@@ -111,38 +116,40 @@
     } @else {
       @if (usage(); as u) {
         @if (k.productName && u.relatedItems.length > 0) {
-          <h3>
+          <h3 class="ui-section-title">
             {{i18n.translate('kpiCatalog.sectionRelated', { product: k.productName.toUpperCase() })}}
           </h3>
-          <table class="related">
-            <thead>
-              <tr>
-                <th scope="col">{{t.relatedItem}}</th>
-                <th scope="col">{{t.relatedPosition}}</th>
-                <th scope="col">{{t.relatedCredit}}</th>
-                <th scope="col">{{t.relatedRecordFrom}}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (item of u.relatedItems; track item.id) {
-                <tr [class.is-current]="item.id === k.id">
-                  <th scope="row">{{item.code}}</th>
-                  <td>{{item.jobPositions.join(', ')}}</td>
-                  <td>
-                    <span class="chip" [attr.data-credit]="item.creditRole">
-                      {{item.creditRole === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
-                    </span>
-                  </td>
-                  <td>{{recordFrom(item)}}</td>
+          <div class="related-wrap">
+            <table class="related">
+              <thead>
+                <tr>
+                  <th scope="col">{{t.relatedItem}}</th>
+                  <th scope="col">{{t.relatedPosition}}</th>
+                  <th scope="col">{{t.relatedCredit}}</th>
+                  <th scope="col">{{t.relatedRecordFrom}}</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (item of u.relatedItems; track item.id) {
+                  <tr [class.is-current]="item.id === k.id">
+                    <td class="related-code">{{item.code}}</td>
+                    <td>{{item.jobPositions.join(', ')}}</td>
+                    <td>
+                      <span class="ui-chip credit-chip" [attr.data-credit]="item.creditRole">
+                        {{item.creditRole === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
+                      </span>
+                    </td>
+                    <td>{{recordFrom(item)}}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
           <p class="muted">{{t.relatedNote}}</p>
         }
 
-        <h3>{{t.sectionUsage}}</h3>
-        <dl class="facts">
+        <h3 class="ui-section-title">{{t.sectionUsage}}</h3>
+        <dl class="ui-info-grid">
           <div>
             <dt>{{t.usageObjectives}}</dt>
             <dd>
@@ -171,7 +178,7 @@
         <p class="muted" role="alert">{{t.usageLoadError}}</p>
       }
 
-      <h3>{{t.sectionHistory}}</h3>
+      <h3 class="ui-section-title">{{t.sectionHistory}}</h3>
       @if (history(); as entries) {
         <ol class="history">
           @for (entry of entries; track $index) {
@@ -192,45 +199,50 @@
     }
   </div>
 
-  <footer class="drawer-foot">
-    @if (mode() === 'approver' && k.status === 'PENDING_APPROVAL') {
-      <button
-        type="button"
-        id="kpi-drawer-reject"
-        class="button button-danger"
-        (click)="decide.emit('REJECT')"
-      >
-        {{t.reject}}
-      </button>
-      <button
-        type="button"
-        id="kpi-drawer-approve"
-        class="button button-primary"
-        (click)="decide.emit('APPROVE')"
-      >
-        {{t.approve}}
-      </button>
-    } @else if (mode() === 'admin') {
-      @if (actions().edit) {
+  @if (
+    (mode() === 'approver' && k.status === 'PENDING_APPROVAL') ||
+    (mode() === 'admin' && (actions().edit || actions().submit))
+  ) {
+    <footer class="ui-drawer-foot">
+      @if (mode() === 'approver' && k.status === 'PENDING_APPROVAL') {
         <button
           type="button"
-          id="kpi-drawer-edit"
-          class="button button-secondary"
-          (click)="edit.emit()"
+          id="kpi-drawer-reject"
+          class="button button-danger"
+          (click)="decide.emit('REJECT')"
         >
-          {{t.actionEdit}}
+          {{t.reject}}
         </button>
-      }
-      @if (actions().submit) {
         <button
           type="button"
-          id="kpi-drawer-submit"
+          id="kpi-drawer-approve"
           class="button button-primary"
-          (click)="submitForApproval.emit()"
+          (click)="decide.emit('APPROVE')"
         >
-          {{t.actionSubmit}}
+          {{t.approve}}
         </button>
+      } @else if (mode() === 'admin') {
+        @if (actions().edit) {
+          <button
+            type="button"
+            id="kpi-drawer-edit"
+            class="button button-secondary"
+            (click)="edit.emit()"
+          >
+            {{t.actionEdit}}
+          </button>
+        }
+        @if (actions().submit) {
+          <button
+            type="button"
+            id="kpi-drawer-submit"
+            class="button button-primary"
+            (click)="submitForApproval.emit()"
+          >
+            {{t.actionSubmit}}
+          </button>
+        }
       }
-    }
-  </footer>
+    </footer>
+  }
 </aside>

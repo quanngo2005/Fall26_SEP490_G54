@@ -110,8 +110,8 @@ describe('KpiDetailDrawerComponent', () => {
     await create();
 
     expect(text(element.querySelector('h2'))).toBe('KPI-CARD-R · Mở thẻ – giới thiệu');
-    expect(text(element.querySelector('.drawer-head p'))).toContain('Nguyễn Văn An gửi lúc');
-    expect(text(element.querySelector('.chip'))).toBe('Chờ duyệt');
+    expect(text(element.querySelector('.ui-drawer-head p'))).toContain('Nguyễn Văn An gửi lúc');
+    expect(text(element.querySelector('app-status-badge'))).toBe('Chờ duyệt');
     const facts = text(element.querySelector('.facts'));
     expect(facts).toContain('hợp đồng · Càng cao càng tốt');
     expect(facts).toContain('Core Banking – Transaction');
@@ -122,7 +122,7 @@ describe('KpiDetailDrawerComponent', () => {
   it('lists the KPI items of the product with where each takes its credit from, the current one marked', async () => {
     await create();
 
-    expect(text(element.querySelector('.drawer-body h3:nth-of-type(2)'))).toBe(
+    expect(text(element.querySelector('.ui-drawer-body h3:nth-of-type(2)'))).toBe(
       'KPI ITEM THEO VAI TRÒ CREDIT · THẺ / E-BANKING',
     );
     const rows = Array.from(element.querySelectorAll('.related tbody tr'));
@@ -142,7 +142,7 @@ describe('KpiDetailDrawerComponent', () => {
   it('shows where the KPI is used and says allocation is not there yet for a KPI not in force', async () => {
     await create();
 
-    const usage = text(element.querySelectorAll('.facts')[1]);
+    const usage = text(element.querySelectorAll('.ui-info-grid')[1]);
     expect(usage).toContain('OBJ-2026-02');
     expect(usage).toContain('Chưa có (KPI chưa hiệu lực)');
   });
@@ -156,7 +156,9 @@ describe('KpiDetailDrawerComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(text(element.querySelectorAll('.facts')[1])).toContain('12 mục tiêu đang áp dụng');
+    expect(text(element.querySelectorAll('.ui-info-grid')[1])).toContain(
+      '12 mục tiêu đang áp dụng',
+    );
   });
 
   it('shows the conversion rule: every unit size = points', async () => {
@@ -212,12 +214,12 @@ describe('KpiDetailDrawerComponent', () => {
 
   it('shows no actions to the System Admin for a pending KPI, nor to a viewer', async () => {
     await create(kpi({ status: 'PENDING_APPROVAL' }), 'admin');
-    expect(element.querySelectorAll('.drawer-foot button').length).toBe(0);
+    expect(element.querySelectorAll('.ui-drawer-foot button').length).toBe(0);
 
     fixture.destroy();
     TestBed.resetTestingModule();
     await create(kpi({ status: 'ACTIVE' }), 'viewer');
-    expect(element.querySelectorAll('.drawer-foot button').length).toBe(0);
+    expect(element.querySelectorAll('.ui-drawer-foot button').length).toBe(0);
   });
 
   it('shows the reason a KPI was rejected and the request it came from', async () => {
@@ -251,7 +253,7 @@ describe('KpiDetailDrawerComponent', () => {
     );
 
     expect(
-      Array.from(element.querySelectorAll('.drawer-head .chip')).map((c) => text(c)),
+      Array.from(element.querySelectorAll('.ui-drawer-head app-status-badge')).map((c) => text(c)),
     ).toContain('Sắp hết hiệu lực');
   });
 
@@ -283,5 +285,16 @@ describe('KpiDetailDrawerComponent', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
     expect(closed).toBeTrue();
+  });
+
+  it('switches drawer labels live between VI and EN', async () => {
+    await create();
+    expect(text(element.querySelector('app-status-badge'))).toBe('Chờ duyệt');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+
+    expect(text(element.querySelector('app-status-badge'))).toBe('Awaiting approval');
+    expect(text(element.querySelector('.callout'))).toBe('Awaiting Branch Manager approval.');
   });
 });

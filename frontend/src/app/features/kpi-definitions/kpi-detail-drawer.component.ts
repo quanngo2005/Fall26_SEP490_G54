@@ -5,6 +5,7 @@ import { catchError, distinctUntilChanged, forkJoin, map, of, switchMap, tap } f
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { KpiDefinition, KpiHistoryEntry, KpiUsage } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
+import { StatusBadgeComponent, StatusBadgeTone } from '../../shared/ui';
 import { businessClock } from '../work-board/work-board.utils';
 import { KpiDecision } from './kpi-decision-modal.component';
 import {
@@ -23,7 +24,7 @@ export type KpiViewerMode = 'admin' | 'approver' | 'viewer';
 @Component({
   selector: 'app-kpi-detail-drawer',
   standalone: true,
-  imports: [A11yModule],
+  imports: [A11yModule, StatusBadgeComponent],
   templateUrl: './kpi-detail-drawer.component.html',
   styleUrls: ['../../shared/ui/ui-controls.scss', './kpi-detail-drawer.component.scss'],
 })
@@ -110,6 +111,19 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
     return maxAchievementPercent === null
       ? this.localization.kpiCatalog.noCeiling
       : this.i18n.translate('kpiCatalog.ceilingValue', { percent: maxAchievementPercent });
+  }
+
+  protected statusTone(status: KpiDefinition['status']): StatusBadgeTone {
+    switch (status) {
+      case 'ACTIVE':
+        return 'success';
+      case 'PENDING_APPROVAL':
+        return 'warning';
+      case 'REJECTED':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
   }
 
   protected statusLabel(status: KpiDefinition['status']): string {

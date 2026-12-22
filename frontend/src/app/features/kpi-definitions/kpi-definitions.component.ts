@@ -21,7 +21,14 @@ import {
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { LayoutIconComponent } from '../../shared/layout/layout-icon.component';
-import { BulkSubmitBarComponent, TablePaginationComponent } from '../../shared/ui';
+import {
+  BulkSubmitBarComponent,
+  SelectOption,
+  StatusBadgeComponent,
+  StatusBadgeTone,
+  TablePaginationComponent,
+  UiSelectComponent,
+} from '../../shared/ui';
 import { serverMessage } from '../campaigns/campaign.utils';
 import { businessClock } from '../work-board/work-board.utils';
 import { KpiDecision, KpiDecisionModalComponent } from './kpi-decision-modal.component';
@@ -34,9 +41,7 @@ import {
   actionsFor,
   groupByProduct,
   isExpiringSoon,
-  loadFilters,
   periodShort,
-  saveFilters,
   summaryCount,
 } from './kpi-definitions.utils';
 import {
@@ -65,7 +70,9 @@ interface FormState {
     SidebarComponent,
     LayoutIconComponent,
     BulkSubmitBarComponent,
+    StatusBadgeComponent,
     TablePaginationComponent,
+    UiSelectComponent,
     KpiFormModalComponent,
     KpiDecisionModalComponent,
     KpiDetailDrawerComponent,
@@ -162,6 +169,42 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   protected readonly quarters = computed(() =>
     this.periods().filter((p) => p.periodType === 'QUARTER'),
   );
+  protected readonly periodOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.localization.kpiCatalog.filterPeriodAll },
+    ...this.quarters().map((period) => ({ value: period.id, label: this.periodLabel(period) })),
+  ]);
+  protected readonly positionOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.localization.kpiCatalog.filterPositionAll },
+    ...this.positions().map((position) => ({ value: position.id, label: position.title })),
+  ]);
+  protected readonly creditOptions = computed<SelectOption[]>(() => {
+    const text = this.localization.kpiCatalog;
+    return [
+      { value: '', label: text.filterCreditAll },
+      ...this.creditRoles.map((role) => ({
+        value: role,
+        label: role === 'PROCESSOR' ? text.creditProcessor : text.creditReferrer,
+      })),
+    ];
+  });
+  protected readonly sourceOptions = computed<SelectOption[]>(() => {
+    const text = this.localization.kpiCatalog;
+    return [
+      { value: '', label: text.filterSourceAll },
+      ...this.dataSources.map((source) => ({
+        value: source,
+        label: source === 'TRANSACTION' ? text.sourceTransaction : text.sourceRating,
+      })),
+    ];
+  });
+  protected readonly groupOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.localization.kpiCatalog.filterGroupAll },
+    ...this.groups().map((group) => ({
+      value: group.id,
+      label: group.name,
+      sublabel: group.code,
+    })),
+  ]);
   protected readonly products = computed(() => [
     ...new Set(
       this.kpis()
@@ -197,7 +240,6 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
 
   constructor() {
     super();
-    this.filters = loadFilters(this.storage());
     this.reload
       .pipe(
         tap(() => {
@@ -290,21 +332,10 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     this.refresh();
   }
 
-  protected clearFilters(): void {
-    this.filters = { ...EMPTY_FILTERS };
-    saveFilters(this.storage(), this.filters);
+  protected clearKeyword(): void {
+    this.filters.keyword = '';
     this.clearSelection();
     this.refresh(true);
-  }
-
-  protected rememberFilters(): void {
-    const saved = saveFilters(this.storage(), this.filters);
-    this.show(
-      saved ? 'success' : 'error',
-      saved
-        ? this.localization.kpiCatalog.filtersSaved
-        : this.localization.kpiCatalog.filtersNotSaved,
-    );
   }
 
   protected get rangeText(): string {
@@ -354,6 +385,20 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
       kpi.jobPositions.map((position) => position.title).join(', ') ||
       this.localization.department.notAvailable
     );
+  }
+
+  protected statusTone(kpi: KpiDefinition): StatusBadgeTone {
+    if (this.expiring(kpi)) return 'warning';
+    switch (kpi.status) {
+      case 'ACTIVE':
+        return 'success';
+      case 'PENDING_APPROVAL':
+        return 'warning';
+      case 'REJECTED':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
   }
 
   protected statusLabel(status: KpiStatus): string {
@@ -580,7 +625,7 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
       return text.toastMaker;
     if (error.status === 409) return text.toastConflict;
     if (error.status === 404) return text.toastNotFound;
-    return text.toastFailed;
+    return serverMessage(error) ?? text.toastFailed;
   }
 
   // ---- Notices and storage ---------------------------------------------------------------------------
@@ -594,14 +639,5 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     clearTimeout(this.noticeTimer);
     this.notice.set({ kind, text });
     this.noticeTimer = setTimeout(() => this.notice.set(null), NOTICE_MS);
-  }
-
-  /** Browser storage can be missing or blocked; callers treat null as "not available". */
-  private storage(): Storage | null {
-    try {
-      return globalThis.localStorage ?? null;
-    } catch {
-      return null;
-    }
   }
 }

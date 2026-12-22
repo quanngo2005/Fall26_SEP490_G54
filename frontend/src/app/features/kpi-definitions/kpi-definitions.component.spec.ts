@@ -130,7 +130,6 @@ const QUARTERS = [
 ] as EvaluationPeriodOption[];
 
 describe('KpiDefinitionsComponent', () => {
-  const FILTERS_KEY = 'g54.kpi-list.filters';
   let api: jasmine.SpyObj<KpiDefinitionService>;
   let rows: KpiDefinition[];
   const permissions = signal<string[]>([]);
@@ -163,6 +162,33 @@ describe('KpiDefinitionsComponent', () => {
     fixture.detectChanges();
   };
 
+  /** Picks an option from an `app-ui-select` identified by its trigger button id. */
+  const pickSelect = (fixture: ComponentFixture<unknown>, triggerId: string, label: string) => {
+    const trigger = root(fixture).querySelector<HTMLElement>(`#${triggerId}`)!;
+    trigger.click();
+    fixture.detectChanges();
+    const host = trigger.closest('app-ui-select')!;
+    const option = Array.from(host.querySelectorAll<HTMLElement>('.ui-select-option')).find((opt) =>
+      text(opt).includes(label),
+    )!;
+    option.click();
+    fixture.detectChanges();
+  };
+
+  /** Reads every option label from an `app-ui-select` without leaving the menu open. */
+  const readSelectOptions = (fixture: ComponentFixture<unknown>, triggerId: string): string[] => {
+    const trigger = root(fixture).querySelector<HTMLElement>(`#${triggerId}`)!;
+    trigger.click();
+    fixture.detectChanges();
+    const host = trigger.closest('app-ui-select')!;
+    const labels = Array.from(host.querySelectorAll<HTMLElement>('.ui-select-option')).map((opt) =>
+      text(opt),
+    );
+    trigger.click();
+    fixture.detectChanges();
+    return labels;
+  };
+
   /** The page size is an app-ui-select in the pagination bar: open it and choose the option at the index. */
   const pickPageSize = (fixture: ComponentFixture<unknown>, index: number) => {
     click(fixture, '.ui-size-dropdown .ui-select-trigger');
@@ -184,7 +210,6 @@ describe('KpiDefinitionsComponent', () => {
       item('KPI-OPS', { maxAchievementPercent: 150 }),
       item('KPI-OLD', { status: 'INACTIVE' }),
     ];
-    localStorage.removeItem(FILTERS_KEY);
     api = jasmine.createSpyObj<KpiDefinitionService>('KpiDefinitionService', [
       'list',
       'summary',
@@ -231,8 +256,6 @@ describe('KpiDefinitionsComponent', () => {
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
   });
-
-  afterEach(() => localStorage.removeItem(FILTERS_KEY));
 
   describe('as the System Admin', () => {
     it('groups the KPIs by product and shows the catalog columns', async () => {
@@ -304,11 +327,11 @@ describe('KpiDefinitionsComponent', () => {
       root(fixture)
         .querySelector<HTMLInputElement>('#kpi-filter-keyword')!
         .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      choose(fixture, 'select[name="period"]', 'q4');
-      choose(fixture, 'select[name="position"]', 'p1');
-      choose(fixture, 'select[name="credit"]', 'REFERRER');
-      choose(fixture, 'select[name="source"]', 'SERVICE_RATING');
-      choose(fixture, 'select[name="group"]', 'g1');
+      pickSelect(fixture, 'kpi-filter-period', 'Q4/2026');
+      pickSelect(fixture, 'kpi-filter-position', 'RM Khách hàng cá nhân');
+      pickSelect(fixture, 'kpi-filter-credit', 'Giới thiệu');
+      pickSelect(fixture, 'kpi-filter-source', 'Rating');
+      pickSelect(fixture, 'kpi-filter-group', 'Sales');
 
       expect(lastList()).toEqual(
         jasmine.objectContaining({
@@ -325,28 +348,44 @@ describe('KpiDefinitionsComponent', () => {
     it('only lists quarters in the period filter', async () => {
       const fixture = await create(ADMIN);
 
-      expect(
-        Array.from(root(fixture).querySelectorAll('select[name="period"] option')).map((o) =>
-          text(o),
-        ),
-      ).toEqual(['Hiệu lực tại kỳ: Tất cả', 'Hiệu lực tại kỳ: Q4/2026']);
+      expect(readSelectOptions(fixture, 'kpi-filter-period')).toEqual([
+        'Hiệu lực tại kỳ: Tất cả',
+        'Q4/2026',
+      ]);
     });
 
-    it('saves the filters in the browser, brings them back next time and can clear them', async () => {
-      let fixture = await create(ADMIN);
-      choose(fixture, 'select[name="credit"]', 'REFERRER');
+    it('clears the search keyword using the search clear button', async () => {
+      const fixture = await create(ADMIN);
+      choose(fixture, '#kpi-filter-keyword', 'thẻ');
+      click(fixture, '.ui-search-clear');
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-      click(fixture, '#kpi-save-filters');
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã lưu bộ lọc.');
-      expect(JSON.parse(localStorage.getItem(FILTERS_KEY)!).creditRole).toBe('REFERRER');
+      expect(root(fixture).querySelector<HTMLInputElement>('#kpi-filter-keyword')?.value).toBe('');
+      expect(lastList().keyword).toBe('');
+    });
 
-      fixture.destroy();
-      fixture = await create(ADMIN);
-      expect(lastList().creditRole).toBe('REFERRER');
+    it('updates headings and status labels immediately when switching VI/EN', async () => {
+      const fixture = await create(ADMIN);
+      const i18n = TestBed.inject(I18nService);
+      expect(text(root(fixture).querySelector('.ui-page-title'))).toBe('Danh sách KPI');
 
-      click(fixture, '#kpi-clear-filters');
-      expect(localStorage.getItem(FILTERS_KEY)).toBeNull();
-      expect(lastList().creditRole).toBeUndefined();
+      i18n.setLanguage('en');
+      fixture.detectChanges();
+
+      expect(text(root(fixture).querySelector('.ui-page-title'))).toBe('KPI List');
+      expect(text(root(fixture).querySelector('.tab.is-active'))).toContain('Awaiting approval');
+    });
+
+    it('omits redundant helper text, credit callout, and save/clear filter buttons', async () => {
+      const fixture = await create(ADMIN);
+
+      expect(root(fixture).querySelector('.ui-page-subtitle')).toBeNull();
+      expect(root(fixture).querySelector('.filter-summary')).toBeNull();
+      expect(root(fixture).querySelector('.ui-callout')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-save-filters')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-clear-filters')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-request')).toBeNull();
     });
 
     it('opens the form to create a KPI, and the next one for the Processor item when asked', async () => {
@@ -361,7 +400,7 @@ describe('KpiDefinitionsComponent', () => {
       form.saved.emit({ kpi: saved, submitted: false, submitFailed: false, pair: true });
       fixture.detectChanges();
 
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã tạo KPI KPI-DEP-R.');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã tạo KPI KPI-DEP-R.');
       const next = fixture.debugElement.query((d) => d.name === 'app-kpi-form-modal')
         .componentInstance as FormStub;
       expect(next.prefill()).toEqual(
@@ -389,7 +428,7 @@ describe('KpiDefinitionsComponent', () => {
           ...result,
         });
         fixture.detectChanges();
-        return text(root(fixture).querySelector('.toast span'));
+        return text(root(fixture).querySelector('.ui-banner span'));
       };
 
       expect(emit({ submitted: true })).toBe('Đã gửi KPI-NEW chờ duyệt.');
@@ -415,7 +454,9 @@ describe('KpiDefinitionsComponent', () => {
       click(fixture, '.menu-button');
       click(fixture, '.menu button', 2);
       expect(api.changeStatus).toHaveBeenCalledOnceWith('KPI-DRAFT', 'PENDING_APPROVAL');
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã gửi KPI-DRAFT chờ duyệt.');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe(
+        'Đã gửi KPI-DRAFT chờ duyệt.',
+      );
 
       click(fixture, '.menu-button');
       click(fixture, '.menu button', 1);
@@ -446,8 +487,8 @@ describe('KpiDefinitionsComponent', () => {
       click(fixture, '.menu-button', 0);
       click(fixture, '.menu button', 2);
 
-      expect(root(fixture).querySelector('.toast')?.classList).toContain('toast-error');
-      expect(text(root(fixture).querySelector('.toast span'))).toContain('đã thay đổi');
+      expect(root(fixture).querySelector('.ui-banner')?.classList).toContain('tone-danger');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toContain('đã thay đổi');
       expect(api.list).toHaveBeenCalledTimes(2);
     });
 
@@ -468,19 +509,10 @@ describe('KpiDefinitionsComponent', () => {
       rows = [item('KPI-END', { effectiveTo: period('2026-Q4', soon.toISOString().slice(0, 10)) })];
       const fixture = await create(ADMIN);
 
-      expect(text(root(fixture).querySelector('.kpi-row .chip[data-status]'))).toBe(
+      expect(text(root(fixture).querySelector('.kpi-row app-status-badge'))).toBe(
         'Sắp hết hiệu lực',
       );
       expect(root(fixture).querySelector('.kpi-row .is-warning')).not.toBeNull();
-    });
-
-    it('explains the credit roles under the table', async () => {
-      const fixture = await create(ADMIN);
-
-      expect(text(root(fixture).querySelector('.notice'))).toContain(
-        'Một giao dịch có Refer ID được tính cho cả hai người',
-      );
-      expect(root(fixture).querySelector('#kpi-request')).toBeNull();
     });
 
     it('pages and changes the page size', async () => {
@@ -501,7 +533,7 @@ describe('KpiDefinitionsComponent', () => {
     it('says so when nothing matches, and offers a retry when loading fails', async () => {
       rows = [];
       const fixture = await create(ADMIN);
-      expect(text(root(fixture).querySelector('.empty-cell'))).toBe('Không có KPI nào phù hợp.');
+      expect(text(root(fixture).querySelector('.ui-empty-cell'))).toBe('Không có KPI nào phù hợp.');
 
       api.list.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
       click(fixture, '.tab[data-tab="ACTIVE"]');
@@ -548,8 +580,8 @@ describe('KpiDefinitionsComponent', () => {
 
       click(fixture, '.bulk-modal .bulk-btn-primary');
       expect(api.submitBatch).toHaveBeenCalledWith(['KPI-D1', 'KPI-R1']);
-      expect(root(fixture).querySelector('.toast')?.classList).toContain('toast-error');
-      expect(text(root(fixture).querySelector('.toast span'))).toContain('KPI-R1: Conflict');
+      expect(root(fixture).querySelector('.ui-banner')?.classList).toContain('tone-danger');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toContain('KPI-R1: Conflict');
       expect(checkboxes[0].checked).toBeFalse();
       expect(checkboxes[1].checked).toBeTrue();
     });
@@ -597,10 +629,10 @@ describe('KpiDefinitionsComponent', () => {
     it('has fewer filters', async () => {
       const fixture = await create(MANAGER);
 
-      expect(root(fixture).querySelector('select[name="period"]')).toBeNull();
-      expect(root(fixture).querySelector('select[name="source"]')).toBeNull();
-      expect(root(fixture).querySelector('#kpi-save-filters')).toBeNull();
-      expect(root(fixture).querySelector('.notice')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-filter-period')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-filter-source')).toBeNull();
+      expect(root(fixture).querySelector('.ui-page-subtitle')).toBeNull();
+      expect(root(fixture).querySelector('.ui-callout')).toBeNull();
     });
 
     it('opens the decision with the button that was pressed, then reloads and says what was decided', async () => {
@@ -613,7 +645,7 @@ describe('KpiDefinitionsComponent', () => {
 
       decision.decided.emit({ decision: 'REJECT', kpi: decision.kpi() });
       fixture.detectChanges();
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã từ chối KPI-CARD-R.');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã từ chối KPI-CARD-R.');
       expect(fixture.debugElement.query((d) => d.name === 'app-kpi-decision-modal')).toBeNull();
       expect(api.list).toHaveBeenCalledTimes(2);
 
@@ -623,7 +655,7 @@ describe('KpiDefinitionsComponent', () => {
       expect(decision.initial()).toBe('APPROVE');
       decision.decided.emit({ decision: 'APPROVE', kpi: decision.kpi() });
       fixture.detectChanges();
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã duyệt KPI-CARD-R.');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã duyệt KPI-CARD-R.');
     });
 
     it('lets the drawer start a decision, and requests a new KPI', async () => {
@@ -643,7 +675,7 @@ describe('KpiDefinitionsComponent', () => {
       expect([form.mode(), form.canSubmit()]).toEqual(['request', false]);
       form.saved.emit({ kpi: item('NEW'), submitted: false, submitFailed: false, pair: false });
       fixture.detectChanges();
-      expect(text(root(fixture).querySelector('.toast span'))).toBe('Đã gửi yêu cầu KPI NEW.');
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã gửi yêu cầu KPI NEW.');
     });
   });
 

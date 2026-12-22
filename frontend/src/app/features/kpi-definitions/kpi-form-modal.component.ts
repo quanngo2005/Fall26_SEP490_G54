@@ -41,6 +41,7 @@ import {
   KpiGroupOption,
 } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
+import { serverMessage } from '../campaigns/campaign.utils';
 import { AGGREGATION_KEYS, DIRECTION_KEYS, periodShort } from './kpi-definitions.utils';
 
 export type KpiFormMode = 'create' | 'edit' | 'request';
@@ -106,6 +107,7 @@ const CODE_DEBOUNCE_MS = 300;
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/dialog.scss',
     './kpi-dialog.scss',
+    './kpi-dialog.part2.scss',
   ],
 })
 export class KpiFormModalComponent extends LocalizedComponent implements OnInit {
@@ -308,7 +310,7 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
     error: HttpErrorResponse,
   ): Partial<Record<keyof KpiFormValues | 'code' | 'form', string>> {
     const text = this.localization.kpiCatalog;
-    const message: string = typeof error.error?.message === 'string' ? error.error.message : '';
+    const message = serverMessage(error) ?? '';
     if (error.status === 409) return { code: text.toastDuplicate };
     if (message.includes('MSG27')) return { toPeriodId: text.periodOrder };
     return { form: error.status === 400 && message ? message : text.toastFailed };

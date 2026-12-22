@@ -168,11 +168,13 @@ describe('KpiFormModalComponent', () => {
       await create('create');
 
       expect(Array.from(element.querySelectorAll('h3.section')).map((h) => text(h))).toEqual([
-        '1. ĐỊNH DANH',
-        '2. CÁCH ĐO',
-        '3. QUY ĐỔI ĐIỂM & TRẦN',
-        '4. THỜI GIAN HIỆU LỰC',
+        '1. Định danh',
+        '2. Cách đo',
+        '3. Quy đổi điểm & trần',
+        '4. Thời gian hiệu lực',
       ]);
+      expect(getComputedStyle(element.querySelector('h3.section')!).textTransform).toBe('none');
+      expect(getComputedStyle(element.querySelector('label.label')!).textTransform).toBe('none');
       expect(text(element.querySelector('h2'))).toBe('Tạo KPI');
       expect(Array.from(element.querySelectorAll('#kpi-group option')).map((o) => text(o))).toEqual(
         ['Chọn nhóm', 'Sales · KD'],
