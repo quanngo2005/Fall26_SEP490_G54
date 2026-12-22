@@ -176,9 +176,99 @@
   }
 } @else {
   @let t = localization.targetPlan;
+  @let left = store.unassignedKpis();
+  @let branchTotal = store.kpis().length;
+  <section class="branch" aria-labelledby="plan-branch-title">
+    <header class="section-head">
+      <h2 id="plan-branch-title">{{t.branch}}</h2>
+      <p>{{branchSummary()}}</p>
+      <span class="line-buttons">
+        @if (left.length) {
+          <button
+            type="button"
+            class="line-button warn"
+            [attr.aria-pressed]="onlyUnassigned()"
+            (click)="toggleUnassigned()"
+          >
+            {{onlyUnassigned()
+                ? t.branchPanel.showAll
+                : t.branchPanel.unassigned.replace('{n}', '' + left.length)}}
+          </button>
+        }
+        @if (store.canShape()) {
+          <button type="button" class="line-button" (click)="importFile.emit()">
+            {{t.importExcel}}
+          </button>
+          <button
+            type="button"
+            class="line-button"
+            [class.main]="!branchTotal"
+            (click)="addBranchKpi.emit()"
+          >
+            + {{t.rowPicker.addKpi}}
+          </button>
+        }
+      </span>
+    </header>
+    @if (branchKpis().length) {
+      @let grid = scopeGrid(branchKey);
+      <app-plan-grid
+        [class.scrolls]="branchScrolls() && !branchExpanded()"
+        [columns]="grid.columns"
+        [rows]="grid.rows()"
+        [cell]="grid.cell"
+        [parse]="grid.parse"
+        [address]="grid.address"
+        [version]="store.version()"
+        [fxHint]="t.formulaHint"
+        [fxHelp]="t.formulaHelp"
+        (commit)="grid.commit($event)"
+        (notify)="notify.emit($event)"
+        [pickedRow]="pickedId(branchKey)"
+        [canRemoveRow]="store.canShape()"
+        (selectRow)="pick(branchKey, $event)"
+        (clickRow)="togglePick(branchKey, $event)"
+        (removeRow)="store.updateKpis([], [$event.id])"
+      />
+      <footer class="branch-foot">
+        @if (branchScrolls() && !branchExpanded()) {
+          <small class="muted">{{t.branchPanel.scrollHint.replace('{n}', '' + branchKpis().length)}}</small>
+        }
+        <span class="line-buttons">
+          @if (store.canShape()) {
+            @let target = scopeClear(branchKey, t.branch);
+            <button
+              type="button"
+              class="button button-secondary"
+              [disabled]="!target.cells.length"
+              (click)="clear(target)"
+            >
+              {{target.label}}
+            </button>
+          }
+          @if (branchScrolls()) {
+            <button
+              type="button"
+              class="button button-secondary"
+              [attr.aria-expanded]="branchExpanded()"
+              (click)="branchExpanded.set(!branchExpanded())"
+            >
+              {{branchExpanded() ? t.branchPanel.collapse : t.branchPanel.expand}}
+            </button>
+          }
+        </span>
+      </footer>
+    } @else {
+      <p class="empty">{{branchTotal ? t.noMatch : t.branchNoKpi}}</p>
+    }
+  </section>
+  <header class="section-head">
+    <h2>{{t.departmentPanel.title}}</h2>
+    <p>{{departmentSummary()}}</p>
+  </header>
   <div class="colhead dept-cols" aria-hidden="true">
     <span></span>
-    <span>{{t.col.scope}}</span>
+    <span>{{t.col.department}}</span>
     <span class="nr">{{t.col.kpiTotal}}</span>
     <span>{{t.col.kpisEntered}}</span>
     <span class="nr">{{t.col.medianGrowth.replace('{year}', '' + prevYear())}}</span>
@@ -233,54 +323,36 @@
         </span>
         <span class="line-buttons">
           @if (store.canShape()) {
-            @if (scope.id === branchKey) {
+            @if (total && missing) {
               <button
                 type="button"
                 class="line-button"
-                (click)="$event.stopPropagation(); importFile.emit()"
+                (click)="$event.stopPropagation(); fillDepartment(scope.id)"
               >
-                {{t.importExcel}}
+                {{t.fillDepartment}}
               </button>
+            } @else if (!total && store.lastYearKpis(scope.id).length) {
               <button
                 type="button"
                 class="line-button"
-                [class.main]="!total"
-                (click)="$event.stopPropagation(); addBranchKpi.emit()"
+                (click)="$event.stopPropagation(); takeLastYear(scope.id)"
               >
-                + {{t.rowPicker.addKpi}}
-              </button>
-            } @else {
-              @if (total && missing) {
-                <button
-                  type="button"
-                  class="line-button"
-                  (click)="$event.stopPropagation(); fillDepartment(scope.id)"
-                >
-                  {{t.fillDepartment}}
-                </button>
-              } @else if (!total && store.lastYearKpis(scope.id).length) {
-                <button
-                  type="button"
-                  class="line-button"
-                  (click)="$event.stopPropagation(); takeLastYear(scope.id)"
-                >
-                  {{t.takeLastYear.replace('{year}', '' + prevYear())}}
-                </button>
-              }
-              <button
-                type="button"
-                class="line-button"
-                [class.main]="!total"
-                (click)="$event.stopPropagation(); giving.set(scope.id)"
-              >
-                + {{t.rowPicker.addKpi}}
+                {{t.takeLastYear.replace('{year}', '' + prevYear())}}
               </button>
             }
+            <button
+              type="button"
+              class="line-button"
+              [class.main]="!total"
+              (click)="$event.stopPropagation(); giving.set(scope.id)"
+            >
+              + {{t.rowPicker.addKpi}}
+            </button>
           }
         </span>
       </div>
       @if (open && !total) {
-        <p class="empty">{{scope.id === branchKey ? t.branchNoKpi : t.departmentNoKpi}}</p>
+        <p class="empty">{{t.departmentNoKpi}}</p>
       }
       @if (open && total) {
         @let grid = scopeGrid(scope.id);
@@ -302,11 +374,7 @@
               [canRemoveRow]="store.canShape()"
               (selectRow)="pick(scope.id, $event)"
               (clickRow)="togglePick(scope.id, $event)"
-              (removeRow)="
-                scope.id === '__branch'
-                  ? store.updateKpis([], [$event.id])
-                  : store.removeDepartmentFromKpi($event.id, scope.id)
-              "
+              (removeRow)="store.removeDepartmentFromKpi($event.id, scope.id)"
             />
             <div class="scope-side">
               <app-plan-bars
@@ -314,9 +382,9 @@
                 scale="group"
                 [heading]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
                 [legend]="[
-                  localization.targetPlan.col.target.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.actual.replace('{year}', '' + prevYear()),
-                  localization.targetPlan.col.plan.replace('{year}', '' + year()),
+                  localization.targetPlan.col.targetFull.replace('{year}', '' + prevYear()),
+                  localization.targetPlan.col.actualFull.replace('{year}', '' + prevYear()),
+                  localization.targetPlan.col.planFull.replace('{year}', '' + year()),
                 ]"
                 [label]="localization.targetPlan.chart.scopeKpis.replace('{name}', scope.name)"
               />
@@ -339,16 +407,14 @@
           @if (store.canShape()) {
             @let target = scopeClear(scope.id, scope.name);
             <div class="card-actions">
-              @if (scope.id !== '__branch') {
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  [disabled]="!pickedKpiInScope(scope.id)"
-                  (click)="removePickedKpiFromScope(scope.id)"
-                >
-                  {{localization.targetPlan.rowPicker.removeKpi}}
-                </button>
-              }
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="!pickedKpiInScope(scope.id)"
+                (click)="removePickedKpiFromScope(scope.id)"
+              >
+                {{localization.targetPlan.rowPicker.removeKpi}}
+              </button>
               <button
                 type="button"
                 class="button button-secondary"
@@ -365,31 +431,6 @@
     </article>
   } @empty {
     <p class="empty">{{t.noMatch}}</p>
-  }
-  @let left = store.unassignedKpis();
-  @if (left.length) {
-    <section class="reminder" role="status">
-      <p>
-        <b>{{t.unassigned.count.replace('{n}', '' + left.length)}}</b> {{t.unassigned.text}}
-      </p>
-      <button
-        type="button"
-        class="line-button"
-        [attr.aria-expanded]="showUnassigned()"
-        (click)="showUnassigned.set(!showUnassigned())"
-      >
-        {{showUnassigned() ? t.unassigned.hide : t.unassigned.show.replace('{n}', '' + left.length)}}
-      </button>
-      @if (showUnassigned()) {
-        <ul>
-          @for (k of left; track k.kpiId) {
-            <li>
-              <b>{{k.code}}</b> {{k.name}}
-            </li>
-          }
-        </ul>
-      }
-    </section>
   }
   @if (giving(); as departmentId) {
     <app-plan-give-kpi-modal [departmentId]="departmentId" (closed)="giving.set(null)" />

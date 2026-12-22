@@ -107,35 +107,62 @@
     outline-offset: 2px;
   }
 }
-.reminder {
+/* The branch: its own table on top, always visible; the departments follow as a second section. */
+.branch {
+  --grid-max-height: none;
+  min-width: 0;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+}
+.scrolls {
+  --grid-max-height: 320px;
+}
+.section-head,
+.branch-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 16px;
-  padding: 10px 14px;
-  border: 1px solid #fde68a;
-  border-radius: 8px;
+  .line-buttons {
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+}
+.section-head {
+  margin-bottom: 6px;
+  h2,
+  p {
+    margin: 0;
+  }
+  h2 {
+    font-size: 18px;
+    font-weight: 700;
+  }
+  p {
+    color: #475569;
+    font-size: 13px;
+  }
+}
+.branch .section-head {
+  margin-bottom: 12px;
+}
+.branch-foot {
+  margin-top: 10px;
+  .button {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+}
+.line-button.warn {
+  flex-basis: auto;
+  padding: 0 14px;
+  border-color: #fde68a;
   background: #fffbeb;
   color: #b45309;
-  font-size: 13px;
-  p {
-    flex: 1 1 280px;
-    margin: 0;
-  }
-  .line-button {
-    border-color: #fde68a;
-    background: #fff;
-    color: #b45309;
-  }
-  ul {
-    flex: 1 0 100%;
-    margin: 0;
-    padding: 0;
-    columns: 280px;
-    list-style: none;
-    line-height: 24px;
-  }
 }
 @media (max-width: 1200px) {
   .dept-cols {

@@ -36,7 +36,7 @@ export interface GridRow {
   kind?: 'first' | 'total' | 'bad';
 }
 
-export type CellTone = 'user' | 'sug' | 'imp' | 'empty' | 'na' | 'ro';
+export type CellTone = 'user' | 'sug' | 'imp' | 'empty' | 'na' | 'ro' | 'ok' | 'warn';
 
 export interface GridCell {
   /** Text shown in the cell. */

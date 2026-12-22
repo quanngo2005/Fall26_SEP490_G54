@@ -7002,13 +7002,17 @@
           "kpisSplit": "KPI đã chia quý",
           "medianGrowth": "Tăng so với {year}",
           "rule": "Tính",
+          "targetFull": "Mục tiêu {year}",
+          "actualFull": "Thực đạt {year}",
+          "achievedFull": "% đạt",
+          "planFull": "Chỉ tiêu {year}",
+          "vsYear": "So với {year}",
           "branchQuarter": "Q{q} CN",
           "actualQuarter": "TT Q{q}/{yy}",
           "quarter": "Q{q}/{yy}",
           "quarterTotal": "Tổng 4 quý",
           "month": "T{m}",
-          "kpiTotal": "Số KPI",
-          "left": "Còn phải chia"
+          "kpiTotal": "Số KPI"
         },
         "chart": {
           "actual": "Thực tế",
@@ -7105,7 +7109,7 @@
             "none": "Phòng không có nhân sự phụ trách"
           },
           "noMatch": "Không có KPI phù hợp.",
-          "noKpis": "Chi nhánh chưa có KPI. Nhập file hội sở hoặc thêm KPI ở dòng Chi nhánh trước.",
+          "noKpis": "Chi nhánh chưa có KPI. Nhập file hội sở hoặc thêm KPI ở bảng Chi nhánh trước.",
           "targets": "Áp dụng cho",
           "targetsHint": "Các phòng cùng nhận những KPI đang chọn.",
           "allDepartments": "Tất cả phòng",
@@ -7114,11 +7118,29 @@
           "submit": "Thêm {n} KPI cho {m} phòng",
           "cancel": "Huỷ"
         },
-        "unassigned": {
-          "count": "{n} KPI",
-          "text": "của chi nhánh chưa phòng nào nhận. Cần giao hết trước khi phát hành.",
-          "show": "Xem {n} KPI",
-          "hide": "Ẩn danh sách"
+        "branchPanel": {
+          "kpis": "{n} KPI",
+          "allEntered": "đã nhập đủ số",
+          "missing": "còn {n} KPI chưa có số",
+          "growth": "so với {year}: {value}",
+          "unassigned": "{n} KPI chưa giao phòng",
+          "showAll": "Xem tất cả KPI",
+          "given": "Đã giao phòng",
+          "left": "Còn phải giao",
+          "entered": "Phòng đã có số",
+          "notGiven": "Chưa giao",
+          "enteredOf": "{done}/{total} phòng",
+          "branchOnly": "Tính chung chi nhánh",
+          "scrollHint": "Cuộn trong bảng để xem hết {n} KPI",
+          "expand": "Mở hết bảng",
+          "collapse": "Thu gọn bảng"
+        },
+        "departmentPanel": {
+          "title": "Phòng ban",
+          "count": "{n} phòng",
+          "entered": "{n} phòng đã nhập đủ số",
+          "none": "chưa phòng nào có KPI",
+          "left": "Chi nhánh còn phải giao"
         },
         "fillDepartment": "Chia theo gợi ý",
         "takeLastYear": "Lấy theo {year}",
@@ -13957,13 +13979,17 @@
           "kpisSplit": "KPIs split",
           "medianGrowth": "Growth vs {year}",
           "rule": "Rule",
+          "targetFull": "Target {year}",
+          "actualFull": "Actual {year}",
+          "achievedFull": "% achieved",
+          "planFull": "Plan {year}",
+          "vsYear": "Against {year}",
           "branchQuarter": "Branch Q{q}",
           "actualQuarter": "Actual Q{q}/{yy}",
           "quarter": "Q{q}/{yy}",
           "quarterTotal": "4-quarter total",
           "month": "M{m}",
-          "kpiTotal": "KPIs",
-          "left": "Left to share"
+          "kpiTotal": "KPIs"
         },
         "chart": {
           "actual": "Actual",
@@ -14060,7 +14086,7 @@
             "none": "No one in the department works on it"
           },
           "noMatch": "No matching KPI.",
-          "noKpis": "The branch has no KPI yet. Import the head-office file or add KPIs on the Branch line first.",
+          "noKpis": "The branch has no KPI yet. Import the head-office file or add KPIs in the Branch table first.",
           "targets": "Apply to",
           "targetsHint": "These departments all receive the selected KPIs.",
           "allDepartments": "All departments",
@@ -14069,11 +14095,29 @@
           "submit": "Add {n} KPIs to {m} departments",
           "cancel": "Cancel"
         },
-        "unassigned": {
-          "count": "{n} KPIs",
-          "text": "of the branch are not given to any department. Give them all out before publishing.",
-          "show": "Show {n} KPIs",
-          "hide": "Hide the list"
+        "branchPanel": {
+          "kpis": "{n} KPIs",
+          "allEntered": "all numbers entered",
+          "missing": "{n} KPIs without a number",
+          "growth": "against {year}: {value}",
+          "unassigned": "{n} KPIs not given",
+          "showAll": "Show all KPIs",
+          "given": "Given out",
+          "left": "Left to give",
+          "entered": "Departments entered",
+          "notGiven": "Not given",
+          "enteredOf": "{done}/{total} departments",
+          "branchOnly": "Branch only",
+          "scrollHint": "Scroll the table to see all {n} KPIs",
+          "expand": "Show full table",
+          "collapse": "Shrink table"
+        },
+        "departmentPanel": {
+          "title": "Departments",
+          "count": "{n} departments",
+          "entered": "{n} with all numbers",
+          "none": "none has a KPI yet",
+          "left": "Branch left to give"
         },
         "fillDepartment": "Fill by suggestion",
         "takeLastYear": "Same as {year}",

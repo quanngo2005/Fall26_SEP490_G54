@@ -601,7 +601,7 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   }
 
   protected kpiGrid(kpiId: string): GridConfig {
-    const key = `k:${kpiId}:${this.step()}`;
+    const key = `k:${kpiId}:${this.step()}:${this.i18n.currentLanguage()}`;
     const cached = this.grids.get(key);
     if (cached) {
       return cached;
@@ -621,7 +621,7 @@ export class EmployeePlanCardsComponent extends LocalizedComponent {
   }
 
   protected employeeGrid(employeeId: string): GridConfig {
-    const key = `e:${employeeId}:${this.step()}`;
+    const key = `e:${employeeId}:${this.step()}:${this.i18n.currentLanguage()}`;
     const cached = this.grids.get(key);
     if (cached) {
       return cached;

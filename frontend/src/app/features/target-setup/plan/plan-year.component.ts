@@ -44,13 +44,15 @@ interface YearClear {
 }
 
 const BRANCH = '__branch';
+/** KPIs of the branch table shown before it scrolls. */
+const BRANCH_ROWS = 8;
 const DEPT_SUM_ROW = '__dept_sum';
 const BRANCH_ROW = '__branch_target';
 const BRANCH_GAP_ROW = '__branch_gap';
 
 /**
  * Step 1 of the year plan: one collapsible card per KPI (the branch number on the card line, the departments
- * inside), or one card per department with its KPIs. Red dots count what is still empty.
+ * inside), or the branch table with one card per department below it. Red dots count what is still empty.
  */
 @Component({
   selector: 'app-plan-year',
@@ -72,14 +74,19 @@ export class PlanYearComponent extends LocalizedComponent {
   readonly filter = input<PlanFilter>('all');
   readonly compareTwoYears = input(false);
   readonly notify = output<GridNotice>();
-  /** The branch line asks for the head-office file, or for KPIs of the catalogue. */
+  /** The branch table asks for the head-office file, or for KPIs of the catalogue. */
   readonly importFile = output<void>();
   readonly addBranchKpi = output<void>();
 
   protected readonly openKpis = signal<ReadonlySet<string>>(new Set());
   /** The department KPIs are being given to (its dialog is open). */
   protected readonly giving = signal<string | null>(null);
-  protected readonly showUnassigned = signal(false);
+  /** The branch table lists only the KPIs no department has yet. */
+  private readonly unassignedPicked = signal(false);
+  protected readonly onlyUnassigned = computed(
+    () => this.unassignedPicked() && this.store.unassignedKpis().length > 0,
+  );
+  protected readonly branchExpanded = signal(false);
   protected readonly openScopes = signal<ReadonlySet<string>>(new Set());
   /** Row picked in each card's grid: the "clear" button of the card follows it. */
   private readonly picked = signal<Record<string, string>>({});
@@ -120,16 +127,22 @@ export class PlanYearComponent extends LocalizedComponent {
     return groups;
   });
 
-  /** Department cards: the branch first, then every department, also those with no KPI yet. */
+  /** Rows of the branch table: the page filters, then the "not given" button. */
+  protected readonly branchKpis = computed(() => {
+    const left = new Set(this.store.unassignedKpis().map((k) => k.kpiId));
+    return this.kpiGroups()
+      .flatMap((g) => g.kpis)
+      .filter((k) => !this.onlyUnassigned() || left.has(k.kpiId));
+  });
+  protected readonly branchScrolls = computed(() => this.branchKpis().length > BRANCH_ROWS);
+
+  /** Department cards, also those with no KPI yet. */
   protected readonly scopes = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
-    const all = [
-      { id: BRANCH, name: this.localization.targetPlan.branch },
-      ...this.store.departments().map((d) => ({ id: d.id, name: d.name })),
-    ];
-    return all
-      .map((s) => ({ ...s, kpis: this.kpisOfScope(s.id) }))
+    return this.store
+      .departments()
+      .map((d) => ({ id: d.id, name: d.name, kpis: this.kpisOfScope(d.id) }))
       .filter(
         (s) =>
           !q ||
@@ -138,6 +151,45 @@ export class PlanYearComponent extends LocalizedComponent {
       )
       .filter((s) => this.filter() !== 'open' || !s.kpis.length || this.missingInScope(s.id) > 0);
   });
+
+  /** "20 KPI · đã nhập đủ số · so với 2026: +10,0%" next to the branch title. */
+  protected readonly branchSummary = computed(() => {
+    this.store.version();
+    const t = this.localization.targetPlan.branchPanel;
+    const total = this.store.kpis().length;
+    if (!total) {
+      return '';
+    }
+    const missing = this.missingInScope(BRANCH);
+    const median = this.scopeMedian(BRANCH);
+    return [
+      t.kpis.replace('{n}', `${total}`),
+      missing ? t.missing.replace('{n}', `${missing}`) : t.allEntered,
+      ...(median === null
+        ? []
+        : [
+            t.growth
+              .replace('{year}', `${this.prevYear()}`)
+              .replace('{value}', signedPercent(median)),
+          ]),
+    ].join(' · ');
+  });
+
+  /** "4 phòng · 1 phòng đã nhập đủ số" next to the departments title. */
+  protected readonly departmentSummary = computed(() => {
+    this.store.version();
+    const t = this.localization.targetPlan.departmentPanel;
+    const ids = this.store.departments().map((d) => d.id);
+    const withKpi = ids.filter((id) => this.kpisOfScope(id).length);
+    const done = withKpi.filter((id) => !this.missingInScope(id)).length;
+    return `${t.count.replace('{n}', `${ids.length}`)} · ${
+      withKpi.length ? t.entered.replace('{n}', `${done}`) : t.none
+    }`;
+  });
+
+  protected toggleUnassigned(): void {
+    this.unassignedPicked.set(!this.onlyUnassigned());
+  }
 
   private kpisOfScope(scope: string): PlanKpi[] {
     return scope === BRANCH
@@ -438,13 +490,9 @@ export class PlanYearComponent extends LocalizedComponent {
   protected scopeMedian(scope: string): number | null {
     const values = this.kpisOfScope(scope)
       .map((k) => {
-        const hist =
-          scope === BRANCH
-            ? k.history
-            : (k.departments.find((d) => d.departmentId === scope)?.history ?? []);
         return pctOf(
           this.scopeValue(k, scope),
-          hist.find((h) => h.year === this.prevYear())?.actual ?? null,
+          this.scopeHistory(k, scope).find((h) => h.year === this.prevYear())?.actual ?? null,
         );
       })
       .filter((v): v is number => v !== null)
@@ -507,10 +555,7 @@ export class PlanYearComponent extends LocalizedComponent {
     const median = this.scopeMedian(scope);
     return {
       entered: `${kpis.length - this.missingInScope(scope)}/${kpis.length}`,
-      median:
-        median === null
-          ? '—'
-          : `${median >= 0 ? '+' : '−'}${Math.abs(median).toFixed(1).replace('.', ',')}%`,
+      median: median === null ? '—' : signedPercent(median),
       down: changes.filter((v) => v < 0).length,
     };
   }
@@ -529,7 +574,7 @@ export class PlanYearComponent extends LocalizedComponent {
 
   /** Grid of a KPI card: one row per department. */
   protected kpiGrid(kpiId: string): GridConfig {
-    const key = `k:${kpiId}:${this.compareTwoYears()}`;
+    const key = `k:${kpiId}:${this.compareTwoYears()}:${this.i18n.currentLanguage()}`;
     const cached = this.grids.get(key);
     if (cached) {
       return cached;
@@ -543,14 +588,14 @@ export class PlanYearComponent extends LocalizedComponent {
         ...this.historyColumns(),
         {
           key: 'plan',
-          label: t.col.plan.replace('{year}', `${this.year()}`),
+          label: t.col.planFull.replace('{year}', `${this.year()}`),
           width: 124,
           numeric: true,
           editable: true,
         },
         {
           key: 'vsActual',
-          label: t.col.vsActual.replace('{year}', `${this.prevYear()}`),
+          label: t.col.vsYear.replace('{year}', `${this.prevYear()}`),
           width: 96,
           numeric: true,
         },
@@ -706,9 +751,35 @@ export class PlanYearComponent extends LocalizedComponent {
     return { text: '', tone: 'ro' };
   }
 
-  /** Grid of a department card (or the branch card): one row per KPI. */
+  /** What the departments have been given of a branch number, and what is left; null for an average or a ratio. */
+  private given(kpi: PlanKpi): { given: number; left: number } | null {
+    if (!this.store.isSum(kpi) || !this.store.isShared(kpi) || kpi.year.value === null) {
+      return null;
+    }
+    const given = this.store.deptCells(kpi).reduce((s, d) => s + (d.year.value ?? 0), 0);
+    return { given, left: kpi.year.value - given };
+  }
+
+  /** Departments of a KPI that have their number, for the last column of the branch table. */
+  private enteredCell(kpi: PlanKpi): GridCell {
+    const t = this.localization.targetPlan.branchPanel;
+    if (!this.store.isShared(kpi)) {
+      return { text: t.branchOnly, tone: 'ro' };
+    }
+    const total = this.store.deptCells(kpi).length;
+    if (!total) {
+      return { text: t.notGiven, tone: 'warn' };
+    }
+    const done = total - this.store.missingDepts(kpi).length;
+    return {
+      text: t.enteredOf.replace('{done}', `${done}`).replace('{total}', `${total}`),
+      tone: done === total ? 'ok' : 'warn',
+    };
+  }
+
+  /** Grid of a department card (or the branch table): one row per KPI. */
   protected scopeGrid(scope: string): GridConfig {
-    const key = `s:${scope}:${this.compareTwoYears()}`;
+    const key = `s:${scope}:${this.compareTwoYears()}:${this.i18n.currentLanguage()}`;
     const cached = this.grids.get(key);
     if (cached) {
       return cached;
@@ -728,32 +799,29 @@ export class PlanYearComponent extends LocalizedComponent {
         ...this.historyColumns(),
         {
           key: 'plan',
-          label: t.col.plan.replace('{year}', `${this.year()}`),
+          label: t.col.planFull.replace('{year}', `${this.year()}`),
           width: 124,
           numeric: true,
           editable: true,
         },
         {
           key: 'vsActual',
-          label: t.col.vsActual.replace('{year}', `${this.prevYear()}`),
+          label: t.col.vsYear.replace('{year}', `${this.prevYear()}`),
           width: 96,
           numeric: true,
         },
         ...(isBranch
-          ? []
-          : [
-              {
-                key: 'left',
-                label: t.col.left,
-                width: 116,
-                numeric: true,
-              },
-            ]),
+          ? [
+              { key: 'given', label: t.branchPanel.given, width: 116, numeric: true },
+              { key: 'left', label: t.branchPanel.left, width: 116, numeric: true },
+              { key: 'entered', label: t.branchPanel.entered, width: 150 },
+            ]
+          : [{ key: 'left', label: t.departmentPanel.left, width: 160, numeric: true }]),
       ],
       rows: () => {
         const rows: GridRow[] = [];
         let group = '';
-        for (const k of this.kpisOfScope(scope)) {
+        for (const k of isBranch ? this.branchKpis() : this.kpisOfScope(scope)) {
           if (k.groupName !== group) {
             group = k.groupName;
             rows.push({ id: `band:${group}`, band: group });
@@ -790,18 +858,19 @@ export class PlanYearComponent extends LocalizedComponent {
               text: '',
               delta: this.change(value, prev?.actual, k) ?? { text: '—', good: true },
             };
+          case 'given': {
+            const given = this.given(k)?.given ?? null;
+            return { text: this.shown(given, k), value: given, unit: k.unit, tone: 'ro' };
+          }
           case 'left': {
-            // what the branch still has to share out; an average or ratio is not shared
-            const branch = this.store.isSum(k) ? k.year.value : null;
-            const left = -(this.store.deptGap(k) ?? -(branch ?? 0));
+            const left = this.given(k)?.left ?? null;
             return {
-              text:
-                branch === null
-                  ? '—'
-                  : `${left < 0 ? '−' : ''}${this.store.format(Math.abs(left), k.unit)}`,
-              tone: 'ro',
+              text: left === null ? '—' : `${left < 0 ? '−' : ''}${this.shown(Math.abs(left), k)}`,
+              tone: isBranch && left ? 'warn' : 'ro',
             };
           }
+          case 'entered':
+            return this.enteredCell(k);
           default:
             return this.historyCell(k, historyOf(k), col);
         }
@@ -830,10 +899,20 @@ export class PlanYearComponent extends LocalizedComponent {
       : [this.prevYear()];
     return [
       ...years.flatMap((y) => [
-        { key: `mt:${y}`, label: t.target.replace('{year}', `${y}`), width: 100, numeric: true },
-        { key: `tt:${y}`, label: t.actual.replace('{year}', `${y}`), width: 108, numeric: true },
+        {
+          key: `mt:${y}`,
+          label: t.targetFull.replace('{year}', `${y}`),
+          width: 110,
+          numeric: true,
+        },
+        {
+          key: `tt:${y}`,
+          label: t.actualFull.replace('{year}', `${y}`),
+          width: 114,
+          numeric: true,
+        },
       ]),
-      { key: 'ht', label: t.achieved, width: 70, numeric: true },
+      { key: 'ht', label: t.achievedFull, width: 70, numeric: true },
     ];
   }
 
@@ -864,6 +943,10 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
     next.add(id);
   }
   return next;
+}
+
+function signedPercent(value: number): string {
+  return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1).replace('.', ',')}%`;
 }
 
 function sourceTone(source: string | null | undefined): 'user' | 'sug' | 'imp' {

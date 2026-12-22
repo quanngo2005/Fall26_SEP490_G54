@@ -368,6 +368,7 @@ export class PlanQuarterComponent extends LocalizedComponent {
   }
 
   private cached(key: string, build: () => QuarterGrid): QuarterGrid {
+    key += `:${this.i18n.currentLanguage()}`;
     let grid = this.grids.get(key);
     if (!grid) {
       grid = build();

@@ -505,6 +505,7 @@ export class PlanMonthComponent extends LocalizedComponent {
   }
 
   private cached(key: string, build: () => MonthGrid): MonthGrid {
+    key += `:${this.i18n.currentLanguage()}`;
     let grid = this.grids.get(key);
     if (!grid) {
       grid = build();

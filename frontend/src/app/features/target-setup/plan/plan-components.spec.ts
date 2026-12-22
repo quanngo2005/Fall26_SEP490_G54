@@ -549,7 +549,7 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const fixture = TestBed.createComponent(PlanYearComponent);
     fixture.componentRef.setInput('view', 'dept');
     fixture.detectChanges();
-    (fixture.nativeElement.querySelectorAll('article.card .card-line')[1] as HTMLElement).click();
+    (fixture.nativeElement.querySelectorAll('article.card .card-line')[0] as HTMLElement).click();
     fixture.detectChanges();
     const bars = () =>
       fixture.debugElement.query(By.directive(PlanBarsComponent)).componentInstance;
@@ -564,7 +564,7 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     expect(fixture.nativeElement.querySelector('.scope-tiles')?.textContent).toContain('2/2');
 
     fixture.debugElement
-      .query(By.css('app-plan-grid'))
+      .query(By.css('article app-plan-grid'))
       .triggerEventHandler('clickRow', { id: 'k2' });
     fixture.detectChanges();
     expect(groups().map((g) => !!g.picked)).toEqual([false, true]);
@@ -578,12 +578,12 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     fixture.componentRef.setInput('view', 'dept');
     fixture.detectChanges();
     const cards = fixture.nativeElement.querySelectorAll('article.card .card-line');
-    (cards[1] as HTMLElement).click();
+    (cards[0] as HTMLElement).click();
     fixture.detectChanges();
     expect(buttonIn(fixture, 'Xoá số · Phòng Một')).toBeDefined();
 
     fixture.debugElement
-      .query(By.css('app-plan-grid'))
+      .query(By.css('article app-plan-grid'))
       .triggerEventHandler('selectRow', { id: 'k1' });
     fixture.detectChanges();
     buttonIn(fixture, 'Xoá số · KH_MOI · Phòng Một').click();
@@ -601,8 +601,7 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const names = [...fixture.nativeElement.querySelectorAll('article.card .name')].map(
       (n: Element) => n.textContent?.trim(),
     );
-    expect(names.length).toBe(3);
-    expect(names.slice(1)).toEqual(['Phòng Một', 'Phòng Hai']);
+    expect(names).toEqual(['Phòng Một', 'Phòng Hai']);
   });
 
   /** The sample plan with its KPIs given to no department. */
@@ -625,16 +624,94 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     return { fixture, api, page: fixture.nativeElement as HTMLElement };
   }
 
-  it('shows every department of a new year with no KPI, and lists the KPIs nobody has', () => {
+  /** The rows of the branch table: code, given out, left to give, departments entered. */
+  const branchRows = (page: HTMLElement) =>
+    [...page.querySelectorAll('.branch tbody tr:not(.band)')].map((tr) => {
+      const text = [...tr.querySelectorAll('td')].map(
+        (td) => td.querySelector('.cell-text')?.textContent?.trim() ?? '',
+      );
+      return [text[0], ...text.slice(-3)];
+    });
+
+  it('shows the branch as its own table above the departments, with what is left to give', () => {
+    const { page } = deptView(samplePlan({ d1: 700 }));
+
+    expect(page.querySelector('.branch h2')?.textContent).toContain('Chi nhánh');
+    expect(branchRows(page)).toEqual([
+      ['KH_MOI', '700', '300', '1/2 phòng'],
+      // an average is not shared out
+      ['NPS', '—', '—', '2/2 phòng'],
+    ]);
+    expect(page.querySelector('.branch .section-head p')?.textContent).toContain(
+      '2 KPI · đã nhập đủ số · so với 2026:',
+    );
+    expect(page.textContent).toContain('2 phòng · 1 phòng đã nhập đủ số');
+    // two KPIs fit, so there is nothing to expand
+    expect(page.textContent).not.toContain('Mở hết bảng');
+  });
+
+  it('follows the language in the table headings', () => {
+    const { fixture, page } = deptView(samplePlan());
+    const heads = () => page.querySelector('.branch thead')?.textContent;
+    expect(heads()).toContain('Còn phải giao');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+
+    expect(heads()).toContain('Left to give');
+    TestBed.inject(I18nService).setLanguage('vi');
+  });
+
+  it('saves a branch number typed in the branch table', () => {
+    const { fixture, api } = deptView(samplePlan({ d1: 700 }));
+
+    fixture.debugElement
+      .query(By.css('.branch app-plan-grid'))
+      .triggerEventHandler('commit', [{ rowId: 'k1', colKey: 'plan', value: 1200 }]);
+
+    expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
+      { kpiId: 'k1', departmentId: null, value: 1200, source: 'USER' },
+    ]);
+  });
+
+  it('lists only the KPIs no department has, and all of them again', () => {
+    const plan = samplePlan({ d1: 700 });
+    const none = notGiven().kpis[1];
+    const { fixture, page } = deptView({ ...plan, kpis: [plan.kpis[0], none] });
+
+    buttonIn(fixture, '1 KPI chưa giao phòng').click();
+    fixture.detectChanges();
+    expect(branchRows(page)).toEqual([['NPS', '—', '—', 'Chưa giao']]);
+
+    buttonIn(fixture, 'Xem tất cả KPI').click();
+    fixture.detectChanges();
+    expect(branchRows(page).length).toBe(2);
+  });
+
+  it('scrolls a long branch table until it is expanded', () => {
+    const plan = samplePlan();
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...plan.kpis[0], kpiId: `k${i}` }));
+    const { fixture, page } = deptView({ ...plan, kpis: many });
+    expect(page.querySelector('.branch .scrolls')).not.toBeNull();
+
+    buttonIn(fixture, 'Mở hết bảng').click();
+    fixture.detectChanges();
+
+    expect(page.querySelector('.branch .scrolls')).toBeNull();
+    expect(buttonIn(fixture, 'Thu gọn bảng')).toBeDefined();
+  });
+
+  it('shows every department of a new year with no KPI, and the KPIs nobody has', () => {
     const { fixture, page } = deptView(notGiven());
     const cards = page.querySelectorAll('article.card');
-    expect(cards.length).toBe(3);
-    expect(cards[1].textContent).toContain('Chưa có KPI');
-    expect(page.querySelector('.reminder')?.textContent).toContain('2 KPI');
-
-    buttonIn(fixture, 'Xem 2 KPI').click();
-    fixture.detectChanges();
-    expect(page.querySelectorAll('.reminder li').length).toBe(2);
+    expect(cards.length).toBe(2);
+    expect(cards[0].textContent).toContain('Chưa có KPI');
+    expect(page.textContent).toContain('2 phòng · chưa phòng nào có KPI');
+    expect(buttonIn(fixture, '2 KPI chưa giao phòng')).toBeDefined();
+    expect(branchRows(page)).toEqual([
+      ['KH_MOI', '0', '1.000', 'Chưa giao'],
+      ['NPS', '—', '—', 'Chưa giao'],
+    ]);
   });
 
   it('gives a department the KPIs it had last year', () => {
@@ -663,7 +740,7 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const plan = notGiven();
     plan.kpis[0].departments[1] = { ...plan.kpis[0].departments[1], deptYearId: 'dy' };
     const { fixture, api, page } = deptView(plan);
-    [...page.querySelectorAll('article.card')][1].querySelectorAll('button').forEach((b) => {
+    [...page.querySelectorAll('article.card')][0].querySelectorAll('button').forEach((b) => {
       if (b.textContent?.includes('Thêm KPI')) b.click();
     });
     fixture.detectChanges();
@@ -690,7 +767,7 @@ describe('PlanYearComponent / PlanQuarterComponent', () => {
     const plan = notGiven();
     plan.kpis[1].departments[0] = { ...plan.kpis[1].departments[0], eligible: false };
     const { fixture, page } = deptView(plan);
-    [...page.querySelectorAll('article.card')][1].querySelectorAll('button').forEach((b) => {
+    [...page.querySelectorAll('article.card')][0].querySelectorAll('button').forEach((b) => {
       if (b.textContent?.includes('Thêm KPI')) b.click();
     });
     fixture.detectChanges();
