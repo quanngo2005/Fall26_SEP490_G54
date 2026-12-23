@@ -15,6 +15,17 @@
       >
         {{clearLabel()}}
       </button>
+      @if (secondaryLabel()) {
+        <button
+          type="button"
+          class="bulk-btn bulk-btn-danger-outline"
+          [disabled]="busy() || secondaryDisabled()"
+          [title]="secondaryTitle()"
+          (click)="secondaryClicked.emit()"
+        >
+          {{secondaryLabel()}}
+        </button>
+      }
       <button
         type="button"
         class="bulk-btn bulk-btn-primary"

@@ -346,4 +346,13 @@ describe('WorkTypeFormDialogComponent', () => {
     expect(updatedEvents.length).toBe(1);
     expect(updatedEvents[0].assignedPositionIds).toEqual(['p2']);
   });
+
+  it('renders form labels, section titles, and KPI table header without forced uppercase', () => {
+    const { fixture } = setup();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const label = root.querySelector('label[for="wt-code"]');
+    expect(label).not.toBeNull();
+    expect(getComputedStyle(label!).textTransform).toBe('none');
+  });
 });

@@ -66,4 +66,49 @@ describe('BulkSubmitBarComponent', () => {
     fixture.detectChanges();
     expect(root.querySelector('.bulk-bar')).toBeNull();
   });
+
+  it('renders and handles the optional secondary action button', () => {
+    @Component({
+      standalone: true,
+      imports: [BulkSubmitBarComponent],
+      template: `
+        <app-bulk-submit-bar
+  [items]="items"
+  ariaLabel="Bulk actions"
+  selectedCountText="2 selected"
+  clearLabel="Clear"
+  [secondaryLabel]="'Reject (2)'"
+  [secondaryDisabled]="disabled()"
+  [secondaryTitle]="disabled() ? 'Pending only' : ''"
+  submitLabel="Approve (2)"
+  submittingLabel="Working..."
+  modalTitle="Approve"
+  modalLead="Lead"
+  cancelLabel="Cancel"
+  confirmLabel="Confirm"
+  (secondaryClicked)="rejected = true"
+/>
+      `,
+    })
+    class SecondaryHostComponent {
+      readonly items: BulkSubmitCandidate[] = [{ id: '1', code: 'A', name: 'Item A' }];
+      readonly disabled = signal(true);
+      rejected = false;
+    }
+
+    TestBed.configureTestingModule({ imports: [SecondaryHostComponent] });
+    const fixture = TestBed.createComponent(SecondaryHostComponent);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const secondary = root.querySelector<HTMLButtonElement>('.bulk-btn-danger-outline')!;
+    expect(secondary.textContent?.trim()).toBe('Reject (2)');
+    expect(secondary.disabled).toBeTrue();
+    expect(secondary.title).toBe('Pending only');
+
+    fixture.componentInstance.disabled.set(false);
+    fixture.detectChanges();
+    secondary.click();
+    expect(fixture.componentInstance.rejected).toBeTrue();
+  });
 });

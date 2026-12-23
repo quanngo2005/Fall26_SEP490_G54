@@ -20,6 +20,7 @@ const MAKER_CANNOT_BE_CHECKER = 'MAKER_CANNOT_BE_CHECKER';
     '../../shared/ui/ui-controls.scss',
     '../../shared/ui/dialog.scss',
     './kpi-dialog.scss',
+    './kpi-dialog.part2.scss',
   ],
 })
 export class KpiDecisionModalComponent extends LocalizedComponent implements OnInit {

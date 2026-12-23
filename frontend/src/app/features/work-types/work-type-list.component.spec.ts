@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/auth.service';
+import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkTypeDetail } from '../../core/work-type.models';
 import { WorkTypeListComponent } from './work-type-list.component';
 
@@ -154,7 +155,10 @@ describe('WorkTypeListComponent', () => {
     const root = fixture.nativeElement as HTMLElement;
     const badge = root.querySelector('.unassigned-chip');
     expect(badge?.textContent).toContain('Chưa gán vị trí');
-    expect(root.querySelector('.ui-page-subtitle')?.textContent).toContain('1 chưa gán vị trí');
+    expect(root.querySelector('.ui-page-subtitle')).toBeNull();
+    expect(root.querySelector('.ui-banner.tone-info')).toBeNull();
+    expect(root.querySelector('.ui-table-footnote')).toBeNull();
+    expect(root.querySelector('.ui-filter-clear')).toBeNull();
   });
 
   it('hides the create button without work-type:manage and opens the modal when authorized', () => {
@@ -165,7 +169,7 @@ describe('WorkTypeListComponent', () => {
       .flush({ success: true, data: { items: [], totalCount: 0, page: 1, pageSize: 100 } });
     fixture.detectChanges();
     const createHidden = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      '.list-toolbar .button-primary',
+      '.ui-page-header .button-primary',
     );
     expect(createHidden).toBeNull();
 
@@ -179,7 +183,7 @@ describe('WorkTypeListComponent', () => {
 
     const createBtn = (
       adminSetup.fixture.nativeElement as HTMLElement
-    ).querySelector<HTMLButtonElement>('.list-toolbar .button-primary');
+    ).querySelector<HTMLButtonElement>('.ui-page-header .button-primary');
     expect(createBtn).not.toBeNull();
     expect(createBtn?.disabled).toBeFalse();
 
@@ -205,7 +209,7 @@ describe('WorkTypeListComponent', () => {
     fixture.detectChanges();
     const drawer = root.querySelector('app-work-type-detail-drawer');
     expect(drawer?.textContent).toContain('KPI-T01');
-    root.querySelector<HTMLElement>('.close-button')?.click();
+    root.querySelector<HTMLElement>('.ui-drawer-close')?.click();
     fixture.detectChanges();
     expect(root.querySelector('app-work-type-detail-drawer')).toBeNull();
   });
@@ -287,5 +291,23 @@ describe('WorkTypeListComponent', () => {
     const errCard = (fixture.nativeElement as HTMLElement).querySelector('.state-error');
     expect(errCard).not.toBeNull();
     expect(errCard?.textContent).toContain('TRACE-ERR-1');
+  });
+
+  it('switches title and tab labels live between VI and EN', () => {
+    const { http, fixture } = setup();
+    flushLookups(http);
+    http
+      .expectOne((r) => r.url === `${environment.apiUrl}/work-types`)
+      .flush({ success: true, data: { items: [item({})], totalCount: 1, page: 1, pageSize: 100 } });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.ui-page-title')?.textContent?.trim()).toBe('Loại công việc');
+
+    const i18n = TestBed.inject(I18nService);
+    i18n.setLanguage('en');
+    fixture.detectChanges();
+    expect(root.querySelector('.ui-page-title')?.textContent?.trim()).toBe('Work types');
+    expect(root.querySelector('.ui-tab')?.textContent).toContain('All');
+    i18n.setLanguage('vi');
   });
 });

@@ -1,31 +1,43 @@
 @let wt = workType();
 @let t = localization.workTypes;
-<aside animate.leave="g54-leave-drawer" class="drawer" [attr.aria-label]="t.drawerTitle">
-  <header class="drawer-header">
-    <div>
+<div
+  animate.leave="g54-leave-fade"
+  class="ui-drawer-backdrop"
+  aria-hidden="true"
+  (click)="closeDrawer.emit()"
+></div>
+<aside
+  animate.leave="g54-leave-drawer"
+  class="ui-drawer"
+  role="dialog"
+  aria-modal="true"
+  [attr.aria-label]="t.drawerTitle"
+>
+  <header class="ui-drawer-head">
+    <div class="drawer-title-wrap">
+      <div class="drawer-badges">
+        <app-status-badge [tone]="statusTone(wt.status)">
+          {{statusLabel(wt.status)}}
+        </app-status-badge>
+      </div>
       <h2>
         <span class="col-mono">{{wt.code}}</span> · {{wt.name}}
       </h2>
     </div>
-    <div class="header-actions">
-      <span class="status-pill" [class.is-active]="wt.status === 'ACTIVE'">
-        {{statusLabel(wt.status)}}
-      </span>
-      <button
-        type="button"
-        class="close-button"
-        [attr.aria-label]="localization.common.close"
-        (click)="closeDrawer.emit()"
-      >
-        ×
-      </button>
-    </div>
+    <button
+      type="button"
+      class="ui-drawer-close"
+      [attr.aria-label]="localization.common.close"
+      (click)="closeDrawer.emit()"
+    >
+      ×
+    </button>
   </header>
 
-  <div class="drawer-body">
+  <div class="ui-drawer-body">
     <section>
-      <h3>{{t.sectionGeneral}}</h3>
-      <dl class="info-grid">
+      <h3 class="ui-section-title drawer-section-title">{{t.sectionGeneral}}</h3>
+      <dl class="ui-info-grid">
         <div>
           <dt>{{t.productCode}}</dt>
           <dd [title]="wt.productCode ? '' : t.noProductCodeTooltip">
@@ -38,7 +50,7 @@
         </div>
         <div>
           <dt>{{t.usageOpen}}</dt>
-          <dd>{{usage()?.open ?? t.notAvailable}}</dd>
+          <dd class="num">{{usage()?.open ?? t.notAvailable}}</dd>
         </div>
       </dl>
       @if (wt.description) {
@@ -47,7 +59,9 @@
     </section>
 
     <section>
-      <h3>{{t.sectionKpis}} ({{wt.kpis.length}})</h3>
+      <h3 class="ui-section-title drawer-section-title">
+        {{t.sectionKpis}} ({{wt.kpis.length}})
+      </h3>
       <p class="muted">{{t.multiplierHint}}</p>
       @for (kpi of wt.kpis; track kpi.kpiDefinitionId + '|' + kpi.effectiveFrom) {
         <div class="kpi-card">
@@ -57,7 +71,7 @@
               <span class="required-tag">{{t.kpiRequired}}</span>
             }
           </div>
-          <p class="kpi-meta">
+          <p class="kpi-meta num">
             {{t.kpiMultiplier}} ×{{formatMultiplier(kpi.multiplier)}} ·
             {{i18n.formatDate(kpi.effectiveFrom, 'DD/MM/YYYY')}} –
             {{kpi.effectiveTo ? i18n.formatDate(kpi.effectiveTo, 'DD/MM/YYYY') : t.noEndDate}}
@@ -82,21 +96,21 @@
     </section>
 
     <section>
-      <h3>{{t.position}}</h3>
+      <h3 class="ui-section-title drawer-section-title">{{t.position}}</h3>
       @if (assignedPositions().length > 0) {
         <div class="position-chips">
           @for (pos of assignedPositions(); track pos) {
-            <span class="position-chip">{{pos}}</span>
+            <span class="ui-chip">{{pos}}</span>
           }
         </div>
       } @else {
-        <span class="unassigned-tag">⚠ {{t.unassignedBadge}}</span>
+        <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
       }
     </section>
 
     <section>
-      <h3>{{t.sectionHistory}}</h3>
-      <p class="history-line">{{createdAtText()}}</p>
+      <h3 class="ui-section-title drawer-section-title">{{t.sectionHistory}}</h3>
+      <p class="history-line num">{{createdAtText()}}</p>
     </section>
 
     @if (actionFailed()) {
@@ -105,7 +119,7 @@
   </div>
 
   @if (canManage()) {
-    <footer class="drawer-footer">
+    <footer class="ui-drawer-foot">
       <button
         type="button"
         class="button danger-button"

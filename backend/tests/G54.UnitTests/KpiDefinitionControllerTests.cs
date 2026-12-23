@@ -227,6 +227,100 @@ public sealed class KpiDefinitionControllerTests
         Assert.Equal(("kpi", "manage", "All"), (required.Resource, required.Action, required.Scope));
     }
 
+    [Fact]
+    public async Task DeactivateBatch_PassesAccountAndRequest_AndNeedsManagePermission()
+    {
+        var service = new RecordingService();
+        var dto = new DeactivateKpiBatchRequestDto { Ids = [Guid.NewGuid()], Reason = "Stop next quarter" };
+        var result = await CreateController(service).DeactivateBatch(dto, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Equal("deactivate-batch", service.Called);
+        Assert.Equal(dto, service.DeactivateBatchDto);
+        var required = typeof(KpiDefinitionController)
+            .GetMethod(nameof(KpiDefinitionController.DeactivateBatch))!
+            .GetCustomAttribute<HasPermissionAttribute>();
+        Assert.NotNull(required);
+        Assert.Equal(("kpi", "manage", "All"), (required.Resource, required.Action, required.Scope));
+    }
+
+    [Fact]
+    public async Task DirectAndApproveBatchEndpoints_ForwardCallerAndRequireKpiApprovePermission()
+    {
+        var service = new RecordingService();
+        var controller = CreateController(service);
+        var id = Guid.NewGuid();
+        var saveDto = new KpiDefinitionSaveDto();
+        var statusDto = new KpiStatusDto { Status = "INACTIVE" };
+        var batchDto = new SubmitBatchRequestDto { Ids = [id] };
+        var deactivateDto = new DeactivateKpiBatchRequestDto { Ids = [id], Reason = "Stop" };
+
+        Assert.IsType<OkObjectResult>((await controller.ApproveBatch(batchDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "approve-batch"), (service.AccountId, service.Called));
+        Assert.Same(batchDto, service.BatchDto);
+
+        Assert.IsType<CreatedAtActionResult>((await controller.CreateDirectKpi(saveDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "create-direct"), (service.AccountId, service.Called));
+        Assert.Same(saveDto, service.SaveDto);
+
+        Assert.IsType<OkObjectResult>((await controller.UpdateDirectKpi(id, saveDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, id, "update-direct"), (service.AccountId, service.Id, service.Called));
+        Assert.Same(saveDto, service.SaveDto);
+
+        Assert.IsType<OkObjectResult>((await controller.ChangeDirectKpiStatus(id, statusDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, id, "status"), (service.AccountId, service.Id, service.Called));
+
+        Assert.IsType<OkObjectResult>((await controller.DeactivateDirectBatch(deactivateDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "deactivate-batch"), (service.AccountId, service.Called));
+        Assert.Same(deactivateDto, service.DeactivateBatchDto);
+
+        var actions = new[]
+        {
+            nameof(KpiDefinitionController.ApproveBatch),
+            nameof(KpiDefinitionController.CreateDirectKpi),
+            nameof(KpiDefinitionController.UpdateDirectKpi),
+            nameof(KpiDefinitionController.ChangeDirectKpiStatus),
+            nameof(KpiDefinitionController.DeactivateDirectBatch),
+        };
+        foreach (var action in actions)
+        {
+            var required = typeof(KpiDefinitionController).GetMethod(action)!.GetCustomAttribute<HasPermissionAttribute>();
+            Assert.NotNull(required);
+            Assert.Equal(("kpi", "approve", "All"), (required.Resource, required.Action, required.Scope));
+        }
+    }
+
+    [Fact]
+    public async Task RejectAndReactivateBatchEndpoints_ForwardCallerAndCheckPermissions()
+    {
+        var service = new RecordingService();
+        var controller = CreateController(service);
+        var id = Guid.NewGuid();
+        var rejectDto = new RejectKpiBatchRequestDto { Ids = [id], Reason = "Missing detail" };
+        var reactivateDto = new ReactivateKpiBatchRequestDto { Ids = [id], EffectiveToPeriodId = Guid.NewGuid() };
+
+        Assert.IsType<OkObjectResult>((await controller.RejectBatch(rejectDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "reject-batch"), (service.AccountId, service.Called));
+        Assert.Same(rejectDto, service.RejectBatchDto);
+
+        Assert.IsType<OkObjectResult>((await controller.ReactivateBatch(reactivateDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "reactivate-batch"), (service.AccountId, service.Called));
+        Assert.Same(reactivateDto, service.ReactivateBatchDto);
+
+        Assert.IsType<OkObjectResult>((await controller.ReactivateDirectBatch(reactivateDto, CancellationToken.None)).Result);
+        Assert.Equal((CallerId, "reactivate-batch"), (service.AccountId, service.Called));
+        Assert.Same(reactivateDto, service.ReactivateBatchDto);
+
+        var rejectAttr = typeof(KpiDefinitionController).GetMethod(nameof(KpiDefinitionController.RejectBatch))!.GetCustomAttribute<HasPermissionAttribute>();
+        Assert.Equal(("kpi", "approve", "All"), (rejectAttr!.Resource, rejectAttr.Action, rejectAttr.Scope));
+
+        var reactivateAttr = typeof(KpiDefinitionController).GetMethod(nameof(KpiDefinitionController.ReactivateBatch))!.GetCustomAttribute<HasPermissionAttribute>();
+        Assert.Equal(("kpi", "manage", "All"), (reactivateAttr!.Resource, reactivateAttr.Action, reactivateAttr.Scope));
+
+        var reactivateDirectAttr = typeof(KpiDefinitionController).GetMethod(nameof(KpiDefinitionController.ReactivateDirectBatch))!.GetCustomAttribute<HasPermissionAttribute>();
+        Assert.Equal(("kpi", "approve", "All"), (reactivateDirectAttr!.Resource, reactivateDirectAttr.Action, reactivateDirectAttr.Scope));
+    }
+
     [Theory]
     [InlineData(nameof(KpiDefinitionController.SuggestCode))]
     [InlineData(nameof(KpiDefinitionController.GetSummary))]
@@ -260,6 +354,12 @@ public sealed class KpiDefinitionControllerTests
 
         public SubmitBatchRequestDto? BatchDto { get; private set; }
 
+        public DeactivateKpiBatchRequestDto? DeactivateBatchDto { get; private set; }
+
+        public RejectKpiBatchRequestDto? RejectBatchDto { get; private set; }
+
+        public ReactivateKpiBatchRequestDto? ReactivateBatchDto { get; private set; }
+
         /// <summary>When set, the detail lookup finds nothing.</summary>
         public bool Missing { get; init; }
 
@@ -281,6 +381,12 @@ public sealed class KpiDefinitionControllerTests
             return Task.FromResult(Created);
         }
 
+        public Task<KpiDefinitionDto> CreateDirectAsync(Guid accountId, KpiDefinitionSaveDto dto, CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, SaveDto) = (accountId, "create-direct", dto);
+            return Task.FromResult(Created);
+        }
+
         public Task<KpiDefinitionDto> RequestKpiAsync(Guid accountId, KpiRequestDto dto, CancellationToken cancellationToken = default)
         {
             AccountId = accountId;
@@ -291,6 +397,12 @@ public sealed class KpiDefinitionControllerTests
         public Task<KpiDefinitionDto> UpdateKpiAsync(Guid id, KpiDefinitionSaveDto dto, CancellationToken cancellationToken = default)
         {
             (Id, Called, SaveDto) = (id, "update", dto);
+            return Task.FromResult(Created);
+        }
+
+        public Task<KpiDefinitionDto> UpdateDirectAsync(Guid accountId, Guid id, KpiDefinitionSaveDto dto, CancellationToken cancellationToken = default)
+        {
+            (AccountId, Id, Called, SaveDto) = (accountId, id, "update-direct", dto);
             return Task.FromResult(Created);
         }
 
@@ -306,6 +418,42 @@ public sealed class KpiDefinitionControllerTests
             CancellationToken cancellationToken = default)
         {
             (AccountId, Called, BatchDto) = (accountId, "batch", dto);
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
+        }
+
+        public Task<BatchSubmitResultDto> ApproveBatchAsync(
+            Guid accountId,
+            SubmitBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, BatchDto) = (accountId, "approve-batch", dto);
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
+        }
+
+        public Task<BatchSubmitResultDto> RejectBatchAsync(
+            Guid accountId,
+            RejectKpiBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, RejectBatchDto) = (accountId, "reject-batch", dto);
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
+        }
+
+        public Task<BatchSubmitResultDto> ReactivateBatchAsync(
+            Guid accountId,
+            ReactivateKpiBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, ReactivateBatchDto) = (accountId, "reactivate-batch", dto);
+            return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
+        }
+
+        public Task<BatchSubmitResultDto> DeactivateBatchAsync(
+            Guid accountId,
+            DeactivateKpiBatchRequestDto dto,
+            CancellationToken cancellationToken = default)
+        {
+            (AccountId, Called, DeactivateBatchDto) = (accountId, "deactivate-batch", dto);
             return Task.FromResult(new BatchSubmitResultDto(dto.Ids.Count, 0, dto.Ids, []));
         }
 

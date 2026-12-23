@@ -81,6 +81,17 @@
   }
 }
 
+.bulk-btn-danger-outline {
+  border-color: #fecdd3;
+  background: #fff;
+  color: #be123c;
+
+  &:hover:not(:disabled) {
+    background: #fff1f2;
+    border-color: #fda4af;
+  }
+}
+
 .bulk-btn-primary {
   border-color: #002b49;
   background: #002b49;

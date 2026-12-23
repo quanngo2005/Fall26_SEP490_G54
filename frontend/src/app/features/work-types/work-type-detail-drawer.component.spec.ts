@@ -85,19 +85,19 @@ describe('WorkTypeDetailDrawerComponent', () => {
   it('shows assigned position chips or unassigned warning tag', () => {
     setup(workType, { assignedPositions: ['QA', 'Sales'] });
     flushUsage(1, 1);
-    expect(root().querySelectorAll('.position-chip').length).toBe(2);
-    expect(root().querySelector('.unassigned-tag')).toBeNull();
+    expect(root().querySelectorAll('.position-chips .ui-chip').length).toBe(2);
+    expect(root().querySelector('.unassigned-chip')).toBeNull();
 
     TestBed.resetTestingModule();
     setup(workType, { assignedPositions: [] });
     flushUsage(0, 0);
-    expect(root().querySelector('.unassigned-tag')?.textContent).toContain('Chưa gán vị trí');
+    expect(root().querySelector('.unassigned-chip')?.textContent).toContain('Chưa gán vị trí');
   });
 
   it('hides edit and status buttons when canManage is false (BM/DM read-only)', () => {
     setup(workType, { canManage: false });
     flushUsage(0, 0);
-    expect(root().querySelector('.drawer-footer')).toBeNull();
+    expect(root().querySelector('.ui-drawer-foot')).toBeNull();
   });
 
   it('emits editRequested with openWorksCount when clicking Edit', () => {
@@ -106,7 +106,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
     const emitted: { workType: WorkTypeDetail; openWorksCount: number }[] = [];
     fixture.componentInstance.editRequested.subscribe((val) => emitted.push(val));
 
-    root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary')?.click();
+    root().querySelector<HTMLButtonElement>('.ui-drawer-foot .button-primary')?.click();
     expect(emitted.length).toBe(1);
     expect(emitted[0].workType.id).toBe('w1');
     expect(emitted[0].openWorksCount).toBe(4);
@@ -141,7 +141,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
     fixture.detectChanges();
     expect(root().querySelector('.confirm-card')?.textContent).toContain('Không tải được số việc');
     expect(
-      root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary')?.disabled,
+      root().querySelector<HTMLButtonElement>('.ui-drawer-foot .button-primary')?.disabled,
     ).toBeTrue();
   });
 
@@ -181,7 +181,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
     flushUsage(0, 0);
     let closed = 0;
     fixture.componentInstance.closeDrawer.subscribe(() => closed++);
-    root().querySelector<HTMLElement>('.close-button')?.click();
+    root().querySelector<HTMLElement>('.ui-drawer-close')?.click();
     expect(closed).toBe(1);
   });
 
@@ -207,14 +207,14 @@ describe('WorkTypeDetailDrawerComponent', () => {
     i18n.setLanguage('vi');
     fixture.detectChanges();
     const vi = i18n.localization.workTypes;
-    expect(root().querySelector('.info-grid')?.textContent).toContain(vi.usageOpen);
-    expect(root().querySelector('.drawer')?.getAttribute('aria-label')).toBe(vi.drawerTitle);
+    expect(root().querySelector('.ui-info-grid')?.textContent).toContain(vi.usageOpen);
+    expect(root().querySelector('.ui-drawer')?.getAttribute('aria-label')).toBe(vi.drawerTitle);
 
     i18n.setLanguage('en');
     fixture.detectChanges();
     const en = i18n.localization.workTypes;
     expect(en.usageOpen).not.toBe(vi.usageOpen);
-    expect(root().querySelector('.info-grid')?.textContent).toContain(en.usageOpen);
-    expect(root().querySelector('.drawer')?.getAttribute('aria-label')).toBe(en.drawerTitle);
+    expect(root().querySelector('.ui-info-grid')?.textContent).toContain(en.usageOpen);
+    expect(root().querySelector('.ui-drawer')?.getAttribute('aria-label')).toBe(en.drawerTitle);
   });
 });

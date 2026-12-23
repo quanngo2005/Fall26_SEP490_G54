@@ -2,75 +2,43 @@
   display: block;
 }
 
-.kpi-page {
-  max-width: 1480px;
-}
-
-/* Tabs, filters, the table card and pagination come from the shared Common UI Kit. */
-.subtitle {
-  margin: 4px 0 0;
-}
-
+/* Header, tabs, filters, table card, callout and pagination come from the shared UI kit. */
 .kpi-table {
-  .num-col {
-    text-align: right;
+  tbody tr.kpi-row {
+    &.is-muted td,
+    &.is-muted .col-code {
+      color: #94a3b8;
+    }
+
+    &.is-bulk-selected td {
+      background: #eff6ff;
+    }
+
+    .is-warning {
+      color: #b45309;
+      font-weight: 600;
+    }
   }
 
-  /* Row codes are body cells: keep them out of the header styling inherited from workspace-page. */
-  tbody tr.kpi-row > th {
-    height: 48px;
-    box-sizing: border-box;
-    border-top: 1px solid #f1f5f9;
-    background: transparent;
-    color: #0f172a;
-    font:
-      600 14px/20px 'Nunito Sans',
-      sans-serif;
-    padding: 8px 14px;
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .code {
-    color: #0f172a;
-    font-weight: 600;
-    white-space: nowrap;
+  .col-select {
+    width: 44px;
+    padding: 0 8px 0 14px;
+    text-align: center;
   }
 }
 
 .group-row th {
+  height: auto;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
   background: #f1f5f9;
   color: #334155;
-  font-weight: 700;
-}
-
-.kpi-row {
-  cursor: pointer;
-
-  &:hover,
-  &.is-selected {
-    background: #f8fafc;
-  }
-
-  &.is-bulk-selected {
-    background: #eff6ff;
-  }
-
-  &.is-muted td,
-  &.is-muted .code {
-    color: #94a3b8;
-  }
-
-  .is-warning {
-    color: #b45309;
-    font-weight: 600;
-  }
-}
-
-.kpi-table .col-select {
-  width: 44px;
-  text-align: center;
-  padding: 0 8px 0 14px;
+  font:
+    600 13px/18px 'Nunito Sans',
+    sans-serif;
+  padding: 8px 14px;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .ui-select-checkbox {

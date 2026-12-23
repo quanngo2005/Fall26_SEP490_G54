@@ -484,7 +484,7 @@ export const routes: Routes = [
   {
     path: 'kpi-definitions',
     canActivate: [authGuard, permissionGuard('KPI_MANAGE', 'KPI_APPROVE')],
-    title: 'KPI Definitions - Cấu hình đo lường hiệu suất',
+    title: 'KPI Definitions',
     loadComponent: () =>
       import('./features/kpi-definitions/kpi-definitions.component').then(
         (m) => m.KpiDefinitionsComponent,

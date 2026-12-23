@@ -6,6 +6,19 @@
   box-sizing: border-box;
   overflow: hidden;
 }
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  label {
+    color: #334155;
+    font:
+      600 13px/18px 'Nunito Sans',
+      sans-serif;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+}
 
 .stepper {
   display: flex;
@@ -98,19 +111,6 @@
   gap: 14px 16px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  label {
-    font:
-      600 13px 'Nunito Sans',
-      sans-serif;
-    color: #1e293b;
-  }
-}
-
 .required {
   color: #dc2626;
 }
@@ -172,11 +172,12 @@
   grid-template-columns: minmax(180px, 1.8fr) 74px 90px 132px 132px 32px;
   gap: 8px;
   padding: 0 10px;
-  color: #64748b;
+  color: #475569;
   font:
-    700 11px 'Nunito Sans',
+    600 12.5px/18px 'Nunito Sans',
     sans-serif;
-  text-transform: uppercase;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .kpi-item-card {
@@ -243,12 +244,12 @@
 
 .section-title {
   margin: 0 0 6px;
+  color: #002b49;
   font:
-    700 12px 'Nunito Sans',
+    700 14px/20px 'Nunito Sans',
     sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #475569;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .positions-grid {
