@@ -65,6 +65,8 @@ describe('KpiFormModalComponent', () => {
   const api = jasmine.createSpyObj<KpiDefinitionService>('KpiDefinitionService', [
     'create',
     'update',
+    'createDirect',
+    'updateDirect',
     'request',
     'changeStatus',
     'codeSuggestion',
@@ -78,11 +80,18 @@ describe('KpiFormModalComponent', () => {
 
   async function create(
     mode: KpiFormMode,
-    options: { kpi?: KpiDefinition; prefill?: Partial<KpiFormValues>; canSubmit?: boolean } = {},
+    options: {
+      kpi?: KpiDefinition;
+      prefill?: Partial<KpiFormValues>;
+      canSubmit?: boolean;
+      autoApprove?: boolean;
+    } = {},
   ): Promise<void> {
     for (const spy of Object.values(api)) (spy as jasmine.Spy).calls.reset();
     api.create.and.returnValue(of(SAVED));
     api.update.and.returnValue(of(SAVED));
+    api.createDirect.and.returnValue(of({ ...SAVED, status: 'ACTIVE' }));
+    api.updateDirect.and.returnValue(of({ ...SAVED, status: 'ACTIVE' }));
     api.request.and.returnValue(of(SAVED));
     api.changeStatus.and.returnValue(of(undefined));
     api.codeSuggestion.and.callFake((name: string) =>
@@ -105,6 +114,7 @@ describe('KpiFormModalComponent', () => {
     ref.setInput('units', ['VND']);
     ref.setInput('prefill', options.prefill ?? null);
     ref.setInput('canSubmit', options.canSubmit ?? true);
+    ref.setInput('autoApprove', options.autoApprove ?? false);
     fixture.componentInstance.saved.subscribe((result) => results.push(result));
     element = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();
@@ -352,6 +362,25 @@ describe('KpiFormModalComponent', () => {
       expect(element.querySelector<HTMLInputElement>('#kpi-points-per-unit')?.value).toBe('1');
     });
 
+    it('toggles allowIncentive with a color-coded switch on the conversion row', async () => {
+      await create('create');
+      await fillValid();
+      const toggle = element.querySelector<HTMLButtonElement>('#kpi-incentive')!;
+
+      expect(toggle.getAttribute('role')).toBe('switch');
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      expect(text(toggle)).toBe('Không');
+
+      toggle.click();
+      fixture.detectChanges();
+      expect(toggle.getAttribute('aria-checked')).toBe('true');
+      expect(toggle.classList).toContain('is-on');
+      expect(text(toggle)).toBe('Có');
+
+      click('#kpi-save-draft');
+      expect(api.create).toHaveBeenCalledWith(jasmine.objectContaining({ allowIncentive: true }));
+    });
+
     it('pre-fills 1.000.000 per 1 point when the basis switches to amount, and back to 1 for count', async () => {
       await create('create');
 
@@ -558,5 +587,54 @@ describe('KpiFormModalComponent', () => {
     click('.dialog-close');
 
     expect(closed).toBe(2);
+  });
+
+  describe('autoApprove (Branch Manager)', () => {
+    it('asks for confirmation before creating directly and supports going back or Escape', async () => {
+      await create('create', { autoApprove: true });
+      await fillValid();
+      let closed = 0;
+      fixture.componentInstance.closed.subscribe(() => closed++);
+
+      expect(element.querySelector('#kpi-save-draft')).toBeNull();
+      expect(element.querySelector('#kpi-save-submit')).toBeNull();
+      click('#kpi-save-auto-approve');
+
+      expect(element.querySelector('.confirm-overlay')).not.toBeNull();
+      expect(api.createDirect).not.toHaveBeenCalled();
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+      expect(element.querySelector('.confirm-overlay')).toBeNull();
+      expect(closed).toBe(0);
+
+      click('#kpi-save-auto-approve');
+      click('#kpi-auto-approve-back');
+      expect(element.querySelector('.confirm-overlay')).toBeNull();
+      expect(api.createDirect).not.toHaveBeenCalled();
+
+      click('#kpi-save-auto-approve');
+      click('#kpi-auto-approve-confirm');
+
+      expect(api.createDirect).toHaveBeenCalledTimes(1);
+      expect(api.create).not.toHaveBeenCalled();
+      expect(results[0].autoApproved).toBeTrue();
+    });
+
+    it('updates directly on edit with autoApprove confirmation', async () => {
+      await create('edit', { kpi: { ...EXISTING, status: 'PENDING_APPROVAL' }, autoApprove: true });
+
+      click('#kpi-save-auto-approve');
+      expect(element.querySelector('.confirm-overlay')).not.toBeNull();
+
+      click('#kpi-auto-approve-confirm');
+
+      expect(api.updateDirect).toHaveBeenCalledOnceWith(
+        'k1',
+        jasmine.objectContaining({ code: 'KPI-OLD' }),
+      );
+      expect(api.update).not.toHaveBeenCalled();
+      expect(results[0].autoApproved).toBeTrue();
+    });
   });
 });

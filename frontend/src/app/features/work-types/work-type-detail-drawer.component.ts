@@ -6,6 +6,7 @@ import { WorkTypeDetail, WorkTypeStatus } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
 import { COMPLETED_WORK_STATUSES, OPEN_WORK_STATUSES, WorkStatus } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
+import { StatusBadgeComponent, StatusBadgeTone } from '../../shared/ui';
 import { WorkTypeMultiplierPanelComponent } from './work-type-multiplier-panel.component';
 
 interface WorkUsage {
@@ -17,7 +18,7 @@ interface WorkUsage {
 @Component({
   selector: 'app-work-type-detail-drawer',
   standalone: true,
-  imports: [WorkTypeMultiplierPanelComponent],
+  imports: [StatusBadgeComponent, WorkTypeMultiplierPanelComponent],
   templateUrl: './work-type-detail-drawer.component.html',
   styleUrl: './work-type-detail-drawer.component.scss',
 })
@@ -62,6 +63,11 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
         takeUntilDestroyed(inject(DestroyRef)),
       )
       .subscribe((usage) => this.usage.set(usage));
+  }
+
+  protected statusTone(status: WorkTypeStatus): StatusBadgeTone {
+    if (status === 'ACTIVE') return 'success';
+    return status === 'INACTIVE' ? 'warning' : 'neutral';
   }
 
   protected statusLabel(status: WorkTypeStatus): string {

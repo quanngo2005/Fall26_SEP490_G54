@@ -73,6 +73,9 @@ export interface KpiDefinition {
   effectiveFrom: KpiPeriodRef | null;
   effectiveTo: KpiPeriodRef | null;
   submittedAt: string | null;
+  futureActiveTargetPeriods?: string[];
+  canDeactivateFromNextPeriod?: boolean;
+  currentQuarterCode?: string | null;
 }
 
 export interface KpiGroupOption {

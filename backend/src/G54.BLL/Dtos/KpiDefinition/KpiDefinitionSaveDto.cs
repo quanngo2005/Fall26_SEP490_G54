@@ -73,3 +73,30 @@ public sealed record KpiDefinitionSaveDto
     /// <summary>Last period the KPI applies to (empty = no end); must not be before <see cref="EffectiveFromPeriodId"/>.</summary>
     public Guid? EffectiveToPeriodId { get; init; }
 }
+
+public sealed record DeactivateKpiBatchRequestDto
+{
+    [Required]
+    public IReadOnlyList<Guid> Ids { get; init; } = [];
+
+    [Required]
+    public string Reason { get; init; } = string.Empty;
+}
+
+public sealed record RejectKpiBatchRequestDto
+{
+    [Required]
+    public IReadOnlyList<Guid> Ids { get; init; } = [];
+
+    [Required]
+    public string Reason { get; init; } = string.Empty;
+}
+
+public sealed record ReactivateKpiBatchRequestDto
+{
+    [Required]
+    public IReadOnlyList<Guid> Ids { get; init; } = [];
+
+    /// <summary>Optional last effective quarter (null = open-ended). Start period is always set to the current quarter.</summary>
+    public Guid? EffectiveToPeriodId { get; init; }
+}

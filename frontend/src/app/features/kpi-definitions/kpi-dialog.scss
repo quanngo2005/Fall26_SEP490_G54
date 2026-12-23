@@ -4,6 +4,8 @@
   backdrop-filter: blur(4px);
 }
 .dialog {
+  overflow: hidden;
+  font-family: 'Nunito Sans', sans-serif;
   box-shadow:
     0 20px 25px -5px rgb(15 23 42 / 12%),
     0 8px 10px -6px rgb(15 23 42 / 8%);
@@ -12,21 +14,31 @@
   width: min(480px, 100%);
 }
 .dialog-wide {
-  width: min(760px, 100%);
+  width: min(820px, 100%);
 }
 .dialog-head {
-  min-height: 56px;
-  align-items: center;
+  flex: none;
+  min-height: 64px;
+  align-items: flex-start;
+  gap: 16px;
   border-bottom: 1px solid #e2e8f0;
-  padding: 14px 24px;
+  padding: 18px 24px 16px;
+  > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   h2 {
+    margin: 0;
+    color: #0f172a;
     font:
-      600 18px/24px 'Nunito Sans',
+      700 18px/24px 'Nunito Sans',
       sans-serif;
   }
   p {
+    margin: 4px 0 0;
+    color: #64748b;
     font:
-      400 13px/18px 'Nunito Sans',
+      400 13.5px/20px 'Nunito Sans',
       sans-serif;
   }
 }
@@ -42,11 +54,19 @@
   }
 }
 .dialog-body {
-  padding: 18px 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px 24px;
 }
 .dialog-foot {
+  flex: none;
   background: #f8fafc;
   padding: 12px 24px;
+  .hint {
+    font:
+      400 12px/16px 'Nunito Sans',
+      sans-serif;
+  }
 }
 .notice {
   border: 1px solid #bae6fd;
@@ -66,14 +86,28 @@
   letter-spacing: normal;
   text-transform: none;
 }
+.required {
+  color: #dc2626;
+}
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  .input,
+  .select,
+  .textarea {
+    font:
+      400 14px/20px 'Nunito Sans',
+      sans-serif;
+  }
+  .input[type='number'],
+  .input[inputmode='numeric'],
+  .input[inputmode='decimal'] {
+    font-variant-numeric: tabular-nums;
+  }
   .textarea {
     min-height: 84px;
     padding: 10px 12px;
-    line-height: 20px;
     resize: vertical;
   }
 }
@@ -88,4 +122,74 @@
   font:
     500 12px/16px 'Nunito Sans',
     sans-serif;
+}
+.bulk-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #f8fafc;
+    font:
+      400 13px/18px 'Nunito Sans',
+      sans-serif;
+  }
+}
+.bulk-preview-name {
+  color: #0f172a;
+  font-weight: 600;
+}
+.button-danger-solid {
+  border-color: #be123c;
+  background: #be123c;
+  color: #fff;
+  &:hover:not(:disabled) {
+    background: #9f1239;
+    border-color: #9f1239;
+  }
+}
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 50%);
+}
+.confirm-card {
+  width: min(440px, 100%);
+  padding: 20px 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 20px 25px -5px rgb(15 23 42 / 16%);
+  h3 {
+    margin: 0 0 8px;
+    color: #002b49;
+    font:
+      700 16px/22px 'Nunito Sans',
+      sans-serif;
+  }
+  p {
+    margin: 0 0 18px;
+    color: #334155;
+    font:
+      400 14px/20px 'Nunito Sans',
+      sans-serif;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
 }

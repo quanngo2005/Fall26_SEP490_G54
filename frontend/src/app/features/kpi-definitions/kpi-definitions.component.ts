@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, forkJoin, of, switchMap, tap } from 'rxjs';
@@ -31,8 +31,11 @@ import {
 } from '../../shared/ui';
 import { serverMessage } from '../campaigns/campaign.utils';
 import { businessClock } from '../work-board/work-board.utils';
+import { KpiDeactivateBatchModalComponent } from './kpi-deactivate-batch-modal.component';
 import { KpiDecision, KpiDecisionModalComponent } from './kpi-decision-modal.component';
 import { KpiDetailDrawerComponent, KpiViewerMode } from './kpi-detail-drawer.component';
+import { KpiReactivateBatchModalComponent } from './kpi-reactivate-batch-modal.component';
+import { KpiRejectBatchModalComponent } from './kpi-reject-batch-modal.component';
 import {
   EMPTY_FILTERS,
   AGGREGATION_KEYS,
@@ -73,6 +76,9 @@ interface FormState {
     StatusBadgeComponent,
     TablePaginationComponent,
     UiSelectComponent,
+    KpiDeactivateBatchModalComponent,
+    KpiReactivateBatchModalComponent,
+    KpiRejectBatchModalComponent,
     KpiFormModalComponent,
     KpiDecisionModalComponent,
     KpiDetailDrawerComponent,
@@ -115,7 +121,9 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   protected readonly selected = signal<KpiDefinition | null>(null);
   protected readonly form = signal<FormState | null>(null);
   protected readonly decision = signal<{ kpi: KpiDefinition; initial: KpiDecision } | null>(null);
-  protected readonly menuFor = signal<string | null>(null);
+  protected readonly deactivateOpen = signal(false);
+  protected readonly rejectOpen = signal(false);
+  protected readonly reactivateOpen = signal(false);
   protected readonly notice = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   protected filters: SavedFilters = { ...EMPTY_FILTERS };
@@ -138,8 +146,73 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     this.canManage() ? 'admin' : this.canApprove() ? 'approver' : 'viewer',
   );
   protected readonly isApprover = computed(() => this.viewerMode() === 'approver');
-  protected readonly showSelection = computed(() => this.canManage() && !this.isApprover());
+  protected readonly showSelection = computed(() => {
+    if (!this.canManage() && !this.canApprove()) return false;
+    const currentTab = this.tab();
+    if (this.isApprover()) {
+      return (
+        currentTab === 'ALL' ||
+        currentTab === 'DRAFT' ||
+        currentTab === 'REJECTED' ||
+        currentTab === 'PENDING_APPROVAL' ||
+        currentTab === 'ACTIVE' ||
+        currentTab === 'INACTIVE'
+      );
+    }
+    return (
+      currentTab === 'ALL' ||
+      currentTab === 'DRAFT' ||
+      currentTab === 'REJECTED' ||
+      currentTab === 'ACTIVE' ||
+      currentTab === 'INACTIVE'
+    );
+  });
+  protected readonly showActionsColumn = computed(
+    () => this.isApprover() && (this.tab() === 'PENDING_APPROVAL' || this.tab() === 'ALL'),
+  );
+  protected readonly tableColspan = computed(
+    () => 9 + (this.showSelection() ? 1 : 0) + (this.showActionsColumn() ? 1 : 0),
+  );
   protected readonly selectedIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly selectionMode = computed<
+    'submit' | 'approve' | 'deactivate' | 'reactivate' | null
+  >(() => {
+    const currentTab = this.tab();
+    if (currentTab === 'PENDING_APPROVAL') return this.isApprover() ? 'approve' : null;
+    if (currentTab === 'DRAFT' || currentTab === 'REJECTED') {
+      return this.isApprover() ? 'approve' : 'submit';
+    }
+    if (currentTab === 'ACTIVE') return 'deactivate';
+    if (currentTab === 'INACTIVE') return 'reactivate';
+    const picked = this.selectedIds();
+    const first = this.kpis().find((kpi) => picked.has(kpi.id));
+    if (!first) return null;
+    if (first.status === 'ACTIVE') return 'deactivate';
+    if (first.status === 'INACTIVE') return 'reactivate';
+    return this.isApprover() ? 'approve' : 'submit';
+  });
+  protected readonly currentQuarterCode = computed(
+    () => this.kpis().find((kpi) => kpi.currentQuarterCode)?.currentQuarterCode ?? null,
+  );
+  protected readonly currentQuarterLabel = computed(() => {
+    const code = this.currentQuarterCode();
+    return code ? periodShort({ code }) : '';
+  });
+  protected readonly reactivateEndPeriods = computed(() => {
+    const currentCode = this.currentQuarterCode();
+    return this.quarters().filter(
+      (period) =>
+        period.status !== 'LOCKED' &&
+        period.status !== 'CLOSED' &&
+        (!currentCode || period.code >= currentCode),
+    );
+  });
+  protected readonly allSelectedPending = computed(() => {
+    const picked = this.selectedIds();
+    if (picked.size === 0) return false;
+    const selected = this.kpis().filter((kpi) => picked.has(kpi.id));
+    return selected.length > 0 && selected.every((kpi) => kpi.status === 'PENDING_APPROVAL');
+  });
   protected readonly eligibleOnPage = computed(() =>
     this.kpis().filter((kpi) => this.canSelectRow(kpi)),
   );
@@ -153,15 +226,33 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     const picked = this.selectedIds();
     return !this.allEligibleSelected() && eligible.some((kpi) => picked.has(kpi.id));
   });
+  protected readonly canToggleSelectAll = computed(() => {
+    if (!this.showSelection() || this.busy()) return false;
+    if (this.selectionMode() !== null) return this.eligibleOnPage().length > 0;
+    const hasPrimary = this.kpis().some((kpi) =>
+      this.isApprover() ? this.isApproveEligible(kpi) : this.isSubmitEligible(kpi),
+    );
+    const hasDeactivate = this.kpis().some((kpi) => this.isDeactivateEligible(kpi));
+    const hasReactivate = this.kpis().some((kpi) => this.isReactivateEligible(kpi));
+    const buckets = [hasPrimary, hasDeactivate, hasReactivate].filter(Boolean).length;
+    return buckets === 1;
+  });
   protected readonly selectedCandidates = computed<BulkSubmitCandidate[]>(() => {
     const picked = this.selectedIds();
+    const quarter = this.currentQuarterLabel();
+    const mode = this.selectionMode();
     return this.kpis()
       .filter((kpi) => picked.has(kpi.id))
       .map((kpi) => ({
         id: kpi.id,
         code: kpi.code,
         name: kpi.name,
-        meta: this.effectiveText(kpi),
+        meta:
+          mode === 'deactivate' && quarter
+            ? this.i18n.translate('kpiCatalog.deactivateMeta', { quarter })
+            : mode === 'reactivate' && quarter
+              ? this.i18n.translate('kpiCatalog.reactivateMeta', { quarter })
+              : this.effectiveText(kpi),
       }));
   });
 
@@ -433,18 +524,7 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   // ---- Opening and closing ------------------------------------------------------------------------
 
   protected open(kpi: KpiDefinition): void {
-    this.menuFor.set(null);
     this.selected.set(kpi);
-  }
-
-  protected toggleMenu(event: Event, kpi: KpiDefinition): void {
-    event.stopPropagation();
-    this.menuFor.update((current) => (current === kpi.id ? null : kpi.id));
-  }
-
-  @HostListener('document:click')
-  protected onDocumentClick(): void {
-    this.menuFor.set(null);
   }
 
   protected openCreate(): void {
@@ -456,13 +536,15 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   }
 
   protected openEdit(kpi: KpiDefinition): void {
-    this.menuFor.set(null);
     this.selected.set(null);
     this.form.set({ mode: 'edit', kpi, prefill: null });
   }
 
   protected openDecision(kpi: KpiDefinition, initial: KpiDecision): void {
-    this.menuFor.set(null);
+    if (initial === 'APPROVE' && kpi.status !== 'PENDING_APPROVAL') {
+      this.approveNow(kpi);
+      return;
+    }
     this.decision.set({ kpi, initial });
   }
 
@@ -476,6 +558,16 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
 
     if (state?.mode === 'request')
       this.show('success', this.i18n.translate('kpiCatalog.toastRequested', { code }));
+    else if (result.autoApproved)
+      this.show(
+        'success',
+        this.i18n.translate(
+          state?.mode === 'edit'
+            ? 'kpiCatalog.toastUpdatedApproved'
+            : 'kpiCatalog.toastCreatedApproved',
+          { code },
+        ),
+      );
     else if (result.submitFailed) this.show('error', text.toastFailed);
     else if (result.submitted)
       this.show('success', this.i18n.translate('kpiCatalog.toastSubmitted', { code }));
@@ -517,8 +609,63 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
     this.changeStatus(kpi, 'PENDING_APPROVAL', 'kpiCatalog.toastSubmitted');
   }
 
+  private isSubmitEligible(kpi: KpiDefinition): boolean {
+    return kpi.status === 'DRAFT' || kpi.status === 'REJECTED';
+  }
+
+  private isApproveEligible(kpi: KpiDefinition): boolean {
+    return kpi.status === 'DRAFT' || kpi.status === 'REJECTED' || kpi.status === 'PENDING_APPROVAL';
+  }
+
+  private isDeactivateEligible(kpi: KpiDefinition): boolean {
+    return kpi.status === 'ACTIVE' && kpi.canDeactivateFromNextPeriod === true;
+  }
+
+  private isReactivateEligible(kpi: KpiDefinition): boolean {
+    return kpi.status === 'INACTIVE';
+  }
+
   protected canSelectRow(kpi: KpiDefinition): boolean {
-    return this.showSelection() && (kpi.status === 'DRAFT' || kpi.status === 'REJECTED');
+    if (!this.showSelection()) return false;
+    const mode = this.selectionMode();
+    if (mode === 'submit') return this.isSubmitEligible(kpi);
+    if (mode === 'approve') return this.isApproveEligible(kpi);
+    if (mode === 'deactivate') return this.isDeactivateEligible(kpi);
+    if (mode === 'reactivate') return this.isReactivateEligible(kpi);
+    return (
+      (this.isApprover() ? this.isApproveEligible(kpi) : this.isSubmitEligible(kpi)) ||
+      this.isDeactivateEligible(kpi) ||
+      this.isReactivateEligible(kpi)
+    );
+  }
+
+  protected rowCheckboxTitle(kpi: KpiDefinition): string {
+    const text = this.localization.kpiCatalog;
+    if (this.canSelectRow(kpi)) {
+      return this.i18n.translate('kpiCatalog.bulkSelectRow', { code: kpi.code });
+    }
+    const mode = this.selectionMode();
+    if (mode === 'reactivate') return text.bulkLockedOtherToReactivate;
+    if (this.isReactivateEligible(kpi)) return text.bulkLockedToReactivate;
+    if (mode === 'submit' && this.isDeactivateEligible(kpi)) return text.bulkLockedToSubmit;
+    if (mode === 'approve' && this.isDeactivateEligible(kpi)) return text.bulkLockedToApprove;
+    if (mode === 'deactivate') {
+      if (this.isApprover() && this.isApproveEligible(kpi)) {
+        return text.bulkLockedToDeactivateFromApprove;
+      }
+      if (!this.isApprover() && this.isSubmitEligible(kpi)) return text.bulkLockedToDeactivate;
+    }
+    if (kpi.status === 'ACTIVE') {
+      const periods = kpi.futureActiveTargetPeriods ?? [];
+      if (periods.length > 0) {
+        return this.i18n.translate('kpiCatalog.bulkBlockedByTargets', {
+          periods: periods.join(', '),
+        });
+      }
+      if (!kpi.currentQuarterCode) return text.deactivateHelperNoQuarter;
+      return text.bulkAlreadyStopping;
+    }
+    return text.bulkIneligible;
   }
 
   protected isRowSelected(kpi: KpiDefinition): boolean {
@@ -536,7 +683,18 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   }
 
   protected toggleSelectAllPage(): void {
-    const eligible = this.eligibleOnPage();
+    if (!this.canToggleSelectAll()) return;
+    const mode = this.selectionMode();
+    const eligible =
+      mode === 'submit'
+        ? this.kpis().filter((kpi) => this.isSubmitEligible(kpi))
+        : mode === 'approve'
+          ? this.kpis().filter((kpi) => this.isApproveEligible(kpi))
+          : mode === 'deactivate'
+            ? this.kpis().filter((kpi) => this.isDeactivateEligible(kpi))
+            : mode === 'reactivate'
+              ? this.kpis().filter((kpi) => this.isReactivateEligible(kpi))
+              : this.eligibleOnPage();
     if (eligible.length === 0) return;
     if (this.allEligibleSelected()) {
       this.clearSelection();
@@ -546,7 +704,201 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   }
 
   protected clearSelection(): void {
+    this.deactivateOpen.set(false);
+    this.rejectOpen.set(false);
+    this.reactivateOpen.set(false);
     if (this.selectedIds().size > 0) this.selectedIds.set(new Set());
+  }
+
+  protected approveNow(kpi: KpiDefinition): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.api.approveBatch([kpi.id]).subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.show('success', this.i18n.translate('kpiCatalog.toastApproved', { code: kpi.code }));
+          this.refresh();
+          return;
+        }
+        this.show('error', result.failed[0]?.message ?? this.localization.kpiCatalog.toastFailed);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
+  }
+
+  protected approveSelectedBatch(): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    this.api.approveBatch(ids).subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.clearSelection();
+          this.show(
+            'success',
+            this.i18n.translate('kpiCatalog.approveSuccess', { count: result.succeededCount }),
+          );
+          this.refresh();
+          return;
+        }
+        this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+        const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+        const msgKey =
+          result.succeededCount > 0 ? 'kpiCatalog.approvePartial' : 'kpiCatalog.approveAllFailed';
+        this.show(
+          'error',
+          this.i18n.translate(msgKey, {
+            succeeded: result.succeededCount,
+            failed: result.failedCount,
+            reasons,
+          }),
+        );
+        if (result.succeededCount > 0) this.refresh();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', serverMessage(error) ?? this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
+  }
+
+  protected rejectSelectedBatch(reason: string): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    this.api.rejectBatch(ids, reason).subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.rejectOpen.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.clearSelection();
+          this.show(
+            'success',
+            this.i18n.translate('kpiCatalog.rejectSuccess', { count: result.succeededCount }),
+          );
+          this.refresh();
+          return;
+        }
+        this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+        const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+        const msgKey =
+          result.succeededCount > 0 ? 'kpiCatalog.rejectPartial' : 'kpiCatalog.rejectAllFailed';
+        this.show(
+          'error',
+          this.i18n.translate(msgKey, {
+            succeeded: result.succeededCount,
+            failed: result.failedCount,
+            reasons,
+          }),
+        );
+        if (result.succeededCount > 0) this.refresh();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', serverMessage(error) ?? this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
+  }
+
+  protected reactivateSelectedBatch(effectiveToPeriodId: string | null): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    const request$ = this.isApprover()
+      ? this.api.reactivateBatchDirect(ids, effectiveToPeriodId)
+      : this.api.reactivateBatch(ids, effectiveToPeriodId);
+    request$.subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.reactivateOpen.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.clearSelection();
+          this.show(
+            'success',
+            this.i18n.translate('kpiCatalog.reactivateSuccess', { count: result.succeededCount }),
+          );
+          this.refresh();
+          return;
+        }
+        this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+        const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+        const msgKey =
+          result.succeededCount > 0
+            ? 'kpiCatalog.reactivatePartial'
+            : 'kpiCatalog.reactivateAllFailed';
+        this.show(
+          'error',
+          this.i18n.translate(msgKey, {
+            succeeded: result.succeededCount,
+            failed: result.failedCount,
+            reasons,
+          }),
+        );
+        if (result.succeededCount > 0) this.refresh();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', serverMessage(error) ?? this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
+  }
+
+  protected deactivateSelectedBatch(reason: string): void {
+    const ids = [...this.selectedIds()];
+    if (ids.length === 0 || this.busy()) return;
+    this.busy.set(true);
+    const request$ = this.isApprover()
+      ? this.api.deactivateBatchDirect(ids, reason)
+      : this.api.deactivateBatch(ids, reason);
+    request$.subscribe({
+      next: (result) => {
+        this.busy.set(false);
+        this.deactivateOpen.set(false);
+        this.selected.set(null);
+        if (result.failedCount === 0) {
+          this.clearSelection();
+          this.show(
+            'success',
+            this.i18n.translate('kpiCatalog.deactivateSuccess', { count: result.succeededCount }),
+          );
+          this.refresh();
+          return;
+        }
+        this.selectedIds.set(new Set(result.failed.map((f) => f.id)));
+        const reasons = result.failed.map((f) => `${f.code ?? f.id}: ${f.message}`).join('; ');
+        const msgKey =
+          result.succeededCount > 0
+            ? 'kpiCatalog.deactivatePartial'
+            : 'kpiCatalog.deactivateAllFailed';
+        this.show(
+          'error',
+          this.i18n.translate(msgKey, {
+            succeeded: result.succeededCount,
+            failed: result.failedCount,
+            reasons,
+          }),
+        );
+        if (result.succeededCount > 0) this.refresh();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.show('error', serverMessage(error) ?? this.errorText(error));
+        if (error.status === 409 || error.status === 404) this.refresh();
+      },
+    });
   }
 
   protected submitSelectedBatch(): void {
@@ -601,10 +953,12 @@ export class KpiDefinitionsComponent extends LocalizedComponent {
   }
 
   private changeStatus(kpi: KpiDefinition, status: KpiStatus, toastKey: string): void {
-    this.menuFor.set(null);
     if (this.busy()) return;
     this.busy.set(true);
-    this.api.changeStatus(kpi.id, status).subscribe({
+    const request$ = this.isApprover()
+      ? this.api.changeStatusDirect(kpi.id, status)
+      : this.api.changeStatus(kpi.id, status);
+    request$.subscribe({
       next: () => {
         this.busy.set(false);
         this.selected.set(null);

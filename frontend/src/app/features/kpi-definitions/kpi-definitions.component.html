@@ -24,7 +24,7 @@
           </div>
         </div>
         <div class="ui-page-actions">
-          @if (canManage()) {
+          @if (canManage() || canApprove()) {
             <button
               type="button"
               id="kpi-create"
@@ -111,18 +111,16 @@
             </button>
           }
         </div>
-        @if (!isApprover()) {
-          <app-ui-select
-            class="filter-select filter-select-wide"
-            triggerId="kpi-filter-period"
-            [options]="periodOptions()"
-            [value]="filters.periodId"
-            [prefix]="filters.periodId ? t.filterPeriod : ''"
-            [placeholder]="t.filterPeriodAll"
-            [ariaLabel]="t.filterPeriod"
-            (valueChange)="filters.periodId = $event; refresh(true)"
-          />
-        }
+        <app-ui-select
+          class="filter-select filter-select-wide"
+          triggerId="kpi-filter-period"
+          [options]="periodOptions()"
+          [value]="filters.periodId"
+          [prefix]="filters.periodId ? t.filterPeriod : ''"
+          [placeholder]="t.filterPeriodAll"
+          [ariaLabel]="t.filterPeriod"
+          (valueChange)="filters.periodId = $event; refresh(true)"
+        />
         <app-ui-select
           class="filter-select"
           triggerId="kpi-filter-position"
@@ -143,28 +141,26 @@
           [ariaLabel]="t.filterCredit"
           (valueChange)="filters.creditRole = $event; refresh(true)"
         />
-        @if (!isApprover()) {
-          <app-ui-select
-            class="filter-select"
-            triggerId="kpi-filter-source"
-            [options]="sourceOptions()"
-            [value]="filters.dataSource"
-            [prefix]="filters.dataSource ? t.filterSource : ''"
-            [placeholder]="t.filterSourceAll"
-            [ariaLabel]="t.filterSource"
-            (valueChange)="filters.dataSource = $event; refresh(true)"
-          />
-          <app-ui-select
-            class="filter-select filter-select-wide"
-            triggerId="kpi-filter-group"
-            [options]="groupOptions()"
-            [value]="filters.groupId"
-            [prefix]="filters.groupId ? t.filterGroup : ''"
-            [placeholder]="t.filterGroupAll"
-            [ariaLabel]="t.filterGroup"
-            (valueChange)="filters.groupId = $event; refresh(true)"
-          />
-        }
+        <app-ui-select
+          class="filter-select"
+          triggerId="kpi-filter-source"
+          [options]="sourceOptions()"
+          [value]="filters.dataSource"
+          [prefix]="filters.dataSource ? t.filterSource : ''"
+          [placeholder]="t.filterSourceAll"
+          [ariaLabel]="t.filterSource"
+          (valueChange)="filters.dataSource = $event; refresh(true)"
+        />
+        <app-ui-select
+          class="filter-select filter-select-wide"
+          triggerId="kpi-filter-group"
+          [options]="groupOptions()"
+          [value]="filters.groupId"
+          [prefix]="filters.groupId ? t.filterGroup : ''"
+          [placeholder]="t.filterGroupAll"
+          [ariaLabel]="t.filterGroup"
+          (valueChange)="filters.groupId = $event; refresh(true)"
+        />
       </div>
 
       @if (loading() && kpis().length === 0) {
@@ -180,10 +176,7 @@
           </button>
         </div>
       } @else {
-        @if (showSelection()) {
-          @if (eligibleOnPage().length === 0) {
-            <p class="filter-note" role="note">{{t.noEligibleOnPage}}</p>
-          }
+        @if (showSelection() && selectionMode() === 'submit') {
           <app-bulk-submit-bar
             [items]="selectedCandidates()"
             [busy]="busy()"
@@ -209,6 +202,126 @@
             (clearSelection)="clearSelection()"
             (confirmed)="submitSelectedBatch()"
           />
+        } @else if (showSelection() && selectionMode() === 'approve') {
+          <app-bulk-submit-bar
+            [items]="selectedCandidates()"
+            [busy]="busy()"
+            [ariaLabel]="t.approveBarAriaLabel"
+            [selectedCountText]="
+              i18n.translate('kpiCatalog.approveSelectedCount', {
+                count: selectedCandidates().length,
+              })
+            "
+            [helperText]="t.approveHelperHint"
+            [clearLabel]="t.bulkClear"
+            [secondaryLabel]="
+              i18n.translate('kpiCatalog.rejectSubmit', { count: selectedCandidates().length })
+            "
+            [secondaryDisabled]="!allSelectedPending()"
+            [secondaryTitle]="allSelectedPending() ? '' : t.rejectPendingOnlyHint"
+            [submitLabel]="
+              i18n.translate('kpiCatalog.approveSubmit', { count: selectedCandidates().length })
+            "
+            [submittingLabel]="t.approveSubmitting"
+            [modalTitle]="
+              i18n.translate('kpiCatalog.approveModalTitle', {
+                count: selectedCandidates().length,
+              })
+            "
+            [modalLead]="t.approveModalLead"
+            [cancelLabel]="t.cancel"
+            [confirmLabel]="
+              i18n.translate('kpiCatalog.approveConfirm', { count: selectedCandidates().length })
+            "
+            [closeAriaLabel]="localization.common.close"
+            (clearSelection)="clearSelection()"
+            (secondaryClicked)="rejectOpen.set(true)"
+            (confirmed)="approveSelectedBatch()"
+          />
+        } @else if (
+          showSelection() && selectionMode() === 'reactivate' && selectedCandidates().length > 0
+        ) {
+          <div class="batch-bar" role="region" [attr.aria-label]="t.reactivateBarAriaLabel">
+            <div class="deactivate-summary">
+              <span class="batch-count">
+                {{i18n.translate('kpiCatalog.reactivateSelectedCount', {
+                    count: selectedCandidates().length,
+                  })}}
+              </span>
+              <span class="batch-hint">
+                {{currentQuarterLabel()
+                    ? i18n.translate('kpiCatalog.reactivateHelperHint', {
+                        quarter: currentQuarterLabel(),
+                      })
+                    : t.reactivateHelperNoQuarter}}
+              </span>
+            </div>
+            <div class="deactivate-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="busy()"
+                (click)="clearSelection()"
+              >
+                {{t.bulkClear}}
+              </button>
+              <button
+                type="button"
+                id="kpi-reactivate-open"
+                class="button button-primary"
+                [disabled]="busy() || !currentQuarterLabel()"
+                (click)="reactivateOpen.set(true)"
+              >
+                {{busy()
+                    ? t.reactivateSubmitting
+                    : i18n.translate('kpiCatalog.reactivateSubmit', {
+                        count: selectedCandidates().length,
+                      })}}
+              </button>
+            </div>
+          </div>
+        } @else if (
+          showSelection() && selectionMode() === 'deactivate' && selectedCandidates().length > 0
+        ) {
+          <div class="deactivate-bar" role="region" [attr.aria-label]="t.deactivateBarAriaLabel">
+            <div class="deactivate-summary">
+              <span class="deactivate-count">
+                {{i18n.translate('kpiCatalog.deactivateSelectedCount', {
+                    count: selectedCandidates().length,
+                  })}}
+              </span>
+              <span class="deactivate-hint">
+                {{currentQuarterLabel()
+                    ? i18n.translate('kpiCatalog.deactivateHelperHint', {
+                        quarter: currentQuarterLabel(),
+                      })
+                    : t.deactivateHelperNoQuarter}}
+              </span>
+            </div>
+            <div class="deactivate-actions">
+              <button
+                type="button"
+                class="button button-secondary"
+                [disabled]="busy()"
+                (click)="clearSelection()"
+              >
+                {{t.bulkClear}}
+              </button>
+              <button
+                type="button"
+                id="kpi-deactivate-open"
+                class="button button-danger-solid"
+                [disabled]="busy() || !currentQuarterLabel()"
+                (click)="deactivateOpen.set(true)"
+              >
+                {{busy()
+                    ? t.deactivateSubmitting
+                    : i18n.translate('kpiCatalog.deactivateSubmit', {
+                        count: selectedCandidates().length,
+                      })}}
+              </button>
+            </div>
+          </div>
         }
 
         <section class="ui-table-card">
@@ -223,7 +336,7 @@
                         class="ui-select-checkbox"
                         [checked]="allEligibleSelected()"
                         [indeterminate]="someEligibleSelected()"
-                        [disabled]="eligibleOnPage().length === 0 || busy()"
+                        [disabled]="!canToggleSelectAll()"
                         [title]="t.bulkSelectAll"
                         [attr.aria-label]="t.bulkSelectAll"
                         (change)="toggleSelectAllPage()"
@@ -234,31 +347,26 @@
                   <th scope="col">{{t.colName}}</th>
                   <th scope="col">{{t.colPosition}}</th>
                   <th scope="col">{{t.colCredit}}</th>
-                  @if (!isApprover()) {
-                    <th scope="col">{{t.colSource}}</th>
-                  }
+                  <th scope="col">{{t.colSource}}</th>
                   <th scope="col">{{t.colAggregation}}</th>
-                  @if (!isApprover()) {
-                    <th scope="col" class="col-num">{{t.colCeiling}}</th>
-                  }
+                  <th scope="col" class="col-num">{{t.colCeiling}}</th>
                   <th scope="col">{{t.colEffective}}</th>
-                  @if (isApprover()) {
+                  @if (isApprover() && tab() === 'PENDING_APPROVAL') {
                     <th scope="col">{{t.colSubmittedAt}}</th>
                   } @else {
                     <th scope="col">{{t.colStatus}}</th>
                   }
-                  <th scope="col">
-                    <span class="sr-only">{{t.colActions}}</span>
-                  </th>
+                  @if (showActionsColumn()) {
+                    <th scope="col">
+                      <span class="sr-only">{{t.colActions}}</span>
+                    </th>
+                  }
                 </tr>
               </thead>
               <tbody>
                 @for (group of groupsByProduct(); track $index) {
                   <tr class="group-row">
-                    <th
-                      scope="colgroup"
-                      [attr.colspan]="isApprover() ? 8 : showSelection() ? 11 : 10"
-                    >
+                    <th scope="colgroup" [attr.colspan]="tableColspan()">
                       {{productTitle(group.product)}}
                     </th>
                   </tr>
@@ -280,11 +388,7 @@
                             class="ui-select-checkbox"
                             [checked]="isRowSelected(kpi)"
                             [disabled]="!canSelectRow(kpi) || busy()"
-                            [title]="
-                              canSelectRow(kpi)
-                                ? i18n.translate('kpiCatalog.bulkSelectRow', { code: kpi.code })
-                                : t.bulkIneligible
-                            "
+                            [title]="rowCheckboxTitle(kpi)"
                             [attr.aria-label]="
                               i18n.translate('kpiCatalog.bulkSelectRow', { code: kpi.code })
                             "
@@ -300,23 +404,17 @@
                           {{kpi.creditRole === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
                         </span>
                       </td>
-                      @if (!isApprover()) {
-                        <td>
-                          {{kpi.dataSource === 'TRANSACTION' ? t.sourceTransaction : t.sourceRating}}
-                        </td>
-                      }
+                      <td>
+                        {{kpi.dataSource === 'TRANSACTION' ? t.sourceTransaction : t.sourceRating}}
+                      </td>
                       <td>
                         {{localization.kpi[aggregationKey[kpi.aggregationType]]}} ({{kpi.unit}})
                       </td>
-                      @if (!isApprover()) {
-                        <td class="col-num">
-                          {{kpi.maxAchievementPercent === null
-                              ? '—'
-                              : kpi.maxAchievementPercent + '%'}}
-                        </td>
-                      }
+                      <td class="col-num">
+                        {{kpi.maxAchievementPercent === null ? '—' : kpi.maxAchievementPercent + '%'}}
+                      </td>
                       <td [class.is-warning]="expiring(kpi)">{{effectiveText(kpi)}}</td>
-                      @if (isApprover()) {
+                      @if (isApprover() && tab() === 'PENDING_APPROVAL') {
                         <td class="col-mono">{{dateTime(kpi.submittedAt)}}</td>
                       } @else {
                         <td>
@@ -325,8 +423,8 @@
                           </app-status-badge>
                         </td>
                       }
-                      <td class="row-actions" (click)="$event.stopPropagation()">
-                        @if (isApprover()) {
+                      @if (showActionsColumn()) {
+                        <td class="row-actions" (click)="$event.stopPropagation()">
                           @if (kpi.status === 'PENDING_APPROVAL') {
                             <button
                               type="button"
@@ -343,78 +441,13 @@
                               {{t.approve}}
                             </button>
                           }
-                        } @else if (canManage()) {
-                          <button
-                            type="button"
-                            class="menu-button"
-                            aria-haspopup="menu"
-                            [attr.aria-expanded]="menuFor() === kpi.id"
-                            [attr.aria-label]="
-                              i18n.translate('kpiCatalog.rowMenu', { code: kpi.code })
-                            "
-                            (click)="toggleMenu($event, kpi)"
-                          >
-                            ···
-                          </button>
-                          @if (menuFor() === kpi.id) {
-                            <ul class="menu" role="menu">
-                              <li role="none">
-                                <button type="button" role="menuitem" (click)="open(kpi)">
-                                  {{t.actionView}}
-                                </button>
-                              </li>
-                              @if (actions(kpi).edit) {
-                                <li role="none">
-                                  <button type="button" role="menuitem" (click)="openEdit(kpi)">
-                                    {{t.actionEdit}}
-                                  </button>
-                                </li>
-                              }
-                              @if (actions(kpi).submit) {
-                                <li role="none">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    (click)="submitForApproval(kpi)"
-                                  >
-                                    {{t.actionSubmit}}
-                                  </button>
-                                </li>
-                              }
-                              @if (actions(kpi).deactivate) {
-                                <li role="none">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    (click)="setActive(kpi, 'INACTIVE')"
-                                  >
-                                    {{t.actionDeactivate}}
-                                  </button>
-                                </li>
-                              }
-                              @if (actions(kpi).reactivate) {
-                                <li role="none">
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    (click)="setActive(kpi, 'ACTIVE')"
-                                  >
-                                    {{t.actionReactivate}}
-                                  </button>
-                                </li>
-                              }
-                            </ul>
-                          }
-                        }
-                      </td>
+                        </td>
+                      }
                     </tr>
                   }
                 } @empty {
                   <tr>
-                    <td
-                      [attr.colspan]="isApprover() ? 8 : showSelection() ? 11 : 10"
-                      class="ui-empty-cell"
-                    >
+                    <td [attr.colspan]="tableColspan()" class="ui-empty-cell">
                       {{t.empty}}
                     </td>
                   </tr>
@@ -448,6 +481,7 @@
     (decide)="openDecision(kpi, $event)"
     (edit)="openEdit(kpi)"
     (submitForApproval)="submitForApproval(kpi)"
+    (toggleStatus)="setActive(kpi, $event)"
   />
 }
 
@@ -462,6 +496,7 @@
     [products]="products()"
     [units]="units()"
     [canSubmit]="canManage()"
+    [autoApprove]="isApprover()"
     (closed)="form.set(null)"
     (saved)="onFormSaved($event)"
   />
@@ -473,5 +508,35 @@
     [initial]="pick.initial"
     (closed)="decision.set(null)"
     (decided)="onDecided($event)"
+  />
+}
+
+@if (deactivateOpen()) {
+  <app-kpi-deactivate-batch-modal
+    [items]="selectedCandidates()"
+    [quarterLabel]="currentQuarterLabel()"
+    [busy]="busy()"
+    (closed)="deactivateOpen.set(false)"
+    (confirmed)="deactivateSelectedBatch($event)"
+  />
+}
+
+@if (rejectOpen()) {
+  <app-kpi-reject-batch-modal
+    [items]="selectedCandidates()"
+    [busy]="busy()"
+    (closed)="rejectOpen.set(false)"
+    (confirmed)="rejectSelectedBatch($event)"
+  />
+}
+
+@if (reactivateOpen()) {
+  <app-kpi-reactivate-batch-modal
+    [items]="selectedCandidates()"
+    [quarterLabel]="currentQuarterLabel()"
+    [endPeriods]="reactivateEndPeriods()"
+    [busy]="busy()"
+    (closed)="reactivateOpen.set(false)"
+    (confirmed)="reactivateSelectedBatch($event)"
   />
 }

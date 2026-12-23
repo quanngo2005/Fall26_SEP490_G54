@@ -78,6 +78,8 @@ export interface KpiFormResult {
   submitFailed: boolean;
   /** The user asked to create the Processor item of the same product next. */
   pair: boolean;
+  /** Saved and automatically approved directly by a Branch Manager. */
+  autoApproved?: boolean;
 }
 
 const MAX_NOTE_LENGTH = 500;
@@ -108,6 +110,7 @@ const CODE_DEBOUNCE_MS = 300;
     '../../shared/ui/dialog.scss',
     './kpi-dialog.scss',
     './kpi-dialog.part2.scss',
+    './kpi-form-modal.component.scss',
   ],
 })
 export class KpiFormModalComponent extends LocalizedComponent implements OnInit {
@@ -128,6 +131,8 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
   readonly prefill = input<Partial<KpiFormValues> | null>(null);
   /** Whether a draft or rejected KPI can also be sent for approval from here. */
   readonly canSubmit = input(true);
+  /** Branch Manager mode: saves directly as Active after a confirmation prompt. */
+  readonly autoApprove = input(false);
 
   readonly closed = output<void>();
   readonly saved = output<KpiFormResult>();
@@ -150,6 +155,7 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
 
   protected readonly submitted = signal(false);
   protected readonly saving = signal(false);
+  protected readonly confirmAutoApprove = signal(false);
   protected readonly errors = signal<
     Partial<Record<keyof KpiFormValues | 'code' | 'form', string>>
   >({});
@@ -186,9 +192,14 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
     return this.mode() === 'create' && this.values.creditRole === 'REFERRER';
   }
 
+  /** Branch Manager auto-approve mode applies to create and edit forms only. */
+  protected get isAutoApprove(): boolean {
+    return this.autoApprove() && this.mode() !== 'request';
+  }
+
   /** Saving a KPI that is still a draft or was rejected can send it on at once. */
   protected get canSendOnSave(): boolean {
-    if (this.mode() === 'request' || !this.canSubmit()) return false;
+    if (this.mode() === 'request' || !this.canSubmit() || this.isAutoApprove) return false;
     const status = this.kpi()?.status;
     return status === undefined || status === 'DRAFT' || status === 'REJECTED';
   }
@@ -214,13 +225,64 @@ export class KpiFormModalComponent extends LocalizedComponent implements OnInit 
 
   @HostListener('document:keydown.escape')
   protected close(): void {
-    if (!this.saving()) this.closed.emit();
+    if (this.saving()) return;
+    if (this.confirmAutoApprove()) {
+      this.confirmAutoApprove.set(false);
+      return;
+    }
+    this.closed.emit();
   }
 
   @HostListener('document:keydown.control.s', ['$event'])
   protected onSaveShortcut(event: Event): void {
     event.preventDefault();
+    if (this.isAutoApprove) {
+      if (this.confirmAutoApprove()) this.executeAutoApprove();
+      else this.requestAutoApprove();
+      return;
+    }
     this.submit(this.canSendOnSave || this.mode() === 'request');
+  }
+
+  protected requestAutoApprove(): void {
+    this.submitted.set(true);
+    const errors = this.validate();
+    this.errors.set(errors);
+    if (Object.keys(errors).length > 0 || this.saving()) return;
+    this.confirmAutoApprove.set(true);
+  }
+
+  protected cancelAutoApprove(): void {
+    if (!this.saving()) this.confirmAutoApprove.set(false);
+  }
+
+  protected executeAutoApprove(): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    const payload = this.payload();
+    const request$ =
+      this.mode() === 'edit'
+        ? this.api.updateDirect(this.kpi()!.id, payload)
+        : this.api.createDirect(payload);
+
+    request$.subscribe({
+      next: (kpi) => {
+        this.saving.set(false);
+        this.confirmAutoApprove.set(false);
+        this.saved.emit({
+          kpi,
+          submitted: false,
+          submitFailed: false,
+          pair: this.pair,
+          autoApproved: true,
+        });
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.set(false);
+        this.confirmAutoApprove.set(false);
+        this.errors.set(this.serverErrors(error));
+      },
+    });
   }
 
   /** `sendForApproval` also moves a draft to "awaiting approval"; for a request it is ignored. */

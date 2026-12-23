@@ -200,27 +200,67 @@
   </div>
 
   @if (
-    (mode() === 'approver' && k.status === 'PENDING_APPROVAL') ||
-    (mode() === 'admin' && (actions().edit || actions().submit))
+    (mode() === 'approver' && k.status !== 'ARCHIVED') ||
+    (mode() === 'admin' &&
+      (actions().edit || actions().submit || actions().deactivate || actions().reactivate))
   ) {
     <footer class="ui-drawer-foot">
-      @if (mode() === 'approver' && k.status === 'PENDING_APPROVAL') {
+      @if (mode() === 'approver') {
         <button
           type="button"
-          id="kpi-drawer-reject"
-          class="button button-danger"
-          (click)="decide.emit('REJECT')"
+          id="kpi-drawer-edit"
+          class="button button-secondary"
+          (click)="edit.emit()"
         >
-          {{t.reject}}
+          {{t.actionEdit}}
         </button>
-        <button
-          type="button"
-          id="kpi-drawer-approve"
-          class="button button-primary"
-          (click)="decide.emit('APPROVE')"
-        >
-          {{t.approve}}
-        </button>
+        @if (actions().deactivate) {
+          <button
+            type="button"
+            id="kpi-drawer-deactivate"
+            class="button button-danger"
+            (click)="toggleStatus.emit('INACTIVE')"
+          >
+            {{t.actionDeactivate}}
+          </button>
+        }
+        @if (actions().reactivate) {
+          <button
+            type="button"
+            id="kpi-drawer-reactivate"
+            class="button button-primary"
+            (click)="toggleStatus.emit('ACTIVE')"
+          >
+            {{t.actionReactivate}}
+          </button>
+        }
+        @if (k.status === 'PENDING_APPROVAL') {
+          <button
+            type="button"
+            id="kpi-drawer-reject"
+            class="button button-danger"
+            (click)="decide.emit('REJECT')"
+          >
+            {{t.reject}}
+          </button>
+          <button
+            type="button"
+            id="kpi-drawer-approve"
+            class="button button-primary"
+            (click)="decide.emit('APPROVE')"
+          >
+            {{t.approve}}
+          </button>
+        } @else if (k.status === 'DRAFT' || k.status === 'REJECTED') {
+          <button
+            type="button"
+            id="kpi-drawer-approve-now"
+            class="button button-primary"
+            (click)="decide.emit('APPROVE')"
+          >
+            {{t.actionApproveNow}}
+          </button>
+        }
       } @else if (mode() === 'admin') {
         @if (actions().edit) {
           <button
@@ -230,6 +270,26 @@
             (click)="edit.emit()"
           >
             {{t.actionEdit}}
+          </button>
+        }
+        @if (actions().deactivate) {
+          <button
+            type="button"
+            id="kpi-drawer-deactivate"
+            class="button button-danger"
+            (click)="toggleStatus.emit('INACTIVE')"
+          >
+            {{t.actionDeactivate}}
+          </button>
+        }
+        @if (actions().reactivate) {
+          <button
+            type="button"
+            id="kpi-drawer-reactivate"
+            class="button button-primary"
+            (click)="toggleStatus.emit('ACTIVE')"
+          >
+            {{t.actionReactivate}}
           </button>
         }
         @if (actions().submit) {

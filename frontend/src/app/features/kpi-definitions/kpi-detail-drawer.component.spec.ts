@@ -186,16 +186,51 @@ describe('KpiDetailDrawerComponent', () => {
     ).toEqual(['Nguyễn Văn An · Tạo', 'Nguyễn Văn An · Gửi duyệt']);
   });
 
-  it('gives the Branch Manager Approve and Reject on a pending KPI', async () => {
+  it('gives the Branch Manager Edit, Approve and Reject on a pending KPI', async () => {
     await create();
     const decisions: string[] = [];
+    let edited = 0;
     fixture.componentInstance.decide.subscribe((value) => decisions.push(value));
+    fixture.componentInstance.edit.subscribe(() => edited++);
 
+    element.querySelector<HTMLElement>('#kpi-drawer-edit')?.click();
     element.querySelector<HTMLElement>('#kpi-drawer-reject')?.click();
     element.querySelector<HTMLElement>('#kpi-drawer-approve')?.click();
 
+    expect(edited).toBe(1);
     expect(decisions).toEqual(['REJECT', 'APPROVE']);
-    expect(element.querySelector('#kpi-drawer-edit')).toBeNull();
+  });
+
+  it('gives the Branch Manager Edit and Approve now on a Draft KPI, and hides footer on Archived', async () => {
+    await create(kpi({ status: 'DRAFT' }), 'approver');
+    const decisions: string[] = [];
+    fixture.componentInstance.decide.subscribe((value) => decisions.push(value));
+
+    expect(element.querySelector('#kpi-drawer-edit')).not.toBeNull();
+    expect(element.querySelector('#kpi-drawer-reject')).toBeNull();
+    element.querySelector<HTMLElement>('#kpi-drawer-approve-now')?.click();
+    expect(decisions).toEqual(['APPROVE']);
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    await create(kpi({ status: 'ARCHIVED' }), 'approver');
+    expect(element.querySelectorAll('.ui-drawer-foot button').length).toBe(0);
+  });
+
+  it('lets Admin and Branch Manager deactivate Active KPIs and reactivate Inactive KPIs from the drawer', async () => {
+    await create(kpi({ status: 'ACTIVE' }), 'admin');
+    const toggled: string[] = [];
+    fixture.componentInstance.toggleStatus.subscribe((value) => toggled.push(value));
+    element.querySelector<HTMLElement>('#kpi-drawer-deactivate')?.click();
+    expect(toggled).toEqual(['INACTIVE']);
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    await create(kpi({ status: 'INACTIVE' }), 'approver');
+    const bmToggled: string[] = [];
+    fixture.componentInstance.toggleStatus.subscribe((value) => bmToggled.push(value));
+    element.querySelector<HTMLElement>('#kpi-drawer-reactivate')?.click();
+    expect(bmToggled).toEqual(['ACTIVE']);
   });
 
   it('gives the System Admin Edit and Send, but only where the status allows', async () => {

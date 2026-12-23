@@ -101,6 +101,7 @@
 .work-type-footer {
   justify-content: space-between;
   align-items: center;
+  background: #f8fafc;
 }
 
 .footer-left,
@@ -125,6 +126,7 @@
   padding: 16px;
   border-radius: inherit;
   background: rgb(15 23 42 / 45%);
+  backdrop-filter: blur(4px);
 }
 
 .discard-card {
@@ -155,8 +157,8 @@
 
 .button-danger {
   border: 0;
-  border-radius: 6px;
-  background: #dc2626;
+  border-radius: 4px;
+  background: #e11d48;
   color: #fff;
   font:
     600 13px 'Nunito Sans',
@@ -165,7 +167,7 @@
   cursor: pointer;
 
   &:hover {
-    background: #b91c1c;
+    background: #be123c;
   }
 }
 

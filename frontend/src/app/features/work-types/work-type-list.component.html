@@ -3,8 +3,16 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content" [attr.aria-busy]="loading()">
-      <header class="ui-page-header list-toolbar">
+    <main
+      class="workspace-content"
+      [class.has-drawer]="selected() !== null"
+      [attr.aria-busy]="loading()"
+    >
+      @if (loading() && allWorkTypes().length > 0) {
+        <div class="refresh-bar" aria-hidden="true"></div>
+      }
+
+      <header class="ui-page-header">
         <div class="ui-page-heading">
           <p class="ui-breadcrumb">
             {{t.breadcrumbHome}} / {{t.breadcrumbConfig}} / {{t.breadcrumbCurrent}}
@@ -12,7 +20,6 @@
           <div class="ui-title-row">
             <h1 class="ui-page-title">{{t.title}}</h1>
           </div>
-          <p class="ui-page-subtitle">{{subtitleText()}}</p>
         </div>
         <div class="ui-page-actions">
           @if (canApprove()) {
@@ -32,6 +39,26 @@
         </div>
       </header>
 
+      @if (toastMessage(); as toast) {
+        <div
+          animate.leave="g54-leave-toast"
+          class="ui-banner notice-banner"
+          [class.tone-success]="toast.tone === 'success'"
+          [class.tone-danger]="toast.tone === 'error'"
+          [attr.role]="toast.tone === 'error' ? 'alert' : 'status'"
+        >
+          <span>{{toast.text}}</span>
+          <button
+            type="button"
+            class="ui-action-btn"
+            [attr.aria-label]="localization.common.close"
+            (click)="toastMessage.set(null)"
+          >
+            ×
+          </button>
+        </div>
+      }
+
       @if (multiplierQueueOpen()) {
         <app-work-type-multiplier-panel
           [queue]="true"
@@ -39,11 +66,6 @@
           (closed)="multiplierQueueOpen.set(false)"
         />
       }
-
-      <div class="ui-banner tone-info" role="note">
-        <strong>{{t.bannerTitle}}</strong>
-        <span>{{t.bannerBody}}</span>
-      </div>
 
       <nav class="ui-tabs" role="tablist">
         <button
@@ -65,7 +87,7 @@
           [attr.aria-selected]="selectedPositionId() === unassignedTabId"
           (click)="selectPositionTab(unassignedTabId)"
         >
-          ⚠ {{t.tabUnassigned}}
+          {{t.tabUnassigned}}
           <span class="ui-tab-count">{{unassignedCount()}}</span>
         </button>
         @for (pos of positions(); track pos.id) {
@@ -122,16 +144,7 @@
           [ariaLabel]="t.colKpi"
           (valueChange)="onKpiFilter($event)"
         />
-        <button type="button" class="ui-filter-clear" (click)="clearFilter()">
-          {{t.clearFilter}}
-        </button>
       </div>
-
-      @if (!loading() && !failed()) {
-        <p role="status">
-          {{i18n.translate('workTypes.filterSummary', { count: totalCount() })}}
-        </p>
-      }
 
       @if (loading() && allWorkTypes().length === 0) {
         <div class="state-card" role="status">
@@ -218,7 +231,7 @@
                           {{assignedPositionNames(item.id).join(', ')}}
                         </span>
                       } @else {
-                        <span class="ui-chip unassigned-chip">⚠ {{t.unassignedBadge}}</span>
+                        <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
                       }
                     </td>
                     <td class="col-num">
@@ -232,7 +245,7 @@
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="7" class="ui-empty-cell empty-cell">
+                    <td colspan="7" class="ui-empty-cell">
                       <span>{{t.empty}}</span>
                       <button type="button" class="link-clear" (click)="clearFilter()">
                         {{t.clearFilter}}
@@ -282,7 +295,7 @@
                       {{assignedPositionNames(item.id).join(', ')}}
                     </span>
                   } @else {
-                    <span class="ui-chip unassigned-chip">⚠ {{t.unassignedBadge}}</span>
+                    <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
                   }
                   <span class="wt-card-open"
                     >{{t.colOpenWorks}}: {{openCount(item.id) ?? t.notAvailable}}</span
@@ -311,7 +324,6 @@
             (pageSizeChange)="onPageSizeChange($event)"
           />
         </div>
-        <p class="ui-table-footnote">{{t.footnote}}</p>
       }
     </main>
     @if (selected(); as current) {
@@ -345,23 +357,6 @@
         (forbidden)="onForbidden($event)"
         (dismissed)="closeForm()"
       />
-    }
-    @if (toastMessage(); as toast) {
-      <div
-        class="work-type-toast"
-        [class.is-error]="toast.tone === 'error'"
-        [attr.role]="toast.tone === 'error' ? 'alert' : 'status'"
-      >
-        <span>{{toast.text}}</span>
-        <button
-          type="button"
-          class="toast-close"
-          [attr.aria-label]="localization.common.close"
-          (click)="toastMessage.set(null)"
-        >
-          ×
-        </button>
-      </div>
     }
   </div>
 </div>

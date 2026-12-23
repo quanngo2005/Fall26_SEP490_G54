@@ -15,9 +15,13 @@ import {
 } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
+import { BulkSubmitCandidate } from '../../core/batch-submit.models';
+import { KpiDeactivateBatchModalComponent } from './kpi-deactivate-batch-modal.component';
 import { KpiDecision, KpiDecisionModalComponent } from './kpi-decision-modal.component';
 import { KpiDetailDrawerComponent, KpiViewerMode } from './kpi-detail-drawer.component';
 import { KpiDefinitionsComponent } from './kpi-definitions.component';
+import { KpiReactivateBatchModalComponent } from './kpi-reactivate-batch-modal.component';
+import { KpiRejectBatchModalComponent } from './kpi-reject-batch-modal.component';
 import {
   KpiFormMode,
   KpiFormModalComponent,
@@ -39,6 +43,7 @@ class DrawerStub {
   readonly decide = output<KpiDecision>();
   readonly edit = output<void>();
   readonly submitForApproval = output<void>();
+  readonly toggleStatus = output<'ACTIVE' | 'INACTIVE'>();
 }
 
 @Component({ selector: 'app-kpi-form-modal', standalone: true, template: '' })
@@ -52,6 +57,7 @@ class FormStub {
   readonly units = input<readonly string[]>([]);
   readonly prefill = input<Partial<KpiFormValues> | null>(null);
   readonly canSubmit = input(true);
+  readonly autoApprove = input(false);
   readonly closed = output<void>();
   readonly saved = output<KpiFormResult>();
 }
@@ -62,6 +68,33 @@ class DecisionStub {
   readonly initial = input<KpiDecision>('APPROVE');
   readonly closed = output<void>();
   readonly decided = output<{ decision: KpiDecision; kpi: KpiDefinition }>();
+}
+
+@Component({ selector: 'app-kpi-deactivate-batch-modal', standalone: true, template: '' })
+class DeactivateModalStub {
+  readonly items = input.required<readonly BulkSubmitCandidate[]>();
+  readonly quarterLabel = input.required<string>();
+  readonly busy = input(false);
+  readonly closed = output<void>();
+  readonly confirmed = output<string>();
+}
+
+@Component({ selector: 'app-kpi-reject-batch-modal', standalone: true, template: '' })
+class RejectModalStub {
+  readonly items = input.required<readonly BulkSubmitCandidate[]>();
+  readonly busy = input(false);
+  readonly closed = output<void>();
+  readonly confirmed = output<string>();
+}
+
+@Component({ selector: 'app-kpi-reactivate-batch-modal', standalone: true, template: '' })
+class ReactivateModalStub {
+  readonly items = input.required<readonly BulkSubmitCandidate[]>();
+  readonly quarterLabel = input.required<string>();
+  readonly endPeriods = input.required<readonly EvaluationPeriodOption[]>();
+  readonly busy = input(false);
+  readonly closed = output<void>();
+  readonly confirmed = output<string | null>();
 }
 
 const period = (code: string, endDate: string): KpiPeriodRef => ({
@@ -215,7 +248,14 @@ describe('KpiDefinitionsComponent', () => {
       'summary',
       'groups',
       'changeStatus',
+      'changeStatusDirect',
       'submitBatch',
+      'approveBatch',
+      'rejectBatch',
+      'deactivateBatch',
+      'deactivateBatchDirect',
+      'reactivateBatch',
+      'reactivateBatchDirect',
     ]);
     api.list.and.callFake(() =>
       of({ items: rows, totalCount: rows.length, page: 1, pageSize: 20 }),
@@ -223,7 +263,26 @@ describe('KpiDefinitionsComponent', () => {
     api.summary.and.returnValue(of(SUMMARY));
     api.groups.and.returnValue(of([{ id: 'g1', code: 'KD', name: 'Sales' }]));
     api.changeStatus.and.returnValue(of(undefined));
+    api.changeStatusDirect.and.returnValue(of(undefined));
     api.submitBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.approveBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.rejectBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.deactivateBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.deactivateBatchDirect.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.reactivateBatch.and.returnValue(
+      of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
+    );
+    api.reactivateBatchDirect.and.returnValue(
       of({ succeededCount: 0, failedCount: 0, succeededIds: [], failed: [] }),
     );
     await TestBed.configureTestingModule({
@@ -248,10 +307,24 @@ describe('KpiDefinitionsComponent', () => {
             SidebarComponent,
             KpiFormModalComponent,
             KpiDecisionModalComponent,
+            KpiDeactivateBatchModalComponent,
+            KpiRejectBatchModalComponent,
+            KpiReactivateBatchModalComponent,
             KpiDetailDrawerComponent,
           ],
         },
-        add: { imports: [HeaderStub, SidebarStub, FormStub, DecisionStub, DrawerStub] },
+        add: {
+          imports: [
+            HeaderStub,
+            SidebarStub,
+            FormStub,
+            DecisionStub,
+            DeactivateModalStub,
+            RejectModalStub,
+            ReactivateModalStub,
+            DrawerStub,
+          ],
+        },
       })
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
@@ -262,7 +335,6 @@ describe('KpiDefinitionsComponent', () => {
       const fixture = await create(ADMIN);
 
       expect(Array.from(root(fixture).querySelectorAll('thead th')).map((th) => text(th))).toEqual([
-        '',
         'Mã',
         'Tên KPI',
         'Vị trí',
@@ -272,7 +344,6 @@ describe('KpiDefinitionsComponent', () => {
         'Trần',
         'Hiệu lực',
         'Trạng thái',
-        'Thao tác',
       ]);
       expect(Array.from(root(fixture).querySelectorAll('.group-row')).map((r) => text(r))).toEqual([
         'Sản phẩm: Thẻ / E-banking',
@@ -435,47 +506,51 @@ describe('KpiDefinitionsComponent', () => {
       expect(emit({ submitFailed: true })).toBe('Không thực hiện được. Vui lòng thử lại.');
     });
 
-    it('offers the actions each status allows in the row menu', async () => {
-      const fixture = await create(ADMIN);
-      const menuOf = (index: number) => {
-        click(fixture, '.menu-button', index);
-        return Array.from(root(fixture).querySelectorAll('.menu button')).map((b) => text(b));
-      };
-
-      expect(menuOf(0)).toEqual(['Xem chi tiết', 'Sửa', 'Ngừng hoạt động']);
-      expect(menuOf(1)).toEqual(['Xem chi tiết']);
-      expect(menuOf(3)).toEqual(['Xem chi tiết', 'Sửa', 'Kích hoạt lại']);
-    });
-
-    it('edits a KPI from the menu and sends a draft from the menu', async () => {
-      rows = [item('KPI-DRAFT', { status: 'DRAFT' })];
+    it('removes row menu button and popup, and handles edit/submit/status via the drawer', async () => {
+      rows = [
+        item('KPI-DRAFT', { status: 'DRAFT' }),
+        item('KPI-ACT', { status: 'ACTIVE' }),
+        item('KPI-OLD', { status: 'INACTIVE' }),
+      ];
       const fixture = await create(ADMIN);
 
-      click(fixture, '.menu-button');
-      click(fixture, '.menu button', 2);
-      expect(api.changeStatus).toHaveBeenCalledOnceWith('KPI-DRAFT', 'PENDING_APPROVAL');
+      expect(root(fixture).querySelector('.menu-button')).toBeNull();
+      expect(root(fixture).querySelector('.menu')).toBeNull();
+
+      click(fixture, '.kpi-row', 0);
+      let drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.submitForApproval.emit();
+      fixture.detectChanges();
+      expect(api.changeStatus).toHaveBeenCalledWith('KPI-DRAFT', 'PENDING_APPROVAL');
       expect(text(root(fixture).querySelector('.ui-banner span'))).toBe(
         'Đã gửi KPI-DRAFT chờ duyệt.',
       );
 
-      click(fixture, '.menu-button');
-      click(fixture, '.menu button', 1);
+      click(fixture, '.kpi-row', 0);
+      drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.edit.emit();
+      fixture.detectChanges();
       const form = fixture.debugElement.query((d) => d.name === 'app-kpi-form-modal')
         .componentInstance as FormStub;
       expect(form.mode()).toBe('edit');
       expect(form.kpi()?.code).toBe('KPI-DRAFT');
-    });
 
-    it('deactivates and reactivates', async () => {
-      const fixture = await create(ADMIN);
-
-      click(fixture, '.menu-button', 0);
-      click(fixture, '.menu button', 2);
-      click(fixture, '.menu-button', 3);
-      click(fixture, '.menu button', 2);
+      click(fixture, '.kpi-row', 1);
+      drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.toggleStatus.emit('INACTIVE');
+      fixture.detectChanges();
+      click(fixture, '.kpi-row', 2);
+      drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.toggleStatus.emit('ACTIVE');
+      fixture.detectChanges();
 
       expect(api.changeStatus.calls.allArgs()).toEqual([
-        ['KPI-CARD-P', 'INACTIVE'],
+        ['KPI-DRAFT', 'PENDING_APPROVAL'],
+        ['KPI-ACT', 'INACTIVE'],
         ['KPI-OLD', 'ACTIVE'],
       ]);
     });
@@ -484,8 +559,11 @@ describe('KpiDefinitionsComponent', () => {
       const fixture = await create(ADMIN);
       api.changeStatus.and.returnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
 
-      click(fixture, '.menu-button', 0);
-      click(fixture, '.menu button', 2);
+      click(fixture, '.kpi-row', 0);
+      const drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.toggleStatus.emit('INACTIVE');
+      fixture.detectChanges();
 
       expect(root(fixture).querySelector('.ui-banner')?.classList).toContain('tone-danger');
       expect(text(root(fixture).querySelector('.ui-banner span'))).toContain('đã thay đổi');
@@ -550,7 +628,11 @@ describe('KpiDefinitionsComponent', () => {
       rows = [
         item('KPI-D1', { status: 'DRAFT' }),
         item('KPI-R1', { status: 'REJECTED' }),
-        item('KPI-ACT', { status: 'ACTIVE' }),
+        item('KPI-ACT', {
+          status: 'ACTIVE',
+          canDeactivateFromNextPeriod: true,
+          currentQuarterCode: '2026-Q4',
+        }),
       ];
       api.submitBatch.and.returnValue(
         of({
@@ -561,6 +643,7 @@ describe('KpiDefinitionsComponent', () => {
         }),
       );
       const fixture = await create(ADMIN);
+      click(fixture, '.tab[data-tab="ALL"]');
 
       const checkboxes = root(fixture).querySelectorAll<HTMLInputElement>(
         'tbody .ui-select-checkbox',
@@ -568,6 +651,11 @@ describe('KpiDefinitionsComponent', () => {
       expect(checkboxes.length).toBe(3);
       expect(checkboxes[0].disabled).toBeFalse();
       expect(checkboxes[1].disabled).toBeFalse();
+      expect(checkboxes[2].disabled).toBeFalse();
+
+      // Selecting a draft locks selection mode to submit and disables ACTIVE rows.
+      checkboxes[0].click();
+      fixture.detectChanges();
       expect(checkboxes[2].disabled).toBeTrue();
 
       const selectAll = root(fixture).querySelector<HTMLInputElement>('thead .ui-select-checkbox')!;
@@ -585,29 +673,116 @@ describe('KpiDefinitionsComponent', () => {
       expect(checkboxes[0].checked).toBeFalse();
       expect(checkboxes[1].checked).toBeTrue();
     });
+
+    it('hides checkboxes on PENDING_APPROVAL and supports bulk deactivate on ACTIVE and bulk reactivate on INACTIVE', async () => {
+      rows = [
+        item('KPI-OK', {
+          status: 'ACTIVE',
+          canDeactivateFromNextPeriod: true,
+          currentQuarterCode: '2026-Q4',
+          futureActiveTargetPeriods: [],
+        }),
+        item('KPI-BLK', {
+          status: 'ACTIVE',
+          canDeactivateFromNextPeriod: false,
+          currentQuarterCode: '2026-Q4',
+          futureActiveTargetPeriods: ['2027-Q1'],
+        }),
+        item('KPI-INACT', {
+          status: 'INACTIVE',
+          currentQuarterCode: '2026-Q4',
+        }),
+      ];
+      api.deactivateBatch.and.returnValue(
+        of({ succeededCount: 1, failedCount: 0, succeededIds: ['KPI-OK'], failed: [] }),
+      );
+      api.reactivateBatch.and.returnValue(
+        of({ succeededCount: 1, failedCount: 0, succeededIds: ['KPI-INACT'], failed: [] }),
+      );
+      const fixture = await create(ADMIN);
+
+      expect(root(fixture).querySelectorAll('.ui-select-checkbox').length).toBe(0);
+      expect(root(fixture).querySelector('.filter-note')).toBeNull();
+
+      click(fixture, '.tab[data-tab="ACTIVE"]');
+      const checkboxes = root(fixture).querySelectorAll<HTMLInputElement>(
+        'tbody .ui-select-checkbox',
+      );
+      expect(checkboxes.length).toBe(3);
+      expect(checkboxes[0].disabled).toBeFalse();
+      expect(checkboxes[1].disabled).toBeTrue();
+      expect(checkboxes[1].title).toContain('2027-Q1');
+
+      checkboxes[0].click();
+      fixture.detectChanges();
+      click(fixture, '#kpi-deactivate-open');
+      const modal = fixture.debugElement.query((d) => d.name === 'app-kpi-deactivate-batch-modal')
+        .componentInstance as DeactivateModalStub;
+      expect(modal.quarterLabel()).toBe('Q4/2026');
+
+      modal.confirmed.emit('Dừng quý sau');
+      fixture.detectChanges();
+      expect(api.deactivateBatch).toHaveBeenCalledWith(['KPI-OK'], 'Dừng quý sau');
+      expect(root(fixture).querySelector('.ui-banner')?.classList).toContain('tone-success');
+
+      click(fixture, '.tab[data-tab="INACTIVE"]');
+      const inactiveBoxes = root(fixture).querySelectorAll<HTMLInputElement>(
+        'tbody .ui-select-checkbox',
+      );
+      inactiveBoxes[2].click();
+      fixture.detectChanges();
+      click(fixture, '#kpi-reactivate-open');
+      const reactivateModal = fixture.debugElement.query(
+        (d) => d.name === 'app-kpi-reactivate-batch-modal',
+      ).componentInstance as ReactivateModalStub;
+      expect(reactivateModal.quarterLabel()).toBe('Q4/2026');
+      reactivateModal.confirmed.emit('q4');
+      fixture.detectChanges();
+      expect(api.reactivateBatch).toHaveBeenCalledWith(['KPI-INACT'], 'q4');
+    });
   });
 
   describe('as the Branch Manager', () => {
-    it('opens on the KPIs awaiting approval and cannot create one', async () => {
+    it('opens on pending KPIs and has full create with autoApprove enabled', async () => {
       const fixture = await create(MANAGER);
 
       expect(lastList().status).toBe('PENDING_APPROVAL');
       expect(text(root(fixture).querySelector('.tab.is-active'))).toBe('Chờ duyệt 2');
-      expect(root(fixture).querySelector('#kpi-create')).toBeNull();
-      expect(text(root(fixture).querySelector('#kpi-request'))).toBe('Yêu cầu KPI mới');
+      expect(text(root(fixture).querySelector('#kpi-create'))).toBe('+ Tạo KPI');
+      expect(root(fixture).querySelector('#kpi-request')).toBeNull();
       expect(text(root(fixture).querySelector('.breadcrumb'))).toContain('Chỉ tiêu & chiến dịch');
+
+      click(fixture, '#kpi-create');
+      const form = fixture.debugElement.query((d) => d.name === 'app-kpi-form-modal')
+        .componentInstance as FormStub;
+      expect(form.mode()).toBe('create');
+      expect(form.autoApprove()).toBeTrue();
+      form.saved.emit({
+        kpi: item('KPI-BM'),
+        submitted: false,
+        submitFailed: false,
+        pair: false,
+        autoApproved: true,
+      });
+      fixture.detectChanges();
+      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe(
+        'Đã tạo và tự động duyệt KPI KPI-BM.',
+      );
     });
 
-    it('shows when each KPI was sent and Reject / Approve only on a pending one', async () => {
+    it('shows full columns including selection and row menu on pending tab', async () => {
       rows = [rows[1], rows[2]];
       const fixture = await create(MANAGER);
 
       expect(Array.from(root(fixture).querySelectorAll('thead th')).map((th) => text(th))).toEqual([
+        '',
         'Mã',
         'Tên KPI',
         'Vị trí',
         'Credit',
+        'Nguồn',
         'Tổng hợp',
+        'Trần',
         'Hiệu lực',
         'Gửi lúc',
         'Thao tác',
@@ -621,18 +796,106 @@ describe('KpiDefinitionsComponent', () => {
       expect(root(fixture).querySelectorAll('.kpi-row')[1].querySelectorAll('button').length).toBe(
         0,
       );
+      expect(root(fixture).querySelector('.menu-button')).toBeNull();
       expect(text(root(fixture).querySelector('.ui-pagination-range'))).toContain(
         '2 KPI chờ duyệt',
       );
     });
 
-    it('has fewer filters', async () => {
+    it('shows all filters for full catalog control', async () => {
       const fixture = await create(MANAGER);
 
-      expect(root(fixture).querySelector('#kpi-filter-period')).toBeNull();
-      expect(root(fixture).querySelector('#kpi-filter-source')).toBeNull();
+      expect(root(fixture).querySelector('#kpi-filter-period')).not.toBeNull();
+      expect(root(fixture).querySelector('#kpi-filter-source')).not.toBeNull();
       expect(root(fixture).querySelector('.ui-page-subtitle')).toBeNull();
       expect(root(fixture).querySelector('.ui-callout')).toBeNull();
+    });
+
+    it('supports bulk approve and bulk deactivate direct without mixing on ALL tab', async () => {
+      rows = [
+        item('KPI-P1', { status: 'PENDING_APPROVAL' }),
+        item('KPI-D1', { status: 'DRAFT' }),
+        item('KPI-ACT', {
+          status: 'ACTIVE',
+          canDeactivateFromNextPeriod: true,
+          currentQuarterCode: '2026-Q4',
+        }),
+      ];
+      api.approveBatch.and.returnValue(
+        of({ succeededCount: 2, failedCount: 0, succeededIds: ['KPI-P1', 'KPI-D1'], failed: [] }),
+      );
+      api.deactivateBatchDirect.and.returnValue(
+        of({ succeededCount: 1, failedCount: 0, succeededIds: ['KPI-ACT'], failed: [] }),
+      );
+      const fixture = await create(MANAGER);
+      click(fixture, '.tab[data-tab="ALL"]');
+
+      const checkboxes = root(fixture).querySelectorAll<HTMLInputElement>(
+        'tbody .ui-select-checkbox',
+      );
+      checkboxes[0].click();
+      fixture.detectChanges();
+      expect(checkboxes[2].disabled).toBeTrue();
+      const rejectBtn = root(fixture).querySelector<HTMLButtonElement>('.bulk-btn-danger-outline')!;
+      expect(rejectBtn.disabled).toBeFalse();
+
+      checkboxes[1].click();
+      fixture.detectChanges();
+      expect(rejectBtn.disabled).toBeTrue();
+      expect(text(root(fixture).querySelector('.bulk-count'))).toBe('Đã chọn 2 KPI để duyệt');
+      click(fixture, '.bulk-btn-primary');
+      click(fixture, '.bulk-modal .bulk-btn-primary');
+      expect(api.approveBatch).toHaveBeenCalledWith(['KPI-P1', 'KPI-D1']);
+
+      // Select only pending KPI, then bulk reject
+      checkboxes[0].click();
+      fixture.detectChanges();
+      click(fixture, '.bulk-btn-danger-outline');
+      const rejectModal = fixture.debugElement.query((d) => d.name === 'app-kpi-reject-batch-modal')
+        .componentInstance as RejectModalStub;
+      api.rejectBatch.and.returnValue(
+        of({ succeededCount: 1, failedCount: 0, succeededIds: ['KPI-P1'], failed: [] }),
+      );
+      rejectModal.confirmed.emit('Thiếu thông tin');
+      fixture.detectChanges();
+      expect(api.rejectBatch).toHaveBeenCalledWith(['KPI-P1'], 'Thiếu thông tin');
+
+      click(fixture, '.tab[data-tab="ACTIVE"]');
+      const activeBox = root(fixture).querySelectorAll<HTMLInputElement>(
+        'tbody .ui-select-checkbox',
+      )[2];
+      activeBox.click();
+      fixture.detectChanges();
+      click(fixture, '#kpi-deactivate-open');
+      const modal = fixture.debugElement.query((d) => d.name === 'app-kpi-deactivate-batch-modal')
+        .componentInstance as DeactivateModalStub;
+      modal.confirmed.emit('BM ngừng quý sau');
+      fixture.detectChanges();
+      expect(api.deactivateBatchDirect).toHaveBeenCalledWith(['KPI-ACT'], 'BM ngừng quý sau');
+    });
+
+    it('lets BM approve a draft directly and toggle status via the drawer', async () => {
+      rows = [item('KPI-DRAFT', { status: 'DRAFT' }), item('KPI-ACT', { status: 'ACTIVE' })];
+      api.approveBatch.and.returnValue(
+        of({ succeededCount: 1, failedCount: 0, succeededIds: ['KPI-DRAFT'], failed: [] }),
+      );
+      const fixture = await create(MANAGER);
+
+      expect(root(fixture).querySelector('.menu-button')).toBeNull();
+
+      click(fixture, '.kpi-row', 0);
+      let drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.decide.emit('APPROVE');
+      fixture.detectChanges();
+      expect(api.approveBatch).toHaveBeenCalledWith(['KPI-DRAFT']);
+
+      click(fixture, '.kpi-row', 1);
+      drawer = fixture.debugElement.query((d) => d.name === 'app-kpi-detail-drawer')
+        .componentInstance as DrawerStub;
+      drawer.toggleStatus.emit('INACTIVE');
+      fixture.detectChanges();
+      expect(api.changeStatusDirect).toHaveBeenCalledWith('KPI-ACT', 'INACTIVE');
     });
 
     it('opens the decision with the button that was pressed, then reloads and says what was decided', async () => {
@@ -658,7 +921,7 @@ describe('KpiDefinitionsComponent', () => {
       expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã duyệt KPI-CARD-R.');
     });
 
-    it('lets the drawer start a decision, and requests a new KPI', async () => {
+    it('lets the drawer start a decision on a pending KPI and edit with autoApprove', async () => {
       const fixture = await create(MANAGER);
 
       click(fixture, '.kpi-row', 1);
@@ -669,13 +932,11 @@ describe('KpiDefinitionsComponent', () => {
       fixture.detectChanges();
       expect(fixture.debugElement.query((d) => d.name === 'app-kpi-decision-modal')).not.toBeNull();
 
-      click(fixture, '#kpi-request');
+      drawer.edit.emit();
+      fixture.detectChanges();
       const form = fixture.debugElement.query((d) => d.name === 'app-kpi-form-modal')
         .componentInstance as FormStub;
-      expect([form.mode(), form.canSubmit()]).toEqual(['request', false]);
-      form.saved.emit({ kpi: item('NEW'), submitted: false, submitFailed: false, pair: false });
-      fixture.detectChanges();
-      expect(text(root(fixture).querySelector('.ui-banner span'))).toBe('Đã gửi yêu cầu KPI NEW.');
+      expect([form.mode(), form.autoApprove()]).toEqual(['edit', true]);
     });
   });
 

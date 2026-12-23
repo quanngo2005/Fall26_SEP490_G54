@@ -37,6 +37,7 @@ export class KpiDetailDrawerComponent extends LocalizedComponent {
   readonly decide = output<KpiDecision>();
   readonly edit = output<void>();
   readonly submitForApproval = output<void>();
+  readonly toggleStatus = output<'ACTIVE' | 'INACTIVE'>();
 
   protected readonly directionKey = DIRECTION_KEYS;
   protected readonly aggregationKey = AGGREGATION_KEYS;

@@ -14,7 +14,7 @@
   novalidate
   cdkTrapFocus
   [cdkTrapFocusAutoCapture]="true"
-  (ngSubmit)="submit(canSendOnSave)"
+  (ngSubmit)="isAutoApprove ? requestAutoApprove() : submit(canSendOnSave)"
 >
   <header class="dialog-head">
     <div>
@@ -26,7 +26,9 @@
               : t.formTitleCreate}}
       </h2>
       <p>
-        @if (mode() === 'edit') {
+        @if (isAutoApprove) {
+          {{t.formSubtitleAutoApprove}}
+        } @else if (mode() === 'edit') {
           {{i18n.translate('kpiCatalog.formSubtitleEdit', { code: kpi()!.code, name: kpi()!.name })}}
         } @else if (mode() === 'request') {
           {{t.formSubtitleRequest}}
@@ -47,63 +49,67 @@
   </header>
 
   <div class="dialog-body">
-    <h3 class="section">{{t.sectionIdentity}}</h3>
-    <div class="field">
-      <label class="label" for="kpi-name">{{t.fieldNameVi}} *</label>
-      <input
-        id="kpi-name"
-        name="name"
-        class="input"
-        maxlength="255"
-        [class.is-invalid]="e.name"
-        [(ngModel)]="values.name"
-        (ngModelChange)="onNameChange($event)"
-      />
-      @if (e.name) {
-        <span class="field-error" role="alert">{{e.name}}</span>
-      }
-    </div>
-    <div class="row">
+    <section class="form-section">
+      <h3 class="section">{{t.sectionIdentity}}</h3>
       <div class="field">
-        <label class="label" for="kpi-code">{{t.fieldCode}}</label>
-        <input
-          id="kpi-code"
-          name="code"
-          class="input is-readonly"
-          readonly
-          [value]="code()"
-          [placeholder]="t.fieldCodePlaceholder"
-          [class.is-invalid]="e.code"
-        />
-        @if (e.code) {
-          <span class="field-error" role="alert">{{e.code}}</span>
-        }
-      </div>
-      <div class="field">
-        <label class="label" for="kpi-group">{{t.fieldGroup}} *</label>
-        <select
-          id="kpi-group"
-          name="group"
-          class="select"
-          [class.is-invalid]="e.kpiGroupId"
-          [(ngModel)]="values.kpiGroupId"
+        <label class="label" for="kpi-name"
+          >{{t.fieldNameVi}} <span class="required">*</span></label
         >
-          <option value="">{{t.fieldGroupPlaceholder}}</option>
-          @for (group of groups(); track group.id) {
-            <option [value]="group.id">{{group.name}} · {{group.code}}</option>
-          }
-        </select>
-        @if (e.kpiGroupId) {
-          <span class="field-error" role="alert">{{e.kpiGroupId}}</span>
+        <input
+          id="kpi-name"
+          name="name"
+          class="input"
+          maxlength="255"
+          [class.is-invalid]="e.name"
+          [(ngModel)]="values.name"
+          (ngModelChange)="onNameChange($event)"
+        />
+        @if (e.name) {
+          <span class="field-error" role="alert">{{e.name}}</span>
         }
       </div>
-    </div>
-    <div class="row">
+      <div class="row">
+        <div class="field">
+          <label class="label" for="kpi-code">{{t.fieldCode}}</label>
+          <input
+            id="kpi-code"
+            name="code"
+            class="input is-readonly"
+            readonly
+            [value]="code()"
+            [placeholder]="t.fieldCodePlaceholder"
+            [class.is-invalid]="e.code"
+          />
+          @if (e.code) {
+            <span class="field-error" role="alert">{{e.code}}</span>
+          }
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-group"
+            >{{t.fieldGroup}} <span class="required">*</span></label
+          >
+          <select
+            id="kpi-group"
+            name="group"
+            class="select"
+            [class.is-invalid]="e.kpiGroupId"
+            [(ngModel)]="values.kpiGroupId"
+          >
+            <option value="">{{t.fieldGroupPlaceholder}}</option>
+            @for (group of groups(); track group.id) {
+              <option [value]="group.id">{{group.name}} · {{group.code}}</option>
+            }
+          </select>
+          @if (e.kpiGroupId) {
+            <span class="field-error" role="alert">{{e.kpiGroupId}}</span>
+          }
+        </div>
+      </div>
       <fieldset class="field choice-list">
-        <legend class="label">{{t.fieldPositions}} *</legend>
-        <div class="position-list" [class.is-invalid]="e.positionIds">
+        <legend class="label">{{t.fieldPositions}} <span class="required">*</span></legend>
+        <div class="position-grid" [class.is-invalid]="e.positionIds">
           @for (position of positions(); track position.id) {
-            <label class="position-option">
+            <label class="position-tile">
               <input
                 type="checkbox"
                 [name]="'position-' + position.id"
@@ -118,64 +124,78 @@
           <span class="field-error" role="alert">{{e.positionIds}}</span>
         }
       </fieldset>
-      <fieldset class="field choice">
-        <legend class="label">{{t.fieldCredit}} *</legend>
-        @for (role of creditRoles; track role) {
-          <label>
-            <input type="radio" name="creditRole" [value]="role" [(ngModel)]="values.creditRole" />
-            {{role === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}
-          </label>
-        }
-      </fieldset>
-    </div>
-    @if (offersPair) {
-      <p class="hint-line">
-        <label class="inline-check">
-          <input type="checkbox" name="pair" [(ngModel)]="pair" />
-          {{t.createPairLink}}
-        </label>
-      </p>
-    }
-
-    <h3 class="section">{{t.sectionMeasure}}</h3>
-    <div class="row">
-      <fieldset class="field choice">
-        <legend class="label">{{t.fieldSource}} *</legend>
-        @for (source of dataSources; track source) {
-          <label>
-            <input
-              type="radio"
-              name="dataSource"
-              [value]="source"
-              [(ngModel)]="values.dataSource"
-            />
-            {{source === 'TRANSACTION' ? t.sourceTransactionLabel : t.sourceRatingLabel}}
-          </label>
-        }
-      </fieldset>
-      <div class="field">
-        <label class="label" for="kpi-product">{{t.fieldProduct}}</label>
-        <input
-          id="kpi-product"
-          name="product"
-          class="input"
-          list="kpi-products"
-          maxlength="100"
-          [placeholder]="t.productPlaceholder"
-          [(ngModel)]="values.productName"
-        />
-        <datalist id="kpi-products">
-          @for (product of products(); track product) {
-            <option [value]="product"></option>
-          }
-        </datalist>
-      </div>
-    </div>
-    <div class="row">
-      <div class="field">
-        <span class="label">{{t.fieldUnit}} · {{t.fieldDirection}} *</span>
-        <div class="pair">
+      <div class="row">
+        <fieldset class="field choice-list">
+          <legend class="label">{{t.fieldCredit}} <span class="required">*</span></legend>
+          <div class="radio-group">
+            @for (role of creditRoles; track role) {
+              <label class="radio-tile">
+                <input
+                  type="radio"
+                  name="creditRole"
+                  [value]="role"
+                  [(ngModel)]="values.creditRole"
+                />
+                <span>{{role === 'PROCESSOR' ? t.creditProcessor : t.creditReferrer}}</span>
+              </label>
+            }
+          </div>
+        </fieldset>
+        <div class="field">
+          <label class="label" for="kpi-product">{{t.fieldProduct}}</label>
           <input
+            id="kpi-product"
+            name="product"
+            class="input"
+            list="kpi-products"
+            maxlength="100"
+            [placeholder]="t.productPlaceholder"
+            [(ngModel)]="values.productName"
+          />
+          <datalist id="kpi-products">
+            @for (product of products(); track product) {
+              <option [value]="product"></option>
+            }
+          </datalist>
+        </div>
+      </div>
+      @if (offersPair) {
+        <p class="hint-line">
+          <label class="inline-check">
+            <input type="checkbox" name="pair" [(ngModel)]="pair" />
+            {{t.createPairLink}}
+          </label>
+        </p>
+      }
+    </section>
+
+    <section class="form-section">
+      <h3 class="section">{{t.sectionMeasure}}</h3>
+      <fieldset class="field choice-list">
+        <legend class="label">{{t.fieldSource}} <span class="required">*</span></legend>
+        <div class="radio-group">
+          @for (source of dataSources; track source) {
+            <label class="radio-tile">
+              <input
+                type="radio"
+                name="dataSource"
+                [value]="source"
+                [(ngModel)]="values.dataSource"
+              />
+              <span>
+                {{source === 'TRANSACTION' ? t.sourceTransactionLabel : t.sourceRatingLabel}}
+              </span>
+            </label>
+          }
+        </div>
+      </fieldset>
+      <div class="row-3">
+        <div class="field">
+          <label class="label" for="kpi-unit"
+            >{{t.fieldUnit}} <span class="required">*</span></label
+          >
+          <input
+            id="kpi-unit"
             name="unit"
             class="input"
             list="kpi-units"
@@ -190,7 +210,16 @@
               <option [value]="unit"></option>
             }
           </datalist>
+          @if (e.unit) {
+            <span class="field-error" role="alert">{{e.unit}}</span>
+          }
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-direction"
+            >{{t.fieldDirection}} <span class="required">*</span></label
+          >
           <select
+            id="kpi-direction"
             name="direction"
             class="select"
             [attr.aria-label]="t.fieldDirection"
@@ -201,167 +230,182 @@
             }
           </select>
         </div>
-        @if (e.unit) {
-          <span class="field-error" role="alert">{{e.unit}}</span>
-        }
-      </div>
-      <div class="field">
-        <label class="label" for="kpi-aggregation">{{t.fieldAggregation}} *</label>
-        <select
-          id="kpi-aggregation"
-          name="aggregation"
-          class="select"
-          [(ngModel)]="values.aggregationType"
-        >
-          @for (aggregation of aggregations; track aggregation) {
-            <option [value]="aggregation">
-              {{localization.kpi[aggregationKey[aggregation]]}}
-            </option>
-          }
-        </select>
-      </div>
-    </div>
-
-    <h3 class="section">{{t.sectionConversion}}</h3>
-    <div class="field field-checkbox">
-      <label class="label" for="kpi-incentive">
-        <input
-          id="kpi-incentive"
-          name="allowIncentive"
-          type="checkbox"
-          [(ngModel)]="values.allowIncentive"
-        />
-        {{t.fieldAllowIncentive}}
-      </label>
-    </div>
-    <div class="row">
-      <div class="field">
-        <label class="label" for="kpi-conversion-basis">{{t.fieldConversionBasis}}</label>
-        <select
-          id="kpi-conversion-basis"
-          name="conversionBasis"
-          class="select"
-          [ngModel]="values.conversionBasis"
-          (ngModelChange)="setBasis($event)"
-        >
-          @for (basis of conversionBases; track basis) {
-            <option [value]="basis">
-              {{basis === 'AMOUNT' ? t.conversionAmountLabel : t.conversionCountLabel}}
-            </option>
-          }
-        </select>
-      </div>
-      <div class="field">
-        <label class="label" for="kpi-ceiling">{{t.fieldCeiling}}</label>
-        <input
-          id="kpi-ceiling"
-          name="ceiling"
-          class="input"
-          type="number"
-          step="1"
-          [min]="minCap"
-          [max]="maxCap"
-          [class.is-invalid]="e.maxAchievementPercent"
-          [(ngModel)]="values.maxAchievementPercent"
-        />
-        @if (e.maxAchievementPercent) {
-          <span class="field-error" role="alert">{{e.maxAchievementPercent}}</span>
-        }
-      </div>
-    </div>
-    <div class="equation">
-      <div class="field">
-        <label class="label" for="kpi-unit-size">{{t.fieldConversionUnit}}</label>
-        <div class="unit-input">
-          <input
-            id="kpi-unit-size"
-            name="unitSize"
-            class="input"
-            inputmode="numeric"
-            [class.is-invalid]="e.unitSize"
-            [ngModel]="values.unitSize"
-            (ngModelChange)="setUnitSize($event)"
-          />
-          <span class="unit-name">{{values.unit}}</span>
+        <div class="field">
+          <label class="label" for="kpi-aggregation"
+            >{{t.fieldAggregation}} <span class="required">*</span></label
+          >
+          <select
+            id="kpi-aggregation"
+            name="aggregation"
+            class="select"
+            [(ngModel)]="values.aggregationType"
+          >
+            @for (aggregation of aggregations; track aggregation) {
+              <option [value]="aggregation">
+                {{localization.kpi[aggregationKey[aggregation]]}}
+              </option>
+            }
+          </select>
         </div>
-        @if (e.unitSize) {
-          <span class="field-error" role="alert">{{e.unitSize}}</span>
-        }
       </div>
-      <span class="sign" aria-hidden="true">=</span>
-      <div class="field">
-        <label class="label" for="kpi-points-per-unit">{{t.fieldPointsPerUnit}}</label>
-        <input
-          id="kpi-points-per-unit"
-          name="pointsPerUnit"
-          class="input"
-          inputmode="decimal"
-          [class.is-invalid]="e.pointsPerUnit"
-          [(ngModel)]="values.pointsPerUnit"
-        />
-        @if (e.pointsPerUnit) {
-          <span class="field-error" role="alert">{{e.pointsPerUnit}}</span>
-        }
-      </div>
-    </div>
+    </section>
 
-    <h3 class="section">{{t.sectionValidity}}</h3>
-    <div class="row">
-      <div class="field">
-        <label class="label" for="kpi-from">{{t.fieldFrom}} *</label>
-        <select
-          id="kpi-from"
-          name="from"
-          class="select"
-          [class.is-invalid]="e.fromPeriodId"
-          [(ngModel)]="values.fromPeriodId"
-        >
-          <option value="">{{t.periodPlaceholder}}</option>
-          @for (period of periods(); track period.id) {
-            <option [value]="period.id">{{periodLabel(period)}}</option>
+    <section class="form-section">
+      <h3 class="section">{{t.sectionConversion}}</h3>
+      <div class="row-conversion">
+        <div class="field">
+          <label class="label" for="kpi-conversion-basis">{{t.fieldConversionBasis}}</label>
+          <select
+            id="kpi-conversion-basis"
+            name="conversionBasis"
+            class="select"
+            [ngModel]="values.conversionBasis"
+            (ngModelChange)="setBasis($event)"
+          >
+            @for (basis of conversionBases; track basis) {
+              <option [value]="basis">
+                {{basis === 'AMOUNT' ? t.conversionAmountLabel : t.conversionCountLabel}}
+              </option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-ceiling">{{t.fieldCeiling}}</label>
+          <input
+            id="kpi-ceiling"
+            name="ceiling"
+            class="input"
+            type="number"
+            step="1"
+            [min]="minCap"
+            [max]="maxCap"
+            [class.is-invalid]="e.maxAchievementPercent"
+            [(ngModel)]="values.maxAchievementPercent"
+          />
+          @if (e.maxAchievementPercent) {
+            <span class="field-error" role="alert">{{e.maxAchievementPercent}}</span>
           }
-        </select>
-        @if (e.fromPeriodId) {
-          <span class="field-error" role="alert">{{e.fromPeriodId}}</span>
-        }
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-incentive">{{t.fieldAllowIncentive}}</label>
+          <button
+            type="button"
+            id="kpi-incentive"
+            role="switch"
+            class="incentive-switch"
+            [class.is-on]="values.allowIncentive"
+            [attr.aria-checked]="values.allowIncentive"
+            (click)="values.allowIncentive = !values.allowIncentive"
+          >
+            <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+            <span>{{values.allowIncentive ? t.incentiveYes : t.incentiveNo}}</span>
+          </button>
+        </div>
       </div>
-      <div class="field">
-        <label class="label" for="kpi-to">{{t.fieldTo}}</label>
-        <select
-          id="kpi-to"
-          name="to"
-          class="select"
-          [class.is-invalid]="e.toPeriodId"
-          [(ngModel)]="values.toPeriodId"
-        >
-          <option value="">{{t.toPlaceholder}}</option>
-          @for (period of periods(); track period.id) {
-            <option [value]="period.id">{{periodLabel(period)}}</option>
+      <div class="equation equation-box">
+        <div class="field">
+          <label class="label" for="kpi-unit-size">{{t.fieldConversionUnit}}</label>
+          <div class="unit-input">
+            <input
+              id="kpi-unit-size"
+              name="unitSize"
+              class="input"
+              inputmode="numeric"
+              [class.is-invalid]="e.unitSize"
+              [ngModel]="values.unitSize"
+              (ngModelChange)="setUnitSize($event)"
+            />
+            @if (values.unit) {
+              <span class="unit-name">{{values.unit}}</span>
+            }
+          </div>
+          @if (e.unitSize) {
+            <span class="field-error" role="alert">{{e.unitSize}}</span>
           }
-        </select>
-        @if (e.toPeriodId) {
-          <span class="field-error" role="alert">{{e.toPeriodId}}</span>
-        }
+        </div>
+        <span class="sign" aria-hidden="true">=</span>
+        <div class="field">
+          <label class="label" for="kpi-points-per-unit">{{t.fieldPointsPerUnit}}</label>
+          <input
+            id="kpi-points-per-unit"
+            name="pointsPerUnit"
+            class="input"
+            inputmode="decimal"
+            [class.is-invalid]="e.pointsPerUnit"
+            [(ngModel)]="values.pointsPerUnit"
+          />
+          @if (e.pointsPerUnit) {
+            <span class="field-error" role="alert">{{e.pointsPerUnit}}</span>
+          }
+        </div>
       </div>
-    </div>
+    </section>
+
+    <section class="form-section">
+      <h3 class="section">{{t.sectionValidity}}</h3>
+      <div class="row">
+        <div class="field">
+          <label class="label" for="kpi-from"
+            >{{t.fieldFrom}} <span class="required">*</span></label
+          >
+          <select
+            id="kpi-from"
+            name="from"
+            class="select"
+            [class.is-invalid]="e.fromPeriodId"
+            [(ngModel)]="values.fromPeriodId"
+          >
+            <option value="">{{t.periodPlaceholder}}</option>
+            @for (period of periods(); track period.id) {
+              <option [value]="period.id">{{periodLabel(period)}}</option>
+            }
+          </select>
+          @if (e.fromPeriodId) {
+            <span class="field-error" role="alert">{{e.fromPeriodId}}</span>
+          }
+        </div>
+        <div class="field">
+          <label class="label" for="kpi-to">{{t.fieldTo}}</label>
+          <select
+            id="kpi-to"
+            name="to"
+            class="select"
+            [class.is-invalid]="e.toPeriodId"
+            [(ngModel)]="values.toPeriodId"
+          >
+            <option value="">{{t.toPlaceholder}}</option>
+            @for (period of periods(); track period.id) {
+              <option [value]="period.id">{{periodLabel(period)}}</option>
+            }
+          </select>
+          @if (e.toPeriodId) {
+            <span class="field-error" role="alert">{{e.toPeriodId}}</span>
+          }
+        </div>
+      </div>
+    </section>
 
     @if (mode() === 'request') {
-      <div class="field">
-        <label class="label" for="kpi-request-note">{{t.fieldRequestNote}} *</label>
-        <textarea
-          id="kpi-request-note"
-          name="requestNote"
-          class="input textarea"
-          rows="3"
-          [maxlength]="maxNote"
-          [placeholder]="t.requestNotePlaceholder"
-          [class.is-invalid]="e.requestNote"
-          [(ngModel)]="values.requestNote"
-        ></textarea>
-        @if (e.requestNote) {
-          <span class="field-error" role="alert">{{e.requestNote}}</span>
-        }
-      </div>
+      <section class="form-section">
+        <div class="field">
+          <label class="label" for="kpi-request-note"
+            >{{t.fieldRequestNote}} <span class="required">*</span></label
+          >
+          <textarea
+            id="kpi-request-note"
+            name="requestNote"
+            class="input textarea"
+            rows="3"
+            [maxlength]="maxNote"
+            [placeholder]="t.requestNotePlaceholder"
+            [class.is-invalid]="e.requestNote"
+            [(ngModel)]="values.requestNote"
+          ></textarea>
+          @if (e.requestNote) {
+            <span class="field-error" role="alert">{{e.requestNote}}</span>
+          }
+        </div>
+      </section>
     }
 
     @if (e.form) {
@@ -378,6 +422,15 @@
       @if (mode() === 'request') {
         <button type="submit" class="button button-primary" [disabled]="saving()">
           {{saving() ? t.saving : t.sendRequest}}
+        </button>
+      } @else if (isAutoApprove) {
+        <button
+          type="submit"
+          id="kpi-save-auto-approve"
+          class="button button-primary"
+          [disabled]="saving()"
+        >
+          {{saving() ? t.saving : t.saveAutoApprove}}
         </button>
       } @else if (canSendOnSave) {
         <button
@@ -405,3 +458,39 @@
     </div>
   </footer>
 </form>
+
+@if (confirmAutoApprove()) {
+  <div
+    class="confirm-overlay"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="kpi-auto-approve-confirm-title"
+    cdkTrapFocus
+    [cdkTrapFocusAutoCapture]="true"
+  >
+    <div class="confirm-card">
+      <h3 id="kpi-auto-approve-confirm-title">{{t.autoApproveConfirmTitle}}</h3>
+      <p>{{t.autoApproveConfirmBody}}</p>
+      <div class="actions">
+        <button
+          type="button"
+          id="kpi-auto-approve-back"
+          class="button button-secondary"
+          [disabled]="saving()"
+          (click)="cancelAutoApprove()"
+        >
+          {{t.autoApproveBack}}
+        </button>
+        <button
+          type="button"
+          id="kpi-auto-approve-confirm"
+          class="button button-primary"
+          [disabled]="saving()"
+          (click)="executeAutoApprove()"
+        >
+          {{saving() ? t.saving : t.autoApproveConfirmButton}}
+        </button>
+      </div>
+    </div>
+  </div>
+}

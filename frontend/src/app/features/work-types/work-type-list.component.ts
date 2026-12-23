@@ -131,21 +131,11 @@ export class WorkTypeListComponent extends LocalizedComponent {
     ];
   });
 
-  protected readonly activeCount = computed(
-    () => this.allWorkTypes().filter((item) => item.status === 'ACTIVE').length,
-  );
   protected readonly unassignedCount = computed(
     () =>
       this.allWorkTypes().filter(
         (item) => (this.workTypePositionNames()[item.id]?.length ?? 0) === 0,
       ).length,
-  );
-  protected readonly subtitleText = computed(() =>
-    this.i18n.translate('workTypes.subtitleCounts', {
-      total: this.allWorkTypes().length,
-      active: this.activeCount(),
-      unassigned: this.unassignedCount(),
-    }),
   );
 
   protected readonly filteredWorkTypes = computed(() => {
