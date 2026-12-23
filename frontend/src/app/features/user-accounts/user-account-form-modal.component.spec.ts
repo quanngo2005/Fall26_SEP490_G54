@@ -364,7 +364,7 @@ describe('UserAccountFormModalComponent', () => {
       {
         id: 'b-pc',
         code: 'CN-HN',
-        name: 'Chi nhánh Phố Cổ',
+        name: 'Phố Cổ',
         levelType: 'BRANCH',
         parentDepartmentId: null,
       },
@@ -378,7 +378,7 @@ describe('UserAccountFormModalComponent', () => {
       {
         id: 'b-hl',
         code: 'CN-HL',
-        name: 'Chi nhánh Hoà Lạc',
+        name: 'Hoà Lạc',
         levelType: 'BRANCH',
         parentDepartmentId: null,
       },
@@ -398,7 +398,7 @@ describe('UserAccountFormModalComponent', () => {
 
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('#manual-branch')).not.toBeNull();
-    await chooseOption(fixture, '#manual-branch', 'Chi nhánh Hoà Lạc');
+    await chooseOption(fixture, '#manual-branch', 'Hoà Lạc');
 
     // Department dropdown now lists only Hoà Lạc units (excludes Phố Cổ)
     const deptHost = el.querySelector('#manual-department') as HTMLElement;

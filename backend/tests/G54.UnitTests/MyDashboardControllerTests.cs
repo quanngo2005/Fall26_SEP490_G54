@@ -119,6 +119,18 @@ public sealed class MyDashboardControllerTests
         public Guid? LastAccountId { get; private set; }
         public MyProgressCardQueryDto? LastQuery { get; private set; }
 
+        public Task<MySalesDashboardDto> GetSalesAsync(
+            Guid accountId, Guid? periodId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<MySalesExportDto> ExportSalesAsync(
+            Guid accountId, Guid? periodId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<MySalesKpiDetailDto> GetSalesKpiAsync(
+            Guid accountId, Guid? periodId, Guid kpiId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<MyProgressCardDto> GetMyProgressCardAsync(
             Guid accountId,
             MyProgressCardQueryDto query,

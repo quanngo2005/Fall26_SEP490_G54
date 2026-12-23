@@ -1,0 +1,109 @@
+@let data = dashboard();
+<section class="panel trend">
+  <div class="panel-header">
+    <h2>{{localization.salesDashboard.trend}}</h2>
+    <span class="muted">{{localization.salesDashboard.byMonth}}</span>
+  </div>
+  @if (data.trend.length) {
+    <div class="chart-scroll">
+      <div class="chart">
+        @let zero = chartPosition(0);
+        <div class="baseline" [style.bottom.%]="zero" aria-hidden="true"></div>
+        <div class="reference" [style.bottom.%]="chartPosition(100)" aria-hidden="true"></div>
+        @for (tick of ticks(); track tick) {
+          <span class="tick" [style.bottom.%]="chartPosition(tick)" aria-hidden="true"
+            >{{tick}}%</span
+          >
+        }
+        @for (month of data.trend; track month.periodId) {
+          <a
+            routerLink="/my-targets"
+            [queryParams]="{ year: month.startDate.slice(0, 4) }"
+            class="column"
+            [class.current]="month.isCurrent"
+            [attr.title]="monthTip(month)"
+            [attr.aria-label]="
+              message('trendMonth', {
+                month: monthNumber(month.startDate),
+                rate:
+                  month.businessRate === null
+                    ? localization.salesDashboard.unavailable
+                    : percent(month.businessRate),
+              })
+            "
+          >
+            @if (month.businessRate !== null) {
+              @let position = chartPosition(month.businessRate);
+              <span
+                class="bar"
+                [style.bottom.%]="month.businessRate < 0 ? position : zero"
+                [style.height.%]="month.businessRate < 0 ? zero - position : position - zero"
+                aria-hidden="true"
+              ></span>
+              <span class="rate" [style.bottom.%]="month.businessRate < 0 ? zero : position">{{percent(month.businessRate)}}</span>
+            } @else {
+              <span class="rate no-data">{{localization.salesDashboard.unavailable}}</span>
+            }
+            @if (month.isCurrent && data.overview.expectedRate !== null) {
+              <i
+                class="expected-mark"
+                [style.bottom.%]="chartPosition(data.overview.expectedRate)"
+                aria-hidden="true"
+              ></i>
+            }
+            <span class="month"
+              >{{month.startDate.slice(5, 7)}}/{{month.startDate.slice(2, 4)}}</span
+            >
+          </a>
+        }
+      </div>
+    </div>
+    <div class="legend muted">
+      <span
+        ><i aria-hidden="true"></i>{{localization.salesDashboard.previousMonths}} ·
+        {{localization.salesDashboard.fullMonth}}</span
+      >
+      <span
+        ><i class="current" aria-hidden="true"></i>{{localization.salesDashboard.currentMonth}} ·
+        {{message('cumulativeTo', { date: date(data.dataDate) })}}</span
+      >
+      <span
+        ><i class="reference-key" aria-hidden="true"></i
+        >{{localization.salesDashboard.fullTarget}}</span
+      >
+      @if (data.overview.expectedRate !== null) {
+        <span
+          ><i class="expected" aria-hidden="true"></i
+          >{{message('expectedNow', { rate: percent(data.overview.expectedRate) })}}</span
+        >
+      }
+    </div>
+  } @else {
+    <p class="muted">{{localization.salesDashboard.emptyTrend}}</p>
+  }
+</section>
+<section class="panel" aria-labelledby="sales-status-summary">
+  <h2 id="sales-status-summary">{{localization.salesDashboard.statusSummary}}</h2>
+  <span class="muted">{{monthLabel(data.period.startDate)}}</span>
+  <ul class="summary">
+    @for (row of statusCounts(); track row.status) {
+      <li>
+        @if (row.count > 0) {
+          <button
+            type="button"
+            [attr.aria-pressed]="activeStatus() === row.status"
+            (click)="statusSelected.emit(row.status)"
+          >
+            <app-status-badge [tone]="statusTone[row.status]">{{localization.salesDashboard.status[row.status]}}</app-status-badge>
+            <strong>{{number(row.count)}}</strong>
+          </button>
+        } @else {
+          <span>
+            <app-status-badge [tone]="statusTone[row.status]">{{localization.salesDashboard.status[row.status]}}</app-status-badge>
+            <strong>{{number(row.count)}}</strong>
+          </span>
+        }
+      </li>
+    }
+  </ul>
+</section>

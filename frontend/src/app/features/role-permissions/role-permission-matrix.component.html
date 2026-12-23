@@ -130,6 +130,7 @@
             class="chip"
             [class.is-active]="scopeFilter() === 'none'"
             [attr.aria-pressed]="scopeFilter() === 'none'"
+            [title]="t.scopeHints.none"
             (click)="toggleScopeFilter('none')"
           >
             {{t.scopes.none}}
@@ -140,6 +141,7 @@
               [class]="'chip scope-' + scope"
               [class.is-active]="scopeFilter() === scope"
               [attr.aria-pressed]="scopeFilter() === scope"
+              [title]="t.scopeHints[scope]"
               (click)="toggleScopeFilter(scope)"
             >
               {{t.scopes[scope]}}
@@ -150,6 +152,7 @@
             class="chip is-locked"
             [class.is-active]="scopeFilter() === 'locked'"
             [attr.aria-pressed]="scopeFilter() === 'locked'"
+            [title]="t.scopeHints.locked"
             (click)="toggleScopeFilter('locked')"
           >
             🔒 {{t.locked}}
@@ -251,6 +254,7 @@
                             [ngModel]="scope ?? ''"
                             (ngModelChange)="setScope(item, $event)"
                             [disabled]="saving()"
+                            [title]="t.scopeHints[scope ?? 'none']"
                             [attr.aria-label]="permissionLabel(item)"
                           >
                             <option value="">{{t.scopes.none}}</option>

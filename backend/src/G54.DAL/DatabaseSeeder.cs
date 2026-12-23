@@ -14,7 +14,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
     private const string DevSeedResourcePrefix = "G54.DAL.Scripts.Seed.";
     private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(5);
 
-    // Seeded demo employees (NV001-NV045) -> the single role of their job position (one role per account), the same
+    // Seeded demo employees (NV001-NV045 and Sales acceptance accounts) -> the single role of their job position (one role per account), the same
     // mapping as G54.BLL PositionMapping. Accounts use the employee email as username.
     private const string DemoUserRolesSql = """
         WITH position_role(position_code, role_code) AS (VALUES
@@ -29,6 +29,7 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
             JOIN job_position jp ON jp.id = e.job_position_id
             JOIN position_role pr ON pr.position_code = jp.code
             WHERE e.employee_code IN (SELECT 'NV' || lpad(n::text, 3, '0') FROM generate_series(1, 45) AS n)
+               OR e.employee_code IN ('NV046-SO', 'NV047-SO')
         ),
         removed AS (
             DELETE FROM user_role ur
@@ -136,20 +137,29 @@ public sealed class DatabaseSeeder(AppDbContext dbContext)
         {
             var now = DateTimeOffset.UtcNow;
             var department = await _dbContext.Departments
-                .SingleOrDefaultAsync(item => item.Code == "DEV_ADMIN", cancellationToken);
+                .SingleOrDefaultAsync(item => item.Code == "HQ" || item.Code == "DEV_ADMIN", cancellationToken);
             if (department is null)
             {
                 department = new Department
                 {
-                    Code = "DEV_ADMIN",
-                    Name = "Development Administration",
-                    Description = "Local development bootstrap data.",
-                    LevelType = DepartmentLevelType.Department,
+                    Code = "HQ",
+                    Name = "Hội sở",
+                    Description = "Hội sở chính",
+                    LevelType = DepartmentLevelType.Branch,
                     Status = RecordStatus.Active,
                     LastSyncAt = now,
                     UpdatedAt = now,
                 };
                 _dbContext.Departments.Add(department);
+            }
+            else if (department.Code == "DEV_ADMIN")
+            {
+                department.Code = "HQ";
+                department.Name = "Hội sở";
+                department.Description = "Hội sở chính";
+                department.LevelType = DepartmentLevelType.Branch;
+                department.ParentDepartmentId = null;
+                department.UpdatedAt = now;
             }
 
             var jobPosition = await _dbContext.JobPositions

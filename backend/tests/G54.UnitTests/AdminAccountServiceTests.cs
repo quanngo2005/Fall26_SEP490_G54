@@ -415,8 +415,8 @@ public sealed class AdminAccountServiceTests : IDisposable
     public async Task MultiBranch_FiltersByBranchSubtreeAndReturnsBranchMetadata()
     {
         var service = await SeedAsync();
-        var branchA = new Department { Id = Guid.NewGuid(), Code = "CN-HN", Name = "Chi nhánh Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
-        var branchB = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Chi nhánh Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var branchA = new Department { Id = Guid.NewGuid(), Code = "CN-HN", Name = "Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var branchB = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
         var deptB = new Department { Id = Guid.NewGuid(), Code = "CN-HL-TS", Name = "Phòng KD Hoà Lạc", ParentDepartmentId = branchB.Id, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
         var bmRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.BranchManager, Name = "Giám đốc chi nhánh", Status = RecordStatus.Active, UpdatedAt = Now };
         var employeeRole = new Role { Id = Guid.NewGuid(), Code = RoleCodes.Employee, Name = "Nhân viên", Status = RecordStatus.Active, UpdatedAt = Now };
@@ -450,18 +450,18 @@ public sealed class AdminAccountServiceTests : IDisposable
         {
             Assert.Equal(branchB.Id, item.BranchId);
             Assert.Equal("CN-HL", item.BranchCode);
-            Assert.Equal("Chi nhánh Hoà Lạc", item.BranchName);
+            Assert.Equal("Hoà Lạc", item.BranchName);
         });
 
         // Account detail resolves parent branch metadata
         var detail = await service.GetAccountDetailAsync(accStaff.Id);
         Assert.Equal(branchB.Id, detail.BranchId);
-        Assert.Equal("Chi nhánh Hoà Lạc", detail.BranchName);
+        Assert.Equal("Hoà Lạc", detail.BranchName);
 
         // Eligible employees include branch metadata
         var eligible = await service.GetEligibleEmployeesAsync();
         var hlEligible = Assert.Single(eligible, item => item.Id == empEligible.Id);
         Assert.Equal(branchB.Id, hlEligible.BranchId);
-        Assert.Equal("Chi nhánh Hoà Lạc", hlEligible.BranchName);
+        Assert.Equal("Hoà Lạc", hlEligible.BranchName);
     }
 }

@@ -77,6 +77,9 @@ Seed mặc định: `ADMIN`, `SYSTEM_ADMIN`. Lỗi chung: `401` không token; `4
 | `importFormats` | `IMPORT_HANDOVER` | `STRING` | `".xlsx"` | `locked = true` | Cố định định dạng chuẩn Excel |
 | `perfAttentionDropPoints` | `DASHBOARD_SECURITY` | `DECIMAL` | `1.5` | `0.1`–`50` | `DepartmentService` (SCR-PRF-02/03) |
 | `perfAttentionLowScore` | `DASHBOARD_SECURITY` | `DECIMAL` | `80` | `0`–`100` | `DepartmentService` (SCR-PRF-02/03) |
+| `personalOnTrackPercent` | `DASHBOARD_SECURITY` | `PERCENT` | `95` | `1`–`100` | `MyDashboardService` (SCR-PRF-01): KPI cá nhân "Đúng tiến độ" khi tỷ lệ đạt ≥ kỳ vọng × giá trị này |
+| `personalSlowPercent` | `DASHBOARD_SECURITY` | `PERCENT` | `85` | `0`–`100` | `MyDashboardService` (SCR-PRF-01): "Hơi chậm" khi tỷ lệ đạt ≥ kỳ vọng × giá trị này, thấp hơn là "Có nguy cơ" |
+| `personalQualityTolerance` | `DASHBOARD_SECURITY` | `DECIMAL` | `0.2` | `0`–`5` | `MyDashboardService` (SCR-PRF-01): KPI chất lượng "Hơi chậm" khi thiếu mục tiêu không quá giá trị này |
 | `perfAttentionTopN` | `DASHBOARD_SECURITY` | `INTEGER` | `5` | `1`–`50` | `DepartmentService` (SCR-PRF-02/03) |
 | `perfWeakGroupScore` | `DASHBOARD_SECURITY` | `DECIMAL` | `85` | `0`–`100` | `DepartmentService` (SCR-PRF-02/03) |
 | `perfTrendPeriodCount` | `DASHBOARD_SECURITY` | `INTEGER` | `6` | `2`–`24` | `DepartmentService` (SCR-PRF-02/03) |

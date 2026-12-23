@@ -202,7 +202,7 @@ describe('Shared workspace layout', () => {
       expect(root.querySelector('.nav-child.unavailable')?.getAttribute('title')).toBe(
         i18n.localization.layout.comingSoon,
       );
-      expect(root.textContent).toContain(language === 'vi' ? 'Phòng ban' : 'Departments');
+      expect(root.textContent).toContain(language === 'vi' ? 'Chi nhánh' : 'Branches');
       expect(root.textContent).not.toContain(
         language === 'vi' ? 'System Configuration' : 'Cấu hình hệ thống',
       );

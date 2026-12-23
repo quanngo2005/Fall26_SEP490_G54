@@ -1,0 +1,122 @@
+@use './sales-panel';
+
+.panel {
+  padding-inline: 0;
+}
+
+.panel-header,
+.filter-chip,
+.table-note {
+  padding-inline: 16px;
+}
+
+.scopes,
+.filter-chip,
+.table-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.scopes .control[aria-pressed='true'] {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+thead th {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+}
+
+tbody th {
+  min-width: 145px;
+}
+
+tbody tr:hover {
+  background: #f8fafc;
+}
+
+.num {
+  text-align: right;
+}
+
+td.num {
+  white-space: nowrap;
+}
+
+.sub {
+  display: block;
+  font-weight: 400;
+}
+
+.kpi-name {
+  font-weight: 700;
+}
+
+.progress {
+  position: relative;
+  height: 8px;
+  min-width: 82px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: #e2e8f0;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #475569;
+}
+
+.progress span[data-tone='danger'] {
+  background: #b91c1c;
+}
+.progress span[data-tone='warning'] {
+  background: #b45309;
+}
+.progress span[data-tone='success'] {
+  background: #047857;
+}
+.progress span[data-tone='info'] {
+  background: #0e7490;
+}
+
+.progress i {
+  position: absolute;
+  inset-block: -4px;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #0f172a;
+}
+
+.table-note {
+  margin-top: 8px;
+}
+
+.partial-indicator [role='tooltip'] {
+  inset-inline-end: 0;
+}

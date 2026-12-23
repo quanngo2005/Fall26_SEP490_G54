@@ -9,7 +9,7 @@ description: Use when changing PostgreSQL schema, EF Core entities, migrations, 
 
 - **Database**: PostgreSQL 16 (`bpms_db` in Docker/dev; user `postgres`, port `5432`).
 - **DbContext & Migrations**: `backend/src/G54.DAL/AppDbContext.cs`, `backend/src/G54.DAL/Migrations/`.
-- **Embedded Dev Seed Pipeline**: `backend/src/G54.DAL/DatabaseSeeder.cs` executes the 12 ordered embedded SQL scripts in `backend/src/G54.DAL/Scripts/Seed/`:
+- **Embedded Dev Seed Pipeline**: `backend/src/G54.DAL/DatabaseSeeder.cs` executes the 13 ordered embedded SQL scripts in `backend/src/G54.DAL/Scripts/Seed/`:
   - `01_organization.sql` -> `02_kpi_catalog.sql` -> `03_positions_profiles_employees.sql` -> `04_access_control.sql` -> `05_work_types.sql` -> `06_periods.sql` -> `07_strategy_targets_work_items.sql` -> `08_comparison_year.sql` -> `09_evaluation_performance.sql` -> `10_work_transactions.sql` -> `11_target_acknowledgments.sql` -> `12_notifications_performance_history.sql`
   - Runs inside a single transaction with `SeedCommandTimeout = 5 minutes`, then synchronizes demo accounts (`NV001..NV035`) and `PositionMapping` roles (`DemoUserRolesSql`).
 - **DbMigrator**: `backend/src/G54.DbMigrator/Program.cs` runs `MigrateAsync` then `DatabaseSeeder.SeedAsync`. In Docker, `migrator` must exit `0` before `api` starts.

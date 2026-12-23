@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using G54.Api.Authorization;
@@ -22,6 +23,8 @@ namespace G54.Api.Controllers;
 [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
 public sealed class MyDashboardController(IMyDashboardService service) : ControllerBase
 {
+    private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     /// <summary>
     /// Gets the operational monthly or quarterly KPI progress card for the calling employee.
     /// </summary>
@@ -34,6 +37,41 @@ public sealed class MyDashboardController(IMyDashboardService service) : Control
         CancellationToken cancellationToken)
     {
         var result = await service.GetMyProgressCardAsync(User.GetRequiredUserId(), query, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("sales")]
+    [ProducesResponseType<ApiResponse<MySalesDashboardDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<MySalesDashboardDto>>> GetSales(
+        [FromQuery] Guid? periodId, CancellationToken cancellationToken)
+    {
+        var result = await service.GetSalesAsync(User.GetRequiredUserId(), periodId, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>
+    /// Exports the caller's own sales dashboard (KPIs per scope and the 6-month trend) to an Excel workbook (`.xlsx`).
+    /// </summary>
+    [HttpGet("sales/export")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, ExcelContentType)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportSales([FromQuery] Guid? periodId, CancellationToken cancellationToken)
+    {
+        var file = await service.ExportSalesAsync(User.GetRequiredUserId(), periodId, cancellationToken);
+        return File(file.Content, ExcelContentType, file.FileName);
+    }
+
+    [HttpGet("sales/kpis/{kpiId:guid}")]
+    [ProducesResponseType<ApiResponse<MySalesKpiDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<MySalesKpiDetailDto>>> GetSalesKpi(
+        [FromRoute] Guid kpiId, [FromQuery] Guid? periodId, CancellationToken cancellationToken)
+    {
+        var result = await service.GetSalesKpiAsync(User.GetRequiredUserId(), periodId, kpiId, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 }

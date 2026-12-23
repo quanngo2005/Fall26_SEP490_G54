@@ -59,6 +59,9 @@ public sealed class SystemParametersOptions
     // Group 6: Dashboard Alerts & Auth Security (DASHBOARD_SECURITY)
     public decimal PerfAttentionDropPoints { get; set; } = 1.5m;
     public decimal PerfAttentionLowScore { get; set; } = 80m;
+    public decimal PersonalOnTrackPercent { get; set; } = 95m;
+    public decimal PersonalSlowPercent { get; set; } = 85m;
+    public decimal PersonalQualityTolerance { get; set; } = 0.2m;
     public int PerfAttentionTopN { get; set; } = 5;
     public decimal PerfWeakGroupScore { get; set; } = 85m;
     public int PerfTrendPeriodCount { get; set; } = 6;

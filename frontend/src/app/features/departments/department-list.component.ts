@@ -6,6 +6,7 @@ import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
 import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../shared/layout';
 import { SelectOption, TablePaginationComponent, UiSelectComponent } from '../../shared/ui';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
+import { AuthService } from '../../core/auth.service';
 import { DepartmentService } from '../../core/department.service';
 import {
   DepartmentFilter,
@@ -36,9 +37,27 @@ import { DepartmentDetailDrawerComponent } from './department-detail-drawer.comp
 })
 export class DepartmentListComponent extends LocalizedComponent {
   private readonly api = inject(DepartmentService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly reload = new Subject<void>();
+
+  private readonly showBranchesOnly = computed(() => {
+    const user = this.auth.currentUser();
+    if (!user) return false;
+    const roles = (user.roles ?? []).map((r) => r.trim().toUpperCase());
+    const permissions = (user.permissions ?? []).map((p) =>
+      p
+        .trim()
+        .toUpperCase()
+        .replace(/[.:\-\s]+/g, '_'),
+    );
+    return (
+      roles.includes('SYSTEM_ADMIN') ||
+      roles.includes('BRANCH_MANAGER') ||
+      permissions.includes('FULL_ACCESS')
+    );
+  });
 
   protected readonly departments = signal<DepartmentSummary[]>([]);
   protected readonly totalCount = signal(0);
@@ -97,6 +116,7 @@ export class DepartmentListComponent extends LocalizedComponent {
           const filter: DepartmentFilter = {
             keyword: this.keyword.trim() || undefined,
             status: this.status || undefined,
+            ...(this.showBranchesOnly() ? { levelType: 'BRANCH' as const } : {}),
             page: this.page,
             pageSize: this.pageSize,
           };

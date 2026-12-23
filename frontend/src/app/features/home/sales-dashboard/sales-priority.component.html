@@ -1,0 +1,37 @@
+<section class="panel">
+  <div class="panel-header">
+    <h2>{{localization.salesDashboard.alerts}}</h2>
+    @if (month(); as shownMonth) {
+      <span class="muted">{{monthLabel(shownMonth.startDate)}}</span>
+    }
+  </div>
+  <ul>
+    @for (kpi of shown(); track kpi.kpiId) {
+      <li [attr.data-tone]="statusTone[kpi.status]">
+        <button
+          #opener
+          class="text-button"
+          type="button"
+          aria-haspopup="dialog"
+          [attr.aria-label]="kpi.name + ' · ' + localization.salesDashboard.status[kpi.status]"
+          (click)="kpiOpened.emit({ kpiId: kpi.kpiId, opener })"
+        >
+          {{kpi.name}}
+        </button>
+        @if (kpi.isPartial) {
+          <app-status-badge tone="warning">{{localization.salesDashboard.partial}}</app-status-badge>
+        }
+        <span class="muted">{{action(kpi)}}</span>
+      </li>
+    } @empty {
+      <li class="muted">{{localization.salesDashboard.emptyAlerts}}</li>
+    }
+  </ul>
+  @if (kpis().length > 3) {
+    <button class="text-button" type="button" (click)="showAll.set(!showAll())">
+      {{showAll()
+          ? localization.salesDashboard.showFewer
+          : message('allWorks', { count: number(kpis().length) })}}
+    </button>
+  }
+</section>

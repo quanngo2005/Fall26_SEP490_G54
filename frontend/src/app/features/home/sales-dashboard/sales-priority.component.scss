@@ -1,0 +1,28 @@
+@use './sales-panel';
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+li[data-tone] {
+  padding-left: 8px;
+  border-left: 3px solid #b45309;
+}
+
+li[data-tone='danger'] {
+  border-left-color: #b91c1c;
+}
+
+li:last-child {
+  border-bottom: 0;
+}
