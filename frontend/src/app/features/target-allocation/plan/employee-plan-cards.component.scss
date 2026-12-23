@@ -21,8 +21,6 @@
   font-size: 12.5px;
 }
 /* the buttons of an open employee take the room of the growth */
-@media (max-width: 1659.9px) {
-  .scope.is-open > .scope-growth {
-    display: none;
-  }
+.scope.is-open > .scope-growth {
+  display: none;
 }

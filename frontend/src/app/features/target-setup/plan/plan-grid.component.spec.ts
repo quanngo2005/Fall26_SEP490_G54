@@ -316,25 +316,44 @@ describe('PlanGridComponent', () => {
     fixture.componentRef.setInput('columns', [
       columns[0],
       { ...columns[1], deltas: true },
-      { key: 'bars', label: 'Biểu đồ', width: 200, wideOnly: true },
+      {
+        key: 'change',
+        label: 'So với 2026',
+        width: 84,
+        chart: {
+          width: 292,
+          legend: [
+            { label: 'Thực đạt', color: 'green' },
+            { label: 'Chỉ tiêu', color: 'blue' },
+            { label: 'Mục tiêu', color: 'gray', mark: true },
+          ],
+        },
+      },
     ]);
     fixture.componentRef.setInput('cell', (_row: GridRow, col: GridColumn): GridCell =>
-      col.key === 'bars'
-        ? { text: '', bars: [5, 10, null] }
+      col.key === 'change'
+        ? { text: '+200%', compare: { plan: 300, target: 75 } }
         : { text: '10', delta: { text: '+12%', good: true } },
     );
     fixture.detectChanges();
-    expect(texts('thead th')).toEqual(['Tên', 'KH']);
-    expect(texts('.delta')).toEqual([]);
+    expect(texts('thead th')).toEqual(['Tên', 'KH', 'So với 2026']);
+    expect(texts('.delta, .compare')).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('+200%');
 
     width.and.returnValue(1660);
     window.dispatchEvent(new Event('resize'));
     fixture.detectChanges();
 
-    expect(texts('thead th')).toEqual(['Tên', 'KH', 'Biểu đồ']);
+    expect(texts('.key')).toEqual(['Thực đạt', 'Chỉ tiêu', 'Mục tiêu']);
     expect(texts('.delta.up')).toEqual(['+12%', '+12%']);
-    const bars = [...fixture.nativeElement.querySelector('.bars').children] as HTMLElement[];
-    expect(bars.map((b) => b.style.width)).toEqual(['50%', '100%', '0%']);
+    const place = (selector: string, side: 'width' | 'left') =>
+      parseFloat(
+        (fixture.nativeElement.querySelector(selector) as HTMLElement).style[side],
+      ).toFixed(1);
+    // last year's result is always 100 of 150; a longer bar is cut at the end
+    expect(place('.compare i:first-child', 'width')).toBe('66.7');
+    expect(place('.compare i:nth-child(2)', 'width')).toBe('100.0');
+    expect(place('.compare b', 'left')).toBe('50.0');
   });
 
   it('removes a row with its button', () => {

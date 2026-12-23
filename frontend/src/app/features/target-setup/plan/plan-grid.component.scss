@@ -79,6 +79,11 @@ th {
     height: 9px;
     margin-right: 4px;
     border-radius: 2px;
+    &.mark {
+      width: 2px;
+      height: 11px;
+      vertical-align: -2px;
+    }
   }
 }
 .num {

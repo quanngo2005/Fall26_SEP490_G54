@@ -1,5 +1,6 @@
 import { Directive, output, signal } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { CHART_COLORS } from './plan-charts.component';
 import { GridCell, GridColumn, GridNotice, GridRow } from './plan-grid.component';
 import { MoneyUnit, pctOf } from './plan-number';
 
@@ -122,15 +123,43 @@ export abstract class PlanRows extends LocalizedComponent {
         };
   }
 
-  /** "+10,0%" against a past number, green when it goes the right way. */
-  protected changeCell(kpi: Measured, value: number | null, base: number | null): GridCell {
+  /** The change against last year's result: bars and "+10,0%" on wide screens, only the text on narrow ones. */
+  protected changeColumn(year: number): GridColumn {
+    const t = this.localization.targetPlan.col;
+    const past = (label: string) => label.replace('{year}', `${year - 1}`);
+    return {
+      key: 'change',
+      label: past(t.vsYear),
+      width: 84,
+      numeric: true,
+      chart: {
+        width: 292,
+        legend: [
+          { label: past(t.actualFull), color: CHART_COLORS.actual },
+          { label: t.planFull.replace('{year}', `${year}`), color: CHART_COLORS.plan },
+          { label: past(t.targetFull), color: CHART_COLORS.target, mark: true },
+        ],
+      },
+    };
+  }
+
+  /** "+10,0%" against last year's result, green when it goes the right way. */
+  protected changeCell(
+    kpi: Measured,
+    value: number | null,
+    last: { target: number | null; actual: number | null } | null | undefined,
+  ): GridCell {
+    const base = last?.actual ?? null;
     const p = pctOf(value, base);
     const change = signedPercent(p ?? 0);
+    const share = (v: number | null | undefined) => (v == null ? null : (100 * v) / base!);
+    const compare = base ? { plan: share(value), target: share(last?.target) } : undefined;
     return p === null
-      ? { text: '—', tone: 'na' }
+      ? { text: '—', tone: 'na', compare }
       : {
           text: change,
           tone: change === '0%' ? 'ro' : isGood(kpi, p) ? 'ok' : 'bad',
+          compare,
         };
   }
 

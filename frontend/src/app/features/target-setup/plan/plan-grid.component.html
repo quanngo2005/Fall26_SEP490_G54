@@ -36,17 +36,23 @@
           @for (col of shown(); track col.key; let c = $index) {
             <th
               scope="col"
-              [class.num]="col.numeric"
+              [class.num]="col.numeric && !(col.chart && wide())"
               [class.fz]="col.frozen"
               [class.ed-h]="col.editable"
               [class.locked-col]="col.locked"
               [style.left.px]="col.frozen ? frozenLeft()[c] : null"
-              [attr.title]="col.hint ?? null"
+              [attr.title]="col.hint ?? (col.chart ? col.label : null)"
             >
-              @for (item of col.legend ?? []; track item.label) {
-                <span class="key"><i [style.background]="item.color"></i>{{item.label}}</span>
+              @if (col.chart && wide()) {
+                @for (item of col.chart.legend; track item.label) {
+                  <span class="key"
+                    ><i [class.mark]="item.mark" [style.background]="item.color"></i
+                    >{{item.label}}</span
+                  >
+                }
+              } @else {
+                {{col.label}}
               }
-              {{col.label}}
               @if (col.locked) {
                 <app-action-icon name="lock" />
               }
@@ -113,15 +119,6 @@
                       (keydown)="onEditorKey($event)"
                       (blur)="onEditorBlur()"
                     />
-                  } @else if (x.bars) {
-                    <span class="bars" aria-hidden="true">
-                      @for (value of x.bars; track $index) {
-                        <i
-                          [style.width.%]="barWidth(value, x.bars)"
-                          [style.background]="col.legend?.[$index]?.color"
-                        ></i>
-                      }
-                    </span>
                   } @else if (x.remove) {
                     <button
                       type="button"
@@ -134,6 +131,26 @@
                     </button>
                   } @else {
                     <span class="cell-line">
+                      @if (wide() && col.chart && x.compare; as bars) {
+                        <span class="compare" aria-hidden="true">
+                          <i
+                            [style.width.%]="onTrack(100)"
+                            [style.background]="col.chart.legend[0].color"
+                          ></i>
+                          @if (bars.plan !== null) {
+                            <i
+                              [style.width.%]="onTrack(bars.plan)"
+                              [style.background]="col.chart.legend[1].color"
+                            ></i>
+                          }
+                          @if (bars.target !== null) {
+                            <b
+                              [style.left.%]="onTrack(bars.target)"
+                              [style.background]="col.chart.legend[2].color"
+                            ></b>
+                          }
+                        </span>
+                      }
                       @if (c === 0 && item.row.open !== undefined) {
                         <i class="arrow" [class.down]="item.row.open" aria-hidden="true"></i>
                       }

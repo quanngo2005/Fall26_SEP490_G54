@@ -35,10 +35,8 @@ export interface GridColumn {
   deltas?: boolean;
   /** Tooltip of the heading. */
   hint?: string;
-  /** Colour keys shown in the heading instead of a label (column of bars). */
-  legend?: { label: string; color: string }[];
-  /** Left out on narrow screens. */
-  wideOnly?: boolean;
+  /** On wide screens the cells draw their `compare` bars before the text and the heading explains the colours. */
+  chart?: { width: number; legend: { label: string; color: string; mark?: boolean }[] };
 }
 
 /**
@@ -82,8 +80,8 @@ export interface GridCell {
   title?: string;
   /** Bold number (totals the rows below add up to). */
   strong?: boolean;
-  /** Small bars, one per colour of the column legend, on one scale. */
-  bars?: (number | null)[];
+  /** Bars in percent of last year's result (its own bar is always 100), in a column with a `chart`. */
+  compare?: { plan: number | null; target: number | null };
   /** Label of a ✕ button that removes the row. */
   remove?: string | null;
 }
@@ -115,10 +113,12 @@ interface Cursor extends Pos {
   rows: GridRow[];
 }
 
-/** From this width the `wideOnly` columns fit. */
+/** From this width the charts fit. */
 const WIDE_SCREEN = 1660;
 /** Room a change takes after the number; left out on narrow screens. */
 const DELTA_WIDTH = 36;
+/** Percent at the end of a `compare` bar; a longer one is cut there. */
+const COMPARE_MAX = 150;
 
 /**
  * Excel-like table of the year plan. Click / drag / Shift+click selects a range; arrows, Tab and Enter move; typing
@@ -169,13 +169,15 @@ export class PlanGridComponent extends LocalizedComponent {
   private dragging = false;
   private readonly undoStack: GridChange[][] = [];
 
-  private readonly wide = signal(window.innerWidth >= WIDE_SCREEN);
+  protected readonly wide = signal(window.innerWidth >= WIDE_SCREEN);
   protected readonly shown = computed(() =>
-    this.wide()
-      ? this.columns()
-      : this.columns()
-          .filter((c) => !c.wideOnly)
-          .map((c) => (c.deltas ? { ...c, deltas: false, width: c.width - DELTA_WIDTH } : c)),
+    this.columns().map((c) =>
+      this.wide()
+        ? { ...c, width: c.chart?.width ?? c.width }
+        : c.deltas
+          ? { ...c, deltas: false, width: c.width - DELTA_WIDTH }
+          : c,
+    ),
   );
   /** Headings of the first line when some columns are grouped: one per group, one over each other column. */
   protected readonly groups = computed(() => {
@@ -291,9 +293,9 @@ export class PlanGridComponent extends LocalizedComponent {
     this.wide.set(window.innerWidth >= WIDE_SCREEN);
   }
 
-  protected barWidth(value: number | null, bars: (number | null)[]): number {
-    const max = Math.max(...bars.map((v) => v ?? 0));
-    return max > 0 ? (100 * (value ?? 0)) / max : 0;
+  /** Place of a percentage on a `compare` bar, in percent of its track. */
+  protected onTrack(percent: number): number {
+    return (100 * Math.min(percent, COMPARE_MAX)) / COMPARE_MAX;
   }
 
   protected inRange(r: number, c: number): boolean {

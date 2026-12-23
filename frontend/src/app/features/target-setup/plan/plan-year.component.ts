@@ -9,7 +9,6 @@ import {
   GridRow,
   PlanGridComponent,
 } from './plan-grid.component';
-import { CHART_COLORS } from './plan-charts.component';
 import { pctOf } from './plan-number';
 import { signedPercent, scopeRow, slotRow, sourceTone } from './plan-rows';
 import { PlanGiveKpiModalComponent } from './plan-give-kpi-modal.component';
@@ -343,21 +342,10 @@ export class PlanYearComponent extends PlanStep {
         editable: true,
         hint: `${t.formulaHint}\n${t.formulaHelp}`,
       },
-      { key: 'change', label: inYear(t.col.vsYear, this.prevYear()), width: 84, numeric: true },
+      this.changeColumn(this.year()),
       { key: 'given', label: t.branchPanel.given, width: this.numberWidth(96), numeric: true },
       { key: 'left', label: t.branchPanel.left, width: this.numberWidth(94), numeric: true },
       { key: 'entered', label: t.branchPanel.entered, width: 152, numeric: true },
-      {
-        key: 'bars',
-        label: '',
-        width: 208,
-        wideOnly: true,
-        legend: [
-          { label: t.chart.target, color: CHART_COLORS.target },
-          { label: t.chart.actual, color: CHART_COLORS.actual },
-          { label: t.chart.plan, color: CHART_COLORS.plan },
-        ],
-      },
       { key: 'remove', label: '', width: 28 },
     ];
   });
@@ -386,7 +374,7 @@ export class PlanYearComponent extends PlanStep {
       case 'plan':
         return this.planCell(kpi, department, value);
       case 'change':
-        return this.changeCell(kpi, value, previous?.actual ?? null);
+        return this.changeCell(kpi, value, previous);
       case 'given':
         return child ? { text: '' } : this.numberCell(this.given(kpi)?.given, kpi);
       case 'left': {
@@ -402,8 +390,6 @@ export class PlanYearComponent extends PlanStep {
       }
       case 'entered':
         return child ? { text: '' } : this.enteredCell(kpi);
-      case 'bars':
-        return { text: '', bars: [previous?.target ?? null, previous?.actual ?? null, value] };
       case 'remove':
         return this.removeCell(row);
       default: {

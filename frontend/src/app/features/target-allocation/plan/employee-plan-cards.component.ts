@@ -5,10 +5,7 @@ import {
   EmployeePlanKpi,
   EmployeePlanQuarterInput,
 } from '../../../core/employee-plan.models';
-import {
-  CHART_COLORS,
-  PlanPeriodChartComponent,
-} from '../../target-setup/plan/plan-charts.component';
+import { PlanPeriodChartComponent } from '../../target-setup/plan/plan-charts.component';
 import {
   GridCell,
   GridChange,
@@ -430,21 +427,6 @@ export class EmployeePlanCardsComponent extends PlanRows {
     ];
     const last: GridColumn[] = [
       { key: 'count', label: e.col.employees, width: 74, numeric: true },
-      ...(this.step() === 'year'
-        ? [
-            {
-              key: 'bars',
-              label: '',
-              width: 236,
-              wideOnly: true,
-              legend: [
-                { label: t.chart.target, color: CHART_COLORS.target },
-                { label: t.chart.actual, color: CHART_COLORS.actual },
-                { label: t.chart.plan, color: CHART_COLORS.plan },
-              ],
-            },
-          ]
-        : []),
       { key: 'remove', label: '', width: 28 },
     ];
     if (this.step() === 'quarter') {
@@ -492,12 +474,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
         editable: true,
         hint: `${e.formulaHint}\n${e.formulaHelp}`,
       },
-      {
-        key: 'change',
-        label: inYear(t.col.vsYear, this.prevYear()),
-        width: 84,
-        numeric: true,
-      },
+      this.changeColumn(this.year()),
       { key: 'given', label: e.col.given, width: this.numberWidth(96), numeric: true },
       { key: 'left', label: t.branchPanel.left, width: this.numberWidth(96), numeric: true },
       ...last,
@@ -533,7 +510,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
       case 'reached':
         return { text: this.percent(last?.actual, last?.target) };
       case 'change':
-        return this.changeCell(kpi, year, last?.actual ?? null);
+        return this.changeCell(kpi, year, last);
       case 'year':
         return { ...this.numberCell(year, kpi), strong: !employee };
       case 'given':
@@ -544,8 +521,6 @@ export class EmployeePlanCardsComponent extends PlanRows {
         return this.leftOfRow(kpi, employee, byKpi);
       case 'count':
         return employee ? { text: '' } : this.countCell(kpi);
-      case 'bars':
-        return { text: '', bars: [last?.target ?? null, last?.actual ?? null, year] };
       case 'plan':
         return index === undefined
           ? this.yearCell(kpi, employee, year)
