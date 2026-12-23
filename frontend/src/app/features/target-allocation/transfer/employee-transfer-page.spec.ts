@@ -128,7 +128,7 @@ describe('EmployeeTransferPageComponent', () => {
     create(transfer());
     expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, 'a', null);
     expect(checkWith('KPI_ACC').checked).toBeTrue();
-    expect(page.textContent).toContain('KPI_CSAT · không chuyển');
+    expect(page.textContent).toContain('Không chuyển (KPI trung bình / tỷ lệ): KPI_CSAT');
 
     click(checkWith('NV2 · Bình'));
     click(checkWith('NV3 · Chi'));
@@ -222,6 +222,24 @@ describe('EmployeeTransferPageComponent', () => {
     buttonWith('Xác nhận chuyển').click();
     const sent = api.saveTransfer.calls.mostRecent().args[0].kpis.find((k) => k.kpiId === 'k4')!;
     expect(sent.receivers.map((r) => r.values[0])).toEqual([1.4286, 1.0714]);
+  });
+
+  it('puts the old number back for a text, and forgets the error once a number is typed', () => {
+    create(transfer());
+    click(checkWith('NV2 · Bình'));
+    const input = page.querySelector<HTMLInputElement>('td input')!;
+    const before = input.value;
+    const typeIn = (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+
+    typeIn('abc');
+    expect(input.value).toBe(before);
+    expect(page.querySelector('.message')?.textContent).toContain('Số không hợp lệ.');
+    typeIn('1');
+    expect(page.querySelector('.message')).toBeNull();
   });
 
   it('shows rounded money and keeps the full number to edit', () => {

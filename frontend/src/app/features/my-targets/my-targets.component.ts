@@ -439,6 +439,14 @@ export class MyTargetsComponent extends LocalizedComponent {
     return isIncreasedOver15(kpi);
   }
 
+  /** How many KPIs the manager changed; a change in the quarters alone carries no count. */
+  protected reconfirmTitle(): string {
+    const count = this.data()?.kpis.filter((kpi) => kpi.changed).length ?? 0;
+    return count
+      ? this.i18n.translate('targetEmp.reconfirmBannerTitle', { count })
+      : this.localization.targetEmp.reconfirmBannerAny;
+  }
+
   protected changedCell(kpi: MyTargetKpi) {
     return changedYearCell(kpi);
   }

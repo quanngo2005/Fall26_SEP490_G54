@@ -28,6 +28,7 @@ import {
   evaluate,
   fromInput,
   isFormula,
+  isOverPercent,
   MoneyUnit,
   scaleOf,
   toInput,
@@ -373,12 +374,16 @@ export class EmployeePlanStore {
         ...extra,
       };
       const result = evaluate(text, vars, scaleOf(kpi.unit, this.prefs().money));
-      return 'error' in result
-        ? { error: t[result.error].replace('{name}', result.name ?? '') }
-        : result;
+      if ('error' in result) {
+        return { error: t[result.error].replace('{name}', result.name ?? '') };
+      }
+      return isOverPercent(result.value, kpi.unit) ? { error: t.overPercent } : result;
     }
     const value = fromInput(text, kpi.unit, this.prefs().money);
-    return value === undefined ? { error: t.invalid } : { value };
+    if (value === undefined) {
+      return { error: t.invalid };
+    }
+    return isOverPercent(value, kpi.unit) ? { error: t.overPercent } : { value };
   }
 
   // ---------------------------------------------------------------- loading and writes
@@ -541,8 +546,14 @@ export class EmployeePlanStore {
     });
   }
 
-  /** A success disappears by itself; an error stays until the next message. */
-  notify(kind: 'ok' | 'error', text: string): void {
+  /** A success disappears by itself; an error stays until the next message, or `clear` with its text. */
+  notify(kind: 'ok' | 'error' | 'clear', text: string): void {
+    if (kind === 'clear') {
+      if (this.message()?.text === text) {
+        this.message.set(null);
+      }
+      return;
+    }
     const message = { kind, text };
     this.message.set(message);
     clearTimeout(this.messageTimer);

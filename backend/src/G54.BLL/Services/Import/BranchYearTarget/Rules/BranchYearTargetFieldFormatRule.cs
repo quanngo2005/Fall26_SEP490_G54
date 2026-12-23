@@ -75,7 +75,10 @@ public static class BranchYearTargetFieldFormatRule
         }
         else
         {
-            row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"'{column}' có giá trị '{raw}' không hợp lệ.");
+            row.AddError(column, ErrorCodes.TargetImportInvalidValue,
+                column == KpiTargetSheetReader.YearColumn
+                    ? $"Chỉ tiêu '{raw}' không phải là số."
+                    : $"'{column}' có giá trị '{raw}' không hợp lệ.");
         }
     }
 }

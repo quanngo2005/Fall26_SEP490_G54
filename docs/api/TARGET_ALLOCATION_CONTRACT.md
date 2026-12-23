@@ -40,6 +40,8 @@ year) is 400 `TARGET_IMPORT_YEAR_COLUMN_MISSING`; `IMPORT_TEMPLATE_INVALID` is f
 The template of a later year is refused with the same `TARGET_IMPORT_YEAR_COLUMN_MISSING`: it shows this year only as history. A year
 number written `-` needs all of Q1-Q4, else the row is an error (`TARGET_IMPORT_INVALID_VALUE`). A year with no period yet can be previewed; committing needs the period (404).
 
+A target of a KPI in `%` is 0 to 100, in the file and when typed (`year-plan/cells`, version cells, `employee-plan/cells`: 400 above 100).
+
 ### `POST /import/preview?branchId&year`
 
 Request: multipart `file`. Response `data`:
@@ -49,7 +51,7 @@ Request: multipart `file`. Response `data`:
   "fileName": "KPI_Chi_nhanh_2026.xlsx",
   "branchId": "guid",
   "year": 2026,
-  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2, "notAssigned": 0 },
+  "summary": { "total": 28, "valid": 27, "invalid": 1, "create": 10, "update": 15, "unchanged": 2, "notAssigned": 0, "overwritten": 12 },
   "quarterRatios": { "q1": 0.22, "q2": 0.24, "q3": 0.25, "q4": 0.29 },
   "kpisNotInFile": [ { "kpiCode": "KPI_X", "kpiName": "...", "hasTypedNumbers": false } ],
   "rows": [
@@ -72,6 +74,9 @@ Request: multipart `file`. Response `data`:
 
 `action` is one of `CREATE`, `UPDATE`, `UNCHANGED`, `NOT_ASSIGNED`, `INVALID`. A row with any entry in `errors` always has
 `action = INVALID` and is excluded from commit (R8).
+
+`summary.overwritten` (23/12/2026) counts the KPIs whose number in the plan is replaced by a different one; `update` also counts
+the KPIs of the plan that had no number yet.
 
 `kpisNotInFile` lists the KPIs of the plan the file gives no number for: absent, or a `NOT_ASSIGNED` row. A KPI whose row has
 an error is in the file. `hasTypedNumbers` (bool, 22/12/2026) is true when removing the KPI would lose what people entered: a
@@ -576,7 +581,8 @@ Version (`data`):
   - AVG / RATIO / NO_AGGREGATION: the value is set on the period and its open sub-periods.
 - `impact` lists every changed line (`departments`: KPI, department or branch, period, old, new) and, for departments
   whose employees already hold targets, an estimate per employee (`employees`: old, new split in proportion,
-  actual so far, % old / new, `belowActual` when the new target is under what was already achieved).
+  actual so far, % old / new, `belowActual` when the new target is under what was already achieved; who keeps the same
+  number after rounding is left out).
 - `apply` needs a `reason` (400). When a changed department already split its targets to employees, the version
   becomes `PENDING_DM`: nothing is written yet, the department managers get a `TARGET_REVISED` notification and the
   version takes effect once every one of them confirms (DM side, next increment). Otherwise it is written at once:
@@ -825,7 +831,7 @@ department rows must keep adding up to the branch. Average / ratio KPIs keep the
   and their years (sum of quarters; a quarter split into months moves the difference over its open months in
   proportion to their numbers), team rows added up again (a missing team or employee quarter row is added on the
   next free version), with change log; the version becomes `APPLIED`, the previous one `SUPERSEDED`;
-  changed employees go to `RECONFIRM` and are notified. A department whose employees changed since it confirmed goes
+  changed employees go to `RECONFIRM` and are notified. Every confirmation also notifies the managers of the branch. A department whose employees changed since it confirmed goes
   back to `WAITING` (its manager is told) and the version keeps waiting.
 - `GET /employee-plans` summaries add `revision`: `{ versionId, number, name, reason, status }` or null.
 - Version detail `departments[].status`: `WAITING_DM` / `CONFIRMED` from these rows.

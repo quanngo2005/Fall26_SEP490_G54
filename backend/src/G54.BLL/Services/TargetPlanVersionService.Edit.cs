@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.TargetAllocation;
@@ -35,10 +36,7 @@ public sealed partial class TargetPlanVersionService
                 throw new NotFoundException($"KPI {cell.KpiId} không có trong phiên bản.");
             }
 
-            if (cell.Value < 0)
-            {
-                throw new ValidationException("Số chỉ tiêu phải >= 0.");
-            }
+            TargetValueRules.EnsureValid(kpi, cell.Value);
 
             var additive = kpi.AggregationType == KpiAggregationType.Sum;
             var split = version.Lines.Any(l => l.KpiDefinitionId == kpi.Id && l.DepartmentId is not null);

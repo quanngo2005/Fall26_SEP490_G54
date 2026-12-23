@@ -91,6 +91,24 @@ public sealed partial class TargetSetupServiceTests
             new SaveYearPlanCellsRequest(f.BranchId, year, [new YearPlanCellInput(f.NonRatioKpiId, null, -5m, null)]), f.UserId, CancellationToken.None));
     }
 
+    /// <summary>The Excel import refuses more than 100 for a percentage; typing it must not be a way around that.</summary>
+    [Fact]
+    public async Task SaveYearPlanCells_PercentKpi_TakesAHundredAndNoMore()
+    {
+        var f = await CreateAsync();
+        var year = await AddYearAsync(f, 2028);
+        var kpiId = await AddKpiAsync(f, "PCT-1", KpiAggregationType.Avg);
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == kpiId)).Unit = "%";
+        await f.Db.SaveChangesAsync();
+        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [kpiId]), f.UserId, CancellationToken.None);
+        Task<YearPlanDto> Save(decimal value) => f.Service.SaveYearPlanCellsAsync(
+            new SaveYearPlanCellsRequest(f.BranchId, year, [new YearPlanCellInput(kpiId, null, value, null)]), f.UserId, CancellationToken.None);
+
+        var over = await Assert.ThrowsAsync<ValidationException>(() => Save(100.01m));
+        Assert.Equal("KPI PCT-1 tính theo %: chỉ tiêu tối đa 100.", over.Message);
+        Assert.Equal(100m, Assert.Single((await Save(100m)).Kpis).Year.Value);
+    }
+
     [Fact]
     public async Task SaveYearPlanCells_PublishedKpi_Throws409AndKeepsTheValue()
     {

@@ -223,6 +223,16 @@ describe('TargetPlanStore', () => {
     expect('error' in store.read('-5', k1, 'd1')).toBeTrue();
   });
 
+  it('refuses more than 100 for a KPI in percent, typed or by formula, and takes 100', () => {
+    const store = storeWith(samplePlan());
+    const percent = { ...store.kpis()[0], unit: '%' };
+    expect(store.read('100', percent, 'd1')).toEqual({ value: 100 });
+    for (const text of ['100,1', '150', '=100+1']) {
+      expect(store.read(text, percent, 'd1')).toEqual({ error: 'KPI tính theo %: tối đa 100.' });
+    }
+    expect(store.read('150', store.kpis()[0], 'd1')).toEqual({ value: 150 });
+  });
+
   it('fills the empty department cells of a SUM KPI so they add up to the branch', () => {
     const api = planApi(samplePlan());
     const store = storeWith(samplePlan(), api);
@@ -1053,6 +1063,50 @@ describe('TargetPlanPageComponent', () => {
     expect(page.querySelectorAll('.scope.is-open').length).toBe(1);
   });
 
+  it('filters by group and department and counts what each status leaves', () => {
+    const plan = samplePlan({ d1: 600 });
+    plan.kpis[1].groupName = 'Chất lượng dịch vụ';
+    const { fixture, page } = render(plan);
+    TestBed.tick();
+    fixture.detectChanges();
+    const choose = (dropdown: string, option: string) => {
+      page.querySelector<HTMLElement>(`[role="combobox"][aria-label="${dropdown}"]`)!.click();
+      fixture.detectChanges();
+      [...page.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((o) => o.textContent?.includes(option))!
+        .click();
+      fixture.detectChanges();
+    };
+    const counts = () =>
+      [...page.querySelectorAll('app-plan-filters [role="radio"] .n')].map((n) => n.textContent);
+    // KPIs, not cells: the sum KPI waits for department two
+    expect(counts()).toEqual(['2', '1', '0']);
+    expect(rowIds(page)).toContain('k1|d2');
+
+    // department one has its number: nothing is left to do for it
+    choose('Phòng', 'Phòng Một');
+    expect(counts()).toEqual(['2', '0', '0']);
+    expect(rowIds(page)).toContain('k1|d1');
+    expect(rowIds(page)).not.toContain('k1|d2');
+    // the hidden departments keep their numbers
+    expect(buttonIn(page, 'Xoá số · Phòng Một')).toBeDefined();
+    expect(buttonIn(page, 'Xoá số các phòng')).toBeUndefined();
+
+    choose('Nhóm', 'Chất lượng dịch vụ');
+    expect(counts()).toEqual(['1', '0', '0']);
+    expect(rowIds(page).filter((id) => id === 'k1' || id === 'k2')).toEqual(['k2']);
+    expect(page.querySelector('.result')?.textContent).toBe('1/2 KPI');
+
+    segment(page, 'Theo phòng ban').click();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.scope').length).toBe(1);
+
+    buttonIn(page, 'Bỏ lọc').click();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.scope').length).toBe(2);
+    expect(page.querySelector('.result')).toBeNull();
+  });
+
   it('walks through the steps with the buttons of the header', () => {
     const plan = samplePlan({ d1: 600, d2: 400 });
     const { fixture, page } = render(plan);
@@ -1075,15 +1129,14 @@ describe('TargetPlanPageComponent', () => {
     plan.kpis[0].departments[1].months![5] = empty;
     const { fixture, page } = render(plan);
     expect(page.querySelector('app-plan-month')).not.toBeNull();
-    const marks = [0, 1, 2, 3].map((q) =>
-      segment(page, `Quý ${q + 1}`)
-        .querySelector('span')
-        ?.textContent?.trim(),
-    );
+    const tabs = page.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const marks = [...tabs].map((tab) => tab.querySelector('span')?.textContent?.trim());
     expect(marks).toEqual(['✓', '1', '✓', '✓']);
 
-    segment(page, 'Quý 2').click();
+    tabs[1].click();
     fixture.detectChanges();
+
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
 
     expect(page.querySelector('app-plan-month thead')?.textContent).toContain('Tháng 6');
   });
@@ -1202,7 +1255,8 @@ describe('TargetPlanPageComponent', () => {
     plan.kpis[0].departments[0].year = { value: 700, source: 'SUGGESTED' };
     const { page, api } = render(plan);
 
-    buttonIn(page, 'Xoá gợi ý (1)').click();
+    expect(buttonIn(page, 'Xoá gợi ý').title).toBe('Xoá gợi ý (1)');
+    buttonIn(page, 'Xoá gợi ý').click();
 
     expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
       { kpiId: 'k1', departmentId: 'd1', value: null, source: null },

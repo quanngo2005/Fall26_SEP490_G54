@@ -96,6 +96,32 @@ describe('PlanGridComponent', () => {
     expect(commits[0]).toEqual([{ rowId: 'a', colKey: 'plan', value: 123 }]);
   });
 
+  it('takes Enter and Escape pressed before the editor has focus', () => {
+    key('ArrowRight');
+    key('7');
+    key('Enter');
+    expect(commits).toEqual([[{ rowId: 'a', colKey: 'plan', value: 7 }]]);
+
+    key('8');
+    key('Escape');
+    expect(fixture.nativeElement.querySelector('input.grid-editor')).toBeNull();
+    expect(commits.length).toBe(1);
+  });
+
+  it('takes the refused input off the page once a right number is typed', () => {
+    key('ArrowRight');
+    key('-');
+    key('x');
+    key('Enter');
+    expect(commits).toEqual([]);
+    expect(notices).toEqual([{ kind: 'error', text: 'bad', refused: true }]);
+
+    key('5');
+    key('Enter');
+    expect(commits).toEqual([[{ rowId: 'b', colKey: 'plan', value: 5 }]]);
+    expect(notices.at(-1)).toEqual({ kind: 'clear', text: 'bad' });
+  });
+
   it('reports a clicked row (not the second click of a double click) and highlights the picked row', () => {
     const clicked: string[] = [];
     const moved: string[] = [];

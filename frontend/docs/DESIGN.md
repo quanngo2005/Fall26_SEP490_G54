@@ -208,6 +208,7 @@ The design system maintains a structured, semi-compact radius value:
 - **Secondary / Outline:** White background with 1px border (`#CBD5E1`), text `#1E293B`. Hover: `#F1F5F9`.
 - **Ghost:** Transparent background, text `#475569`. Hover: `#F1F5F9`.
 - **Target Pages (year plan, employee targets):** `features/target-setup/plan-buttons.scss` with `<app-action-icon>`. One filled button per screen, Blue `#1D4ED8`; the rest white, 32px high, 6px radius; plain 28px buttons inside tables. Icons are coloured: blue view and save, amber edit and suggest, green add and Excel, red delete. Common actions (view, edit, delete, undo, expand, collapse) show only the icon, with `aria-label` and `title`.
+- **Filters of the Target Pages:** `<app-plan-filters>` on the left (search, status in one click with the rows each leaves, KPI group, department or employee; a picked one turns blue, "Clear filters" shows only while something is filtered), actions on the right (Excel, suggest, clear, undo, `Display` for the money unit, the extra year, expand and collapse). A period on screen is a tab above the table, never a filter. The bar stays on one line from 1440px up.
 
 ### Input Fields & Controls
 

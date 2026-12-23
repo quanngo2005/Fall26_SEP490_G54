@@ -21,7 +21,7 @@
 
       @if (failed()) {
         <div class="state-card state-error" role="alert">
-          <p>{{text.loadFailed}}</p>
+          <p>{{failure() ?? text.loadFailed}}</p>
           <button
             type="button"
             class="button button-secondary"
@@ -80,8 +80,8 @@
               } @empty {
                 <p class="muted">{{text.nothing}}</p>
               }
-              @for (k of notMoved(); track k.kpiId) {
-                <p class="muted">{{k.code}} · {{text.notMoved}}</p>
+              @if (notMoved(); as codes) {
+                <p class="muted">{{text.notMoved.replace('{kpis}', codes)}}</p>
               }
             </fieldset>
             @if (chosen().length) {

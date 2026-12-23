@@ -1,0 +1,50 @@
+@let t = localization.targetPlan;
+<label class="search">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="M15.5 15.5 21 21" />
+  </svg>
+  <input
+    type="search"
+    [placeholder]="placeholder()"
+    [attr.aria-label]="placeholder()"
+    [value]="query()"
+    (input)="query.set($any($event.target).value)"
+  />
+</label>
+<div class="segments" role="radiogroup" [attr.aria-label]="t.filterAria">
+  @for (s of segments(); track s.id) {
+    <button
+      type="button"
+      role="radio"
+      [class.on]="status() === s.id"
+      [attr.aria-checked]="status() === s.id"
+      (click)="status.set(s.id)"
+    >
+      {{s.label}}
+      <span class="n" [class.open]="s.id === 'open' && s.n > 0">{{s.n}}</span>
+    </button>
+  }
+</div>
+<app-ui-select
+  [class.on]="group()"
+  [prefix]="t.filters.group"
+  [ariaLabel]="t.filters.group"
+  [options]="groupOptions"
+  [value]="group()"
+  (valueChange)="group.set($event)"
+/>
+<app-ui-select
+  [class.on]="unit()"
+  [prefix]="unitLabel()"
+  [ariaLabel]="unitLabel()"
+  [options]="unitOptions"
+  [value]="unit()"
+  (valueChange)="unit.set($event)"
+/>
+@if (active()) {
+  <span class="result" role="status">{{resultText()}}</span>
+  <button type="button" class="clear" [attr.title]="t.filters.clear" (click)="clear()">
+    <span>{{t.filters.clear}}</span>
+  </button>
+}

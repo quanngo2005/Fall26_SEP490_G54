@@ -59,7 +59,8 @@ public sealed class TargetImportService(
             rows.Count(r => r.Action == "CREATE"),
             rows.Count(r => r.Action == "UPDATE"),
             rows.Count(r => r.Action == "UNCHANGED"),
-            notAssigned);
+            notAssigned,
+            rows.Count(r => r.Overwrites));
 
         return new TargetImportPreviewDto(
             fileName, branchId, year, summary, quarterRatios, kpisNotInFile, rows.Select(ToRowDto).ToList());

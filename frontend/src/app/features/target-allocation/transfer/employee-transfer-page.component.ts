@@ -59,6 +59,8 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
   protected readonly year = Number(this.route.snapshot.paramMap.get('year'));
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+  /** Why the server refused to load, when it says so. */
+  protected readonly failure = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly departmentId = signal<string | null>(null);
   protected readonly data = signal<EmployeeTransfer | null>(null);
@@ -76,8 +78,12 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
       (k) => k.additive && (k.transfer.some((v) => v !== 0) || k.secondary !== null),
     ),
   );
+  /** The codes of the KPIs that do not add up, which stay with the employee. */
   protected readonly notMoved = computed(() =>
-    (this.data()?.kpis ?? []).filter((k) => !k.additive),
+    (this.data()?.kpis ?? [])
+      .filter((k) => !k.additive)
+      .map((k) => k.code)
+      .join(', '),
   );
   protected readonly chosen = computed(() =>
     this.movable().filter((k) => this.kpiIds().has(k.kpiId)),
@@ -154,7 +160,7 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
           this.chosen().forEach((k) => this.suggest(k));
           this.loading.set(false);
         },
-        error: () => this.fail(),
+        error: (error: unknown) => this.fail(error),
       });
   }
 
@@ -242,6 +248,7 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
       input.value = this.raw(this.value(kpi.kpiId, employeeId, i, secondary), kpi.unit);
       return;
     }
+    this.message.set(null);
     const target = secondary ? this.secondaryValues : this.values;
     const key = `${kpi.kpiId}|${employeeId}`;
     const length = secondary ? (kpi.secondary?.length ?? 0) : kpi.transfer.length;
@@ -379,7 +386,10 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
     });
   }
 
-  private fail(): void {
+  private fail(error?: unknown): void {
+    const body =
+      error instanceof HttpErrorResponse ? (error.error as ApiResponse<unknown> | null) : null;
+    this.failure.set(body?.message ?? null);
     this.failed.set(true);
     this.loading.set(false);
   }

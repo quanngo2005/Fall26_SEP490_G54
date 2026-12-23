@@ -282,10 +282,7 @@
                         >
                           @if (editing()) {
                             {{t.note.edit
-                                .replace(
-                                  '{sum}',
-                                  exact(balance().get(k.kpiId)?.total ?? k.target, k)
-                                )
+                                .replace('{sum}', newTotal(k))
                                 .replace('{total}', exact(k.target, k))}}
                           } @else if (ended()) {
                             {{t.note.ended.replace('{date}', date(d.period.endDate))}}
@@ -362,6 +359,7 @@
                                     <td class="nr editable">
                                       <input
                                         class="cell"
+                                        [attr.aria-invalid]="p.invalid || null"
                                         inputmode="decimal"
                                         [value]="draftText(k, p.cell.employeeId, p.cell.target)"
                                         [attr.aria-label]="
@@ -436,7 +434,7 @@
                                   @let b = balance().get(k.kpiId);
                                   <td class="nr">{{show(k.target, k)}}</td>
                                   <td class="nr" [attr.data-tone]="b?.ok === false ? 'err' : 'ok'">
-                                    {{exact(b?.total ?? k.target, k)}} / {{exact(k.target, k)}}
+                                    {{newTotal(k)}} / {{exact(k.target, k)}}
                                   </td>
                                   <td class="nr"></td>
                                 } @else {

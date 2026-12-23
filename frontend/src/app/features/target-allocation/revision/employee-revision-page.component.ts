@@ -143,6 +143,7 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
       input.value = this.raw(this.value(kpi.kpiId, employeeId, i), kpi.unit);
       return;
     }
+    this.message.set(null);
     const key = this.key(kpi.kpiId, employeeId);
     this.values.update((all) => {
       const row = [...(all[key] ?? kpi.quarters.map(() => 0))];

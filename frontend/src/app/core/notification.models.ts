@@ -1,3 +1,5 @@
+import { hasRole, ROLE } from './role-codes';
+
 /** Mirrors G54.BLL.Dtos.Notification. Contract: docs/api/NOTIFICATION_CONTRACT.md. */
 
 export const NOTIFICATION_TYPES = [
@@ -106,6 +108,7 @@ export interface NotificationLink {
  */
 export function notificationLink(
   item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'>,
+  roles?: readonly string[] | null,
 ): NotificationLink | null {
   const id = item.relatedId;
   switch (item.type) {
@@ -152,6 +155,9 @@ export function notificationLink(
     case 'KPI':
       return { commands: ['/kpi-definitions'] };
     case 'TARGET':
+      // a target of a branch or a department carries its id; a person's own targets do not
+      if (id && hasRole(roles, ROLE.branchManager)) return { commands: ['/target-setup'] };
+      if (id && hasRole(roles, ROLE.deptManager)) return { commands: ['/target-allocation'] };
       return { commands: ['/my-targets'] };
     case 'RISK_EVENT':
       return { commands: ['/risk-events'] };

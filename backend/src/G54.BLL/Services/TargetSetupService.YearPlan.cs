@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -419,10 +420,7 @@ public sealed partial class TargetSetupService
                 throw new ConflictException($"KPI {row.KpiDefinition.Code} đã phát hành.", ErrorCodes.TargetInvalidState);
             }
 
-            if (cell.Value is < 0)
-            {
-                throw new ValidationException("Số chỉ tiêu phải >= 0.");
-            }
+            TargetValueRules.EnsureValid(row.KpiDefinition, cell.Value);
 
             NormalizeSource(cell.Source);
             if (cell.DepartmentId is not { } deptId)

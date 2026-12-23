@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
+import { NotificationService } from '../../../core/notification.service';
 import { of, Subject, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
@@ -142,6 +143,7 @@ function planApi(): jasmine.SpyObj<TargetPlanService> {
 describe('TargetPlanListPageComponent', () => {
   let api: jasmine.SpyObj<TargetPlanService>;
   let navigate: jasmine.Spy;
+  let targetChanges: Subject<void>;
   let fixture: ComponentFixture<TargetPlanListPageComponent>;
   let page: HTMLElement;
 
@@ -168,8 +170,10 @@ describe('TargetPlanListPageComponent', () => {
     departments.list.and.returnValue(
       of({ items: [branch], totalCount: 1, page: 1, pageSize: 100 }),
     );
+    targetChanges = new Subject<void>();
     TestBed.configureTestingModule({
       providers: [
+        { provide: NotificationService, useValue: { targetChanges } },
         { provide: TargetPlanService, useValue: api },
         { provide: DepartmentService, useValue: departments },
         {
@@ -411,6 +415,13 @@ describe('TargetPlanListPageComponent', () => {
     dialog.triggerEventHandler('created', 2028);
     expect(navigate).toHaveBeenCalledWith(['/target-setup', 2028]);
   });
+
+  it('reloads the years when a live notification tells of new targets', () => {
+    api.list.calls.reset();
+    targetChanges.next();
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(page.querySelector('.spinner')).toBeNull();
+  });
 });
 
 describe('PlanCreateDialogComponent', () => {
@@ -437,6 +448,7 @@ describe('PlanCreateDialogComponent', () => {
       update: 0,
       unchanged: 0,
       notAssigned: 26 - valid - invalid,
+      overwritten: 0,
     },
     quarterRatios: { q1: null, q2: null, q3: null, q4: null },
     kpisNotInFile: [],

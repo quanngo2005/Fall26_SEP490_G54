@@ -7,6 +7,7 @@ import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeePlanDraftItem, EmployeePlanSummary } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
+import { NotificationService } from '../../../core/notification.service';
 import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
@@ -36,6 +37,7 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   private readonly api = inject(EmployeePlanService);
   private readonly employeeApi = inject(EmployeeService);
   private readonly router = inject(Router);
+  private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly loading = signal(true);
@@ -53,6 +55,9 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
 
   ngOnInit(): void {
     this.load();
+    this.notifications.targetChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refresh());
   }
 
   protected load(): void {

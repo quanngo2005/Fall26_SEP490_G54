@@ -60,7 +60,7 @@
               .replace('{bm}', store.format(t.bm, unit))
               .replace('{secondary}', store.format(t.secondary, unit))
               .replace('{goal}', store.format(t.goal, unit))
-              .replace('{pct}', t.pct === null ? '—' : '' + t.pct)}}
+              .replace('{pct}%', percent(t.pct))}}
         </p>
         <div class="table-wrap">
           <table>

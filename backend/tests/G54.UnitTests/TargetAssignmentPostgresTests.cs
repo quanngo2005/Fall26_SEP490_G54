@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using G54.Api.Middleware;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -10,9 +11,11 @@ using G54.BLL.Services.Import.BranchYearTarget;
 using G54.DAL;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace G54.UnitTests;
@@ -679,7 +682,24 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        var bmPosition = await db.JobPositions.SingleAsync(p => p.Code == JobPositionCodes.BranchManager);
+        var branchManager = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "PG-BM",
+            FullName = "Branch Manager",
+            Email = "pg-bm@test.com",
+            DepartmentId = _branchId,
+            JobPositionId = bmPosition.Id,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = now,
+            UpdatedAt = now,
+        };
+        db.Employees.Add(branchManager);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var notifier = new RecordingNotifier();
+        var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier, new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
         // no actuals last year: the BM enters the months, then publishing writes them ACTIVE (children-sum trigger)
         await setup.SaveYearPlanMonthsAsync(
             new SaveYearPlanMonthsRequest(_branchId, 2029, [.. Enumerable.Range(1, 4).Select(q => new YearPlanMonthInput(_kpiId, _deptA, q, [30m, 30m, 40m]))]),
@@ -731,6 +751,9 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         db.ChangeTracker.Clear();
         await setup.PublishEmployeesAsync(anchor, _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
+        var told = Assert.Single(notifier.Drafts, d => d.RecipientEmployeeId == branchManager.Id);
+        Assert.Equal(_branchId, told.RelatedId);
+        Assert.EndsWith("đã giao chỉ tiêu cho nhân viên", told.Title, StringComparison.Ordinal);
 
         var sent = await plans.GetAsync(_deptA, 2029, _adminAccount, CancellationToken.None);
         Assert.Equal(("SENT", "ACTIVE"), (sent.Status, sent.Kpis.Single().Status));
@@ -1280,6 +1303,23 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Contains("must sum to parent target", (error.InnerException ?? error).Message, StringComparison.Ordinal);
 
         Assert.Equal(1, await CountAsync());
+    }
+
+    /// <summary>What PostgreSQL really says when a second writer loses reaches the user as a conflict, not as a system error.</summary>
+    [PostgresFact]
+    public async Task ASecondWriterRefusedByTheDatabase_IsAnsweredAsAConflict()
+    {
+        var root = Row(_branchId, null, 1000m);
+        await SaveAsync(root);
+        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance);
+
+        foreach (var second in new[] { Row(_deptA, null, 600m, root.Id), Row(_branchId, null, 5m) })
+        {
+            var refused = await Assert.ThrowsAnyAsync<Exception>(() => SaveAsync(second));
+            var context = new DefaultHttpContext();
+            await handler.TryHandleAsync(context, refused, CancellationToken.None);
+            Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        }
     }
 
     [PostgresFact]

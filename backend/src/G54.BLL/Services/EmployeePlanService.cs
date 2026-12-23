@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -221,10 +222,7 @@ public sealed partial class EmployeePlanService(
         foreach (var cell in request.Cells)
         {
             var deptYear = EditableDeptYear(data, cell.KpiId, request.Year);
-            if (cell.Value is < 0)
-            {
-                throw new ValidationException("Số chỉ tiêu phải >= 0.");
-            }
+            TargetValueRules.EnsureValid(deptYear.KpiDefinition, cell.Value);
 
             NormalizeSource(cell.Source);
             EnsureEligible(data, deptYear, cell.EmployeeId);

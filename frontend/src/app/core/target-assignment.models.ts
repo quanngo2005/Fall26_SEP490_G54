@@ -70,6 +70,8 @@ export interface TargetImportSummary {
   unchanged: number;
   /** KPIs left without a number: not given to the branch. */
   notAssigned: number;
+  /** KPIs whose number in the plan is replaced by a different one. */
+  overwritten: number;
 }
 
 export interface TargetImportKpiNotInFile {

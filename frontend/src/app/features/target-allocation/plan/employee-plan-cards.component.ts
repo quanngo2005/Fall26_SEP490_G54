@@ -76,6 +76,9 @@ export class EmployeePlanCardsComponent extends PlanRows {
   readonly view = input<EmployeePlanView>('kpi');
   readonly query = input('');
   readonly filter = input<EmployeePlanFilter>('all');
+  /** Picked KPI group and employee; empty for all. */
+  readonly group = input('');
+  readonly unit = input('');
   /** A sent year: the employee whose targets the manager moves to colleagues. */
   readonly transfer = output<string>();
 
@@ -126,9 +129,11 @@ export class EmployeePlanCardsComponent extends PlanRows {
 
   // ---------------------------------------------------------------- rows
 
-  private readonly shownKpis = computed(() => {
+  /** KPIs left by the search, the group and the employee. */
+  private readonly candidateKpis = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
+    const ofUnit = this.unit() ? new Set(this.kpisOf(this.unit())) : null;
     return this.stepKpis().filter(
       (k) =>
         (!q ||
@@ -136,23 +141,65 @@ export class EmployeePlanCardsComponent extends PlanRows {
           k.employees.some((e) =>
             this.store.employeeName(e.employeeId).toLowerCase().includes(q),
           )) &&
-        this.passes(this.kpiDone(k)),
+        this.inGroup(k) &&
+        (!ofUnit || ofUnit.has(k)),
     );
   });
 
-  private readonly shownEmployees = computed(() => {
+  private readonly candidateEmployees = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
     return this.store
       .employees()
       .filter(
         (e) =>
+          this.listed(e.id) &&
+          (!this.group() || this.kpisOf(e.id).some((k) => this.inGroup(k))) &&
           (!q ||
             `${e.name} ${e.code} ${e.jobPositionName ?? ''}`.toLowerCase().includes(q) ||
-            this.kpisOf(e.id).some((k) => `${k.code} ${k.name}`.toLowerCase().includes(q))) &&
-          this.passes(this.store.employeeDone(e.id, this.step())),
+            this.kpisOf(e.id).some((k) => `${k.code} ${k.name}`.toLowerCase().includes(q))),
       );
   });
+
+  private readonly shownKpis = computed(() =>
+    this.candidateKpis().filter((k) => this.passes(this.kpiDone(k))),
+  );
+
+  private readonly shownEmployees = computed(() =>
+    this.candidateEmployees().filter((e) =>
+      this.passes(this.store.employeeDone(e.id, this.step())),
+    ),
+  );
+
+  /** How many KPIs, or employees, each status leaves. */
+  readonly facets = computed(() => {
+    const byKpi = this.view() === 'kpi';
+    const done = byKpi
+      ? this.candidateKpis().map((k) => this.kpiDone(k))
+      : this.candidateEmployees().map((e) => this.store.employeeDone(e.id, this.step()));
+    const finished = done.filter(Boolean).length;
+    return {
+      total: byKpi ? this.stepKpis().length : this.store.employees().length,
+      all: done.length,
+      open: done.length - finished,
+      done: finished,
+      shown: byKpi ? this.shownKpis().length : this.shownEmployees().length,
+    };
+  });
+
+  private inGroup(kpi: EmployeePlanKpi): boolean {
+    return !this.group() || kpi.groupName === this.group();
+  }
+
+  /** The employee the buttons of a KPI act on: the picked row, else the only one the filter lists. */
+  private targetUnit(kpiId: string): string | null {
+    return this.pickedUnit(kpiId) ?? (this.unit() || null);
+  }
+
+  /** The rows of an employee are listed: nobody is picked, or this one is. */
+  private listed(employeeId: string): boolean {
+    return !this.unit() || employeeId === this.unit();
+  }
 
   protected readonly rows = computed<GridRow[]>(() => {
     this.store.version();
@@ -172,7 +219,9 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const quarter = this.step() === 'quarter';
     return [
       row,
-      ...kpi.employees.map((e) => ({ id: childId(kpi, e.employeeId), level: 2 as const })),
+      ...kpi.employees
+        .filter((e) => this.listed(e.employeeId))
+        .map((e) => ({ id: childId(kpi, e.employeeId), level: 2 as const })),
       ...(quarter && this.store.quarterColumnGaps(kpi).some((g) => !!g) ? [gapRow(kpi)] : []),
       ...(quarter
         ? [slotRow('chart', kpi.kpiId)]
@@ -187,13 +236,15 @@ export class EmployeePlanCardsComponent extends PlanRows {
     return [
       scopeRow('employee', employeeId),
       ...(this.open().has(employeeId)
-        ? this.kpisOf(employeeId).flatMap((k): GridRow[] => {
-            const id = childId(k, employeeId);
-            const open = this.open().has(id);
-            return quarter
-              ? [{ id, level: 2, open }, ...(open ? [slotRow('chart', id)] : [])]
-              : [{ id, level: 2 }];
-          })
+        ? this.kpisOf(employeeId)
+            .filter((k) => this.inGroup(k))
+            .flatMap((k): GridRow[] => {
+              const id = childId(k, employeeId);
+              const open = this.open().has(id);
+              return quarter
+                ? [{ id, level: 2, open }, ...(open ? [slotRow('chart', id)] : [])]
+                : [{ id, level: 2 }];
+            })
         : []),
     ];
   }
@@ -249,7 +300,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
   /** The "clear" button of a KPI: the picked employee only, else every employee. */
   protected kpiClear(kpi: EmployeePlanKpi): RowsClear {
     const t = this.localization;
-    const employee = this.pickedUnit(kpi.kpiId);
+    const employee = this.targetUnit(kpi.kpiId);
     return this.clearOf(
       (k, e) => k.kpiId === kpi.kpiId && (employee === null || e === employee),
       employee === null
@@ -265,7 +316,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const t = this.localization.targetPlan;
     const kpi = this.store.kpis().find((k) => k.kpiId === this.pickedKpiId(employeeId));
     return this.clearOf(
-      (k, e) => e === employeeId && (!kpi || k.kpiId === kpi.kpiId),
+      (k, e) => e === employeeId && (kpi ? k.kpiId === kpi.kpiId : this.inGroup(k)),
       kpi ? t.clearYearScope.replace('{name}', kpi.code) : t.clearNumbers,
     );
   }
@@ -381,7 +432,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const row = { id: ref };
     const kpi = this.kpiOf(row);
     const child = this.unitOf(row);
-    const employee = child ?? this.pickedUnit(kpi.kpiId);
+    const employee = child ?? this.targetUnit(kpi.kpiId);
     const history = this.store.historyOf(kpi, employee);
     const past = (key: 'targetQuarters' | 'actualQuarters') =>
       [this.prevYear() - 1, this.prevYear()].flatMap((y) => {

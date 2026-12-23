@@ -9,6 +9,7 @@ import {
 import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { EmployeePlanSecondaryInput } from '../../../core/employee-plan.models';
+import { percentText } from '../../target-setup/plan/plan-number';
 import { EmployeePlanStore } from './employee-plan.store';
 
 /**
@@ -32,6 +33,7 @@ import { EmployeePlanStore } from './employee-plan.store';
 })
 export class EmployeeSecondaryModalComponent extends LocalizedComponent {
   protected readonly store = inject(EmployeePlanStore);
+  protected readonly percent = percentText;
   readonly saved = output<EmployeePlanSecondaryInput[]>();
   readonly closed = output<void>();
 

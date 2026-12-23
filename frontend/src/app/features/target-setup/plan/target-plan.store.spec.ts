@@ -140,6 +140,14 @@ describe('TargetPlanStore numbers and assigned targets', () => {
     expect(store.message()).toEqual({ kind: 'error', text: 'Hỏng' });
   }));
 
+  it('takes an error away once it is put right, not another message', () => {
+    store.notify('error', 'Không lưu được');
+    store.notify('clear', 'Giá trị không hợp lệ.');
+    expect(store.message()?.text).toBe('Không lưu được');
+    store.notify('clear', 'Không lưu được');
+    expect(store.message()).toBeNull();
+  });
+
   describe('assigned branch numbers', () => {
     it('stops the suggestion of the other branch numbers, while departments are still filled', () => {
       const open = kpi('b', user(null), { departments: [department('d1', user(null))] });

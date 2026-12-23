@@ -60,8 +60,11 @@
         [checked]="removeOthers()"
         (change)="setRemoveOthers($any($event.target).checked)"
       />
-      {{text.removeOthers.replace('{n}', '' + others)}}
+      {{text.removeOthers.replace('{n}', '' + others).replace('{kpis}', othersCodes())}}
     </label>
+  }
+  @if (p.summary.overwritten; as n) {
+    <p class="replaces">{{text.overwrites.replace('{n}', '' + n)}}</p>
   }
   @if (invalidRows().length) {
     <div class="rows">

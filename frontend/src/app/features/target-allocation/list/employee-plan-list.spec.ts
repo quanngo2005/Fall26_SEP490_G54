@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
+import { NotificationService } from '../../../core/notification.service';
 import { of, Subject, throwError } from 'rxjs';
 import { EmployeeDetail } from '../../../core/employee.models';
 import { EmployeeService } from '../../../core/employee.service';
@@ -39,6 +40,7 @@ describe('EmployeePlanListPageComponent', () => {
   let employees: jasmine.SpyObj<EmployeeService>;
   let results: jasmine.SpyObj<TargetPlanService>;
   let navigate: jasmine.Spy;
+  let targetChanges: Subject<void>;
   let fixture: ComponentFixture<EmployeePlanListPageComponent>;
   let page: HTMLElement;
 
@@ -48,8 +50,10 @@ describe('EmployeePlanListPageComponent', () => {
     ) as HTMLButtonElement;
 
   function create(): void {
+    targetChanges = new Subject<void>();
     TestBed.configureTestingModule({
       providers: [
+        { provide: NotificationService, useValue: { targetChanges } },
         { provide: EmployeePlanService, useValue: api },
         { provide: EmployeeService, useValue: employees },
         { provide: TargetPlanService, useValue: results },
@@ -278,5 +282,13 @@ describe('EmployeePlanListPageComponent', () => {
     TestBed.inject(I18nService).setLanguage('en');
     fixture.detectChanges();
     expect(page.querySelector('h1')?.textContent).toContain('Employee targets');
+  });
+
+  it('reloads the years when a live notification tells of new targets', () => {
+    create();
+    api.list.calls.reset();
+    targetChanges.next();
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(page.querySelector('.spinner')).toBeNull();
   });
 });

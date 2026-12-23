@@ -159,6 +159,14 @@ describe('NotificationService', () => {
     expect(service.toasts()).toEqual([]);
   }));
 
+  it('tells the target pages about a live notification on targets only', () => {
+    const seen: string[] = [];
+    service.targetChanges.subscribe((n) => seen.push(n.id));
+    service.receive(item('work', { relatedType: 'WORK' }));
+    service.receive(item('target', { relatedType: 'TARGET' }));
+    expect(seen).toEqual(['target']);
+  });
+
   it('keeps only the newest items in the dropdown', () => {
     for (let i = 0; i < 12; i++) service.receive(item(`n${i}`));
     expect(service.recent().length).toBe(8);

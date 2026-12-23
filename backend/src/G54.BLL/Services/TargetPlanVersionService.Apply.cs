@@ -41,7 +41,7 @@ public sealed partial class TargetPlanVersionService
 
     /// <summary>
     /// The employees' targets of one changed department period, split anew in proportion to their current ones, with
-    /// what each already achieved in the period.
+    /// what each already achieved in the period. Who keeps the same number after rounding is left out.
     /// </summary>
     private async Task<List<TargetPlanVersionEmployeeImpactDto>> EmployeeImpactAsync(
         PlanRows plan, TargetPlanVersionLine line, TargetAssignment row, KpiDefinition kpi, PeriodInfo period, CancellationToken ct)
@@ -97,7 +97,7 @@ public sealed partial class TargetPlanVersionService
                 line.DepartmentId!.Value, kpi.Id, kpi.Code, period.Period.Code,
                 r.TargetValue, newValues[i], actual, Percent(actual, r.TargetValue), Percent(actual, newValues[i]),
                 newValues[i] < actual);
-        }).ToList();
+        }).Where(e => e.OldValue != e.NewValue).ToList();
     }
 
     // ---------------------------------------------------------------- apply
@@ -208,7 +208,7 @@ public sealed partial class TargetPlanVersionService
                         $"Kế hoạch năm {version.Year}, phiên bản #{version.Number} \"{version.Name}\": {version.Reason}",
                         NotificationSeverity.Important,
                         NotificationRelatedType.Target,
-                        null));
+                        departmentId));
                 }
             }
             catch (Exception ex) when (ex is NotFoundException or ForbiddenException)

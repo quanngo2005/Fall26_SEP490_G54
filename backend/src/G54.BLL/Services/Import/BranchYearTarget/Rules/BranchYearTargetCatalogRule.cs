@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Import.Reading;
 using G54.DAL.Entities;
@@ -72,15 +73,15 @@ public static class BranchYearTargetCatalogRule
             if (invalid)
             {
                 row.AddError(KpiTargetSheetReader.YearColumn, ErrorCodes.TargetImportInvalidValue,
-                    ErrorCodes.GetDefaultMessage(ErrorCodes.TargetImportInvalidValue));
+                    kpi.Direction == KpiDirection.LowerBetter ? "Chỉ tiêu không được âm." : "Chỉ tiêu phải lớn hơn 0.");
             }
         }
 
-        if (string.Equals(kpi.Unit.Trim(), "%", StringComparison.OrdinalIgnoreCase))
+        if (TargetValueRules.IsPercent(kpi.Unit))
         {
             foreach (var (column, value) in RatioFields(data))
             {
-                if (value is decimal v && (v < 0 || v > 100))
+                if (value is decimal v && (v < 0 || TargetValueRules.IsOverPercent(kpi.Unit, v)))
                 {
                     row.AddError(column, ErrorCodes.TargetImportInvalidValue, $"{v:0.##} nằm ngoài khoảng 0-100%.");
                 }

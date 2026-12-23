@@ -219,7 +219,11 @@ describe('PlanVersionReviewComponent', () => {
 
   it('shows the impact, requires a reason and applies', fakeAsync(() => {
     const store = setup();
-    store.openPlanVersion(detail());
+    const draft = detail();
+    store.openPlanVersion({
+      ...draft,
+      departments: draft.departments.map((d) => ({ ...d, status: 'WAITING_DM' })),
+    });
     api.versionImpact.and.returnValue(of(impact));
     const fixture = TestBed.createComponent(PlanVersionReviewComponent);
     fixture.detectChanges();
@@ -228,15 +232,20 @@ describe('PlanVersionReviewComponent', () => {
     expect(el.textContent).toContain('Tháng 12/2027');
     expect(el.textContent).toContain('Quý 4/2027');
     expect(el.textContent).toContain('85% → 106,3%');
+    // nobody was told yet, so there is nothing to remind of
+    expect(el.textContent).toContain('Phòng phải xác nhận sau khi áp dụng');
+    expect(button(el, 'Nhắc')).toBeUndefined();
 
     button(el, 'Áp dụng phiên bản').click();
     fixture.detectChanges();
     expect(api.applyVersion).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('Cần nhập lý do');
+    expect(el.querySelector('.reason + .message')?.textContent).toContain('Cần nhập lý do');
 
     const reason = el.querySelector('textarea') as HTMLTextAreaElement;
     reason.value = 'Thị trường';
     reason.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(el.querySelector('.message')).toBeNull();
     let applied = false;
     fixture.componentInstance.applied.subscribe(() => (applied = true));
     api.applyVersion.and.returnValue(of(detail('PENDING_DM')));

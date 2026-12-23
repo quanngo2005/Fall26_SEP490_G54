@@ -157,6 +157,24 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task Impact_LeavesOutTheEmployeesWhoKeepTheSameNumber()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
+        await EmployeeTargetAsync(f, deptA, [50m, 75m, 75m, 100m]);
+        await EmployeeTargetAsync(f, deptA, [50m, 75m, 75m, 100m], await NewEmployeeAsync(f, deptA));
+        var versions = Versions(f);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Thêm 1"), f.UserId, CancellationToken.None);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+            [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 201m)]), f.UserId, CancellationToken.None);
+
+        // one more account can only go to one of the two
+        var impact = await versions.GetImpactAsync(draft.Id, f.UserId, CancellationToken.None);
+        Assert.Equal((300m, 301m), impact.Employees.Where(e => !e.PeriodCode.Contains('Q', StringComparison.Ordinal)).Select(e => (e.OldValue, e.NewValue)).Single());
+        Assert.Equal((100m, 101m), impact.Employees.Where(e => e.PeriodCode.Contains('Q', StringComparison.Ordinal)).Select(e => (e.OldValue, e.NewValue)).Single());
+    }
+
+    [Fact]
     public async Task Revision_EachManagerResplits_TheLastConfirmationWritesBranchDepartmentsAndEmployees()
     {
         var f = await CreateAsync();
@@ -209,13 +227,122 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
+    public async Task Revision_EveryConfirmation_TellsTheManagerOfThatBranch()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
+        var empA = await EmployeeTargetAsync(f, deptA, [100m, 150m, 150m, 200m]);
+        var empB = await EmployeeTargetAsync(f, deptB, [100m, 100m, 100m, 100m]);
+        var manager = await BranchManagerAsync(f, f.BranchId);
+        await BranchManagerAsync(f, deptA); // the position alone is not enough: another unit
+        var notifier = new RecordingNotifier();
+        var versions = Versions(f, notifier);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Dời Q4"), f.UserId, CancellationToken.None);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+        [
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
+        ]), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        notifier.Drafts.Clear();
+
+        await versions.ConfirmRevisionAsync(
+            new ConfirmEmployeeRevisionRequest(deptA, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [180m])]), f.UserId, CancellationToken.None);
+
+        var first = Assert.Single(notifier.Drafts);
+        Assert.Equal((manager, f.BranchId, NotificationSeverity.Important), (first.RecipientEmployeeId, first.RelatedId, first.Severity));
+        Assert.EndsWith("đã xác nhận chỉ tiêu", first.Title, StringComparison.Ordinal);
+        Assert.EndsWith("1/2 phòng đã xác nhận.", first.Body, StringComparison.Ordinal);
+
+        notifier.Drafts.Clear();
+        await versions.ConfirmRevisionAsync(
+            new ConfirmEmployeeRevisionRequest(deptB, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empB, [120m])]), f.UserId, CancellationToken.None);
+
+        Assert.EndsWith("số mới đã có hiệu lực.", Assert.Single(notifier.Drafts, d => d.RecipientEmployeeId == manager).Body, StringComparison.Ordinal);
+        Assert.Contains(notifier.Drafts, d => d.RecipientEmployeeId == empA && d.RelatedId == null);
+    }
+
+    [Fact]
+    public async Task Versions_TheLongestNameAndReasonAreTaken_OneMoreCharacterIsNot()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
+        var versions = Versions(f);
+        Task<TargetPlanVersionDetailDto> Create(int length) => versions.CreateAsync(
+            new CreateTargetPlanVersionRequest(f.BranchId, year, new string('a', length)), f.UserId, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ValidationException>(() => Create(121));
+        var draft = await Create(120);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+            [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)]), f.UserId, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ValidationException>(() => versions.ApplyAsync(
+            draft.Id, new ApplyTargetPlanVersionRequest(new string('a', 501)), f.UserId, CancellationToken.None));
+        var applied = await versions.ApplyAsync(
+            draft.Id, new ApplyTargetPlanVersionRequest(new string('a', 500)), f.UserId, CancellationToken.None);
+        Assert.Equal("APPLIED", applied.Status);
+    }
+
+    [Fact]
+    public async Task SaveCells_YearDownToTheClosedMonths_LeavesZeroForTheRest_AndNotLower()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
+        await LockMonthsAsync(f, year, 1, 2, 3, 4, 5, 6); // 250 of the 600 is closed
+        var versions = Versions(f);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "V"), f.UserId, CancellationToken.None);
+        Task<TargetPlanVersionDetailDto> Year(decimal value) => versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+            [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "YEAR", 1, value)]), f.UserId, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ValidationException>(() => Year(249m));
+        var dept = Assert.Single((await Year(250m)).Kpis).Departments.Single(d => d.DepartmentId == deptA);
+
+        Assert.Equal(250m, dept.Year.Value);
+        Assert.All(dept.Months.Skip(6), m => Assert.Equal(0m, m.Value));
+    }
+
+    [Fact]
+    public async Task Revision_ConfirmingAgainWhileWaiting_CountsOnce_AndTheNewestSplitTakesEffect()
+    {
+        var f = await CreateAsync();
+        var (year, deptA, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
+        var empA = await EmployeeTargetAsync(f, deptA, [50m, 75m, 75m, 100m]);
+        var second = await EmployeeTargetAsync(f, deptA, [50m, 75m, 75m, 100m], await NewEmployeeAsync(f, deptA));
+        var empB = await EmployeeTargetAsync(f, deptB, [100m, 100m, 100m, 100m]);
+        var versions = Versions(f);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Dời Q4"), f.UserId, CancellationToken.None);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+        [
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
+        ]), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        Task<EmployeeRevisionDto> ConfirmA(decimal first, decimal other) => versions.ConfirmRevisionAsync(
+            new ConfirmEmployeeRevisionRequest(deptA, draft.Id,
+                [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [first]), new EmployeeRevisionRowInput(f.NonRatioKpiId, second, [other])]),
+            f.UserId, CancellationToken.None);
+
+        Assert.Equal(1, (await ConfirmA(90m, 90m)).ConfirmedCount);
+        Assert.Equal(1, (await ConfirmA(100m, 80m)).ConfirmedCount);
+        await versions.ConfirmRevisionAsync(
+            new ConfirmEmployeeRevisionRequest(deptB, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empB, [120m])]), f.UserId, CancellationToken.None);
+
+        f.Db.ChangeTracker.Clear();
+        var years = await f.Db.TargetAssignments
+            .Where(t => (t.EmployeeId == empA || t.EmployeeId == second) && t.SplitDimension == TargetSplitDimension.Org)
+            .ToDictionaryAsync(t => t.EmployeeId!.Value, t => t.TargetValue);
+        Assert.Equal((300m, 280m), (years[empA], years[second]));
+    }
+
+    [Fact]
     public async Task Revision_EmployeesChangedAfterConfirming_SendsTheDepartmentBackToWaiting()
     {
         var f = await CreateAsync();
         var (year, deptA, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
         var empA = await EmployeeTargetAsync(f, deptA, [100m, 150m, 150m, 200m]);
         var empB = await EmployeeTargetAsync(f, deptB, [100m, 100m, 100m, 100m]);
-        var versions = Versions(f);
+        var notifier = new RecordingNotifier();
+        var versions = Versions(f, notifier);
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Dời Q4"), f.UserId, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
         [
@@ -229,23 +356,12 @@ public sealed partial class TargetSetupServiceTests
             new ConfirmEmployeeRevisionRequest(deptB, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [120m])]), f.UserId, CancellationToken.None));
 
         // department A gives the KPI to a second employee after confirming: its split is no longer complete
-        var newcomer = new Employee
-        {
-            Id = Guid.NewGuid(),
-            EmployeeCode = "YPNEW",
-            FullName = "Newcomer",
-            Email = "yp-new@test.com",
-            DepartmentId = deptA,
-            Status = EmployeeStatus.Active,
-            LastSyncAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        };
-        f.Db.Employees.Add(newcomer);
-        await f.Db.SaveChangesAsync();
-        await EmployeeTargetAsync(f, deptA, [0m, 0m, 0m, 0m], newcomer.Id);
+        await EmployeeTargetAsync(f, deptA, [0m, 0m, 0m, 0m], await NewEmployeeAsync(f, deptA));
+        var manager = await BranchManagerAsync(f, f.BranchId);
         var result = await versions.ConfirmRevisionAsync(
             new ConfirmEmployeeRevisionRequest(deptB, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empB, [120m])]), f.UserId, CancellationToken.None);
 
+        Assert.Contains("phải chia lại", Assert.Single(notifier.Drafts, d => d.RecipientEmployeeId == manager).Body, StringComparison.Ordinal);
         Assert.Equal(("CONFIRMED", 1), (result.Status, result.ConfirmedCount));
         var again = (await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!;
         Assert.Equal("WAITING", again.Status);
@@ -389,6 +505,9 @@ public sealed partial class TargetSetupServiceTests
         Assert.False(await f.Db.TargetPlanVersions.AnyAsync(v => v.Id == draft.Id));
         Assert.False(await f.Db.TargetPlanVersionDepartments.AnyAsync(d => d.VersionId == draft.Id));
         Assert.Null(await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None));
+        // a manager who still has the page open and confirms now
+        await Assert.ThrowsAsync<NotFoundException>(() => versions.ConfirmRevisionAsync(
+            new ConfirmEmployeeRevisionRequest(deptA, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [180m])]), f.UserId, CancellationToken.None));
         var next = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Làm lại"), f.UserId, CancellationToken.None);
         Assert.Equal("DRAFT", next.Status);
     }
@@ -493,6 +612,24 @@ public sealed partial class TargetSetupServiceTests
         return year.Id;
     }
 
+    private static async Task<Guid> NewEmployeeAsync(Fixture f, Guid departmentId)
+    {
+        var id = Guid.NewGuid();
+        f.Db.Employees.Add(new Employee
+        {
+            Id = id,
+            EmployeeCode = "YPNEW",
+            FullName = "Newcomer",
+            Email = "yp-new@test.com",
+            DepartmentId = departmentId,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await f.Db.SaveChangesAsync();
+        return id;
+    }
+
     /// <summary>An ACTIVE employee year with 4 quarter rows under the department-year of the KPI.</summary>
     private static async Task<Guid> EmployeeTargetAsync(Fixture f, Guid departmentId, decimal[] quarters, Guid? employeeId = null)
     {
@@ -562,7 +699,35 @@ public sealed partial class TargetSetupServiceTests
         await f.Db.SaveChangesAsync();
     }
 
-    private static TargetPlanVersionService Versions(Fixture f) => new(
+    private static TargetPlanVersionService Versions(Fixture f, RecordingNotifier? notifier = null) => new(
         new UnitOfWork(f.Db), f.Db, new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(),
-        new RecordingNotifier(), new NoOpDepartmentService());
+        notifier ?? new RecordingNotifier(), new NoOpDepartmentService());
+
+    /// <summary>An active employee of <paramref name="departmentId"/> in the branch manager position.</summary>
+    private static async Task<Guid> BranchManagerAsync(Fixture f, Guid departmentId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var position = await f.Db.JobPositions.FirstOrDefaultAsync(p => p.Code == JobPositionCodes.BranchManager);
+        if (position is null)
+        {
+            position = new JobPosition { Id = Guid.NewGuid(), Code = JobPositionCodes.BranchManager, Title = "BM", Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
+            f.Db.JobPositions.Add(position);
+        }
+
+        var id = Guid.NewGuid();
+        f.Db.Employees.Add(new Employee
+        {
+            Id = id,
+            EmployeeCode = $"BM{id:N}"[..12],
+            FullName = "Branch Manager",
+            Email = $"{id:N}@test.com",
+            DepartmentId = departmentId,
+            JobPositionId = position.Id,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = now,
+            UpdatedAt = now,
+        });
+        await f.Db.SaveChangesAsync();
+        return id;
+    }
 }

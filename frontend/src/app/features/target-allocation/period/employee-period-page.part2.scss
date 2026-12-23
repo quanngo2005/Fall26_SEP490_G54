@@ -130,6 +130,25 @@ thead th {
     font-weight: 700;
   }
 }
+.message {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #e3f5e8;
+  color: #047857;
+  font-size: 13px;
+  &[data-kind='error'] {
+    background: #fde7e6;
+    color: #b42318;
+  }
+}
+.cell[aria-invalid] {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
 .cell {
   width: 90px;
   padding: 4px 6px;

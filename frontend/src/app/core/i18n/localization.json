@@ -3077,7 +3077,7 @@
           "month": "Tháng {n}/{year}",
           "kpis": "KPI chuyển",
           "nothing": "Nhân viên này không còn chỉ tiêu cộng dồn nào để chuyển từ tháng đã chọn.",
-          "notMoved": "không chuyển (KPI trung bình / tỷ lệ)",
+          "notMoved": "Không chuyển (KPI trung bình / tỷ lệ): {kpis}",
           "receivers": "Người nhận",
           "noReceivers": "Không có đồng nghiệp nào phụ trách các KPI đã chọn.",
           "secondary": "Chỉ tiêu phụ của người chuyển đi",
@@ -3197,6 +3197,7 @@
           "open": "Chưa xong",
           "done": "Đã xong"
         },
+        "shownEmployees": "{n}/{total} nhân viên",
         "bmChange": {
           "title": "Chi nhánh đã đổi chỉ tiêu {kpi} của phòng",
           "body": "{from} → {to}, nhân viên đang nhận {total}",
@@ -3791,7 +3792,7 @@
         "publishInvalidState": "Chỉ tiêu năm này đã được phát hành hoặc không còn ở trạng thái nháp.",
         "publishFailed": "Không phát hành được. Vui lòng thử lại.",
         "confirmTitle": "Phát hành chỉ tiêu?",
-        "confirmBody": "Toàn bộ chỉ tiêu năm, quý của chi nhánh và của các phòng sẽ được áp dụng. Thao tác này không hoàn tác được.",
+        "confirmBody": "Toàn bộ chỉ tiêu năm, quý, tháng của chi nhánh và của các phòng sẽ được áp dụng. Thao tác này không hoàn tác được.",
         "confirmCancel": "Hủy",
         "confirmAccept": "Phát hành"
       },
@@ -6461,6 +6462,7 @@
         "backToTargets": "Về mục tiêu",
         "assignBannerTitle": "Trưởng phòng đã giao {count} chỉ tiêu năm nay",
         "reconfirmBannerTitle": "Trưởng phòng đã sửa {count} KPI",
+        "reconfirmBannerAny": "Trưởng phòng đã sửa chỉ tiêu",
         "feedbackHint": "Góp ý nếu cần rồi xác nhận.",
         "generalFeedback": "Góp ý chung",
         "confirmN": "Xác nhận {count} chỉ tiêu",
@@ -6731,6 +6733,7 @@
           "appliedDone": "Đã áp dụng phiên bản. Số mới đã có hiệu lực.",
           "pendingDone": "Đã gửi phiên bản. Chờ trưởng phòng các phòng đã chia cho nhân viên xác nhận.",
           "waitingTitle": "Chờ trưởng phòng xác nhận",
+          "toConfirmTitle": "Phòng phải xác nhận sau khi áp dụng",
           "remind": "Nhắc",
           "reminded": "Đã gửi nhắc trưởng phòng."
         },
@@ -6750,6 +6753,13 @@
           "all": "Tất cả",
           "open": "Chưa xong",
           "suggested": "Có gợi ý"
+        },
+        "filters": {
+          "group": "Nhóm",
+          "unit": "Phòng",
+          "all": "Tất cả",
+          "clear": "Bỏ lọc",
+          "shown": "{n}/{total} KPI"
         },
         "compareTwoYears": "So với {year}",
         "expandAll": "Mở tất cả",
@@ -6835,7 +6845,8 @@
           "unknownName": "Công thức: không có \"{name}\".",
           "missingValue": "Công thức: {name} chưa có số.",
           "syntax": "Công thức sai cú pháp.",
-          "invalid": "Giá trị không hợp lệ."
+          "invalid": "Giá trị không hợp lệ.",
+          "overPercent": "KPI tính theo %: tối đa 100."
         },
         "headcount": "{n} nhân sự",
         "removeKpi": "Bỏ {kpi} khỏi năm",
@@ -6854,13 +6865,14 @@
         "nextPublish": "Phát hành",
         "monthStep": {
           "saved": "Đã lưu chỉ tiêu tháng ({n} quý).",
-          "missingTitle": "Số dòng chưa chia tháng xong",
+          "missingTitle": "Số KPI chưa chia tháng xong",
           "cleared": "Đã xoá số của {n} tháng, giữ nguyên số quý.",
           "formulaHint": "Số, hoặc =QUY*30%",
           "formulaHelp": "Công thức bắt đầu bằng \"=\". QUY = số quý của tháng đó. 3 tháng được lưu khi cộng lại bằng số quý.",
           "quarterAria": "Chọn quý",
           "quarterOption": "Quý {n}",
           "lockedLegend": "Tháng đã khoá (chỉ xem)",
+          "clear": "Xoá tháng",
           "clearCount": "Xoá tháng ({n})",
           "clearScopeCount": "Xoá tháng ({n}) · {name}",
           "estimated": "Mục tiêu quý chia 3 (năm đó chưa chia tháng)",
@@ -6945,7 +6957,8 @@
             "VALIDATION_ERROR": "File không hợp lệ: chỉ nhận .xlsx, không rỗng, tối đa 10 MB."
           },
           "limits": "File .xlsx, tối đa 10 MB.",
-          "removeOthers": "Bỏ {n} KPI không được giao khỏi kế hoạch"
+          "removeOthers": "Bỏ {n} KPI không được giao khỏi kế hoạch: {kpis}",
+          "overwrites": "{n} KPI đang có số khác, sẽ được thay bằng số trong file"
         },
         "giveKpi": {
           "title": "Thêm KPI cho {name}",
@@ -9475,7 +9488,7 @@
           "month": "Month {n}/{year}",
           "kpis": "KPIs to move",
           "nothing": "This employee has no cumulative target left to move from the chosen month.",
-          "notMoved": "not moved (average / ratio KPI)",
+          "notMoved": "Not moved (average / ratio KPIs): {kpis}",
           "receivers": "Receivers",
           "noReceivers": "No colleague is responsible for the chosen KPIs.",
           "secondary": "Secondary targets of the leaver",
@@ -9595,6 +9608,7 @@
           "open": "Not done",
           "done": "Done"
         },
+        "shownEmployees": "{n}/{total} employees",
         "bmChange": {
           "title": "The branch changed the department target of {kpi}",
           "body": "{from} → {to}, employees now have {total}",
@@ -10189,7 +10203,7 @@
         "publishInvalidState": "This yearly target is already published or no longer a draft.",
         "publishFailed": "Could not publish. Please try again.",
         "confirmTitle": "Publish the targets?",
-        "confirmBody": "All branch and department yearly and quarterly targets will become active. This cannot be undone.",
+        "confirmBody": "All branch and department yearly, quarterly and monthly targets will become active. This cannot be undone.",
         "confirmCancel": "Cancel",
         "confirmAccept": "Publish"
       },
@@ -13302,6 +13316,7 @@
         "backToTargets": "Back to targets",
         "assignBannerTitle": "Your manager assigned {count} targets this year",
         "reconfirmBannerTitle": "Your manager changed {count} KPIs",
+        "reconfirmBannerAny": "Your manager changed your targets",
         "feedbackHint": "Leave feedback if needed, then confirm.",
         "generalFeedback": "General feedback",
         "confirmN": "Confirm {count} targets",
@@ -13572,6 +13587,7 @@
           "appliedDone": "The version is applied. The new numbers are in effect.",
           "pendingDone": "The version was sent. Waiting for the managers of departments that split targets to employees.",
           "waitingTitle": "Waiting for department managers",
+          "toConfirmTitle": "Departments that will have to confirm",
           "remind": "Remind",
           "reminded": "The manager was reminded."
         },
@@ -13591,6 +13607,13 @@
           "all": "All",
           "open": "To do",
           "suggested": "Suggested"
+        },
+        "filters": {
+          "group": "Group",
+          "unit": "Department",
+          "all": "All",
+          "clear": "Clear filters",
+          "shown": "{n}/{total} KPIs"
         },
         "compareTwoYears": "vs {year}",
         "expandAll": "Expand all",
@@ -13676,7 +13699,8 @@
           "unknownName": "Formula: \"{name}\" does not exist.",
           "missingValue": "Formula: {name} has no number.",
           "syntax": "The formula is not valid.",
-          "invalid": "Invalid value."
+          "invalid": "Invalid value.",
+          "overPercent": "A percentage KPI takes 100 at most."
         },
         "headcount": "{n} staff",
         "removeKpi": "Remove {kpi} from the year",
@@ -13695,13 +13719,14 @@
         "nextPublish": "Publish",
         "monthStep": {
           "saved": "Saved monthly targets ({n} quarters).",
-          "missingTitle": "Rows not split by month yet",
+          "missingTitle": "KPIs not split by month yet",
           "cleared": "Cleared {n} months; the quarter numbers stay.",
           "formulaHint": "Number, or =QUY*30%",
           "formulaHelp": "Formulas start with \"=\". QUY = the quarter of that month. The 3 months are saved once they add up to the quarter.",
           "quarterAria": "Select quarter",
           "quarterOption": "Quarter {n}",
           "lockedLegend": "Locked month (read-only)",
+          "clear": "Clear months",
           "clearCount": "Clear months ({n})",
           "clearScopeCount": "Clear months ({n}) · {name}",
           "estimated": "Quarter target divided by 3 (that year was not split by month)",
@@ -13786,7 +13811,8 @@
             "VALIDATION_ERROR": "Invalid file: only non-empty .xlsx files up to 10 MB are accepted."
           },
           "limits": "An .xlsx file, 10 MB at most.",
-          "removeOthers": "Remove the {n} KPIs without a target from the plan"
+          "removeOthers": "Remove the {n} KPIs without a target from the plan: {kpis}",
+          "overwrites": "{n} KPIs already have another number, which the file replaces"
         },
         "giveKpi": {
           "title": "Add KPIs to {name}",

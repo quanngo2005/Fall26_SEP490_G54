@@ -95,6 +95,10 @@ export function fromInput(text: string, unit: string, money: MoneyUnit): number 
   return isMoneyUnit(unit) ? Math.round(scaled) : Math.round(scaled * 1e4) / 1e4;
 }
 
+/** A KPI measured in percent cannot aim above 100, typed or imported. */
+export const isOverPercent = (value: number | null, unit: string): boolean =>
+  unit.trim() === '%' && value !== null && value > 100;
+
 export const isFormula = (text: string): boolean =>
   /^\s*=/.test(text) || /^\s*[+-]\s*\d+([.,]\d+)?\s*%\s*$/.test(text);
 

@@ -12,6 +12,7 @@ import {
   YearPlanSummary,
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
+import { NotificationService } from '../../../core/notification.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { ActionIconComponent } from '../../../shared/ui';
 import { fetchAllPages } from '../../../core/period.utils';
@@ -51,6 +52,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   private readonly api = inject(TargetPlanService);
   private readonly departmentApi = inject(DepartmentService);
   private readonly router = inject(Router);
+  private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly loading = signal(true);
@@ -94,6 +96,9 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
 
   ngOnInit(): void {
     this.load();
+    this.notifications.targetChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refresh());
   }
 
   protected load(): void {

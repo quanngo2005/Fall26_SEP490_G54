@@ -19,6 +19,7 @@ const preview = (valid: number, invalid: number): TargetImportPreview => ({
     update: 0,
     unchanged: 0,
     notAssigned: 0,
+    overwritten: 0,
   },
   quarterRatios: { q1: null, q2: null, q3: null, q4: null },
   kpisNotInFile: [],
@@ -112,6 +113,23 @@ describe('PlanFileComponent', () => {
     fixture.detectChanges();
     expect(page.querySelector('.rows')).toBeNull();
     expect(blocked.at(-1)).toBeFalse();
+  });
+
+  it('names the KPIs that leave the plan and warns of the numbers it replaces', () => {
+    const result = preview(20, 0);
+    result.summary.overwritten = 2;
+    result.kpisNotInFile = ['A', 'B', 'C', 'D', 'E'].map((code) => ({
+      kpiCode: `KPI_${code}`,
+      kpiName: code,
+      hasTypedNumbers: false,
+    }));
+    targets.importPreview.and.returnValue(of(result));
+    pick('a.xlsx');
+
+    expect(page.querySelector('.others')?.textContent).toContain(
+      'Bỏ 5 KPI không được giao khỏi kế hoạch: KPI_A, KPI_B, KPI_C, KPI_D, +1',
+    );
+    expect(page.querySelector('.replaces')?.textContent).toContain('2 KPI đang có số khác');
   });
 
   it('says why a file, a check or the template failed', () => {

@@ -107,6 +107,7 @@ export class PlanYearComponent extends PlanStep {
             ? [
                 ...this.store
                   .deptCells(k)
+                  .filter((d) => this.listed(d.departmentId))
                   .map((d) => ({ id: childId(k, d.departmentId), level: 2 as const })),
                 ...(this.store.canShape() ? [slotRow('actions', k.kpiId)] : []),
               ]
@@ -219,7 +220,7 @@ export class PlanYearComponent extends PlanStep {
   /** Numbers the button of a KPI clears: the picked department only, else every department. */
   protected kpiClear(kpi: PlanKpi): YearClear {
     const t = this.localization.targetPlan;
-    const department = this.pickedUnit(kpi.kpiId);
+    const department = this.targetUnit(kpi.kpiId);
     return {
       cells: this.store
         .deptCells(kpi)
@@ -231,7 +232,7 @@ export class PlanYearComponent extends PlanStep {
     };
   }
 
-  /** Numbers the button of a department (or the branch) clears: the picked KPI only, else every KPI. */
+  /** Numbers the button of a department (or the branch) clears: the picked KPI only, else every KPI listed. */
   protected scopeClear(department: string): YearClear {
     const t = this.localization.targetPlan;
     const branch = department === BRANCH;
@@ -239,7 +240,10 @@ export class PlanYearComponent extends PlanStep {
       ? this.store.kpis().find((k) => k.kpiId === this.picked())
       : this.store.kpis().find((k) => k.kpiId === this.pickedKpiId(department));
     return {
-      cells: this.kpisOfScope(department)
+      cells: (branch
+        ? this.branchKpis()
+        : this.kpisOfScope(department).filter((k) => this.inGroup(k))
+      )
         .filter((k) => (!picked || k === picked) && this.yearValue(k, department) !== null)
         .map((k) => clearing(k, branch ? null : department)),
       label: picked ? t.clearYearScope.replace('{name}', picked.code) : t.clearNumbers,

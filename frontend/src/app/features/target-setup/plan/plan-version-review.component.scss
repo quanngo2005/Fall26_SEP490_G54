@@ -75,6 +75,19 @@ tr.warn {
   }
 }
 
+.message {
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: #e3f5e8;
+  color: #047857;
+  font-size: 13px;
+  &[data-kind='error'] {
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+}
+
 .reason {
   display: grid;
   gap: 4px;

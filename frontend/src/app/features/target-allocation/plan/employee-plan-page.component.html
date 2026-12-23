@@ -183,102 +183,90 @@
 
         @if (step() !== 'review') {
           <div class="toolbar">
-            <input
-              class="input search"
-              type="search"
+            <app-plan-filters
               [placeholder]="t.searchPlaceholder"
-              [attr.aria-label]="t.searchPlaceholder"
-              [value]="query()"
-              (input)="query.set($any($event.target).value)"
+              [segments]="segments()"
+              [groups]="groups()"
+              [units]="units()"
+              [unitLabel]="t.col.employee"
+              [result]="filtered()"
+              [(query)]="query"
+              [status]="filter()"
+              (statusChange)="setFilter($event)"
+              [(group)]="group"
+              [(unit)]="unit"
             />
-            <div class="segments" role="radiogroup" [attr.aria-label]="tp.filterAria">
-              @for (seg of segments(); track seg.id) {
-                <button
-                  type="button"
-                  role="radio"
-                  [attr.aria-checked]="filter() === seg.id"
-                  [class.on]="filter() === seg.id"
-                  (click)="filter.set(seg.id)"
-                >
-                  {{seg.label}}
-                  <span [class.rdot]="seg.id === 'open' && seg.n > 0" class="n">{{seg.n}}</span>
-                </button>
-              }
-            </div>
-            <button
-              type="button"
-              class="tb is-icon"
-              [attr.aria-label]="tp.expandAll"
-              [attr.title]="tp.expandAll"
-              (click)="expandAll()"
-            >
-              <app-action-icon name="expand" />
-            </button>
-            <button
-              type="button"
-              class="tb is-icon"
-              [attr.aria-label]="tp.collapseAll"
-              [attr.title]="tp.collapseAll"
-              (click)="collapseAll()"
-            >
-              <app-action-icon name="collapse" />
-            </button>
-            <span class="grow"></span>
-            <button
-              type="button"
-              class="tb"
-              [class.on]="menu() === 'suggest'"
-              [attr.aria-expanded]="menu() === 'suggest'"
-              (click)="toggleMenu('suggest')"
-            >
-              <app-action-icon name="suggest" /> {{tp.suggest}}
-            </button>
-            @if (suggestedCount()) {
-              <button type="button" class="tb" (click)="clearSuggested()">
-                <app-action-icon name="delete" />
-                {{tp.clearSuggestedCount.replace('{n}', '' + suggestedCount())}}
-              </button>
-            }
-            @if (!store.isSent()) {
-              <button type="button" class="tb" (click)="secondaryOpen.set(true)">
-                <app-action-icon name="layers" />
-                {{localization.employeePlan.secondary.open}}
-              </button>
-            }
-            <button
-              type="button"
-              class="tb is-icon"
-              [disabled]="!store.canUndo()"
-              [attr.aria-label]="tp.undo"
-              [attr.title]="tp.undo"
-              (click)="store.undo()"
-            >
-              <app-action-icon name="undo" />
-            </button>
-            <span class="menu-anchor">
+            <div class="tools">
               <button
                 type="button"
                 class="tb"
-                [attr.aria-expanded]="menu() === 'display'"
-                (click)="toggleMenu('display')"
+                [class.on]="menu() === 'suggest'"
+                [attr.aria-expanded]="menu() === 'suggest'"
+                (click)="toggleMenu('suggest')"
               >
-                <app-action-icon name="coin" /> {{tp.money[store.prefs().money]}}
+                <app-action-icon name="suggest" /> {{tp.suggest}}
+                <i class="chevron" aria-hidden="true"></i>
               </button>
-              @if (menu() === 'display') {
-                <div class="menu" role="dialog" [attr.aria-label]="tp.display">
-                  <label>
-                    {{tp.moneyUnit}}
-                    <select class="select" (change)="setMoney($any($event.target).value)">
-                      @for (u of moneyUnits; track u) {
-                        <option [value]="u" [selected]="store.prefs().money === u">
-                          {{tp.money[u]}}
-                        </option>
-                      }
-                    </select>
-                  </label>
-                </div>
+              @if (suggestedCount()) {
+                <button
+                  type="button"
+                  class="tb shrinks"
+                  [attr.title]="tp.clearSuggestedCount.replace('{n}', '' + suggestedCount())"
+                  (click)="clearSuggested()"
+                >
+                  <app-action-icon name="delete" />
+                  <span>{{tp.clearSuggested}}</span>
+                </button>
               }
-            </span>
+              @if (!store.isSent()) {
+                <button type="button" class="tb" (click)="secondaryOpen.set(true)">
+                  <app-action-icon name="layers" />
+                  {{localization.employeePlan.secondary.open}}
+                </button>
+              }
+              <button
+                type="button"
+                class="tb is-icon"
+                [disabled]="!store.canUndo()"
+                [attr.aria-label]="tp.undo"
+                [attr.title]="tp.undo"
+                (click)="store.undo()"
+              >
+                <app-action-icon name="undo" />
+              </button>
+              <span class="menu-anchor">
+                <button
+                  type="button"
+                  class="tb"
+                  [attr.aria-expanded]="menu() === 'display'"
+                  (click)="toggleMenu('display')"
+                >
+                  <app-action-icon name="expand" /> {{tp.display}}
+                  <i class="chevron" aria-hidden="true"></i>
+                </button>
+                @if (menu() === 'display') {
+                  <div class="menu" role="dialog" [attr.aria-label]="tp.display">
+                    <label class="row">
+                      {{tp.moneyUnit}}
+                      <select class="select" (change)="setMoney($any($event.target).value)">
+                        @for (u of moneyUnits; track u) {
+                          <option [value]="u" [selected]="store.prefs().money === u">
+                            {{tp.money[u]}}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                    <hr />
+                    <button type="button" role="menuitem" (click)="expandAll()">
+                      <app-action-icon name="expand" /> {{tp.expandAll}}
+                    </button>
+                    <button type="button" role="menuitem" (click)="collapseAll()">
+                      <app-action-icon name="collapse" /> {{tp.collapseAll}}
+                    </button>
+                  </div>
+                }
+              </span>
+            </div>
           </div>
           @if (menu() === 'suggest') {
             <div class="suggest-strip" role="group" [attr.aria-label]="tp.suggest">
@@ -334,6 +322,8 @@
             [view]="view()"
             [query]="query()"
             [filter]="filter()"
+            [group]="group()"
+            [unit]="unit()"
             (notify)="onNotify($event)"
             (transfer)="openTransfer($event)"
           />
@@ -344,10 +334,7 @@
             />
           }
         } @else {
-          <app-employee-plan-review
-            (goStep)="goTo($event)"
-            (goKpi)="query.set($event.code); filter.set('all'); goTo($event.step)"
-          />
+          <app-employee-plan-review (goStep)="goTo($event)" (goKpi)="showKpi($event)" />
         }
       }
     </main>

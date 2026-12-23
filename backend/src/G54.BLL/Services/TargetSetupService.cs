@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -1258,6 +1259,8 @@ public sealed partial class TargetSetupService(
                 statusCode: 422);
         }
 
+        List<Guid> coveredDeptIds = [];
+
         // 4. In ONE transaction: set all rows to Active and ApprovedAt = now
         await uow.ExecuteInTransactionAsync(async ct =>
         {
@@ -1291,6 +1294,7 @@ public sealed partial class TargetSetupService(
                     && branchYearIds.Contains(t.ParentAssignmentId.Value))
                 .ToListAsync(ct);
 
+            coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
             var deptYearIds = orgChildren.Select(r => r.Id).ToHashSet();
 
             // Get all PERIOD grandchildren (dept-quarter rows)
@@ -1408,37 +1412,37 @@ public sealed partial class TargetSetupService(
                     oldValue: null, newValue: row.TargetValue, basis: "MANUAL",
                     departmentId: row.DepartmentId, year: year, cancellationToken: ct);
             }
-
-            var coveredDeptIds = orgChildren.Select(r => r.DepartmentId!.Value).Distinct().ToList();
-            var deptNotifyDrafts = new List<NotificationDraft>();
-            foreach (var deptId in coveredDeptIds)
-            {
-                try
-                {
-                    var detail = await departmentService.GetDepartmentAsync(userId, deptId, ct);
-                    if (detail.Manager is not null)
-                    {
-                        deptNotifyDrafts.Add(new NotificationDraft(
-                            detail.Manager.Id,
-                            NotificationType.TargetRevised,
-                            "Chỉ tiêu phòng ban đã được phát hành",
-                            $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
-                            NotificationSeverity.Important,
-                            NotificationRelatedType.Target,
-                            null));
-                    }
-                }
-                catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
-                {
-                    // Department resolution is best-effort for this notification; never block the publish on it.
-                }
-            }
-
-            if (deptNotifyDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(deptNotifyDrafts, ct);
-            }
         }, cancellationToken);
+
+        // told after the commit, so a screen that reloads on the notification reads the published numbers
+        var deptNotifyDrafts = new List<NotificationDraft>();
+        foreach (var deptId in coveredDeptIds)
+        {
+            try
+            {
+                var detail = await departmentService.GetDepartmentAsync(userId, deptId, cancellationToken);
+                if (detail.Manager is not null)
+                {
+                    deptNotifyDrafts.Add(new NotificationDraft(
+                        detail.Manager.Id,
+                        NotificationType.TargetRevised,
+                        "Chỉ tiêu phòng ban đã được phát hành",
+                        $"Chỉ tiêu KPI năm {year} của phòng {detail.Name} đã được phát hành. Vui lòng phân bổ chỉ tiêu nhân viên.",
+                        NotificationSeverity.Important,
+                        NotificationRelatedType.Target,
+                        deptId));
+                }
+            }
+            catch (Exception ex) when (ex is NotFoundException or ForbiddenException)
+            {
+                // Department resolution is best-effort for this notification; never block the publish on it.
+            }
+        }
+
+        if (deptNotifyDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(deptNotifyDrafts, cancellationToken);
+        }
 
         // 6. Load updated counts and return result
         var now2 = DateTimeOffset.UtcNow;
@@ -2013,23 +2017,25 @@ public sealed partial class TargetSetupService(
                     basis: "MANUAL", employeeId: row.EmployeeId, departmentId: departmentId, year: year,
                     cancellationToken: ct);
             }
-
-            // D20: persist a notification for every employee newly covered by this publish.
-            var publishDrafts = coveredEmployeeIds
-                .Select(employeeId => new NotificationDraft(
-                    employeeId,
-                    NotificationType.TargetRevised,
-                    "Chỉ tiêu năm đã được phát hành",
-                    $"Chỉ tiêu KPI năm {year} của bạn đã được phát hành. Vui lòng xác nhận.",
-                    NotificationSeverity.Important,
-                    NotificationRelatedType.Target,
-                    null))
-                .ToList();
-            if (publishDrafts.Count > 0)
-            {
-                await notifier.TryPublishAsync(publishDrafts, ct);
-            }
         }, cancellationToken);
+
+        // D20: persist a notification for every employee newly covered by this publish.
+        var publishDrafts = allEmployeeYearRows.Select(r => r.EmployeeId!.Value).Distinct()
+            .Select(employeeId => new NotificationDraft(
+                employeeId,
+                NotificationType.TargetRevised,
+                "Chỉ tiêu năm đã được phát hành",
+                $"Chỉ tiêu KPI năm {year} của bạn đã được phát hành. Vui lòng xác nhận.",
+                NotificationSeverity.Important,
+                NotificationRelatedType.Target,
+                null))
+            .ToList();
+        if (publishDrafts.Count > 0)
+        {
+            await notifier.TryPublishAsync(publishDrafts, cancellationToken);
+        }
+
+        await NotifyBranchOfSplitAsync(departmentId, year, cancellationToken);
 
         return new PublishEmployeesResultDto(
             PublishedAt: DateTimeOffset.UtcNow,
@@ -2037,6 +2043,31 @@ public sealed partial class TargetSetupService(
             Year: year,
             EmployeeYearCount: allEmployeeYearRows.Count,
             EmployeeQuarterCount: allEmployeeQuarterRows.Count);
+    }
+
+    /// <summary>Tells the branch managers that a department gave its targets to its employees.</summary>
+    private async Task NotifyBranchOfSplitAsync(Guid departmentId, int year, CancellationToken cancellationToken)
+    {
+        var department = await uow.Departments.Query(false).AsNoTracking()
+            .Where(d => d.Id == departmentId)
+            .Select(d => new { d.Name, d.ParentDepartmentId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (department?.ParentDepartmentId is not { } branchId)
+        {
+            return;
+        }
+
+        var managers = await NotificationRecipients.ManagersOfBranchAsync(uow.Employees.Query(false), branchId, cancellationToken);
+        await notifier.TryPublishAsync(
+            managers.Select(id => new NotificationDraft(
+                id,
+                NotificationType.TargetRevised,
+                $"{department.Name} đã giao chỉ tiêu cho nhân viên",
+                $"Chỉ tiêu năm {year} của phòng đã được chia đủ và gửi cho nhân viên xác nhận.",
+                NotificationSeverity.Important,
+                NotificationRelatedType.Target,
+                branchId)).ToList(),
+            cancellationToken);
     }
 
     // =========================================================================
@@ -2112,6 +2143,8 @@ public sealed partial class TargetSetupService(
             {
                 throw new ValidationException("All allocation values must be >= 0.");
             }
+
+            TargetValueRules.EnsureValid(deptYear.KpiDefinition, empReq.Year);
 
             if (!eligibleEmployeeIds.Contains(empReq.EmployeeId))
             {
@@ -2384,7 +2417,7 @@ public sealed partial class TargetSetupService(
                     $"Vui lòng cân đối và phát hành chỉ tiêu nhân viên cho năm {year} của phòng {department.Name}.",
                     NotificationSeverity.Important,
                     NotificationRelatedType.Target,
-                    null)
+                    departmentId)
             ],
             cancellationToken);
 

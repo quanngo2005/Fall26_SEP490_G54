@@ -170,6 +170,25 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('.message')?.textContent).toContain('Đã lưu điều chỉnh 2 ô');
   });
 
+  it('marks a cell that is not a number and shows no total until it is right', () => {
+    create();
+    button('Điều chỉnh giao chỉ tiêu').click();
+    fixture.detectChanges();
+    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
+
+    type(cells[0], 'abc');
+    fixture.detectChanges();
+    expect(cells[0].getAttribute('aria-invalid')).toBe('true');
+    expect(cells[1].getAttribute('aria-invalid')).toBeNull();
+    expect(page.querySelector('.people')?.textContent).toContain('— / 12');
+
+    type(cells[0], '3');
+    type(cells[1], '9');
+    fixture.detectChanges();
+    expect(cells[0].getAttribute('aria-invalid')).toBeNull();
+    expect(page.querySelector('.people')?.textContent).toContain('12 / 12');
+  });
+
   it('shows rounded money with its unit in words and keeps the full number to edit', () => {
     create(
       period({

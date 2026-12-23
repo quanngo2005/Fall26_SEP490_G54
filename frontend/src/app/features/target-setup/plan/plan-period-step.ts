@@ -84,6 +84,7 @@ export abstract class PlanPeriodStep extends PlanStep {
     const departments = this.store
       .quarterScopes(kpi)
       .filter((s) => s !== null)
+      .filter((s) => this.listed(s))
       .map((s) => ({ id: childId(kpi, s), level: 2 as const }));
     return [
       row,
@@ -120,7 +121,7 @@ export abstract class PlanPeriodStep extends PlanStep {
 
   /** The "clear" button of a department. */
   protected departmentClear(department: string) {
-    const kpis = new Set(this.kpisOfScope(department));
+    const kpis = new Set(this.kpisOfScope(department).filter((k) => this.inGroup(k)));
     const scope = toScope(department);
     const count = this.clearCount(kpis, scope);
     return { count, label: this.clearLabel(count, null), run: () => this.clear(kpis, scope) };
@@ -131,7 +132,7 @@ export abstract class PlanPeriodStep extends PlanStep {
     const row = { id: ref };
     const kpi = this.kpiOf(row);
     const child = this.unitOf(row);
-    const department = child ?? this.pickedUnit(kpi.kpiId);
+    const department = child ?? this.targetUnit(kpi.kpiId);
     const scope = department ? toScope(department) : null;
     const kpis = new Set([kpi]);
     const cleared = department ? scope : undefined;

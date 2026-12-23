@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Models;
@@ -49,10 +50,27 @@ public sealed class GlobalExceptionHandler(
     private static string AlertKey(HttpContext httpContext, Exception exception)
         => $"{exception.GetType().Name}|{httpContext.Request.Method}|{(httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched"}";
 
+    /// <summary>
+    /// Two people changed the same targets at once: the database refuses the second write, because the parts no longer
+    /// add up to their parent or the row was just added. Nothing is wrong with the system; the caller has to read again.
+    /// </summary>
+    private static bool IsTargetRace(Exception exception)
+        => (exception as DbException ?? exception.InnerException as DbException) is { } error
+            && (error.SqlState == "P0001" && error.Message.Contains("must sum to parent target", StringComparison.Ordinal)
+                || error.SqlState == "23505" && error.Message.Contains("target_assignment", StringComparison.Ordinal));
+
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         var traceId = httpContext.TraceIdentifier;
         httpContext.Response.Headers[TraceIdMiddleware.TraceIdHeader] = traceId;
+
+        if (IsTargetRace(exception))
+        {
+            // the cause stays in the log: a race should be rare
+            LogUnhandledException(logger, httpContext.Request.Path, exception);
+            exception = new ConflictException(
+                "Chỉ tiêu vừa được sửa ở nơi khác nên thao tác chưa thực hiện. Tải lại trang rồi làm lại.", ErrorCodes.TargetInvalidState);
+        }
 
         if (exception is AppException appEx)
         {

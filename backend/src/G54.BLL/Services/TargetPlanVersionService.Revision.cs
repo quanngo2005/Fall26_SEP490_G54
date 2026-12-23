@@ -76,7 +76,7 @@ public sealed partial class TargetPlanVersionService
         }
 
         var department = await LoadManagedDepartmentAsync(request.DepartmentId, userId, cancellationToken);
-        var outcome = await uow.ExecuteInTransactionAsync(async ct =>
+        var (progress, outcome) = await uow.ExecuteInTransactionAsync(async ct =>
         {
             // one confirmation of a version at a time, so the last one sees every other department confirmed
             if (db.Database.IsRelational())
@@ -107,10 +107,12 @@ public sealed partial class TargetPlanVersionService
             confirmation.ConfirmedBy = userId;
             await db.SaveChangesAsync(ct);
 
-            return version.Departments.All(d => d.Status == TargetPlanVersionDepartmentStatuses.Confirmed)
-                ? await ApplyConfirmedAsync(version, plan, userId, ct)
-                : null;
+            var confirmed = new Confirmation(
+                version, version.Departments.Count(d => d.Status == TargetPlanVersionDepartmentStatuses.Confirmed), version.Departments.Count);
+            return (confirmed, confirmed.Done == confirmed.Total ? await ApplyConfirmedAsync(version, plan, userId, ct) : null);
         }, cancellationToken);
+
+        await NotifyBranchAsync(progress, outcome, department.Name, cancellationToken);
 
         if (outcome is not null)
         {
@@ -157,6 +159,9 @@ public sealed partial class TargetPlanVersionService
     }
 
     // ---------------------------------------------------------------- apply once everyone confirmed
+
+    /// <summary>How many of the changed departments have confirmed the version.</summary>
+    private sealed record Confirmation(TargetPlanVersion Version, int Done, int Total);
 
     /// <summary>Who to tell once the confirming transaction committed.</summary>
     private sealed record ApplyOutcome(TargetPlanVersion Version, bool Applied, List<Guid> Departments, HashSet<Guid> Employees);
@@ -210,6 +215,25 @@ public sealed partial class TargetPlanVersionService
         await ReconfirmAsync(employees, version.Year, now, ct);
         await uow.SaveChangesAsync(ct);
         return new ApplyOutcome(version, true, byDepartment.Keys.ToList(), employees);
+    }
+
+    /// <summary>Tells the branch managers that a department confirmed, and what became of the version.</summary>
+    private async Task NotifyBranchAsync(Confirmation progress, ApplyOutcome? outcome, string departmentName, CancellationToken ct)
+    {
+        var version = progress.Version;
+        var plan = $"Kế hoạch năm {version.Year}, phiên bản #{version.Number} \"{version.Name}\"";
+        var body = outcome switch
+        {
+            null => $"{plan}: {progress.Done}/{progress.Total} phòng đã xác nhận.",
+            { Applied: true } => $"{plan}: mọi phòng đã xác nhận, số mới đã có hiệu lực.",
+            _ => $"{plan}: có phòng đổi nhân viên nên phải chia lại, phiên bản chưa có hiệu lực.",
+        };
+        var managers = await NotificationRecipients.ManagersOfBranchAsync(db.Employees, version.BranchId, ct);
+        await notifier.TryPublishAsync(
+            managers.Select(id => new NotificationDraft(
+                id, NotificationType.TargetRevised, $"{departmentName} đã xác nhận chỉ tiêu", body,
+                NotificationSeverity.Important, NotificationRelatedType.Target, version.BranchId)).ToList(),
+            ct);
     }
 
     private async Task NotifyAppliedAsync(ApplyOutcome outcome, Guid userId, CancellationToken ct)

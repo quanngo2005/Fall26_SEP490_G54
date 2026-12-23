@@ -66,6 +66,9 @@ public sealed class BranchYearTargetRow
     /// <summary><c>CREATE</c>, <c>UPDATE</c>, <c>UNCHANGED</c>, <c>NOT_ASSIGNED</c> or <c>INVALID</c>.</summary>
     public string Action { get; set; } = "INVALID";
 
+    /// <summary>The number of the file takes the place of a different one already in the plan.</summary>
+    public bool Overwrites { get; set; }
+
     public List<ImportError> Errors { get; } = [];
 
     public List<ImportError> Warnings { get; } = [];

@@ -109,7 +109,7 @@
                 <div>
                   <strong>
                     {{b.kind === 'RECONFIRM'
-                        ? i18n.translate('targetEmp.reconfirmBannerTitle', { count: s.kpiCount })
+                        ? reconfirmTitle()
                         : i18n.translate('targetEmp.assignBannerTitle', { count: s.kpiCount })}}
                   </strong>
                   @if (b.kind !== 'CONFIRMED') {

@@ -11,6 +11,9 @@
 }
 
 .message {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
   margin: 0 0 12px;
   padding: 8px 12px;
   border-radius: 6px;

@@ -1,4 +1,7 @@
 .message {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
   margin: 0 0 12px;
   padding: 8px 12px;
   border-radius: 6px;
@@ -98,7 +101,7 @@ td {
   text-align: right;
 
   .input {
-    width: 100px;
+    width: 130px;
     text-align: right;
   }
 

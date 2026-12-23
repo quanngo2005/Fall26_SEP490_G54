@@ -1,19 +1,21 @@
 @let text = localization.targetPlan.version;
 <section class="review" [attr.aria-label]="text.impactTitle">
-  @if (message(); as m) {
+  @if (!impact() && message(); as m) {
     <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
   }
   @if (waiting().length > 0) {
     <section class="box">
-      <h3>{{text.waitingTitle}}</h3>
+      <h3>{{store.isDraft() ? text.toConfirmTitle : text.waitingTitle}}</h3>
       <ul>
         @for (d of waiting(); track d.departmentId) {
           <li>
             <span>{{d.name}}</span>
-            <button type="button" class="act" (click)="remind(d.departmentId)">
-              <app-action-icon name="bell" />
-              {{text.remind}}
-            </button>
+            @if (!store.isDraft()) {
+              <button type="button" class="act" (click)="remind(d.departmentId)">
+                <app-action-icon name="bell" />
+                {{text.remind}}
+              </button>
+            }
           </li>
         }
       </ul>
@@ -93,9 +95,12 @@
             class="input"
             rows="2"
             [value]="reason()"
-            (input)="reason.set($any($event.target).value)"
+            (input)="reason.set($any($event.target).value); message.set(null)"
           ></textarea>
         </label>
+        @if (message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
         <div class="actions">
           <button
             type="button"

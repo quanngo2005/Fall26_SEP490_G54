@@ -51,6 +51,8 @@ public sealed class BranchYearTargetImportDefinition(IUnitOfWork uow, IPermissio
         foreach (var row in rows)
         {
             row.Action = row.IsNotAssigned ? "NOT_ASSIGNED" : row.Errors.Count > 0 ? "INVALID" : Classify(row, context);
+            row.Overwrites = row.Action == "UPDATE"
+                && context.CurrentByKpiId[context.KpiByCode[row.KpiCode!].Id].ValueSource != TargetValueSources.Empty;
         }
 
         return (rows, context);

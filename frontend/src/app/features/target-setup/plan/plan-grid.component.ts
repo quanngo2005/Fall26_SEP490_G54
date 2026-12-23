@@ -89,10 +89,12 @@ export interface GridCell {
 /** Parsed input: a raw value (null clears) or an error message for the user. */
 export type GridParse = { value: number | null } | { error: string };
 
-/** A message for the page banner: `ok` for done actions, `error` for refused input. */
+/** A message for the page banner: `ok` for done actions, `error` for refused input, `clear` once that input is right. */
 export interface GridNotice {
-  kind: 'ok' | 'error';
+  kind: 'ok' | 'error' | 'clear';
   text: string;
+  /** The grid refused what was typed; nothing was lost, so leaving the step takes the message away. */
+  refused?: boolean;
 }
 
 export interface GridChange {
@@ -424,7 +426,7 @@ export class PlanGridComponent extends LocalizedComponent {
     const { r, c } = this.act();
     const x = this.cellAt(r, c);
     if (!x?.edit) {
-      this.notify.emit({ kind: 'error', text: this.localization.targetPlan.grid.readOnly });
+      this.refuse(this.localization.targetPlan.grid.readOnly);
       return;
     }
     this.editing.set({
@@ -492,6 +494,14 @@ export class PlanGridComponent extends LocalizedComponent {
     }
   }
 
+  /** The refused input the page still shows. */
+  private refused = '';
+
+  private refuse(text: string): void {
+    this.refused = text;
+    this.notify.emit({ kind: 'error', text, refused: true });
+  }
+
   /**
    * Parses texts and emits the changes that differ from the current values (recorded for Ctrl+Z). `done` ("{n} cells
    * pasted") is told first: what went wrong must stay on screen.
@@ -522,7 +532,10 @@ export class PlanGridComponent extends LocalizedComponent {
       this.notify.emit({ kind: 'ok', text: done.replace('{n}', `${changes.length}`) });
     }
     if (bad) {
-      this.notify.emit({ kind: 'error', text: firstError });
+      this.refuse(firstError);
+    } else if (this.refused) {
+      this.notify.emit({ kind: 'clear', text: this.refused });
+      this.refused = '';
     }
     if (changes.length) {
       this.undoStack.push(undo);
@@ -641,6 +654,8 @@ export class PlanGridComponent extends LocalizedComponent {
       if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
         event.preventDefault();
         this.editing.set({ ...current, text: current.text + event.key });
+      } else {
+        this.onEditorKey(event);
       }
       return;
     }

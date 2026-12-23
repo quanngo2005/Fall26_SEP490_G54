@@ -122,6 +122,8 @@ Các sự kiện **đã có** thông báo (người nhận → `type`). Người
 | Duyệt KPI | Người trình và người yêu cầu KPI (`IMPORTANT`) | `KPI_APPROVED` / `KPI_REJECTED` |
 | Duyệt / từ chối hồ sơ đánh giá | Mọi Admin đang hoạt động (`IMPORTANT`) | `EVALUATION_PROFILE_DECIDED` |
 | Điều chỉnh chỉ tiêu giữa kỳ | Nhân viên bị ảnh hưởng (`IMPORTANT`) | `TARGET_REVISED` |
+| Phát hành chỉ tiêu phòng; phiên bản mới cần chia lại, có hiệu lực hoặc bị huỷ | Trưởng phòng (`IMPORTANT`), `relatedId` = id phòng | `TARGET_REVISED` |
+| Phòng xác nhận phiên bản; phòng gửi chỉ tiêu cho nhân viên | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_REVISED` |
 | **Ngoại lệ**: lỗi chưa xử lý (HTTP 500) | Mọi Admin đang hoạt động (`IMPORTANT`), kèm `traceId` | `SYSTEM_ALERT` |
 | **Ngoại lệ**: tài khoản bị khóa vì đăng nhập / đổi mật khẩu sai quá số lần | Mọi Admin đang hoạt động (`IMPORTANT`), kèm mã nhân viên, IP | `SYSTEM_ALERT` |
 
@@ -157,6 +159,8 @@ await connection.start();
 - Popup (`app-notification-toasts`) cho thông báo `IMPORTANT` vừa đến, tự tắt sau 8 giây.
 - Trang `/notifications`: lọc theo trạng thái đọc, loại, mức độ, từ khóa; phân trang; mở thông báo = đánh dấu đã đọc + đi tới màn hình liên quan; người có `notification:send` gửi thông cáo (tất cả trong phạm vi hoặc chọn người nhận).
 - Màn hình mở ra theo `type`/`relatedType` (hàm `notificationLink`): `WORK` → `/my-work?workId=`, `CAMPAIGN` → `/campaigns/:id`, `SUBMISSION_SUBMITTED` → `/review-verify/:id`, `APPEAL_FILED` → `/appeals/department/:id`, `APPEAL_DECIDED` → `/appeals/mine`, `CALIBRATION_SUBMITTED` → `/branch-performance/evaluations/:id/approval`, `RESULT_PUBLISHED` → `/my-evaluation`, v.v.
+- `TARGET` có `relatedId` (chỉ tiêu của một đơn vị): Giám đốc chi nhánh → `/target-setup`, Trưởng phòng → `/target-allocation`; không có `relatedId` (chỉ tiêu của cá nhân) → `/my-targets`.
+- Thông báo `TARGET` đến khi đang mở thì danh sách kế hoạch, trang kế hoạch đã phát hành và phiên bản đang chờ tự tải lại (`NotificationService.targetChanges`).
 
 ## 7. Mã lỗi
 

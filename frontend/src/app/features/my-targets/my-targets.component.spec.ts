@@ -283,9 +283,15 @@ describe('MyTargetsComponent', () => {
     );
     const fixture = await create();
 
-    expect(text(root(fixture).querySelector('.banner'))).toContain('Trưởng phòng đã sửa');
+    expect(text(root(fixture).querySelector('.banner'))).toContain('Trưởng phòng đã sửa 1 KPI');
     expect(root(fixture).querySelector('#my-targets-reconfirm')).not.toBeNull();
     expect(root(fixture).querySelector('.struck')).not.toBeNull();
+  });
+
+  it('gives no count when only the quarters changed', async () => {
+    api.year.and.returnValue(of(yearData({ ackStatus: 'RECONFIRM' })));
+    const fixture = await create();
+    expect(text(root(fixture).querySelector('.banner'))).toContain('Trưởng phòng đã sửa chỉ tiêu');
   });
 
   it('opens the feedback drawer and validates an empty reason', async () => {

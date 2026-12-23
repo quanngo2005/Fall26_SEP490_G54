@@ -1,39 +1,35 @@
 /* Controls of the plan pages, all 32px high. */
-.segments {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  box-sizing: border-box;
-  padding: 2px;
-  border-radius: 6px;
-  background: #e9edf3;
+/* the quarter on screen: a tab on top of the table, not a filter */
+.quarter-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
   button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
-    padding: 0 10px;
+    height: 34px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 4px;
+    border-bottom: 2px solid transparent;
     background: none;
     color: #475569;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+    &:hover {
+      color: #0f172a;
+    }
     &:focus-visible {
       outline: 2px solid #2563eb;
+      outline-offset: -2px;
     }
-    &.on {
-      background: #fff;
-      color: #0f172a;
-      box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+    &[aria-selected='true'] {
+      border-color: #2563eb;
+      color: #1d4ed8;
     }
-  }
-  .n:not(.rdot) {
-    color: #64748b;
-    font-variant-numeric: tabular-nums;
   }
   .tick {
     color: #16a34a;
@@ -74,6 +70,9 @@
     color: #475569;
   }
   > button[role='menuitem'] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     padding: 7px 8px;
     border: 0;
     border-radius: 5px;
@@ -87,6 +86,34 @@
     &:hover:not(:disabled) {
       background: #f1f5f9;
     }
+  }
+  hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid #e2e8f0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: #1e293b;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .select {
+    width: auto;
+    height: 32px;
+    min-height: 32px;
+    padding-block: 0;
+    font-size: 13px;
   }
   .status {
     margin: 0;

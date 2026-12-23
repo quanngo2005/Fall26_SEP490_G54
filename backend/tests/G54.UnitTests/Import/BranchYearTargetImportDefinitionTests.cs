@@ -216,6 +216,49 @@ public sealed partial class BranchYearTargetImportDefinitionTests
     }
 
     [Fact]
+    public async Task PreviewAsync_NumbersAlreadyInThePlan_CountsTheOnesTheFileReplaces()
+    {
+        var f = await CreateAsync();
+        async Task AddAsync(string code, decimal value, string? source) => f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = f.BranchId,
+            KpiDefinitionId = (await f.Db.KpiDefinitions.FirstAsync(k => k.Code == code)).Id,
+            EvaluationPeriodId = f.YearPeriodId,
+            TargetValue = value,
+            ValueSource = source,
+            Version = 1,
+            Status = TargetAssignmentStatus.Draft,
+        });
+        await AddAsync("KPI_NEW_CUST", 1500m, TargetValueSources.User);
+        await AddAsync("KPI_TRAINING", 98m, TargetValueSources.User);
+        await AddAsync("KPI_ACC_OPEN", 0m, TargetValueSources.Empty);
+        await f.Db.SaveChangesAsync();
+        using var stream = FilledTemplate(2026, ("KPI_NEW_CUST", "KH", 1200), ("KPI_TRAINING", "%", 98), ("KPI_ACC_OPEN", "TK", 300));
+
+        var result = await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+
+        // the same number, and the first number of a KPI, replace nothing
+        Assert.Equal((2, 1, 1), (result.Summary.Update, result.Summary.Unchanged, result.Summary.Overwritten));
+    }
+
+    [Theory]
+    [InlineData("KPI_NEW_CUST", "KH", "abc", "Chỉ tiêu 'abc' không phải là số.")]
+    [InlineData("KPI_NEW_CUST", "KH", "-5", "Chỉ tiêu phải lớn hơn 0.")]
+    [InlineData("KPI_NEW_CUST", "KH", "0", "Chỉ tiêu phải lớn hơn 0.")]
+    [InlineData("KPI_RISK_SEVERE", "vụ", "-1", "Chỉ tiêu không được âm.")]
+    public async Task PreviewAsync_AWrongTarget_SaysWhatIsWrong(string code, string unit, string typed, string message)
+    {
+        var f = await CreateAsync();
+        XLCellValue value = double.TryParse(typed, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : typed;
+        using var stream = FilledTemplate(2026, (code, unit, value));
+
+        var row = Assert.Single((await f.Service.PreviewAsync(f.BranchId, 2026, "mau.xlsx", stream, Guid.NewGuid(), CancellationToken.None)).Rows);
+
+        Assert.Contains(row.Errors, e => e.Message == message);
+    }
+
+    [Fact]
     public async Task CommitAsync_FilledTemplate_WritesOnlyTheGivenKpis()
     {
         var f = await CreateAsync();

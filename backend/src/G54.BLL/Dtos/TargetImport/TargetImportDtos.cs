@@ -21,8 +21,12 @@ public sealed record TargetImportRowDto(
     IReadOnlyList<TargetImportErrorDto> Errors,
     IReadOnlyList<TargetImportErrorDto> Warnings);
 
-/// <summary><c>NotAssigned</c> counts the KPIs left without a number: not given to the branch, neither valid nor invalid.</summary>
-public sealed record TargetImportSummaryDto(int Total, int Valid, int Invalid, int Create, int Update, int Unchanged, int NotAssigned);
+/// <summary>
+/// <c>NotAssigned</c> counts the KPIs left without a number: not given to the branch, neither valid nor invalid. <c>Overwritten</c>
+/// counts the KPIs whose number in the plan is replaced by a different one.
+/// </summary>
+public sealed record TargetImportSummaryDto(
+    int Total, int Valid, int Invalid, int Create, int Update, int Unchanged, int NotAssigned, int Overwritten = 0);
 
 /// <summary>
 /// A KPI of the plan with no number in the file. <c>HasTypedNumbers</c>: removing it would lose what people entered, a typed

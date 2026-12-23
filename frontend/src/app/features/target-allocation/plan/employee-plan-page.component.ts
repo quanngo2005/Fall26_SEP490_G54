@@ -19,6 +19,10 @@ import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { MONEY_UNITS, MoneyUnit, ROUND_STEPS } from '../../target-setup/plan/plan-number';
+import {
+  FilterSegment,
+  PlanFiltersComponent,
+} from '../../target-setup/plan/plan-filters.component';
 import { GridNotice } from '../../target-setup/plan/plan-grid.component';
 import {
   EmployeePlanCardsComponent,
@@ -51,6 +55,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     EmployeePlanCardsComponent,
     EmployeePlanReviewComponent,
     EmployeeSecondaryModalComponent,
+    PlanFiltersComponent,
     ActionIconComponent,
   ],
   providers: [EmployeePlanStore],
@@ -62,6 +67,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     '../../target-setup/plan/target-plan-page.component.scss',
     '../../target-setup/plan/target-plan-page.component.part2.scss',
     './employee-plan-page.component.scss',
+    '../../target-setup/plan/plan-segments.scss',
     '../../target-setup/plan-buttons.scss',
   ],
 })
@@ -81,6 +87,8 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
   protected readonly step = signal<EmployeePlanPageStep>('year');
   protected readonly view = signal<EmployeePlanView>('kpi');
   protected readonly query = signal('');
+  protected readonly group = signal('');
+  protected readonly unit = signal('');
   protected readonly filter = signal<EmployeePlanFilter>('all');
   protected readonly menu = signal<'save' | 'suggest' | 'display' | null>(null);
   protected readonly secondaryOpen = signal(false);
@@ -106,25 +114,33 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     this.step() === 'quarter' ? this.counts().suggestedQuarter : this.counts().suggestedYear,
   );
 
-  /** Filter segments of the toolbar with their counts (KPIs or employees, done or not in this step). */
-  protected readonly segments = computed(() => {
-    this.store.version();
+  private readonly facets = computed(
+    () => this.cards()?.facets() ?? { total: 0, all: 0, open: 0, done: 0, shown: 0 },
+  );
+  /** Statuses with the KPIs, or employees, each leaves. */
+  protected readonly segments = computed<FilterSegment[]>(() => {
     const t = this.localization.employeePlan.filter;
-    const step = this.step() === 'quarter' ? 'quarter' : 'year';
-    const kpis = this.store.kpis().filter((k) => step === 'year' || this.store.isSum(k));
-    const done = (k: EmployeePlanKpi) =>
-      step === 'year' ? this.store.yearDone(k) : this.store.quarterDone(k);
-    const total = this.view() === 'kpi' ? kpis.length : this.store.employees().length;
-    const finished =
-      this.view() === 'kpi'
-        ? kpis.filter(done).length
-        : this.store.employees().filter((e) => this.store.employeeDone(e.id, step)).length;
+    const n = this.facets();
     return [
-      { id: 'all' as const, label: t.all, n: total },
-      { id: 'open' as const, label: t.open, n: total - finished },
-      { id: 'done' as const, label: t.done, n: finished },
+      { id: 'all', label: t.all, n: n.all },
+      { id: 'open', label: t.open, n: n.open },
+      { id: 'done', label: t.done, n: n.done },
     ];
   });
+  protected readonly filtered = computed(() => ({
+    n: this.facets().shown,
+    total: this.facets().total,
+    label:
+      this.view() === 'kpi'
+        ? this.localization.targetPlan.filters.shown
+        : this.localization.employeePlan.shownEmployees,
+  }));
+  protected readonly groups = computed(() => [
+    ...new Set(this.store.kpis().map((k) => k.groupName)),
+  ]);
+  protected readonly units = computed(() =>
+    this.store.employees().map((e) => ({ value: e.id, label: e.name, sublabel: e.code })),
+  );
 
   ngOnInit(): void {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
@@ -195,6 +211,7 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
 
   protected goTo(step: EmployeePlanPageStep): void {
     this.step.set(step);
+    this.store.notify('clear', this.refused);
     this.menu.set(null);
     void this.router.navigate([], {
       queryParams: { step },
@@ -213,11 +230,26 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     this.menu.update((m) => (m === menu ? null : menu));
   }
 
+  /** Leaves only this KPI on its step, whatever was filtered before. */
+  protected showKpi(target: { step: EmployeePlanPageStep; code: string }): void {
+    this.query.set(target.code);
+    this.filter.set('all');
+    this.group.set('');
+    this.unit.set('');
+    this.goTo(target.step);
+  }
+
+  protected setFilter(status: string): void {
+    this.filter.set(status as EmployeePlanFilter);
+  }
+
   protected expandAll(): void {
+    this.menu.set(null);
     this.cards()?.expandAll();
   }
 
   protected collapseAll(): void {
+    this.menu.set(null);
     this.cards()?.collapseAll();
   }
 
@@ -287,7 +319,11 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     this.store.notify('ok', n ? t.filled.replace('{n}', `${n}`) : t.nothingToFill);
   }
 
+  /** What the grid of this step refused, taken away when the step changes. */
+  private refused = '';
+
   protected onNotify(notice: GridNotice): void {
+    this.refused = notice.refused ? notice.text : '';
     this.store.notify(notice.kind, notice.text);
   }
 }

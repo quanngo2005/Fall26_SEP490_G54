@@ -299,7 +299,8 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
       )
       .map((c) => {
         const text = drafts[c.employeeId];
-        const next = text === undefined ? c.target : (fromInput(text, k.unit, 'trieu') ?? null);
+        const typed = text === undefined ? c.target : fromInput(text, k.unit, 'trieu');
+        const next = typed ?? null;
         const progress = progressOf(c.target, c.actual, this.clock(), d.period.state, tracked(k));
         const nextProgress = progressOf(next, c.actual, this.clock(), d.period.state, tracked(k));
         const children = this.childColumns().map((col) => {
@@ -317,6 +318,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
           progress,
           next,
           nextProgress,
+          invalid: typed === undefined,
           changed: next !== c.target,
           children,
         };
@@ -525,6 +527,12 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
 
   protected show(value: number | null | undefined, kpi: EmployeePeriodKpi): string {
     return value === null || value === undefined ? '—' : toShown(value, kpi.unit, 'trieu');
+  }
+
+  /** The new total of the KPI; no number while a cell cannot be read. */
+  protected newTotal(kpi: EmployeePeriodKpi): string {
+    const balance = this.balance().get(kpi.kpiId);
+    return balance?.total === null ? '—' : this.exact(balance?.total ?? kpi.target, kpi);
   }
 
   protected input(value: number | null, kpi: EmployeePeriodKpi): string {

@@ -25,6 +25,9 @@ export abstract class PlanStep extends PlanRows {
   readonly view = input<PlanView>('kpi');
   readonly query = input('');
   readonly filter = input<PlanFilter>('all');
+  /** Picked KPI group and department; empty for all. */
+  readonly group = input('');
+  readonly unit = input('');
   readonly compareTwoYears = input(false);
 
   protected readonly year = this.store.year;
@@ -39,28 +42,70 @@ export abstract class PlanStep extends PlanRows {
   protected abstract scopeIds(): string[];
   protected abstract kpisOfScope(department: string): PlanKpi[];
 
-  /** KPIs left by the search and the filter. */
-  protected readonly shownKpis = computed(() => {
+  /** KPIs left by the search, the group and the department. */
+  private readonly candidates = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
+    const ofUnit = this.unit() ? new Set(this.kpisOfScope(this.unit())) : null;
     return this.kpisOfStep().filter(
       (k) =>
         (!q ||
           this.matches(k, q) ||
           this.store.departmentsOf(k).some((d) => d.name.toLowerCase().includes(q))) &&
-        (this.filter() !== 'open' || this.isOpen(k)) &&
-        (this.filter() !== 'sug' || this.hasSuggested(k)),
+        this.inGroup(k) &&
+        (!ofUnit || ofUnit.has(k)),
     );
   });
 
-  /** Departments left by the search and the filter. */
+  /** KPIs left by every filter. */
+  protected readonly shownKpis = computed(() => this.withStatus(this.filter()));
+
+  /** How many KPIs each status leaves. */
+  readonly facets = computed(() => ({
+    total: this.kpisOfStep().length,
+    all: this.candidates().length,
+    open: this.withStatus('open').length,
+    sug: this.withStatus('sug').length,
+    shown: this.shownKpis().length,
+  }));
+
+  private withStatus(status: PlanFilter): PlanKpi[] {
+    const unit = this.unit() || undefined;
+    return this.candidates().filter(
+      (k) =>
+        (status !== 'open' || this.isOpen(k, unit)) &&
+        (status !== 'sug' || this.hasSuggested(k, unit)),
+    );
+  }
+
+  protected inGroup(kpi: PlanKpi): boolean {
+    return !this.group() || kpi.groupName === this.group();
+  }
+
+  /** The department the buttons of a KPI act on: the picked row, else the only one the filter lists. */
+  protected targetUnit(kpiId: string): string | null {
+    return this.pickedUnit(kpiId) ?? (this.unit() || null);
+  }
+
+  /** The rows of a department are listed: no department is picked, or this one is. */
+  protected listed(department: string | null): boolean {
+    return !this.unit() || department === this.unit();
+  }
+
+  /** Departments left by every filter, with their KPIs of the picked group. */
   protected readonly scopes = computed(() => {
     this.store.version();
     const q = this.query().trim().toLowerCase();
     return this.scopeIds()
-      .map((id) => ({ id, name: this.scopeName(id), kpis: this.kpisOfScope(id) }))
+      .filter((id) => this.listed(id))
+      .map((id) => ({
+        id,
+        name: this.scopeName(id),
+        kpis: this.kpisOfScope(id).filter((k) => this.inGroup(k)),
+      }))
       .filter(
         (s) =>
+          (!this.group() || s.kpis.length > 0) &&
           (!q || s.name.toLowerCase().includes(q) || s.kpis.some((k) => this.matches(k, q))) &&
           (this.filter() !== 'open' ||
             !s.kpis.length ||

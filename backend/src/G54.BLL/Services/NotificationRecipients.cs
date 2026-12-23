@@ -21,6 +21,16 @@ internal static class NotificationRecipients
     public static Task<List<Guid>> ActiveDepartmentManagersAsync(AppDbContext db, Guid departmentId, CancellationToken ct = default)
         => EmployeesInRolesAsync(db, DeptManagerRoleCodes, departmentId, ct);
 
+    /// <summary>The managers of one branch. The account role follows the job position, so the position is enough.</summary>
+    public static Task<List<Guid>> ManagersOfBranchAsync(IQueryable<Employee> employees, Guid branchId, CancellationToken ct = default)
+        => employees.AsNoTracking()
+            .Where(e => e.DepartmentId == branchId
+                && e.Status == EmployeeStatus.Active
+                && e.JobPosition != null
+                && e.JobPosition.Code == JobPositionCodes.BranchManager)
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+
     private static async Task<List<Guid>> EmployeesInRolesAsync(
         AppDbContext db,
         IReadOnlyCollection<string> roleCodes,

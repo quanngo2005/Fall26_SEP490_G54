@@ -17,6 +17,7 @@ import { TargetAssignmentService } from '../../../core/target-assignment.service
 import { TargetPlanService } from '../../../core/target-plan.service';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_CODES = 4;
 
 /** A file the server has checked, ready to be written. */
 export interface CheckedPlanFile {
@@ -56,6 +57,12 @@ export class PlanFileComponent extends LocalizedComponent {
   protected readonly invalidRows = computed(() =>
     (this.preview()?.rows ?? []).filter((r) => r.action === 'INVALID'),
   );
+  /** The KPIs of the plan missing from the file, by code; the rest of a long list as a count. */
+  protected readonly othersCodes = computed(() => {
+    const codes = (this.preview()?.kpisNotInFile ?? []).map((k) => k.kpiCode);
+    const more = codes.length - MAX_CODES;
+    return codes.slice(0, MAX_CODES).join(', ') + (more > 0 ? `, +${more}` : '');
+  });
   /** The KPIs of the plan the file gives no number for leave the plan. */
   protected readonly removeOthers = signal(false);
   /** Only the answer to the latest check counts (another file or year may have been picked meanwhile). */

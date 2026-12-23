@@ -1,0 +1,41 @@
+/* One choice out of a few, side by side. */
+.segments {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 6px;
+  background: #e9edf3;
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: #475569;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid #2563eb;
+    }
+    &.on {
+      background: #fff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+    }
+  }
+  .n {
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+    &.open {
+      color: #b45309;
+    }
+  }
+}
