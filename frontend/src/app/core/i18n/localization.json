@@ -3172,8 +3172,8 @@
         "searchPlaceholder": "Tìm KPI, nhân viên",
         "employeeMethod": "Chia cho nhân viên",
         "sent": "Đã gửi nhân viên",
-        "nextQuarter": "Tiếp: Chia quý",
-        "nextReview": "Tiếp: Rà soát và gửi",
+        "nextQuarter": "Chia quý",
+        "nextReview": "Rà soát và gửi",
         "dirtyCount": "{n} KPI có thay đổi chưa gửi",
         "methods": {
           "employee": {
@@ -6535,7 +6535,7 @@
         "feedbackThisKpi": "Góp ý KPI này"
       },
       "publishStep": {
-        "kpiSummary": "{total} KPI, {allocated} giao phòng, {inherited} không chia phòng",
+        "kpiSummary": "{total} KPI, {allocated} giao phòng, {inherited} chỉ tính cho chi nhánh",
         "tableAria": "Các phòng nhận chỉ tiêu",
         "columnDepartment": "Phòng",
         "columnManager": "Trưởng phòng",
@@ -6612,7 +6612,6 @@
             "DONE": "Đã giao phòng"
           },
           "saved": "Đã lưu",
-          "remove": "Xoá",
           "deleteDraft": "Xoá nháp",
           "breadcrumb": "Chỉ tiêu năm",
           "title": "Kế hoạch chỉ tiêu năm",
@@ -6689,7 +6688,7 @@
           "yearCol": "Năm {year}",
           "quarterCol": "Quý {n}",
           "monthCol": "Tháng {n}",
-          "applied": "Đang áp dụng: Phiên bản #{n} – {name} ({date})",
+          "applied": "Phiên bản #{n}, áp dụng từ {date}",
           "compare": "So sánh cùng kỳ",
           "compareNone": "Ẩn",
           "compareOne": "1 năm trước",
@@ -6709,7 +6708,7 @@
           "heading": "Phiên bản #{n} – {name}",
           "create": "Tạo phiên bản mới",
           "namePlaceholder": "Tên phiên bản mới",
-          "open": "Mở phiên bản #{n} ({status})",
+          "open": "Phiên bản #{n}",
           "discard": "Xoá bản nháp",
           "discardConfirm": "Xoá phiên bản nháp này? Không khôi phục được.",
           "cancel": "Huỷ phiên bản",
@@ -6808,7 +6807,7 @@
           "ty": "tỷ đồng"
         },
         "branch": "Chi nhánh",
-        "branchOnly": "Chi nhánh (KPI không chia phòng)",
+        "branchOnly": "KPI chỉ tính cho chi nhánh",
         "rowPicker": {
           "addDept": "Thêm phòng",
           "searchDept": "Tìm phòng theo tên hoặc mã...",
@@ -6848,11 +6847,11 @@
         "saving": "Đang lưu…",
         "draft": "Nháp",
         "published": "Đã phát hành",
-        "nextQuarter": "Tiếp: Chia quý",
-        "nextMonth": "Tiếp: Chia tháng",
+        "nextQuarter": "Chia quý",
+        "nextMonth": "Chia tháng",
         "backYear": "Chỉ tiêu năm",
         "backQuarter": "Chia quý",
-        "nextPublish": "Tiếp: Phát hành",
+        "nextPublish": "Phát hành",
         "monthStep": {
           "saved": "Đã lưu chỉ tiêu tháng ({n} quý).",
           "missingTitle": "Số dòng chưa chia tháng xong",
@@ -6870,8 +6869,7 @@
         "yearNotDone": "Cần nhập đủ số chi nhánh và chia đủ cho các phòng.",
         "status": {
           "kpisLeft": "Còn {n} KPI",
-          "noKpi": "Chưa có KPI",
-          "allEntered": "Đã nhập đủ"
+          "noKpi": "Chưa có KPI"
         },
         "col": {
           "kpi": "KPI",
@@ -6915,7 +6913,7 @@
           "selectionTotal": "Tổng: {sum} · Trung bình: {avg} · Đếm: {n}"
         },
         "monthMethod": "Chia quý thành tháng",
-        "nextReview": "Tiếp: Xem trước và gửi",
+        "nextReview": "Xem trước và gửi",
         "file": {
           "label": "File chỉ tiêu",
           "template": "Tải file mẫu {year}",
@@ -6983,8 +6981,8 @@
           "entered": "Phòng đã có số",
           "notGiven": "Chưa giao",
           "enteredOf": "{done}/{total} phòng",
-          "branchOnly": "Không chia phòng",
-          "expand": "Mở hết {n} KPI",
+          "branchOnly": "Chỉ tính cho chi nhánh",
+          "expand": "Xem hết {n} KPI",
           "collapse": "Thu gọn"
         },
         "departmentPanel": {
@@ -9572,8 +9570,8 @@
         "searchPlaceholder": "KPI or employee",
         "employeeMethod": "Split to employees",
         "sent": "Sent to employees",
-        "nextQuarter": "Next: quarter split",
-        "nextReview": "Next: review and send",
+        "nextQuarter": "Quarter split",
+        "nextReview": "Review and send",
         "dirtyCount": "{n} KPIs changed and not sent",
         "methods": {
           "employee": {
@@ -13378,7 +13376,7 @@
         "feedbackThisKpi": "Feedback this KPI"
       },
       "publishStep": {
-        "kpiSummary": "{total} KPIs, {allocated} given to departments, {inherited} not split",
+        "kpiSummary": "{total} KPIs, {allocated} given to departments, {inherited} for the branch only",
         "tableAria": "Departments receiving targets",
         "columnDepartment": "Department",
         "columnManager": "Manager",
@@ -13455,7 +13453,6 @@
             "DONE": "Handed over"
           },
           "saved": "Saved",
-          "remove": "Delete",
           "deleteDraft": "Delete draft",
           "breadcrumb": "Year targets",
           "title": "Year target plans",
@@ -13532,7 +13529,7 @@
           "yearCol": "Year {year}",
           "quarterCol": "Quarter {n}",
           "monthCol": "Month {n}",
-          "applied": "In effect: version #{n} – {name} ({date})",
+          "applied": "Version #{n}, in effect since {date}",
           "compare": "Compare same period",
           "compareNone": "Hide",
           "compareOne": "1 year before",
@@ -13552,7 +13549,7 @@
           "heading": "Version #{n} – {name}",
           "create": "New version",
           "namePlaceholder": "Name of the new version",
-          "open": "Open version #{n} ({status})",
+          "open": "Version #{n}",
           "discard": "Delete draft",
           "discardConfirm": "Delete this draft version? It cannot be restored.",
           "cancel": "Cancel version",
@@ -13651,7 +13648,7 @@
           "ty": "billion VND"
         },
         "branch": "Branch",
-        "branchOnly": "Branch (KPIs not split by department)",
+        "branchOnly": "KPIs of the branch only",
         "rowPicker": {
           "addDept": "Add department",
           "searchDept": "Search department by name or code...",
@@ -13691,11 +13688,11 @@
         "saving": "Saving…",
         "draft": "Draft",
         "published": "Published",
-        "nextQuarter": "Next: quarter split",
-        "nextMonth": "Next: month split",
+        "nextQuarter": "Quarter split",
+        "nextMonth": "Month split",
         "backYear": "Year targets",
         "backQuarter": "Quarter split",
-        "nextPublish": "Next: publish",
+        "nextPublish": "Publish",
         "monthStep": {
           "saved": "Saved monthly targets ({n} quarters).",
           "missingTitle": "Rows not split by month yet",
@@ -13713,8 +13710,7 @@
         "yearNotDone": "Every branch number must be entered and fully split to the departments.",
         "status": {
           "kpisLeft": "{n} KPIs left",
-          "noKpi": "No KPI yet",
-          "allEntered": "All entered"
+          "noKpi": "No KPI yet"
         },
         "col": {
           "kpi": "KPI",
@@ -13758,7 +13754,7 @@
           "selectionTotal": "Sum: {sum} · Average: {avg} · Count: {n}"
         },
         "monthMethod": "Quarters to months",
-        "nextReview": "Next: review and send",
+        "nextReview": "Review and send",
         "file": {
           "label": "Target file",
           "template": "Download the {year} template",
@@ -13826,7 +13822,7 @@
           "entered": "Departments entered",
           "notGiven": "Not given",
           "enteredOf": "{done}/{total} departments",
-          "branchOnly": "Not split",
+          "branchOnly": "Branch only",
           "expand": "Show all {n} KPIs",
           "collapse": "Show fewer"
         },

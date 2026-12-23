@@ -40,6 +40,8 @@ export const MONTH_METHODS: readonly MonthMethod[] = [
 
 const sum = (values: readonly (number | null | undefined)[]): number =>
   values.reduce<number>((s, v) => s + (v ?? 0), 0);
+/** Below this two numbers are the same. */
+const EPSILON = 1e-6;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const roundTo = (v: number, step: number): number => Math.round(v / step) * step;
 
@@ -275,6 +277,56 @@ export function splitQuarters(
   }
   // no history at all: the current engine's progressive 1:2:3:4 shape
   return distribute(year, weights ?? quarters(prevYear) ?? [1, 2, 3, 4], step);
+}
+
+/**
+ * Rows of 4 quarters rounded one by one can miss a column total by a step or two. Moves those steps between the open
+ * quarters of a row, where it strays least from the even share, until every column equals `totals`; the rows keep
+ * their sums. Rows that do not add up to `totals` yet are returned as they are.
+ */
+export function matchQuarters(
+  rows: readonly (readonly number[])[],
+  open: readonly (readonly boolean[])[],
+  totals: readonly number[],
+  step: number,
+): number[][] {
+  const next = rows.map((r) => [...r]);
+  const all = sum(totals);
+  const gaps = totals.map((t, i) => sum(next.map((r) => r[i])) - t);
+  if (!(all > 0) || Math.abs(sum(gaps)) > EPSILON) {
+    return next;
+  }
+  const ideal = next.map((r) => totals.map((t) => (sum(r) * t) / all));
+  for (;;) {
+    let best: { row: number; from: number; to: number; cost: number } | null = null;
+    for (const [row, r] of next.entries()) {
+      for (const [from, over] of gaps.entries()) {
+        for (const [to, under] of gaps.entries()) {
+          if (
+            over > EPSILON &&
+            under < -EPSILON &&
+            open[row][from] &&
+            open[row][to] &&
+            r[from] > 0
+          ) {
+            const cost = ideal[row][from] - r[from] + r[to] - ideal[row][to];
+            if (!best || cost < best.cost) {
+              best = { row, from, to, cost };
+            }
+          }
+        }
+      }
+    }
+    if (!best) {
+      return next;
+    }
+    const { row, from, to } = best;
+    const moved = Math.min(step, gaps[from], -gaps[to], next[row][from]);
+    next[row][from] -= moved;
+    next[row][to] += moved;
+    gaps[from] -= moved;
+    gaps[to] += moved;
+  }
 }
 
 // ---------------------------------------------------------------- months

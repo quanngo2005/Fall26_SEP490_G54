@@ -41,6 +41,7 @@ export interface YearOption {
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/modal.scss',
     './plan-create-dialog.component.scss',
+    '../plan-buttons.scss',
   ],
 })
 export class PlanCreateDialogComponent extends LocalizedComponent implements OnInit {

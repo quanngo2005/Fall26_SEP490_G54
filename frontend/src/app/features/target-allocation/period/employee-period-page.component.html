@@ -234,7 +234,7 @@
                         [attr.aria-label]="t.expandAria.replace('{kpi}', k.code)"
                         (click)="toggle(k.kpiId)"
                       >
-                        <i aria-hidden="true">{{open ? '▾' : '▸'}}</i>
+                        <i class="arrow" [class.down]="open" aria-hidden="true"></i>
                         <code>{{k.code}}</code>
                         <span>{{k.name}}</span>
                         @if (editing() && balance().get(k.kpiId); as b) {
@@ -311,7 +311,7 @@
                                 <th scope="col">{{t.col.employee}}</th>
                                 @if (edit) {
                                   <th scope="col" class="nr">{{t.col.now}}</th>
-                                  <th scope="col" class="nr editable">{{t.col.next}} ✎</th>
+                                  <th scope="col" class="nr editable">{{t.col.next}}</th>
                                   <th scope="col" class="nr">{{t.col.delta}}</th>
                                 } @else {
                                   <th scope="col" class="nr">
@@ -509,6 +509,7 @@
               [disabled]="saving()"
               (click)="save()"
             >
+              <app-action-icon name="save" />
               {{saving() ? t.saving : t.save}}
             </button>
           } @else {
@@ -524,10 +525,12 @@
             <span class="grow"></span>
             @if (d.editable) {
               <button type="button" class="button button-primary" (click)="startEdit()">
+                <app-action-icon name="edit" />
                 {{t.adjust}}
               </button>
             } @else if (ended() && runningCode(); as code) {
               <button type="button" class="button button-secondary" (click)="go(code)">
+                <app-action-icon name="view" />
                 {{t.openCurrent}}
               </button>
             }

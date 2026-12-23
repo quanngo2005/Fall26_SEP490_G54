@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { ActionIconComponent } from '../../../shared/ui';
 import {
   EmployeePlanCellInput,
   EmployeePlanKpi,
@@ -58,9 +59,18 @@ const gapRow = (kpi: EmployeePlanKpi): GridRow => ({
 @Component({
   selector: 'app-employee-plan-cards',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanPeriodChartComponent, PlanRowPickerComponent],
+  imports: [
+    PlanGridComponent,
+    PlanPeriodChartComponent,
+    PlanRowPickerComponent,
+    ActionIconComponent,
+  ],
   templateUrl: './employee-plan-cards.component.html',
-  styleUrls: ['../../target-setup/plan/plan-cards.scss', './employee-plan-cards.component.scss'],
+  styleUrls: [
+    '../../target-setup/plan/plan-cards.scss',
+    './employee-plan-cards.component.scss',
+    '../../target-setup/plan-buttons.scss',
+  ],
 })
 export class EmployeePlanCardsComponent extends PlanRows {
   protected override readonly store = inject(EmployeePlanStore);
@@ -569,7 +579,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
         : assigned.filter((e) => this.store.quarterRowDone(kpi, e.employeeId)).length;
     const total = this.step() === 'year' ? kpi.employees.length : assigned.length;
     return total
-      ? { text: `${done}/${total}`, tone: this.kpiDone(kpi) ? 'ok' : 'warn' }
+      ? { text: `${done}/${total}`, tone: this.kpiDone(kpi) ? 'ok' : 'ro' }
       : { text: '—', tone: 'na' };
   }
 

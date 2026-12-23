@@ -311,7 +311,7 @@ describe('PlanGridComponent', () => {
   });
 
   it('shows the bars and the changes on a wide screen only', () => {
-    const width = spyOnProperty(window, 'innerWidth').and.returnValue(1599);
+    const width = spyOnProperty(window, 'innerWidth').and.returnValue(1659);
     window.dispatchEvent(new Event('resize'));
     fixture.componentRef.setInput('columns', [
       columns[0],
@@ -327,7 +327,7 @@ describe('PlanGridComponent', () => {
     expect(texts('thead th')).toEqual(['Tên', 'KH']);
     expect(texts('.delta')).toEqual([]);
 
-    width.and.returnValue(1600);
+    width.and.returnValue(1660);
     window.dispatchEvent(new Event('resize'));
     fixture.detectChanges();
 

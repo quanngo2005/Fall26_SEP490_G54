@@ -122,22 +122,22 @@ export abstract class PlanRows extends LocalizedComponent {
         };
   }
 
-  /** "▲ +10,0%" against a past number, green when it goes the right way. */
+  /** "+10,0%" against a past number, green when it goes the right way. */
   protected changeCell(kpi: Measured, value: number | null, base: number | null): GridCell {
     const p = pctOf(value, base);
     const change = signedPercent(p ?? 0);
     return p === null
       ? { text: '—', tone: 'na' }
       : {
-          text: `${change === '0%' ? '' : p > 0 ? '▲ ' : '▼ '}${change}`,
+          text: change,
           tone: change === '0%' ? 'ro' : isGood(kpi, p) ? 'ok' : 'bad',
         };
   }
 
-  /** What is still to split: amber, or red when more was split than there is. */
+  /** What is still to split, red when more was split than there is. */
   protected leftCell(kpi: Measured, left: number | null): GridCell {
     return left !== null && Math.abs(left) > 1e-6
-      ? { ...this.numberCell(left, kpi), tone: left < 0 ? 'bad' : 'warn' }
+      ? { ...this.numberCell(left, kpi), ...(left < 0 ? { tone: 'bad' as const } : {}) }
       : this.numberCell(left === null ? null : 0, kpi);
   }
 

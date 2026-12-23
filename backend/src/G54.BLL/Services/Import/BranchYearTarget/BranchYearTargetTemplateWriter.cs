@@ -280,7 +280,7 @@ public static class BranchYearTargetTemplateWriter
     {
         "SUM" => "Tổng các phòng = số chi nhánh",
         "AVG" or "RATIO" => "Mỗi phòng một mức riêng",
-        _ => "Không chia cho phòng",
+        _ => "Chỉ tính cho chi nhánh",
     };
 
     private static void SetNumber(IXLCell cell, decimal? value, KpiDictionaryItemDto kpi)

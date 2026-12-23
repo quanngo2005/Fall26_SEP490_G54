@@ -44,7 +44,7 @@ h3 {
 }
 .row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 64px 92px 112px;
+  grid-template-columns: 16px minmax(0, 1fr) 84px 92px 112px;
   align-items: center;
   gap: 0 12px;
   min-height: 36px;
@@ -67,7 +67,7 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: #002b49;
+  accent-color: #2563eb;
 }
 .kpi {
   min-width: 0;

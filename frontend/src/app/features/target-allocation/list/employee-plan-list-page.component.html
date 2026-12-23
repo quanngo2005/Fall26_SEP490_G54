@@ -52,6 +52,7 @@
                 {{r.status === 'WAITING' ? revisionText.waiting : revisionText.confirmedWaiting}}
               </span>
               <button type="button" class="button button-primary" (click)="openRevision(plan.year)">
+                <app-action-icon name="edit" />
                 {{revisionText.open}}
               </button>
             </div>
@@ -128,18 +129,22 @@
                           @if (plan.status === 'SENT') {
                             <button
                               type="button"
-                              class="button is-view"
+                              class="button is-icon"
+                              [attr.aria-label]="text.view"
+                              [attr.title]="text.view"
                               (click)="$event.stopPropagation(); openTracking(plan.year)"
                             >
-                              {{text.view}}
+                              <app-action-icon name="view" />
                             </button>
                           } @else if (canOpen(plan)) {
                             <button
                               type="button"
-                              class="button button-primary"
+                              class="button is-icon"
+                              [attr.aria-label]="text.continue"
+                              [attr.title]="text.continue"
                               (click)="$event.stopPropagation(); openPlan(plan.year)"
                             >
-                              {{text.continue}}
+                              <app-action-icon name="edit" />
                             </button>
                           }
                         </span>
@@ -182,11 +187,12 @@
                               <span class="row-buttons">
                                 <button
                                   type="button"
-                                  class="button is-danger"
+                                  class="button is-icon"
+                                  [attr.aria-label]="localization.targetPlan.list.deleteDraft"
                                   [attr.title]="text.deleteHint"
                                   (click)="deleteDraft(plan.year)"
                                 >
-                                  {{localization.targetPlan.list.deleteDraft}}
+                                  <app-action-icon name="delete" />
                                 </button>
                               </span>
                             }
@@ -210,11 +216,12 @@
                               <span class="row-buttons">
                                 <button
                                   type="button"
-                                  class="button is-view"
+                                  class="button is-icon"
+                                  [attr.aria-label]="text.adjust"
                                   [attr.title]="text.sentHint"
                                   (click)="openPlan(plan.year)"
                                 >
-                                  {{text.adjust}}
+                                  <app-action-icon name="edit" />
                                 </button>
                               </span>
                             }
@@ -245,23 +252,26 @@
                           </td>
                           <td>
                             <span class="row-buttons">
-                              @if (plan.status !== 'SENT' && canOpen(plan)) {
-                                <button
-                                  type="button"
-                                  class="button is-view"
-                                  (click)="openPlan(plan.year, version.id)"
-                                >
-                                  {{versionsText.open}}
-                                </button>
-                              }
                               <button
                                 type="button"
-                                class="button is-danger"
+                                class="button is-icon"
+                                [attr.aria-label]="versionsText.delete"
                                 [attr.title]="versionsText.delete"
                                 (click)="removeVersion(plan.year, version)"
                               >
-                                {{localization.targetPlan.list.remove}}
+                                <app-action-icon name="delete" />
                               </button>
+                              @if (plan.status !== 'SENT' && canOpen(plan)) {
+                                <button
+                                  type="button"
+                                  class="button is-icon"
+                                  [attr.aria-label]="versionsText.open"
+                                  [attr.title]="versionsText.open"
+                                  (click)="openPlan(plan.year, version.id)"
+                                >
+                                  <app-action-icon name="view" />
+                                </button>
+                              }
                             </span>
                           </td>
                         </tr>

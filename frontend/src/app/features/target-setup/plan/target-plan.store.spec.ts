@@ -141,14 +141,6 @@ describe('TargetPlanStore numbers and assigned targets', () => {
   }));
 
   describe('assigned branch numbers', () => {
-    it('cannot be typed over or taken out of the year, unlike a typed one', () => {
-      show(kpi('a', imported(100)), kpi('b', user(80)));
-      const [assigned, typed] = store.kpis();
-      expect(store.hasAssigned()).toBeTrue();
-      expect([store.branchEditable(assigned), store.removable(assigned)]).toEqual([false, false]);
-      expect([store.branchEditable(typed), store.removable(typed)]).toEqual([true, true]);
-    });
-
     it('stops the suggestion of the other branch numbers, while departments are still filled', () => {
       const open = kpi('b', user(null), { departments: [department('d1', user(null))] });
       show(open);
@@ -203,56 +195,25 @@ describe('TargetPlanStore numbers and assigned targets', () => {
       flush();
     }
 
-    it('keeps the assigned KPI and number, and removes the other KPIs it does not have', fakeAsync(() => {
+    it('brings back the KPIs, numbers and sources of the version', fakeAsync(() => {
       show(
         kpi('a', imported(100), { departments: [department('d1', user(100))] }),
         kpi('b', user(80)),
       );
-      open({ kpiIds: ['c'], cells: [cell('c', null, 30)], quarters: [], departments: [] });
-
-      expect(api.updateKpis).toHaveBeenCalledOnceWith('br1', 2027, ['c'], ['b']);
-      expect(api.updateDepartments).not.toHaveBeenCalled();
-      expect(sentCells()).toEqual([cell('c', null, 30)]);
-      expect(store.activeDraftId()).toBe('v1');
-    }));
-
-    it('changes the departments of an assigned KPI but not its branch number', fakeAsync(() => {
-      show(kpi('a', imported(100), { departments: [department('d1', user(100))] }));
       open({
-        kpiIds: ['a'],
-        cells: [cell('a', null, 90), cell('a', 'd1', 90)],
+        kpiIds: ['a', 'c'],
+        cells: [cell('a', null, 90, 'IMPORTED'), cell('a', 'd1', 90), cell('c', null, 30)],
         quarters: [],
         departments: [{ kpiId: 'a', departmentId: 'd1' }],
       });
 
-      expect(api.updateKpis).not.toHaveBeenCalled();
-      expect(sentCells()).toEqual([cell('a', 'd1', 90)]);
-    }));
-
-    it('cannot assign a number: one that was imported comes back as typed', fakeAsync(() => {
-      show(kpi('a', user(80)));
-      open({
-        kpiIds: ['a'],
-        cells: [cell('a', null, 100, 'IMPORTED')],
-        quarters: [],
-        departments: [],
-      });
-
-      expect(sentCells()).toEqual([cell('a', null, 100)]);
-    }));
-
-    it('restores the branch quarters only when they add up to the assigned number', fakeAsync(() => {
-      const quarters = [
-        { kpiId: 'a', departmentId: null, quarters: [25, 25, 25, 25], sources: null },
-      ];
-      show(kpi('a', imported(120)));
-      open({ kpiIds: ['a'], cells: [cell('a', null, 100)], quarters, departments: [] });
-      expect(api.saveQuarters).not.toHaveBeenCalled();
-
-      show(kpi('a', imported(100)));
-      open({ kpiIds: ['a'], cells: [cell('a', null, 100)], quarters, departments: [] });
-      expect(api.saveQuarters).toHaveBeenCalledOnceWith('br1', 2027, quarters);
-      expect(api.saveCells).not.toHaveBeenCalled();
+      expect(api.updateKpis).toHaveBeenCalledOnceWith('br1', 2027, ['c'], ['b']);
+      expect(sentCells()).toEqual([
+        cell('a', null, 90, 'IMPORTED'),
+        cell('a', 'd1', 90),
+        cell('c', null, 30),
+      ]);
+      expect(store.activeDraftId()).toBe('v1');
     }));
 
     it('reloads what the server kept when a step fails', fakeAsync(() => {
@@ -335,16 +296,21 @@ describe('TargetPlanStore numbers and assigned targets', () => {
       fixture.detectChanges();
     }
 
-    it('shows an assigned number as read only, without a button to remove its KPI', () => {
-      const assigned = row('a').querySelector('.tone-imp') as HTMLElement;
-      expect(assigned.textContent).toContain('100');
-      edit(assigned);
-      expect(notices).toEqual([{ kind: 'error', text: 'Ô này chỉ đọc.' }]);
-      expect(row('a').querySelector('.remove')).toBeNull();
+    it('lets a number from the file be typed over, cleared, undone and its KPI removed', () => {
+      expect(row('a').querySelector('.remove')).not.toBeNull();
+      edit(row('a').querySelector('.tone-imp.ed') as HTMLElement);
+      const input = row('a').querySelector('input.grid-editor') as HTMLInputElement;
+      input.value = '120';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(sentCells()).toEqual([{ kpiId: 'a', departmentId: null, value: 120, source: 'USER' }]);
 
-      expect(row('b').querySelector('.remove')).not.toBeNull();
-      edit(row('b').querySelector('.tone-user.ed') as HTMLElement);
-      expect(row('b').querySelector('input.grid-editor')).not.toBeNull();
+      store.saveCells([{ kpiId: 'a', departmentId: null, value: null, source: null }], 'Xoá số');
+      store.undo();
+      expect(sentCells()).toEqual([
+        { kpiId: 'a', departmentId: null, value: 100, source: 'IMPORTED' },
+      ]);
+      expect(notices).toEqual([]);
     });
   });
 });

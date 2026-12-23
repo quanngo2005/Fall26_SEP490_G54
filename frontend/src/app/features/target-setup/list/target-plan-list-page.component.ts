@@ -13,6 +13,7 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { ActionIconComponent } from '../../../shared/ui';
 import { fetchAllPages } from '../../../core/period.utils';
 import { defaultPlanYear } from '../plan/plan-engine';
 import { PlanCompletionComponent } from './plan-completion.component';
@@ -31,12 +32,19 @@ const YEARS_AHEAD = 3;
  */
 @Component({
   selector: 'app-target-plan-list-page',
-  imports: [HeaderComponent, SidebarComponent, PlanCompletionComponent, PlanCreateDialogComponent],
+  imports: [
+    HeaderComponent,
+    SidebarComponent,
+    PlanCompletionComponent,
+    PlanCreateDialogComponent,
+    ActionIconComponent,
+  ],
   templateUrl: './target-plan-list-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     './plan-list.scss',
+    '../plan-buttons.scss',
   ],
 })
 export class TargetPlanListPageComponent extends LocalizedComponent implements OnInit {

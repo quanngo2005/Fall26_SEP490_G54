@@ -66,6 +66,6 @@ public sealed class BranchYearTargetTemplatePrefillTests
         Assert.Equal((800m, 820m, 900m), (sheet.Cell(5, 10).GetValue<decimal>(), sheet.Cell(5, 11).GetValue<decimal>(), sheet.Cell(5, 12).GetValue<decimal>()));
         Assert.True(sheet.Cell(5, 13).IsEmpty());
         Assert.Equal("Ngừng dùng", sheet.Cell(6, 9).GetString());
-        Assert.Equal(("Số cuối kỳ", "Không chia cho phòng"), (sheet.Cell(7, 5).GetString(), sheet.Cell(7, 6).GetString()));
+        Assert.Equal(("Số cuối kỳ", "Chỉ tính cho chi nhánh"), (sheet.Cell(7, 5).GetString(), sheet.Cell(7, 6).GetString()));
     }
 }

@@ -19,6 +19,13 @@
           @if (hasPlan()) {
             <span class="draft" [attr.data-status]="store.plan()?.status">{{store.isPublished() ? t.published : t.draft}}</span>
           }
+          @if (!showsSteps() && appliedVersion(); as v) {
+            <span class="applied">
+              {{t.progress.applied
+                  .replace('{n}', '' + v.number)
+                  .replace('{date}', v.appliedAt ? i18n.formatDate(v.appliedAt) : '—')}}
+            </span>
+          }
           @if (store.saving()) {
             <span class="muted" role="status">{{t.saving}}</span>
           }
@@ -35,10 +42,36 @@
                     [attr.aria-checked]="mode() === v"
                     (click)="mode.set(v)"
                   >
+                    <app-action-icon [name]="v === 'progress' ? 'chart' : 'plan'" />
                     {{v === 'progress' ? t.progress.viewProgress : t.progress.viewPlan}}
                   </button>
                 }
               </div>
+            }
+            @if (!showsSteps()) {
+              @if (unfinishedVersion(); as v) {
+                <button type="button" class="button button-primary" (click)="openVersion(v.id)">
+                  <app-action-icon name="plan" />
+                  {{t.version.open.replace('{n}', '' + v.number)}}
+                </button>
+              } @else {
+                <input
+                  class="input version-name"
+                  [placeholder]="t.version.namePlaceholder"
+                  [attr.aria-label]="t.version.namePlaceholder"
+                  [value]="versionName()"
+                  (input)="versionName.set($any($event.target).value)"
+                />
+                <button
+                  type="button"
+                  class="button button-primary"
+                  [disabled]="!versionName().trim()"
+                  (click)="createVersion(versionName().trim())"
+                >
+                  <app-action-icon name="file" />
+                  {{t.version.create}}
+                </button>
+              }
             }
             @if (showsSteps() && step() !== 'publish') {
               <div class="segments" role="radiogroup" [attr.aria-label]="t.viewSwitchAria">
@@ -50,6 +83,7 @@
                     [attr.aria-checked]="view() === v"
                     (click)="setView(v)"
                   >
+                    <app-action-icon [name]="v === 'kpi' ? 'kpi' : 'department'" />
                     {{v === 'kpi' ? t.byKpi : t.byDepartment}}
                     @if (dots()[v]) {
                       <span class="rdot">{{dots()[v]}}</span>
@@ -66,6 +100,7 @@
                   [attr.aria-expanded]="menu() === 'save'"
                   (click)="toggleMenu('save')"
                 >
+                  <app-action-icon name="save" />
                   {{t.versions.button}}
                 </button>
                 @if (menu() === 'save') {
@@ -107,22 +142,27 @@
                     [attr.title]="yearDone() ? null : t.yearNotDone"
                     (click)="goTo('quarter')"
                   >
+                    <app-action-icon name="calendar" />
                     {{t.nextQuarter}}
                   </button>
                 }
                 @case ('quarter') {
-                  <button type="button" class="tb" (click)="goTo('year')">{{t.backYear}}</button>
+                  <button type="button" class="tb" (click)="goTo('year')">
+                    <app-action-icon name="calendar" /> {{t.backYear}}
+                  </button>
                   <button
                     type="button"
                     class="button button-primary"
                     [disabled]="!quarterDone()"
                     (click)="goTo('month')"
                   >
+                    <app-action-icon name="calendar" />
                     {{t.nextMonth}}
                   </button>
                 }
                 @case ('month') {
                   <button type="button" class="tb" (click)="goTo('quarter')">
+                    <app-action-icon name="calendar" />
                     {{t.backQuarter}}
                   </button>
                   <button
@@ -131,11 +171,13 @@
                     [disabled]="!monthDone()"
                     (click)="goTo('publish')"
                   >
+                    <app-action-icon [name]="store.isVersion() ? 'plan' : 'send'" />
                     {{store.isVersion() ? t.nextReview : t.nextPublish}}
                   </button>
                 }
                 @case ('publish') {
                   <button type="button" class="tb" (click)="goTo('month')">
+                    <app-action-icon name="calendar" />
                     {{t.backMonth}}
                   </button>
                   @if (store.canShape()) {
@@ -145,6 +187,7 @@
                       [disabled]="!setup()?.canPublish || store.hasMonthDrafts() || publishing()"
                       (click)="askPublish()"
                     >
+                      <app-action-icon name="send" />
                       {{t.steps.publish}}
                     </button>
                   }
@@ -183,11 +226,7 @@
       } @else if (
         store.plan()?.status === 'ACTIVE' && mode() === 'progress' && !store.isVersion()
       ) {
-        <app-plan-progress
-          [plan]="store.plan()!"
-          (createVersion)="createVersion($event)"
-          (openVersion)="openVersion($event)"
-        />
+        <app-plan-progress [plan]="store.plan()!" />
       } @else {
         @if (store.versionDetail(); as v) {
           @let vt = t.version;
@@ -204,10 +243,12 @@
             <div class="version-actions">
               @if (v.status === 'DRAFT' || v.status === 'PENDING_DM') {
                 <button type="button" class="button button-secondary" (click)="discardVersion()">
+                  <app-action-icon name="delete" />
                   {{v.status === 'DRAFT' ? vt.discard : vt.cancel}}
                 </button>
               }
               <button type="button" class="button button-secondary" (click)="closeVersion()">
+                <app-action-icon name="close" />
                 {{vt.close}}
               </button>
             </div>
@@ -280,7 +321,7 @@
                   >
                     {{t.monthStep.quarterOption.replace('{n}', '' + (tab.q + 1))}}
                     @if (tab.locked) {
-                      <span aria-hidden="true">🔒</span>
+                      <app-action-icon name="lock" />
                     } @else if (tab.missing) {
                       <span class="rdot" [attr.title]="t.monthStep.missingTitle">{{tab.missing}}</span>
                     } @else {
@@ -290,56 +331,34 @@
                 }
               </div>
             }
-            <label class="switch">
-              <input
-                type="checkbox"
-                [checked]="store.prefs().compareTwoYears"
-                (change)="store.setPrefs({ compareTwoYears: $any($event.target).checked })"
-              />
+            <button
+              type="button"
+              class="tb"
+              [class.on]="store.prefs().compareTwoYears"
+              [attr.aria-pressed]="store.prefs().compareTwoYears"
+              (click)="store.setPrefs({ compareTwoYears: !store.prefs().compareTwoYears })"
+            >
+              <app-action-icon name="history" />
               {{t.compareTwoYears.replace('{year}', '' + (store.year() - 2))}}
-            </label>
-            <span class="pair">
-              <button
-                type="button"
-                [attr.aria-label]="t.expandAll"
-                [attr.title]="t.expandAll"
-                (click)="expandAll()"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3 6l5 5 5-5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                [attr.aria-label]="t.collapseAll"
-                [attr.title]="t.collapseAll"
-                (click)="collapseAll()"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3 10l5-5 5 5" />
-                </svg>
-              </button>
-            </span>
+            </button>
+            <button
+              type="button"
+              class="tb is-icon"
+              [attr.aria-label]="t.expandAll"
+              [attr.title]="t.expandAll"
+              (click)="expandAll()"
+            >
+              <app-action-icon name="expand" />
+            </button>
+            <button
+              type="button"
+              class="tb is-icon"
+              [attr.aria-label]="t.collapseAll"
+              [attr.title]="t.collapseAll"
+              (click)="collapseAll()"
+            >
+              <app-action-icon name="collapse" />
+            </button>
             <span class="grow"></span>
             @if (step() === 'year' && !store.isVersion()) {
               <span class="menu-anchor">
@@ -349,6 +368,7 @@
                   [attr.aria-expanded]="menu() === 'excel'"
                   (click)="toggleMenu('excel')"
                 >
+                  <app-action-icon name="excel" />
                   {{t.excelMenu}}
                 </button>
                 @if (menu() === 'excel') {
@@ -371,14 +391,16 @@
             @if (store.canShape()) {
               <button
                 type="button"
-                class="tb accent"
+                class="tb"
+                [class.on]="menu() === 'suggest'"
                 [attr.aria-expanded]="menu() === 'suggest'"
                 (click)="toggleMenu('suggest')"
               >
-                ✦ {{t.suggest}}
+                <app-action-icon name="suggest" /> {{t.suggest}}
               </button>
               @if (suggestedCount()) {
-                <button type="button" class="tb danger" (click)="clearSuggested()">
+                <button type="button" class="tb" (click)="clearSuggested()">
+                  <app-action-icon name="delete" />
                   {{(step() === 'month' ? t.monthStep.clearCount : t.clearSuggestedCount).replace(
                       '{n}',
                       '' + suggestedCount()
@@ -389,26 +411,13 @@
             @if (store.isDraft()) {
               <button
                 type="button"
-                class="tb"
+                class="tb is-icon"
                 [disabled]="!store.canUndo()"
                 [attr.aria-label]="t.undo"
                 [attr.title]="t.undo"
                 (click)="store.undo()"
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 3L2 6l3 3" />
-                  <path d="M2 6h7.5a4 4 0 010 8H7" />
-                </svg>
+                <app-action-icon name="undo" />
               </button>
             }
             <span class="menu-anchor">
@@ -418,7 +427,7 @@
                 [attr.aria-expanded]="menu() === 'display'"
                 (click)="toggleMenu('display')"
               >
-                ⚙ {{t.money[store.prefs().money]}}
+                <app-action-icon name="coin" /> {{t.money[store.prefs().money]}}
               </button>
               @if (menu() === 'display') {
                 <div class="menu" role="dialog" [attr.aria-label]="t.display">
@@ -511,7 +520,8 @@
                   }
                 </select>
               </label>
-              <button type="button" class="button button-primary" (click)="fillEmpty()">
+              <button type="button" class="tb on" (click)="fillEmpty()">
+                <app-action-icon name="check" />
                 {{t.fillEmpty}}
               </button>
 
@@ -521,7 +531,7 @@
                 [attr.aria-label]="t.closeSuggest"
                 (click)="menu.set(null)"
               >
-                ✕
+                <app-action-icon name="close" />
               </button>
             </div>
           }
@@ -535,7 +545,6 @@
               [filter]="filter()"
               [compareTwoYears]="store.prefs().compareTwoYears"
               (notify)="onNotify($event)"
-              (importFile)="openImport()"
               (addBranchKpi)="showAddKpi.set(true)"
             />
           }

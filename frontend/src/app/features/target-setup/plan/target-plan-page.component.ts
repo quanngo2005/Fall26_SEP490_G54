@@ -22,6 +22,7 @@ import { TargetAssignmentService } from '../../../core/target-assignment.service
 import { PlanVersionDetail } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
+import { ActionIconComponent } from '../../../shared/ui';
 import { PlanCreateDialogComponent } from '../list/plan-create-dialog.component';
 import { fetchAllPages } from '../../../core/period.utils';
 import { PublishStepComponent } from '../publish-step/publish-step.component';
@@ -70,6 +71,7 @@ const NO_BRANCH = 'NO_BRANCH';
     PlanMonthComponent,
     PublishStepComponent,
     PlanCreateDialogComponent,
+    ActionIconComponent,
   ],
   providers: [TargetPlanStore],
   templateUrl: './target-plan-page.component.html',
@@ -80,6 +82,7 @@ const NO_BRANCH = 'NO_BRANCH';
     './target-plan-page.component.scss',
     './target-plan-page.component.part2.scss',
     './target-plan-page.component.part3.scss',
+    '../plan-buttons.scss',
   ],
 })
 export class TargetPlanPageComponent extends LocalizedComponent implements OnInit {
@@ -252,6 +255,16 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
 
   // ---------------------------------------------------------------- versions of the published plan
 
+  /** The name of the version about to be made. */
+  protected readonly versionName = signal('');
+  protected readonly appliedVersion = computed(() =>
+    this.store.plan()?.versions?.find((v) => v.status === 'APPLIED'),
+  );
+  /** The version still being made or waiting for the managers: opened instead of making another one. */
+  protected readonly unfinishedVersion = computed(() =>
+    this.store.plan()?.versions?.find((v) => v.status === 'DRAFT' || v.status === 'PENDING_DM'),
+  );
+
   protected createVersion(name: string): void {
     this.planApi.createVersion(this.store.branchId()!, this.store.year(), name).subscribe({
       next: (version) => this.showVersion(version),
@@ -345,7 +358,7 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
           if (this.step() === 'publish') {
             this.loadSetup();
           }
-          queueMicrotask(() => this.openFirstPending());
+          this.openFirstPending();
         },
         error: (error: unknown) => {
           this.noAccess.set(

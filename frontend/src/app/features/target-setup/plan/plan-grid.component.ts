@@ -14,6 +14,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 
 /** A column of the grid. `frozen` columns stay visible while scrolling sideways. */
@@ -115,7 +116,7 @@ interface Cursor extends Pos {
 }
 
 /** From this width the `wideOnly` columns fit. */
-const WIDE_SCREEN = 1600;
+const WIDE_SCREEN = 1660;
 /** Room a change takes after the number; left out on narrow screens. */
 const DELTA_WIDTH = 36;
 
@@ -130,7 +131,7 @@ const DELTA_WIDTH = 36;
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './plan-grid.component.html',
   styleUrls: ['./plan-grid.component.scss', './plan-grid.component.part2.scss'],
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, ActionIconComponent],
   host: { '(window:resize)': 'onResize()' },
 })
 export class PlanGridComponent extends LocalizedComponent {

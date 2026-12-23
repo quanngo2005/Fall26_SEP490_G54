@@ -444,12 +444,9 @@ Rules:
   `value_source = 'EMPTY'` and returned as `null`; it blocks publishing (`GET /setup` blocker).
 - `value_source` (`USER`/`SUGGESTED`/`IMPORTED`) is kept per DRAFT row so the screen can colour suggested and imported
   numbers and clear the suggested ones after a reload. Import commit sets `IMPORTED`.
-- **Assigned numbers** (22/12/2026): a branch year number with source `IMPORTED` is assigned and changes only through another
-  import. In `PUT /year-plan/cells`, another value or `null` for it is 409 `TARGET_YEAR_NUMBER_IMPORTED`; the same value,
-  whatever the `source` sent, changes nothing and keeps `IMPORTED`. `source: "IMPORTED"` for a branch cell that is not already
-  imported is 400 `VALIDATION_ERROR`. `remove` of such a KPI in `PUT /year-plan/kpis` is 409 `TARGET_YEAR_NUMBER_IMPORTED`.
-  Nothing of a refused request is written. Department cells, quarters, months, `DELETE /year-plan` and the versions of a
-  published plan are not restricted.
+- **Assigned numbers** (22/12/2026): a branch year number with source `IMPORTED` came from the Excel file. It can be typed over
+  (it becomes `USER`), cleared, and its KPI removed like any other. The screen never suggests over it, and while the plan has
+  one it does not suggest the branch numbers that are missing.
 - D4: SUM, AVG and RATIO KPIs take a number per department; NO_AGGREGATION stays one branch value (a department cell
   for it is 400). Only SUM KPIs must have department years equal to the branch year and department quarters adding
   up to the branch quarters. AVG/RATIO department quarters are stored equal to the department year (written with

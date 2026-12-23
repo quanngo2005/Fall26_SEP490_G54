@@ -11,13 +11,13 @@
   min-width: 0;
   padding: 14px 16px;
   background: #fff;
-  border: 1px solid #e0e3e5;
-  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
 
   h3 {
     margin: 0;
     font-size: 15px;
-    color: #001629;
+    color: #0f172a;
   }
 
   ul {
@@ -31,6 +31,7 @@
   li {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 10px;
   }
 }
@@ -38,7 +39,7 @@
 .table-wrap {
   overflow-x: auto;
   max-width: 100%;
-  border: 1px solid #d5dae0;
+  border: 1px solid #e2e8f0;
   border-radius: 6px;
 }
 
@@ -63,17 +64,15 @@ thead th {
 }
 
 tr.warn {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #1d4ed8;
-  font-weight: 700;
-  cursor: pointer;
+  background: #fff7f7;
+  small {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    color: #b91c1c;
+    vertical-align: middle;
+  }
 }
 
 .reason {

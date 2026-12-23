@@ -33,14 +33,13 @@
           </button>
           @if (store.canShape() && target.count && open().has(id)) {
             <span class="actions">
-              <button type="button" class="act plain" (click)="target.run()">
+              <button type="button" class="act" (click)="target.run()">
+                <app-action-icon name="delete" />
                 {{target.label}}
               </button>
             </span>
           }
-          <span class="scope-done" [class.up]="done === total" [class.warn]="done < total"
-            >{{done}}/{{total}}</span
-          >
+          <span class="scope-done" [class.up]="done === total">{{done}}/{{total}}</span>
         </div>
       }
       @case ('chart') {
@@ -57,9 +56,13 @@
         >
           @if (store.isDraft()) {
             <span class="actions">
-              <button type="button" class="act" (click)="fill(c.kpi)">{{t.splitKpi}}</button>
+              <button type="button" class="act" (click)="fill(c.kpi)">
+                <app-action-icon name="suggest" /> {{t.splitKpi}}
+              </button>
               @if (c.count && store.canShape()) {
-                <button type="button" class="act plain" (click)="c.clear()">{{c.label}}</button>
+                <button type="button" class="act" (click)="c.clear()">
+                  <app-action-icon name="delete" /> {{c.label}}
+                </button>
               }
             </span>
           }

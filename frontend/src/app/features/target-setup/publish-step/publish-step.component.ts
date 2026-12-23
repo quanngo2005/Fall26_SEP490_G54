@@ -70,7 +70,7 @@ export class PublishStepComponent extends LocalizedComponent {
     return cell.history.find((h) => h.year === this.year - 1)?.target ?? null;
   }
 
-  /** "20 KPI · 19 giao phòng · 1 không chia phòng". */
+  /** "20 KPI · 19 giao phòng · 1 chỉ tính cho chi nhánh". */
   protected kpiSummary(): string {
     const total = this.planKpis().length;
     const given = this.planKpis().filter((k) => k.departments.some((d) => receives(k, d))).length;

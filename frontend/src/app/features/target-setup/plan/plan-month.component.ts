@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { PlanKpi, PlanMonthInput } from '../../../core/target-plan.models';
+import { ActionIconComponent } from '../../../shared/ui';
 import { PlanPeriodChartComponent } from './plan-charts.component';
 import {
   GridCell,
@@ -28,9 +29,9 @@ const thirds = (value: number) => {
 @Component({
   selector: 'app-plan-month',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanPeriodChartComponent],
+  imports: [PlanGridComponent, PlanPeriodChartComponent, ActionIconComponent],
   templateUrl: './plan-period-step.html',
-  styleUrls: ['./plan-cards.scss', './plan-period-step.scss'],
+  styleUrls: ['./plan-cards.scss', './plan-period-step.scss', '../plan-buttons.scss'],
 })
 export class PlanMonthComponent extends PlanPeriodStep {
   /** Quarter on screen (0-3). */

@@ -62,7 +62,7 @@
                   @for (c of r.changes; track c.kpiId + c.periodCode) {
                     <tr>
                       <td>{{c.kpiCode}}</td>
-                      <td>{{c.periodCode}}</td>
+                      <td>{{period(c.periodCode)}}</td>
                       <td class="num">{{format(c.oldValue, c.unit)}}</td>
                       <td class="num">
                         <b>{{format(c.newValue, c.unit)}}</b>
@@ -83,13 +83,14 @@
                 <h2>{{k.code}} · {{k.name}}</h2>
                 <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
                 <button type="button" class="button button-secondary" (click)="suggest(k)">
+                  <app-action-icon name="suggest" />
                   {{text.suggest}}
                 </button>
               </div>
               @for (q of k.quarters; track q.periodId; let i = $index) {
                 <h3>
                   {{text.quarterHead
-                      .replace('{code}', q.code)
+                      .replace('{code}', period(q.code))
                       .replace('{old}', format(q.oldValue, k.unit))
                       .replace('{new}', format(q.newValue, k.unit))}}
                 </h3>
@@ -119,7 +120,7 @@
                               class="input"
                               inputmode="decimal"
                               [value]="raw(v, k.unit)"
-                              [attr.aria-label]="e.name + ' ' + q.code"
+                              [attr.aria-label]="e.name + ' ' + period(q.code)"
                               (change)="setValue(k, e.employeeId, i, $any($event.target))"
                             />
                           </td>
@@ -161,6 +162,7 @@
               [disabled]="saving() || !allMatched()"
               (click)="confirm()"
             >
+              <app-action-icon name="check" />
               {{saving() ? text.saving : r.status === 'CONFIRMED' ? text.confirmAgain : text.confirm}}
             </button>
           </div>

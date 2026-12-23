@@ -253,6 +253,25 @@ describe('EmployeePlanStore', () => {
     flush();
   }));
 
+  it('fills quarters that add up to every department quarter, whatever the rounding', () => {
+    const years = [114, 119, 112, 114];
+    const cells = years.map((y, i) => cell(`e${i}`, y, 40));
+    const department = {
+      year: 459,
+      quarters: [104, 109, 113, 133],
+      previousValue: null,
+      changedAt: null,
+    };
+    store.setPlan(plan([sumKpi(cells, { department })]));
+    store.fillEmptyQuarters();
+
+    const rows = api.saveQuarters.calls.mostRecent().args[2].map((r) => r.quarters.map((v) => v!));
+    expect(rows.map((r) => r.reduce((s, v) => s + v, 0))).toEqual(years);
+    expect([0, 1, 2, 3].map((i) => rows.reduce((s, r) => s + r[i], 0))).toEqual(
+      department.quarters,
+    );
+  });
+
   it('balances an over KPI to exactly the department number, three ways, quarters following', () => {
     const sug = (c: ReturnType<typeof cell>) => ({
       ...c,
@@ -462,7 +481,7 @@ describe('EmployeePlanPageComponent', () => {
 
   const buttonWith = (text: string): HTMLButtonElement =>
     Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes(text),
+      (b.getAttribute('aria-label') ?? b.textContent)?.includes(text),
     ) as HTMLButtonElement;
 
   function create(initial: EmployeePlan, step: string | null = null): void {
@@ -583,7 +602,7 @@ describe('EmployeePlanPageComponent', () => {
     expect(api.saveCells).toHaveBeenCalled();
     expect(page.querySelector('.message')?.textContent).toContain('Đã điền 4 số gợi ý.');
 
-    buttonWith('Tiếp: Chia quý').click();
+    buttonWith('Chia quý').click();
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalledWith(
       [],
@@ -801,7 +820,9 @@ describe('EmployeePlanCardsComponent', () => {
     Array.from(host.querySelectorAll('tr[data-row]')).map((r) => r.getAttribute('data-row'));
   const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
   const buttonWith = (label: string) =>
-    Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+    Array.from(host.querySelectorAll('button')).find((b) =>
+      (b.getAttribute('aria-label') ?? b.textContent)?.includes(label),
+    )!;
 
   /** Cell of a row under a heading; `last` takes the last column of that name (the plan, not last year). */
   function at(rowId: string, heading: string, last = false): HTMLElement {
@@ -852,10 +873,10 @@ describe('EmployeePlanCardsComponent', () => {
       create(typedPlan());
       expect(text(at('k1', 'Đơn vị'))).toBe('tài khoản');
       expect(text(at('k1', 'Chỉ tiêu 2027'))).toBe('100');
-      expect(text(at('k1', 'So với 2026'))).toBe('▲ +11,1%');
+      expect(text(at('k1', 'So với 2026'))).toBe('+11,1%');
       expect(text(at('k1', 'Đã giao'))).toBe('80');
       expect(text(at('k1', 'Còn phải giao'))).toBe('20');
-      expect(at('k1', 'Còn phải giao').classList).toContain('tone-warn');
+      expect(at('k1', 'Còn phải giao').classList).toContain('tone-ro');
       expect(text(at('k1', 'Nhân viên'))).toBe('2/2');
 
       store.setPlan(plan([sumKpi([cell('e1', 70, 40), cell('e2', 50, 60)])]));
@@ -1082,13 +1103,14 @@ describe('EmployeePlanCardsComponent', () => {
     it('clears the picked KPI of the employee, or all of them', () => {
       create(twoKpis(), { view: 'emp' });
       openAll();
-      const plain = () => scope('Nguyễn An').querySelector<HTMLButtonElement>('.act.plain')!;
-      expect(text(plain())).toBe('Xoá số');
+      const plain = () =>
+        scope('Nguyễn An').querySelector<HTMLButtonElement>('.act[aria-label^="Xoá số"]')!;
+      expect(plain().getAttribute('aria-label')).toBe('Xoá số');
       plain().click();
       expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.kpiId)).toEqual(['k1', 'k2']);
 
       click(at('k1|e1', 'Nhân viên / KPI'));
-      expect(text(plain())).toBe('Xoá số · KPI_ACC');
+      expect(plain().getAttribute('aria-label')).toBe('Xoá số · KPI_ACC');
       plain().click();
       expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
         { kpiId: 'k1', employeeId: 'e1', value: null, source: null },

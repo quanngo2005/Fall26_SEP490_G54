@@ -8,6 +8,7 @@ import {
   GridRow,
   PlanGridComponent,
 } from './plan-grid.component';
+import { ActionIconComponent } from '../../../shared/ui';
 import { PlanPeriodChartComponent } from './plan-charts.component';
 import { shares } from './plan-engine';
 import { PlanPeriodStep } from './plan-period-step';
@@ -18,9 +19,9 @@ import { Scope } from './target-plan.store';
 @Component({
   selector: 'app-plan-quarter',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanPeriodChartComponent],
+  imports: [PlanGridComponent, PlanPeriodChartComponent, ActionIconComponent],
   templateUrl: './plan-period-step.html',
-  styleUrls: ['./plan-cards.scss', './plan-period-step.scss'],
+  styleUrls: ['./plan-cards.scss', './plan-period-step.scss', '../plan-buttons.scss'],
 })
 export class PlanQuarterComponent extends PlanPeriodStep {
   protected override rowDone(kpi: PlanKpi, scope: Scope): boolean {

@@ -15,6 +15,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeePlanKpi } from '../../../core/employee-plan.models';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { MONEY_UNITS, MoneyUnit, ROUND_STEPS } from '../../target-setup/plan/plan-number';
@@ -50,6 +51,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     EmployeePlanCardsComponent,
     EmployeePlanReviewComponent,
     EmployeeSecondaryModalComponent,
+    ActionIconComponent,
   ],
   providers: [EmployeePlanStore],
   templateUrl: './employee-plan-page.component.html',
@@ -60,6 +62,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     '../../target-setup/plan/target-plan-page.component.scss',
     '../../target-setup/plan/target-plan-page.component.part2.scss',
     './employee-plan-page.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeePlanPageComponent extends LocalizedComponent implements OnInit {

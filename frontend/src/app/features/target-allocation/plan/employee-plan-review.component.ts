@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { EmployeePlanStore } from './employee-plan.store';
 
@@ -20,11 +21,13 @@ type Step = 'year' | 'quarter';
 @Component({
   selector: 'app-employee-plan-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ActionIconComponent],
   templateUrl: './employee-plan-review.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../target-setup/plan/target-plan-page.component.part3.scss',
     './employee-plan-review.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeePlanReviewComponent extends LocalizedComponent {

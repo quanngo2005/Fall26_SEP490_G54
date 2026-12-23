@@ -3,7 +3,7 @@ import { Component, Type } from '@angular/core';
 import { ComponentFixture, fakeAsync, flush, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { DepartmentSummary } from '../../../core/department.models';
 import { DepartmentService } from '../../../core/department.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
@@ -15,6 +15,7 @@ import {
   PlanKpi,
   PlanQuarterInput,
   PlanValueSource,
+  PlanVersion,
   YearPlan,
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
@@ -127,6 +128,8 @@ function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
     'createDraft',
     'updateDraft',
     'deleteDraft',
+    'createVersion',
+    'getVersion',
   ]);
   api.get.and.returnValue(of(plan));
   api.listDrafts.and.returnValue(of([]));
@@ -163,8 +166,11 @@ function renderStep<T>(
   return { fixture, page: fixture.nativeElement as HTMLElement };
 }
 
+/** A button by its text, or by its name when it only shows an icon. */
 const buttonIn = (root: HTMLElement, text: string) =>
-  [...root.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!;
+  [...root.querySelectorAll('button')].find((b) =>
+    (b.getAttribute('aria-label') ?? b.textContent)?.includes(text),
+  )!;
 const gridOf = (fixture: ComponentFixture<unknown>) =>
   fixture.debugElement.query(By.directive(PlanGridComponent));
 const rowIds = (page: HTMLElement) =>
@@ -363,7 +369,7 @@ describe('PlanYearComponent', () => {
       '600',
       '120,0%',
       '700',
-      '▲ +16,7%',
+      '+16,7%',
     ]);
     expect(rowOf(page, 'k1|d2').querySelector('.enter')?.textContent).toBe('Nhập số');
   });
@@ -480,29 +486,27 @@ describe('PlanYearComponent', () => {
     );
   });
 
-  it('asks the page for KPIs of the catalogue and for the Excel file', () => {
+  it('asks the page for KPIs of the catalogue', () => {
     const { fixture, page } = deptView(samplePlan());
-    const asked: string[] = [];
-    fixture.componentInstance.addBranchKpi.subscribe(() => asked.push('kpi'));
-    fixture.componentInstance.importFile.subscribe(() => asked.push('file'));
+    const asked = jasmine.createSpy();
+    fixture.componentInstance.addBranchKpi.subscribe(asked);
 
     buttonIn(page, 'Thêm KPI').click();
-    buttonIn(page, 'Nhập từ Excel').click();
 
-    expect(asked).toEqual(['kpi', 'file']);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('shows how far each department is in the department view', () => {
     const { page } = deptView(samplePlan({ d1: 700 }));
     const scopes = [...page.querySelectorAll('.scope')].map((s) =>
-      ['.scope-name', '.scope-count', '.progress', '.scope-growth', '.scope-state'].map((part) =>
+      ['.scope-name', '.scope-count', '.progress', '.scope-growth'].map((part) =>
         s.querySelector(part)?.textContent?.trim(),
       ),
     );
 
     expect(scopes).toEqual([
-      ['Phòng Một', '2 KPI', '2/2', '+16,7%', 'Đã nhập đủ'],
-      ['Phòng Hai', '2 KPI', '1/2', '+2,6%', 'Còn 1 KPI'],
+      ['Phòng Một', '2 KPI', '2/2', '+16,7%'],
+      ['Phòng Hai', '2 KPI', '1/2', '+2,6%'],
     ]);
   });
 
@@ -512,7 +516,7 @@ describe('PlanYearComponent', () => {
     expect(rowIds(page)).toEqual(['k1', 'k2', 'k1|d1', 'k2|d1']);
     expect(textsOf(page, 'k1|d1')[0]).toBe('KH_MOI');
     const scope = page.querySelector('.scope') as HTMLElement;
-    expect(buttonIn(scope, 'Xoá số').textContent?.trim()).toBe('Xoá số');
+    expect(buttonIn(scope, 'Xoá số').getAttribute('aria-label')).toBe('Xoá số');
 
     press(fixture, 'k1|d1');
     buttonIn(scope, 'Xoá số · KH_MOI').click();
@@ -604,7 +608,7 @@ describe('PlanYearComponent', () => {
     const { fixture, page } = deptView({ ...plan, kpis: many });
     expect(branchRows(page).length).toBe(12);
 
-    buttonIn(page, 'Mở hết 14 KPI').click();
+    buttonIn(page, 'Xem hết 14 KPI').click();
     fixture.detectChanges();
     expect(branchRows(page).length).toBe(14);
 
@@ -882,11 +886,9 @@ describe('PlanQuarterComponent', () => {
     const plan = samplePlan();
     plan.kpis[0].departments = [];
     const { fixture, page, api } = quarterStep(plan, { view: 'dept' });
-    expect(page.querySelector('.scope-name')?.textContent).toContain(
-      'Chi nhánh (KPI không chia phòng)',
-    );
+    expect(page.querySelector('.scope-name')?.textContent).toContain('KPI chỉ tính cho chi nhánh');
 
-    openScope(fixture, 'Chi nhánh');
+    openScope(fixture, 'chi nhánh');
     gridOf(fixture).triggerEventHandler('commit', [
       { rowId: rowIds(page)[0], colKey: 'plan-1', value: 250 },
     ]);
@@ -985,6 +987,45 @@ describe('TargetPlanPageComponent', () => {
       b.textContent?.includes(label),
     )!;
 
+  describe('versions of a published plan', () => {
+    const version = (number: number, status: PlanVersion['status']): PlanVersion => ({
+      id: `v${number}`,
+      number,
+      name: `V${number}`,
+      status,
+      reason: null,
+      appliedAt: status === 'APPLIED' ? '2027-01-05T02:00:00Z' : null,
+      appliedByName: null,
+    });
+    function published(...versions: PlanVersion[]) {
+      const view = render({ ...fullPlan(), status: 'ACTIVE', versions });
+      view.api.createVersion.and.returnValue(NEVER);
+      view.api.getVersion.and.returnValue(NEVER);
+      return view;
+    }
+
+    it('names the one in effect and makes a new one from the typed name', () => {
+      const { fixture, page, api } = published(version(1, 'APPLIED'));
+      expect(page.querySelector('.applied')?.textContent).toContain('Phiên bản #1, áp dụng từ');
+      const create = page.querySelector<HTMLButtonElement>('.heading-row .button-primary')!;
+      expect(create.disabled).toBeTrue();
+
+      const name = page.querySelector<HTMLInputElement>('.version-name')!;
+      name.value = ' Giảm T12 ';
+      name.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      create.click();
+      expect(api.createVersion).toHaveBeenCalledOnceWith('br1', 2027, 'Giảm T12');
+    });
+
+    it('opens the one still being made instead of making another', () => {
+      const { page, api } = published(version(2, 'DRAFT'), version(1, 'APPLIED'));
+      expect(page.querySelector('.version-name')).toBeNull();
+      page.querySelector<HTMLButtonElement>('.heading-row .button-primary')!.click();
+      expect(api.getVersion).toHaveBeenCalledOnceWith('v2');
+    });
+  });
+
   it('loads the plan of the branch and starts on the year step with red dots', () => {
     const { page, api } = render(samplePlan());
 
@@ -993,7 +1034,7 @@ describe('TargetPlanPageComponent', () => {
     expect(page.querySelector('app-plan-year')).not.toBeNull();
     expect(segment(page, 'Theo KPI').querySelector('.rdot')?.textContent?.trim()).toBe('1');
     expect(segment(page, 'Theo phòng ban').querySelector('.rdot')?.textContent?.trim()).toBe('2');
-    expect(buttonIn(page, 'Tiếp: Chia quý').disabled).toBeTrue();
+    expect(buttonIn(page, 'Chia quý').disabled).toBeTrue();
   });
 
   it('switches between the KPIs and the departments', () => {
@@ -1017,7 +1058,7 @@ describe('TargetPlanPageComponent', () => {
     const { fixture, page } = render(plan);
     // the year is done, so the page opens on the quarters
     expect(page.querySelector('app-plan-quarter')).not.toBeNull();
-    expect(buttonIn(page, 'Tiếp: Chia tháng').disabled).toBeTrue();
+    expect(buttonIn(page, 'Chia tháng').disabled).toBeTrue();
     const next = (label: string) => {
       buttonIn(page.querySelector('.heading-row') as HTMLElement, label).click();
       fixture.detectChanges();
@@ -1025,7 +1066,7 @@ describe('TargetPlanPageComponent', () => {
 
     next('Chỉ tiêu năm');
     expect(page.querySelector('app-plan-year')).not.toBeNull();
-    next('Tiếp: Chia quý');
+    next('Chia quý');
     expect(page.querySelector('app-plan-quarter')).not.toBeNull();
   });
 
@@ -1145,7 +1186,7 @@ describe('TargetPlanPageComponent', () => {
 
   it('fills empty cells from the suggestion menu', fakeAsync(() => {
     const { fixture, page, api } = render(samplePlan());
-    buttonIn(page, '✦ Gợi ý').click();
+    buttonIn(page, 'Gợi ý').click();
     fixture.detectChanges();
 
     buttonIn(page, 'Điền ô trống').click();

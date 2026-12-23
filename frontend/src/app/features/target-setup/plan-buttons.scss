@@ -1,0 +1,106 @@
+/* Buttons of the target pages: one filled button per screen, the rest white; plain ones inside the tables. */
+.button,
+.tb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid #d3dae4;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    background: #f1f5f9;
+  }
+  &:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
+  }
+  &:disabled {
+    border-color: #eef1f5;
+    background: #eef1f5;
+    color: #94a3b8;
+    opacity: 1;
+    cursor: not-allowed;
+  }
+  &.on {
+    border-color: #93b4f5;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+}
+.button-primary:not(:disabled) {
+  --action-tone: currentColor;
+  padding: 0 16px;
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+  &:hover:not(:disabled) {
+    border-color: #1e40af;
+    background: #1e40af;
+  }
+}
+/* only an icon; the name shows on hover */
+.is-icon {
+  width: 32px;
+  padding: 0;
+}
+.act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #1e293b;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover:not(:disabled),
+  &[aria-pressed='true'] {
+    background: #e8edf5;
+  }
+  &:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
+  }
+  &:disabled {
+    color: #94a3b8;
+    cursor: not-allowed;
+  }
+}
+/* opens and closes a row */
+.arrow {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px 0 3px;
+  border: solid #64748b;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(-45deg);
+  &.down {
+    transform: translateY(-2px) rotate(45deg);
+  }
+}
+.input,
+.select {
+  border-radius: 6px;
+  &:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
+  }
+}

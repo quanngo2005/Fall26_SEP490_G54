@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { switchMap } from 'rxjs';
+import { ActionIconComponent } from '../../../shared/ui';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import {
@@ -45,7 +46,7 @@ type Level = 'YEAR' | 'Q' | 'M';
  */
 @Component({
   selector: 'app-employee-period-page',
-  imports: [HeaderComponent, SidebarComponent, EmployeePeriodChartComponent],
+  imports: [HeaderComponent, SidebarComponent, EmployeePeriodChartComponent, ActionIconComponent],
   templateUrl: './employee-period-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -55,6 +56,7 @@ type Level = 'YEAR' | 'Q' | 'M';
     '../../target-setup/plan/target-plan-page.component.part2.scss',
     './employee-period-page.component.scss',
     './employee-period-page.part2.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeePeriodPageComponent extends LocalizedComponent implements OnInit {

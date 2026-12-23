@@ -353,7 +353,7 @@ describe('PlanMonthComponent', () => {
     commit(month(0, 90), month(1, 100));
     expect(api.saveMonths).not.toHaveBeenCalled();
     expect(cell('k|d1', 'plan-0-1').text).toBe('100');
-    expect(cell('k|d1', 'left')).toEqual(jasmine.objectContaining({ text: '110', tone: 'warn' }));
+    expect(cell('k|d1', 'left')).toEqual(jasmine.objectContaining({ text: '110' }));
     // the KPI shows the total of its departments
     expect(cell('k', 'plan-0-0').text).toBe('90');
 

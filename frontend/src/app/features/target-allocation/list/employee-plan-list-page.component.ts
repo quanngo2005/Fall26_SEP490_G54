@@ -7,6 +7,7 @@ import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeePlanDraftItem, EmployeePlanSummary } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { PlanCompletionComponent } from '../../target-setup/list/plan-completion.component';
@@ -21,13 +22,14 @@ import { hasResults, isYearInEffect, planSections } from '../../target-setup/lis
  */
 @Component({
   selector: 'app-employee-plan-list-page',
-  imports: [HeaderComponent, SidebarComponent, PlanCompletionComponent],
+  imports: [HeaderComponent, SidebarComponent, PlanCompletionComponent, ActionIconComponent],
   templateUrl: './employee-plan-list-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     '../../target-setup/list/plan-list.scss',
     './employee-plan-list-page.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeePlanListPageComponent extends LocalizedComponent implements OnInit {

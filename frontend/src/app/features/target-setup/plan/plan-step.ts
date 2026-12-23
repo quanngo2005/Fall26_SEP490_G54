@@ -127,7 +127,7 @@ export abstract class PlanStep extends PlanRows {
     if (department === undefined || department === BRANCH) {
       return {
         text: '',
-        remove: this.store.removable(kpi) ? t.removeKpi.replace('{kpi}', kpi.code) : null,
+        remove: this.store.canShape() ? t.removeKpi.replace('{kpi}', kpi.code) : null,
       };
     }
     return {

@@ -85,7 +85,7 @@ describe('PublishStepComponent', () => {
     const root = render();
 
     expect(root.querySelector('caption')?.textContent?.trim()).toBe(
-      '5 KPI, 4 giao phòng, 1 không chia phòng',
+      '5 KPI, 4 giao phòng, 1 chỉ tính cho chi nhánh',
     );
     expect(root.querySelector('thead')?.textContent).toContain('So với 2026 (trung bình)');
     const rows = [...root.querySelectorAll('tbody tr')].map((row) => [...row.children]);

@@ -135,8 +135,7 @@ describe('PlanProgressComponent', () => {
     fixture.detectChanges();
   });
 
-  it('shows the version in effect, the year and its quarters with last year', () => {
-    expect(text()).toContain('Phiên bản #1 – Ban hành 2026');
+  it('shows the year and its quarters with last year', () => {
     const headers = Array.from(fixture.nativeElement.querySelectorAll('thead th')) as HTMLElement[];
     expect(headers.length).toBe(6);
     expect(text()).toContain('95%');
@@ -148,25 +147,20 @@ describe('PlanProgressComponent', () => {
     const tiles = Array.from(
       fixture.nativeElement.querySelectorAll('.tile') as NodeListOf<HTMLElement>,
     ).map((tile) => tile.textContent?.replace(/\s+/g, ' ').trim());
-    expect(tiles).toEqual([
-      'Tổng số KPI1',
-      'Đạt từ 100%0 / 1',
-      'Chưa đạt1',
-      'Tiến độ trung bình95%',
-    ]);
+    expect(tiles).toEqual(['Tổng số KPI1', 'Đạt từ 100%0', 'Chưa đạt1', 'Tiến độ trung bình95%']);
 
     const accounts = plan();
     accounts.kpis[0].unit = 'TK';
     fixture.componentRef.setInput('plan', accounts);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.unit-pill').textContent).toBe('tài khoản');
+    expect(fixture.nativeElement.querySelector('.unit').textContent).toBe('tài khoản');
   });
 
   it('filters the KPIs by result and by text', () => {
     const buttons = fixture.nativeElement.querySelectorAll(
       '.seg-filter button',
     ) as NodeListOf<HTMLButtonElement>;
-    expect(buttons[1].textContent).toContain('Đạt từ 100% (0)');
+    expect(buttons[1].textContent).toMatch(/Đạt từ 100%\s+0/);
     buttons[1].click();
     fixture.detectChanges();
     expect(text()).toContain('Không có mục nào khớp bộ lọc.');
@@ -192,57 +186,12 @@ describe('PlanProgressComponent', () => {
   });
 
   it('adds the department rows and hides the comparison on demand', () => {
-    const toggle = fixture.nativeElement.querySelector('input[type=checkbox]') as HTMLInputElement;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event('change'));
+    (fixture.nativeElement.querySelector('.control-group .tb') as HTMLButtonElement).click();
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     select.value = '0';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('tr.dept').length).toBe(1);
     expect(text()).not.toContain('2025:');
-  });
-});
-
-describe('PlanProgressComponent versions', () => {
-  it('creates a new version with the typed name', () => {
-    const fixture = TestBed.createComponent(PlanProgressComponent);
-    fixture.componentRef.setInput('plan', plan());
-    let name = '';
-    fixture.componentInstance.createVersion.subscribe((n) => (name = n));
-    fixture.detectChanges();
-    const input = fixture.nativeElement.querySelector('.controls input.input') as HTMLInputElement;
-    input.value = 'Giảm T12';
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    (fixture.nativeElement.querySelector('.controls .button-primary') as HTMLButtonElement).click();
-    expect(name).toBe('Giảm T12');
-  });
-
-  it('opens the version still being made instead of creating one', () => {
-    const withDraft = plan();
-    withDraft.versions = [
-      {
-        id: 'v2',
-        number: 2,
-        name: 'V2',
-        status: 'DRAFT',
-        reason: null,
-        appliedAt: null,
-        appliedByName: null,
-      },
-      ...(withDraft.versions ?? []),
-    ];
-    const fixture = TestBed.createComponent(PlanProgressComponent);
-    fixture.componentRef.setInput('plan', withDraft);
-    let opened = '';
-    fixture.componentInstance.openVersion.subscribe((id) => (opened = id));
-    fixture.detectChanges();
-    const open = fixture.nativeElement.querySelector(
-      '.controls .button-primary',
-    ) as HTMLButtonElement;
-    expect(open.textContent).toContain('Mở phiên bản #2');
-    open.click();
-    expect(opened).toBe('v2');
   });
 });

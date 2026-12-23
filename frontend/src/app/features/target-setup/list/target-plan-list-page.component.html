@@ -12,6 +12,7 @@
         </div>
         @if (!loading() && !failed()) {
           <button type="button" class="button button-primary" (click)="showCreate.set(true)">
+            <app-action-icon name="file" />
             {{text.create}}
           </button>
         }
@@ -110,12 +111,12 @@
                         <span class="row-buttons">
                           <button
                             type="button"
-                            class="button"
-                            [class.button-primary]="plan.status === 'DRAFT'"
-                            [class.is-view]="plan.status !== 'DRAFT'"
+                            class="button is-icon"
+                            [attr.aria-label]="plan.status === 'DRAFT' ? text.continue : text.view"
+                            [attr.title]="plan.status === 'DRAFT' ? text.continue : text.view"
                             (click)="$event.stopPropagation(); openPlan(plan.year)"
                           >
-                            {{plan.status === 'DRAFT' ? text.continue : text.view}}
+                            <app-action-icon [name]="plan.status === 'DRAFT' ? 'edit' : 'view'" />
                           </button>
                         </span>
                       </td>
@@ -147,11 +148,12 @@
                               <span class="row-buttons">
                                 <button
                                   type="button"
-                                  class="button is-danger"
+                                  class="button is-icon"
+                                  [attr.aria-label]="text.deleteDraft"
                                   [attr.title]="text.deleteHint"
                                   (click)="deleteYear(plan.year)"
                                 >
-                                  {{text.deleteDraft}}
+                                  <app-action-icon name="delete" />
                                 </button>
                               </span>
                             }
@@ -206,23 +208,26 @@
                           </td>
                           <td>
                             <span class="row-buttons">
-                              @if (plan.status === 'DRAFT') {
-                                <button
-                                  type="button"
-                                  class="button is-view"
-                                  (click)="openVersion(plan.year, version)"
-                                >
-                                  {{localization.targetPlan.versions.open}}
-                                </button>
-                              }
                               <button
                                 type="button"
-                                class="button is-danger"
+                                class="button is-icon"
+                                [attr.aria-label]="localization.targetPlan.versions.delete"
                                 [attr.title]="localization.targetPlan.versions.delete"
                                 (click)="removeVersion(plan.year, version)"
                               >
-                                {{localization.targetPlan.list.remove}}
+                                <app-action-icon name="delete" />
                               </button>
+                              @if (plan.status === 'DRAFT') {
+                                <button
+                                  type="button"
+                                  class="button is-icon"
+                                  [attr.aria-label]="localization.targetPlan.versions.open"
+                                  [attr.title]="localization.targetPlan.versions.open"
+                                  (click)="openVersion(plan.year, version)"
+                                >
+                                  <app-action-icon name="view" />
+                                </button>
+                              }
                             </span>
                           </td>
                         </tr>

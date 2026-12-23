@@ -9,13 +9,13 @@ import {
   signal,
 } from '@angular/core';
 import { ApiResponse } from '../../../core/api-response.model';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { PlanVersionDetail, VersionImpact } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { TargetOverviewService } from '../../../core/target-overview.service';
+import { percentText, periodName } from './plan-number';
 import { TargetPlanStore } from './target-plan.store';
-
-const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 
 /**
  * Last step of a version of the published plan (docs/plans/TARGET_LOCK_FLEX_PLAN.md, 8b/9d): the changes by
@@ -25,8 +25,13 @@ const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 
 @Component({
   selector: 'app-plan-version-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ActionIconComponent],
   templateUrl: './plan-version-review.component.html',
-  styleUrls: ['../../../shared/ui/ui-controls.scss', './plan-version-review.component.scss'],
+  styleUrls: [
+    '../../../shared/ui/ui-controls.scss',
+    './plan-version-review.component.scss',
+    '../plan-buttons.scss',
+  ],
 })
 export class PlanVersionReviewComponent extends LocalizedComponent implements OnInit {
   protected readonly store = inject(TargetPlanStore);
@@ -60,17 +65,10 @@ export class PlanVersionReviewComponent extends LocalizedComponent implements On
 
   /** "2026-Q4" and "2026-12" in words. */
   protected period(code: string): string {
-    const [, year, quarter, month] = /^(\d{4})(?:-Q(\d)|-M?(\d{1,2}))?$/.exec(code) ?? [];
-    const { quarterN, monthN } = this.localization.targetPlan.col;
-    if (!quarter && !month) {
-      return code;
-    }
-    return `${quarter ? quarterN.replace('{n}', quarter) : monthN.replace('{n}', `${+month}`)}/${year}`;
+    return periodName(code, this.localization.targetPlan.col);
   }
 
-  protected percent(value: number | null): string {
-    return value === null ? '—' : `${percentNumber.format(value)}%`;
-  }
+  protected readonly percent = percentText;
 
   private loadImpact(): void {
     const id = this.detail()?.id;

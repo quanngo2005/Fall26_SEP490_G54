@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 
 export interface RowPickerOption {
@@ -25,18 +26,19 @@ export interface RowPickerOption {
 @Component({
   selector: 'app-plan-row-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ActionIconComponent],
   template: `
     @let text = localization.targetPlan.rowPicker;
 <span class="picker-anchor">
   <button
     #trigger
     type="button"
-    class="picker-trigger"
+    class="act picker-trigger"
     [disabled]="!options().length"
     [attr.aria-expanded]="open()"
     (click)="toggle()"
   >
-    + {{buttonLabel()}}
+    <app-action-icon name="add" /> {{buttonLabel()}}
   </button>
   @if (open()) {
     <div
@@ -137,28 +139,12 @@ export interface RowPickerOption {
   }
 </span>
   `,
+  styleUrl: '../plan-buttons.scss',
   styles: [
     `
       .picker-anchor {
         display: inline-block;
         font-family: inherit;
-      }
-      .picker-trigger {
-        height: 28px;
-        padding: 0 14px;
-        border: 1px solid #bfdbfe;
-        border-radius: 4px;
-        background: #eff6ff;
-        color: #1d4ed8;
-        font: inherit;
-        font-size: 12.5px;
-        font-weight: 600;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-      .picker-trigger:disabled {
-        color: #94a3b8;
-        cursor: not-allowed;
       }
       .picker-menu {
         position: fixed;
@@ -190,7 +176,7 @@ export interface RowPickerOption {
         height: 34px;
         padding: 0 10px;
         border: 1px solid #cbd5e1;
-        border-radius: 8px;
+        border-radius: 6px;
         background: #f8fafc;
         font-family: inherit;
         font-size: 13px;
@@ -229,7 +215,7 @@ export interface RowPickerOption {
         gap: 10px;
         padding: 7px 9px;
         border: 1px solid transparent;
-        border-radius: 8px;
+        border-radius: 6px;
         background: transparent;
         cursor: pointer;
         user-select: none;
@@ -311,10 +297,10 @@ export interface RowPickerOption {
       .picker-btn-apply {
         height: 32px;
         padding: 0 12px;
-        border-radius: 8px;
+        border-radius: 6px;
         font-family: inherit;
         font-size: 12.5px;
-        font-weight: 700;
+        font-weight: 600;
         cursor: pointer;
         white-space: nowrap;
         transition:
@@ -323,13 +309,12 @@ export interface RowPickerOption {
       }
       .picker-btn-all {
         margin-right: auto;
-        border: 1px solid #bfdbfe;
-        background: #eff6ff;
-        color: #1d4ed8;
+        border: 1px solid #d3dae4;
+        background: #fff;
+        color: #1e293b;
       }
       .picker-btn-all:hover:not(:disabled) {
-        background: #dbeafe;
-        border-color: #93c5fd;
+        background: #f1f5f9;
       }
       .picker-btn-all:disabled {
         opacity: 0.45;

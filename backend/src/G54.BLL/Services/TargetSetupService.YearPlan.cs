@@ -374,10 +374,6 @@ public sealed partial class TargetSetupService
         foreach (var row in remove)
         {
             toDelete.AddRange(tree.DraftSubtreeOf(row, row.KpiDefinition.Code));
-            if (row.ValueSource == TargetValueSources.Imported)
-            {
-                throw ImportedNumberConflict(row);
-            }
         }
 
         await uow.ExecuteInTransactionAsync(async ct =>
@@ -428,10 +424,9 @@ public sealed partial class TargetSetupService
                 throw new ValidationException("Số chỉ tiêu phải >= 0.");
             }
 
-            var source = NormalizeSource(cell.Source);
+            NormalizeSource(cell.Source);
             if (cell.DepartmentId is not { } deptId)
             {
-                EnsureBranchNumberCanBeSaved(row, cell.Value, source);
                 continue;
             }
 
@@ -462,12 +457,7 @@ public sealed partial class TargetSetupService
                 var source = NormalizeSource(cell.Source);
                 if (cell.DepartmentId is null)
                 {
-                    // an imported number is only ever sent back unchanged (checked above): it stays IMPORTED
-                    if (row.ValueSource != TargetValueSources.Imported)
-                    {
-                        tree.SetBranchYear(row, row.KpiDefinition.AggregationType, cell.Value, source);
-                    }
-
+                    tree.SetBranchYear(row, row.KpiDefinition.AggregationType, cell.Value, source);
                     continue;
                 }
 
@@ -513,26 +503,6 @@ public sealed partial class TargetSetupService
 
         return await GetYearPlanAsync(request.BranchId, request.Year, userId, cancellationToken);
     }
-
-    /// <summary>A branch number that came from the Excel file is assigned: it changes by another import, never by hand.</summary>
-    private static void EnsureBranchNumberCanBeSaved(TargetAssignment row, decimal? value, string source)
-    {
-        if (row.ValueSource == TargetValueSources.Imported)
-        {
-            if (value != row.TargetValue)
-            {
-                throw ImportedNumberConflict(row);
-            }
-        }
-        else if (source == TargetValueSources.Imported)
-        {
-            throw new ValidationException($"KPI {row.KpiDefinition.Code}: chỉ nhập file Excel mới tạo được chỉ tiêu được giao.");
-        }
-    }
-
-    private static ConflictException ImportedNumberConflict(TargetAssignment row) => new(
-        $"KPI {row.KpiDefinition.Code} là chỉ tiêu được giao, nhập từ file Excel nên không sửa hoặc bỏ bằng tay được. Hãy nhập lại file để thay đổi.",
-        ErrorCodes.TargetYearNumberImported);
 
     // ---------------------------------------------------------------- quarters
 

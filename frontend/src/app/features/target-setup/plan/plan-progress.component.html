@@ -6,129 +6,84 @@
       <small>{{text.total}}</small>
       <b>{{s.total}}</b>
     </div>
-    <div class="tile tile-ok">
+    <div class="tile">
       <small>{{text.done}}</small>
-      <b
-        >{{s.done}} <span class="tile-sub">/ {{s.total}}</span></b
-      >
+      <b>{{s.done}}</b>
     </div>
-    <div class="tile tile-warn">
+    <div class="tile">
       <small>{{text.low}}</small>
       <b>{{s.low}}</b>
     </div>
-    <div class="tile tile-info">
+    <div class="tile">
       <small>{{text.average}}</small>
       <b>{{s.avgPct === null ? '—' : percent(s.avgPct)}}</b>
     </div>
   </div>
 
-  <header class="head">
-    <div class="head-top">
-      <div class="head-info">
-        <div class="crumbs">
-          <button
-            type="button"
-            class="crumb-btn"
-            [disabled]="quarter() === null"
-            (click)="quarter.set(null)"
-          >
+  <div class="filter-bar">
+    <div class="filter-left">
+      <input
+        type="search"
+        class="input search-input"
+        [placeholder]="localization.targetPlan.rowPicker.searchKpi"
+        [attr.aria-label]="localization.targetPlan.rowPicker.searchKpi"
+        [value]="query()"
+        (input)="query.set($any($event.target).value)"
+      />
+      @if (quarter(); as q) {
+        <nav class="crumbs">
+          <button type="button" class="link" (click)="quarter.set(null)">
             {{text.yearCol.replace('{year}', '' + plan().year)}}
           </button>
-          @if (quarter(); as q) {
-            <span class="crumb-sep" aria-hidden="true">›</span>
-            <b class="crumb-cur">{{text.quarterCol.replace('{n}', '' + q)}}</b>
-          }
-        </div>
-        @if (applied(); as v) {
-          <span class="applied-pill">
-            {{text.applied
-                .replace('{n}', '' + v.number)
-                .replace('{name}', v.name)
-                .replace('{date}', v.appliedAt ? i18n.formatDate(v.appliedAt) : '—')}}
-          </span>
-        }
-      </div>
-      <div class="version-group controls">
-        @if (openOne(); as v) {
-          <button type="button" class="button button-primary" (click)="openVersion.emit(v.id)">
-            {{localization.targetPlan.version.open
-                .replace('{n}', '' + v.number)
-                .replace('{status}', localization.targetPlan.list.versionStatus[v.status])}}
-          </button>
-        } @else {
-          <input
-            class="input ver-input"
-            [placeholder]="localization.targetPlan.version.namePlaceholder"
-            [attr.aria-label]="localization.targetPlan.version.namePlaceholder"
-            [value]="versionName()"
-            (input)="versionName.set($any($event.target).value)"
-          />
-          <button
-            type="button"
-            class="button button-primary"
-            [disabled]="!versionName().trim()"
-            (click)="create()"
-          >
-            {{localization.targetPlan.version.create}}
-          </button>
-        }
+          <span aria-hidden="true">/</span>
+          <b>{{text.quarterCol.replace('{n}', '' + q)}}</b>
+        </nav>
+      }
+      <div class="seg-filter" role="group" [attr.aria-label]="localization.targetPlan.filterAria">
+        <button
+          type="button"
+          [class.on]="statusFilter() === 'all'"
+          (click)="statusFilter.set('all')"
+        >
+          {{localization.targetPlan.filter.all}} <span class="n">{{s.total}}</span>
+        </button>
+        <button
+          type="button"
+          [class.on]="statusFilter() === 'done'"
+          (click)="statusFilter.set('done')"
+        >
+          {{text.done}} <span class="n">{{s.done}}</span>
+        </button>
+        <button
+          type="button"
+          [class.on]="statusFilter() === 'low'"
+          (click)="statusFilter.set('low')"
+        >
+          {{text.low}} <span class="n">{{s.low}}</span>
+        </button>
       </div>
     </div>
-
-    <div class="filter-bar">
-      <div class="filter-left">
-        <input
-          type="search"
-          class="input search-input"
-          [placeholder]="localization.targetPlan.rowPicker.searchKpi"
-          [attr.aria-label]="localization.targetPlan.rowPicker.searchKpi"
-          [value]="query()"
-          (input)="query.set($any($event.target).value)"
-        />
-        <div class="seg-filter" role="group" [attr.aria-label]="localization.targetPlan.filterAria">
-          <button
-            type="button"
-            [class.on]="statusFilter() === 'all'"
-            (click)="statusFilter.set('all')"
-          >
-            {{localization.targetPlan.filter.all}} ({{s.total}})
-          </button>
-          <button
-            type="button"
-            [class.on]="statusFilter() === 'done'"
-            (click)="statusFilter.set('done')"
-          >
-            {{text.done}} ({{s.done}})
-          </button>
-          <button
-            type="button"
-            [class.on]="statusFilter() === 'low'"
-            (click)="statusFilter.set('low')"
-          >
-            {{text.low}} ({{s.low}})
-          </button>
-        </div>
-      </div>
-      <div class="control-group">
-        <label class="field-inline">
-          <span>{{text.compare}}</span>
-          <select class="select" (change)="setCompare($any($event.target).value)">
-            <option value="0" [selected]="compareYears() === 0">{{text.compareNone}}</option>
-            <option value="1" [selected]="compareYears() === 1">{{text.compareOne}}</option>
-            <option value="2" [selected]="compareYears() === 2">{{text.compareTwo}}</option>
-          </select>
-        </label>
-        <label class="check-pill" [class.is-on]="byDepartment()">
-          <input
-            type="checkbox"
-            [checked]="byDepartment()"
-            (change)="byDepartment.set($any($event.target).checked)"
-          />
-          <span>{{text.byDepartment}}</span>
-        </label>
-      </div>
+    <div class="control-group">
+      <label class="field-inline">
+        <span>{{text.compare}}</span>
+        <select class="select" (change)="setCompare($any($event.target).value)">
+          <option value="0" [selected]="compareYears() === 0">{{text.compareNone}}</option>
+          <option value="1" [selected]="compareYears() === 1">{{text.compareOne}}</option>
+          <option value="2" [selected]="compareYears() === 2">{{text.compareTwo}}</option>
+        </select>
+      </label>
+      <button
+        type="button"
+        class="tb"
+        [class.on]="byDepartment()"
+        [attr.aria-pressed]="byDepartment()"
+        (click)="byDepartment.set(!byDepartment())"
+      >
+        <app-action-icon name="department" />
+        {{text.byDepartment}}
+      </button>
     </div>
-  </header>
+  </div>
 
   <div class="table-wrap">
     <table>
@@ -138,21 +93,17 @@
           @for (column of columns(); track column.type + column.index) {
             <th scope="col">
               <div class="col-head-cell">
-                @if (column.type === 'QUARTER') {
-                  <button
-                    type="button"
-                    class="link"
-                    (click)="quarter() === column.index ? quarter.set(null) : openQuarter(column)"
-                  >
-                    {{quarter() === column.index
-                        ? '‹ ' + columnLabel(column)
-                        : columnLabel(column) + ' ›'}}
+                @if (column.type === 'QUARTER' && quarter() === null) {
+                  <button type="button" class="link" (click)="openQuarter(column)">
+                    {{columnLabel(column)}}
                   </button>
                 } @else {
                   <span>{{columnLabel(column)}}</span>
                 }
                 @if (column.period?.locked) {
-                  <span class="lock" [attr.title]="text.locked">🔒</span>
+                  <span class="lock" [attr.title]="text.locked"
+                    ><app-action-icon name="lock"
+                  /></span>
                 } @else if (column.period?.state === 'CURRENT') {
                   <small class="now">{{text.current}}</small>
                 }
@@ -176,11 +127,13 @@
             >
               <th scope="row">
                 <div class="kpi-head-row">
-                  <span class="caret" aria-hidden="true">{{hasDepts ? (open ? '▾' : '▸') : ''}}</span>
+                  @if (hasDepts) {
+                    <i class="arrow" [class.down]="open" aria-hidden="true"></i>
+                  }
                   <div class="kpi-meta">
                     <div class="kpi-code-line">
                       <b class="kpi-code">{{kpi.code}}</b>
-                      <span class="unit-pill">{{unitLabel(kpi.unit)}}</span>
+                      <span class="unit">{{unitLabel(kpi.unit)}}</span>
                     </div>
                     <span class="name" [attr.title]="kpi.name">{{kpi.name}}</span>
                   </div>
@@ -224,26 +177,18 @@
     <div class="metric-nums">
       <span class="tt">{{show(c.actual, c.unit)}}</span>
       <span class="kh">/ {{show(c.target, c.unit)}}</span>
+      @if (c.pct !== null) {
+        <span class="pct" [class.ok]="c.pct >= 100" [class.low]="c.pct < 70">{{percent(c.pct)}}</span>
+      }
     </div>
     @if (c.pct !== null) {
-      <div class="metric-bar-row">
-        <span class="mini-bar" aria-hidden="true">
-          <i
-            [style.width.%]="c.pct > 100 ? 100 : c.pct < 0 ? 0 : c.pct"
-            [class.ok]="c.pct >= 100"
-            [class.mid]="c.pct >= 70 && c.pct < 100"
-            [class.low]="c.pct < 70"
-          ></i>
-        </span>
-        <span
-          class="pct-pill"
+      <span class="mini-bar" aria-hidden="true">
+        <i
+          [style.width.%]="c.pct > 100 ? 100 : c.pct < 0 ? 0 : c.pct"
           [class.ok]="c.pct >= 100"
-          [class.mid]="c.pct >= 70 && c.pct < 100"
           [class.low]="c.pct < 70"
-        >
-          {{percent(c.pct)}}
-        </span>
-      </div>
+        ></i>
+      </span>
     }
     @for (old of c.compare; track old.year) {
       <small class="old">

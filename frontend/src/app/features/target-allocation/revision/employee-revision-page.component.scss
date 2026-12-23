@@ -6,7 +6,7 @@
 
   &[data-status='CONFIRMED'],
   &[data-status='APPLIED'] {
-    color: #0b7a2a;
+    color: #047857;
   }
 }
 
@@ -15,7 +15,7 @@
   padding: 8px 12px;
   border-radius: 6px;
   background: #e3f5e8;
-  color: #0b7a2a;
+  color: #047857;
   font-size: 13px;
 
   &[data-kind='error'] {
@@ -86,7 +86,7 @@ tfoot tr {
   color: #b42318;
 
   &[data-ok='true'] {
-    color: #0b7a2a;
+    color: #047857;
   }
 }
 

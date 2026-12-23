@@ -3,6 +3,8 @@ import {
   fromInput,
   isFormula,
   MONEY_UNITS,
+  percentText,
+  periodName,
   toInput,
   toShown,
   unitName,
@@ -79,5 +81,15 @@ describe('plan-number', () => {
     expect(evaluate('=MT26', { MT26: null }, 1)).toEqual({ error: 'missingValue', name: 'MT26' });
     expect(evaluate('=TT26*(', { TT26: 1 }, 1)).toEqual({ error: 'syntax' });
     expect(evaluate('=TT26-5', { TT26: 1 }, 1)).toEqual({ error: 'invalid' });
+  });
+
+  it('names periods and writes percentages the same way everywhere', () => {
+    const names = { quarterN: 'Quý {n}', monthN: 'Tháng {n}' };
+    expect(['2026', '2026-Q4', '2026-M03'].map((code) => periodName(code, names))).toEqual([
+      '2026',
+      'Quý 4/2026',
+      'Tháng 3/2026',
+    ]);
+    expect([68.421, 100, null].map(percentText)).toEqual(['68,4%', '100%', '—']);
   });
 });

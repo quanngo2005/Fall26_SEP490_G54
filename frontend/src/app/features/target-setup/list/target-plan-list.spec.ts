@@ -147,12 +147,7 @@ describe('TargetPlanListPageComponent', () => {
 
   const buttonWith = (text: string): HTMLButtonElement =>
     Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes(text),
-    ) as HTMLButtonElement;
-
-  const exactButton = (text: string): HTMLButtonElement =>
-    Array.from(page.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === text,
+      (b.getAttribute('aria-label') ?? b.textContent)?.includes(text),
     ) as HTMLButtonElement;
 
   function openDraftYear(): void {
@@ -346,7 +341,7 @@ describe('TargetPlanListPageComponent', () => {
     fixture.detectChanges();
     expect(api.updateDraft).toHaveBeenCalledOnceWith('v1', { name: 'Bản 2' });
 
-    exactButton('Xoá').click();
+    buttonWith('Xoá phiên bản').click();
     expect(api.deleteDraft).toHaveBeenCalledWith('v1');
   });
 

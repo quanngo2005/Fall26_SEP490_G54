@@ -6,6 +6,7 @@ import {
   shares,
   splitDepartments,
   splitMonths,
+  matchQuarters,
   splitQuarters,
   suggestBranch,
 } from './plan-engine';
@@ -113,6 +114,24 @@ function history(
 }
 
 describe('plan engine additions', () => {
+  it('matches the quarters of several rows to the column totals without touching typed cells', () => {
+    const typed = [false, false, false, false];
+    const open = [true, true, true, true];
+    const totals = [20, 20, 20, 20];
+    const rows = [
+      [6, 5, 5, 4],
+      [10, 10, 10, 10],
+      [5, 5, 5, 5],
+    ];
+    const matched = matchQuarters([rows[0], rows[1], [5, 5, 5, 5]], [typed, open, open], totals, 1);
+    expect(matched[0]).toEqual(rows[0]);
+    expect(matched.map((r) => r.reduce((s, v) => s + v, 0))).toEqual([20, 40, 20]);
+    expect([0, 1, 2, 3].map((i) => matched.reduce((s, r) => s + r[i], 0))).toEqual(totals);
+
+    // rows that do not add up to the totals yet stay as they are
+    expect(matchQuarters([rows[0]], [open], totals, 1)).toEqual([rows[0]]);
+  });
+
   it("suggests the branch from the two-year average and splits by last year's quarter targets", () => {
     const h = [
       history(

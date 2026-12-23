@@ -42,17 +42,25 @@
           <span class="actions">
             @if (store.isSent()) {
               <button type="button" class="act" (click)="transfer.emit(id)">
+                <app-action-icon name="transfer" />
                 {{t.transfer.open}}
               </button>
             }
             @if (store.editable() && open().has(id)) {
               @let target = employeeClear(id);
               <button type="button" class="act" (click)="fillEmployee(id)">
+                <app-action-icon name="suggest" />
                 {{tp.fillDepartment}}
               </button>
               @if (target.count) {
-                <button type="button" class="act plain" (click)="clear(target)">
-                  {{target.label}}
+                <button
+                  type="button"
+                  class="act"
+                  [attr.aria-label]="target.label"
+                  [attr.title]="target.label"
+                  (click)="clear(target)"
+                >
+                  <app-action-icon name="delete" />
                 </button>
               }
               @if (step() === 'year') {
@@ -73,7 +81,9 @@
         @let kpi = kpiById(refOf(row));
         @let target = kpiClear(kpi);
         <div class="row-actions">
-          <button type="button" class="act" (click)="fillKpi(kpi)">{{tp.splitKpi}}</button>
+          <button type="button" class="act" (click)="fillKpi(kpi)">
+            <app-action-icon name="suggest" /> {{tp.splitKpi}}
+          </button>
           <app-plan-row-picker
             [buttonLabel]="tp.rowPicker.addEmployee"
             [searchPlaceholder]="tp.rowPicker.searchEmployee"
@@ -82,12 +92,8 @@
             [options]="addableEmployees(kpi)"
             (pick)="addEmployees(kpi, $event)"
           />
-          <button
-            type="button"
-            class="act plain"
-            [disabled]="!target.count"
-            (click)="clear(target)"
-          >
+          <button type="button" class="act" [disabled]="!target.count" (click)="clear(target)">
+            <app-action-icon name="delete" />
             {{target.label}}
           </button>
           @if (store.gap(kpi)) {
@@ -97,7 +103,8 @@
                   <option [value]="m">{{t.balance.methods[m]}}</option>
                 }
               </select>
-              <button type="button" class="act warn" (click)="balance(kpi, method.value)">
+              <button type="button" class="act" (click)="balance(kpi, method.value)">
+                <app-action-icon name="check" />
                 {{t.balance.title}}
               </button>
             </span>
@@ -117,9 +124,12 @@
         >
           @if (store.editable() && c.employee === null) {
             <span class="actions">
-              <button type="button" class="act" (click)="fillKpi(c.kpi)">{{tp.splitKpi}}</button>
+              <button type="button" class="act" (click)="fillKpi(c.kpi)">
+                <app-action-icon name="suggest" /> {{tp.splitKpi}}
+              </button>
               @if (c.clear.count) {
-                <button type="button" class="act plain" (click)="clear(c.clear)">
+                <button type="button" class="act" (click)="clear(c.clear)">
+                  <app-action-icon name="delete" />
                   {{c.clear.label}}
                 </button>
               }

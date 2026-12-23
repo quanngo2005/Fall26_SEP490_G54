@@ -26,7 +26,8 @@
       }
     </span>
     @if (o.canBalance && store.editable()) {
-      <button type="button" class="button button-primary" (click)="balance(o.kpi.kpiId)">
+      <button type="button" class="button button-secondary" (click)="balance(o.kpi.kpiId)">
+        <app-action-icon name="suggest" />
         {{tb.title}}
       </button>
     }
@@ -35,6 +36,7 @@
       class="button button-secondary"
       (click)="goKpi.emit({ step: o.step, code: o.kpi.code })"
     >
+      <app-action-icon name="edit" />
       {{r.openFix}}
     </button>
   </div>
@@ -46,7 +48,8 @@
     @if (showMatched()) {
       <small class="what">{{k.matched.join(', ')}}</small>
     }
-    <button type="button" class="link" (click)="showMatched.set(!showMatched())">
+    <button type="button" class="act" (click)="showMatched.set(!showMatched())">
+      <app-action-icon [name]="showMatched() ? 'collapse' : 'view'" />
       {{showMatched() ? r.hide : r.show}}
     </button>
   </div>
@@ -104,6 +107,7 @@
       [disabled]="busy() || !ready()"
       (click)="askPublish()"
     >
+      <app-action-icon name="send" />
       {{r.publishTo.replace('{n}', '' + rows().length)}}
     </button>
   } @else if (store.dirty().size) {
@@ -120,6 +124,7 @@
       }
     </label>
     <button type="button" class="button button-primary" [disabled]="busy()" (click)="sendAgain()">
+      <app-action-icon name="send" />
       {{r.sendAgain}}
     </button>
   } @else {

@@ -205,7 +205,7 @@ export abstract class PlanPeriodStep extends PlanStep {
         const done = scopes.filter((s) => this.rowDone(kpi, s)).length;
         return {
           text: `${done}/${scopes.length}`,
-          tone: done === scopes.length ? 'ok' : 'warn',
+          tone: done === scopes.length ? 'ok' : 'ro',
         };
       }
       default:

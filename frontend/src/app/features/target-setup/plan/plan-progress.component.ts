@@ -1,17 +1,15 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import {
   PlanDepartmentCell,
   PlanHistory,
   PlanKpi,
   PlanPeriod,
-  PlanVersion,
   YearPlan,
 } from '../../../core/target-plan.models';
-import { toShown, unitName } from './plan-number';
-
-const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+import { ActionIconComponent } from '../../../shared/ui';
+import { percentText, toShown, unitName } from './plan-number';
 
 /** A column of the progress table: the year, a quarter (1-4) or a month (1-12). */
 export interface ProgressColumn {
@@ -67,24 +65,17 @@ export const progressPct = (target: number | null, actual: number | null): numbe
  */
 @Component({
   selector: 'app-plan-progress',
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, ActionIconComponent],
   templateUrl: './plan-progress.component.html',
-  styleUrls: ['./plan-progress.component.scss', './plan-progress.component.part2.scss'],
+  styleUrls: [
+    './plan-progress.component.scss',
+    './plan-progress.component.part2.scss',
+    '../plan-buttons.scss',
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanProgressComponent extends LocalizedComponent {
   readonly plan = input.required<YearPlan>();
-  /** "New version": the name the BM typed. */
-  readonly createVersion = output<string>();
-  /** Opens the version still being made or waiting for the managers. */
-  readonly openVersion = output<string>();
-
-  protected readonly versionName = signal('');
-  protected readonly openOne = computed<PlanVersion | null>(
-    () =>
-      this.plan().versions?.find((v) => v.status === 'DRAFT' || v.status === 'PENDING_DM') ?? null,
-  );
-
   /** null = year level (the year and its quarters); 1-4 = that quarter and its months. */
   protected readonly quarter = signal<number | null>(null);
   protected readonly compareYears = signal<0 | 1 | 2>(1);
@@ -170,10 +161,6 @@ export class PlanProgressComponent extends LocalizedComponent {
       : [];
   }
 
-  protected readonly applied = computed<PlanVersion | null>(
-    () => this.plan().versions?.find((v) => v.status === 'APPLIED') ?? null,
-  );
-
   protected readonly columns = computed<ProgressColumn[]>(() => {
     const periods = this.plan().periods ?? [];
     const period = (type: ProgressColumn['type'], index: number) =>
@@ -240,9 +227,7 @@ export class PlanProgressComponent extends LocalizedComponent {
     return value === null ? '—' : toShown(value, unit, 'trieu');
   }
 
-  protected percent(value: number): string {
-    return `${percentNumber.format(value)}%`;
-  }
+  protected readonly percent = percentText;
 
   protected columnLabel(column: ProgressColumn): string {
     const text = this.localization.targetPlan.progress;
@@ -264,16 +249,5 @@ export class PlanProgressComponent extends LocalizedComponent {
 
   protected setCompare(value: string): void {
     this.compareYears.set(value === '2' ? 2 : value === '0' ? 0 : 1);
-  }
-
-  protected create(): void {
-    const name = this.versionName().trim();
-    if (name) {
-      this.createVersion.emit(name);
-    }
-  }
-
-  protected rowsOf(kpi: PlanKpi): PlanDepartmentCell[] {
-    return this.byDepartment() ? kpi.departments.filter((d) => d.deptYearId !== null) : [];
   }
 }

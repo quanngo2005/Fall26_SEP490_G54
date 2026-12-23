@@ -24,6 +24,7 @@ import { TargetPlanStore } from './target-plan.store';
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/modal.scss',
     './plan-give-kpi-modal.component.scss',
+    '../plan-buttons.scss',
   ],
 })
 export class PlanGiveKpiModalComponent extends LocalizedComponent implements OnInit {

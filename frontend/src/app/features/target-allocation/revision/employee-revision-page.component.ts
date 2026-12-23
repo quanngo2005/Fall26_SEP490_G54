@@ -3,13 +3,21 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { switchMap } from 'rxjs';
+import { ActionIconComponent } from '../../../shared/ui';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeeRevision, EmployeeRevisionKpi } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
+import {
+  fromInput,
+  percentText,
+  periodName,
+  toInput,
+  toShown,
+  unitName,
+} from '../../target-setup/plan/plan-number';
 
 /**
  * DM re-split of a BM version waiting for the department (`/target-allocation/:year/revision`, contract "Employee
@@ -20,12 +28,13 @@ import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/p
  */
 @Component({
   selector: 'app-employee-revision-page',
-  imports: [HeaderComponent, SidebarComponent],
+  imports: [HeaderComponent, SidebarComponent, ActionIconComponent],
   templateUrl: './employee-revision-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     './employee-revision-page.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeeRevisionPageComponent extends LocalizedComponent implements OnInit {
@@ -115,7 +124,11 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
   }
 
   protected percent(achieved: number, target: number): string {
-    return target > 0 ? `${Math.round((achieved / target) * 1000) / 10}%` : '—';
+    return percentText(target > 0 ? (achieved / target) * 100 : null);
+  }
+
+  protected period(code: string): string {
+    return periodName(code, this.localization.targetPlan.col);
   }
 
   protected setValue(

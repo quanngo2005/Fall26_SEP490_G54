@@ -46,6 +46,7 @@
                 (change)="pct.set(+$any($event.target).value || 0)"
               />
               <button type="button" class="button button-secondary" (click)="addPct()">
+                <app-action-icon name="add" />
                 {{text.addPct}}
               </button>
             </span>

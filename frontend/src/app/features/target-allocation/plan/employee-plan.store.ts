@@ -20,6 +20,7 @@ import { PlanHistory, PlanValue } from '../../../core/target-plan.models';
 import {
   DeptMethod,
   distribute,
+  matchQuarters,
   splitDepartments,
   stepOf,
 } from '../../target-setup/plan/plan-engine';
@@ -667,7 +668,15 @@ export class EmployeePlanStore {
       ];
     });
     if (quarters.length) {
-      this.saveQuarters(quarters, label);
+      this.saveQuarters(
+        this.matchDepartment(
+          kpi,
+          quarters,
+          quarters.map(() => [true, true, true, true]),
+          step,
+        ),
+        label,
+      );
     }
     return cells.length;
   }
@@ -717,6 +726,8 @@ export class EmployeePlanStore {
     const p = this.prefs();
     for (const k of this.kpis().filter((x) => this.isSum(x))) {
       const step = stepOf(k.unit, p.moneyStep);
+      const added: EmployeePlanQuarterInput[] = [];
+      const empty: boolean[][] = [];
       for (const e of k.employees.filter((x) => match(k, x.employeeId))) {
         const year = e.year.value;
         const open = e.quarters.map((q, i) => (q.value === null ? i : -1)).filter((i) => i >= 0);
@@ -734,7 +745,8 @@ export class EmployeePlanStore {
         const values = e.quarters.map((q) => q.value);
         filled += open.length;
         open.forEach((i, j) => (values[i] = shares[j]));
-        rows.push({
+        empty.push(e.quarters.map((q) => q.value === null));
+        added.push({
           kpiId: k.kpiId,
           employeeId: e.employeeId,
           quarters: values,
@@ -743,9 +755,33 @@ export class EmployeePlanStore {
           ),
         });
       }
+      rows.push(...this.matchDepartment(k, added, empty, step));
     }
     this.saveQuarters(rows, this.i18n.localization.targetPlan.fillEmpty);
     return filled;
+  }
+
+  /** Rows by the department shape, their `open` quarters evened out so the employees add up to the department's. */
+  private matchDepartment(
+    kpi: EmployeePlanKpi,
+    rows: EmployeePlanQuarterInput[],
+    open: boolean[][],
+    step: number,
+  ): EmployeePlanQuarterInput[] {
+    if (this.prefs().quarterMethod !== 'DEPT_SHAPE') {
+      return rows;
+    }
+    const kept = kpi.employees.filter((e) => !rows.some((r) => r.employeeId === e.employeeId));
+    const matched = matchQuarters(
+      [
+        ...rows.map((r) => r.quarters.map((v) => v ?? 0)),
+        ...kept.map((e) => e.quarters.map((q) => q.value ?? 0)),
+      ],
+      [...open, ...kept.map((e) => e.quarters.map(() => false))],
+      kpi.department.quarters,
+      step,
+    );
+    return rows.map((r, i) => ({ ...r, quarters: matched[i] }));
   }
 
   private quarterShape(

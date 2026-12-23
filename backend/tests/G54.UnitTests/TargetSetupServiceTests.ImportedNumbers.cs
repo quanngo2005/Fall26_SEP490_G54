@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace G54.UnitTests;
 
-/// <summary>A branch year number that came from the Excel file is an assigned number: only another import changes it.</summary>
+/// <summary>A branch year number that came from the Excel file is only a starting point: it can be changed by hand.</summary>
 public sealed partial class TargetSetupServiceTests
 {
     /// <summary>A DRAFT plan of 2028 with one KPI whose branch number was imported.</summary>
@@ -26,73 +26,29 @@ public sealed partial class TargetSetupServiceTests
             f.BranchId, year, [new YearPlanCellInput(f.NonRatioKpiId, departmentId, value, source)]), f.UserId, CancellationToken.None);
 
     [Theory]
-    [InlineData(900, "USER")]
-    [InlineData(900, "IMPORTED")]
-    [InlineData(null, null)]
-    public async Task SaveYearPlanCells_ChangingOrClearingAnImportedBranchNumber_Throws409AndKeepsIt(int? value, string? source)
-    {
-        var f = await CreateAsync();
-        var (year, rowId) = await ImportedPlanAsync(f);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => SaveCellAsync(f, year, null, value, source));
-
-        Assert.Equal(ErrorCodes.TargetYearNumberImported, ex.ErrorCode);
-        Assert.Contains("KPI_REVENUE", ex.Message, StringComparison.Ordinal);
-        var row = await f.Db.TargetAssignments.AsNoTracking().SingleAsync(t => t.Id == rowId);
-        Assert.Equal((1000m, TargetValueSources.Imported), (row.TargetValue, row.ValueSource));
-    }
-
-    [Theory]
-    [InlineData("USER")]
-    [InlineData("SUGGESTED")]
-    [InlineData("IMPORTED")]
-    [InlineData(null)]
-    public async Task SaveYearPlanCells_SameImportedBranchNumber_IsKeptAsImported(string? source)
+    [InlineData(900, "USER", "USER")]
+    [InlineData(900, "IMPORTED", "IMPORTED")] // an undo or a saved version brings the source back
+    [InlineData(null, null, null)]
+    public async Task SaveYearPlanCells_ImportedBranchNumber_CanBeChangedOrCleared(int? value, string? source, string? saved)
     {
         var f = await CreateAsync();
         var (year, _) = await ImportedPlanAsync(f);
 
-        var plan = await SaveCellAsync(f, year, null, 1000m, source);
+        var plan = await SaveCellAsync(f, year, null, value, source);
 
-        Assert.Equal(new YearPlanValueDto(1000m, "IMPORTED"), Assert.Single(plan.Kpis).Year);
+        Assert.Equal(new YearPlanValueDto(value, saved), Assert.Single(plan.Kpis).Year);
     }
 
     [Fact]
-    public async Task SaveYearPlanCells_ClientCannotMarkABranchNumberAsImported()
-    {
-        var f = await CreateAsync();
-        var year = await AddYearAsync(f, 2028);
-        await f.Service.CreateYearPlanAsync(new CreateYearPlanRequest(f.BranchId, year, [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
-
-        var ex = await Assert.ThrowsAsync<ValidationException>(() => SaveCellAsync(f, year, null, 900m, "imported"));
-
-        Assert.Equal(ErrorCodes.ValidationError, ex.ErrorCode);
-    }
-
-    [Fact]
-    public async Task SaveYearPlanCells_DepartmentNumbersOfAnImportedKpi_StayEditable()
+    public async Task UpdateYearPlanKpis_CanRemoveAnImportedKpi()
     {
         var f = await CreateAsync();
         var (year, _) = await ImportedPlanAsync(f);
-        var (deptA, _) = await AddStaffedDepartmentsAsync(f, f.NonRatioKpiId);
 
-        await SaveCellAsync(f, year, deptA, 600m, null);
-        var plan = await SaveCellAsync(f, year, deptA, 700m, null);
+        var plan = await f.Service.UpdateYearPlanKpisAsync(
+            new UpdateYearPlanKpisRequest(f.BranchId, year, [f.RatioKpiId], [f.NonRatioKpiId]), f.UserId, CancellationToken.None);
 
-        Assert.Equal(700m, Assert.Single(plan.Kpis).Departments.Single(d => d.DepartmentId == deptA).Year.Value);
-    }
-
-    [Fact]
-    public async Task UpdateYearPlanKpis_RemovingAnImportedKpi_Throws409AndKeepsIt()
-    {
-        var f = await CreateAsync();
-        var (year, rowId) = await ImportedPlanAsync(f);
-
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => f.Service.UpdateYearPlanKpisAsync(
-            new UpdateYearPlanKpisRequest(f.BranchId, year, [f.RatioKpiId], [f.NonRatioKpiId]), f.UserId, CancellationToken.None));
-
-        Assert.Equal(ErrorCodes.TargetYearNumberImported, ex.ErrorCode);
-        Assert.Equal(rowId, (await f.Db.TargetAssignments.SingleAsync(t => t.EvaluationPeriod.Code == "2028")).Id);
+        Assert.Equal(f.RatioKpiId, Assert.Single(plan.Kpis).KpiId);
     }
 
     [Fact]

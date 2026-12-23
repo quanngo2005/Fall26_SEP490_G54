@@ -6,6 +6,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { EmployeePlanSecondaryInput } from '../../../core/employee-plan.models';
 import { EmployeePlanStore } from './employee-plan.store';
@@ -19,11 +20,13 @@ import { EmployeePlanStore } from './employee-plan.store';
  */
 @Component({
   selector: 'app-employee-secondary-modal',
+  imports: [ActionIconComponent],
   templateUrl: './employee-secondary-modal.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/modal.scss',
     './employee-secondary-modal.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

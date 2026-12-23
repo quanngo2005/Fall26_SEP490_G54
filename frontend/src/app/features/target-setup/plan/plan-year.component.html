@@ -28,6 +28,7 @@
                 [attr.aria-pressed]="onlyUnassigned()"
                 (click)="toggleUnassigned()"
               >
+                <app-action-icon name="alert" />
                 {{onlyUnassigned()
                     ? t.branchPanel.showAll
                     : t.branchPanel.unassigned.replace('{n}', '' + left)}}
@@ -37,17 +38,17 @@
               @let target = scopeClear(branchKey);
               <button
                 type="button"
-                class="act plain"
+                class="act"
                 [disabled]="!target.cells.length"
+                [attr.aria-label]="target.label"
+                [attr.title]="target.label"
                 (click)="clear(target)"
               >
-                {{target.label}}
-              </button>
-              <button type="button" class="act" (click)="importFile.emit()">
-                {{t.importExcel}}
+                <app-action-icon name="delete" />
               </button>
               <button type="button" class="act" (click)="addBranchKpi.emit()">
-                + {{t.rowPicker.addKpi}}
+                <app-action-icon name="add" />
+                {{t.rowPicker.addKpi}}
               </button>
             }
           </span>
@@ -60,6 +61,7 @@
           [attr.aria-expanded]="allBranchKpis()"
           (click)="allBranchKpis.set(!allBranchKpis())"
         >
+          <app-action-icon [name]="allBranchKpis() ? 'collapse' : 'view'" />
           {{allBranchKpis()
               ? t.branchPanel.collapse
               : t.branchPanel.expand.replace('{n}', '' + branchKpis().length)}}
@@ -98,28 +100,34 @@
               <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
             }
           }
-          @if (total) {
-            <span class="scope-state" [class.up]="!missing" [class.warn]="missing">{{missing ? t.status.kpisLeft.replace('{n}', '' + missing) : t.status.allEntered}}</span>
-          }
           @if (store.canShape()) {
             @let target = scopeClear(id);
             <span class="actions">
               @if (total && missing) {
                 <button type="button" class="act" (click)="fillDepartment(id)">
+                  <app-action-icon name="suggest" />
                   {{t.fillDepartment}}
                 </button>
               } @else if (!total && store.lastYearKpis(id).length) {
                 <button type="button" class="act" (click)="takeLastYear(id)">
+                  <app-action-icon name="history" />
                   {{t.takeLastYear.replace('{year}', '' + prevYear())}}
                 </button>
               }
               @if (open().has(id) && target.cells.length) {
-                <button type="button" class="act plain" (click)="clear(target)">
-                  {{target.label}}
+                <button
+                  type="button"
+                  class="act"
+                  [attr.aria-label]="target.label"
+                  [attr.title]="target.label"
+                  (click)="clear(target)"
+                >
+                  <app-action-icon name="delete" />
                 </button>
               }
               <button type="button" class="act" (click)="giving.set(id)">
-                + {{t.rowPicker.addKpi}}
+                <app-action-icon name="add" />
+                {{t.rowPicker.addKpi}}
               </button>
             </span>
           }
@@ -129,7 +137,9 @@
         @let kpi = kpiById(refOf(row));
         @let target = kpiClear(kpi);
         <div class="row-actions">
-          <button type="button" class="act" (click)="splitKpi(kpi)">{{t.splitKpi}}</button>
+          <button type="button" class="act" (click)="splitKpi(kpi)">
+            <app-action-icon name="suggest" /> {{t.splitKpi}}
+          </button>
           <app-plan-row-picker
             [buttonLabel]="t.rowPicker.addDept"
             [searchPlaceholder]="t.rowPicker.searchDept"
@@ -140,10 +150,11 @@
           />
           <button
             type="button"
-            class="act plain"
+            class="act"
             [disabled]="!target.cells.length"
             (click)="clear(target)"
           >
+            <app-action-icon name="delete" />
             {{target.label}}
           </button>
         </div>
@@ -151,7 +162,8 @@
       @case ('add') {
         <div class="row-actions">
           <button type="button" class="act" (click)="addBranchKpi.emit()">
-            + {{t.rowPicker.addKpi}}
+            <app-action-icon name="add" />
+            {{t.rowPicker.addKpi}}
           </button>
         </div>
       }

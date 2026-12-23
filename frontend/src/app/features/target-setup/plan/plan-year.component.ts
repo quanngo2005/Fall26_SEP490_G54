@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, output, signal } from '@angular/core';
 import { PlanCellInput, PlanHistory, PlanKpi } from '../../../core/target-plan.models';
+import { ActionIconComponent } from '../../../shared/ui';
 import {
   GridCell,
   GridChange,
@@ -31,13 +32,17 @@ const BRANCH_ROWS = 12;
 @Component({
   selector: 'app-plan-year',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanRowPickerComponent, PlanGiveKpiModalComponent],
+  imports: [
+    PlanGridComponent,
+    PlanRowPickerComponent,
+    PlanGiveKpiModalComponent,
+    ActionIconComponent,
+  ],
   templateUrl: './plan-year.component.html',
-  styleUrls: ['./plan-cards.scss', './plan-year.component.scss'],
+  styleUrls: ['./plan-cards.scss', './plan-year.component.scss', '../plan-buttons.scss'],
 })
 export class PlanYearComponent extends PlanStep {
-  /** The branch part asks for the Excel file, or for KPIs of the catalogue. */
-  readonly importFile = output<void>();
+  /** The branch part asks for KPIs of the catalogue. */
   readonly addBranchKpi = output<void>();
 
   /** The department KPIs are being given to (its dialog is open). */
@@ -236,12 +241,7 @@ export class PlanYearComponent extends PlanStep {
       : this.store.kpis().find((k) => k.kpiId === this.pickedKpiId(department));
     return {
       cells: this.kpisOfScope(department)
-        .filter(
-          (k) =>
-            (!picked || k === picked) &&
-            this.yearValue(k, department) !== null &&
-            !(branch && this.store.isAssigned(k)),
-        )
+        .filter((k) => (!picked || k === picked) && this.yearValue(k, department) !== null)
         .map((k) => clearing(k, branch ? null : department)),
       label: picked ? t.clearYearScope.replace('{name}', picked.code) : t.clearNumbers,
     };
@@ -346,11 +346,11 @@ export class PlanYearComponent extends PlanStep {
       { key: 'change', label: inYear(t.col.vsYear, this.prevYear()), width: 84, numeric: true },
       { key: 'given', label: t.branchPanel.given, width: this.numberWidth(96), numeric: true },
       { key: 'left', label: t.branchPanel.left, width: this.numberWidth(94), numeric: true },
-      { key: 'entered', label: t.branchPanel.entered, width: 124, numeric: true },
+      { key: 'entered', label: t.branchPanel.entered, width: 152, numeric: true },
       {
         key: 'bars',
         label: '',
-        width: 236,
+        width: 208,
         wideOnly: true,
         legend: [
           { label: t.chart.target, color: CHART_COLORS.target },
@@ -395,7 +395,10 @@ export class PlanYearComponent extends PlanStep {
           return { text: '' };
         }
         const left = this.given(kpi)?.left ?? null;
-        return { ...this.numberCell(left, kpi), ...(left ? { tone: 'warn' as const } : {}) };
+        return {
+          ...this.numberCell(left, kpi),
+          ...(left && left < 0 ? { tone: 'bad' as const } : {}),
+        };
       }
       case 'entered':
         return child ? { text: '' } : this.enteredCell(kpi);
@@ -441,7 +444,7 @@ export class PlanYearComponent extends PlanStep {
     const done = total - this.store.missingDepts(kpi).length;
     return {
       text: t.enteredOf.replace('{done}', `${done}`).replace('{total}', `${total}`),
-      tone: done === total ? 'ok' : 'warn',
+      tone: done === total ? 'ok' : 'ro',
     };
   }
 

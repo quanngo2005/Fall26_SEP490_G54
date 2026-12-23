@@ -27,7 +27,7 @@ td.locked-col {
 td.ed {
   cursor: cell;
   color: #0f172a;
-  background: #fbfdff;
+  background: #f5f8ff;
   &:hover {
     background: #eff6ff;
   }
@@ -100,9 +100,12 @@ td.num .cell-line {
   color: #94a3b8;
   font-style: normal;
 }
+.locked-col,
+.cell-lock {
+  --action-size: 12px;
+}
 .cell-lock {
   margin-right: auto;
-  font-size: 10px;
   opacity: 0.7;
 }
 .delta {
@@ -141,15 +144,16 @@ td.num .cell-line {
   }
 }
 .remove {
+  display: inline-flex;
   border: 0;
-  padding: 2px 4px;
+  padding: 0 2px;
+  vertical-align: middle;
   background: transparent;
-  color: #94a3b8;
-  font-size: 11px;
   cursor: pointer;
+  --action-tone: #94a3b8;
   &:hover,
   &:focus-visible {
-    color: #b91c1c;
+    --action-tone: #dc2626;
   }
 }
 .grid-editor {

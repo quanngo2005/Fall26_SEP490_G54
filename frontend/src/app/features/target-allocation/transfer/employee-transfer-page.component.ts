@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { ActionIconComponent } from '../../../shared/ui';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
 import {
@@ -14,7 +15,13 @@ import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { distribute, isMoneyUnit } from '../../target-setup/plan/plan-engine';
-import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
+import {
+  fromInput,
+  periodName,
+  toInput,
+  toShown,
+  unitName,
+} from '../../target-setup/plan/plan-number';
 
 /** One column check: what the receivers add up to and whether it matches what moves. */
 /** The money rounding step of the employee plan (10 triệu), as its default preference. */
@@ -33,12 +40,13 @@ interface ColumnTotal {
  */
 @Component({
   selector: 'app-employee-transfer-page',
-  imports: [HeaderComponent, SidebarComponent],
+  imports: [HeaderComponent, SidebarComponent, ActionIconComponent],
   templateUrl: './employee-transfer-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     './employee-transfer-page.component.scss',
+    '../../target-setup/plan-buttons.scss',
   ],
 })
 export class EmployeeTransferPageComponent extends LocalizedComponent implements OnInit {
@@ -211,6 +219,10 @@ export class EmployeeTransferPageComponent extends LocalizedComponent implements
   /** The full number, as it is typed. */
   protected raw(value: number, unit: string): string {
     return toInput(value, unit, 'trieu');
+  }
+
+  protected quarterName(quarter: number): string {
+    return periodName(`${this.year}-Q${quarter}`, this.localization.targetPlan.col);
   }
 
   protected unitLabel(unit: string): string {

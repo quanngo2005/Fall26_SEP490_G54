@@ -36,30 +36,22 @@
   margin-left: auto;
 }
 .draft {
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #fff3d6;
   color: #8a5a00;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   &[data-status='ACTIVE'],
   &[data-status='SENT'] {
-    background: #ecfdf5;
     color: #047857;
   }
 }
+.applied {
+  color: #64748b;
+  font-size: 12.5px;
+}
 .rdot {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  box-sizing: border-box;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: #dc2626;
-  color: #fff;
-  font-size: 10.5px;
+  color: #b45309;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .steps {
   display: grid;
@@ -80,7 +72,7 @@
   border: 0;
   border-right: 1px solid #e2e8f0;
   background: none;
-  color: #475569;
+  color: #64748b;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -98,35 +90,23 @@
     outline-offset: -2px;
   }
   i {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 19px;
-    height: 19px;
-    border-radius: 50%;
-    background: #cbd5e1;
-    color: #fff;
-    font-size: 11px;
+    color: #94a3b8;
     font-style: normal;
-    font-weight: 700;
   }
   .step-count {
     margin-left: auto;
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
+    font-weight: 500;
   }
   &.is-done i {
-    background: #16a34a;
+    color: #16a34a;
   }
   &.is-current {
-    background: #eff6ff;
     box-shadow: inset 0 -2px 0 #2563eb;
     color: #0f172a;
-    .step-count {
-      color: #1d4ed8;
-    }
     &:not(.is-done) i {
-      background: #2563eb;
+      color: #1d4ed8;
     }
   }
 }

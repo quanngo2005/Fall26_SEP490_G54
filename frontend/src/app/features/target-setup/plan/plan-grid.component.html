@@ -48,7 +48,7 @@
               }
               {{col.label}}
               @if (col.locked) {
-                <span aria-hidden="true">🔒</span>
+                <app-action-icon name="lock" />
               }
             </th>
           }
@@ -130,7 +130,7 @@
                       [attr.aria-label]="x.remove"
                       (click)="removeRow.emit(item.row)"
                     >
-                      ✕
+                      <app-action-icon name="delete" />
                     </button>
                   } @else {
                     <span class="cell-line">
@@ -138,7 +138,7 @@
                         <i class="arrow" [class.down]="item.row.open" aria-hidden="true"></i>
                       }
                       @if (x.locked) {
-                        <span class="cell-lock" aria-hidden="true">🔒</span>
+                        <span class="cell-lock"><app-action-icon name="lock" /></span>
                       }
                       <span class="cell-text" [class.strong]="x.strong">{{x.text}}</span>
                       @if (x.tone === 'empty' && !x.text) {

@@ -44,7 +44,7 @@ describe('EmployeePlanListPageComponent', () => {
 
   const buttonWith = (text: string): HTMLButtonElement =>
     Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes(text),
+      (b.getAttribute('aria-label') ?? b.textContent)?.includes(text),
     ) as HTMLButtonElement;
 
   function create(): void {
@@ -64,11 +64,6 @@ describe('EmployeePlanListPageComponent', () => {
     fixture.detectChanges();
     page = fixture.nativeElement as HTMLElement;
   }
-
-  const exactButton = (text: string): HTMLButtonElement =>
-    Array.from(page.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === text,
-    ) as HTMLButtonElement;
 
   /** Rows: 2026 (in effect), 2028, 2027. */
   function openRow(index: number): void {
@@ -222,7 +217,7 @@ describe('EmployeePlanListPageComponent', () => {
     expect(api.updateDraft).toHaveBeenCalledWith('v1', { name: 'Bản mới' });
 
     fixture.detectChanges();
-    exactButton('Xoá').click();
+    buttonWith('Xoá phiên bản').click();
     expect(api.deleteDraft).toHaveBeenCalledWith('v1');
   });
 
@@ -248,7 +243,7 @@ describe('EmployeePlanListPageComponent', () => {
 
     openRow(0);
     expect(page.textContent).toContain('Bản đã gửi nhân viên');
-    expect(exactButton('Mở')).toBeUndefined();
+    expect(page.querySelector('[aria-label="Mở"]')).toBeNull();
     buttonWith('Điều chỉnh').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026], {});
   });

@@ -136,9 +136,11 @@
                 <h2>{{k.code}} · {{k.name}}</h2>
                 <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
                 <button type="button" class="button button-secondary" (click)="suggest(k)">
+                  <app-action-icon name="suggest" />
                   {{text.byShare}}
                 </button>
                 <button type="button" class="button button-secondary" (click)="suggest(k, 'even')">
+                  <app-action-icon name="suggest" />
                   {{text.even}}
                 </button>
               </div>
@@ -220,7 +222,7 @@
                     <tbody>
                       @for (q of d.quarters; track q.index; let i = $index) {
                         <tr [attr.data-ok]="st[i].ok">
-                          <th scope="row">{{q.code}}</th>
+                          <th scope="row">{{quarterName(q.index)}}</th>
                           <td class="num">{{format(k.secondary[i], k.unit)}}</td>
                           @for (r of sp; track r.employeeId) {
                             <td class="num">
@@ -228,7 +230,9 @@
                                 class="input"
                                 inputmode="decimal"
                                 [value]="raw(value(k.kpiId, r.employeeId, i, true), k.unit)"
-                                [attr.aria-label]="employeeName(r.employeeId) + ' ' + q.code"
+                                [attr.aria-label]="
+                                  employeeName(r.employeeId) + ' ' + quarterName(q.index)
+                                "
                                 (change)="setValue(k, r.employeeId, i, $any($event.target), true)"
                               />
                             </td>
@@ -273,6 +277,7 @@
                 [disabled]="!canSave()"
                 (click)="save()"
               >
+                <app-action-icon name="transfer" />
                 {{saving() ? text.saving : text.save}}
               </button>
             </div>

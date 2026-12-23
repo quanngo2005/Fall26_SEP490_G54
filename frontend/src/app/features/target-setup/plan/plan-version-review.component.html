@@ -10,7 +10,8 @@
         @for (d of waiting(); track d.departmentId) {
           <li>
             <span>{{d.name}}</span>
-            <button type="button" class="link" (click)="remind(d.departmentId)">
+            <button type="button" class="act" (click)="remind(d.departmentId)">
+              <app-action-icon name="bell" />
               {{text.remind}}
             </button>
           </li>
@@ -77,7 +78,7 @@
                     <td>
                       {{percent(e.oldPercent)}} → {{percent(e.newPercent)}}
                       @if (e.belowActual) {
-                        <small>⚠ {{text.belowActual}}</small>
+                        <small><app-action-icon name="alert" /> {{text.belowActual}}</small>
                       }
                     </td>
                   </tr>
@@ -102,6 +103,7 @@
             [disabled]="busy() || store.hasMonthDrafts() || i.departments.length === 0"
             (click)="apply()"
           >
+            <app-action-icon name="send" />
             {{text.apply}}
           </button>
         </div>

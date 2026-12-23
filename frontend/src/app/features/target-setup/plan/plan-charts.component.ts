@@ -11,7 +11,7 @@ import {
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 
 /** Last year's target, last year's actual and the plan, in every table and chart of the plan. */
-export const CHART_COLORS = { target: '#94a3b8', actual: '#f97316', plan: '#2563eb' } as const;
+export const CHART_COLORS = { target: '#b6c2d1', actual: '#f59e55', plan: '#2f62e0' } as const;
 
 /** Plot area in px: it keeps its height, the width follows the table. */
 const LEFT = 88;

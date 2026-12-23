@@ -207,6 +207,7 @@ The design system maintains a structured, semi-compact radius value:
 - **Accent Action (High Impact):** Solid Coral-Red (`#E30613`), white text. Reserved for single-action authorizations, immediate payment transfers, and critical validation. Hover: `#C90510`.
 - **Secondary / Outline:** White background with 1px border (`#CBD5E1`), text `#1E293B`. Hover: `#F1F5F9`.
 - **Ghost:** Transparent background, text `#475569`. Hover: `#F1F5F9`.
+- **Target Pages (year plan, employee targets):** `features/target-setup/plan-buttons.scss` with `<app-action-icon>`. One filled button per screen, Blue `#1D4ED8`; the rest white, 32px high, 6px radius; plain 28px buttons inside tables. Icons are coloured: blue view and save, amber edit and suggest, green add and Excel, red delete. Common actions (view, edit, delete, undo, expand, collapse) show only the icon, with `aria-label` and `title`.
 
 ### Input Fields & Controls
 

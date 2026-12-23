@@ -195,3 +195,18 @@ function calculate(expr: string): number | null {
 /** Change of `now` against `base` in percent; null without a positive base. */
 export const pctOf = (now: number | null, base: number | null): number | null =>
   now === null || base === null || !(base > 0) ? null : (now / base - 1) * 100;
+
+const percentNumber = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+
+/** A percentage with at most one decimal, "—" without a number. */
+export const percentText = (value: number | null): string =>
+  value === null ? '—' : `${percentNumber.format(value)}%`;
+
+/** Name of a period code: "Quý 4/2026" for 2026-Q4, "Tháng 3/2026" for 2026-M03, a year as it is. */
+export function periodName(code: string, names: { quarterN: string; monthN: string }): string {
+  const [, year, quarter, month] = /^(\d{4})(?:-Q(\d)|-M?(\d{1,2}))?$/.exec(code) ?? [];
+  if (!quarter && !month) {
+    return code;
+  }
+  return `${quarter ? names.quarterN.replace('{n}', quarter) : names.monthN.replace('{n}', `${+month}`)}/${year}`;
+}

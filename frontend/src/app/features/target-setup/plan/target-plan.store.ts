@@ -256,18 +256,8 @@ export class TargetPlanStore {
     return this.deptCells(kpi).length > 0 || kpi.departments.some((d) => d.eligible);
   }
 
-  /** The branch number was given with the Excel file: only a new file changes it. */
-  isAssigned(kpi: PlanKpi): boolean {
-    return kpi.year.source === 'IMPORTED';
-  }
-
   /** The plan has numbers given with a file: the branch numbers are not suggested any more. */
-  readonly hasAssigned = computed(() => this.kpis().some((k) => this.isAssigned(k)));
-
-  /** The KPI can be taken out of a year being set up. */
-  removable(kpi: PlanKpi): boolean {
-    return this.canShape() && !this.isAssigned(kpi);
-  }
+  readonly hasAssigned = computed(() => this.kpis().some((k) => k.year.source === 'IMPORTED'));
 
   isSum(kpi: PlanKpi): boolean {
     return kpi.aggregationType === 'SUM';
@@ -667,7 +657,7 @@ export class TargetPlanStore {
   /** The branch number of a KPI can be typed on its card (a version: not when it is the sum of its departments). */
   branchEditable(kpi: PlanKpi): boolean {
     if (!this.isVersion()) {
-      return kpi.status === 'DRAFT' && !this.isAssigned(kpi);
+      return kpi.status === 'DRAFT';
     }
     const follows = this.isSum(kpi) && kpi.departments.length > 0;
     return this.isDraft() && !follows && !!this.versionValue(kpi.kpiId, null, 'YEAR', 1)?.editable;
@@ -1069,7 +1059,7 @@ export class TargetPlanStore {
 
   /**
    * Makes the plan equal to `snapshot`: KPIs added or removed first, then their departments, then the year numbers and
-   * quarters that differ. Assigned branch numbers and their KPIs stay as they are; the version cannot assign a number.
+   * quarters that differ.
    */
   private restore(snapshot: PlanSnapshot): Observable<YearPlan> {
     const plan = this.plan()!;
@@ -1077,36 +1067,19 @@ export class TargetPlanStore {
 
     const onScreen = plan.kpis.map((k) => k.kpiId);
     const add = snapshot.kpiIds.filter((id) => !onScreen.includes(id));
-    const assigned = new Map(
-      plan.kpis.filter((k) => this.isAssigned(k)).map((k) => [k.kpiId, k.year.value]),
-    );
-    const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id) && !assigned.has(id));
+    const remove = onScreen.filter((id) => !snapshot.kpiIds.includes(id));
     const cellKey = (c: PlanCellInput) => `${c.kpiId}|${c.departmentId ?? ''}`;
     const before = new Map(current.cells.map((c) => [cellKey(c), c]));
-    const cells = snapshot.cells
-      .filter((c) => c.departmentId !== null || !assigned.has(c.kpiId))
-      .map((c) => (c.source === 'IMPORTED' ? { ...c, source: 'USER' as const } : c))
-      .filter((c) => {
-        const old = before.get(cellKey(c));
-        return !old || old.value !== c.value || old.source !== c.source;
-      });
-    // the quarters of the version add up to its own year number, not to an assigned one that differs
-    const otherYear = new Set(
-      snapshot.cells
-        .filter(
-          (c) =>
-            c.departmentId === null && assigned.has(c.kpiId) && c.value !== assigned.get(c.kpiId),
-        )
-        .map((c) => c.kpiId),
-    );
+    const cells = snapshot.cells.filter((c) => {
+      const old = before.get(cellKey(c));
+      return !old || old.value !== c.value || old.source !== c.source;
+    });
     const quarterKey = (r: PlanQuarterInput) => `${r.kpiId}|${r.departmentId ?? ''}`;
     const quarterBefore = new Map(
       current.quarters.map((r) => [quarterKey(r), JSON.stringify(r.quarters)]),
     );
     const quarters = snapshot.quarters.filter(
-      (r) =>
-        !(r.departmentId === null && otherYear.has(r.kpiId)) &&
-        quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
+      (r) => quarterBefore.get(quarterKey(r)) !== JSON.stringify(r.quarters),
     );
     const pairKey = (p: PlanDepartmentKpi) => `${p.kpiId}|${p.departmentId}`;
     const pairsBefore = new Set(current.departments.map(pairKey));
