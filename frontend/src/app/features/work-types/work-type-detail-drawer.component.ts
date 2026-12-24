@@ -33,6 +33,7 @@ interface WorkUsage {
 export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
   private readonly workTypes = inject(WorkTypeService);
   private readonly works = inject(WorkService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly workType = input.required<WorkTypeDetail>();
   readonly assignedPositions = input<readonly string[]>([]);
@@ -62,8 +63,7 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
 
   constructor() {
     super();
-    const destroyRef = inject(DestroyRef);
-    destroyRef.onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       if (this.copyTimer) clearTimeout(this.copyTimer);
     });
     toObservable(this.workType)
@@ -85,7 +85,7 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
             catchError(() => of(null)),
           );
         }),
-        takeUntilDestroyed(destroyRef),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((usage) => this.usage.set(usage));
   }
@@ -196,17 +196,20 @@ export class WorkTypeDetailDrawerComponent extends LocalizedComponent {
     const next: WorkTypeStatus = this.workType().status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     this.saving.set(true);
     this.actionFailed.set(false);
-    this.workTypes.changeStatus(this.workType().id, next).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.confirmingStatus.set(false);
-        this.changed.emit(next);
-      },
-      error: () => {
-        this.saving.set(false);
-        this.actionFailed.set(true);
-      },
-    });
+    this.workTypes
+      .changeStatus(this.workType().id, next)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.confirmingStatus.set(false);
+          this.changed.emit(next);
+        },
+        error: () => {
+          this.saving.set(false);
+          this.actionFailed.set(true);
+        },
+      });
   }
 
   private count(workTypeId: string, status: readonly WorkStatus[]) {

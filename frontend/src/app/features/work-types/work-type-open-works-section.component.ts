@@ -118,7 +118,10 @@ export class WorkTypeOpenWorksSectionComponent extends LocalizedComponent {
       .subscribe({
         next: (result) => {
           const existing = new Set(this.items().map((item) => item.id));
-          const merged = [...this.items(), ...result.items.filter((item) => !existing.has(item.id))];
+          const merged = [
+            ...this.items(),
+            ...result.items.filter((item) => !existing.has(item.id)),
+          ];
           this.items.set(merged);
           this.totalCount.set(result.totalCount);
           this.page.set(nextPage);

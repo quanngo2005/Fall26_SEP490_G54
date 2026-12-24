@@ -274,13 +274,9 @@
                     </td>
                     <td class="col-reconcile">
                       @if (item.productCode) {
-                        <span class="col-mono wt-reconcile-code" [title]="item.productCode"
-                          >{{item.productCode}}</span
-                        >
+                        <span class="col-mono wt-reconcile-code" [title]="item.productCode">{{item.productCode}}</span>
                       } @else {
-                        <span class="muted wt-reconcile-manual" [title]="t.noProductCodeTooltip"
-                          >{{t.reconcileManual}}</span
-                        >
+                        <span class="muted wt-reconcile-manual" [title]="t.noProductCodeTooltip">{{t.reconcileManual}}</span>
                       }
                     </td>
                     <td class="col-kpi">
@@ -392,7 +388,9 @@
                         kpi of item.kpis;
                         track kpi.kpiDefinitionId + ':' + kpi.effectiveFrom + ':' + $index
                       ) {
-                        <span [title]="kpiRowTooltip(kpi)">{{kpi.kpiCode}} ×{{kpi.multiplier}}</span>
+                        <span [title]="kpiRowTooltip(kpi)"
+                          >{{kpi.kpiCode}} ×{{kpi.multiplier}}</span
+                        >
                       }
                     </div>
                   } @else {

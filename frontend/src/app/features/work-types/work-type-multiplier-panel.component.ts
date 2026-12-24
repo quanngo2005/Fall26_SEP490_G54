@@ -1,5 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, effect, inject, input, OnInit, output, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
@@ -114,7 +123,9 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
       this.selected = this.key(mappings[0].kpiDefinitionId, mappings[0].effectiveFrom);
       return;
     }
-    const valid = mappings.some((m) => this.key(m.kpiDefinitionId, m.effectiveFrom) === this.selected);
+    const valid = mappings.some(
+      (m) => this.key(m.kpiDefinitionId, m.effectiveFrom) === this.selected,
+    );
     if (!valid) this.selected = '';
   }
 

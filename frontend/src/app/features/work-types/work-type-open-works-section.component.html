@@ -39,12 +39,7 @@
     }
 
     @if (remainingCount() > 0) {
-      <button
-        type="button"
-        class="ow-more-btn"
-        [disabled]="loadingMore()"
-        (click)="loadMore()"
-      >
+      <button type="button" class="ow-more-btn" [disabled]="loadingMore()" (click)="loadMore()">
         {{loadingMore() ? t.openWorksLoadingMore : loadMoreLabel()}}
       </button>
     }

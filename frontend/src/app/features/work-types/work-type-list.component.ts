@@ -219,6 +219,9 @@ export class WorkTypeListComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    this.destroyRef.onDestroy(() => {
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+    });
     this.loadLookups();
     this.keywordChanges
       .pipe(debounceTime(KEYWORD_DEBOUNCE_MS), takeUntilDestroyed(this.destroyRef))
