@@ -3,16 +3,12 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main
-      class="workspace-content"
-      [class.has-drawer]="selected() !== null"
-      [attr.aria-busy]="loading()"
-    >
-      @if (loading() && allWorkTypes().length > 0) {
+    <main class="workspace-content" [attr.aria-busy]="loading()">
+      @if (loading() && workTypes().length > 0) {
         <div class="refresh-bar" aria-hidden="true"></div>
       }
 
-      <header class="ui-page-header">
+      <header class="ui-page-header list-toolbar">
         <div class="ui-page-heading">
           <p class="ui-breadcrumb">
             {{t.breadcrumbHome}} / {{t.breadcrumbConfig}} / {{t.breadcrumbCurrent}}
@@ -20,6 +16,20 @@
           <div class="ui-title-row">
             <h1 class="ui-page-title">{{t.title}}</h1>
           </div>
+          <p class="ui-page-subtitle wt-subtitle">
+            <span>{{subtitleBaseText()}}</span>
+            @if (summary().unassignedCount > 0) {
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                class="wt-unassigned-link"
+                [class.is-active]="unassignedOnly()"
+                (click)="selectTab(true)"
+              >
+                ⚠ {{subtitleUnassignedText()}}
+              </button>
+            }
+          </p>
         </div>
         <div class="ui-page-actions">
           @if (canApprove()) {
@@ -39,26 +49,6 @@
         </div>
       </header>
 
-      @if (toastMessage(); as toast) {
-        <div
-          animate.leave="g54-leave-toast"
-          class="ui-banner notice-banner"
-          [class.tone-success]="toast.tone === 'success'"
-          [class.tone-danger]="toast.tone === 'error'"
-          [attr.role]="toast.tone === 'error' ? 'alert' : 'status'"
-        >
-          <span>{{toast.text}}</span>
-          <button
-            type="button"
-            class="ui-action-btn"
-            [attr.aria-label]="localization.common.close"
-            (click)="toastMessage.set(null)"
-          >
-            ×
-          </button>
-        </div>
-      }
-
       @if (multiplierQueueOpen()) {
         <app-work-type-multiplier-panel
           [queue]="true"
@@ -67,45 +57,54 @@
         />
       }
 
-      <nav class="ui-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="ui-tab"
-          [class.is-active]="selectedPositionId() === ''"
-          [attr.aria-selected]="selectedPositionId() === ''"
-          (click)="selectPositionTab('')"
-        >
-          {{t.tabAll}}
-          <span class="ui-tab-count">{{allWorkTypes().length}}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="ui-tab"
-          [class.is-active]="selectedPositionId() === unassignedTabId"
-          [attr.aria-selected]="selectedPositionId() === unassignedTabId"
-          (click)="selectPositionTab(unassignedTabId)"
-        >
-          {{t.tabUnassigned}}
-          <span class="ui-tab-count">{{unassignedCount()}}</span>
-        </button>
-        @for (pos of positions(); track pos.id) {
+      @if (!bannerDismissed()) {
+        <div class="ui-banner tone-info wt-banner" role="note">
+          <div class="wt-banner-content">
+            <span class="wt-banner-icon" aria-hidden="true">i</span>
+            <p class="wt-banner-copy">
+              <strong>{{t.bannerTitle}}.</strong>
+              {{t.bannerBody}}
+            </p>
+          </div>
           <button
             type="button"
-            role="tab"
-            class="ui-tab"
-            [class.is-active]="selectedPositionId() === pos.id"
-            [attr.aria-selected]="selectedPositionId() === pos.id"
-            (click)="selectPositionTab(pos.id)"
+            class="wt-banner-close"
+            [attr.aria-label]="t.dismissBanner"
+            (click)="bannerDismissed.set(true)"
           >
-            {{pos.title}}
-            <span class="ui-tab-count">{{positionCount(pos)}}</span>
+            ×
           </button>
-        }
+        </div>
+      }
+
+      <nav class="ui-tabs wt-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="ui-tab"
+          [class.is-active]="!unassignedOnly()"
+          [attr.aria-selected]="!unassignedOnly()"
+          (click)="selectTab(false)"
+        >
+          {{t.tabAll}}
+          <span class="ui-tab-count">{{summary().filteredTotalCount}}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="ui-tab"
+          [class.is-active]="unassignedOnly()"
+          [attr.aria-selected]="unassignedOnly()"
+          (click)="selectTab(true)"
+        >
+          ⚠ {{t.tabUnassigned}}
+          <span class="ui-tab-count" [class.is-warning]="summary().filteredUnassignedCount > 0">
+            {{summary().filteredUnassignedCount}}
+          </span>
+        </button>
       </nav>
 
-      <div class="ui-filter-bar">
+      <div class="ui-filter-bar wt-filter-bar">
         <div class="ui-search-field">
           <app-layout-icon name="search" />
           <input
@@ -113,8 +112,8 @@
             class="input"
             name="keyword"
             [class.has-clear]="!!keyword"
-            [(ngModel)]="keyword"
-            (ngModelChange)="applyFilter()"
+            [ngModel]="keyword"
+            (ngModelChange)="onKeywordInput($event)"
             [placeholder]="t.search"
             [attr.aria-label]="t.search"
           />
@@ -137,16 +136,39 @@
           (valueChange)="onStatusFilter($event)"
         />
         <app-ui-select
+          class="wt-position-select"
+          [options]="positionFilterOptions()"
+          [value]="positionId"
+          [placeholder]="t.positionFilterAll"
+          [ariaLabel]="t.colPosition"
+          (valueChange)="onPositionFilter($event)"
+        />
+        <app-ui-select
           class="kpi-select"
           [options]="kpiFilterOptions()"
           [value]="kpiId"
           [placeholder]="t.kpiFilterAll"
-          [ariaLabel]="t.colKpi"
+          [ariaLabel]="t.colKpiMultiplier"
           (valueChange)="onKpiFilter($event)"
         />
+        @if (hasActiveFilters()) {
+          <button type="button" class="ui-filter-clear" (click)="clearFilter()">
+            {{t.resetFilter}}
+          </button>
+        }
       </div>
 
-      @if (loading() && allWorkTypes().length === 0) {
+      @if (!loading() && !failed()) {
+        <p class="sr-only" role="status">
+          {{i18n.translate('workTypes.range', {
+              first: totalCount() === 0 ? 0 : (currentPage() - 1) * currentPageSize() + 1,
+              last: (currentPage() - 1) * currentPageSize() + workTypes().length,
+              total: totalCount(),
+            })}}
+        </p>
+      }
+
+      @if (loading() && workTypes().length === 0) {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
           <p>{{t.loading}}</p>
@@ -163,7 +185,7 @@
             </button>
           }
         </div>
-      } @else if (allWorkTypes().length === 0) {
+      } @else if (isCatalogEmpty()) {
         <div class="state-card" role="status">
           <p>{{t.emptyCatalog}}</p>
           @if (canManage()) {
@@ -174,17 +196,59 @@
         </div>
       } @else {
         <div class="ui-table-card">
-          <div class="ui-table-wrap is-sticky">
+          <div class="ui-table-wrap">
             <table class="ui-table work-type-table">
               <thead>
                 <tr>
-                  <th scope="col">{{t.colCode}}</th>
-                  <th scope="col">{{t.colName}}</th>
-                  <th scope="col">{{t.colProductCode}}</th>
-                  <th scope="col">{{t.colKpi}}</th>
+                  <th scope="col" [attr.aria-sort]="ariaSort('code')">
+                    <button
+                      type="button"
+                      class="ui-sort-btn"
+                      [attr.aria-label]="
+                        i18n.translate('workTypes.sortByAria', { column: t.colWorkType })
+                      "
+                      (click)="toggleSort('code')"
+                    >
+                      {{t.colWorkType}}
+                      <span class="sort-arrow" aria-hidden="true">{{sortArrow('code')}}</span>
+                    </button>
+                  </th>
+                  <th scope="col" class="col-wrap">{{t.colCoreReconcile}}</th>
+                  <th scope="col">{{t.colKpiMultiplier}}</th>
                   <th scope="col">{{t.colPosition}}</th>
-                  <th scope="col" class="col-num">{{t.colOpenWorks}}</th>
-                  <th scope="col">{{t.colStatus}}</th>
+                  <th
+                    scope="col"
+                    class="col-num col-wrap"
+                    [attr.aria-sort]="ariaSort('openWorksCount')"
+                  >
+                    <button
+                      type="button"
+                      class="ui-sort-btn col-sort-wrap"
+                      [attr.aria-label]="
+                        i18n.translate('workTypes.sortByAria', { column: t.colOpenWorks })
+                      "
+                      (click)="toggleSort('openWorksCount')"
+                    >
+                      {{t.colOpenWorks}}
+                      <span class="sort-arrow" aria-hidden="true">{{sortArrow('openWorksCount')}}</span>
+                    </button>
+                  </th>
+                  <th scope="col" [attr.aria-sort]="ariaSort('status')">
+                    <button
+                      type="button"
+                      class="ui-sort-btn"
+                      [attr.aria-label]="
+                        i18n.translate('workTypes.sortByAria', { column: t.colStatus })
+                      "
+                      (click)="toggleSort('status')"
+                    >
+                      {{t.colStatus}}
+                      <span class="sort-arrow" aria-hidden="true">{{sortArrow('status')}}</span>
+                    </button>
+                  </th>
+                  @if (canManage()) {
+                    <th scope="col" class="col-actions">{{t.colActions}}</th>
+                  }
                 </tr>
               </thead>
               <tbody>
@@ -195,61 +259,105 @@
                     [class.is-selected]="selectedId() === item.id"
                     [class.is-highlighted]="highlightedId() === item.id"
                     [attr.aria-selected]="selectedId() === item.id"
+                    [attr.aria-label]="
+                      i18n.translate('workTypes.openDetailsAria', { code: item.code })
+                    "
                     (click)="open(item)"
                     (keydown.enter)="open(item)"
                     [class.is-inactive]="item.status !== 'ACTIVE'"
                   >
-                    <td class="col-mono col-code">{{item.code}}</td>
-                    <td class="col-primary">{{item.name}}</td>
-                    <td>
+                    <td class="col-work-type">
+                      <div class="wt-identity">
+                        <span class="wt-name">{{item.name}}</span>
+                        <span class="col-mono wt-code" [title]="item.code">{{item.code}}</span>
+                      </div>
+                    </td>
+                    <td class="col-reconcile">
                       @if (item.productCode) {
-                        <span class="col-mono">{{item.productCode}}</span>
+                        <span class="col-mono wt-reconcile-code" [title]="item.productCode"
+                          >{{item.productCode}}</span
+                        >
                       } @else {
-                        <span class="muted" [title]="t.noProductCodeTooltip">{{t.noProductCode}}</span>
+                        <span class="muted wt-reconcile-manual" [title]="t.noProductCodeTooltip"
+                          >{{t.reconcileManual}}</span
+                        >
                       }
                     </td>
                     <td class="col-kpi">
                       @if (item.kpis.length > 0) {
-                        <span>{{item.kpis[0].kpiCode}} {{item.kpis[0].kpiName}}</span>
-                        @if (item.kpis.length > 1) {
-                          <span
-                            class="ui-chip kpi-more"
-                            tabindex="0"
-                            [title]="kpiTooltip(item)"
-                            [attr.aria-label]="kpiTooltip(item)"
-                          >
-                            +{{item.kpis.length - 1}}
-                          </span>
-                        }
+                        <div class="wt-kpi-cell">
+                          @for (
+                            kpi of item.kpis;
+                            track kpi.kpiDefinitionId + ':' + kpi.effectiveFrom + ':' + $index
+                          ) {
+                            <div class="wt-kpi-row" [title]="kpiRowTooltip(kpi)">
+                              <span class="wt-kpi-code">{{kpi.kpiCode}}</span>
+                              <span class="wt-kpi-mult" [class.is-boosted]="kpi.multiplier !== 1">
+                                ×{{kpi.multiplier}}
+                              </span>
+                            </div>
+                          }
+                        </div>
                       } @else {
                         <span class="muted">{{t.noKpiText}}</span>
                       }
                     </td>
-                    <td>
-                      @if (assignedPositionNames(item.id).length > 0) {
-                        <span class="ui-chip position-badge">
-                          {{assignedPositionNames(item.id).join(', ')}}
-                        </span>
+                    <td class="col-positions">
+                      @if (itemPositions(item).length > 0) {
+                        <div class="wt-pos-list">
+                          @for (pos of visiblePositions(item); track pos.id) {
+                            <span class="ui-chip position-badge" [title]="pos.title">{{pos.title}}</span>
+                          }
+                          @if (hiddenPositionCount(item) > 0) {
+                            <span
+                              class="ui-chip wt-pos-more"
+                              tabindex="0"
+                              [title]="allPositionNamesTooltip(item)"
+                              [attr.aria-label]="allPositionNamesTooltip(item)"
+                            >
+                              +{{hiddenPositionCount(item)}}
+                            </span>
+                          }
+                        </div>
                       } @else {
-                        <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
+                        <span class="ui-chip unassigned-chip">⚠ {{t.unassignedBadge}}</span>
                       }
                     </td>
-                    <td class="col-num">
-                      {{openCount(item.id) ?? t.notAvailable}}
+                    <td class="col-num" [class.is-zero]="openCount(item) === 0">
+                      {{openCount(item) ?? t.notAvailable}}
                     </td>
                     <td>
                       <app-status-badge [tone]="statusTone(item.status)">
                         {{statusLabel(item.status)}}
                       </app-status-badge>
                     </td>
+                    @if (canManage()) {
+                      <td class="col-actions">
+                        <div class="ui-row-actions">
+                          <button
+                            type="button"
+                            class="ui-action-btn wt-quick-action"
+                            [class.is-assign]="itemPositions(item).length === 0"
+                            [attr.aria-label]="
+                              i18n.translate('workTypes.editAria', { code: item.code })
+                            "
+                            (click)="openQuickEdit(item, $event)"
+                          >
+                            {{itemPositions(item).length === 0 ? t.assignPosition : t.edit}}
+                          </button>
+                        </div>
+                      </td>
+                    }
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="7" class="ui-empty-cell">
+                    <td [attr.colspan]="canManage() ? 7 : 6" class="ui-empty-cell empty-cell">
                       <span>{{t.empty}}</span>
-                      <button type="button" class="link-clear" (click)="clearFilter()">
-                        {{t.clearFilter}}
-                      </button>
+                      @if (hasActiveFilters()) {
+                        <button type="button" class="link-clear" (click)="clearFilter()">
+                          {{t.resetFilter}}
+                        </button>
+                      }
                     </td>
                   </tr>
                 }
@@ -275,39 +383,48 @@
                 </div>
                 <strong class="wt-card-name">{{item.name}}</strong>
                 <div class="wt-card-meta">
-                  <span>
-                    {{item.productCode || t.noProductCode}}
+                  <span [title]="item.productCode ? '' : t.noProductCodeTooltip">
+                    {{item.productCode || t.reconcileManual}}
                   </span>
-                  <span>
-                    @if (item.kpis.length > 0) {
-                      {{item.kpis[0].kpiCode}}
-                      @if (item.kpis.length > 1) {
-                        +{{item.kpis.length - 1}}
+                  @if (item.kpis.length > 0) {
+                    <div class="wt-kpi-cell">
+                      @for (
+                        kpi of item.kpis;
+                        track kpi.kpiDefinitionId + ':' + kpi.effectiveFrom + ':' + $index
+                      ) {
+                        <span [title]="kpiRowTooltip(kpi)">{{kpi.kpiCode}} ×{{kpi.multiplier}}</span>
                       }
-                    } @else {
-                      {{t.noKpiText}}
-                    }
-                  </span>
+                    </div>
+                  } @else {
+                    <span>{{t.noKpiText}}</span>
+                  }
                 </div>
                 <div class="wt-card-bottom">
-                  @if (assignedPositionNames(item.id).length > 0) {
-                    <span class="ui-chip position-badge">
-                      {{assignedPositionNames(item.id).join(', ')}}
-                    </span>
+                  @if (itemPositions(item).length > 0) {
+                    <div class="wt-pos-list">
+                      @for (pos of visiblePositions(item); track pos.id) {
+                        <span class="ui-chip position-badge">{{pos.title}}</span>
+                      }
+                      @if (hiddenPositionCount(item) > 0) {
+                        <span class="ui-chip wt-pos-more">+{{hiddenPositionCount(item)}}</span>
+                      }
+                    </div>
                   } @else {
-                    <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
+                    <span class="ui-chip unassigned-chip">⚠ {{t.unassignedBadge}}</span>
                   }
-                  <span class="wt-card-open"
-                    >{{t.colOpenWorks}}: {{openCount(item.id) ?? t.notAvailable}}</span
+                  <span class="wt-card-open" [class.is-zero]="openCount(item) === 0"
+                    >{{t.colOpenWorks}}: {{openCount(item) ?? t.notAvailable}}</span
                   >
                 </div>
               </button>
             } @empty {
               <div class="wt-mobile-empty">
                 <p>{{t.empty}}</p>
-                <button type="button" class="button button-secondary" (click)="clearFilter()">
-                  {{t.clearFilter}}
-                </button>
+                @if (hasActiveFilters()) {
+                  <button type="button" class="button button-secondary" (click)="clearFilter()">
+                    {{t.resetFilter}}
+                  </button>
+                }
               </div>
             }
           </div>
@@ -324,15 +441,22 @@
             (pageSizeChange)="onPageSizeChange($event)"
           />
         </div>
+        <p class="ui-table-footnote">{{t.footnote}}</p>
       }
     </main>
     @if (selected(); as current) {
       <app-work-type-detail-drawer
         [workType]="current"
-        [assignedPositions]="assignedPositionNames(current.id)"
+        [assignedPositions]="assignedPositionNames(current)"
         [canManage]="canManage()"
         [canApprove]="canApprove()"
+        [hasPrev]="hasPrevSelected()"
+        [hasNext]="hasNextSelected()"
+        [currentIndex]="selectedIndex() + 1"
+        [totalItems]="workTypes().length"
         (closeDrawer)="selectedId.set(null)"
+        (prevRequested)="selectAdjacent(-1)"
+        (nextRequested)="selectAdjacent(1)"
         (editRequested)="openEdit($event)"
         (changed)="onStatusChanged(current)"
         (multiplierChanged)="load()"
@@ -342,14 +466,10 @@
       <app-work-type-form-dialog
         [kpiOptions]="kpiOptions()"
         [positions]="positions()"
-        [preselectedPositionId]="
-          selectedPositionId() === unassignedTabId ? '' : selectedPositionId()
-        "
-        [existingWorkTypes]="allWorkTypes()"
+        [preselectedPositionId]="selectedPositionId()"
+        [existingWorkTypes]="formExistingWorkTypes()"
         [editingWorkType]="editingTarget()?.workType ?? null"
-        [initialPositionIds]="
-          editingTarget() ? assignedPositionIds(editingTarget()!.workType.id) : []
-        "
+        [initialPositionIds]="editingTarget() ? assignedPositionIds(editingTarget()!.workType) : []"
         [openWorksCount]="editingTarget()?.openWorksCount ?? 0"
         (created)="onCreated($event)"
         (updated)="onUpdated($event)"
@@ -357,6 +477,23 @@
         (forbidden)="onForbidden($event)"
         (dismissed)="closeForm()"
       />
+    }
+    @if (toastMessage(); as toast) {
+      <div
+        class="work-type-toast"
+        [class.is-error]="toast.tone === 'error'"
+        [attr.role]="toast.tone === 'error' ? 'alert' : 'status'"
+      >
+        <span>{{toast.text}}</span>
+        <button
+          type="button"
+          class="toast-close"
+          [attr.aria-label]="localization.common.close"
+          (click)="toastMessage.set(null)"
+        >
+          ×
+        </button>
+      </div>
     }
   </div>
 </div>

@@ -1,6 +1,7 @@
 using G54.Api.Authorization;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.JobPosition;
 using G54.BLL.Dtos.WorkType;
 using G54.BLL.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -11,7 +12,9 @@ namespace G54.Api.Controllers;
 [ApiController]
 [Route("work-types")]
 [Authorize]
-public sealed class WorkTypeController(IWorkTypeService service) : ControllerBase
+public sealed class WorkTypeController(
+    IWorkTypeService service,
+    IJobPositionService jobPositionService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<ApiResponse<PagedResult<WorkTypeDetailDto>>>(StatusCodes.Status200OK)]
@@ -20,6 +23,20 @@ public sealed class WorkTypeController(IWorkTypeService service) : ControllerBas
         CancellationToken cancellationToken)
     {
         var result = await service.GetWorkTypesAsync(filter, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpGet("summary")]
+    [HasPermission(OrganizationAccessCodes.Resource, OrganizationAccessCodes.Read, "Dept")]
+    [ProducesResponseType<ApiResponse<WorkTypeSummaryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ApiResponse<WorkTypeSummaryDto>>> GetSummary(
+        [FromQuery] string? status,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.GetSummaryAsync(status, cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
@@ -107,5 +124,48 @@ public sealed class WorkTypeController(IWorkTypeService service) : ControllerBas
     {
         await service.DeleteWorkTypeAsync(id, cancellationToken);
         return Ok(ApiResponse.Ok("Xóa loại công việc thành công.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("{id:guid}/positions/{jobPositionId:guid}")]
+    [HasPermission("work-type", "manage", "All")]
+    [ProducesResponseType<ApiResponse<JobPositionDetailDto>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<JobPositionDetailDto>>> AssignPosition(
+        Guid id,
+        Guid jobPositionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await jobPositionService.AssignWorkTypeAsync(
+            jobPositionId,
+            new AssignJobPositionWorkTypeDto(id),
+            cancellationToken);
+        var response = new ApiResponse<JobPositionDetailDto>
+        {
+            Success = true,
+            Status = StatusCodes.Status201Created,
+            Data = result,
+            Message = "Gán loại công việc cho vị trí công việc thành công.",
+            TraceId = HttpContext.TraceIdentifier,
+        };
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpDelete("{id:guid}/positions/{jobPositionId:guid}")]
+    [HasPermission("work-type", "manage", "All")]
+    [ProducesResponseType<ApiResponse<JobPositionDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiResponse<JobPositionDetailDto>>> RemovePosition(
+        Guid id,
+        Guid jobPositionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await jobPositionService.RemoveWorkTypeAsync(jobPositionId, id, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Gỡ loại công việc khỏi vị trí công việc thành công.", HttpContext.TraceIdentifier));
     }
 }

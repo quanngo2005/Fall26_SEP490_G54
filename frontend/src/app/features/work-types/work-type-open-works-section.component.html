@@ -1,0 +1,52 @@
+@let t = localization.workTypes;
+<section class="open-works-section">
+  <h3>{{t.usageOpen}} ({{displayCount()}})</h3>
+
+  @if (loading()) {
+    <p class="ow-muted" role="status">{{t.openWorksLoading}}</p>
+  } @else if (failed() && items().length === 0) {
+    <div class="ow-error" role="alert">
+      <span>{{t.openWorksLoadError}}</span>
+      <button type="button" class="ow-retry" (click)="retry()">{{t.retry}}</button>
+    </div>
+  } @else if (items().length === 0) {
+    <p class="ow-muted">{{t.openWorksEmpty}}</p>
+  } @else {
+    <div class="ow-list">
+      @for (work of items(); track work.id) {
+        <article class="open-work-card">
+          <div class="ow-top">
+            <span class="ow-code">{{work.code}}</span>
+            <app-status-badge [tone]="workStatusTone(work.status)">
+              {{workStatusLabel(work.status)}}
+            </app-status-badge>
+          </div>
+          <p class="ow-title" [title]="work.title">{{work.title}}</p>
+          <p class="ow-meta">
+            <span class="ow-assignee">{{work.assigneeEmployeeName || t.openWorksUnassignedAssignee}}</span>
+            @if (work.plannedEndDate) {
+              <span class="ow-due" [class.is-overdue]="work.status === 'OVERDUE'">
+                {{t.openWorksDuePrefix}} {{i18n.formatDate(work.plannedEndDate, 'DD/MM/YYYY')}}
+              </span>
+            }
+          </p>
+        </article>
+      }
+    </div>
+
+    @if (failed()) {
+      <p class="ow-error-inline" role="alert">{{t.openWorksLoadError}}</p>
+    }
+
+    @if (remainingCount() > 0) {
+      <button
+        type="button"
+        class="ow-more-btn"
+        [disabled]="loadingMore()"
+        (click)="loadMore()"
+      >
+        {{loadingMore() ? t.openWorksLoadingMore : loadMoreLabel()}}
+      </button>
+    }
+  }
+</section>

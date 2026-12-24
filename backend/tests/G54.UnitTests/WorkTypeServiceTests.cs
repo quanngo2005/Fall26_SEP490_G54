@@ -672,4 +672,189 @@ public sealed class WorkTypeServiceTests
             await Assert.ThrowsAsync<ConflictException>(() => service.DeleteWorkTypeAsync(wt.Id));
         }
     }
+
+    [Fact]
+    public async Task GetWorkTypesAsync_ProjectsOpenWorksAndActiveNonBootstrapPositions()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var employee = new Employee
+            {
+                Id = Guid.NewGuid(),
+                EmployeeCode = "EMP100",
+                FullName = "Owner",
+                Email = "owner@bank.com",
+                Status = EmployeeStatus.Active,
+            };
+            var posB = new JobPosition { Id = Guid.NewGuid(), Code = "POS_B", Title = "B Position", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var posA = new JobPosition { Id = Guid.NewGuid(), Code = "POS_A", Title = "A Position", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var posInactive = new JobPosition { Id = Guid.NewGuid(), Code = "POS_OFF", Title = "Inactive Position", Status = RecordStatus.Inactive, UpdatedAt = DateTimeOffset.UtcNow };
+            var posBootstrap = new JobPosition { Id = Guid.NewGuid(), Code = JobPositionService.DevelopmentBootstrapCode, Title = "Bootstrap", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var wt = new WorkType { Id = Guid.NewGuid(), Code = "WT-PROJ", Name = "Projected", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+            await context.Employees.AddAsync(employee);
+            await context.JobPositions.AddRangeAsync(posB, posA, posInactive, posBootstrap);
+            await context.WorkTypes.AddAsync(wt);
+            await context.JobPositionWorkTypes.AddRangeAsync(
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = posB.Id, WorkTypeId = wt.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = posA.Id, WorkTypeId = wt.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = posInactive.Id, WorkTypeId = wt.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = posBootstrap.Id, WorkTypeId = wt.Id, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.Works.AddRangeAsync(
+                NewWork(wt.Id, employee.Id, "W1", WorkStatus.New),
+                NewWork(wt.Id, employee.Id, "W2", WorkStatus.InProgress),
+                NewWork(wt.Id, employee.Id, "W3", WorkStatus.Overdue),
+                NewWork(wt.Id, employee.Id, "W4", WorkStatus.Done),
+                NewWork(wt.Id, employee.Id, "W5", WorkStatus.Verified),
+                NewWork(wt.Id, employee.Id, "W6", WorkStatus.Cancelled));
+            await context.SaveChangesAsync();
+
+            var list = await service.GetWorkTypesAsync(new WorkTypeFilterDto());
+            var row = Assert.Single(list.Items);
+            Assert.Equal(3, row.OpenWorksCount);
+            Assert.Equal(["POS_A", "POS_B"], row.Positions.Select(p => p.Code).ToArray());
+
+            var detail = await service.GetWorkTypeByIdAsync(wt.Id);
+            Assert.NotNull(detail);
+            Assert.Equal(3, detail.OpenWorksCount);
+            Assert.Equal(["POS_A", "POS_B"], detail.Positions.Select(p => p.Code).ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task GetWorkTypesAsync_FiltersByKpiPositionUnassignedAndRejectsConflict()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP-FLT", Name = "Filter Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var kpi1 = new KpiDefinition { Id = Guid.NewGuid(), KpiGroupId = group.Id, Code = "KPI-1", Name = "One", Unit = "u", AggregationType = KpiAggregationType.Sum, Direction = KpiDirection.HigherBetter, Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var pos = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "Sales", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var posInactive = new JobPosition { Id = Guid.NewGuid(), Code = "OLD", Title = "Old", Status = RecordStatus.Inactive, UpdatedAt = DateTimeOffset.UtcNow };
+            var wtAssigned = new WorkType { Id = Guid.NewGuid(), Code = "WT-A", Name = "Assigned", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var wtUnassigned = new WorkType { Id = Guid.NewGuid(), Code = "WT-U", Name = "Unassigned", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+            await context.KpiGroups.AddAsync(group);
+            await context.KpiDefinitions.AddAsync(kpi1);
+            await context.JobPositions.AddRangeAsync(pos, posInactive);
+            await context.WorkTypes.AddRangeAsync(wtAssigned, wtUnassigned);
+            await context.WorkTypeKpis.AddAsync(new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = wtAssigned.Id, KpiDefinitionId = kpi1.Id, EffectiveFrom = new DateOnly(2026, 1, 1), Multiplier = 1m, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.JobPositionWorkTypes.AddRangeAsync(
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = pos.Id, WorkTypeId = wtAssigned.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = posInactive.Id, WorkTypeId = wtUnassigned.Id, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+
+            var byKpi = await service.GetWorkTypesAsync(new WorkTypeFilterDto { KpiDefinitionId = kpi1.Id });
+            Assert.Equal(["WT-A"], byKpi.Items.Select(i => i.Code).ToArray());
+
+            var byPos = await service.GetWorkTypesAsync(new WorkTypeFilterDto { JobPositionId = pos.Id });
+            Assert.Equal(["WT-A"], byPos.Items.Select(i => i.Code).ToArray());
+
+            var unassigned = await service.GetWorkTypesAsync(new WorkTypeFilterDto { UnassignedOnly = true });
+            Assert.Equal(["WT-U"], unassigned.Items.Select(i => i.Code).ToArray());
+
+            await Assert.ThrowsAsync<ValidationException>(() =>
+                service.GetWorkTypesAsync(new WorkTypeFilterDto { JobPositionId = pos.Id, UnassignedOnly = true }));
+        }
+    }
+
+    [Fact]
+    public async Task GetWorkTypesAsync_SortsBySupportedFieldsAndRejectsInvalidSort()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var employee = new Employee
+            {
+                Id = Guid.NewGuid(),
+                EmployeeCode = "EMP101",
+                FullName = "Sorter",
+                Email = "sorter@bank.com",
+                Status = EmployeeStatus.Active,
+            };
+            var wt1 = new WorkType { Id = Guid.NewGuid(), Code = "WT-1", Name = "Zebra", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var wt2 = new WorkType { Id = Guid.NewGuid(), Code = "WT-2", Name = "Alpha", Status = RecordStatus.Inactive, UpdatedAt = DateTimeOffset.UtcNow };
+            await context.Employees.AddAsync(employee);
+            await context.WorkTypes.AddRangeAsync(wt1, wt2);
+            await context.Works.AddRangeAsync(
+                NewWork(wt1.Id, employee.Id, "SW1", WorkStatus.New),
+                NewWork(wt1.Id, employee.Id, "SW2", WorkStatus.InProgress),
+                NewWork(wt2.Id, employee.Id, "SW3", WorkStatus.New));
+            await context.SaveChangesAsync();
+
+            var byNameAsc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "name", SortDir = "asc" });
+            Assert.Equal(["WT-2", "WT-1"], byNameAsc.Items.Select(i => i.Code).ToArray());
+
+            var byNameDesc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "name", SortDir = "desc" });
+            Assert.Equal(["WT-1", "WT-2"], byNameDesc.Items.Select(i => i.Code).ToArray());
+
+            var byOpenDesc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "openWorksCount", SortDir = "desc" });
+            Assert.Equal(["WT-1", "WT-2"], byOpenDesc.Items.Select(i => i.Code).ToArray());
+
+            var byOpenAsc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "openWorksCount", SortDir = "asc" });
+            Assert.Equal(["WT-2", "WT-1"], byOpenAsc.Items.Select(i => i.Code).ToArray());
+
+            var byStatusDesc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "status", SortDir = "desc" });
+            Assert.Equal(2, byStatusDesc.Items.Count);
+
+            var byCodeDesc = await service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "code", SortDir = "desc" });
+            Assert.Equal(["WT-2", "WT-1"], byCodeDesc.Items.Select(i => i.Code).ToArray());
+
+            await Assert.ThrowsAsync<ValidationException>(() =>
+                service.GetWorkTypesAsync(new WorkTypeFilterDto { SortBy = "unknown" }));
+            await Assert.ThrowsAsync<ValidationException>(() =>
+                service.GetWorkTypesAsync(new WorkTypeFilterDto { SortDir = "sideways" }));
+        }
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_ComputesGlobalAndFilteredCountsExcludingBootstrapAndInactivePositions()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var activePos = new JobPosition { Id = Guid.NewGuid(), Code = "RM", Title = "RM", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var inactivePos = new JobPosition { Id = Guid.NewGuid(), Code = "OLD", Title = "Old", Status = RecordStatus.Inactive, UpdatedAt = DateTimeOffset.UtcNow };
+            var bootstrapPos = new JobPosition { Id = Guid.NewGuid(), Code = JobPositionService.DevelopmentBootstrapCode, Title = "Dev", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+            var wtActiveAssigned = new WorkType { Id = Guid.NewGuid(), Code = "WT-1", Name = "One", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var wtActiveUnassigned = new WorkType { Id = Guid.NewGuid(), Code = "WT-2", Name = "Two", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+            var wtInactiveUnassigned = new WorkType { Id = Guid.NewGuid(), Code = "WT-3", Name = "Three", Status = RecordStatus.Inactive, UpdatedAt = DateTimeOffset.UtcNow };
+
+            await context.JobPositions.AddRangeAsync(activePos, inactivePos, bootstrapPos);
+            await context.WorkTypes.AddRangeAsync(wtActiveAssigned, wtActiveUnassigned, wtInactiveUnassigned);
+            await context.JobPositionWorkTypes.AddRangeAsync(
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = activePos.Id, WorkTypeId = wtActiveAssigned.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = inactivePos.Id, WorkTypeId = wtActiveUnassigned.Id, UpdatedAt = DateTimeOffset.UtcNow },
+                new JobPositionWorkType { Id = Guid.NewGuid(), JobPositionId = bootstrapPos.Id, WorkTypeId = wtInactiveUnassigned.Id, UpdatedAt = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync();
+
+            var all = await service.GetSummaryAsync();
+            Assert.Equal(new WorkTypeSummaryDto(3, 2, 2, 3, 2), all);
+
+            var active = await service.GetSummaryAsync("ACTIVE");
+            Assert.Equal(new WorkTypeSummaryDto(3, 2, 2, 2, 1), active);
+
+            var inactive = await service.GetSummaryAsync("INACTIVE");
+            Assert.Equal(new WorkTypeSummaryDto(3, 2, 2, 1, 1), inactive);
+
+            await Assert.ThrowsAsync<ValidationException>(() => service.GetSummaryAsync("BOGUS"));
+        }
+    }
+
+    private static Work NewWork(Guid workTypeId, Guid employeeId, string code, WorkStatus status) => new()
+    {
+        Id = Guid.NewGuid(),
+        Code = code,
+        Title = $"Work {code}",
+        WorkTypeId = workTypeId,
+        AssigneeEmployeeId = employeeId,
+        CreatedBy = employeeId,
+        Priority = WorkPriority.Medium,
+        Status = status,
+        PlannedStartDate = DateOnly.FromDateTime(DateTime.UtcNow),
+        PlannedEndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)),
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
 }
