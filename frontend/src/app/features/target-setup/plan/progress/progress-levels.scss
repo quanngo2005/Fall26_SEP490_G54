@@ -1,0 +1,73 @@
+/* What the forecast says about a KPI, in every block: its colour, its rate as a pill, and its speed up or down. */
+[data-level='high'] {
+  --c: var(--high);
+  --tint: var(--high-soft);
+}
+[data-level='met'] {
+  --c: var(--met);
+  --tint: var(--met-soft);
+}
+[data-level='short'] {
+  --c: var(--short);
+  --tint: var(--short-soft);
+}
+[data-level='far'] {
+  --c: var(--far);
+  --tint: var(--far);
+  .pill {
+    color: #fff;
+  }
+}
+.level {
+  color: var(--c, var(--ink));
+  font-weight: 700;
+}
+.pill {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 60px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--tint, transparent);
+  color: var(--c, var(--faint));
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.target {
+  color: var(--target);
+  font-weight: 600;
+}
+.actual {
+  color: var(--blue);
+}
+.strong {
+  font-weight: 700;
+}
+.trend {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.good {
+  color: var(--met);
+}
+.bad {
+  color: var(--short);
+}
+.view {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  vertical-align: middle;
+  cursor: pointer;
+  &:hover {
+    background: var(--picked);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--blue);
+  }
+}

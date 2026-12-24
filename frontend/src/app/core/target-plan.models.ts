@@ -78,6 +78,26 @@ export interface PlanKpi {
   progress?: PlanHistory | null;
 }
 
+/** What a DM gave an employee on top of the target; never part of the BM's number. */
+export interface PlanSecondary {
+  year: number;
+  quarters: number[];
+}
+
+/** One employee's share of a SUM KPI of a published year (`GET /target-assignments/year-plan/employees`). */
+export interface PlanEmployee {
+  kpiId: string;
+  departmentId: string;
+  employeeId: string;
+  employeeName: string;
+  /** Null for an employee with results but no target. */
+  target: number | null;
+  targetQuarters: (number | null)[];
+  targetMonths: (number | null)[];
+  actualMonths: (number | null)[];
+  secondary: PlanSecondary | null;
+}
+
 export interface PlanDepartment {
   id: string;
   code: string;

@@ -1,4 +1,6 @@
-# BPMS – Backend Status (as of 22/12/2026)
+# BPMS – Backend Status (as of 24/12/2026)
+
+🟢 The branch manager sees the employees behind a published year (2026-12-24): `GET /target-assignments/year-plan/employees?branchId&year` gives one row per employee and SUM KPI with the sent target (year, quarters, months), the VALID actuals by month and the secondary target (`TargetSetupService.YearPlanEmployees.cs`). Team members count for the department of their team, as in the plan's own totals. Only `ACTIVE` rows: drafts stay with the department manager. Read-only; secondary targets are never part of the branch numbers.
 
 🟢 Two people changing the same targets at once (2026-12-23): when PostgreSQL refuses the second write (children no longer add up, or the row was just added) the API answers 409 `TARGET_INVALID_STATE` instead of 500. The impact of a version lists only the employees whose number changes. A target of a KPI in `%` is 100 at most when typed too (`TargetValueRules`), and the import preview counts the numbers it replaces (`summary.overwritten`).
 

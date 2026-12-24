@@ -2,7 +2,7 @@
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
-    <main class="workspace-content">
+    <main class="workspace-content" [class.full]="hasPlan() && !showsSteps()">
       @let t = localization.targetPlan;
       <div class="page-toolbar">
         <nav class="breadcrumb" [attr.aria-label]="t.list.breadcrumbAria">

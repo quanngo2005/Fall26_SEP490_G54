@@ -1,0 +1,57 @@
+<div class="units" role="radiogroup" [attr.aria-label]="text.unitsAria">
+  @for (group of groups(); track group.name) {
+    <section [class.branch]="$first">
+      <h2>{{group.name}}</h2>
+      <div class="cards">
+        @for (card of group.cards; track card.id) {
+          <button
+            type="button"
+            role="radio"
+            [class.on]="selected() === card.id"
+            [attr.aria-checked]="selected() === card.id"
+            (click)="picked.emit(card.id)"
+          >
+            <span class="bars" aria-hidden="true">
+              @for (bar of card.bars; track bar.row.kpi.kpiId) {
+                <i
+                  [attr.data-level]="bar.level"
+                  [style.top.%]="bar.top"
+                  [style.height.%]="bar.height"
+                  [style.left.%]="(100 * $index) / card.total"
+                  [style.width.%]="70 / card.total"
+                ></i>
+              }
+            </span>
+            <span class="line">
+              <b class="name">{{card.name}}</b>
+              <span class="will">
+                @if (card.measured) {
+                  <b>{{card.met}}/{{card.total}}</b>
+                  {{card.over ? text.metResult : text.metForecast}}
+                } @else {
+                  <b>{{card.total}}</b> {{text.kpi}}
+                }
+              </span>
+            </span>
+            <span class="line small">
+              @if (card.near) {
+                <span class="near">{{text.nearCount.replace('{n}', '' + card.near)}}</span>
+              }
+              @if (card.low) {
+                <span class="low">{{text.lowCount.replace('{n}', '' + card.low)}}</span>
+              }
+              @if (card.given) {
+                <span class="will">
+                  <b>{{card.measured ? card.givenMet + '/' + card.given : card.given}}</b>
+                  {{text.secondaryCount}}
+                </span>
+              } @else if (card.given === 0) {
+                <span class="will none">{{text.noSecondary}}</span>
+              }
+            </span>
+          </button>
+        }
+      </div>
+    </section>
+  }
+</div>

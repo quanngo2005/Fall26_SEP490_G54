@@ -1,0 +1,133 @@
+.scroll {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.plot {
+  position: relative;
+  min-width: 1000px;
+  padding-left: 44px;
+}
+.axis {
+  position: absolute;
+  inset: 20px 0 auto 44px;
+  height: 236px;
+}
+.grid {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+  small {
+    position: absolute;
+    top: -8px;
+    right: 100%;
+    margin-right: 8px;
+    color: var(--faint);
+    font-size: 11.5px;
+  }
+}
+.zero {
+  z-index: 1;
+  border-top: 1.5px solid var(--target);
+  small {
+    color: var(--target);
+    font-weight: 600;
+  }
+}
+.columns {
+  position: relative;
+  display: flex;
+}
+button {
+  /* a button centres its content: labels of 1 and 3 lines would move the columns */
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 20px 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    background: var(--soft);
+  }
+  &.on {
+    background: var(--picked);
+    small {
+      padding: 0;
+      color: var(--blue);
+      font-weight: 600;
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: -2px;
+  }
+  small {
+    display: block;
+    min-height: 28px;
+    margin-top: 18px;
+    padding: 0 2px;
+    font-size: 11px;
+    line-height: 14px;
+  }
+}
+.track {
+  position: relative;
+  height: 236px;
+  i {
+    --c: var(--line);
+    position: absolute;
+    right: 19%;
+    left: 19%;
+    min-height: 1.5px;
+    border-radius: 0 0 3px 3px;
+    background: linear-gradient(color-mix(in srgb, var(--c) 55%, var(--panel)), var(--c));
+    font-style: normal;
+    &.up {
+      border-radius: 3px 3px 0 0;
+      background: linear-gradient(var(--c), color-mix(in srgb, var(--c) 55%, var(--panel)));
+      b {
+        top: auto;
+        bottom: calc(100% + 2px);
+      }
+    }
+    /* a slash of the panel colour: the column goes on past the plot */
+    &.cut::after {
+      content: '';
+      position: absolute;
+      inset: 7px -3px auto;
+      height: 3px;
+      background: var(--panel);
+      transform: rotate(-8deg);
+    }
+  }
+  i.cut:not(.up)::after {
+    inset: auto -3px 7px;
+  }
+  b {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 50%;
+    color: var(--c);
+    font-size: 11.5px;
+    line-height: 14px;
+    transform: translateX(-50%);
+  }
+}
+[data-level='high'] {
+  --c: var(--high) !important;
+}
+[data-level='met'] {
+  --c: var(--met) !important;
+}
+[data-level='short'] {
+  --c: var(--short) !important;
+}
+[data-level='far'] {
+  --c: var(--far) !important;
+}

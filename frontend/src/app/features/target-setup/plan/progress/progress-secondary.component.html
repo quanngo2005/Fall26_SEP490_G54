@@ -1,0 +1,85 @@
+<header>
+  <app-action-icon name="flag" />
+  <h2>{{text.secondary}}</h2>
+  @if (lines()?.length; as n) {
+    <span class="hint">{{text.secondaryTotal.replace('{n}', '' + n)}}</span>
+  }
+</header>
+@if (failed()) {
+  <p role="alert">
+    {{text.peopleFailed}}
+    <button type="button" class="retry" (click)="retried.emit()">{{text.retry}}</button>
+  </p>
+} @else if (!lines()) {
+  <p role="status">{{text.loading}}</p>
+} @else if (!lines()!.length) {
+  <p>{{text.noSecondary}}</p>
+} @else {
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{text.kpi}}</th>
+          <th scope="col">{{text.secondaryAmount}}</th>
+          <th scope="col">{{text.actual}}</th>
+          @if (!over()) {
+            <th scope="col">{{text.forecast}}</th>
+          }
+          <th scope="col">{{text.percent}}</th>
+        </tr>
+      </thead>
+      @for (group of groups(); track group.id) {
+        <tbody>
+          @if (departments().length > 1) {
+            <tr class="unit">
+              <th scope="rowgroup" [attr.colspan]="over() ? 2 : 3">{{group.name}}</th>
+              <td colspan="2">
+                @if (!group.lines.length) {
+                  <span class="hint">{{text.notGiven}}</span>
+                }
+                <button
+                  type="button"
+                  class="view"
+                  [attr.aria-label]="text.openUnit.replace('{name}', group.name)"
+                  [attr.title]="text.openUnit.replace('{name}', group.name)"
+                  (click)="opened.emit({ departmentId: group.id, kpiId: null })"
+                >
+                  <app-action-icon name="view" />
+                </button>
+              </td>
+            </tr>
+          }
+          @for (line of group.lines; track line.kpi.kpiId) {
+            @let unit = line.kpi.unit;
+            <tr [attr.data-level]="line.level">
+              <th scope="row" class="name">
+                <button
+                  type="button"
+                  (click)="opened.emit({ departmentId: group.id, kpiId: line.kpi.kpiId })"
+                >
+                  {{line.kpi.name}}
+                </button>
+                <small>{{unitOf(line.kpi)}}</small>
+              </th>
+              <td class="target">{{num(line.target, unit)}}</td>
+              <td class="actual strong">{{num(line.done, unit)}}</td>
+              @if (!over()) {
+                <td class="strong">{{num(line.expected, unit)}}</td>
+              }
+              <td>
+                <span class="pill">{{percent(line.percent)}}</span>
+              </td>
+            </tr>
+            <tr class="people">
+              <td [attr.colspan]="over() ? 4 : 5">
+                @for (p of line.people; track p.id) {
+                  <span>{{p.name}} {{num(p.done, unit)}}/{{num(p.target, unit)}}</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      }
+    </table>
+  </div>
+}

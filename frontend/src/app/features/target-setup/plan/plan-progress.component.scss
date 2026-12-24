@@ -1,116 +1,127 @@
-.progress {
+/* Colours of every block below; a dark theme only has to replace these. */
+:host {
+  --panel: #fff;
+  --soft: #f5f7fa;
+  --hover: #f0f4fa;
+  --picked: #e6effd;
+  --line: #dde4ec;
+  --ink: #14202e;
+  --muted: #4d5f73;
+  --faint: #718096;
+  --blue: #2563eb;
+  --ahead: #8fb0f5;
+  --ahead-ink: #5b8def;
+  --target: #8a6508;
+  --plan-line: #b98a12;
+  --high: #7446dd;
+  --high-soft: #efe9fd;
+  --met: #0c7f59;
+  --met-soft: #e0f3ec;
+  --short: #c2570f;
+  --short-soft: #fdeee2;
+  --far: #cf3341;
+  --main-head: #eef4fe;
+  --extra-head: #e9f7f5;
+  --part-1: #1e4fbf;
+  --part-2: #3f7df0;
+  --part-3: #86acf6;
+  --part-4: #bcd2fb;
+  --part-5: #dbe6fd;
+
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   min-width: 0;
 }
-
-.summary-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
 }
-.tile {
-  padding: 10px 18px;
-  & + .tile {
-    border-left: 1px solid #e2e8f0;
-  }
-  small {
-    display: block;
-    color: #475569;
-    font-size: 13px;
-  }
-  b {
-    color: #0f172a;
-    font-size: 20px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-  }
-}
-@media (max-width: 960px) {
-  .summary-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.filter-bar,
-.filter-left,
-.control-group,
-.crumbs {
+.bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-}
-.crumbs {
-  margin: 0 4px;
-  font-size: 13px;
-}
-.filter-bar {
   justify-content: space-between;
+  gap: 8px 16px;
 }
-.search-input {
-  width: 240px;
-}
-.search-input,
-.field-inline .select {
-  height: 32px;
-  min-height: 32px;
-  border-radius: 6px;
+.muted {
+  color: var(--muted);
   font-size: 13px;
 }
-.seg-filter {
-  display: inline-flex;
-  height: 32px;
-  box-sizing: border-box;
-  padding: 2px;
-  border-radius: 6px;
-  background: #e9edf3;
-  button {
-    height: 28px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: #475569;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    &.on {
-      background: #fff;
-      color: #0f172a;
-      box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
-    }
-    &:focus-visible {
-      outline: 2px solid #2563eb;
-    }
-  }
-  .n {
-    margin-left: 4px;
-    color: #64748b;
-    font-weight: 500;
-  }
+.none {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13.5px;
 }
-.field-inline {
+.pair,
+.split,
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.stack {
+  align-content: start;
+}
+.detail {
+  grid-template-rows: 1fr auto;
+  align-content: stretch;
+}
+.pair {
+  grid-template-columns: minmax(0, 2.06fr) minmax(0, 1fr);
+}
+.split {
+  grid-template-columns: minmax(0, 0.58fr) minmax(0, 1fr);
+}
+.card {
+  padding: 14px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.back {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: #475569;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #1d4ed8;
+  gap: 6px;
+  justify-self: start;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
   font: inherit;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   &:hover {
-    text-decoration: underline;
+    border-color: var(--blue);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+}
+/* the chart of all KPIs and the twelve months of one need the whole width */
+@media (max-width: 1700px) {
+  .charts,
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail {
+    order: -1;
+    scroll-margin-top: 72px;
+  }
+  .lists {
+    grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
+  }
+}
+@media (max-width: 1620px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

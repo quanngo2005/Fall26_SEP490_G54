@@ -901,6 +901,23 @@ public sealed partial class TargetSetupService
 
     // ---------------------------------------------------------------- history (targets and actuals of past years)
 
+    /// <summary>The department that each department and each of its teams counts for.</summary>
+    private async Task<Dictionary<Guid, Guid>> LoadUnitOwnersAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct)
+    {
+        var teams = await uow.Departments.Query(false)
+            .AsNoTracking()
+            .Where(d => d.ParentDepartmentId != null && departmentIds.Contains(d.ParentDepartmentId.Value))
+            .Select(d => new { d.Id, Parent = d.ParentDepartmentId!.Value })
+            .ToListAsync(ct);
+        var owners = departmentIds.ToDictionary(id => id);
+        foreach (var team in teams)
+        {
+            owners[team.Id] = team.Parent;
+        }
+
+        return owners;
+    }
+
     private async Task<PlanHistory> LoadPlanHistoryAsync(
         Guid branchId, IReadOnlyList<Department> departments, IReadOnlyList<KpiDefinition> kpis, IReadOnlyList<int> years, CancellationToken ct)
     {
@@ -986,17 +1003,7 @@ public sealed partial class TargetSetupService
         }
 
         // actuals: attributed to the owning department (a team counts for its department), grouped by quarter
-        var teams = await uow.Departments.Query(false)
-            .AsNoTracking()
-            .Where(d => d.ParentDepartmentId != null && departmentIds.Contains(d.ParentDepartmentId.Value))
-            .Select(d => new { d.Id, Parent = d.ParentDepartmentId!.Value })
-            .ToListAsync(ct);
-        var ownerToDept = departmentIds.ToDictionary(id => id, id => (Guid?)id);
-        foreach (var team in teams)
-        {
-            ownerToDept[team.Id] = team.Parent;
-        }
-
+        var ownerToDept = (await LoadUnitOwnersAsync(departmentIds, ct)).ToDictionary(o => o.Key, o => (Guid?)o.Value);
         ownerToDept[branchId] = null;
         var owners = ownerToDept.Keys.ToList();
         var from = new DateOnly(years.Min(), 1, 1);

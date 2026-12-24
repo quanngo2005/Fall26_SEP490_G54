@@ -39,3 +39,8 @@
     margin-left: auto;
   }
 }
+/* the progress board uses the whole width of the screen */
+.workspace-content.full {
+  max-width: none;
+  padding: 14px 16px 32px;
+}

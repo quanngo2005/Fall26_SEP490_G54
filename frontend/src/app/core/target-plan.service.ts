@@ -7,6 +7,7 @@ import {
   PlanCellInput,
   PlanCompletion,
   PlanDepartmentKpi,
+  PlanEmployee,
   PlanMonthInput,
   PlanQuarterInput,
   PlanVersionDetail,
@@ -38,6 +39,16 @@ export class TargetPlanService {
     return this.http
       .get<ApiResponse<YearPlan>>(`${this.url}/year-plan`, { params })
       .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** The employees behind a published year: targets, monthly results and secondary targets (`year-plan/employees`). */
+  employees(branchId: string, year: number): Observable<PlanEmployee[]> {
+    const params = new HttpParams().set('branchId', branchId).set('year', year);
+    return this.http
+      .get<ApiResponse<{ year: number; rows: PlanEmployee[] }>>(`${this.url}/year-plan/employees`, {
+        params,
+      })
+      .pipe(map((response) => this.unwrap(response).rows));
   }
 
   /** How far a branch or a department has met its published year, or one quarter of it (`plan-completion`). */

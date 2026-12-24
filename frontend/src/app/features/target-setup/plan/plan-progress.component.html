@@ -1,200 +1,100 @@
-@let text = localization.targetPlan.progress;
-@let s = summary();
-<section class="progress" [attr.aria-label]="text.title">
-  <div class="summary-tiles">
-    <div class="tile">
-      <small>{{text.total}}</small>
-      <b>{{s.total}}</b>
-    </div>
-    <div class="tile">
-      <small>{{text.done}}</small>
-      <b>{{s.done}}</b>
-    </div>
-    <div class="tile">
-      <small>{{text.low}}</small>
-      <b>{{s.low}}</b>
-    </div>
-    <div class="tile">
-      <small>{{text.average}}</small>
-      <b>{{s.avgPct === null ? '—' : percent(s.avgPct)}}</b>
-    </div>
-  </div>
-
-  <div class="filter-bar">
-    <div class="filter-left">
-      <input
-        type="search"
-        class="input search-input"
-        [placeholder]="localization.targetPlan.rowPicker.searchKpi"
-        [attr.aria-label]="localization.targetPlan.rowPicker.searchKpi"
-        [value]="query()"
-        (input)="query.set($any($event.target).value)"
-      />
-      @if (quarter(); as q) {
-        <nav class="crumbs">
-          <button type="button" class="link" (click)="quarter.set(null)">
-            {{text.yearCol.replace('{year}', '' + plan().year)}}
-          </button>
-          <span aria-hidden="true">/</span>
-          <b>{{text.quarterCol.replace('{n}', '' + q)}}</b>
-        </nav>
-      }
-      <div class="seg-filter" role="group" [attr.aria-label]="localization.targetPlan.filterAria">
-        <button
-          type="button"
-          [class.on]="statusFilter() === 'all'"
-          (click)="statusFilter.set('all')"
-        >
-          {{localization.targetPlan.filter.all}} <span class="n">{{s.total}}</span>
-        </button>
-        <button
-          type="button"
-          [class.on]="statusFilter() === 'done'"
-          (click)="statusFilter.set('done')"
-        >
-          {{text.done}} <span class="n">{{s.done}}</span>
-        </button>
-        <button
-          type="button"
-          [class.on]="statusFilter() === 'low'"
-          (click)="statusFilter.set('low')"
-        >
-          {{text.low}} <span class="n">{{s.low}}</span>
-        </button>
-      </div>
-    </div>
-    <div class="control-group">
-      <label class="field-inline">
-        <span>{{text.compare}}</span>
-        <select class="select" (change)="setCompare($any($event.target).value)">
-          <option value="0" [selected]="compareYears() === 0">{{text.compareNone}}</option>
-          <option value="1" [selected]="compareYears() === 1">{{text.compareOne}}</option>
-          <option value="2" [selected]="compareYears() === 2">{{text.compareTwo}}</option>
-        </select>
-      </label>
+<div class="bar">
+  <span class="muted">{{dataTo()}}</span>
+  <div class="segments" role="radiogroup" [attr.aria-label]="text.scopeAria">
+    @for (s of scopes; track s) {
       <button
         type="button"
-        class="tb"
-        [class.on]="byDepartment()"
-        [attr.aria-pressed]="byDepartment()"
-        (click)="byDepartment.set(!byDepartment())"
+        role="radio"
+        [class.on]="scope() === s"
+        [attr.aria-checked]="scope() === s"
+        (click)="scope.set(s)"
       >
-        <app-action-icon name="department" />
-        {{text.byDepartment}}
+        {{scopeLabel(s)}}
       </button>
-    </div>
+    }
   </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">{{text.kpi}}</th>
-          @for (column of columns(); track column.type + column.index) {
-            <th scope="col">
-              <div class="col-head-cell">
-                @if (column.type === 'QUARTER' && quarter() === null) {
-                  <button type="button" class="link" (click)="openQuarter(column)">
-                    {{columnLabel(column)}}
-                  </button>
-                } @else {
-                  <span>{{columnLabel(column)}}</span>
-                }
-                @if (column.period?.locked) {
-                  <span class="lock" [attr.title]="text.locked"
-                    ><app-action-icon name="lock"
-                  /></span>
-                } @else if (column.period?.state === 'CURRENT') {
-                  <small class="now">{{text.current}}</small>
-                }
-              </div>
-            </th>
-          }
-        </tr>
-      </thead>
-      <tbody>
-        @for (group of kpiGroups(); track group.name) {
-          <tr class="group-row">
-            <td [attr.colspan]="columns().length + 1">{{group.name}}</td>
-          </tr>
-          @for (kpi of group.kpis; track kpi.kpiId) {
-            @let hasDepts = kpi.departments.length > 0;
-            @let open = isKpiExpanded(kpi.kpiId);
-            <tr
-              class="kpi"
-              [class.is-open]="open && hasDepts"
-              (click)="hasDepts && toggleKpi(kpi.kpiId)"
-            >
-              <th scope="row">
-                <div class="kpi-head-row">
-                  @if (hasDepts) {
-                    <i class="arrow" [class.down]="open" aria-hidden="true"></i>
-                  }
-                  <div class="kpi-meta">
-                    <div class="kpi-code-line">
-                      <b class="kpi-code">{{kpi.code}}</b>
-                      <span class="unit">{{unitLabel(kpi.unit)}}</span>
-                    </div>
-                    <span class="name" [attr.title]="kpi.name">{{kpi.name}}</span>
-                  </div>
-                </div>
-              </th>
-              @for (column of columns(); track column.type + column.index) {
-                @let c = cell(kpi, column, kpi.unit);
-                <td>
-                  <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
-                </td>
-              }
-            </tr>
-            @for (dept of visibleRowsOf(kpi); track dept.departmentId) {
-              <tr class="dept">
-                <th scope="row">
-                  {{departmentNames().get(dept.departmentId) ?? dept.departmentId}}
-                </th>
-                @for (column of columns(); track column.type + column.index) {
-                  @let c = cell(dept, column, kpi.unit);
-                  <td>
-                    <ng-container *ngTemplateOutlet="value; context: { $implicit: c }" />
-                  </td>
-                }
-              </tr>
-            }
-          }
-        } @empty {
-          <tr>
-            <td [attr.colspan]="columns().length + 1" class="empty-cell">
-              {{localization.targetPlan.noMatch}}
-            </td>
-          </tr>
+</div>
+@if (!hasForecast()) {
+  <p class="none" role="status">{{text.notStarted}}</p>
+}
+@if (row(); as r) {
+  <app-progress-units [units]="units()" [selected]="unit().id" (picked)="open($event)" />
+  @if (unit().id === null && !opened()) {
+    @if (hasForecast()) {
+      <div class="pair charts">
+        <app-progress-impact
+          [rows]="unit().rows"
+          [selected]="r.kpi.kpiId"
+          (selectedChange)="picked.set($event)"
+        />
+        <app-progress-quote
+          [row]="r"
+          [scope]="scope()"
+          [shares]="departmentShares()"
+          (opened)="opened.set(true)"
+          (unitOpened)="open($event)"
+        />
+      </div>
+    }
+    <div class="pair">
+      <app-progress-board
+        [rows]="unit().rows"
+        [selected]="r.kpi.kpiId"
+        (selectedChange)="picked.set($event)"
+      />
+      <app-progress-secondary
+        [lines]="unit().secondary"
+        [departments]="plan().departments"
+        [over]="over()"
+        [failed]="failed()"
+        (opened)="open($event.departmentId, $event.kpiId)"
+        (retried)="load()"
+      />
+    </div>
+  } @else {
+    @if (unit().id === null) {
+      <button type="button" class="back" (click)="opened.set(false)">
+        <app-action-icon name="undo" /> {{text.back}}
+      </button>
+    }
+    <div class="split">
+      <div class="stack lists">
+        <app-progress-board
+          [rows]="unit().rows"
+          [compact]="true"
+          [selected]="r.kpi.kpiId"
+          (selectedChange)="show($event)"
+        />
+        @if (unit().id; as id) {
+          <app-progress-secondary
+            [lines]="unit().secondary"
+            [departments]="[{ id, name: unit().name }]"
+            [over]="over()"
+            [failed]="failed()"
+            (opened)="show($event.kpiId)"
+            (retried)="load()"
+          />
         }
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<ng-template #value let-c>
-  <div class="metric-cell">
-    <div class="metric-nums">
-      <span class="tt">{{show(c.actual, c.unit)}}</span>
-      <span class="kh">/ {{show(c.target, c.unit)}}</span>
-      @if (c.pct !== null) {
-        <span class="pct" [class.ok]="c.pct >= 100" [class.low]="c.pct < 70">{{percent(c.pct)}}</span>
-      }
+      </div>
+      <div class="stack detail" #detail>
+        <app-progress-detail [row]="r" [scope]="scope()" />
+        @if (unit().id === null) {
+          <app-progress-shares
+            class="card"
+            [kpi]="r.kpi"
+            [shares]="departmentShares()"
+            [openable]="true"
+            (opened)="open($event)"
+          />
+        } @else if (employeeShares().length) {
+          <app-progress-shares
+            class="card"
+            [kpi]="r.kpi"
+            [shares]="employeeShares()"
+            [people]="true"
+          />
+        }
+      </div>
     </div>
-    @if (c.pct !== null) {
-      <span class="mini-bar" aria-hidden="true">
-        <i
-          [style.width.%]="c.pct > 100 ? 100 : c.pct < 0 ? 0 : c.pct"
-          [class.ok]="c.pct >= 100"
-          [class.low]="c.pct < 70"
-        ></i>
-      </span>
-    }
-    @for (old of c.compare; track old.year) {
-      <small class="old">
-        {{old.year}}: {{show(old.actual, c.unit)}} /
-        {{show(old.target, c.unit)}}
-      </small>
-    }
-  </div>
-</ng-template>
+  }
+}

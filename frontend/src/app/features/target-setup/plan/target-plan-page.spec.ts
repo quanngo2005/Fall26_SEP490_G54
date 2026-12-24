@@ -15,6 +15,7 @@ const plan = {
   branchId: 'br1',
   year: 2026,
   status: 'ACTIVE',
+  departments: [],
   kpis: [],
   catalog: [],
   periods: [],
@@ -52,6 +53,7 @@ describe('TargetPlanPageComponent, live answers of the departments', () => {
     targetChanges = new Subject<void>();
     api = jasmine.createSpyObj<TargetPlanService>('TargetPlanService', [
       'get',
+      'employees',
       'getVersion',
       'listDrafts',
       'createVersion',
@@ -59,6 +61,7 @@ describe('TargetPlanPageComponent, live answers of the departments', () => {
     ]);
     api.get.and.returnValue(of(plan));
     api.listDrafts.and.returnValue(of([]));
+    api.employees.and.returnValue(of([]));
     const departments = jasmine.createSpyObj<DepartmentService>('DepartmentService', ['list']);
     departments.list.and.returnValue(
       of({

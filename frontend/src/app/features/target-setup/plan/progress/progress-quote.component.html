@@ -1,0 +1,17 @@
+<header>
+  <h2>{{row().kpi.name}}</h2>
+  <span class="hint">{{unitOf(row().kpi)}}</span>
+  <button type="button" class="open" (click)="opened.emit()">
+    <app-action-icon name="view" /> {{text.open}}
+  </button>
+</header>
+<app-progress-figures class="compact" [row]="row()" [scope]="scope()" [compact]="true" />
+@if (shares().length) {
+  <app-progress-shares
+    [kpi]="row().kpi"
+    [shares]="shares()"
+    [compact]="true"
+    [openable]="true"
+    (opened)="unitOpened.emit($event)"
+  />
+}

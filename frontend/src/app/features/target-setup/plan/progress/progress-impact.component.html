@@ -1,0 +1,45 @@
+<header>
+  <h2>{{title()}}</h2>
+  <ul class="legend">
+    @for (level of levels; track level) {
+      <li><i [attr.data-level]="level"></i>{{text[level]}}</li>
+    }
+  </ul>
+</header>
+<div class="scroll">
+  <div class="plot">
+    <div class="axis" aria-hidden="true">
+      @for (line of grid(); track line.label) {
+        <span class="grid" [style.top.%]="line.top"
+          ><small>{{line.label}}</small></span
+        >
+      }
+      <span class="grid zero" [style.top.%]="zero()"><small>100%</small></span>
+    </div>
+    <div class="columns" role="radiogroup" [attr.aria-label]="title()">
+      @for (bar of bars(); track bar.row.kpi.kpiId) {
+        <button
+          type="button"
+          role="radio"
+          [class.on]="selected() === bar.row.kpi.kpiId"
+          [attr.aria-checked]="selected() === bar.row.kpi.kpiId"
+          [attr.aria-label]="bar.row.kpi.name + ' ' + percent(bar.row.forecast.percent)"
+          [attr.title]="bar.row.kpi.name"
+          (click)="selected.set(bar.row.kpi.kpiId)"
+        >
+          <span class="track">
+            <i
+              [class.up]="bar.up"
+              [class.cut]="bar.cut"
+              [attr.data-level]="bar.level"
+              [style.top.%]="bar.top"
+              [style.height.%]="bar.height"
+              ><b>{{label(bar.row.forecast.percent)}}</b></i
+            >
+          </span>
+          <small>{{shortName(bar.row.kpi)}}</small>
+        </button>
+      }
+    </div>
+  </div>
+</div>

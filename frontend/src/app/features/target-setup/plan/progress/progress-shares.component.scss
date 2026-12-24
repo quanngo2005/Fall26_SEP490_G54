@@ -1,0 +1,102 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h3 {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.scroll {
+  flex: 1 1 460px;
+  min-width: 0;
+  overflow-x: auto;
+}
+svg {
+  flex: none;
+  width: 124px;
+  height: 124px;
+}
+path {
+  fill: var(--p);
+}
+text {
+  fill: var(--ink);
+  font-size: 21px;
+  font-weight: 700;
+  text-anchor: middle;
+  &.small {
+    fill: var(--muted);
+    font-size: 15px;
+    font-weight: 500;
+  }
+}
+/* one blue from strong to light: the largest part is the strongest */
+[data-part] {
+  --p: var(--part-5);
+}
+[data-part='1'] {
+  --p: var(--part-1);
+}
+[data-part='2'] {
+  --p: var(--part-2);
+}
+[data-part='3'] {
+  --p: var(--part-3);
+}
+[data-part='4'] {
+  --p: var(--part-4);
+}
+i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--p);
+  vertical-align: -1px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  padding: 6px 0 6px 12px;
+  text-align: right;
+  line-height: 22px;
+  white-space: nowrap;
+}
+th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+thead th {
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+tbody tr {
+  border-top: 1px solid var(--line);
+}
+.speed {
+  font-weight: 600;
+}
+.trend {
+  padding-left: 6px;
+}
+.eye {
+  width: 24px;
+  padding-left: 6px;
+}

@@ -517,6 +517,24 @@ Extends "Year plan" above. Periods go **YEAR -> QUARTER -> MONTH** (the HALF_YEA
 
 `GET /target-assignments/year-plans` items add `"versions": [ … same version items … ]`.
 
+**Year plan: employees** (`GET /target-assignments/year-plan/employees?branchId&year`, same permission and branch access as
+the plan; 404 for an unknown branch, 403 for another one). The people behind a published year, for the BM's progress view:
+
+```json
+{ "year": 2026,
+  "rows": [{ "kpiId": "guid", "departmentId": "guid", "employeeId": "guid", "employeeName": "…",
+             "target": 5120000000, "targetQuarters": ["4 × number or null"], "targetMonths": ["12 × number or null"],
+             "actualMonths": ["12 × number or null"], "secondary": { "year": 40, "quarters": ["4 × number"] } }] }
+```
+
+- One row per employee and KPI; SUM KPIs with an `ACTIVE` branch year only (averages and ratios cannot be shared out).
+  `rows` is empty for a draft plan or a year without a period.
+- `target…`: the employee's own sent (`ACTIVE`, `PRIMARY`) numbers; `target` is null for an employee with actuals and no
+  target. Rows under a team count for the team's department.
+- `actualMonths`: VALID actuals recorded for the employee, by month, null when there is none.
+- `secondary`: what the DM gave on top and already sent (`target_kind = SECONDARY`), null without one. There is one actual per
+  employee and KPI: it fills the target first, only what is over it counts for the secondary target.
+
 **Publish** (`POST /{branchYearId}/publish`) now also, in the same transaction:
 1. creates the missing MONTH periods of the year (`{year}-01` … `{year}-12`, `OPEN`, under their quarter);
 2. writes ACTIVE month rows under every quarter row (branch and department). A SUM quarter takes the DRAFT months the BM

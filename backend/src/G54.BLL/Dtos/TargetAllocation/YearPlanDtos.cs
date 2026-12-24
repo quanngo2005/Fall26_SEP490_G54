@@ -65,6 +65,27 @@ public sealed record YearPlanKpiDto(
 
 public sealed record YearPlanDepartmentDto(Guid Id, string Code, string Name);
 
+/// <summary><c>GET /target-assignments/year-plan/employees</c>: one row per employee and SUM KPI of a published year.</summary>
+public sealed record YearPlanEmployeesDto(int Year, IReadOnlyList<YearPlanEmployeeDto> Rows);
+
+/// <summary>
+/// One employee's share of a KPI: the sent target with its 4 quarters and 12 months, the VALID actuals by month (null =
+/// none) and what the DM gave on top. An employee without a target is listed when there are actuals.
+/// </summary>
+public sealed record YearPlanEmployeeDto(
+    Guid KpiId,
+    Guid DepartmentId,
+    Guid EmployeeId,
+    string EmployeeName,
+    decimal? Target,
+    IReadOnlyList<decimal?> TargetQuarters,
+    IReadOnlyList<decimal?> TargetMonths,
+    IReadOnlyList<decimal?> ActualMonths,
+    YearPlanSecondaryDto? Secondary);
+
+/// <summary>A secondary (DM stretch) target of an employee, with its 4 quarters. Never part of the BM's number.</summary>
+public sealed record YearPlanSecondaryDto(decimal Year, IReadOnlyList<decimal> Quarters);
+
 /// <summary>An ACTIVE catalogue KPI that is not in the plan yet (picker / "add KPI").</summary>
 public sealed record YearPlanCatalogKpiDto(
     Guid KpiId,

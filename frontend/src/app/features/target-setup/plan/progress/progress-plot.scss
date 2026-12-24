@@ -1,0 +1,103 @@
+/* The monthly chart over the table: one column of the plot per column of the table. */
+.plot {
+  position: relative;
+  flex: 1 1 300px;
+  min-height: 300px;
+  max-height: 640px;
+  margin: 0 var(--total) 6px var(--side);
+  border-bottom: 1px solid #cfd8e3;
+}
+.grid {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+  small {
+    position: absolute;
+    top: -8px;
+    right: 100%;
+    margin-right: 10px;
+    color: var(--faint);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+}
+svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+path {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+path.is-target {
+  stroke-width: 2.4;
+}
+.area {
+  fill: url('#progress-area');
+  stroke: none;
+  &.ahead {
+    opacity: 0.4;
+  }
+}
+stop {
+  stop-color: var(--blue);
+}
+.dot {
+  position: absolute;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 2.4px solid var(--c, var(--blue));
+  border-radius: 50%;
+  background: var(--panel);
+  transform: translate(-50%, -50%);
+}
+/* a name on each line: nobody has to look a colour up */
+.today {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  border-left: 1px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  b {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 0 10px;
+    border-radius: 5px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 12.5px;
+    line-height: 25px;
+    white-space: nowrap;
+  }
+}
+.tag {
+  position: absolute;
+  margin-left: 18px;
+  padding: 0 9px;
+  border-radius: 0 5px 5px 0;
+  background: var(--c, var(--blue));
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 25px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  &.is-forecast {
+    --c: var(--ahead-ink);
+  }
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 100%;
+    border: 12.5px solid transparent;
+    border-right: 7px solid var(--c, var(--blue));
+    border-left: 0;
+  }
+}

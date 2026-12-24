@@ -29,7 +29,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(24, actions.Count);
+        Assert.Equal(25, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.NotEmpty(import.Calls);
         Assert.NotEmpty(setup.Calls);

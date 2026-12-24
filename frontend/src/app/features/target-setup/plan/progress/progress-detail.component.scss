@@ -1,0 +1,78 @@
+:host {
+  --side: 128px;
+  --total: 92px;
+  display: flex;
+  flex-direction: column;
+}
+/* the chart takes the height that the list beside it leaves */
+.scroll,
+.scroll > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+app-progress-figures {
+  margin: 6px 0 18px;
+}
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+}
+h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.is-target {
+  --c: var(--plan-line);
+}
+.is-actual {
+  --c: var(--blue);
+}
+.is-forecast {
+  --c: var(--ahead);
+}
+.scroll {
+  overflow-x: auto;
+}
+.year {
+  min-width: 900px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+thead > tr > :first-child {
+  width: var(--side);
+}
+th,
+td {
+  height: 18px;
+  padding: 4px 0;
+  text-align: center;
+  line-height: 18px;
+  white-space: nowrap;
+}
+tbody {
+  tr {
+    border-top: 1px solid var(--line);
+  }
+  th {
+    text-align: left;
+  }
+}
+.whole {
+  width: var(--total);
+  font-weight: 700;
+  text-align: right;
+}
+.later {
+  color: var(--ahead-ink);
+}

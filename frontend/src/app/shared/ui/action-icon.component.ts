@@ -53,6 +53,7 @@ const SHAPES = {
   excel: { tone: GREEN, soft: 'M5 3h9l5 5v13H5z', line: 'M9 11l6 7M15 11l-6 7' },
   expand: { tone: SLATE, soft: 'M3.5 4h17v16h-17z', line: 'M3.5 9.3h17M3.5 14.7h17' },
   file: { tone: BLUE, soft: 'M5 3h9l5 5v13H5z', line: 'M9 13h6M9 17h6' },
+  flag: { tone: TEAL, soft: 'M6 4h13l-3.5 4 3.5 4H6z', line: 'M6 21V4' },
   history: {
     tone: VIOLET,
     soft: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',

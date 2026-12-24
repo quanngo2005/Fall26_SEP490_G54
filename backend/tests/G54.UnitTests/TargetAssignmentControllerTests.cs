@@ -329,6 +329,9 @@ public sealed class TargetAssignmentControllerTests
         public Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
             Task.FromResult(YearPlanResult);
 
+        public Task<YearPlanEmployeesDto> GetYearPlanEmployeesAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(new YearPlanEmployeesDto(year, []));
+
         public Task<YearPlanDto> CreateYearPlanAsync(CreateYearPlanRequest request, Guid userId, CancellationToken cancellationToken)
         {
             LastYearPlanRequest = request;

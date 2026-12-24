@@ -3364,7 +3364,7 @@
               "def": "thực hiện hợp lệ từ đầu kỳ đến hết {today}"
             },
             "pct": {
-              "term": "% đạt",
+              "term": "Tỷ lệ đạt",
               "def": "= Thực đạt ÷ Chỉ tiêu"
             },
             "standard": {
@@ -3373,7 +3373,7 @@
             },
             "gap": {
               "term": "Chênh tiến độ",
-              "def": "= % đạt − Tiến độ chuẩn"
+              "def": "= Tỷ lệ đạt − Tiến độ chuẩn"
             },
             "left": {
               "term": "Còn phải đạt",
@@ -3381,14 +3381,14 @@
             },
             "status": {
               "term": "Trạng thái",
-              "def": "Hoàn thành: % đạt ≥ 100% · Đúng tiến độ: Chênh tiến độ ≥ 0% · Chậm tiến độ: Chênh tiến độ từ −10% đến dưới 0% · Nguy cơ không đạt: Chênh tiến độ dưới −10%"
+              "def": "Hoàn thành: Tỷ lệ đạt ≥ 100% · Đúng tiến độ: Chênh tiến độ ≥ 0% · Chậm tiến độ: Chênh tiến độ từ −10% đến dưới 0% · Nguy cơ không đạt: Chênh tiến độ dưới −10%"
             },
             "actualEnded": {
               "term": "Thực đạt",
               "def": "thực hiện hợp lệ từ {from} đến {to}"
             },
             "pctEnded": {
-              "term": "% đạt",
+              "term": "Tỷ lệ đạt",
               "def": "= Thực đạt ÷ Chỉ tiêu"
             },
             "missing": {
@@ -3397,7 +3397,7 @@
             },
             "result": {
               "term": "Kết quả",
-              "def": "Hoàn thành: % đạt ≥ 100% · Không hoàn thành: % đạt dưới 100%"
+              "def": "Hoàn thành: Tỷ lệ đạt ≥ 100% · Không hoàn thành: Tỷ lệ đạt dưới 100%"
             },
             "now": {
               "term": "Chỉ tiêu hiện tại",
@@ -3416,7 +3416,7 @@
               "def": "tổng chỉ tiêu mới = chỉ tiêu {period} của phòng"
             },
             "pctNext": {
-              "term": "% đạt mới",
+              "term": "Tỷ lệ đạt mới",
               "def": "= Thực đạt ÷ Chỉ tiêu mới"
             },
             "scope": {
@@ -3430,7 +3430,7 @@
             "target": "Chỉ tiêu {period}",
             "actual": "Thực đạt",
             "actualEnded": "Thực đạt",
-            "pct": "% đạt",
+            "pct": "Tỷ lệ đạt",
             "gap": "Chênh tiến độ",
             "onTrack": "Nhân viên đúng tiến độ",
             "done": "Nhân viên hoàn thành",
@@ -3441,7 +3441,7 @@
             "now": "Chỉ tiêu hiện tại",
             "next": "Chỉ tiêu mới",
             "delta": "Tăng/giảm",
-            "pctNext": "% đạt mới",
+            "pctNext": "Tỷ lệ đạt mới",
             "statusNext": "Trạng thái mới",
             "employee": "Nhân viên"
           },
@@ -3455,13 +3455,13 @@
             "target": "Chỉ tiêu",
             "actual": "Thực đạt",
             "future": "Chỉ tiêu phần còn lại",
-            "hint": "Số trên cột = giá trị · số dưới nhãn = % đạt",
+            "hint": "Số trên cột = giá trị · số dưới nhãn = Tỷ lệ đạt",
             "today": "hôm nay {date}",
             "aria": "Chỉ tiêu và thực đạt của {kpi}",
             "week": "Ngày {range}"
           },
           "note": {
-            "sort": "Xếp % đạt thấp trước.",
+            "sort": "Xếp Tỷ lệ đạt thấp trước.",
             "children": "Cột {kind} ghi thực đạt / chỉ tiêu; bấm tên cột để mở kỳ đó.",
             "quarters": "Q1–Q4",
             "months": "tháng",
@@ -6687,23 +6687,103 @@
         "progress": {
           "title": "Tiến độ kế hoạch",
           "kpi": "KPI",
-          "yearCol": "Năm {year}",
-          "quarterCol": "Quý {n}",
-          "monthCol": "Tháng {n}",
           "applied": "Phiên bản #{n}, áp dụng từ {date}",
-          "compare": "So sánh cùng kỳ",
-          "compareNone": "Ẩn",
-          "compareOne": "1 năm trước",
-          "compareTwo": "2 năm trước",
-          "byDepartment": "Theo phòng",
           "locked": "Kỳ đã khoá",
-          "current": "Đang diễn ra",
           "viewProgress": "Tiến độ",
           "viewPlan": "Kế hoạch",
-          "total": "Tổng số KPI",
-          "done": "Đạt từ 100%",
-          "low": "Chưa đạt",
-          "average": "Tiến độ trung bình"
+          "dataTo": "Số liệu đến {date}",
+          "scopeAria": "Chọn kỳ",
+          "wholeYear": "Cả năm",
+          "quarter": "Quý {n}",
+          "month": "Tháng {n}",
+          "notStarted": "Chưa có thực đạt nên chưa có dự báo.",
+          "branch": "Toàn chi nhánh",
+          "unitsAria": "Chọn chi nhánh hoặc phòng",
+          "metForecast": "KPI dự báo đạt",
+          "metResult": "KPI đạt chỉ tiêu",
+          "nearCount": "{n} gần đạt",
+          "lowCount": "{n} chưa đạt",
+          "secondaryCount": "chỉ tiêu phụ",
+          "noSecondary": "Chưa giao chỉ tiêu phụ",
+          "kpiForecast": "Tỷ lệ đạt dự báo theo KPI",
+          "kpiResult": "Tỷ lệ đạt theo KPI",
+          "high": "Vượt chỉ tiêu (từ 120%)",
+          "met": "Đạt chỉ tiêu",
+          "short": "Gần đạt (từ 90%)",
+          "far": "Chưa đạt (dưới 90%)",
+          "forecastYear": "Dự báo cuối năm",
+          "forecastQuarter": "Dự báo cuối quý {n}",
+          "resultYear": "Kết quả cả năm",
+          "resultQuarter": "Kết quả quý {n}",
+          "target": "Chỉ tiêu",
+          "actual": "Thực đạt",
+          "forecast": "Dự báo",
+          "needed": "Cần đạt/tháng",
+          "gap": "Chênh lệch",
+          "percent": "Tỷ lệ đạt",
+          "departments": "Theo phòng",
+          "monthly": "Chỉ tiêu và thực đạt theo tháng",
+          "secondary": "Chỉ tiêu phụ",
+          "covered": "Đã đạt",
+          "lowerIsBetter": "càng thấp càng tốt",
+          "open": "Xem chi tiết",
+          "back": "Quay lại",
+          "chartAria": "Chỉ tiêu, thực đạt và dự báo theo tháng của {kpi}",
+          "branchGroup": "Chi nhánh",
+          "departmentGroup": "Phòng",
+          "primary": "Chỉ tiêu chính",
+          "kpiCount": "{n} KPI",
+          "secondaryAmount": "Chỉ tiêu phụ",
+          "secondaryTotal": "{n} chỉ tiêu",
+          "notGiven": "Chưa giao",
+          "speed": "Tốc độ",
+          "speedRecent": "Tốc độ 3 tháng gần nhất",
+          "averageRecent": "Bình quân 3 tháng gần nhất",
+          "perMonth": "tháng",
+          "versusBefore": "so với 3 tháng trước",
+          "neededShort": "Cần đạt",
+          "times": "Gấp {n} lần tốc độ hiện tại",
+          "enough": "Đủ để đạt chỉ tiêu",
+          "actualTarget": "Thực đạt / Chỉ tiêu",
+          "ofYear": "{percent} chỉ tiêu năm",
+          "ofQuarter": "{percent} chỉ tiêu quý",
+          "share": "Đóng góp",
+          "shareByDepartment": "Đóng góp theo phòng",
+          "shareByEmployee": "Đóng góp theo nhân viên",
+          "department": "Phòng",
+          "employee": "Nhân viên",
+          "openUnit": "Xem {name}",
+          "loading": "Đang tải…",
+          "peopleFailed": "Không tải được số liệu nhân viên.",
+          "retry": "Thử lại",
+          "shortNames": {
+            "KPI_CASA": "CASA",
+            "KPI_DOC_COMPLIANCE": "Hồ sơ đúng quy trình",
+            "KPI_RISK_SEVERE": "Sự kiện rủi ro",
+            "KPI_TRAINING": "Đào tạo bắt buộc",
+            "KPI_ACC_OPEN": "Tài khoản mở mới",
+            "KPI_ACTIVE_CUST": "KH hoạt động",
+            "KPI_AUTO_SAVING": "Sinh lời tự động",
+            "KPI_CARD_ACTIVE": "Thẻ kích hoạt",
+            "KPI_CARD_CREDIT": "Thẻ tín dụng",
+            "KPI_CARD_DEBIT": "Thẻ ghi nợ",
+            "KPI_CHURN": "KH rời bỏ",
+            "KPI_CROSS_SELL": "Sản phẩm / KH",
+            "KPI_EBANK_ACTIVE": "Kích hoạt eBank",
+            "KPI_FEE_CARD": "Phí thẻ",
+            "KPI_FX_FEE": "Phí ngoại hối",
+            "KPI_INSURANCE": "Phí bảo hiểm",
+            "KPI_INSURANCE_CNT": "HĐ bảo hiểm",
+            "KPI_LEAD_CONV": "Chuyển đổi lead",
+            "KPI_LOAN_DISB": "Giải ngân",
+            "KPI_NEW_CUST": "KH mới",
+            "KPI_NFI": "NFI",
+            "KPI_QR": "QR thanh toán",
+            "KPI_TERM_DEP": "Tiền gửi có kỳ hạn",
+            "KPI_1STAR_RATE": "Đánh giá 1 sao",
+            "KPI_COMPLAINT": "Khiếu nại",
+            "KPI_CSAT": "Điểm hài lòng"
+          }
         },
         "version": {
           "title": "Phiên bản kế hoạch",
@@ -6890,7 +6970,7 @@
           "status": "Trạng thái",
           "targetFull": "Mục tiêu {year}",
           "actualFull": "Thực đạt {year}",
-          "achievedFull": "% đạt",
+          "achievedFull": "Tỷ lệ đạt",
           "planFull": "Chỉ tiêu {year}",
           "vsYear": "So với {year}",
           "quarter": "Q{q}/{yy}",
@@ -9775,7 +9855,7 @@
               "def": "valid results from the start of the period to the end of {today}"
             },
             "pct": {
-              "term": "% of plan",
+              "term": "Achievement rate",
               "def": "= actual to date ÷ plan"
             },
             "standard": {
@@ -9784,7 +9864,7 @@
             },
             "gap": {
               "term": "Gap",
-              "def": "= % of plan − standard progress"
+              "def": "= Achievement rate − standard progress"
             },
             "left": {
               "term": "Still to do",
@@ -9792,14 +9872,14 @@
             },
             "status": {
               "term": "Status",
-              "def": "Achieved: % of plan ≥ 100% · On track: gap ≥ 0% · Behind: gap from −10% to below 0% · At risk: gap below −10%"
+              "def": "Achieved: Achievement rate ≥ 100% · On track: gap ≥ 0% · Behind: gap from −10% to below 0% · At risk: gap below −10%"
             },
             "actualEnded": {
               "term": "Actual",
               "def": "valid results from {from} to {to}"
             },
             "pctEnded": {
-              "term": "% of plan",
+              "term": "Achievement rate",
               "def": "= actual ÷ plan"
             },
             "missing": {
@@ -9808,7 +9888,7 @@
             },
             "result": {
               "term": "Result",
-              "def": "Achieved: % of plan ≥ 100% · Not achieved: % of plan below 100%"
+              "def": "Achieved: Achievement rate ≥ 100% · Not achieved: achievement rate below 100%"
             },
             "now": {
               "term": "Current plan",
@@ -9827,7 +9907,7 @@
               "def": "new plans add up to the department plan for {period}"
             },
             "pctNext": {
-              "term": "New % of plan",
+              "term": "New achievement rate",
               "def": "= actual to date ÷ new plan"
             },
             "scope": {
@@ -9841,7 +9921,7 @@
             "target": "Plan {period}",
             "actual": "Actual to date",
             "actualEnded": "Actual",
-            "pct": "% of plan",
+            "pct": "Achievement rate",
             "gap": "Gap",
             "onTrack": "Employees on track",
             "done": "Employees achieved",
@@ -9852,7 +9932,7 @@
             "now": "Current plan",
             "next": "New plan",
             "delta": "Change",
-            "pctNext": "New % of plan",
+            "pctNext": "New achievement rate",
             "statusNext": "New status",
             "employee": "Employee"
           },
@@ -9866,13 +9946,13 @@
             "target": "Plan",
             "actual": "Actual to date",
             "future": "Plan still ahead",
-            "hint": "Numbers on bars = values · under the label = % of plan",
+            "hint": "Numbers on bars = values · under the label = achievement rate",
             "today": "today {date}",
             "aria": "Plan and actual of {kpi}",
             "week": "Days {range}"
           },
           "note": {
-            "sort": "Lowest % of plan first.",
+            "sort": "Lowest achievement rate first.",
             "children": "The {kind} columns show actual / plan; click a column name to open that period.",
             "quarters": "Q1–Q4",
             "months": "month",
@@ -13541,23 +13621,103 @@
         "progress": {
           "title": "Plan progress",
           "kpi": "KPI",
-          "yearCol": "Year {year}",
-          "quarterCol": "Quarter {n}",
-          "monthCol": "Month {n}",
           "applied": "Version #{n}, in effect since {date}",
-          "compare": "Compare same period",
-          "compareNone": "Hide",
-          "compareOne": "1 year before",
-          "compareTwo": "2 years before",
-          "byDepartment": "By department",
           "locked": "Locked period",
-          "current": "In progress",
           "viewProgress": "Progress",
           "viewPlan": "Plan",
-          "total": "KPIs",
-          "done": "100% or more",
-          "low": "Below 100%",
-          "average": "Average progress"
+          "dataTo": "Figures up to {date}",
+          "scopeAria": "Choose the period",
+          "wholeYear": "Full year",
+          "quarter": "Quarter {n}",
+          "month": "Month {n}",
+          "notStarted": "There is no actual yet, so there is no forecast.",
+          "branch": "Whole branch",
+          "unitsAria": "Choose the branch or a department",
+          "metForecast": "KPIs forecast on target",
+          "metResult": "KPIs on target",
+          "nearCount": "{n} close",
+          "lowCount": "{n} below 90%",
+          "secondaryCount": "secondary targets",
+          "noSecondary": "No secondary targets",
+          "kpiForecast": "Forecast achievement rate by KPI",
+          "kpiResult": "Achievement rate by KPI",
+          "high": "Over target (from 120%)",
+          "met": "On target",
+          "short": "Close (from 90%)",
+          "far": "Below 90%",
+          "forecastYear": "Forecast for the year",
+          "forecastQuarter": "Forecast for quarter {n}",
+          "resultYear": "Result of the year",
+          "resultQuarter": "Result of quarter {n}",
+          "target": "Target",
+          "actual": "Actual",
+          "forecast": "Forecast",
+          "needed": "Needed per month",
+          "gap": "Difference",
+          "percent": "Achievement rate",
+          "departments": "By department",
+          "monthly": "Target and actual by month",
+          "secondary": "Secondary targets",
+          "covered": "Reached",
+          "lowerIsBetter": "lower is better",
+          "open": "View details",
+          "back": "Back",
+          "chartAria": "Target, actual and forecast by month of {kpi}",
+          "branchGroup": "Branch",
+          "departmentGroup": "Departments",
+          "primary": "Primary targets",
+          "kpiCount": "{n} KPIs",
+          "secondaryAmount": "Target",
+          "secondaryTotal": "{n} targets",
+          "notGiven": "None",
+          "speed": "Speed",
+          "speedRecent": "Speed of the last 3 months",
+          "averageRecent": "Average of the last 3 months",
+          "perMonth": "month",
+          "versusBefore": "vs the 3 months before",
+          "neededShort": "Needed",
+          "times": "{n} times the present speed",
+          "enough": "Enough to reach the target",
+          "actualTarget": "Actual / Target",
+          "ofYear": "{percent} of the year target",
+          "ofQuarter": "{percent} of the quarter target",
+          "share": "Contribution",
+          "shareByDepartment": "Contribution by department",
+          "shareByEmployee": "Contribution by employee",
+          "department": "Department",
+          "employee": "Employee",
+          "openUnit": "View {name}",
+          "loading": "Loading…",
+          "peopleFailed": "The employee figures could not be loaded.",
+          "retry": "Try again",
+          "shortNames": {
+            "KPI_CASA": "CASA",
+            "KPI_DOC_COMPLIANCE": "Docs in order",
+            "KPI_RISK_SEVERE": "Severe risk",
+            "KPI_TRAINING": "Training",
+            "KPI_ACC_OPEN": "New accts",
+            "KPI_ACTIVE_CUST": "Active cust.",
+            "KPI_AUTO_SAVING": "Auto saving",
+            "KPI_CARD_ACTIVE": "Active cards",
+            "KPI_CARD_CREDIT": "Credit cards",
+            "KPI_CARD_DEBIT": "Debit cards",
+            "KPI_CHURN": "Churn",
+            "KPI_CROSS_SELL": "Cross-sell",
+            "KPI_EBANK_ACTIVE": "eBank",
+            "KPI_FEE_CARD": "Card fees",
+            "KPI_FX_FEE": "FX fees",
+            "KPI_INSURANCE": "Ins. fees",
+            "KPI_INSURANCE_CNT": "Ins. sold",
+            "KPI_LEAD_CONV": "Lead conv.",
+            "KPI_LOAN_DISB": "Loans",
+            "KPI_NEW_CUST": "New cust.",
+            "KPI_NFI": "NFI",
+            "KPI_QR": "QR",
+            "KPI_TERM_DEP": "Term dep.",
+            "KPI_1STAR_RATE": "1-star",
+            "KPI_COMPLAINT": "Compl.",
+            "KPI_CSAT": "CSAT"
+          }
         },
         "version": {
           "title": "Plan version",
@@ -13744,7 +13904,7 @@
           "status": "Status",
           "targetFull": "Target {year}",
           "actualFull": "Actual {year}",
-          "achievedFull": "% achieved",
+          "achievedFull": "Achievement rate",
           "planFull": "Plan {year}",
           "vsYear": "Against {year}",
           "quarter": "Q{q}/{yy}",

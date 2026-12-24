@@ -116,6 +116,7 @@ function samplePlan(
 function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
   const api = jasmine.createSpyObj<TargetPlanService>('TargetPlanService', [
     'get',
+    'employees',
     'create',
     'updateKpis',
     'updateDepartments',
@@ -131,6 +132,7 @@ function planApi(plan: YearPlan): jasmine.SpyObj<TargetPlanService> {
     'createVersion',
     'getVersion',
   ]);
+  api.employees.and.returnValue(of([]));
   api.get.and.returnValue(of(plan));
   api.listDrafts.and.returnValue(of([]));
   api.saveCells.and.returnValue(of(plan));

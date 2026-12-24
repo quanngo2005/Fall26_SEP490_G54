@@ -1,0 +1,87 @@
+/* The tables of the progress view: a title with an icon, a tinted head, one line per KPI. */
+:host {
+  display: block;
+  align-self: start;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  --action-size: 20px;
+}
+h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  height: 20px;
+  padding: 4px 16px 4px 8px;
+  text-align: right;
+  line-height: 20px;
+  white-space: nowrap;
+}
+th:first-child,
+td:first-child {
+  padding-left: 16px;
+  text-align: left;
+}
+thead th {
+  padding-block: 6px;
+  background: var(--head);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+tbody tr {
+  border-top: 1px solid var(--line);
+}
+/* the numbers stay on one line, a long name takes two */
+.name {
+  min-width: 150px;
+  white-space: normal;
+}
+tbody small {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.name button {
+  margin-right: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  &:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+}
