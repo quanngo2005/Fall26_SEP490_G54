@@ -31,6 +31,7 @@ public sealed class EvaluationPeriodsControllerTests
     [InlineData(nameof(EvaluationPeriodsController.GetPeriodById), typeof(HttpGetAttribute), "{id:guid}")]
     [InlineData(nameof(EvaluationPeriodsController.CreatePeriod), typeof(HttpPostAttribute), null)]
     [InlineData(nameof(EvaluationPeriodsController.ClosePeriod), typeof(HttpPostAttribute), "{id:guid}/close")]
+    [InlineData(nameof(EvaluationPeriodsController.LockPeriod), typeof(HttpPostAttribute), "{id:guid}/lock")]
     public void EveryAction_UsesDocumentedVerbAndRoute(string action, Type verb, string? template)
     {
         var method = typeof(EvaluationPeriodsController).GetMethod(action)!;
@@ -45,6 +46,7 @@ public sealed class EvaluationPeriodsControllerTests
     [InlineData(nameof(EvaluationPeriodsController.GetPeriodById), "evaluation", "read", PermissionScopes.Branch)]
     [InlineData(nameof(EvaluationPeriodsController.CreatePeriod), "evaluation", "finalize", PermissionScopes.Branch)]
     [InlineData(nameof(EvaluationPeriodsController.ClosePeriod), "evaluation", "finalize", PermissionScopes.Branch)]
+    [InlineData(nameof(EvaluationPeriodsController.LockPeriod), "evaluation", "finalize", PermissionScopes.Branch)]
     public void EveryAction_DeclaresDocumentedPermission(string action, string resource, string actionName, string scope)
     {
         var method = typeof(EvaluationPeriodsController).GetMethod(action)!;

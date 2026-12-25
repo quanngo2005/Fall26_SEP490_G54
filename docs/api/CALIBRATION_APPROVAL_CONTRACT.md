@@ -359,8 +359,8 @@ regardless of `isBlocking`, for display purposes.
 
 ### 2.5 `POST /evaluations/approvals/finalize` — removed (5D)
 
-**Removed.** The system locks each period at its `autoLockAt` (P5Z-01, see `EVALUATION_LIFECYCLE_CONTRACT.md`); there is no
-manual finalize any more. The section below is kept for history only.
+**Removed.** The system locks each period at its `autoLockAt` (P5Z-01, see `EVALUATION_LIFECYCLE_CONTRACT.md`); a BM
+locks earlier with `POST /evaluation-periods/{id}/lock` (section 5.1 there). The section below is kept for history only.
 
 Executive digital sign-off and hard-lock of evaluation period (UC106, UC107, BR-29).
 

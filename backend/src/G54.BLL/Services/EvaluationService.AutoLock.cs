@@ -2,23 +2,28 @@ using System.Data;
 using System.Text.Json.Nodes;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.Evaluation;
+using G54.BLL.Dtos.EvaluationPeriod;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace G54.BLL.Services;
 
-// KPI-CALC 5D: the system locks every period at its autoLockAt (P5Z-01); nobody finalizes a period by hand any more.
+// KPI-CALC 5D: the system locks every period at its autoLockAt (P5Z-01). A branch manager may lock it earlier once every branch
+// is done (decision of 25/12/2026); both go through ApplyPeriodLockAsync.
 public sealed partial class EvaluationService
 {
     private static readonly PeriodType[] AutoLockedPeriodTypes = [PeriodType.Month, PeriodType.Quarter, PeriodType.HalfYear, PeriodType.Year];
 
-    private static readonly Action<ILogger, Guid, int, Exception?> LogPeriodAutoLocked =
-        LoggerMessage.Define<Guid, int>(LogLevel.Information, new EventId(5401, "PeriodAutoLocked"),
-            "Period {PeriodId} locked by the system; {Unpublished} result(s) were not published");
+    private const string SystemLockActor = "SYSTEM";
+
+    private static readonly Action<ILogger, Guid, string, int, Exception?> LogPeriodLocked =
+        LoggerMessage.Define<Guid, string, int>(LogLevel.Information, new EventId(5401, "PeriodLocked"),
+            "Period {PeriodId} locked by {LockedBy}; {Unpublished} result(s) were not published");
 
     private static readonly Action<ILogger, Guid, Exception?> LogPeriodAutoLockFailed =
         LoggerMessage.Define<Guid>(LogLevel.Error, new EventId(5402, "PeriodAutoLockFailed"), "Locking period {PeriodId} failed");
@@ -74,9 +79,134 @@ public sealed partial class EvaluationService
             return false;
         }
 
+        var applied = await ApplyPeriodLockAsync(period, now, SystemLockActor, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await AfterPeriodLockedAsync(period, SystemLockActor, applied, cancellationToken);
+        return true;
+    }
+
+    public async Task<LockPeriodResultDto> LockPeriodAsync(Guid periodId, Guid currentUserId, CancellationToken cancellationToken = default)
+    {
+        var manager = await ResolveEmployeeAsync(currentUserId, cancellationToken);
+        var scope = await DepartmentsInFinalizeScopeAsync(currentUserId, manager, cancellationToken);
+        if (scope is { Count: 0 })
+        {
+            throw new ForbiddenException("Bạn không có quyền khóa kỳ đánh giá.");
+        }
+
+        var period = await db.EvaluationPeriods.FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException("Kỳ đánh giá", periodId);
+
+        // Of two requests, or a request and the sweep, the second one waits here and then sees the period locked.
+        await using var periodLock = await LockPeriodForWriteAsync(period, cancellationToken);
+        PeriodLockGuard.EnsureWritable(period);
+        await EnsureLockableByHandAsync(period, manager, scope, cancellationToken);
+
+        var now = timeProvider.GetBusinessNow();
+        var applied = await ApplyPeriodLockAsync(period, now, manager.EmployeeCode, cancellationToken);
+        await SaveEvaluationChangesAsync("Kỳ đánh giá vừa có thay đổi từ một yêu cầu khác. Hãy tải lại rồi thử lại.", cancellationToken);
+        await periodLock.CommitAsync(cancellationToken);
+
+        await AfterPeriodLockedAsync(period, manager.EmployeeCode, applied, cancellationToken);
+        return new LockPeriodResultDto(period.Id, period.Status.ToEnumString(), now, manager.EmployeeCode);
+    }
+
+    /// <summary>
+    /// What a lock by hand waits for (contract section 5.1): the period has ended, its child periods are locked, nothing is left
+    /// open or unpublished in any branch, since they all share the period, and no employee can still appeal.
+    /// </summary>
+    private async Task EnsureLockableByHandAsync(
+        EvaluationPeriod period, Employee manager, IReadOnlyCollection<Guid>? scope, CancellationToken cancellationToken)
+    {
+        if (!AutoLockedPeriodTypes.Contains(period.PeriodType))
+        {
+            throw NotLockable("Kỳ ngày và kỳ tuần không khóa riêng.");
+        }
+
+        if (timeProvider.GetBusinessToday() <= period.EndDate)
+        {
+            throw NotLockable($"Chỉ khóa được kỳ sau ngày cuối kỳ {period.EndDate:dd/MM/yyyy}.");
+        }
+
+        var openChildren = await db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.ParentPeriodId == period.Id && AutoLockedPeriodTypes.Contains(p.PeriodType)
+                && p.Status != PeriodStatus.Locked && p.Status != PeriodStatus.Closed)
+            .OrderBy(p => p.StartDate)
+            .Select(p => p.Code)
+            .ToListAsync(cancellationToken);
+        if (openChildren.Count > 0)
+        {
+            throw NotLockable($"Cần khóa các kỳ con trước: {string.Join(", ", openChildren)}.");
+        }
+
+        var evaluations = await db.PerformanceEvaluations.AsNoTracking()
+            .Where(pe => pe.EvaluationPeriodId == period.Id)
+            .ToDictionaryAsync(pe => pe.EmployeeId, cancellationToken);
+        var own = new List<EvaluationBlockerDto>();
+        var otherUnits = new List<string>();
+        foreach (var department in await DepartmentsToPublishAsync(period, scope: null, cancellationToken))
+        {
+            var (rows, blockers) = await DepartmentReadinessAsync(manager, department, period, forPublish: true, cancellationToken, includeSubDepartments: false);
+            blockers.AddRange(rows
+                .Where(r => r.RankExclusionReason is null && AwaitsPublication(evaluations.GetValueOrDefault(r.EmployeeId)))
+                .Select(r => new EvaluationBlockerDto(r.EmployeeId, r.EmployeeCode, r.FullName, r.DepartmentId, r.DepartmentName,
+                    "NOT_PUBLISHED", "Đã duyệt nhưng chưa công bố")));
+            if (scope is null || scope.Contains(department.Id))
+            {
+                own.AddRange(blockers);
+            }
+            else if (blockers.Count > 0)
+            {
+                otherUnits.Add(department.Name);
+            }
+        }
+
+        if (own.Count > 0)
+        {
+            throw BlockedConflict(own, "khóa kỳ");
+        }
+
+        // The employees of another branch are not named to this manager, only their units.
+        if (otherUnits.Count > 0)
+        {
+            throw new ConflictException(
+                $"Chưa thể khóa kỳ: đơn vị ngoài phạm vi của bạn còn vướng mắc ({string.Join(", ", otherUnits)}).",
+                ErrorCodes.PerformanceEvaluationInvalidState);
+        }
+
+        var appealable = evaluations.Values
+            .Where(pe => !AppealWindow.IsExpired(pe, Params.AppealWindowDays, timeProvider.GetBusinessNow()))
+            .ToList();
+        if (appealable.Count > 0)
+        {
+            var until = appealable.Max(pe => AppealWindow.Deadline(pe, Params.AppealWindowDays)).ToOffset(TimeProviderExtensions.BusinessUtcOffset);
+            throw NotLockable($"Còn hạn khiếu nại đến {until:HH:mm dd/MM/yyyy}.");
+        }
+    }
+
+    private static bool AwaitsPublication(PerformanceEvaluation? pe) =>
+        pe is { Status: PerformanceEvaluationStatus.Final, FinalTier: not null } && !IsPublishedSnapshot(TryDeserializeSnapshot(pe.SnapshotJson));
+
+    private static ConflictException NotLockable(string reason) =>
+        new($"Chưa thể khóa kỳ. {reason}", ErrorCodes.EvaluationPeriodInvalidState);
+
+    private sealed record AppliedPeriodLock(int Unpublished, List<Guid> CarriedSubmitters, EvaluationPeriod? NextPeriod);
+
+    /// <summary>
+    /// The one lock of a period, whoever asks for it: freezes the results, writes the <c>lock</c> block and carries pending results
+    /// over. The caller holds the period row, has checked that it may lock, and saves.
+    /// </summary>
+    private async Task<AppliedPeriodLock> ApplyPeriodLockAsync(
+        EvaluationPeriod period, DateTimeOffset now, string lockedBy, CancellationToken cancellationToken)
+    {
         var evaluations = await db.PerformanceEvaluations
             .Include(pe => pe.Employee)
-            .Where(pe => pe.EvaluationPeriodId == periodId)
+            .Where(pe => pe.EvaluationPeriodId == period.Id)
             .ToListAsync(cancellationToken);
         // N28: everyone in the evaluation without a published result, those who never got an evaluation row included
         // (no row is created for them).
@@ -103,36 +233,34 @@ public sealed partial class EvaluationService
         }
 
         // lockedAt is business time in UTC, the clock of an appeal's DecidedAt (points 21, 24); UpdatedAt is technical time.
-        period.RankingPolicySnapshotJson = WithLockBlock(period.RankingPolicySnapshotJson, now.ToUniversalTime(), unpublished);
+        period.RankingPolicySnapshotJson = WithLockBlock(period.RankingPolicySnapshotJson, now.ToUniversalTime(), lockedBy, unpublished);
         period.Status = PeriodStatus.Locked;
         period.HardLockedThrough ??= period.EndDate;
         period.UpdatedAt = timeProvider.GetUtcNow();
 
         var (carried, nextPeriod) = await CarryOverPendingResultsAsync(period, cancellationToken);
+        return new AppliedPeriodLock(unpublished.Count, carried, nextPeriod);
+    }
 
-        await db.SaveChangesAsync(cancellationToken);
-        if (transaction is not null)
+    private async Task AfterPeriodLockedAsync(
+        EvaluationPeriod period, string lockedBy, AppliedPeriodLock applied, CancellationToken cancellationToken)
+    {
+        LogPeriodLocked(logger, period.Id, lockedBy, applied.Unpublished, null);
+        if (applied.CarriedSubmitters.Count > 0 && applied.NextPeriod is not null && notifier is not null)
         {
-            await transaction.CommitAsync(cancellationToken);
+            await notifier.TryPublishAsync(
+                AutomaticNotifications.ResultSubmissionsCarriedOver(applied.CarriedSubmitters, applied.NextPeriod), cancellationToken);
         }
-
-        LogPeriodAutoLocked(logger, periodId, unpublished.Count, null);
-        if (carried.Count > 0 && nextPeriod is not null && notifier is not null)
-        {
-            await notifier.TryPublishAsync(AutomaticNotifications.ResultSubmissionsCarriedOver(carried, nextPeriod), cancellationToken);
-        }
-
-        return true;
     }
 
     /// <summary>The <c>lock</c> block of the ranking policy snapshot: when, by whom, the rule in force and who was not published.</summary>
-    private string WithLockBlock(string? policyJson, DateTimeOffset lockedAt, IReadOnlyList<string> unpublished)
+    private string WithLockBlock(string? policyJson, DateTimeOffset lockedAt, string lockedBy, IReadOnlyList<string> unpublished)
     {
         var root = (string.IsNullOrWhiteSpace(policyJson) ? null : JsonNode.Parse(policyJson) as JsonObject) ?? [];
         root["lock"] = new JsonObject
         {
             ["lockedAt"] = lockedAt,
-            ["lockedBy"] = "SYSTEM",
+            ["lockedBy"] = lockedBy,
             ["preCloseDeadlineDays"] = Params.PreCloseDeadlineDays,
             ["preCloseDeadlineHour"] = Params.PreCloseDeadlineHour,
             ["unpublishedEmployeeCodes"] = new JsonArray([.. unpublished.Select(code => (JsonNode?)code)]),

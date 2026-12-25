@@ -162,7 +162,7 @@ Grants of the six roles outside it are removed. The role of an account follows i
 
 `SYSTEM_ADMIN` holds every permission at `All` except `FULL_ACCESS`, `DEPARTMENT_MANAGE`, `EMPLOYEE_MANAGE`,
 `JOB_POSITION_MANAGE`, `WORK_TYPE_APPROVE`, `EVALUATION_SUBMIT`, `EVALUATION_CALIBRATE`, `EVALUATION_CALCULATE`,
-`EVALUATION_FINALIZE` (P5Z-01: the system locks the period; managers run the evaluation), `VERIFICATION_DECIDE`,
+`EVALUATION_FINALIZE` (P5Z-01: the system or a branch manager locks the period; managers run the evaluation), `VERIFICATION_DECIDE`,
 `RISK_EVENT_CREATE` / `CONFIRM` / `DISMISS` / `RESOLVE` / `REVERSE`, `QUALITY_FLAG_CREATE` / `REWORK` / `DISMISS` and
 `QA_SAMPLE_DECIDE` (Phase 6, TC-A02: the administrator does not decide work results and only reads QA cases) (`DatabaseSeeder.SystemAdminExcludedPermissions`).
 The department head (Trưởng phòng Giao dịch / Kinh doanh) runs a personal KPI as well, hence `SUBMISSION_CREATE` at `Own`;

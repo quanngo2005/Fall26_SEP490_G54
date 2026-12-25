@@ -2,6 +2,7 @@ using System.Security.Claims;
 using G54.Api.Controllers;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Evaluation;
+using G54.BLL.Dtos.EvaluationPeriod;
 using G54.BLL.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,19 @@ namespace G54.UnitTests;
 public sealed class EvaluationControllerTests
 {
     private static readonly Guid UserId = Guid.NewGuid();
+
+    [Fact]
+    public async Task LockPeriod_ForwardsPeriodAndCaller()
+    {
+        var service = new RecordingEvaluationService();
+        var controller = new EvaluationPeriodsController(null!) { ControllerContext = ControllerFor(service).ControllerContext };
+        var periodId = Guid.NewGuid();
+
+        var ok = Assert.IsType<OkObjectResult>((await controller.LockPeriod(periodId, service, CancellationToken.None)).Result);
+
+        Assert.Equal("LOCKED", Assert.IsType<ApiResponse<LockPeriodResultDto>>(ok.Value).Data!.Status);
+        Assert.Equal((periodId, UserId), service.LastLockRequest);
+    }
 
     [Fact]
     public async Task GetEvaluationForm_ForwardsEmployeeAndPeriodWithTheCallerId()
@@ -440,6 +454,14 @@ public sealed class EvaluationControllerTests
 
         public Task<IReadOnlyList<Guid>> LockDuePeriodsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public (Guid PeriodId, Guid UserId) LastLockRequest { get; private set; }
+
+        public Task<LockPeriodResultDto> LockPeriodAsync(Guid periodId, Guid currentUserId, CancellationToken cancellationToken = default)
+        {
+            LastLockRequest = (periodId, currentUserId);
+            return Task.FromResult(new LockPeriodResultDto(periodId, "LOCKED", DateTimeOffset.UtcNow, "BM"));
+        }
 
         public Task<IReadOnlyList<Guid>> SendPreCloseRemindersAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);

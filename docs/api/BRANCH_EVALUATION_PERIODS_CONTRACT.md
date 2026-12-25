@@ -72,7 +72,7 @@ Danh sách kỳ đánh giá (trừ kỳ `DAY`) kèm tiến độ duyệt của c
 | `approvedDepartmentCount` | int | Số phòng có đánh giá và tất cả đều `APPROVED` hoặc `FINAL` |
 | `totalDepartmentCount` | int | Số phòng trong phạm vi |
 | `canOpen` | bool | `displayStatus == IN_REVIEW` |
-| `canLock` | bool | Luôn `false`: chỉ hệ thống khóa kỳ (P5Z-01) |
+| `canLock` | bool | Luôn `false`: màn hình chưa có nút khóa kỳ |
 | `canViewHistory` | bool | Kỳ đã `LOCKED` hoặc `CLOSED` |
 
 `appealWindow` khi có dữ liệu thật sẽ có dạng `{ "startDate": "yyyy-MM-dd|null", "endDate": "yyyy-MM-dd|null", "isExpired": bool, "isClosed": bool }`.
@@ -92,7 +92,8 @@ Thứ tự ưu tiên:
 Đánh giá được tính cho phòng phụ trách của kỳ (phòng ghi trên đánh giá, nếu trống thì phòng theo lịch sử ở ngày cuối kỳ), không theo phòng
 hiện tại. Người chờ nghỉ hoặc nghỉ sau ngày cuối kỳ vẫn được tính. Người nghỉ trước ngày cuối kỳ chỉ còn được tính khi đánh giá đã `FINAL`.
 
-`canLock` luôn `false` (P5Z-01): chỉ hệ thống tự khóa kỳ tại `autoLockAt`, không ai khóa tay.
+`canLock` luôn `false` vì màn hình chưa có nút khóa. Kỳ do hệ thống khóa tại `autoLockAt`, hoặc BM khóa sớm hơn qua
+`POST /evaluation-periods/{id}/lock` (`EVALUATION_LIFECYCLE_CONTRACT.md` mục 5.1); cờ này không cho biết API có nhận hay không.
 
 ## 3. Phần chưa có nguồn dữ liệu (chờ xác nhận sản phẩm)
 

@@ -254,6 +254,58 @@ public sealed class KpiCalcPhase4NewCustPostgresTests : IAsyncLifetime
         Assert.DoesNotContain(employeeCode, period.RankingPolicySnapshotJson ?? string.Empty, StringComparison.Ordinal);
     }
 
+    // Decision of 25/12/2026: a lock by hand against a second one, or against the system sweep, both holding the period row in
+    // turn. One locks; the other request gets 409, and the sweep leaves the period to the manager who locked it.
+    [PostgresFact]
+    public Task LockByHand_AgainstAnotherManualLock_LocksOnce() => AssertLocksOnceAsync(againstSweep: false);
+
+    [PostgresFact]
+    public Task LockByHand_AgainstTheSweep_LocksOnce() => AssertLocksOnceAsync(againstSweep: true);
+
+    private async Task AssertLocksOnceAsync(bool againstSweep)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await SetupAsync(db);
+        await CreditAsync(db, setup, "CIF1", Start);
+        await CalculateAsync(db, setup, new FixedClock(SimulatedClose));
+        Assert.Equal(1, (await PublishAsync(db, setup)).TotalPublishedEvaluations);
+        var source = scope.ServiceProvider.GetRequiredService<NpgsqlDataSource>();
+        var barrier = new PeriodRowBarrier();
+        await using var first = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(source).AddInterceptors(barrier).EnableServiceProviderCaching(false).Options);
+        await using var second = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(source).EnableServiceProviderCaching(false).Options);
+        // The appeal window ended on 06/11, the system locks on 12/11 at 17:00.
+        var beforeDeadline = new FixedClock(new DateTimeOffset(2026, 11, 12, 16, 59, 0, TimeSpan.FromHours(7)));
+        var afterDeadline = new FixedClock(new DateTimeOffset(2026, 11, 12, 17, 0, 0, TimeSpan.FromHours(7)));
+
+        var winner = Evaluations(first, beforeDeadline).LockPeriodAsync(setup.PeriodId, setup.ActorId);
+        await barrier.Held.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task other = againstSweep
+            ? Evaluations(second, afterDeadline).LockDuePeriodsAsync()
+            : Evaluations(second, beforeDeadline).LockPeriodAsync(setup.PeriodId, setup.ActorId);
+        Assert.NotSame(other, await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(2))));
+        barrier.Release.SetResult();
+
+        var result = await winner.WaitAsync(TimeSpan.FromSeconds(30));
+        if (other is Task<IReadOnlyList<Guid>> sweep)
+        {
+            Assert.DoesNotContain(setup.PeriodId, await sweep.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+        else
+        {
+            var refused = await Assert.ThrowsAnyAsync<AppException>(() => other.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.Equal((409, ErrorCodes.PeriodLocked), (refused.StatusCode, refused.ErrorCode));
+        }
+
+        var stored = await db.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == setup.PeriodId);
+        Assert.Equal(PeriodStatus.Locked, stored.Status);
+        var block = System.Text.Json.JsonDocument.Parse(stored.RankingPolicySnapshotJson!).RootElement.GetProperty("lock");
+        Assert.Equal(result.LockedBy, block.GetProperty("lockedBy").GetString());
+        Assert.Equal(result.LockedAt, block.GetProperty("lockedAt").GetDateTimeOffset());
+    }
+
     // Stops the publication right after it takes the period row (SELECT ... FOR UPDATE runs as a non-query) until released.
     private sealed class PeriodRowBarrier : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

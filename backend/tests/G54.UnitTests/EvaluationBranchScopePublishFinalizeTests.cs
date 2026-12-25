@@ -101,9 +101,138 @@ public sealed class EvaluationBranchScopePublishFinalizeTests
         }
     }
 
-    // KPI-CALC CP-D01: the shared period also covers CN-HL when CN-HL has no evaluation yet, so a Branch-scoped
-    // finalize is rejected; it used to lock the period as soon as CN-HL had no evaluation.
+    // Decision of 25/12/2026: a branch manager locks the shared period by hand once every branch has published.
+    [Fact]
+    public async Task LockByHand_WhenEveryBranchIsPublished_LocksAsTheManager()
+    {
+        await using var db = CreateContext();
+        var (period, manager, hn, _) = await SeedPublishedAsync(db);
 
+        var result = await CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(period.Id, manager.Id);
+
+        db.ChangeTracker.Clear();
+        var locked = await db.EvaluationPeriods.SingleAsync();
+        Assert.Equal((PeriodStatus.Locked, period.EndDate), (locked.Status, locked.HardLockedThrough));
+        Assert.Equal(("LOCKED", "BM-HN"), (result.Status, result.LockedBy));
+        Assert.Contains("\"lockedBy\":\"BM-HN\"", locked.RankingPolicySnapshotJson);
+        Assert.Contains("\"Kind\":\"PUBLISHED\"", (await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)).SnapshotJson);
+    }
+
+    public static TheoryData<string, string, string> LockRefusals => new()
+    {
+        { "own approved, not published", ErrorCodes.PerformanceEvaluationInvalidState, "RM-HN" },
+        { "own disputed", ErrorCodes.EvaluationDisputePending, "RM-HN" },
+        { "own open risk", ErrorCodes.PerformanceEvaluationInvalidState, "RM-HN" },
+        { "other branch not published", ErrorCodes.PerformanceEvaluationInvalidState, "CN-HL" },
+        { "not ended", ErrorCodes.EvaluationPeriodInvalidState, "30/11/2026" },
+        { "appeal window open", ErrorCodes.EvaluationPeriodInvalidState, "11/11/2026" },
+        { "open child", ErrorCodes.EvaluationPeriodInvalidState, "2026-10-CHILD" },
+        { "week", ErrorCodes.EvaluationPeriodInvalidState, "tuần" },
+        { "already locked", ErrorCodes.PeriodLocked, "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(LockRefusals))]
+    public async Task LockByHand_IsRefused_AndChangesNothing(string because, string errorCode, string named)
+    {
+        await using var db = CreateContext();
+        var (period, manager, hn, hl) = await SeedPublishedAsync(db);
+        switch (because)
+        {
+            case "own approved, not published":
+                hn.SnapshotJson = null;
+                break;
+            case "own disputed":
+                hn.Status = PerformanceEvaluationStatus.Disputed;
+                break;
+            case "own open risk":
+                db.RiskEvents.Add(new RiskEvent
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = hn.EmployeeId,
+                    Code = "RR-LOCK",
+                    EventType = "COMPLIANCE",
+                    Description = "Thiếu chữ ký",
+                    OccurredAt = SeedTime,
+                    Status = RiskEventStatus.Open,
+                });
+                break;
+            case "other branch not published":
+                hl.SnapshotJson = null;
+                break;
+            case "not ended":
+                period.EndDate = new DateOnly(2026, 11, 30);
+                break;
+            case "appeal window open":
+                hl.NumbersPublishedAt = new DateTimeOffset(2026, 11, 6, 4, 0, 0, TimeSpan.Zero);
+                break;
+            case "open child":
+                period.PeriodType = PeriodType.Quarter;
+                db.EvaluationPeriods.Add(new EvaluationPeriod
+                {
+                    Id = Guid.NewGuid(),
+                    Code = "2026-10-CHILD",
+                    Name = "2026-10-CHILD",
+                    PeriodType = PeriodType.Month,
+                    ParentPeriodId = period.Id,
+                    StartDate = period.StartDate,
+                    EndDate = period.EndDate,
+                    Status = PeriodStatus.InReview,
+                });
+                break;
+            case "week":
+                period.PeriodType = PeriodType.Week;
+                break;
+            case "already locked":
+                period.Status = PeriodStatus.Locked;
+                break;
+        }
+
+        await db.SaveChangesAsync();
+        var statusBefore = period.Status;
+        var before = Snapshot(hn);
+
+        var refused = await Assert.ThrowsAnyAsync<AppException>(() =>
+            CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(period.Id, manager.Id));
+
+        Assert.Equal((409, errorCode), (refused.StatusCode, refused.ErrorCode));
+        Assert.Contains(named, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("RM-HL", refused.Message, StringComparison.Ordinal);
+        db.ChangeTracker.Clear();
+        var stored = await db.EvaluationPeriods.SingleAsync(p => p.Id == period.Id);
+        Assert.Equal((statusBefore, (string?)null), (stored.Status, stored.RankingPolicySnapshotJson));
+        Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)));
+    }
+
+    [Fact]
+    public async Task LockByHand_WithoutPermissionOrPeriod_IsRefused()
+    {
+        await using var db = CreateContext();
+        var (period, manager, _, _) = await SeedPublishedAsync(db);
+        var unauthorized = new EvaluationService(db, NullLogger<EvaluationService>.Instance,
+            new FakePermissionService(null, new UserPermissionDto("evaluation", "read", PermissionScopes.All)),
+            new PerformanceScoreCalculator(db, new PerformanceScoreFormula()), new RecordingNotifier(), time: new OctoberClock());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => unauthorized.LockPeriodAsync(period.Id, manager.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(Guid.NewGuid(), manager.Id));
+        Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.AsNoTracking().SingleAsync()).Status);
+    }
+
+    private static async Task<(EvaluationPeriod Period, Employee Manager, PerformanceEvaluation Hn, PerformanceEvaluation Hl)>
+        SeedPublishedAsync(AppDbContext db)
+    {
+        var seeded = await SeedAsync(db, PerformanceEvaluationStatus.Final);
+        foreach (var evaluation in new[] { seeded.Hn, seeded.Hl })
+        {
+            evaluation.FinalTier = "A2";
+            evaluation.SnapshotJson = """{"Kind":"PUBLISHED"}""";
+        }
+
+        DowngradeTestData.Seed(db);
+        await db.SaveChangesAsync();
+        return seeded;
+    }
 
     // R07 (replaces the removed Branch-scoped finalize tests): a branch manager of CN-HN who sends CN-HL's department id
     // to approve or send back gets 403/404, and the CN-HL evaluation is left exactly as it was.

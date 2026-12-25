@@ -1,6 +1,6 @@
 # Period lock (BR-29)
 
-Status: backend implemented as a **write guard only**. There is no new endpoint, route or DTO. Responses use
+Status: backend implemented as a **write guard only**. This file adds no endpoint, route or DTO. Responses use
 `ApiResponse<T>` (see `API_CONVENTIONS.md`). Reversal entries (BR-16) and an automatic lock at 23:59:59 are **not**
 implemented.
 
@@ -10,7 +10,8 @@ KPI data of a locked evaluation period is read-only. A period is **locked** when
 `LOCKED` or `CLOSED`. `OPEN` and `IN_REVIEW` accept writes (they are handled by the existing per-endpoint rules).
 
 The lock unit is the **evaluation period** (`EvaluationPeriod.Status`), not the calendar month. Since 5D the system
-locks a month, quarter, half-year or year at its `autoLockAt` (`EVALUATION_LIFECYCLE_CONTRACT.md` section 5); a period past
+locks a month, quarter, half-year or year at its `autoLockAt` (`EVALUATION_LIFECYCLE_CONTRACT.md` section 5), unless a BM
+locked it earlier by hand (section 5.1); a period past
 that time counts as locked even before the sweep reaches it. Day and week periods have no lock of their own. Open question for the product owner:
 BR-29 says "preceding month"; the system locks per evaluation period (`docs/BPMS_AI_Agent_Context.md` section 9).
 

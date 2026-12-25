@@ -1,4 +1,5 @@
 using G54.BLL.Dtos.Evaluation;
+using G54.BLL.Dtos.EvaluationPeriod;
 
 namespace G54.BLL.Services;
 
@@ -135,6 +136,9 @@ public interface IEvaluationService
 
     /// <summary>Locks every period past its autoLockAt as the system (P5Z-01), one transaction per period; returns those locked.</summary>
     Task<IReadOnlyList<Guid>> LockDuePeriodsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Locks one ended period by hand before its autoLockAt, once every branch sharing it is done (contract section 5.1).</summary>
+    Task<LockPeriodResultDto> LockPeriodAsync(Guid periodId, Guid currentUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 5D item 10: reminds branch managers, department managers and QA once per period that it locks within
