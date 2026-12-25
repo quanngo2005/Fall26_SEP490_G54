@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Import;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Common.Import.Template;
 using G54.BLL.Dtos.DataImport;
@@ -23,7 +25,8 @@ public sealed partial class CampaignCustomerImportService(
     IUnitOfWork uow,
     AppDbContext db,
     IExcelSheetReader reader,
-    IOptions<SystemParametersOptions> parameters) : ICampaignCustomerImportService
+    IOptions<SystemParametersOptions> parameters,
+    CampaignAccess access) : ICampaignCustomerImportService
 {
     private const string CifHeader = "Customer CIF*";
     private const string NameHeader = "Tên khách hàng*";
@@ -40,10 +43,10 @@ public sealed partial class CampaignCustomerImportService(
     public byte[] GetTemplate() => TemplateWorkbookWriter.Write(Template);
 
     public async Task<ImportPreviewDto> PreviewAsync(
-        Guid campaignId, string fileName, Stream file, CancellationToken cancellationToken)
+        Guid campaignId, string fileName, Stream file, Guid currentUserId, CancellationToken cancellationToken)
     {
         await EnsureCampaignIsOpenAsync(campaignId, cancellationToken);
-        var (rows, _) = await AnalyzeAsync(campaignId, file, cancellationToken);
+        var (rows, _) = await AnalyzeAsync(campaignId, file, currentUserId, cancellationToken);
 
         var invalid = rows.Count(r => r.Errors.Count > 0);
         var create = rows.Count(r => r.Errors.Count == 0 && !r.IsUpdate);
@@ -59,7 +62,7 @@ public sealed partial class CampaignCustomerImportService(
         Guid campaignId, Stream file, Guid currentUserId, CancellationToken cancellationToken)
     {
         await EnsureCampaignIsOpenAsync(campaignId, cancellationToken);
-        var (rows, ctx) = await AnalyzeAsync(campaignId, file, cancellationToken);
+        var (rows, ctx) = await AnalyzeAsync(campaignId, file, currentUserId, cancellationToken);
         var validRows = rows.Where(r => r.Errors.Count == 0).ToList();
         if (validRows.Count == 0)
         {
@@ -98,7 +101,7 @@ public sealed partial class CampaignCustomerImportService(
     }
 
     private async Task<(List<CampaignCustomerRow> Rows, ImportContext Context)> AnalyzeAsync(
-        Guid campaignId, Stream file, CancellationToken ct)
+        Guid campaignId, Stream file, Guid currentUserId, CancellationToken ct)
     {
         var sheet = reader.Read(file, parameters.Value.ImportMaxRows);
         var headerIndex = Template.BuildHeaderIndex(sheet.Headers);
@@ -128,8 +131,46 @@ public sealed partial class CampaignCustomerImportService(
             }
         }
 
+        await WarnOnNameMismatchAsync(rows.Where(r => r.Errors.Count == 0).ToList(), currentUserId, ct);
         return (rows, context);
     }
+
+    // KPI-CALC CA-06: the shared Customer keeps its canonical name; a really different name in the file is reported.
+    // Only Customers the caller can already see are compared: credited to an RM of a department the caller manages
+    // (CIF event, no Lead needed) or linked to a Lead in a campaign the caller manages. The warning never reveals a
+    // Customer known only to another branch (CT16).
+    private async Task WarnOnNameMismatchAsync(List<CampaignCustomerRow> rows, Guid currentUserId, CancellationToken ct)
+    {
+        var cifs = rows.Select(r => r.CustomerCif!).Distinct().ToList();
+        if (cifs.Count == 0)
+        {
+            return;
+        }
+
+        var scope = await access.ResolveAsync(currentUserId, "manage", ct);
+        var everything = scope.Level >= AccessScope.AllLevel;
+        var departments = scope.DepartmentIds ?? [];
+        var manageable = scope.Filter(db.BusinessCampaigns);
+        var names = await db.Customers.AsNoTracking()
+            .Where(c => cifs.Contains(c.Cif) && c.FullName != null
+                && (everything
+                    || (c.CreditedEmployeeId != null && departments.Contains(c.CreditedEmployee!.DepartmentId))
+                    || db.CampaignCustomers.Any(l => l.CustomerId == c.Id && manageable.Any(m => m.Id == l.BusinessCampaignId))))
+            .ToDictionaryAsync(c => c.Cif, c => c.FullName!, ct);
+        foreach (var row in rows)
+        {
+            if (names.TryGetValue(row.CustomerCif!, out var canonical) && ComparableName(canonical) != ComparableName(row.CustomerName!))
+            {
+                row.Warnings.Add(new ImportError(NameHeader, ErrorCodes.CustomerNameMismatch,
+                    $"Tên '{row.CustomerName}' khác tên khách hàng đã lưu '{canonical}' của CIF này. Hệ thống giữ tên đã lưu; chiến dịch lưu tên trong file."));
+            }
+        }
+    }
+
+    // Same name when only spacing, letter case or Unicode composition differ.
+    private static string ComparableName(string name) =>
+        string.Join(' ', name.Normalize(NormalizationForm.FormC).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .ToUpperInvariant();
 
     private static void Validate(List<CampaignCustomerRow> rows)
     {
@@ -204,7 +245,8 @@ public sealed partial class CampaignCustomerImportService(
             [PhoneHeader] = r.Phone,
             [NoteHeader] = r.Note,
         },
-        r.Errors.Select(e => new ImportErrorDto(e.Column, e.Code, e.Message)).ToList());
+        r.Errors.Select(e => new ImportErrorDto(e.Column, e.Code, e.Message)).ToList(),
+        r.Warnings.Count == 0 ? null : r.Warnings.Select(e => new ImportErrorDto(e.Column, e.Code, e.Message)).ToList());
 
     // ---- load existing data (one batch, no N+1) --------------------------------------------------------
 
@@ -250,6 +292,11 @@ public sealed partial class CampaignCustomerImportService(
         BusinessCampaign? campaign = null;
         WorkType? campaignWorkType = null;
 
+        // KPI-CALC P3D-07: resolve shared identities only inside commit, never during preview.
+        var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, rows
+            .Where(r => !ctx.ExistingByCif.TryGetValue(r.CustomerCif!, out var lead) || lead.ContactStatus != CampaignContactStatus.Closed)
+            .ToDictionary(r => r.CustomerCif!, r => (string?)r.CustomerName), ct);
+
         foreach (var row in rows)
         {
             if (ctx.ExistingByCif.TryGetValue(row.CustomerCif!, out var customer))
@@ -261,6 +308,7 @@ public sealed partial class CampaignCustomerImportService(
                 }
 
                 // Update only: assignee and contact status are kept.
+                customer.CustomerId = identities[row.CustomerCif!].Id;
                 customer.CustomerName = row.CustomerName!;
                 customer.Phone = row.Phone;
                 customer.Note = row.Note;
@@ -286,6 +334,7 @@ public sealed partial class CampaignCustomerImportService(
             {
                 Id = Guid.NewGuid(),
                 BusinessCampaignId = campaignId,
+                CustomerId = identities[row.CustomerCif!].Id,
                 CustomerCif = row.CustomerCif!,
                 CustomerName = row.CustomerName!,
                 Phone = row.Phone,
@@ -299,7 +348,10 @@ public sealed partial class CampaignCustomerImportService(
         }
 
         await db.SaveChangesAsync(ct);
-        return new ImportCommitResultDto(created, updated, skippedRows.Count, [], skippedRows);
+        var warnings = rows.Where(r => r.Warnings.Count > 0)
+            .Select(r => new ImportRowWarningsDto(r.RowNumber, r.Warnings.Select(e => new ImportErrorDto(e.Column, e.Code, e.Message)).ToList()))
+            .ToList();
+        return new ImportCommitResultDto(created, updated, skippedRows.Count, [], skippedRows, warnings.Count == 0 ? null : warnings);
     }
 
     private async Task<(BusinessCampaign Campaign, WorkType? WorkType)> LoadCampaignAndWorkTypeAsync(

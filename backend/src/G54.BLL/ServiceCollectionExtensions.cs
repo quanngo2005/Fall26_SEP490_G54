@@ -87,6 +87,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IServiceRatingImportService, ServiceRatingImportService>();
         services.AddScoped<IServiceRatingImportTemplateProvider, ServiceRatingImportTemplateProvider>();
         services.AddScoped<IWorkTransactionService, WorkTransactionService>();
+        services.AddScoped<ILedgerAdjustmentService, LedgerAdjustmentService>();
+        services.AddScoped<ICreditApprovalService, CreditApprovalService>();
+        services.AddScoped<ICustomerKpiCreditService, CustomerKpiCreditService>();
         services.AddHostedService<WorkOverdueBackgroundService>();
         services.AddHostedService<EmployeeDepartmentSyncBackgroundService>();
         services.AddScoped<IHandoverEscalationService, HandoverEscalationService>();

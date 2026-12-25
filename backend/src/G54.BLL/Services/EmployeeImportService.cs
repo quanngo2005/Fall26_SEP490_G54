@@ -507,6 +507,7 @@ public sealed class EmployeeImportService(
             {
                 await EmployeeService.ScheduleDepartmentTransferAsync(db, employee, departmentId, row.Status, today,
                     allowCurrentDepartment: true, ct);
+                await EmployeeService.SyncEmploymentHistoryAsync(db, employee, row.Status, today, ct);
                 updated++;
             }
 

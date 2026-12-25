@@ -1,6 +1,8 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetAssignment;
@@ -282,6 +284,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(_kpiId, value, null)]),
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
+            EvidenceDate = TimeProvider.System.GetBusinessToday(), // KPI-CALC F2 (P3R-01)
             UpdatedAt = now,
         };
         db.ResultSubmissions.Add(submission);

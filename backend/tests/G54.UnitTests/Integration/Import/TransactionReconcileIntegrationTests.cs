@@ -10,7 +10,8 @@ namespace G54.UnitTests.Integration.Import;
 /// Reconcile of work transaction codes with imported Core Banking rows, end to end over HTTP against PostgreSQL:
 /// the assignee adds codes (<c>POST /works/{id}/transactions</c>), an admin imports a file (<c>POST /transaction-imports</c>).
 /// Plan: docs/plans/IMPORT_INTEGRATION_TEST_PLAN.md section C. Every test builds its own work type (own product code),
-/// KPI, period tree (own year) and target, so tests do not share state.
+/// KPI and target in the seeded October 2026 (the API's fixed business date is 31/10/2026), so tests do not share
+/// state; a test that locks a shared period reopens it in <c>finally</c>.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) : IClassFixture<ImportApiFixture>
@@ -19,26 +20,21 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
     private const string Assignee = "NV005";
     private const string Referrer = "NV004";
     private const string Other = "NV007";
-    private static int _nextYear = 2060;
-
-    private sealed record Scenario(Guid WorkId, string Product, int Year, Guid MonthId, Guid AssigneeTargetId, Guid? ReferrerTargetId)
+    private sealed record Scenario(Guid WorkId, string Product, Guid MonthId, Guid AssigneeTargetId, Guid? ReferrerTargetId)
     {
-        public string Date => $"15/01/{Year}";
+        public string Date { get; } = "15/10/2026";
     }
 
     /// <summary>
     /// A work of a new work type (product <c>ITPxxxx</c>, one COUNT KPI) assigned to <see cref="Assignee"/>, and an
-    /// ACTIVE target for January of a year of its own (YEAR > QUARTER > MONTH, all OPEN).
+    /// ACTIVE target for the seeded October 2026 (2026 > Q4 > October, all OPEN and inside their window on the business date).
     /// </summary>
     private async Task<Scenario> ArrangeAsync(
         bool withHandover = false, bool? referrerHasTarget = null, string? customerCif = null, DateTimeOffset? handoverAt = null)
     {
-        var year = Interlocked.Increment(ref _nextYear);
         var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var product = $"ITP{suffix}";
-        var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), PeriodStatus.Open);
-        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31), PeriodStatus.Open, yearId);
-        var monthId = await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31), PeriodStatus.Open, quarterId);
+        var monthId = ImportApiFixture.October;
 
         var workId = Guid.NewGuid();
         var assigneeTarget = Guid.NewGuid();
@@ -49,6 +45,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 .ToDictionaryAsync(e => e.EmployeeCode, e => e.Id);
             var groupId = await db.KpiGroups.Select(g => g.Id).FirstAsync();
             var now = DateTimeOffset.UtcNow;
+            var handedOverAt = handoverAt?.ToUniversalTime() ?? new DateTimeOffset(2026, 10, 2, 2, 0, 0, TimeSpan.Zero);
 
             var kpi = new KpiDefinition
             {
@@ -72,9 +69,10 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 KpiDefinitionId = kpi.Id,
                 IsRequired = true,
                 Multiplier = 1m,
-                // Effective only from the transaction's year (after today): the DB trigger must check the mapping on the
-                // progress (transaction) date like VerifiedResultRecorder, not on the verification date.
-                EffectiveFrom = new DateOnly(year, 1, 1),
+                // Effective only in the transaction's month (ended before the real verification time): the DB trigger must
+                // check the mapping on the progress (transaction) date like VerifiedResultRecorder, not on the verification date.
+                EffectiveFrom = new DateOnly(2026, 10, 1),
+                EffectiveTo = new DateOnly(2026, 10, 31),
                 UpdatedAt = now,
             });
 
@@ -89,7 +87,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 Status = TargetAssignmentStatus.Active,
                 AssignedAt = now,
                 ApprovedAt = now,
-                EffectiveFrom = new DateOnly(year, 1, 1),
+                EffectiveFrom = new DateOnly(2026, 10, 1),
                 CreatedAt = now,
                 UpdatedAt = now,
             };
@@ -110,8 +108,8 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                 CustomerCif = customerCif,
                 Priority = WorkPriority.Medium,
                 Status = WorkStatus.InProgress,
-                PlannedStartDate = new DateOnly(year, 1, 1),
-                PlannedEndDate = new DateOnly(year, 1, 31),
+                PlannedStartDate = new DateOnly(2026, 10, 1),
+                PlannedEndDate = new DateOnly(2026, 10, 31),
                 UpdatedAt = now,
             });
 
@@ -125,8 +123,8 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
                     ToEmployeeId = employees[Assignee],
                     Reason = "Khách hàng do nhân viên giới thiệu",
                     Status = HandoverStatus.Accepted,
-                    HandoverAt = handoverAt?.ToUniversalTime() ?? now,
-                    AcceptedAt = handoverAt?.ToUniversalTime() ?? now,
+                    HandoverAt = handedOverAt,
+                    AcceptedAt = handedOverAt,
                     UpdatedAt = now,
                 });
             }
@@ -134,7 +132,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
             await db.SaveChangesAsync();
         });
 
-        return new Scenario(workId, product, year, monthId, assigneeTarget, referrerTarget);
+        return new Scenario(workId, product, monthId, assigneeTarget, referrerTarget);
     }
 
     private Task<ApiResult> AddCodesAsync(Scenario s, params string[] codes) =>
@@ -239,13 +237,18 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         api.AssertStatus(await ImportAsync(Tx(code, s.Date, Assignee, s.Product, 1m)), HttpStatusCode.Created);
         // Lock the month only after the row is imported, so the import accepts it and the credit is what is blocked.
         await api.SetPeriodStatusAsync(s.MonthId, PeriodStatus.Locked);
+        try
+        {
+            var added = await AddCodesAsync(s, code);
+            var item = Assert.Single(added.Data.GetProperty("items").EnumerateArray());
+            Assert.Equal("IN_REVIEW", item.GetProperty("status").GetString());
+            Assert.Equal("PERIOD_LOCKED", item.GetProperty("reason").GetString());
+        }
+        finally
+        {
+            await api.SetPeriodStatusAsync(s.MonthId, PeriodStatus.Open);
+        }
 
-        var added = await AddCodesAsync(s, code);
-        var item = Assert.Single(added.Data.GetProperty("items").EnumerateArray());
-        Assert.Equal("IN_REVIEW", item.GetProperty("status").GetString());
-        Assert.Equal("PERIOD_LOCKED", item.GetProperty("reason").GetString());
-
-        await api.SetPeriodStatusAsync(s.MonthId, PeriodStatus.Open);
         var unrelated = await ImportAsync(Tx(NewCode(), "05/10/2026", "NV001", "DEPOSIT", 1m));
 
         api.AssertStatus(unrelated, HttpStatusCode.Created);
@@ -296,17 +299,21 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         var s = await ArrangeAsync();
         var code = NewCode();
         api.AssertStatus(await ImportAsync(Tx(code, s.Date, Assignee, s.Product, 1m)), HttpStatusCode.Created);
-        var lockedId = await api.QueryAsync(db => db.EvaluationPeriods
-            .Where(p => p.PeriodType == lockedType && p.StartDate == new DateOnly(s.Year, 1, 1)).Select(p => p.Id).SingleAsync());
+        var lockedId = lockedType == PeriodType.Quarter ? ImportApiFixture.Q4 : ImportApiFixture.Year2026;
         await api.SetPeriodStatusAsync(lockedId, PeriodStatus.Locked);
+        try
+        {
+            var item = SingleItem(await AddCodesAsync(s, code));
 
-        var item = SingleItem(await AddCodesAsync(s, code));
+            Assert.Equal("IN_REVIEW", item.GetProperty("status").GetString());
+            Assert.Equal("PERIOD_LOCKED", item.GetProperty("reason").GetString());
+            Assert.Equal(0m, await ProgressAsync(s.AssigneeTargetId));
+        }
+        finally
+        {
+            await api.SetPeriodStatusAsync(lockedId, PeriodStatus.Open);
+        }
 
-        Assert.Equal("IN_REVIEW", item.GetProperty("status").GetString());
-        Assert.Equal("PERIOD_LOCKED", item.GetProperty("reason").GetString());
-        Assert.Equal(0m, await ProgressAsync(s.AssigneeTargetId));
-
-        await api.SetPeriodStatusAsync(lockedId, PeriodStatus.Open);
         api.AssertStatus(await ImportAsync(Tx(NewCode(), "05/10/2026", "NV001", "DEPOSIT", 1m)), HttpStatusCode.Created);
         Assert.Equal(WorkTransactionStatus.Matched, Assert.Single(await CodesAsync(s)).Status);
         Assert.Equal(1m, await ProgressAsync(s.AssigneeTargetId));
@@ -337,7 +344,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
     [ImportIntegrationFact]
     public async Task C11_TransactionBeforeTheHandover_IsNotMatched()
     {
-        var late = await ArrangeAsync(withHandover: true, handoverAt: new DateTimeOffset(_nextYear + 1, 1, 20, 9, 0, 0, TimeSpan.FromHours(7)));
+        var late = await ArrangeAsync(withHandover: true, handoverAt: new DateTimeOffset(2026, 10, 20, 9, 0, 0, TimeSpan.FromHours(7)));
         var code = NewCode();
         api.AssertStatus(await ImportAsync(Tx(code, late.Date, Assignee, late.Product, 1m)), HttpStatusCode.Created);
         var item = SingleItem(await AddCodesAsync(late, code));
@@ -347,7 +354,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         Assert.Equal(0m, await ProgressAsync(late.AssigneeTargetId));
 
         // Same calendar day in Vietnam (00:30 on the 15th = 17:30 UTC on the 14th) is accepted.
-        var sameDay = await ArrangeAsync(withHandover: true, handoverAt: new DateTimeOffset(_nextYear + 1, 1, 15, 0, 30, 0, TimeSpan.FromHours(7)));
+        var sameDay = await ArrangeAsync(withHandover: true, handoverAt: new DateTimeOffset(2026, 10, 15, 0, 30, 0, TimeSpan.FromHours(7)));
         var sameDayCode = NewCode();
         api.AssertStatus(await ImportAsync(Tx(sameDayCode, sameDay.Date, Assignee, sameDay.Product, 1m)), HttpStatusCode.Created);
         Assert.Equal("MATCHED", SingleItem(await AddCodesAsync(sameDay, sameDayCode)).GetProperty("status").GetString());
@@ -359,7 +366,7 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
     public async Task MultiplierUsesTransactionProgressDateAndKeepsRecordedSnapshot()
     {
         var scenario = await ArrangeAsync();
-        var boundary = new DateOnly(scenario.Year, 1, 15);
+        var boundary = new DateOnly(2026, 10, 15);
         Guid laterMapping = Guid.Empty;
         await api.WithDbAsync(async db =>
         {
@@ -384,8 +391,8 @@ public sealed class TransactionReconcileIntegrationTests(ImportApiFixture api) :
         var onDate = NewCode();
         api.AssertStatus(await AddCodesAsync(scenario, before, onDate), HttpStatusCode.OK);
         api.AssertStatus(await ImportAsync(
-            Tx(before, $"14/01/{scenario.Year}", Assignee, scenario.Product, 1m),
-            Tx(onDate, $"15/01/{scenario.Year}", Assignee, scenario.Product, 1m)), HttpStatusCode.Created);
+            Tx(before, "14/10/2026", Assignee, scenario.Product, 1m),
+            Tx(onDate, "15/10/2026", Assignee, scenario.Product, 1m)), HttpStatusCode.Created);
         var snapshots = await api.QueryAsync(db => db.WorkResultItems
             .Where(item => item.VerifiedWorkResult.WorkTransaction!.WorkId == scenario.WorkId)
             .Select(item => new { item.VerifiedWorkResult.WorkTransaction!.TransactionCode, item.MultiplierApplied })

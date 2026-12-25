@@ -1,9 +1,11 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Import.Parsing;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Common.Import.Template;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.ServiceRatingImport;
 using G54.BLL.Dtos.TransactionImport;
 using G54.DAL;
@@ -34,9 +36,11 @@ public sealed class ServiceRatingImportService(
     private const int MaxTransactionCodeLength = 100;
     private const int MaxCommentLength = 1000;
 
-    public async Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, CancellationToken ct = default)
+    public async Task<ImportBatchDto> ImportAsync(
+        string fileName, Stream excel, Guid userId, ImportCoverageDto? coverage = null, CancellationToken ct = default)
     {
-        var (rows, fields) = ReadRows(excel);
+        await ImportBatchSupport.EnsureCoverageValidAsync(uow, coverage, clock.GetBusinessToday(), ct);
+        var (rows, fields) = ReadRows(excel, coverage);
         var importerEmployeeId = await ImportBatchSupport.ResolveEmployeeIdAsync(uow, userId, ct);
         var employees = await LoadEmployeesAsync(rows, ct);
         var lockedPeriods = await ImportBatchSupport.LoadLockedPeriodsAsync(uow, rows.Where(r => r.Date is not null).Select(r => r.Date!.Value).ToList(), ct);
@@ -46,7 +50,7 @@ public sealed class ServiceRatingImportService(
         for (var attempt = 0; ; attempt++)
         {
             var existing = await LoadExistingAsync(rows, ct);
-            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, rows, fields, employees, lockedPeriods, existing);
+            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, coverage, rows, fields, employees, lockedPeriods, existing);
             await uow.ImportBatches.AddAsync(batch, ct);
             try
             {
@@ -60,6 +64,9 @@ public sealed class ServiceRatingImportService(
             }
         }
     }
+
+    public Task<IReadOnlyList<DepartmentOptionDto>> ListDepartmentsAsync(CancellationToken ct = default) =>
+        ImportBatchSupport.ListDepartmentsAsync(uow, ct);
 
     public Task<PagedResult<ImportBatchDto>> ListBatchesAsync(int page, int pageSize, CancellationToken ct = default) =>
         ImportBatchSupport.ListBatchesAsync(uow, ImportFileType.ServiceRating, page, pageSize, ct);
@@ -87,6 +94,7 @@ public sealed class ServiceRatingImportService(
     private (ImportBatch Batch, List<ImportRowErrorDto> Errors) Build(
         string fileName,
         Guid userId,
+        ImportCoverageDto? coverage,
         List<Row> rows,
         FieldNames fields,
         Dictionary<string, Employee> employees,
@@ -153,7 +161,7 @@ public sealed class ServiceRatingImportService(
             }
         }
 
-        ImportBatchSupport.Complete(batch, batch.ServiceRatings.Count, duplicates, errors);
+        ImportBatchSupport.Complete(batch, batch.ServiceRatings.Count, duplicates, errors, coverage);
         return (batch, errors);
     }
 
@@ -326,11 +334,12 @@ public sealed class ServiceRatingImportService(
             (field, "REQUIRED_FIELD_MISSING", $"'{field}' là bắt buộc nhập.");
     }
 
-    private (List<Row> Rows, FieldNames Fields) ReadRows(Stream excel) => ImportBatchSupport.ReadRows(
+    private (List<Row> Rows, FieldNames Fields) ReadRows(Stream excel, ImportCoverageDto? coverage) => ImportBatchSupport.ReadRows(
         reader,
         excel,
         parameters.Value.ImportMaxRows,
         ServiceRatingImportTemplateProvider.Template,
+        coverage,
         (sheet, headerIndex) =>
         {
             var template = ServiceRatingImportTemplateProvider.Template;

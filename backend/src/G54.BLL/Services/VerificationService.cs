@@ -221,6 +221,7 @@ public sealed partial class VerificationService(
                     submission.Work,
                     submission.SubmitterEmployeeId,
                     ResultSubmissionService.ParseStoredComment(submission.Comment).Metrics,
+                    submission,
                     now,
                     cancellationToken);
             }
@@ -257,7 +258,7 @@ public sealed partial class VerificationService(
                 await transaction.CommitAsync(cancellationToken);
             }
         }
-        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
+        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex) || IsConcurrentLedgerInsert(ex))
         {
             throw new ConflictException("Hồ sơ đã được xử lý đồng thời. Vui lòng tải lại hồ sơ.", ErrorCodes.VerificationInvalidState);
         }
@@ -346,6 +347,21 @@ public sealed partial class VerificationService(
         {
             throw new ForbiddenException("Bạn không có quyền thẩm định kết quả của nhân sự ngoài phạm vi phòng ban được phân quyền.");
         }
+    }
+
+    // KPI-CALC F7: an import reconcile may commit the same daily Actual row or transaction code first. The serializable
+    // snapshot cannot see that commit, so PostgreSQL reports a unique violation; the whole approval rolls back.
+    private static bool IsConcurrentLedgerInsert(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } postgres)
+            {
+                return postgres.ConstraintName is "uq_actual_progress_target_date" or "uq_transaction_event_code";
+            }
+        }
+
+        return false;
     }
 
     private static void ValidateDecisionPayload(SubmitVerificationDecisionDto dto)

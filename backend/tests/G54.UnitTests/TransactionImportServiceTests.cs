@@ -15,7 +15,7 @@ public sealed class TransactionImportServiceTests
     private static readonly string[] Header =
         ["transaction_code", "employee_code", "product_code", "transaction_date", "amount", "denominator", "refer_employee_code"];
 
-    private static (AppDbContext Db, TransactionImportService Service) Create()
+    private static (AppDbContext Db, TransactionImportService Service) Create(TimeProvider? clock = null)
     {
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -60,7 +60,7 @@ public sealed class TransactionImportServiceTests
             new WorkType { Id = Guid.NewGuid(), Code = "WT_CARD", Name = "Card", ProductCode = "CARD", Status = RecordStatus.Active },
             new WorkType { Id = Guid.NewGuid(), Code = "WT_LOAN", Name = "Loan", ProductCode = "LOAN", Status = RecordStatus.Active });
         db.SaveChanges();
-        return (db, new TransactionImportService(new UnitOfWork(db), TimeProvider.System, new G54.BLL.Common.Import.Reading.ClosedXmlSheetReader(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions())));
+        return (db, new TransactionImportService(new UnitOfWork(db), clock ?? TimeProvider.System, new G54.BLL.Common.Import.Reading.ClosedXmlSheetReader(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions())));
     }
 
     private static MemoryStream Workbook(string[] header, params object?[][] rows)
@@ -315,7 +315,8 @@ public sealed class TransactionImportServiceTests
     public async Task Import_MonthOrParentLock_RejectsOnlyTheAffectedRow(
         PeriodType type, PeriodStatus status, bool hardLocked)
     {
-        var (db, service) = Create();
+        // The open row is dated 01/01/2027; pin the business date after it so P3D-03 does not reject it as future.
+        var (db, service) = Create(new FixedTime(new DateTimeOffset(2027, 1, 15, 3, 0, 0, TimeSpan.Zero)));
         var period = Period(status,
             new DateOnly(2026, type == PeriodType.Year ? 1 : type == PeriodType.Quarter ? 10 : 11, 1),
             type == PeriodType.Month ? new DateOnly(2026, 11, 30) : new DateOnly(2026, 12, 31));
@@ -438,5 +439,10 @@ public sealed class TransactionImportServiceTests
 
             return base.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

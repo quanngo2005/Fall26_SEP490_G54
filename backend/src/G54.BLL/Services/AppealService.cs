@@ -1293,7 +1293,7 @@ public sealed partial class AppealService(
 
         try
         {
-            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, cancellationToken);
+            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, time, cancellationToken);
         }
         catch (AppException ex) when (ex.ErrorCode is ErrorCodes.KpiAlreadyContributed or ErrorCodes.KpiTargetNotAssigned or ErrorCodes.MetricTypeMismatch)
         {

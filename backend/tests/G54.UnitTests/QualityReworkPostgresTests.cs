@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Quality;
 using G54.BLL.Dtos.RiskEvent;
@@ -238,6 +239,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
             UpdatedAt = now,
+            EvidenceDate = TimeProvider.System.GetBusinessToday(), // KPI-CALC F2 (P3R-01)
         };
         db.ResultSubmissions.Add(submission);
         await db.SaveChangesAsync();
