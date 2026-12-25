@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ClosedXML.Excel;
 using G54.BLL.Common;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
 // KPI-CALC spec Â§1, Â§4, Â§9, Â§11.1 and Â§11.2 / T05, P0-05/P0-09 (Phase 2).
@@ -306,10 +307,12 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         await service.ApproveProfileAsync(first.Id);
         var approvedAt = Assert.IsType<DateTimeOffset>((await ReadAsync(first.Id)).ApprovedAt);
         Assert.InRange(approvedAt, before, DateTimeOffset.UtcNow);
-        await service.ChangeStatusAsync(first.Id, new() { Status = "INACTIVE" });
+        // KPI-CALC P2R-05: an approved version is immutable, its status included; only a newer approved version supersedes it.
+        var statusChange = await Assert.ThrowsAsync<ConflictException>(
+            () => service.ChangeStatusAsync(first.Id, new() { Status = "INACTIVE" }));
+        Assert.Equal(ErrorCodes.EvaluationProfileImmutable, statusChange.ErrorCode);
         Assert.Equal(approvedAt, (await ReadAsync(first.Id)).ApprovedAt);
         await Assert.ThrowsAsync<ConflictException>(() => service.RemoveItemAsync(first.Id, first.Items[0].Id));
-        await service.ChangeStatusAsync(first.Id, new() { Status = "ACTIVE" });
         Assert.Equal(approvedAt, (await ReadAsync(first.Id)).ApprovedAt);
 
         var next = await service.CreateProfileAsync(input with { EffectiveFrom = nextEffectiveFrom, EffectiveTo = null });
