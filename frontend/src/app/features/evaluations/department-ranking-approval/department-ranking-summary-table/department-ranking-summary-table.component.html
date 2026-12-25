@@ -49,9 +49,11 @@
       </tr>
     </thead>
     <tbody>
-      @for (item of items(); track item.emp.employeeId; let idx = $index) {
+      @for (item of items(); track item.emp.employeeId) {
         <tr>
-          <td class="col-idx font-mono">{{idx + 1}}</td>
+          <td class="col-idx font-mono" [title]="item.emp.rankExclusionReason ?? ''">
+            {{item.emp.rank ?? localization.evaluations.emptyValue}}
+          </td>
           <td>
             <div class="staff-cell">
               <button
@@ -93,6 +95,15 @@
               @default {
                 <app-status-badge tone="neutral">{{statusLabels().notStarted}}</app-status-badge>
               }
+            }
+            @if (item.emp.isStale) {
+              <app-status-badge tone="warning">{{localization.evaluations.lifecycle.flagStale}}</app-status-badge>
+            }
+            @if (item.emp.isCalibrationOutdated) {
+              <app-status-badge tone="warning">{{localization.evaluations.lifecycle.flagCalibrationOutdated}}</app-status-badge>
+            }
+            @if (item.emp.isUnpublishedAtLock) {
+              <app-status-badge tone="neutral">{{localization.evaluations.lifecycle.flagUnpublishedAtLock}}</app-status-badge>
             }
           </td>
           <td class="center-col target-col font-mono" [title]="targetLabel()">
@@ -146,13 +157,16 @@
             </div>
           </td>
           <td class="center-col">
-            <span [class]="tierBadgeClass(item.emp.proposedTier)">
+            <span
+              [class]="tierBadgeClass(item.emp.proposedTier)"
+              [title]="tierExplanation(item.emp)"
+            >
               {{item.emp.proposedTier || '-'}}
             </span>
           </td>
           <td class="center-col">
             @if (isSubmitted()) {
-              @if (adjusting() && !locked()) {
+              @if (adjusting() && !locked() && item.canAdjust) {
                 <select
                   class="tier-select"
                   [value]="item.draftTier"

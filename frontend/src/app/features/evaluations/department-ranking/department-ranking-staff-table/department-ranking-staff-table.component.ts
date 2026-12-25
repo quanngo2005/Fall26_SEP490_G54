@@ -7,6 +7,7 @@ import {
 } from '../../../../core/evaluation.models';
 import { LocalizedComponent } from '../../../../core/i18n/localized.component';
 import { StatusBadgeComponent } from '../../../../shared/ui';
+import { allowedCalibrationTiers, TIER_ORDER } from '../../evaluation-lifecycle.utils';
 
 export type ScoreOrder = 'desc' | 'asc';
 
@@ -66,7 +67,6 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   readonly reasonChange = output<{ row: RankingBoardStaffRow; reason: string }>();
   readonly openEmployee = output<RankingBoardStaffRow>();
 
-  readonly tierOptions: RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
   readonly editingReasonItem = signal<StaffTableRow | null>(null);
   readonly reasonDraft = signal<string>('');
 
@@ -189,6 +189,34 @@ export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
       C: 5,
     };
     return rankOrder[tier] < rankOrder[row.maxAllowedTier];
+  }
+
+  /** Tiers the calibration may pick; the current tier stays listed (disabled) when it is outside them. */
+  tierOptionsFor(item: StaffTableRow): RankingTierCode[] {
+    const allowed = this.allowedTiers(item.row);
+    const current = item.finalTier;
+    return current && !allowed.includes(current)
+      ? TIER_ORDER.filter((tier) => tier === current || allowed.includes(tier))
+      : allowed;
+  }
+
+  isTierAllowed(row: RankingBoardStaffRow, tier: RankingTierCode): boolean {
+    return this.allowedTiers(row).includes(tier);
+  }
+
+  /** Score tier, cap, system tier and calibrated tier, then why the focus gate is pending. */
+  tierExplanation(row: RankingBoardStaffRow): string {
+    const explanation = this.i18n.translate('evaluations.lifecycle.tierExplain', {
+      score: row.scoreTier ?? this.emptyValue,
+      cap: row.tierCap ?? this.emptyValue,
+      system: row.systemTier ?? this.emptyValue,
+      final: row.finalTier ?? this.emptyValue,
+    });
+    return row.focusPendingReason ? `${explanation}\n${row.focusPendingReason}` : explanation;
+  }
+
+  private allowedTiers(row: RankingBoardStaffRow): RankingTierCode[] {
+    return allowedCalibrationTiers(row.systemTier, row.tierCap ?? row.maxAllowedTier);
   }
 
   focusGateTooltip(row: RankingBoardStaffRow): string {

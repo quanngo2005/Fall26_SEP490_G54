@@ -422,28 +422,50 @@
       },
       "unitDashboard": {
         "period": {
-          "MONTH": "Tháng {index}/{year}"
+          "MONTH": "Tháng {index}/{year}",
+          "QUARTER": "Quý {index}/{year}",
+          "YEAR": "Năm {year}"
         },
         "risk": "có nguy cơ",
+        "focus": "Trọng tâm",
+        "points": "{score} điểm",
+        "blocked": "{count} KPI chưa phân loại được nên không nằm trong danh sách này.",
+        "comparison": "So sánh phòng và PGD",
         "unit": "Đơn vị",
         "progress": "Tiến độ KPI",
         "source": {
           "SERVICE_RATING": "Đánh giá dịch vụ"
         },
+        "allocation": "Tình trạng giao chỉ tiêu",
+        "difference": "Chênh lệch",
+        "approvals": "Phê duyệt · {count}",
         "queue": {
           "notMatched": "Kết quả không khớp giao dịch",
           "appeals": "Khiếu nại chờ trưởng phòng",
-          "inReview": "Kết quả chờ đối soát"
+          "inReview": "Kết quả chờ đối soát",
+          "returned": "Kết quả đã trả lại cán bộ",
+          "rankings": "Xếp hạng phòng ban",
+          "campaigns": "Chiến dịch",
+          "kpis": "Định nghĩa KPI"
         },
+        "locked": "Đã khóa",
         "planStatus": {
-          "DRAFT": "Bản nháp"
+          "DRAFT": "Bản nháp",
+          "ACTIVE": "Đang áp dụng",
+          "CLOSED": "Đã đóng"
         },
         "versionStatus": {
           "DRAFT": "Bản nháp"
         },
+        "ranking": "Đánh giá và xếp hạng",
+        "averageScore": "Điểm bình quân phòng",
+        "tiers": "Phân bố hạng",
         "back": "Quay lại",
         "samples": "Số mẫu",
+        "ledger": "Giao dịch đã ghi nhận",
         "day": "Ngày",
+        "weight": "Trọng số",
+        "rate": "Tỷ lệ đạt",
         "total": "Tổng"
       },
       "salesDashboard": {
@@ -573,6 +595,7 @@
           "ON_TRACK": "Đúng tiến độ",
           "SLOW": "Hơi chậm",
           "AT_RISK": "Có nguy cơ",
+          "NOT_STARTED": "Chưa bắt đầu",
           "NO_DATA": "Chưa có dữ liệu",
           "NO_TARGET": "Chưa giao chỉ tiêu"
         },
@@ -1449,7 +1472,7 @@
           "loadingEmployees": "Đang tải danh sách nhân viên...",
           "errors": {
             "employee": "Vui lòng chọn nhân viên.",
-            "occurredAt": "Vui lòng nhập ngày vi phạm, không được ở tương lai.",
+            "occurredAt": "Vui lòng nhập ngày vi phạm.",
             "type": "Vui lòng chọn loại vi phạm.",
             "severity": "Vui lòng chọn mức độ.",
             "penalty": "Điểm phạt phải lớn hơn 0 và không quá 100.",
@@ -3719,7 +3742,8 @@
             "endedValue": "{date} · không điều chỉnh",
             "changed": "KPI đã thay đổi",
             "balanced": "KPI cân đối",
-            "people": "Nhân viên thay đổi KH"
+            "people": "Nhân viên thay đổi KH",
+            "other": "Chưa kết luận"
           },
           "status": {
             "DONE": "Hoàn thành",
@@ -4847,6 +4871,7 @@
           "bulkCalculateError": "Không thể chốt số tự động. Vui lòng thử lại.",
           "publishNumbers": "Chốt số liệu",
           "publishNumbersSuccess": "Đã chốt số liệu và mở thời gian khiếu nại {days} ngày.",
+          "publishNumbersUnchanged": "Không có kết quả mới cần công bố. Hạn khiếu nại giữ nguyên.",
           "publishNumbersError": "Không thể chốt số liệu. Vui lòng thử lại.",
           "focusOverrideWarning": "Nhân sự chưa đạt đủ chỉ tiêu trọng tâm ({met}/{total}); bắt buộc nhập lý do nếu xếp hạng A1/A2.",
           "badgePip": "Cần cải thiện",
@@ -5149,13 +5174,6 @@
           "rejectReasonMinLength": "Lý do trả về phải có ít nhất 10 ký tự.",
           "rejectModalCancel": "Hủy",
           "rejectModalConfirm": "Xác nhận trả về",
-          "approveModalTitle": "Phê duyệt xếp hạng phòng ban",
-          "approveModalMessage": "Bạn có chắc chắn muốn phê duyệt kết quả xếp hạng của phòng ban này không?",
-          "approveModalNoteLabel": "Ghi chú phê duyệt (không bắt buộc)",
-          "approveModalNotePlaceholder": "Nhập ghi chú phê duyệt...",
-          "approveModalCancel": "Hủy",
-          "approveModalConfirm": "Xác nhận duyệt",
-          "approveSuccess": "Đã phê duyệt kết quả xếp hạng phòng ban thành công.",
           "rejectSuccess": "Đã trả hồ sơ về Trưởng phòng để hiệu chuẩn lại.",
           "tabHiddenSuffix": "ẩn",
           "colIndex": "#",
@@ -5173,7 +5191,7 @@
           "emptyDepartments": "Không có phòng ban nào trong kỳ này.",
           "errorLoad": "Không thể tải dữ liệu xếp hạng phòng ban.",
           "btnPublishPeriod": "Công bố kết quả kỳ",
-          "publishPeriodSuccess": "Đã công bố kết quả kỳ. Giám đốc chi nhánh vẫn có thể điều chỉnh trước khi Đóng kỳ.",
+          "publishPeriodSuccess": "Đã công bố kết quả của kỳ. Kết quả đã công bố không sửa được nữa.",
           "btnClosePeriod": "Đóng kỳ (Khóa cứng)",
           "closePeriodConfirm": "Đóng kỳ sẽ khóa cứng toàn bộ dữ liệu thành bản ghi tĩnh và không thể chỉnh sửa nữa. Tiếp tục?",
           "staticLockedNotice": "Kỳ đánh giá đã Đóng/Khóa cứng — mọi dữ liệu đang ở chế độ tĩnh (chỉ xem & xuất Excel).",
@@ -5191,7 +5209,7 @@
           "toleranceLabel": "Ngưỡng chênh lệch cho phép (±%)",
           "btnSendRatioConfig": "Gửi tỷ lệ cho các phòng",
           "ratioConfigSaveSuccess": "Đã gửi tỷ lệ xếp hạng chuẩn và ngưỡng chênh lệch cho các phòng ban.",
-          "departmentDeviationReasonBanner": "Giải trình lệch tỷ lệ từ Trưởng phòng ({tiers}):",
+          "departmentDeviationReasonBanner": "Giải trình lệch tỷ lệ từ Trưởng phòng{tiers}:",
           "ratioSumError": "Tổng tỷ lệ các hạng A1..C không được vượt quá 100%.",
           "rankingSettingsTitle": "Cài đặt xếp hạng",
           "systemNotificationsTitle": "Thông báo hệ thống",
@@ -5215,6 +5233,32 @@
           "allocationRangeError": "Số lượng phân bổ mỗi hạng phải từ 0 đến 100.",
           "colRatio": "Tỷ lệ",
           "toleranceRangeError": "Ngưỡng chênh lệch cho phép phải từ 5% đến 10%."
+        },
+        "lifecycle": {
+          "flagStale": "Điểm cũ, cần tính lại",
+          "flagCalibrationOutdated": "Hiệu chỉnh cũ, cần xem lại",
+          "flagUnpublishedAtLock": "Chưa công bố khi khóa",
+          "flagPublished": "Đã công bố",
+          "publishedNotice": "Kết quả kỳ đã công bố. Loại và lý do hiệu chỉnh không sửa được nữa.",
+          "tierExplain": "Loại theo điểm: {score} · Trần: {cap} · Loại hệ thống: {system} · Loại hiệu chỉnh: {final}",
+          "autoLockAt": "Kỳ tự khóa lúc {time}",
+          "blockersTitle": "Nhân sự còn vướng",
+          "scoreBlockersTitle": "Chưa có tổng điểm chính thức vì:",
+          "scoreBlockerMissingTarget": "{group} · {kpi}: chưa có chỉ tiêu",
+          "scoreBlockerMissingSource": "{group} · {kpi}: chưa có dữ liệu nguồn",
+          "scoreBlockerPartial": "{group} · {kpi}: dữ liệu nguồn chưa đủ",
+          "scoreBlockerGroupNotApplicable": "{group}: không KPI nào của nhóm áp dụng cho kỳ này",
+          "scoreBlockerGroupNotScored": "{group}: nhóm chưa được chấm điểm",
+          "scoreBlockerOther": "{group}: {code}",
+          "unpublishedAtLockNotice": "Kỳ đã khóa khi kết quả của bạn chưa được công bố, nên không có loại và hạng chính thức.",
+          "postLockException": "Ngoại lệ sau khóa kỳ",
+          "confirmedPenalty": "Mức phạt đã chốt",
+          "penaltySource": "Nguồn mức phạt",
+          "penaltySourceEVENT": "Nhập trên sự kiện",
+          "penaltySourcePARAM": "Tham số hệ thống",
+          "penaltySourceDEFAULT": "Mặc định của hệ thống",
+          "penaltySourceLEGACY": "Dữ liệu cũ",
+          "noticeAwaitingPublish": "Kết quả đã được duyệt, đang chờ chi nhánh công bố."
         }
       },
       "evaluationForm": {
@@ -6065,11 +6109,9 @@
         "periodSelectorAria": "Chọn kỳ đánh giá",
         "appealButton": "Kháng nghị",
         "cardTotalScore": "Điểm PE",
-        "cardTotalScoreTrend": "↑ {diff} so với {prevPeriod} ({prevScore})",
-        "cardTotalScoreTrendDown": "↓ {diff} so với {prevPeriod} ({prevScore})",
         "cardTier": "Xếp hạng",
         "cardRanking": "Xếp hạng trong phòng",
-        "cardRankingDetail": "{rank} / {total} {roleName} trong phòng",
+        "cardRankingDetail": "{rank} / {total} trong phòng",
         "colCriteriaGroup": "TIÊU CHÍ",
         "colTarget": "MỤC TIÊU",
         "colActual": "ĐẠT",
@@ -7945,28 +7987,50 @@
       },
       "unitDashboard": {
         "period": {
-          "MONTH": "Month {index}/{year}"
+          "MONTH": "Month {index}/{year}",
+          "QUARTER": "Quarter {index}/{year}",
+          "YEAR": "Year {year}"
         },
         "risk": "at risk",
+        "focus": "Focus",
+        "points": "{score} points",
+        "blocked": "{count} KPIs could not be classified, so they are not in this list.",
+        "comparison": "Departments and transaction offices",
         "unit": "Unit",
         "progress": "KPI progress",
         "source": {
           "SERVICE_RATING": "Service rating"
         },
+        "allocation": "Target allocation",
+        "difference": "Difference",
+        "approvals": "Approvals · {count}",
         "queue": {
           "notMatched": "Results that match no transaction",
           "appeals": "Appeals waiting for the manager",
-          "inReview": "Results waiting for reconciliation"
+          "inReview": "Results waiting for reconciliation",
+          "returned": "Results returned to officers",
+          "rankings": "Department rankings",
+          "campaigns": "Campaigns",
+          "kpis": "KPI definitions"
         },
+        "locked": "Locked",
         "planStatus": {
-          "DRAFT": "Draft"
+          "DRAFT": "Draft",
+          "ACTIVE": "In effect",
+          "CLOSED": "Closed"
         },
         "versionStatus": {
           "DRAFT": "Draft"
         },
+        "ranking": "Evaluation and ranking",
+        "averageScore": "Department average score",
+        "tiers": "Ranking tiers",
         "back": "Back",
         "samples": "Samples",
+        "ledger": "Recorded transactions",
         "day": "Date",
+        "weight": "Weight",
+        "rate": "Achievement",
         "total": "Total"
       },
       "salesDashboard": {
@@ -8096,6 +8160,7 @@
           "ON_TRACK": "On track",
           "SLOW": "Slow",
           "AT_RISK": "At risk",
+          "NOT_STARTED": "Not started",
           "NO_DATA": "No data",
           "NO_TARGET": "No target assigned"
         },
@@ -10597,7 +10662,8 @@
             "endedValue": "{date} · no changes",
             "changed": "KPIs changed",
             "balanced": "KPIs balanced",
-            "people": "Employees with a new plan"
+            "people": "Employees with a new plan",
+            "other": "No conclusion"
           },
           "status": {
             "DONE": "Achieved",
@@ -11571,6 +11637,7 @@
           "bulkCalculateError": "Could not auto-lock scores. Please try again.",
           "publishNumbers": "Publish locked numbers",
           "publishNumbersSuccess": "Published locked numbers and opened the {days}-day appeal window.",
+          "publishNumbersUnchanged": "No new results to publish. The appeal deadlines stay the same.",
           "publishNumbersError": "Could not publish locked numbers. Please try again.",
           "focusOverrideWarning": "Warning: employee has not met all period focus KPIs ({met}/{total}); a reason is required for A1/A2.",
           "badgePip": "PIP",
@@ -11873,13 +11940,6 @@
           "rejectReasonMinLength": "Rejection reason must be at least 10 characters long.",
           "rejectModalCancel": "Cancel",
           "rejectModalConfirm": "Confirm Return",
-          "approveModalTitle": "Approve Department Ranking",
-          "approveModalMessage": "Are you sure you want to approve this department's ranking proposal?",
-          "approveModalNoteLabel": "Approval note (optional)",
-          "approveModalNotePlaceholder": "Enter approval note...",
-          "approveModalCancel": "Cancel",
-          "approveModalConfirm": "Confirm Approval",
-          "approveSuccess": "Department ranking approved successfully.",
           "rejectSuccess": "Returned to Department Manager for re-calibration successfully.",
           "tabHiddenSuffix": "hidden",
           "colIndex": "#",
@@ -11897,7 +11957,7 @@
           "emptyDepartments": "No departments found for this period.",
           "errorLoad": "Failed to load department ranking data.",
           "btnPublishPeriod": "Publish Period (Final)",
-          "publishPeriodSuccess": "Period published to Final. BM may still adjust rankings before closing.",
+          "publishPeriodSuccess": "Period results published. Published results can no longer be edited.",
           "btnClosePeriod": "Close Period (Hard-Lock)",
           "closePeriodConfirm": "Closing the period will freeze all records as static snapshots and lock all edits. Continue?",
           "staticLockedNotice": "Period is Closed/Hard-Locked — all records are static snapshots (view & Excel export only).",
@@ -11915,7 +11975,7 @@
           "toleranceLabel": "Allowed deviation tolerance (±%)",
           "btnSendRatioConfig": "Send ratio policy to departments",
           "ratioConfigSaveSuccess": "Branch-wide tier ratios and deviation tolerance sent to departments.",
-          "departmentDeviationReasonBanner": "DM deviation justification ({tiers}):",
+          "departmentDeviationReasonBanner": "DM deviation justification{tiers}:",
           "ratioSumError": "Total ratio percentages across A1..C cannot exceed 100%.",
           "rankingSettingsTitle": "Ranking Settings",
           "systemNotificationsTitle": "System Notifications",
@@ -11939,6 +11999,32 @@
           "allocationRangeError": "Allocation count per tier must be between 0 and 100.",
           "colRatio": "Ratio",
           "toleranceRangeError": "Allowed deviation tolerance must be between 5% and 10%."
+        },
+        "lifecycle": {
+          "flagStale": "Score out of date, recalculate",
+          "flagCalibrationOutdated": "Calibration out of date, review it",
+          "flagUnpublishedAtLock": "Not published at lock",
+          "flagPublished": "Published",
+          "publishedNotice": "The period results are published. Tiers and calibration reasons can no longer be changed.",
+          "tierExplain": "Score tier: {score} · Cap: {cap} · System tier: {system} · Calibrated tier: {final}",
+          "autoLockAt": "The period locks automatically at {time}",
+          "blockersTitle": "Employees still blocking",
+          "scoreBlockersTitle": "No official total yet because:",
+          "scoreBlockerMissingTarget": "{group} · {kpi}: no target set",
+          "scoreBlockerMissingSource": "{group} · {kpi}: no source data",
+          "scoreBlockerPartial": "{group} · {kpi}: source data incomplete",
+          "scoreBlockerGroupNotApplicable": "{group}: no KPI of this group applies to the period",
+          "scoreBlockerGroupNotScored": "{group}: group not scored yet",
+          "scoreBlockerOther": "{group}: {code}",
+          "unpublishedAtLockNotice": "The period locked before your result was published, so there is no official tier or rank.",
+          "postLockException": "Post-lock exception",
+          "confirmedPenalty": "Confirmed penalty",
+          "penaltySource": "Penalty source",
+          "penaltySourceEVENT": "Entered on the event",
+          "penaltySourcePARAM": "System parameter",
+          "penaltySourceDEFAULT": "System default",
+          "penaltySourceLEGACY": "Legacy data",
+          "noticeAwaitingPublish": "Your result is approved and is waiting for the branch to publish it."
         }
       },
       "evaluationForm": {
@@ -12319,7 +12405,7 @@
           "loadingEmployees": "Loading employees...",
           "errors": {
             "employee": "Please select an employee.",
-            "occurredAt": "Please enter the violation date; it cannot be in the future.",
+            "occurredAt": "Please enter the violation date.",
             "type": "Please select a violation type.",
             "severity": "Please select a severity.",
             "penalty": "The penalty must be greater than 0 and at most 100.",
@@ -13434,11 +13520,9 @@
         "periodSelectorAria": "Select evaluation period",
         "appealButton": "Appeal",
         "cardTotalScore": "Total PE Score",
-        "cardTotalScoreTrend": "↑ {diff} vs {prevPeriod} ({prevScore})",
-        "cardTotalScoreTrendDown": "↓ {diff} vs {prevPeriod} ({prevScore})",
         "cardTier": "Tier",
         "cardRanking": "Department rank",
-        "cardRankingDetail": "{rank} / {total} {roleName} in department",
+        "cardRankingDetail": "{rank} / {total} in department",
         "colCriteriaGroup": "CRITERIA",
         "colTarget": "TARGET",
         "colActual": "ACTUAL",

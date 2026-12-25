@@ -27,6 +27,7 @@ import { AppDatePipe } from '../../shared/pipes';
 import { displayBytes } from '../../shared/ui/display';
 import { openBlob } from '../appeals/appeal-display';
 import { MIN_REVERSAL_REASON, riskErrorKey } from './risk-event-display';
+import { penaltySourceKind } from '../evaluations/evaluation-lifecycle.utils';
 
 /** What the drawer changed, so the list can refresh and say so. */
 export interface RiskEventChange {
@@ -247,6 +248,12 @@ export class RiskEventDrawerComponent extends LocalizedComponent {
     return this.i18n.translate('riskEvents.drawer.penaltyValue', {
       points: this.i18n.formatNumber(points),
     });
+  }
+
+  /** Where the confirmed penalty came from; null before confirmation or for an unknown source. */
+  protected penaltySourceText(): string | null {
+    const kind = penaltySourceKind(this.details()?.penaltySource);
+    return kind ? this.localization.evaluations.lifecycle[`penaltySource${kind}`] : null;
   }
 
   protected periodText(): string {

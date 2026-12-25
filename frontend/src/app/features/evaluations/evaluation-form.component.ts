@@ -37,6 +37,14 @@ type PeriodTypeFilter = 'YEAR' | 'QUARTER' | 'MONTH';
 
 const PERIOD_TYPES: readonly PeriodTypeFilter[] = ['YEAR', 'QUARTER', 'MONTH'];
 
+const SCORE_BLOCKER_KEYS: Record<string, string> = {
+  MISSING_TARGET: 'scoreBlockerMissingTarget',
+  MISSING_SOURCE: 'scoreBlockerMissingSource',
+  PARTIAL: 'scoreBlockerPartial',
+  GROUP_NOT_APPLICABLE: 'scoreBlockerGroupNotApplicable',
+  GROUP_NOT_SCORED: 'scoreBlockerGroupNotScored',
+};
+
 @Component({
   selector: 'app-evaluation-form',
   standalone: true,
@@ -272,6 +280,19 @@ export class EvaluationFormComponent extends LocalizedComponent {
         })
       : '';
   });
+
+  /** Why the total is held back (P5D-04), one plain sentence per blocker. */
+  readonly scoreBlockerLines = computed<string[]>(() =>
+    (this.form()?.summary.blockers ?? []).map((blocker) => {
+      const params = {
+        group: blocker.groupName,
+        kpi: blocker.kpiName ?? blocker.kpiCode ?? this.localization.evaluations.emptyValue,
+        code: blocker.code,
+      };
+      const key = SCORE_BLOCKER_KEYS[blocker.code] ?? 'scoreBlockerOther';
+      return this.i18n.translate(`evaluations.lifecycle.${key}`, params);
+    }),
+  );
 
   readonly tierText = computed(() => {
     const tier = this.form()?.currentEvaluation.finalTierCode;

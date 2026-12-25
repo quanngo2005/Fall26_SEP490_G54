@@ -58,7 +58,6 @@
             id="risk-date"
             class="input"
             type="date"
-            [max]="maxDate"
             [ngModel]="occurredOn()"
             (ngModelChange)="occurredOn.set($event)"
             [class.invalid]="showValidation() && !dateValid()"

@@ -4,10 +4,6 @@ import { map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
 import {
-  EvaluationFlowRequest,
-  EvaluationFlowResult,
-  FinalizeEvaluationResult,
-  ReturnEvaluationRequest,
   ApproveDepartmentRankingRequest,
   BranchApprovalOverview,
   BranchEvaluationPeriodsOverview,
@@ -19,8 +15,6 @@ import {
   EvaluationFormModel,
   EvaluationPeriodOption,
   EvaluationResult,
-  FinalizePeriodRequest,
-  FinalizePeriodResult,
   PersonalCriteriaLedgerItem,
   PersonalEvaluationView,
   RankingBoardOverview,
@@ -94,12 +88,6 @@ export class EvaluationService {
 
     return this.http
       .get<ApiResponse<BranchEvaluationPeriodsOverview>>(`${this.url}/branch-periods`, { params })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  finalize(request: FinalizePeriodRequest): Observable<FinalizePeriodResult> {
-    return this.http
-      .post<ApiResponse<FinalizePeriodResult>>(`${this.url}/approvals/finalize`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -287,24 +275,6 @@ export class EvaluationService {
     }
     return this.http
       .get<ApiResponse<PersonalEvaluationView>>(`${this.url}/personal`, { params })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  submitToBranch(request: EvaluationFlowRequest): Observable<EvaluationFlowResult> {
-    return this.http
-      .post<ApiResponse<EvaluationFlowResult>>(`${this.url}/submit-to-branch`, request)
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  returnToCalculated(request: ReturnEvaluationRequest): Observable<EvaluationFlowResult> {
-    return this.http
-      .post<ApiResponse<EvaluationFlowResult>>(`${this.url}/return-to-calculated`, request)
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  finalizeEvaluation(request: EvaluationFlowRequest): Observable<FinalizeEvaluationResult> {
-    return this.http
-      .post<ApiResponse<FinalizeEvaluationResult>>(`${this.url}/finalize`, request)
       .pipe(map((response) => this.unwrap(response)));
   }
 

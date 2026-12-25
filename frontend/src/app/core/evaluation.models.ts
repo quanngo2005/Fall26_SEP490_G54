@@ -116,6 +116,35 @@ export interface EvaluationCalculationSummary {
   totalRiskPenalty: number;
   totalScore: number | null;
   weightedScore: number | null;
+  /** Why the total is held back (P5D-04); empty or missing when it is official. */
+  blockers?: ScoreBlocker[] | null;
+}
+
+/** `ScoreBlockerDto`: MISSING_TARGET, MISSING_SOURCE or PARTIAL for one KPI, or a group code with null KPI fields. */
+export interface ScoreBlocker {
+  code: string;
+  groupName: string;
+  kpiCode: string | null;
+  kpiName: string | null;
+}
+
+/** `EvaluationBlockerDto` of EVALUATION_LIFECYCLE_CONTRACT §4: one employee holding back approval or publishing. */
+export interface EvaluationBlocker {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentId: string;
+  departmentName: string;
+  code: string;
+  message: string;
+}
+
+/** Lifecycle flags of EVALUATION_LIFECYCLE_CONTRACT §3 on calibration and ranking-board rows. */
+export interface EvaluationLifecycleFlags {
+  isCalibrationOutdated?: boolean;
+  isStale?: boolean;
+  isPublished?: boolean;
+  isUnpublishedAtLock?: boolean;
 }
 
 export interface PerformanceEvaluationState {
@@ -136,7 +165,8 @@ export interface PerformanceEvaluationState {
 export interface PreviousPeriodSummary {
   periodCode: string;
   totalScore: number;
-  tier: string;
+  /** Null until that period is published (EVALUATION_CONTRACT). */
+  tier: string | null;
   /** Null when the current total is not available. */
   scoreDifference: number | null;
 }
@@ -239,20 +269,6 @@ export interface BranchEvaluationPeriodsOverview {
   periods: BranchEvaluationPeriodItem[];
 }
 
-export interface FinalizePeriodRequest {
-  periodId: string;
-  signatureToken?: string | null;
-  approvalComments?: string | null;
-}
-
-export interface FinalizePeriodResult {
-  periodId: string;
-  periodStatus: string;
-  finalizedAt: string;
-  totalEvaluationsFinalized: number;
-  message: string;
-}
-
 export interface DepartmentApprovalSummary {
   departmentId: string;
   departmentCode: string;
@@ -296,9 +312,12 @@ export interface BranchApprovalOverview {
   totalDmEmployees?: number;
   rankedDmCount?: number;
   canPublish?: boolean;
-  canClosePeriod?: boolean;
   publishBlockers?: string[];
-  closeBlockers?: string[];
+  /** Shown to the branch manager, never blocks the publication. */
+  publishWarnings?: string[];
+  /** When the system locks the period (ISO 8601 with offset). */
+  autoLockAt?: string | null;
+  blockers?: EvaluationBlocker[] | null;
 }
 
 export interface PeriodTierRatioSet {
@@ -373,8 +392,9 @@ export interface RankingBoardRiskEvent {
   severity: string;
 }
 
-export interface RankingBoardStaffRow {
-  rank: number;
+/** `rank` is the official rank: shared on a tie (1-2-2-4), null when not ranked; the screen sort never changes it. */
+export interface RankingBoardStaffRow extends EvaluationLifecycleFlags {
+  rank: number | null;
   employeeId: string;
   employeeCode: string;
   fullName: string;
@@ -400,6 +420,10 @@ export interface RankingBoardStaffRow {
   isOnPip?: boolean;
   isDepartmentManager?: boolean;
   numbersPublishedAt?: string | null;
+  scoreTier?: RankingTierCode | null;
+  tierCap?: RankingTierCode | null;
+  rankExclusionReason?: string | null;
+  focusPendingReason?: string | null;
 }
 
 export interface FocusKpiSummary {
@@ -522,7 +546,7 @@ export interface RankingBoardSendResult {
   message: string;
 }
 
-export interface CalibrationEmployeeRow {
+export interface CalibrationEmployeeRow extends EvaluationLifecycleFlags {
   employeeId: string;
   employeeCode: string;
   fullName: string;
@@ -549,6 +573,9 @@ export interface CalibrationEmployeeRow {
   isOnPip?: boolean;
   isDepartmentManager?: boolean;
   numbersPublishedAt?: string | null;
+  scoreTier?: string | null;
+  tierCap?: string | null;
+  rankExclusionReason?: string | null;
 }
 
 export interface CalibrationQuota {
@@ -670,26 +697,9 @@ export interface PersonalEvaluationView {
   isStaticSnapshot?: boolean;
   numbersPublishedAt?: string | null;
   appealWindowDays?: number;
-}
-
-export interface EvaluationFlowRequest {
-  employeeId: string;
-  periodId: string;
-}
-
-export interface ReturnEvaluationRequest extends EvaluationFlowRequest {
-  reason: string;
-}
-
-export interface EvaluationFlowResult {
-  evaluationId: string;
-  status: PerformanceEvaluationStatus;
-  message: string;
-}
-
-export interface FinalizeEvaluationResult extends EvaluationFlowResult {
-  finalTierCode: string;
-  finalizedAt: string;
+  isPublished?: boolean;
+  isUnpublishedAtLock?: boolean;
+  autoLockAt?: string | null;
 }
 
 export interface PersonalCriteriaLedgerItem {

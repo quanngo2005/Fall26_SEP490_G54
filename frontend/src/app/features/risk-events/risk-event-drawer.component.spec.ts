@@ -122,6 +122,28 @@ describe('RiskEventDrawerComponent', () => {
     expect(body).toContain('Đã ghi');
   });
 
+  it('shows the confirmed penalty and where it came from', () => {
+    const fixture = open(
+      details({
+        item: item({ status: 'CONFIRMED', penaltyPoints: 4 }),
+        confirmedAt: '2026-10-24T03:00:00Z',
+        confirmedByName: 'Lê Văn Kiểm',
+        penaltySource: 'PARAM:riskPenaltyMedium@2026-10-01T00:00:00.000000Z',
+      }),
+    );
+    const body = text(fixture);
+    expect(body).toContain('Mức phạt đã chốt');
+    expect(body).toContain('−4 điểm');
+    expect(body).toContain('Nguồn mức phạt');
+    expect(body).toContain('Tham số hệ thống');
+  });
+
+  it('shows no penalty source before the event is confirmed', () => {
+    const body = text(open());
+    expect(body).not.toContain('Nguồn mức phạt');
+    expect(body).not.toContain('Mức phạt đã chốt');
+  });
+
   it('says so when there is no attachment, link, period or position', () => {
     const fixture = open(
       details({
