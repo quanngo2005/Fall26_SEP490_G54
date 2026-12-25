@@ -76,6 +76,7 @@ public sealed class BusinessClockTests
     [Theory]
     [InlineData("System", null, "Missing/Zone", Development, "could not be resolved")]
     [InlineData("System", null, "Asia/Singapore", Development, "UTC+07:00")]
+    [InlineData("System", null, "Asia/Hovd", Development, "UTC+07:00")]
     [InlineData("Fixed", "2027-1-18", null, Development, "yyyy-MM-dd")]
     [InlineData("Fixed", "2027-02-29", null, Development, "yyyy-MM-dd")]
     [InlineData("Fixed", null, null, Development, "BusinessClock:BusinessDate")]

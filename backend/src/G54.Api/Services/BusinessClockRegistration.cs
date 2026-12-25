@@ -69,7 +69,9 @@ public static class BusinessClockRegistration
             throw new InvalidOperationException($"BusinessClock:TimeZone '{id}' could not be resolved.", exception);
         }
 
-        if (timeZone.BaseUtcOffset != TimeProviderExtensions.BusinessUtcOffset || timeZone.SupportsDaylightSavingTime)
+        // SupportsDaylightSavingTime is also true on Linux, whose zone data keeps Vietnam's offset changes before 1975.
+        var start = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        if (Enumerable.Range(0, 1200).Any(month => timeZone.GetUtcOffset(start.AddMonths(month)) != TimeProviderExtensions.BusinessUtcOffset))
         {
             throw new InvalidOperationException($"BusinessClock:TimeZone '{id}' must use UTC+07:00 with no daylight saving time.");
         }
