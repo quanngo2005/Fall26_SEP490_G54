@@ -1,6 +1,7 @@
 using System.Globalization;
 using G54.Api.Services;
 using G54.BLL;
+using G54.BLL.Common;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Services;
 using G54.DAL.Entities;
@@ -153,7 +154,9 @@ public sealed class BusinessClockTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         return new ServiceCollection()
             .AddBusinessClock(configuration, new HostingEnvironment { EnvironmentName = environment })
-            .AddBusinessLogic();
+            .AddBusinessLogic()
+            .AddOptions<SystemParametersOptions>().Services
+            .AddSingleton<IWorkingDayCalendar, WeekdayWorkingDayCalendar>();
     }
 
     private static Dictionary<string, string?> FixedSettings(string date) => new()

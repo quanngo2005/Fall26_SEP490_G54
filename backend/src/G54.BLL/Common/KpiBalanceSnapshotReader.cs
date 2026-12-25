@@ -32,6 +32,13 @@ public static class KpiBalanceSnapshotReader
             : (null, latest.BalanceValue, latest.BusinessDate);
     }
 
+    /// <summary>The balance of each person and KPI on exactly the closing date; a missing pair has no reading that day.</summary>
+    internal static async Task<Dictionary<(Guid EmployeeId, Guid KpiId), decimal>> BalancesOnAsync(
+        IQueryable<KpiBalanceSnapshot> snapshots, IReadOnlyCollection<Guid> kpiIds, DateOnly closingDate, CancellationToken ct) =>
+        (await LatestRevisions(snapshots.AsNoTracking().Where(s => s.BusinessDate == closingDate && kpiIds.Contains(s.KpiDefinitionId)))
+            .Select(s => new { s.EmployeeId, s.KpiDefinitionId, s.BalanceValue }).ToListAsync(ct))
+        .ToDictionary(s => (s.EmployeeId, s.KpiDefinitionId), s => s.BalanceValue);
+
     public static async Task<(decimal? Value, string Status)> UnitBalanceAsync(
         AppDbContext db, IEnumerable<Guid> employees, IReadOnlyCollection<Guid> departments, Guid kpiId, DateOnly closingDate,
         Func<Guid, DateOnly, Guid?> departmentAt, CancellationToken cancellationToken = default)

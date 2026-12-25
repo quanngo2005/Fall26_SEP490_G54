@@ -62,6 +62,26 @@ public sealed class SystemParametersOptions
     public decimal PersonalOnTrackPercent { get; set; } = 95m;
     public decimal PersonalSlowPercent { get; set; } = 85m;
     public decimal PersonalQualityTolerance { get; set; } = 0.2m;
+
+    /// <summary>How far a quality KPI may miss its threshold and still be SLOW, in the unit of the KPI (P6YE-02, P6YE-03).</summary>
+    public decimal RiskMarginCardActive { get; set; } = 10m;
+    public decimal RiskMarginLeadConv { get; set; } = 5m;
+    public decimal RiskMarginCrossSell { get; set; } = 0.3m;
+    public decimal RiskMarginCsat { get; set; } = 0.3m;
+    public decimal RiskMarginDocCompliance { get; set; } = 3m;
+    public decimal RiskMarginOneStar { get; set; } = 1m;
+    public decimal RiskMarginChurn { get; set; } = 1.5m;
+
+    /// <summary>Fewer observations than this get the LOW_SAMPLE label; the status does not change (P6YE-06).</summary>
+    public int LowSampleCsat { get; set; } = 10;
+    public int LowSampleOneStar { get; set; } = 20;
+    public int LowSampleLeadConv { get; set; } = 10;
+    public int LowSampleCardActive { get; set; } = 5;
+    public int LowSampleDocCompliance { get; set; } = 10;
+    public int LowSampleCrossSell { get; set; } = 10;
+
+    /// <summary>The home dashboards leave out works past their deadline by more than this many calendar days.</summary>
+    public int DashboardOverdueMaxDays { get; set; } = 7;
     public int PerfAttentionTopN { get; set; } = 5;
     public decimal PerfWeakGroupScore { get; set; } = 85m;
     public int PerfTrendPeriodCount { get; set; } = 6;
