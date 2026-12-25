@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
 import { AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
-import { canSubmitWorkAppealsToHeadOffice } from '../../core/appeal-queue.guard';
+import { canSubmitWorkAppealsToHeadOffice, isQaOnlyReviewer } from '../../core/appeal-queue.guard';
 import { AuthService } from '../../core/auth.service';
 import { EmployeeJobPositionOption } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
@@ -94,6 +94,10 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
     canSubmitWorkAppealsToHeadOffice(this.auth.currentUser()?.permissions),
   );
 
+  protected readonly isQaOnly = computed(() =>
+    isQaOnlyReviewer(this.auth.currentUser()?.permissions),
+  );
+
   protected readonly filteredItems = computed(() => {
     const query = this.searchQuery().trim().toLowerCase();
     if (!query) return this.items();
@@ -104,11 +108,15 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
     });
   });
 
-  protected readonly typeOptions = computed<SelectOption<AppealType | 'ALL'>[]>(() => [
-    { value: 'ALL', label: this.localization.appeals.allTypes },
-    { value: 'WORK', label: this.localization.appeals.type.WORK },
-    { value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT },
-  ]);
+  protected readonly typeOptions = computed<SelectOption<AppealType | 'ALL'>[]>(() =>
+    this.isQaOnly()
+      ? [{ value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT }]
+      : [
+          { value: 'ALL', label: this.localization.appeals.allTypes },
+          { value: 'WORK', label: this.localization.appeals.type.WORK },
+          { value: 'RISK_EVENT', label: this.localization.appeals.type.RISK_EVENT },
+        ],
+  );
 
   protected readonly periodOptions = computed<SelectOption<string>[]>(() => [
     { value: 'ALL', label: this.localization.appeals.allPeriods },
@@ -302,7 +310,7 @@ export class DepartmentAppealsComponent extends LocalizedComponent implements On
     periodId?: string;
     jobPositionId?: string;
   } {
-    const type = this.typeFilter();
+    const type = this.isQaOnly() ? 'RISK_EVENT' : this.typeFilter();
     const period = this.periodFilter();
     const position = this.positionFilter();
     return {

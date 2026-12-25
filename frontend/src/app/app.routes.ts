@@ -168,7 +168,7 @@ export const routes: Routes = [
   {
     path: 'departments',
     canActivate: [authGuard, organizationGuard],
-    title: 'Phòng ban',
+    title: 'Chi nhánh',
     loadComponent: () =>
       import('./features/departments/department-list.component').then(
         (module) => module.DepartmentListComponent,
@@ -484,7 +484,7 @@ export const routes: Routes = [
   {
     path: 'kpi-definitions',
     canActivate: [authGuard, permissionGuard('KPI_MANAGE', 'KPI_APPROVE')],
-    title: 'KPI Definitions - Cấu hình đo lường hiệu suất',
+    title: 'KPI Definitions',
     loadComponent: () =>
       import('./features/kpi-definitions/kpi-definitions.component').then(
         (m) => m.KpiDefinitionsComponent,

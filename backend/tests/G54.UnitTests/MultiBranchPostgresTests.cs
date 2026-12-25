@@ -77,8 +77,8 @@ public sealed class MultiBranchPostgresTests : IAsyncLifetime
 
     private async Task SeedAsync(AppDbContext db)
     {
-        var phoCo = new Department { Id = Guid.NewGuid(), Code = "CN-PC", Name = "Chi nhánh Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
-        var hoaLac = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Chi nhánh Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var phoCo = new Department { Id = Guid.NewGuid(), Code = "CN-PC", Name = "Phố Cổ", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var hoaLac = new Department { Id = Guid.NewGuid(), Code = "CN-HL", Name = "Hoà Lạc", LevelType = DepartmentLevelType.Branch, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
         var deptHl = new Department { Id = Guid.NewGuid(), Code = "CN-HL-TS", Name = "Phòng KD Hoà Lạc", ParentDepartmentId = hoaLac.Id, LevelType = DepartmentLevelType.Department, Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
         var salesPos = await db.JobPositions.FirstOrDefaultAsync(p => p.Code == "SALES")
             ?? new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "Chuyên viên KD", Status = RecordStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
@@ -146,7 +146,7 @@ public sealed class MultiBranchPostgresTests : IAsyncLifetime
             Email: "bm2.hola@bpms.com",
             BranchId: _branchHoaLacId));
         Assert.Equal(_branchHoaLacId, bmCreated.Account.BranchId);
-        Assert.Equal("Chi nhánh Hoà Lạc", bmCreated.Account.BranchName);
+        Assert.Equal("Hoà Lạc", bmCreated.Account.BranchName);
         Assert.Equal("CN-HL", bmCreated.Account.DepartmentCode);
 
         // Staff inside child department under Hoà Lạc resolves BranchId = Hoà Lạc
@@ -201,9 +201,9 @@ public sealed class MultiBranchPostgresTests : IAsyncLifetime
 
         Assert.Null(hq.BranchId);
         Assert.Equal(_branchPhoCoId, pc.BranchId);
-        Assert.Equal("Chi nhánh Phố Cổ", pc.BranchName);
+        Assert.Equal("Phố Cổ", pc.BranchName);
         Assert.Equal(_branchHoaLacId, hl.BranchId);
-        Assert.Equal("Chi nhánh Hoà Lạc", hl.BranchName);
+        Assert.Equal("Hoà Lạc", hl.BranchName);
 
         var phoCoVisible = await phoCoService.GetObjectivesAsync(_bmPhoCoAccountId, new BusinessObjectiveFilterDto());
         Assert.Equal(["OBJ-HQ-PG", "OBJ-PC-PG"], phoCoVisible.Select(item => item.Code).Order(StringComparer.Ordinal));

@@ -102,9 +102,6 @@
                   <th scope="col" class="col-branch">
                     {{localization.businessObjectives.branch}}
                   </th>
-                  <th scope="col" class="col-parent">
-                    {{localization.businessObjectives.parent}}
-                  </th>
                   <th scope="col">{{localization.businessObjectives.period}}</th>
                   <th scope="col">{{localization.businessObjectives.status}}</th>
                   <th scope="col" class="col-updated-col">
@@ -113,10 +110,12 @@
                 </tr>
               </thead>
               <tbody>
-                @for (item of visibleItems; track item.id) {
+                @for (row of visibleRows; track row.item.id) {
+                  @let item = row.item;
                   <tr
                     class="is-clickable"
                     [class.is-selected]="item.id === selectedId()"
+                    [class.is-parent]="row.hasChildren"
                     [attr.aria-selected]="item.id === selectedId()"
                     (click)="toggleRow(item.id)"
                     (keydown.enter)="toggleRow(item.id)"
@@ -124,16 +123,69 @@
                     tabindex="0"
                   >
                     <td class="col-mono nowrap">{{item.code}}</td>
-                    <td class="col-primary col-name">{{item.name}}</td>
-                    <td class="col-branch nowrap">
-                      <span class="parent-chip">{{branchLabel(item.branchName)}}</span>
+                    <td class="col-primary col-name">
+                      <div class="tree-cell" [style.--tree-depth]="row.depth">
+                        @if (row.hasChildren) {
+                          <button
+                            type="button"
+                            class="tree-toggle"
+                            [class.is-combined]="row.depth > 0"
+                            [attr.data-tree-tone]="row.childrenTone"
+                            [attr.aria-expanded]="!isCollapsed(item.id)"
+                            [attr.aria-label]="toggleExpandLabel(item)"
+                            (click)="toggleExpand(item.id, $event)"
+                          >
+                            @if (row.depth > 0) {
+                              <span
+                                class="tree-branch-hook"
+                                [attr.data-tree-tone]="row.parentTone"
+                                aria-hidden="true"
+                              ></span>
+                            }
+                            <span class="tree-caret" aria-hidden="true">
+                              {{isCollapsed(item.id) ? '▸' : '▾'}}
+                            </span>
+                          </button>
+                        } @else if (row.depth > 0) {
+                          <button
+                            type="button"
+                            class="tree-branch-btn"
+                            [attr.data-tree-tone]="row.parentTone"
+                            [attr.aria-expanded]="branchToggleExpanded(row)"
+                            [attr.aria-label]="branchToggleLabel(row)"
+                            (click)="onBranchHookClick(row, $event)"
+                          >
+                            <span class="tree-branch-hook" aria-hidden="true"></span>
+                          </button>
+                        } @else {
+                          <span class="tree-spacer" aria-hidden="true"></span>
+                        }
+                        <div class="tree-content">
+                          <div class="tree-title-line">
+                            <span class="tree-name">{{item.name}}</span>
+                            @if (row.hasChildren) {
+                              <span
+                                class="child-count-pill"
+                                [attr.data-tree-tone]="row.childrenTone"
+                              >
+                                {{childCountLabel(row.directChildCount)}}
+                              </span>
+                            }
+                          </div>
+                          @if (row.parentMissingFromView) {
+                            @if (parentOf(item.parentObjectiveId); as parentObj) {
+                              <span class="tree-parent-hint">
+                                ↳ {{localization.businessObjectives.underParent}}
+                                <strong>{{parentObj.name}}</strong>
+                                <span class="tree-parent-code">({{parentObj.code}})</span>
+                              </span>
+                            }
+                          }
+                        </div>
+                      </div>
                     </td>
-                    <td class="col-parent nowrap">
-                      @if (hasParent(item.parentObjectiveId)) {
-                        <span class="parent-chip">{{parent(item.parentObjectiveId)}}</span>
-                      } @else {
-                        <span class="col-muted">{{localization.businessObjectives.none}}</span>
-                      }
+                    <td class="col-branch nowrap">
+                      <span class="branch-chip">{{branchLabel(item.branchName)}}</span>
                     </td>
                     <td class="col-period nowrap">
                       {{formatPeriodDate(item.startDate)}} – {{formatPeriodDate(item.endDate)}}
@@ -154,7 +206,7 @@
           <app-table-pagination
             [page]="page"
             [pageSize]="pageSize"
-            [totalCount]="items().length"
+            [totalCount]="totalRowCount"
             [pageSizeOptions]="[10, 20, 50]"
             [ariaLabel]="localization.businessObjectives.pagination"
             [pageSizeAriaLabel]="localization.businessObjectives.pageSize"
@@ -165,7 +217,8 @@
         </div>
 
         <div class="mobile">
-          @for (item of visibleItems; track item.id) {
+          @for (row of visibleRows; track row.item.id) {
+            @let item = row.item;
             <button
               class="objective-card"
               [class.is-selected]="item.id === selectedId()"
@@ -178,13 +231,24 @@
                   {{statusLabel(item.status)}}
                 </app-status-badge>
               </div>
-              <strong class="card-name">{{item.name}}</strong>
+              <div class="card-title-row">
+                <strong class="card-name">{{item.name}}</strong>
+                @if (row.hasChildren) {
+                  <span class="child-count-pill" [attr.data-tree-tone]="row.childrenTone">
+                    {{childCountLabel(row.directChildCount)}}
+                  </span>
+                }
+              </div>
               <span class="card-meta">
                 {{localization.businessObjectives.branch}}: {{branchLabel(item.branchName)}}
               </span>
-              <span class="card-meta">
-                {{localization.businessObjectives.parent}}: {{parent(item.parentObjectiveId)}}
-              </span>
+              @if (parentOf(item.parentObjectiveId); as parentObj) {
+                <span class="card-meta card-parent">
+                  ↳ {{localization.businessObjectives.underParent}}
+                  <strong>{{parentObj.name}}</strong>
+                  <span class="tree-parent-code">({{parentObj.code}})</span>
+                </span>
+              }
               <span class="card-meta">
                 {{formatPeriodDate(item.startDate)}} – {{formatPeriodDate(item.endDate)}}
               </span>
@@ -193,7 +257,7 @@
           <app-table-pagination
             [page]="page"
             [pageSize]="pageSize"
-            [totalCount]="items().length"
+            [totalCount]="totalRowCount"
             [pageSizeOptions]="[10, 20, 50]"
             [ariaLabel]="localization.businessObjectives.pagination"
             [pageSizeAriaLabel]="localization.businessObjectives.pageSize"
@@ -283,13 +347,25 @@
                 {{formatPeriodDate(d.objective.endDate)}}
               </dd>
             </div>
-            <div>
+            <div class="info-full">
               <dt>{{localization.businessObjectives.parent}}</dt>
               <dd>
-                @if (hasParent(d.objective.parentObjectiveId)) {
-                  <span class="parent-chip">{{parent(d.objective.parentObjectiveId)}}</span>
+                @if (parentOf(d.objective.parentObjectiveId); as parentObj) {
+                  <button
+                    type="button"
+                    class="hierarchy-link"
+                    [title]="localization.businessObjectives.openParentHint"
+                    (click)="open(parentObj.id)"
+                  >
+                    <span class="hierarchy-arrow" aria-hidden="true">↑</span>
+                    <span class="hierarchy-meta">
+                      <span class="hierarchy-name">{{parentObj.name}}</span>
+                      <span class="hierarchy-code">{{parentObj.code}}</span>
+                    </span>
+                    <span class="hierarchy-go" aria-hidden="true">→</span>
+                  </button>
                 } @else {
-                  <span class="col-muted">{{localization.businessObjectives.none}}</span>
+                  <span class="col-muted">{{localization.businessObjectives.root}}</span>
                 }
               </dd>
             </div>
@@ -322,6 +398,36 @@
           </div>
           <p class="usage-hint">{{localization.businessObjectives.usageHint}}</p>
         </section>
+
+        @let directChildren = childrenOf(d.objective.id);
+        @if (directChildren.length) {
+          <section class="drawer-section">
+            <h3 class="ui-section-title">
+              {{localization.businessObjectives.children}} ({{directChildren.length}})
+            </h3>
+            <div class="child-list">
+              @for (child of directChildren; track child.id) {
+                <button
+                  type="button"
+                  class="child-row"
+                  [title]="localization.businessObjectives.openChildHint"
+                  (click)="open(child.id)"
+                >
+                  <span class="hierarchy-meta">
+                    <span class="hierarchy-name">{{child.name}}</span>
+                    <span class="hierarchy-code">{{child.code}}</span>
+                  </span>
+                  <span class="child-row-end">
+                    <app-status-badge [tone]="tone(child.status)">
+                      {{statusLabel(child.status)}}
+                    </app-status-badge>
+                    <span class="hierarchy-go" aria-hidden="true">→</span>
+                  </span>
+                </button>
+              }
+            </div>
+          </section>
+        }
 
         <section class="drawer-section">
           <div class="section-head">

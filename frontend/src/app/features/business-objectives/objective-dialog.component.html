@@ -166,7 +166,8 @@
                 id="objective-branch"
                 name="branch"
                 class="select"
-                [(ngModel)]="form.branchId"
+                [ngModel]="form.branchId"
+                (ngModelChange)="onBranchChange($event)"
               >
                 <option [ngValue]="null">{{localization.businessObjectives.branchHq}}</option>
                 @for (branch of branches; track branch.id) {

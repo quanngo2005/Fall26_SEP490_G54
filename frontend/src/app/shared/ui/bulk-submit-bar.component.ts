@@ -18,6 +18,9 @@ export class BulkSubmitBarComponent {
   readonly selectedCountText = input.required<string>();
   readonly helperText = input('');
   readonly clearLabel = input.required<string>();
+  readonly secondaryLabel = input('');
+  readonly secondaryDisabled = input(false);
+  readonly secondaryTitle = input('');
   readonly submitLabel = input.required<string>();
   readonly submittingLabel = input.required<string>();
   readonly modalTitle = input.required<string>();
@@ -27,6 +30,7 @@ export class BulkSubmitBarComponent {
   readonly closeAriaLabel = input('Close');
 
   readonly clearSelection = output<void>();
+  readonly secondaryClicked = output<void>();
   readonly confirmed = output<void>();
 
   protected readonly confirmOpen = signal(false);

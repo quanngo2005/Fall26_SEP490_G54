@@ -1676,12 +1676,12 @@ public sealed partial class EvaluationService(
 
             if (subordinateNotSubmittedCount > 0)
             {
-                publishBlockers.Add($"Còn {subordinateNotSubmittedCount} nhân viên chưa được Trưởng phòng gửi đề xuất (trạng thái Draft/Calculated).");
+                publishBlockers.Add($"Còn {subordinateNotSubmittedCount} nhân viên chưa được Trưởng phòng gửi đề xuất.");
             }
 
             if (totalDmEmployees > 0 && rankedDmCount < totalDmEmployees)
             {
-                publishBlockers.Add($"Còn {totalDmEmployees - rankedDmCount}/{totalDmEmployees} Trưởng phòng (DM) chưa được Giám đốc chi nhánh xếp hạng.");
+                publishBlockers.Add($"Còn {totalDmEmployees - rankedDmCount}/{totalDmEmployees} Trưởng phòng chưa được Giám đốc chi nhánh xếp hạng.");
             }
 
             if (maxBranchA > 0 && totalTierACount > maxBranchA)
@@ -1895,7 +1895,7 @@ public sealed partial class EvaluationService(
         if (unrankedDeptDm is not null)
         {
             throw new ConflictException(
-                $"Chưa xếp hạng Trưởng phòng (DM) {unrankedDeptDm.FullName} của phòng ban này. Vui lòng xếp hạng và bấm Lưu cho Trưởng phòng trước khi chốt phòng.",
+                $"Chưa xếp hạng Trưởng phòng {unrankedDeptDm.FullName} của phòng ban này. Vui lòng xếp hạng và bấm Lưu cho Trưởng phòng trước khi chốt phòng.",
                 ErrorCodes.PerformanceEvaluationInvalidState);
         }
 
@@ -2171,7 +2171,7 @@ public sealed partial class EvaluationService(
         if (unrankedDms > 0)
         {
             throw new ConflictException(
-                $"Còn {unrankedDms} Trưởng phòng (DM) chưa được Giám đốc chi nhánh xếp hạng. Hãy hoàn tất xếp hạng DM trước khi Publish.",
+                $"Còn {unrankedDms} Trưởng phòng chưa được Giám đốc chi nhánh xếp hạng. Hãy hoàn tất xếp hạng Trưởng phòng trước khi công bố.",
                 ErrorCodes.PerformanceEvaluationInvalidState);
         }
 
@@ -3758,9 +3758,10 @@ public sealed partial class EvaluationService(
         var appealDeadline = effectiveLockDate.AddDays(appealWindowDays).ToDateTime(new TimeOnly(23, 59, 59), DateTimeKind.Utc);
         var remainingDays = Math.Max(0, (int)Math.Ceiling((appealDeadline - now.UtcDateTime).TotalDays));
         var evalStatus = (existingEvaluation?.Status ?? PerformanceEvaluationStatus.Draft).ToEnumString();
-        var canAppealStatus = existingEvaluation?.Status is PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed;
-        var isAppealOpen = canAppealStatus && !isStaticSnapshot;
-        var canAppeal = isAppealOpen && remainingDays > 0;
+        var canAppealStatus = existingEvaluation?.Status is PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed;
+        var isEarlyAppeal = existingEvaluation?.Status == PerformanceEvaluationStatus.Draft && existingEvaluation.NumbersPublishedAt is null;
+        var isAppealOpen = canAppealStatus && !isStaticSnapshot && period.Status is not (PeriodStatus.Locked or PeriodStatus.Closed);
+        var canAppeal = isAppealOpen && (isEarlyAppeal || remainingDays > 0);
         var appealDeadlineText = canAppeal
             ? $"23:59 {appealDeadline.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
             : "—";

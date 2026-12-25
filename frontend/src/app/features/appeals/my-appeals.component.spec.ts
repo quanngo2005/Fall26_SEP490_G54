@@ -99,7 +99,7 @@ describe('MyAppealsComponent', () => {
     expect(text).toContain('Khiếu nại của tôi');
     expect(text).toContain('WK-1018 · Mở thẻ tín dụng');
     expect(text).toContain('RE-01 · COMPLIANCE');
-    expect(text).toContain('Đã chuyển QA');
+    expect(text).toContain('Đã chuyển Kiểm soát CL');
 
     TestBed.inject(I18nService).setLanguage('en');
     fixture.detectChanges();

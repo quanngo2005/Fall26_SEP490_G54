@@ -1,264 +1,195 @@
-/* Additions to the shared dialog (shared/ui/dialog.scss) for the KPI dialogs. */
+/* DESIGN.md modal refinements layered over shared/ui/dialog.scss. */
+.dialog-backdrop {
+  background: rgb(15 23 42 / 45%);
+  backdrop-filter: blur(4px);
+}
+.dialog {
+  overflow: hidden;
+  font-family: 'Nunito Sans', sans-serif;
+  box-shadow:
+    0 20px 25px -5px rgb(15 23 42 / 12%),
+    0 8px 10px -6px rgb(15 23 42 / 8%);
+}
 .dialog-narrow {
   width: min(480px, 100%);
 }
-
 .dialog-wide {
-  width: min(760px, 100%);
+  width: min(820px, 100%);
 }
-
+.dialog-head {
+  flex: none;
+  min-height: 64px;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 18px 24px 16px;
+  > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  h2 {
+    margin: 0;
+    color: #0f172a;
+    font:
+      700 18px/24px 'Nunito Sans',
+      sans-serif;
+  }
+  p {
+    margin: 4px 0 0;
+    color: #64748b;
+    font:
+      400 13.5px/20px 'Nunito Sans',
+      sans-serif;
+  }
+}
+.dialog-close {
+  border-radius: 4px;
+  &:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 1px;
+  }
+}
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px 24px;
+}
+.dialog-foot {
+  flex: none;
+  background: #f8fafc;
+  padding: 12px 24px;
+  .hint {
+    font:
+      400 12px/16px 'Nunito Sans',
+      sans-serif;
+  }
+}
+.notice {
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #0369a1;
+  font:
+    400 13px/19px 'Nunito Sans',
+    sans-serif;
+}
+.label,
+.field label {
+  color: #334155;
+  font:
+    600 13px/18px 'Nunito Sans',
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.required {
+  color: #dc2626;
+}
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.choice {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: flex-start;
-  align-self: start;
-  gap: 8px 20px;
-  border: 0;
-  margin: 0;
-  padding: 0;
-
-  legend {
-    flex: 0 0 100%;
-    padding: 0;
-    margin-bottom: 4px;
-  }
-
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: #0f172a;
-    cursor: pointer;
+  .input,
+  .select,
+  .textarea {
     font:
-      400 13px 'Nunito Sans',
+      400 14px/20px 'Nunito Sans',
       sans-serif;
   }
-}
-
-.choice-list {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-
-  legend {
-    padding: 0;
-    margin-bottom: 6px;
+  .input[type='number'],
+  .input[inputmode='numeric'],
+  .input[inputmode='decimal'] {
+    font-variant-numeric: tabular-nums;
+  }
+  .textarea {
+    min-height: 84px;
+    padding: 10px 12px;
+    resize: vertical;
   }
 }
-
-.position-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 148px;
-  overflow-y: auto;
-  padding: 6px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #f8fafc;
-
-  &.is-invalid {
-    border-color: #dc2626;
-  }
-}
-
-.position-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 4px;
-  color: #0f172a;
-  cursor: pointer;
-  font:
-    400 13px / 1.35 'Nunito Sans',
-    sans-serif;
-
-  &:hover {
-    background: #eff6ff;
-  }
-
-  input[type='checkbox'] {
-    flex: none;
-    margin: 0;
-    cursor: pointer;
-  }
-}
-
-.section {
-  margin: 8px 0 0;
-  color: #1d4ed8;
-  font:
-    700 12px 'Nunito Sans',
-    sans-serif;
-  letter-spacing: 0.04em;
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr;
-  gap: 8px;
-}
-
-.field-checkbox {
-  .label {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    width: fit-content;
-    cursor: pointer;
-
-    input[type='checkbox'] {
-      flex: none;
-      margin: 0;
-      cursor: pointer;
-    }
-  }
-}
-
-.equation {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px 12px;
-
-  .field {
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-
-  .sign {
-    padding-top: 30px;
-    color: #475569;
-    font-weight: 700;
-  }
-}
-
-.unit-input {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-
-  .input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .unit-name {
-    flex: none;
-    color: #475569;
-    font-size: 13px;
-  }
-}
-
-.hint-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 0;
-  color: #64748b;
-  font:
-    400 12px 'Nunito Sans',
-    sans-serif;
-}
-
-.inline-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #1d4ed8;
-  font-weight: 600;
-}
-
-.more {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  color: #475569;
-  font:
-    400 12px 'Nunito Sans',
-    sans-serif;
-
-  summary {
-    cursor: pointer;
-    margin-bottom: 8px;
-  }
-}
-
-.hint {
-  color: #64748b;
-  font:
-    400 12px 'Nunito Sans',
-    sans-serif;
-}
-
 .is-readonly {
   background: #f1f5f9;
   color: #475569;
+  font-variant-numeric: tabular-nums;
 }
-
-.decision-switch {
+.field-error,
+.form-error {
+  color: #be123c;
+  font:
+    500 12px/16px 'Nunito Sans',
+    sans-serif;
+}
+.bulk-preview-list {
   display: flex;
-  align-items: center;
-  gap: 12px;
-
-  .side {
-    color: #94a3b8;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #f8fafc;
     font:
-      600 14px 'Nunito Sans',
+      400 13px/18px 'Nunito Sans',
       sans-serif;
-
-    &.is-active.approve {
-      color: #047857;
-    }
-
-    &.is-active.reject {
-      color: #b91c1c;
-    }
   }
 }
-
-.switch {
-  position: relative;
-  width: 48px;
-  height: 26px;
-  border: 0;
-  border-radius: 13px;
-  background: #dc2626;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-
-  &.is-approve {
-    background: #059669;
+.bulk-preview-name {
+  color: #0f172a;
+  font-weight: 600;
+}
+.button-danger-solid {
+  border-color: #be123c;
+  background: #be123c;
+  color: #fff;
+  &:hover:not(:disabled) {
+    background: #9f1239;
+    border-color: #9f1239;
   }
-
-  &:focus-visible {
-    outline: 2px solid #002b49;
-    outline-offset: 2px;
+}
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(15 23 42 / 50%);
+}
+.confirm-card {
+  width: min(440px, 100%);
+  padding: 20px 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 20px 25px -5px rgb(15 23 42 / 16%);
+  h3 {
+    margin: 0 0 8px;
+    color: #002b49;
+    font:
+      700 16px/22px 'Nunito Sans',
+      sans-serif;
   }
-
-  .knob {
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(15 23 42 / 30%);
-    transition: transform 0.15s ease;
+  p {
+    margin: 0 0 18px;
+    color: #334155;
+    font:
+      400 14px/20px 'Nunito Sans',
+      sans-serif;
   }
-
-  &.is-approve .knob {
-    transform: translateX(22px);
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
 }

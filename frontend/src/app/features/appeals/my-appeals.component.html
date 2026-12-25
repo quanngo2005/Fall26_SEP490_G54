@@ -46,9 +46,9 @@
             </div>
             @if (!selectedAppeal()) {
               <div class="ui-page-actions">
-                <a class="button button-primary" routerLink="/my-evaluation">
-                  {{localization.appeals.goToMyEvaluation}}
-                </a>
+                <button type="button" class="button button-primary" (click)="openCreateModal()">
+                  {{localization.appeals.submitConfirm}}
+                </button>
               </div>
             }
           </header>
@@ -199,13 +199,19 @@
               />
             </div>
           }
-
-          <div class="ui-callout">
-            <h4>{{localization.appeals.deadlineHintTitle}}</h4>
-            <p>{{localization.appeals.deadlineHint}}</p>
-          </div>
         </div>
       </div>
     </main>
   </div>
 </div>
+
+@if (createModalOpen() && createEvalId()) {
+  <app-appeal-create-modal
+    [evaluationId]="createEvalId()!"
+    [initialType]="createType()"
+    [initialWorkId]="createWorkId()"
+    [initialRiskEventId]="createRiskEventId()"
+    (closed)="createModalOpen.set(false)"
+    (submitted)="onAppealCreated()"
+  />
+}

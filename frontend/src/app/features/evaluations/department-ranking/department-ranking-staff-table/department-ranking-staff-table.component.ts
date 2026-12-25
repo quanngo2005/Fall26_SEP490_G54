@@ -58,6 +58,7 @@ export const TIER_CLASS: Record<RankingTierCode, string> = {
 })
 export class DepartmentRankingStaffTableComponent extends LocalizedComponent {
   readonly rows = input.required<StaffTableRow[]>();
+  readonly showTiers = input<boolean>(true);
   readonly adjusting = input<boolean>(false);
   readonly editable = input<boolean>(false);
 

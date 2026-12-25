@@ -51,6 +51,7 @@ export interface NavigationChange {
   ],
   templateUrl: './sidebar-settings.component.html',
   styleUrls: [
+    '../system-parameters/admin-config-shell.scss',
     './sidebar-settings.component.scss',
     './sidebar-settings.component.part2.scss',
     './sidebar-settings.component.part3.scss',

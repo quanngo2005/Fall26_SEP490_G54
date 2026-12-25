@@ -482,7 +482,11 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
             }),
             'success',
           );
-          this.reloadBoard();
+          if (!this.isTeam()) {
+            this.publishNumbers();
+          } else {
+            this.reloadBoard();
+          }
         },
         error: () =>
           this.showToast(

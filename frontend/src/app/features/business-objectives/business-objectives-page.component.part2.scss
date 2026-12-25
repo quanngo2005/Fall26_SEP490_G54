@@ -1,0 +1,259 @@
+.tree-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: calc(min(var(--tree-depth, 0), 4) * 20px);
+  min-width: 0;
+}
+
+.tree-branch-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    border-color: var(--tree-border, #cbd5e1);
+    background: var(--tree-soft, #f1f5f9);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 1px;
+  }
+}
+
+.tree-branch-hook {
+  width: 11px;
+  height: 11px;
+  margin-top: -3px;
+  border-left: 2px solid var(--tree-accent, #cbd5e1);
+  border-bottom: 2px solid var(--tree-accent, #cbd5e1);
+  border-bottom-left-radius: 4px;
+}
+
+.tree-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tree-accent, #475569);
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+
+  &:hover {
+    border-color: var(--tree-border, #cbd5e1);
+    background: var(--tree-soft, #f1f5f9);
+    color: var(--tree-text, #002b49);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 1px;
+  }
+}
+
+.tree-toggle.is-combined {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  padding: 0 5px;
+}
+
+.tree-spacer {
+  width: 22px;
+  flex: none;
+}
+
+.tree-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tree-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tree-name {
+  color: #0f172a;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.is-parent .tree-name {
+  font-weight: 600;
+}
+
+.child-count-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tree-border, #dbeafe);
+  border-radius: 999px;
+  background: var(--tree-soft, #eff6ff);
+  color: var(--tree-text, #1d4ed8);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.tree-parent-hint {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+
+  strong {
+    color: #334155;
+    font-weight: 600;
+  }
+}
+
+.tree-parent-code {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.hierarchy-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #002b49;
+    background: #eff6ff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+}
+
+.hierarchy-arrow,
+.hierarchy-go {
+  flex: none;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.hierarchy-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hierarchy-name {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.hierarchy-code {
+  color: #64748b;
+  font:
+    500 11.5px/16px ui-monospace,
+    Menlo,
+    monospace;
+}
+
+.child-list {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.child-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-top: 1px solid #f1f5f9;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+
+  &:first-child {
+    border-top: 0;
+  }
+
+  &:hover {
+    background: #f8fafc;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: -2px;
+  }
+}
+
+.child-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-parent strong {
+  color: #334155;
+  font-weight: 600;
+}

@@ -300,3 +300,34 @@
     grid-template-columns: 1fr;
   }
 }
+
+.delta-pill,
+.score-delta,
+.eval-delta {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.save-message {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-left: 4px solid #d97706;
+  color: #92400e;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.save-message-error {
+  background: #fef2f2;
+  border-color: #f87171;
+  border-left-color: #dc2626;
+  color: #991b1b;
+}

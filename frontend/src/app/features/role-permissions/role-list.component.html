@@ -244,7 +244,11 @@
                                 <span class="perm-code">{{item.code}}</span>
                               </div>
                               <span class="align-end">
-                                <span class="scope-chip scope-{{item.scope}}">{{scopeLabel(item.scope)}}</span>
+                                <span
+                                  class="scope-chip scope-{{item.scope}}"
+                                  [title]="scopeHint(item.scope)"
+                                  >{{scopeLabel(item.scope)}}</span
+                                >
                               </span>
                             </div>
                           }
@@ -324,11 +328,13 @@
                                     <span class="history-diff">
                                       <span
                                         class="scope-chip scope-{{change.oldScope ?? 'none'}}"
+                                        [title]="scopeHint(change.oldScope)"
                                         >{{scopeLabel(change.oldScope)}}</span
                                       >
                                       <span aria-hidden="true">→</span>
                                       <span
                                         class="scope-chip scope-{{change.newScope ?? 'none'}}"
+                                        [title]="scopeHint(change.newScope)"
                                         >{{scopeLabel(change.newScope)}}</span
                                       >
                                     </span>

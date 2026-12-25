@@ -112,6 +112,12 @@ describe('KpiDecisionModalComponent', () => {
 
     expect(api.approve).not.toHaveBeenCalled();
     expect(element.querySelector('.field-error')).not.toBeNull();
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(text(element.querySelector('.field-error'))).toBe(
+      'Please enter a reason for rejecting.',
+    );
   });
 
   it('explains why the decision failed and stays open', async () => {

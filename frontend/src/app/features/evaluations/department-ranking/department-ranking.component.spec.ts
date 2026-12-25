@@ -145,10 +145,10 @@ describe('DepartmentRankingComponent', () => {
     expect(component.totalActual()).toBe(1);
   });
 
-  it('should keep sending to director enabled even while the board has blockers', () => {
+  it('should keep sending to director disabled while the board has blockers', () => {
     expect(component.canSend()).toBeFalse();
     const sendButton = findButton(fixture, 'Gửi giám đốc chi nhánh');
-    expect(sendButton?.disabled).toBeFalse();
+    expect(sendButton?.disabled).toBeTrue();
   });
 
   it('should enable sending to director when the board allows it', () => {

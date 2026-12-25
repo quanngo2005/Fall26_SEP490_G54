@@ -79,6 +79,91 @@ export class KpiDefinitionService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  deactivateBatch(ids: readonly string[], reason: string): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/deactivate-batch`, {
+        ids: [...ids],
+        reason,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: approves multiple Draft, Rejected or Pending KPIs in one request. */
+  approveBatch(ids: readonly string[]): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/approve-batch`, { ids: [...ids] })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: rejects multiple Pending KPIs with a shared reason. */
+  rejectBatch(ids: readonly string[], reason: string): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/reject-batch`, {
+        ids: [...ids],
+        reason,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Admin: reactivates multiple Inactive KPIs starting from the current quarter. */
+  reactivateBatch(
+    ids: readonly string[],
+    effectiveToPeriodId: string | null,
+  ): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/reactivate-batch`, {
+        ids: [...ids],
+        effectiveToPeriodId,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: reactivates multiple Inactive KPIs starting from the current quarter. */
+  reactivateBatchDirect(
+    ids: readonly string[],
+    effectiveToPeriodId: string | null,
+  ): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/direct/reactivate-batch`, {
+        ids: [...ids],
+        effectiveToPeriodId,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: deactivates multiple Active KPIs from the next quarter. */
+  deactivateBatchDirect(ids: readonly string[], reason: string): Observable<BulkSubmitResult> {
+    return this.http
+      .post<ApiResponse<BulkSubmitResult>>(`${this.url}/direct/deactivate-batch`, {
+        ids: [...ids],
+        reason,
+      })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: creates a KPI directly as Active. */
+  createDirect(payload: KpiDefinitionSavePayload): Observable<KpiDefinition> {
+    return this.http
+      .post<ApiResponse<KpiDefinition>>(`${this.url}/direct`, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: updates any non-archived KPI and auto-approves Draft/Pending/Rejected KPIs. */
+  updateDirect(id: string, payload: KpiDefinitionSavePayload): Observable<KpiDefinition> {
+    return this.http
+      .put<ApiResponse<KpiDefinition>>(`${this.url}/${encodeURIComponent(id)}/direct`, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Branch Manager: toggles an Active or Inactive KPI directly. */
+  changeStatusDirect(id: string, status: KpiStatus): Observable<void> {
+    return this.http
+      .patch<ApiResponse<unknown>>(`${this.url}/${encodeURIComponent(id)}/direct-status`, {
+        status,
+      })
+      .pipe(map(() => undefined));
+  }
+
   approve(id: string): Observable<void> {
     return this.http
       .post<ApiResponse<unknown>>(`${this.url}/${encodeURIComponent(id)}/approve`, null)

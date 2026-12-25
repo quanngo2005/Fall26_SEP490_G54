@@ -2033,7 +2033,7 @@ public sealed class EvaluationServiceTests
         var board = await service.GetRankingBoardAsync(period.Id, dept.Id, null, manager.Id);
 
         Assert.False(board.CanSendToDirector);
-        Assert.Contains(board.SendBlockers, b => b.Contains("chưa hoàn tất đánh giá"));
+        Assert.Contains(board.SendBlockers, b => b.Contains("chưa hoàn tất tính điểm"));
     }
 
     [Fact]
@@ -3229,7 +3229,7 @@ public sealed class EvaluationServiceTests
         var board = await service.GetRankingBoardAsync(period.Id, teamDept.Id, null, manager.Account!.Id);
         Assert.True(board.IsTeam);
         Assert.False(board.CanSendToDirector);
-        Assert.Contains(board.SendBlockers, b => b.Contains("Cấp nhóm (Team Lead) chỉ được phép lưu đề xuất"));
+        Assert.Contains(board.SendBlockers, b => b.Contains("Cấp nhóm chỉ được phép lưu đề xuất"));
 
         var sendEx = await Assert.ThrowsAsync<BusinessRuleException>(() =>
             service.SendRankingBoardToDirectorAsync(
@@ -3601,6 +3601,7 @@ public sealed class EvaluationServiceTests
             UpdatedAt = DateTimeOffset.UtcNow,
         };
         await context.Employees.AddAsync(peer);
+        await AddScoredEvaluationAsync(context, manager, period, profile, 90m, PerformanceEvaluationStatus.Calculated);
         await AddScoredEvaluationAsync(context, staff, period, profile, 95m, PerformanceEvaluationStatus.Calculated);
         await AddScoredEvaluationAsync(context, peer, period, profile, 75m, PerformanceEvaluationStatus.Calculated);
         await context.SaveChangesAsync();

@@ -31,6 +31,16 @@ export function canSubmitWorkAppealsToHeadOffice(
   });
 }
 
+export function isQaOnlyReviewer(permissions: readonly string[] | null | undefined): boolean {
+  const normalized = (permissions ?? []).map(normalizePermission);
+  return (
+    normalized.includes(APPEAL_QA_PERMISSION) &&
+    !normalized.includes(FULL_ACCESS_PERMISSION) &&
+    !normalized.includes('EVALUATION_CALIBRATE') &&
+    !normalized.includes(APPEAL_HEAD_OFFICE_PERMISSION)
+  );
+}
+
 /** Sends users who cannot decide appeals to their own appeals. Compose after `authGuard`. */
 export const appealQueueGuard: CanActivateFn = () =>
   canDecideAppeals(inject(AuthService).currentUser()?.permissions) ||
