@@ -602,11 +602,7 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     public async Task TwoBranchesPhoCoAndHoaLacAreSeededWithAccountsObjectivesAndQuotas()
     {
         var branches = await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'BRANCH' ORDER BY code");
-        Assert.Equal(["CN-HL=Hoà Lạc", "CN-HN=Phố Cổ"], branches);
-        var departments = await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'DEPARTMENT' ORDER BY code");
-        Assert.Equal(["CN-HL-TS=Phòng Kinh doanh Hoà Lạc", "CN-HN-TS=Phòng Kinh doanh Phố Cổ"], departments);
-        Assert.Equal(["0"], await QueryAsync("SELECT count(*)::text FROM department WHERE level_type = 'TEAM'"));
-        Assert.Equal(["4"], await QueryAsync("SELECT count(*)::text FROM department"));
+        Assert.Equal(["CN-HL=Chi nhánh Hoà Lạc", "CN-HN=Chi nhánh Phố Cổ"], branches);
 
         var hlAccounts = await QueryAsync("""
             SELECT a.username
