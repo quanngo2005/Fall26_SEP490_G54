@@ -27,6 +27,8 @@ const batch = (over: Partial<ImportBatchSummary> = {}): ImportBatchSummary => ({
   errors: null,
   importedAt: '2026-11-19T01:00:00Z',
   importedBy: 'u1',
+  dataCompleteThrough: null,
+  coveredDepartmentId: null,
   ...over,
 });
 const rowError = (row: number, over: Partial<ImportRowError> = {}): ImportRowError => ({

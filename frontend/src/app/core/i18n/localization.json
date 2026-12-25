@@ -420,6 +420,32 @@
         "invalidCredentials": "Email hoặc mật khẩu không chính xác.",
         "failed": "Không thể đăng nhập. Vui lòng thử lại."
       },
+      "unitDashboard": {
+        "period": {
+          "MONTH": "Tháng {index}/{year}"
+        },
+        "risk": "có nguy cơ",
+        "unit": "Đơn vị",
+        "progress": "Tiến độ KPI",
+        "source": {
+          "SERVICE_RATING": "Đánh giá dịch vụ"
+        },
+        "queue": {
+          "notMatched": "Kết quả không khớp giao dịch",
+          "appeals": "Khiếu nại chờ trưởng phòng",
+          "inReview": "Kết quả chờ đối soát"
+        },
+        "planStatus": {
+          "DRAFT": "Bản nháp"
+        },
+        "versionStatus": {
+          "DRAFT": "Bản nháp"
+        },
+        "back": "Quay lại",
+        "samples": "Số mẫu",
+        "day": "Ngày",
+        "total": "Tổng"
+      },
       "salesDashboard": {
         "title": "Dashboard của tôi",
         "export": "Xuất báo cáo",
@@ -2464,6 +2490,8 @@
             "codesPlaceholder": "Ví dụ: TXN-88342, TXN-88343",
             "codesHint": "Tối đa 10 mã, cách nhau bằng dấu phẩy hoặc khoảng trắng. Hệ thống sẽ so các mã này với dữ liệu giao dịch đã nhập.",
             "metricsTitle": "Số liệu KPI bắt buộc",
+            "evidenceDate": "Ngày phát sinh kết quả",
+            "evidenceDateHint": "Theo ngày trên chứng từ. KPI được ghi nhận vào ngày này, không theo ngày duyệt.",
             "denominator": "Mẫu số",
             "result": "Kết quả",
             "resultPlaceholder": "Bạn đã làm được gì? Ví dụ: Đã đăng ký và kích hoạt E-banking cho khách hàng.",
@@ -2483,6 +2511,7 @@
               "nothingToCheck": "Bạn nhập mã giao dịch hoặc đính kèm minh chứng để quản lý có cái để kiểm tra.",
               "tooManyCodes": "Chỉ nhập tối đa {max} mã giao dịch.",
               "codeTooLong": "Mỗi mã giao dịch tối đa 100 ký tự.",
+              "evidenceDate": "Bạn chọn ngày phát sinh kết quả.",
               "metric": "Bạn nhập số liệu từ 0 trở lên.",
               "ratio": "Bạn nhập cả tử số và mẫu số (mẫu số lớn hơn 0).",
               "fileType": "Tệp {name} không đúng định dạng cho phép.",
@@ -3178,6 +3207,9 @@
             "label": "Ngưỡng điểm thấp cần lưu ý",
             "help": "Tổng điểm dưới ngưỡng này sẽ hiển thị cảnh báo trên Dashboard (0–100 điểm)"
           },
+          "dashboardOverdueMaxDays": {
+            "label": "Số ngày quá hạn tối đa hiện trên Dashboard"
+          },
           "perfAttentionTopN": {
             "label": "Số nhân sự hiển thị trên thẻ Cần lưu ý",
             "help": "Số dòng tối đa trên bảng cảnh báo sớm của Quản lý (1–50 người)"
@@ -3213,6 +3245,45 @@
           "personalQualityTolerance": {
             "label": "Độ lệch chất lượng KPI cá nhân",
             "help": "Mức thiếu tối đa so với mục tiêu để KPI chất lượng cá nhân được xếp hơi chậm."
+          },
+          "riskMarginCardActive": {
+            "label": "Biên chậm: tỷ lệ thẻ hoạt động (điểm %)"
+          },
+          "riskMarginLeadConv": {
+            "label": "Biên chậm: tỷ lệ chuyển đổi khách hàng tiềm năng (điểm %)"
+          },
+          "riskMarginCrossSell": {
+            "label": "Biên chậm: bán chéo (nhóm/KH)"
+          },
+          "riskMarginCsat": {
+            "label": "Biên chậm: điểm hài lòng (điểm)"
+          },
+          "riskMarginDocCompliance": {
+            "label": "Biên chậm: tuân thủ hồ sơ (điểm %)"
+          },
+          "riskMarginOneStar": {
+            "label": "Biên chậm: tỷ lệ đánh giá 1 sao (điểm %)"
+          },
+          "riskMarginChurn": {
+            "label": "Biên chậm: tỷ lệ khách hàng rời bỏ (điểm %)"
+          },
+          "lowSampleCsat": {
+            "label": "Mốc ít mẫu: điểm hài lòng"
+          },
+          "lowSampleOneStar": {
+            "label": "Mốc ít mẫu: tỷ lệ đánh giá 1 sao"
+          },
+          "lowSampleLeadConv": {
+            "label": "Mốc ít mẫu: tỷ lệ chuyển đổi khách hàng tiềm năng"
+          },
+          "lowSampleCardActive": {
+            "label": "Mốc ít mẫu: tỷ lệ thẻ hoạt động"
+          },
+          "lowSampleDocCompliance": {
+            "label": "Mốc ít mẫu: tuân thủ hồ sơ"
+          },
+          "lowSampleCrossSell": {
+            "label": "Mốc ít mẫu: bán chéo"
           }
         },
         "confirmTitle": "Xác nhận lưu tham số hệ thống",
@@ -5847,6 +5918,15 @@
         "upload": "Tải lên và đối soát",
         "uploadRatings": "Tải lên",
         "uploadRejected": "Tệp bị từ chối.",
+        "coverageTitle": "Xác nhận dữ liệu đã đủ (không bắt buộc)",
+        "coverageThrough": "Đủ đến hết ngày",
+        "coverageUnit": "Đơn vị",
+        "coverageNone": "Chưa xác nhận",
+        "coverageHint": "Chỉ xác nhận khi nguồn đã gửi đủ mọi dòng của đơn vị và các đơn vị trực thuộc đến hết ngày này. Tệp có dòng lỗi sẽ không được ghi nhận xác nhận.",
+        "coverageIncomplete": "Cần nhập cả ngày và đơn vị, hoặc để trống cả hai.",
+        "coverageUnitsFailed": "Không tải được danh sách đơn vị nên chưa thể xác nhận. Vẫn có thể nhập tệp.",
+        "coverageSaved": "Đã ghi nhận dữ liệu đủ đến hết ngày {date}.",
+        "coverageDropped": "Chưa ghi nhận xác nhận đủ dữ liệu vì tệp có dòng lỗi.",
         "uploadForbidden": "Bạn không có quyền nhập dữ liệu giao dịch.",
         "uploadRatingsForbidden": "Bạn không có quyền nhập đánh giá dịch vụ.",
         "uploadTooLarge": "Tệp vượt quá dung lượng cho phép.",
@@ -7863,6 +7943,32 @@
         "invalidCredentials": "The email or password is incorrect.",
         "failed": "We could not sign you in. Please try again."
       },
+      "unitDashboard": {
+        "period": {
+          "MONTH": "Month {index}/{year}"
+        },
+        "risk": "at risk",
+        "unit": "Unit",
+        "progress": "KPI progress",
+        "source": {
+          "SERVICE_RATING": "Service rating"
+        },
+        "queue": {
+          "notMatched": "Results that match no transaction",
+          "appeals": "Appeals waiting for the manager",
+          "inReview": "Results waiting for reconciliation"
+        },
+        "planStatus": {
+          "DRAFT": "Draft"
+        },
+        "versionStatus": {
+          "DRAFT": "Draft"
+        },
+        "back": "Back",
+        "samples": "Samples",
+        "day": "Date",
+        "total": "Total"
+      },
       "salesDashboard": {
         "title": "My dashboard",
         "export": "Export report",
@@ -9262,6 +9368,8 @@
             "codesPlaceholder": "For example: TXN-88342, TXN-88343",
             "codesHint": "Up to 10 codes, separated by commas or spaces. The system compares them with the imported transactions.",
             "metricsTitle": "Required KPI values",
+            "evidenceDate": "Date of the result",
+            "evidenceDateHint": "Use the date on the evidence. The KPI is recorded on this day, not on the approval day.",
             "denominator": "Denominator",
             "result": "Result",
             "resultPlaceholder": "What did you get done? For example: E-banking registered and activated for the customer.",
@@ -9281,6 +9389,7 @@
               "nothingToCheck": "Add a transaction code or attach evidence so your manager has something to check.",
               "tooManyCodes": "You can enter at most {max} transaction codes.",
               "codeTooLong": "A transaction code can have at most 100 characters.",
+              "evidenceDate": "Choose the date of the result.",
               "metric": "Enter a value of 0 or more.",
               "ratio": "Enter both the numerator and a denominator greater than 0.",
               "fileType": "{name} is not an allowed file type.",
@@ -9976,6 +10085,9 @@
             "label": "Low total score alert threshold",
             "help": "Scores below this threshold trigger dashboard attention flags (0–100 pts)"
           },
+          "dashboardOverdueMaxDays": {
+            "label": "Max overdue days shown on the dashboard"
+          },
           "perfAttentionTopN": {
             "label": "Employees shown in Needs Attention card",
             "help": "Max rows displayed on manager early-warning cards (1–50 staff)"
@@ -10011,6 +10123,45 @@
           "personalQualityTolerance": {
             "label": "Personal KPI quality tolerance",
             "help": "Maximum shortfall from target for an individual quality KPI to be classified as slow."
+          },
+          "riskMarginCardActive": {
+            "label": "Slow margin: active card rate (pp)"
+          },
+          "riskMarginLeadConv": {
+            "label": "Slow margin: lead conversion rate (pp)"
+          },
+          "riskMarginCrossSell": {
+            "label": "Slow margin: cross-selling (groups/customer)"
+          },
+          "riskMarginCsat": {
+            "label": "Slow margin: customer satisfaction (points)"
+          },
+          "riskMarginDocCompliance": {
+            "label": "Slow margin: document compliance (pp)"
+          },
+          "riskMarginOneStar": {
+            "label": "Slow margin: 1-star rating rate (pp)"
+          },
+          "riskMarginChurn": {
+            "label": "Slow margin: customer churn (pp)"
+          },
+          "lowSampleCsat": {
+            "label": "Small sample mark: customer satisfaction"
+          },
+          "lowSampleOneStar": {
+            "label": "Small sample mark: 1-star rating rate"
+          },
+          "lowSampleLeadConv": {
+            "label": "Small sample mark: lead conversion rate"
+          },
+          "lowSampleCardActive": {
+            "label": "Small sample mark: active card rate"
+          },
+          "lowSampleDocCompliance": {
+            "label": "Small sample mark: document compliance"
+          },
+          "lowSampleCrossSell": {
+            "label": "Small sample mark: cross-selling"
           }
         },
         "confirmTitle": "Confirm System Parameter Changes",
@@ -13136,6 +13287,15 @@
         "upload": "Upload and reconcile",
         "uploadRatings": "Upload",
         "uploadRejected": "The file was rejected.",
+        "coverageTitle": "Confirm the data is complete (optional)",
+        "coverageThrough": "Complete through",
+        "coverageUnit": "Unit",
+        "coverageNone": "Not confirmed",
+        "coverageHint": "Confirm only when the source has sent every row of the unit and the units below it up to the end of this day. A file with rejected rows does not record the confirmation.",
+        "coverageIncomplete": "Enter both the day and the unit, or leave both empty.",
+        "coverageUnitsFailed": "The unit list could not be loaded, so nothing can be confirmed. The file can still be imported.",
+        "coverageSaved": "Recorded: data complete through {date}.",
+        "coverageDropped": "The confirmation was not recorded because the file has rejected rows.",
         "uploadForbidden": "You are not allowed to import transaction data.",
         "uploadRatingsForbidden": "You are not allowed to import service ratings.",
         "uploadTooLarge": "The file is larger than allowed.",

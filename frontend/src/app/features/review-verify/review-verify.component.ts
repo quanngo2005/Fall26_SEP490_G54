@@ -29,12 +29,11 @@ import {
 } from '../../core/verification.models';
 import { VerificationService } from '../../core/verification.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { displayBytes, displayNumber, initials } from '../../shared/ui/display';
+import { displayBytes, displayNumber, initials, submissionText } from '../../shared/ui/display';
 import { openBlob } from '../appeals/appeal-display';
 
 const MIN_FEEDBACK_LENGTH = 10;
 const DECIDABLE = ['SUBMITTED', 'UNDER_REVIEW'];
-const METRICS_COMMENT_PATTERN = /\s*<!--\s*METRICS_JSON:[\s\S]*?-->\s*/g;
 
 @Component({
   selector: 'app-review-verify',
@@ -185,8 +184,7 @@ export class ReviewVerifyComponent extends LocalizedComponent {
   }
 
   protected narrativeText(raw: string | null): string {
-    const cleaned = raw?.replace(METRICS_COMMENT_PATTERN, '').trim() ?? '';
-    return cleaned.length > 0 ? cleaned : this.localization.review.notAvailable;
+    return submissionText(raw) || this.localization.review.notAvailable;
   }
 
   protected openConfirm(): void {

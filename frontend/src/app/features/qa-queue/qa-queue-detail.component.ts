@@ -27,10 +27,11 @@ import {
   QaVerdict,
   QaVerification,
 } from '../../core/qa-queue.models';
+import { canDecideQaItem } from '../../core/qa-queue.guard';
 import { QaQueueService } from '../../core/qa-queue.service';
 import { canCreateRiskEvents } from '../../core/risk-event.guard';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
-import { displayBytes } from '../../shared/ui/display';
+import { displayBytes, submissionText } from '../../shared/ui/display';
 import { openBlob } from '../appeals/appeal-display';
 import { RiskEventCreateModalComponent } from '../risk-events/risk-event-create-modal.component';
 import { isKind, QaQueueContext, qaErrorKey } from './qa-queue-display';
@@ -106,7 +107,14 @@ export class QaQueueDetailComponent extends LocalizedComponent {
         }
       : null;
   });
-  protected readonly canSave = computed(() => this.isPending() && !this.submitting());
+  protected readonly submissionText = submissionText;
+  protected readonly canDecide = computed(() => {
+    const kind = this.detail()?.item.kind;
+    return (
+      this.isPending() && !!kind && canDecideQaItem(this.auth.currentUser()?.permissions, kind)
+    );
+  });
+  protected readonly canSave = computed(() => this.canDecide() && !this.submitting());
   /** The explanation under the reason box follows what the chosen verdict will do for this kind of item. */
   protected readonly verdictNote = computed(() => {
     const text = this.localization.qaQueue;
