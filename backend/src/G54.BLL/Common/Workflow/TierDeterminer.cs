@@ -32,7 +32,7 @@ public static class TierDeterminer
 {
     /// <summary>
     /// The tier a total score reaches, never above the downgrade cap tier when the employee has a risk event of at least the
-    /// configured severity that was not dismissed. The result is the lower of the score tier and the cap tier. When
+    /// configured severity that counts (<see cref="RiskEventRules"/>). The result is the lower of the score tier and the cap tier. When
     /// <paramref name="metrics"/> is given, the tier is also lowered until every criterion required for it is met.
     /// </summary>
     public static string DetermineTier(
@@ -83,7 +83,7 @@ public static class TierDeterminer
 
     private static bool HasDowngradeRiskEvent(IReadOnlyCollection<RiskEvent>? riskEvents, RiskEventSeverity triggerSeverity) =>
         riskEvents is not null
-        && riskEvents.Any(e => e.Status != RiskEventStatus.Dismissed && e.Severity >= triggerSeverity);
+        && riskEvents.Any(e => RiskEventRules.IsCounted(e) && e.Severity >= triggerSeverity);
 }
 
 /// <summary>The metrics a tier criterion can be built on.</summary>

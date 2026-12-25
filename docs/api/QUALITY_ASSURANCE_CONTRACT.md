@@ -55,7 +55,7 @@ Duyệt lại sau rework: kiểm tra `KPI_ALREADY_CONTRIBUTED` (BR-08) chỉ tí
 | `GET /qa-samples` | `qa_sample:read`, `All` |
 | `POST /qa-samples/{id}/decision` | `qa_sample:decide`, `All` |
 
-Migration tạo role `QA` (nếu chưa có) và cấp toàn bộ sáu quyền trên cho `QA`, `ADMIN`, `SYSTEM_ADMIN`.
+Migration tạo role `QA` (nếu chưa có) và cấp toàn bộ sáu quyền trên cho `QA`, `ADMIN`, `SYSTEM_ADMIN`. Từ 24/12/2026 (TC-A02) seed chỉ để `SYSTEM_ADMIN` giữ hai quyền xem `quality_flag:read` và `qa_sample:read`.
 
 ## 5. Endpoint
 

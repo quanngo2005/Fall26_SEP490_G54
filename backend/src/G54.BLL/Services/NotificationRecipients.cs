@@ -11,12 +11,16 @@ internal static class NotificationRecipients
     private static readonly string[] AdminRoleCodes = [RoleCodes.SystemAdmin];
     private static readonly string[] BranchManagerRoleCodes = [RoleCodes.BranchManager];
     private static readonly string[] DeptManagerRoleCodes = [RoleCodes.DeptManager];
+    private static readonly string[] VerifierRoleCodes = [RoleCodes.Verifier];
 
     public static Task<List<Guid>> ActiveAdminsAsync(AppDbContext db, CancellationToken ct = default)
         => EmployeesInRolesAsync(db, AdminRoleCodes, null, ct);
 
     public static Task<List<Guid>> ActiveBranchManagersAsync(AppDbContext db, CancellationToken ct = default)
         => EmployeesInRolesAsync(db, BranchManagerRoleCodes, null, ct);
+
+    public static Task<List<Guid>> ActiveVerifiersAsync(AppDbContext db, CancellationToken ct = default)
+        => EmployeesInRolesAsync(db, VerifierRoleCodes, null, ct);
 
     public static Task<List<Guid>> ActiveDepartmentManagersAsync(AppDbContext db, Guid departmentId, CancellationToken ct = default)
         => EmployeesInRolesAsync(db, DeptManagerRoleCodes, departmentId, ct);

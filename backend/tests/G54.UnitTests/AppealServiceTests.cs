@@ -2,6 +2,7 @@ using System.Text;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Appeal;
 using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
@@ -154,6 +155,33 @@ public sealed class AppealServiceTests
     }
 
     [Fact]
+    public async Task CreateAppeal_OnAnUnpublishedDraft_HasNoDeadline()
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        data.Evaluation.Status = PerformanceEvaluationStatus.Draft;
+        data.Evaluation.NumbersPublishedAt = null;
+        data.Evaluation.CalculatedAt = Now.AddDays(-30);
+        await ctx.SaveChangesAsync();
+        var service = CreateService(ctx, data.Permissions, new SystemParametersOptions { AppealWindowDays = 2, MinReasonLength = 10 });
+
+        await service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id,
+            data.EmployeeAccount.Id,
+            new CreateEvaluationAppealRequestDto
+            {
+                AppealType = AppealTypes.RiskEvent,
+                RiskEventId = data.RiskEvent.Id,
+                Reason = "Khiếu nại khi điểm còn là bản nháp",
+            });
+
+        ctx.ChangeTracker.Clear();
+        var evaluation = await ctx.PerformanceEvaluations.SingleAsync(e => e.Id == data.Evaluation.Id);
+        Assert.Equal(PerformanceEvaluationStatus.Disputed, evaluation.Status);
+        Assert.Equal(PerformanceEvaluationStatus.Draft, evaluation.PreDisputeStatus);
+    }
+
+    [Fact]
     public async Task DmReturn_EndsAsReturned_ReleasesDisputed_AndAllowsNewAppealWithinWindow()
     {
         await using var ctx = CreateContext();
@@ -245,6 +273,56 @@ public sealed class AppealServiceTests
         var eval = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
         Assert.Equal(PerformanceEvaluationStatus.Calculated, eval.Status);
         Assert.Equal(95m, eval.TotalScore);
+    }
+
+    // Contract section 6 (P5A-06): an appeal still open when the period locks can be decided, as an exception that changes
+    // no locked data; a new appeal on the locked period is refused.
+    [Fact]
+    public async Task QaAccept_AfterTheLock_IsAnException_AndChangesNoLockedData()
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var service = CreateService(ctx, data.Permissions, calculator: new FakeScoreCalculator(quantitativeScore: 95m, riskPenaltyAfterReverse: 0m));
+        var appeal = await service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id,
+            data.EmployeeAccount.Id,
+            new CreateEvaluationAppealRequestDto
+            {
+                AppealType = AppealTypes.RiskEvent,
+                RiskEventId = data.RiskEvent.Id,
+                Reason = "Hồ sơ đã hoàn thiện đúng quy trình, không vi phạm.",
+            });
+        await service.DmReviewAppealAsync(
+            appeal.Id, data.DmAccount.Id, new DmReviewAppealRequestDto { Action = DmAppealActions.Forward, Note = "Chuyển QA." });
+        var before = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
+        var contributions = await ctx.PerformanceContributions.CountAsync(c => c.RiskEventId == data.RiskEvent.Id);
+
+        var period = await ctx.EvaluationPeriods.SingleAsync(p => p.Id == data.Period.Id);
+        period.Status = PeriodStatus.Locked;
+        period.RankingPolicySnapshotJson = """{"lock":{"lockedAt":"2026-11-20T10:00:00+07:00","lockedBy":"SYSTEM"}}""";
+        await ctx.SaveChangesAsync();
+        ctx.ChangeTracker.Clear();
+
+        Assert.True((await service.GetAppealByIdAsync(appeal.Id, data.QaAccount.Id)).CanQaDecide);
+        var accepted = await service.QaDecideAppealAsync(
+            appeal.Id, data.QaAccount.Id, new QaDecideAppealRequestDto { Decision = QaAppealDecisions.Accept, Note = "Chấp nhận sau khóa." });
+
+        Assert.Equal("ACCEPTED", accepted.Status);
+        Assert.True(accepted.IsPostLockException);
+        var risk = await ctx.RiskEvents.AsNoTracking().SingleAsync(r => r.Id == data.RiskEvent.Id);
+        Assert.NotEqual(RiskEventStatus.Dismissed, risk.Status);
+        Assert.Null(risk.ReversedAt);
+        Assert.Equal(contributions, await ctx.PerformanceContributions.CountAsync(c => c.RiskEventId == data.RiskEvent.Id));
+        var after = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
+        Assert.Equal((before.Status, before.TotalScore), (after.Status, after.TotalScore));
+        var list = await service.GetAppealsAsync(data.QaAccount.Id, new AppealFilterDto());
+        Assert.True(Assert.Single(list.Items, i => i.Id == appeal.Id).IsPostLockException);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id,
+            data.EmployeeAccount.Id,
+            new CreateEvaluationAppealRequestDto { AppealType = AppealTypes.RiskEvent, RiskEventId = data.RiskEvent.Id, Reason = "Khiếu nại mới sau khi khóa kỳ." }));
+        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
     }
 
     [Fact]
@@ -365,6 +443,200 @@ public sealed class AppealServiceTests
         Assert.Equal(PerformanceEvaluationStatus.Calculated, eval.Status);
     }
 
+    // Review 5D point 20: an appeal waiting for the branch manager when the period locks can still be decided both ways.
+    // Accepting is recorded as an exception and syncs nothing into the locked period; rejecting stays a plain rejection.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BmDecision_AfterTheLock_IsStillPossible_AndAcceptingSyncsNothing(bool accept)
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var service = CreateService(ctx, data.Permissions, calculator: new FakeScoreCalculator(quantitativeScore: 98m, riskPenaltyAfterReverse: 0m));
+        var appeal = await service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id,
+            data.EmployeeAccount.Id,
+            new CreateEvaluationAppealRequestDto { AppealType = AppealTypes.Work, WorkId = data.MismatchWork.Id, Reason = "Mã CIF trên Core Banking bị sai." });
+        await service.DmReviewAppealAsync(appeal.Id, data.DmAccount.Id, new DmReviewAppealRequestDto { Action = DmAppealActions.Forward });
+        var before = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
+        var txBefore = await ctx.WorkTransactions.AsNoTracking().SingleAsync(t => t.WorkId == data.MismatchWork.Id);
+
+        var period = await ctx.EvaluationPeriods.SingleAsync(p => p.Id == data.Period.Id);
+        period.Status = PeriodStatus.Locked;
+        period.RankingPolicySnapshotJson = """{"lock":{"lockedAt":"2026-01-01T00:00:00+00:00","lockedBy":"SYSTEM"}}""";
+        await ctx.SaveChangesAsync();
+        ctx.ChangeTracker.Clear();
+
+        Assert.True((await service.GetAppealByIdAsync(appeal.Id, data.BmAccount.Id)).CanBmAct);
+        if (accept)
+        {
+            var result = await service.SubmitWorkAppealsToHeadOfficeAsync(
+                data.BmAccount.Id, new SubmitWorkAppealsToHeadOfficeRequestDto { PeriodId = data.Period.Id, Note = "Chấp nhận sau khóa." });
+            Assert.Equal("ACCEPTED", Assert.Single(result.Appeals).Status);
+            Assert.Null(result.Appeals[0].SubmittedToHoAt);
+            Assert.Empty(result.UpdatedWorkCodes);
+        }
+        else
+        {
+            var rejected = await service.BmRejectAppealAsync(
+                appeal.Id, data.BmAccount.Id, new BmRejectAppealRequestDto { Note = "Chứng từ không khớp, từ chối sau khóa." });
+            Assert.Equal("REJECTED", rejected.Status);
+        }
+
+        var detail = await service.GetAppealByIdAsync(appeal.Id, data.BmAccount.Id);
+        Assert.True(detail.IsPostLockException);
+        var txAfter = await ctx.WorkTransactions.AsNoTracking().SingleAsync(t => t.WorkId == data.MismatchWork.Id);
+        Assert.Equal((txBefore.Status, txBefore.Reason), (txAfter.Status, txAfter.Reason));
+        var after = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
+        Assert.Equal((before.Status, before.TotalScore), (after.Status, after.TotalScore));
+    }
+
+    // Review 5D point 24: the post-seed locks 2026 on 12/01/2027 17:00 by its simulated clock, and the demo API runs a
+    // Fixed business date whose GetUtcNow stays the machine time. A decision on business day 18/01/2027 is after the lock;
+    // one on 10/01/2027, while the period was still open, is not.
+    [Theory]
+    [InlineData(18, true)]
+    [InlineData(10, false)]
+    public async Task PostLockException_ComparesBusinessTimes_WhateverTheMachineClock(int decisionDay, bool expected)
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var opening = CreateService(ctx, data.Permissions);
+        var appeal = await opening.CreateEvaluationAppealAsync(
+            data.Evaluation.Id,
+            data.EmployeeAccount.Id,
+            new CreateEvaluationAppealRequestDto { AppealType = AppealTypes.RiskEvent, RiskEventId = data.RiskEvent.Id, Reason = "Hồ sơ đúng quy trình, không vi phạm." });
+        await opening.DmReviewAppealAsync(appeal.Id, data.DmAccount.Id, new DmReviewAppealRequestDto { Action = DmAppealActions.Forward, Note = "Chuyển QA." });
+
+        const string LockBlock = """{"lock":{"lockedAt":"2027-01-12T10:00:00+00:00","lockedBy":"SYSTEM"}}""";
+        async Task LockAsync()
+        {
+            var period = await ctx.EvaluationPeriods.SingleAsync(p => p.Id == data.Period.Id);
+            period.Status = PeriodStatus.Locked;
+            period.RankingPolicySnapshotJson = LockBlock;
+            await ctx.SaveChangesAsync();
+            ctx.ChangeTracker.Clear();
+        }
+
+        if (expected)
+        {
+            await LockAsync();
+        }
+
+        var deciding = CreateService(ctx, data.Permissions, time: new BusinessClockTimeProvider(new DateOnly(2027, 1, decisionDay)));
+        await deciding.QaDecideAppealAsync(
+            appeal.Id, data.QaAccount.Id, new QaDecideAppealRequestDto { Decision = QaAppealDecisions.Reject, Note = "Không đủ căn cứ." });
+        if (!expected)
+        {
+            await LockAsync();
+        }
+
+        Assert.Equal(expected, (await opening.GetAppealByIdAsync(appeal.Id, data.QaAccount.Id)).IsPostLockException);
+    }
+
+    // Review 5D-BE-3 group 1: an old evaluation without a department belongs to the department of the last day of the period,
+    // as on the board. X moved from A to B after the period: A's manager handles the appeal, B's manager does not see it.
+    [Fact]
+    public async Task Appeal_OfAnOldEvaluationWithoutDepartment_IsHandledByTheDepartmentOfTheLastDay()
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var evaluation = await ctx.PerformanceEvaluations.SingleAsync(e => e.Id == data.Evaluation.Id);
+        var a = evaluation.DepartmentId!.Value;
+        evaluation.DepartmentId = null;
+        var deptA = await ctx.Departments.SingleAsync(d => d.Id == a);
+        var deptB = new Department { Id = Guid.NewGuid(), Code = "KHDN", Name = "Phòng KHDN", LevelType = DepartmentLevelType.Department, ParentDepartmentId = deptA.ParentDepartmentId, Status = RecordStatus.Active, UpdatedAt = Now };
+        var dmB = new Employee { Id = Guid.NewGuid(), EmployeeCode = "NV020", FullName = "Trưởng phòng B", Email = "dmb@g54.vn", DepartmentId = deptB.Id, JobPositionId = (await ctx.Employees.FirstAsync()).JobPositionId, Status = EmployeeStatus.Active, LastSyncAt = Now, UpdatedAt = Now };
+        var dmBAcc = new Account { Id = Guid.NewGuid(), EmployeeId = dmB.Id, Username = "dmb", PasswordHash = "x", UpdatedAt = Now };
+        ctx.AddRange(deptB, dmB, dmBAcc);
+        var x = await ctx.Employees.SingleAsync(e => e.Id == evaluation.EmployeeId);
+        x.DepartmentId = deptB.Id;
+        ctx.EmployeeDepartmentHistories.AddRange(
+            new EmployeeDepartmentHistory { Id = Guid.NewGuid(), EmployeeId = x.Id, DepartmentId = a, EffectiveFrom = new DateOnly(2026, 1, 1), EffectiveTo = new DateOnly(2026, 12, 5) },
+            new EmployeeDepartmentHistory { Id = Guid.NewGuid(), EmployeeId = x.Id, DepartmentId = deptB.Id, EffectiveFrom = new DateOnly(2026, 12, 5) });
+        var appeal = new Appeal
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = x.Id,
+            PerformanceEvaluationId = evaluation.Id,
+            AppealType = AppealTargetTypes.Work,
+            WorkId = data.MismatchWork.Id,
+            Reason = "Giao dịch đã khớp CIF",
+            FiledAt = Now,
+            UpdatedAt = Now,
+            Status = AppealStatus.Open,
+        };
+        ctx.Appeals.Add(appeal);
+        await ctx.SaveChangesAsync();
+        data.Permissions.Grant(dmBAcc.Id, "verification", "decide", PermissionScopes.Dept);
+        ctx.ChangeTracker.Clear();
+        var service = CreateService(ctx, data.Permissions);
+
+        Assert.True((await service.GetAppealByIdAsync(appeal.Id, data.DmAccount.Id)).CanDmReview);
+        await Assert.ThrowsAsync<ForbiddenException>(() => service.GetAppealByIdAsync(appeal.Id, dmBAcc.Id));
+    }
+
+    // M4: the period is locked while the files upload, so the filing is refused with 409 and the files are deleted.
+    [Fact]
+    public async Task CreateAppeal_PeriodLockedWhileTheFilesUpload_Is409_AndDeletesTheFiles()
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var storage = new InMemoryStorageService(() =>
+        {
+            data.Period.Status = PeriodStatus.Locked;
+            return Task.CompletedTask;
+        });
+        var service = CreateService(ctx, data.Permissions, storage: storage);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id, data.EmployeeAccount.Id, RiskAppeal(data, withFile: true)));
+
+        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
+        Assert.Single(storage.Deleted);
+        Assert.False(await ctx.Appeals.AnyAsync());
+    }
+
+    // Review 5D item 4: a parallel filing of the same item that lands during the upload is caught under the lock.
+    [Fact]
+    public async Task CreateAppeal_TheSameItemFiledDuringTheUpload_IsAlreadyOpen_AndDeletesTheFiles()
+    {
+        await using var ctx = CreateContext();
+        var data = await SeedScenarioAsync(ctx);
+        var storage = new InMemoryStorageService(async () =>
+        {
+            ctx.Appeals.Add(new Appeal
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = data.Evaluation.EmployeeId,
+                PerformanceEvaluationId = data.Evaluation.Id,
+                AppealType = AppealTypes.RiskEvent,
+                RiskEventId = data.RiskEvent.Id,
+                Reason = "song song",
+                Status = AppealStatus.Open,
+                FiledAt = Now,
+                UpdatedAt = Now,
+            });
+            await ctx.SaveChangesAsync();
+        });
+        var service = CreateService(ctx, data.Permissions, storage: storage);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.CreateEvaluationAppealAsync(
+            data.Evaluation.Id, data.EmployeeAccount.Id, RiskAppeal(data, withFile: true)));
+
+        Assert.Equal(ErrorCodes.AppealAlreadyOpen, ex.ErrorCode);
+        Assert.Single(storage.Deleted);
+        Assert.Equal(1, await ctx.Appeals.CountAsync());
+    }
+
+    private static CreateEvaluationAppealRequestDto RiskAppeal(ScenarioData data, bool withFile) => new()
+    {
+        AppealType = AppealTypes.RiskEvent,
+        RiskEventId = data.RiskEvent.Id,
+        Reason = "Sự kiện rủi ro đánh dấu nhầm hồ sơ",
+        Files = withFile ? [CreateFormFile("proof.pdf", "proof")] : null,
+    };
+
     private static AppDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -377,13 +649,15 @@ public sealed class AppealServiceTests
         AppDbContext ctx,
         FakePermissionService perms,
         SystemParametersOptions? options = null,
-        IPerformanceScoreCalculator? calculator = null)
+        IPerformanceScoreCalculator? calculator = null,
+        TimeProvider? time = null,
+        IStorageService? storage = null)
         => new(
             ctx,
             perms,
-            new InMemoryStorageService(),
+            storage ?? new InMemoryStorageService(),
             NullLogger<AppealService>.Instance,
-            new FixedTimeProvider(Now),
+            time ?? new FixedTimeProvider(Now),
             Options.Create(options ?? new SystemParametersOptions()),
             notifier: null,
             scoreCalculator: calculator);
@@ -439,6 +713,7 @@ public sealed class AppealServiceTests
             Version = 1,
             EffectiveFrom = new DateOnly(2026, 1, 1),
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             UpdatedAt = Now,
         };
         var evaluation = new PerformanceEvaluation
@@ -581,16 +856,26 @@ public sealed class AppealServiceTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class InMemoryStorageService : IStorageService
+    private sealed class InMemoryStorageService(Func<Task>? whileUploading = null) : IStorageService
     {
-        public Task<IReadOnlyList<StoredFileMetadata>> UploadEvidenceFilesAsync(IEnumerable<IFormFile> files, CancellationToken cancellationToken = default)
+        public List<string> Deleted { get; } = [];
+
+        public async Task<IReadOnlyList<StoredFileMetadata>> UploadEvidenceFilesAsync(IEnumerable<IFormFile> files, CancellationToken cancellationToken = default)
         {
             var stored = files.Select(f => new StoredFileMetadata(f.FileName, $"/mem/{Guid.NewGuid():N}-{f.FileName}", f.ContentType, f.Length)).ToList();
-            return Task.FromResult<IReadOnlyList<StoredFileMetadata>>(stored);
+            if (whileUploading is not null)
+            {
+                await whileUploading();
+            }
+
+            return stored;
         }
 
         public Task DeleteEvidenceFilesAsync(IEnumerable<StoredFileMetadata> files, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        {
+            Deleted.AddRange(files.Select(f => f.FilePath));
+            return Task.CompletedTask;
+        }
 
         public Task<Stream> OpenEvidenceReadAsync(string filePath, CancellationToken cancellationToken = default)
             => Task.FromResult<Stream>(new MemoryStream());

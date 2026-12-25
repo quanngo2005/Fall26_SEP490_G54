@@ -133,10 +133,14 @@ public interface IEvaluationService
         Guid currentUserId,
         CancellationToken cancellationToken = default);
 
-    Task<FinalizeResultDto> FinalizeAndLockPeriodAsync(
-        FinalizeEvaluationPeriodRequestDto request,
-        Guid currentUserId,
-        CancellationToken cancellationToken = default);
+    /// <summary>Locks every period past its autoLockAt as the system (P5Z-01), one transaction per period; returns those locked.</summary>
+    Task<IReadOnlyList<Guid>> LockDuePeriodsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 5D item 10: reminds branch managers, department managers and QA once per period that it locks within
+    /// <c>preCloseCheckDays</c>. Returns the periods reminded.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> SendPreCloseRemindersAsync(CancellationToken cancellationToken = default);
 
     Task<BulkCalculateResultDto> BulkCalculateDepartmentAsync(
         BulkCalculateRankingBoardRequestDto request,

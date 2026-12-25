@@ -91,6 +91,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICreditApprovalService, CreditApprovalService>();
         services.AddScoped<ICustomerKpiCreditService, CustomerKpiCreditService>();
         services.AddHostedService<WorkOverdueBackgroundService>();
+        services.AddHostedService<PeriodAutoLockBackgroundService>();
         services.AddHostedService<EmployeeDepartmentSyncBackgroundService>();
         services.AddScoped<IHandoverEscalationService, HandoverEscalationService>();
         services.AddHostedService<HandoverEscalationBackgroundService>();

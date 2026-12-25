@@ -1,6 +1,6 @@
 # Evaluation Period Contract
 
-Trạng thái: Tạo kỳ, đóng kỳ (pre-close) và truy vấn danh sách/chi tiết kỳ (`GET /evaluation-periods`) **đã triển khai** (backend). Khóa kỳ vẫn là `POST /evaluations/approvals/finalize` (xem `EVALUATION_CONTRACT.md`), và khi khóa kỳ sẽ carry-over kết quả In Review sang kỳ sau (xem mục 7 dưới đây). Chưa có sửa/xóa kỳ, chưa có màn hình frontend.
+Trạng thái: Tạo kỳ, đóng kỳ (pre-close) và truy vấn danh sách/chi tiết kỳ (`GET /evaluation-periods`) **đã triển khai** (backend). Hệ thống tự khóa kỳ đúng hạn (`EVALUATION_LIFECYCLE_CONTRACT.md` mục 5), và khi khóa kỳ sẽ carry-over kết quả In Review sang kỳ sau (xem mục 7 dưới đây). Chưa có sửa/xóa kỳ, chưa có màn hình frontend.
 
 Mọi response dùng envelope `ApiResponse` (xem `API_CONVENTIONS.md`). Entity: `evaluation_period`.
 
@@ -141,7 +141,7 @@ Lỗi: 404 không có kỳ; 409 `EVALUATION_PERIOD_INVALID_STATE`.
 
 ## 7. Carry-over kết quả In Review & quy tắc "thuộc kỳ nào"
 
-Khi `POST /evaluations/approvals/finalize` khóa một kỳ (xem `CALIBRATION_APPROVAL_CONTRACT.md` 2.5), mọi
+Khi hệ thống tự khóa một kỳ (xem `EVALUATION_LIFECYCLE_CONTRACT.md` mục 5), mọi
 `result_submission` còn `SUBMITTED`/`UNDER_REVIEW` **của kỳ đó** được chuyển (`carried_over_to_period_id`) sang kỳ
 tiếp theo cùng `period_type` có `start_date` sau `end_date` của kỳ đang khóa và chưa `LOCKED`/`CLOSED` (gần nhất theo
 `start_date`; không yêu cầu liên tục). Không chặn việc khóa kỳ khi chưa có kỳ tiếp theo.

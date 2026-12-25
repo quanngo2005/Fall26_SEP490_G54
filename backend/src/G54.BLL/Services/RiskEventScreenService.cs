@@ -190,7 +190,7 @@ public sealed class RiskEventScreenService(
         }
 
         // The penalty was applied to the period of the violation date: a locked period cannot take it back.
-        await RiskEventService.FindPeriodAsync(db, riskEvent.OccurredAt, cancellationToken);
+        await RiskEventService.FindPeriodAsync(db, riskEvent.OccurredAt, time.GetBusinessNow(), cancellationToken);
 
         var now = time.GetUtcNow();
         riskEvent.Status = RiskEventStatus.Dismissed;
@@ -216,7 +216,8 @@ public sealed class RiskEventScreenService(
         .Include(e => e.Employee).ThenInclude(e => e.Department)
         .Include(e => e.Work)
         .Include(e => e.RecordedByNavigation)
-        .Include(e => e.ReversedByEmployee);
+        .Include(e => e.ReversedByEmployee)
+        .Include(e => e.ConfirmedByEmployee);
 
     private async Task<RiskEventDetailsDto> BuildDetailsAsync(RiskEvent riskEvent, Employee caller, CancellationToken cancellationToken)
     {
@@ -233,8 +234,7 @@ public sealed class RiskEventScreenService(
         // Nobody handles a risk event recorded against themselves (the actions answer 403).
         var isOwnEvent = riskEvent.EmployeeId == caller.Id;
         var canReverse = AccessScope.LevelFor(granted, "risk_event", "reverse") >= AccessScope.AllLevel
-            && riskEvent.Status is RiskEventStatus.Confirmed or RiskEventStatus.Resolved
-            && riskEvent.ReversedAt is null
+            && RiskEventRules.IsCounted(riskEvent)
             && !isOwnEvent;
 
         return new RiskEventDetailsDto(
@@ -250,7 +250,10 @@ public sealed class RiskEventScreenService(
             riskEvent.ReversalReason,
             await AttachmentsAsync(riskEvent.Id, cancellationToken),
             canReverse,
-            isOwnEvent);
+            isOwnEvent,
+            riskEvent.ConfirmedAt,
+            riskEvent.ConfirmedByEmployee?.FullName,
+            riskEvent.PenaltySource);
     }
 
     private async Task<List<RiskEventAttachmentDto>> AttachmentsAsync(Guid riskEventId, CancellationToken cancellationToken) =>

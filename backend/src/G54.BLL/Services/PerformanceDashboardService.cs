@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -5,13 +6,15 @@ using G54.BLL.Dtos.PerformanceDashboard;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
 public sealed partial class PerformanceDashboardService(
     AppDbContext db,
     IPermissionService permissions,
-    TimeProvider time) : IPerformanceDashboardService
+    TimeProvider time,
+    IOptions<SystemParametersOptions>? parameters = null) : IPerformanceDashboardService
 {
     private const string PermissionResource = "evaluation";
     private const string PermissionAction = "read";
@@ -179,7 +182,7 @@ public sealed partial class PerformanceDashboardService(
             throw new NotFoundException("Kỳ đánh giá", periodId.Value);
         }
 
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = time.GetBusinessToday();
         var current = selectable
             .Where(p => p.StartDate <= today && p.EndDate >= today)
             .OrderByDescending(p => (int)p.PeriodType)

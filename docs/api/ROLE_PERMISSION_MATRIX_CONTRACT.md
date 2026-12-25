@@ -129,7 +129,7 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | WORK_UPDATE | Own | Dept | Branch | | | All |
 | SUBMISSION_READ | Own | Dept | Branch | | Dept | All |
 | SUBMISSION_CREATE | Own | Own | | | | All |
-| VERIFICATION_DECIDE | | Dept | Branch | | Dept | All |
+| VERIFICATION_DECIDE | | Dept | Branch | | Dept | |
 | KPI_READ | All | All | All | | All | All |
 | KPI_MANAGE | | | | | | All |
 | KPI_REQUEST, KPI_APPROVE | | | All | | | All |
@@ -137,8 +137,8 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | OBJECTIVE_READ | | Dept | Branch | | | All |
 | OBJECTIVE_MANAGE | | | All | | | All |
 | EVALUATION_READ | Own | Dept | Branch | All | Own | All |
-| EVALUATION_SUBMIT, EVALUATION_CALIBRATE, EVALUATION_CALCULATE | | Dept | Branch | | | All |
-| EVALUATION_FINALIZE | | | Branch | | | All |
+| EVALUATION_SUBMIT, EVALUATION_CALIBRATE, EVALUATION_CALCULATE | | Dept | Branch | | | |
+| EVALUATION_FINALIZE | | | Branch | | | |
 | EVALUATION_PROFILE_APPROVE | | | All | | | All |
 | EMPLOYEE_READ | Own | Dept | Branch | All | | All |
 | ORGANIZATION_READ | | Dept | Branch | All | | All |
@@ -151,16 +151,20 @@ Grants of the six roles outside it are removed. The role of an account follows i
 | HANDOVER_SET_SHARE, HANDOVER_MANAGE | | Own | Own | | | All |
 | NOTIFICATION_READ | Own | Own | Own | Own | Own | All |
 | NOTIFICATION_SEND | | Dept | Branch | | | All |
-| QUALITY_FLAG_CREATE, QUALITY_FLAG_REWORK | | Dept | Branch | | All | All |
-| QUALITY_FLAG_READ, QUALITY_FLAG_DISMISS, QA_SAMPLE_READ, QA_SAMPLE_DECIDE | | | | | All | All |
+| QUALITY_FLAG_CREATE, QUALITY_FLAG_REWORK | | Dept | Branch | | All | |
+| QUALITY_FLAG_READ, QA_SAMPLE_READ | | | | | All | All |
+| QUALITY_FLAG_DISMISS, QA_SAMPLE_DECIDE | | | | | All | |
 | RISK_EVENT_READ | | Dept | Branch | | All | All |
-| RISK_EVENT_CREATE / CONFIRM / DISMISS / RESOLVE / REVERSE | | | | | All | All |
+| RISK_EVENT_CREATE / CONFIRM / DISMISS / RESOLVE / REVERSE | | | | | All | |
 | RECONCILIATION_READ | | Dept | Branch | | All | All |
 | TRANSACTION_IMPORT_MANAGE, SERVICE_RATING_IMPORT_MANAGE | | All | All | | All | All |
 | DATA_IMPORT, AUDIT_LOG_VIEW, ROLE_UPDATE, SYSTEM_PARAMETER_VIEW, SYSTEM_PARAMETER_UPDATE | | | | | | All |
 
 `SYSTEM_ADMIN` holds every permission at `All` except `FULL_ACCESS`, `DEPARTMENT_MANAGE`, `EMPLOYEE_MANAGE`,
-`JOB_POSITION_MANAGE` and `WORK_TYPE_APPROVE` (`DatabaseSeeder.SystemAdminExcludedPermissions`).
+`JOB_POSITION_MANAGE`, `WORK_TYPE_APPROVE`, `EVALUATION_SUBMIT`, `EVALUATION_CALIBRATE`, `EVALUATION_CALCULATE`,
+`EVALUATION_FINALIZE` (P5Z-01: the system locks the period; managers run the evaluation), `VERIFICATION_DECIDE`,
+`RISK_EVENT_CREATE` / `CONFIRM` / `DISMISS` / `RESOLVE` / `REVERSE`, `QUALITY_FLAG_CREATE` / `REWORK` / `DISMISS` and
+`QA_SAMPLE_DECIDE` (Phase 6, TC-A02: the administrator does not decide work results and only reads QA cases) (`DatabaseSeeder.SystemAdminExcludedPermissions`).
 The department head (Trưởng phòng Giao dịch / Kinh doanh) runs a personal KPI as well, hence `SUBMISSION_CREATE` at `Own`;
 `VerificationService` rejects verifying one's own submission, so a head's result is decided by someone else.
 Their evaluation profile `EP-SALES-MANAGER` is seeded with **placeholder weights** (same KPI tree as the

@@ -27,7 +27,7 @@ public sealed class PerformanceScoreCalculatorTests
     // ----- calculator: missing data -----------------------------------------------------------------
 
     [Fact]
-    public async Task Calculate_KpiWithoutTarget_CountsAsZeroInItsGroupButShowsNoValue()
+    public async Task Calculate_KpiWithoutTarget_HoldsItsGroupAndTheTotalAndShowsNoValue()
     {
         using var w = await World.CreateAsync();
         w.AddTarget(w.Hdv, 100m);
@@ -37,8 +37,13 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.ScoreAsync(w.Staff1);
 
         var sales = result.Groups.Single(g => g.Name == "Sales");
-        Assert.Equal(40.0m, sales.Score); // (80 + 0) / 2: KH counts as 0 and keeps its share
+        // P5X-03/P5D-04: the gap is neither 0 nor handed to HDV, it holds the group and the total.
+        Assert.Null(sales.Score);
+        Assert.Null(result.TotalScore);
+        Assert.Equal(80m, sales.Kpis.Single(k => k.Code == "HDV").ComponentScore);
+        Assert.Contains(result.Blockers, b => b is { Code: "MISSING_TARGET", KpiCode: "KH" });
         var kh = sales.Kpis.Single(k => k.Code == "KH");
+        Assert.Equal(KpiScoreStatus.MissingTarget, kh.Status);
         Assert.Null(kh.TargetValue);
         Assert.Null(kh.ComponentScore);
         Assert.False(kh.HasContribution);
@@ -60,42 +65,49 @@ public sealed class PerformanceScoreCalculatorTests
     }
 
     [Fact]
-    public async Task Calculate_NothingCanBeScored_ScoresEveryGroupAsZeroNotAsMissing()
+    public async Task Calculate_NothingCanBeScored_HasNoScoreAndNamesEveryGap()
     {
         using var w = await World.CreateAsync();
         w.QualitativeScore = null;
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        // Everything that cannot be scored counts as 0 at every level and keeps its weight (awaiting BA confirmation).
-        Assert.Equal(0m, result.Groups.Single(g => g.Name == "Sales").Score);
-        Assert.Equal(0m, result.Groups.Single(g => g.Name == "Service").Score);
-        Assert.Equal(0m, result.Groups.Single(g => g.IsQualitative).Score);
-        Assert.Equal(0m, result.QuantitativeScore);
-        Assert.Equal(0m, result.WeightedScore);
-        Assert.Equal(0m, result.TotalScore);
+        // P5X-03/P5D-04: nothing is known, so nothing is 0; the blockers say what is missing.
+        Assert.All(result.Groups, g => Assert.Null(g.Score));
+        Assert.Null(result.QuantitativeScore);
+        Assert.Null(result.WeightedScore);
+        Assert.Null(result.TotalScore);
+        Assert.Equal(["CSAT", "HDV", "KH"], result.Blockers.Where(b => b.KpiCode is not null).Select(b => b.KpiCode).Order());
+        Assert.Contains(result.Blockers, b => b is { Code: "GROUP_NOT_SCORED", GroupName: "Quality" });
     }
 
     [Fact]
-    public async Task Calculate_WithOnlyKpiGroupsAndNoData_HasAZeroTotal()
+    public async Task Calculate_WithOnlyKpiGroupsAndNoData_HasNoTotal()
     {
         using var w = await World.CreateAsync(withQualitativeGroup: false);
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        Assert.Equal(0m, result.WeightedScore);
-        Assert.Equal(0m, result.TotalScore);
+        Assert.Null(result.WeightedScore);
+        Assert.Null(result.TotalScore);
+        Assert.Equal(3, result.Blockers.Count);
     }
 
     [Fact]
     public async Task Calculate_AMissingKpiKeepsItsWeight_InsteadOfLettingTheOthersTakeItOver()
     {
-        // HDV 100 and KH has no data: the group is (100 + 0) / 2 = 50. Without the qualitative group Sales weighs 60 and
-        // Service 40, so the weighted score is 50 x 60% + 0 x 40% = 30.
+        // HDV scores 100 and KH has no data: HDV must not carry the whole group to 100, so the group waits (P5D-04). Once KH
+        // and CSAT are confirmed at 0 the group is (100 + 0) / 2 = 50 and the weighted score 50 x 60% + 0 x 40% = 30.
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
 
+        var gap = await w.ScoreAsync(w.Staff1);
+
+        Assert.Null(gap.Groups.Single(g => g.Name == "Sales").Score);
+        Assert.Null(gap.WeightedScore);
+
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         var result = await w.ScoreAsync(w.Staff1);
 
         Assert.Equal(50m, result.Groups.Single(g => g.Name == "Sales").Score);
@@ -290,6 +302,7 @@ public sealed class PerformanceScoreCalculatorTests
         Assert.Equal(100m, segment.TargetValue);
     }
 
+    // P5X-08: one approved version covers the whole period; a version starting inside it waits for the next period.
     [Theory]
     [InlineData(EvaluationProfileStatus.Draft)]
     [InlineData(EvaluationProfileStatus.PendingApproval)]
@@ -297,7 +310,6 @@ public sealed class PerformanceScoreCalculatorTests
     public async Task Form_ScoresWithApprovedProfileAtPeriodStart(EvaluationProfileStatus laterStatus)
     {
         using var w = await World.CreateAsync();
-        w.Profile.EffectiveTo = InPeriod.AddDays(-1);
         w.Db.EvaluationProfiles.Add(new EvaluationProfile
         {
             Id = Guid.NewGuid(),
@@ -307,6 +319,7 @@ public sealed class PerformanceScoreCalculatorTests
             Version = 2,
             EffectiveFrom = InPeriod,
             Status = laterStatus,
+            ApprovedAt = laterStatus == EvaluationProfileStatus.Active ? Now : null,
         });
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
@@ -335,6 +348,7 @@ public sealed class PerformanceScoreCalculatorTests
             Version = 2,
             EffectiveFrom = PeriodStart.AddYears(1),
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
         });
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
@@ -381,6 +395,7 @@ public sealed class PerformanceScoreCalculatorTests
     {
         using var w = await World.CreateAsync();
         w.Profile.Status = status;
+        w.Profile.ApprovedAt = null;
         var evaluation = w.AddEvaluation(w.Staff1, null, PerformanceEvaluationStatus.Draft);
         await w.Db.SaveChangesAsync();
 
@@ -436,7 +451,7 @@ public sealed class PerformanceScoreCalculatorTests
     }
 
     [Fact]
-    public async Task Calculate_NegativeProgress_NeverGivesANegativeAchievement()
+    public async Task Calculate_NegativeProgress_KeepsItsRawPercentAndScoresZero()
     {
         using var w = await World.CreateAsync();
         w.AddTarget(w.Hdv, 100m);
@@ -444,7 +459,9 @@ public sealed class PerformanceScoreCalculatorTests
 
         var kpi = (await w.ScoreAsync(w.Staff1)).Groups.Single(g => g.Name == "Sales").Kpis.Single(k => k.Code == "HDV");
 
-        Assert.Equal(0m, kpi.AchievementPercentRaw);
+        Assert.Equal(-50m, kpi.AchievementPercentRaw); // P5X-05: the raw percent keeps its sign
+        Assert.Equal(0m, kpi.AchievementPercentCapped);
+        Assert.Equal(0m, kpi.ComponentScore);
     }
 
     [Fact]
@@ -469,12 +486,13 @@ public sealed class PerformanceScoreCalculatorTests
         w.AddProgress(w.Hdv, 100m);
         w.AddTarget(w.Csat, 100m);
         w.AddProgress(w.Csat, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh);
         w.QualitativeScore = 50m;
         w.AddRisk(RiskEventSeverity.Medium);
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        // Sales: HDV 100 and KH has no data (0), so (100 + 0) / 2 = 50 -> 50 x 40% = 20;
+        // Sales: HDV 100 and KH a confirmed 0, so (100 + 0) / 2 = 50 -> 50 x 40% = 20;
         // Service 100 x 40% = 40; qualitative 50 x 20% = 10; weighted score 70.
         Assert.Equal(70m, result.WeightedScore);
         Assert.Equal(EvaluationService.MapRiskPenalty(RiskEventSeverity.Medium), result.RiskPenalty);
@@ -487,6 +505,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync();
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 1m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         for (var i = 0; i < 6; i++)
         {
             w.AddRisk(RiskEventSeverity.Critical);
@@ -513,12 +532,13 @@ public sealed class PerformanceScoreCalculatorTests
     }
 
     [Fact]
-    public async Task Calculate_AQualitativeGroupTakesTheReviewersScoreAndNotesAndCountsAsZeroUntilScored()
+    public async Task Calculate_AQualitativeGroupTakesTheReviewersScoreAndNotesAndHoldsTheTotalUntilScored()
     {
         using var w = await World.CreateAsync();
         w.QualitativeScore = null;
         var unscored = await w.ScoreAsync(w.Staff1);
-        Assert.Equal(0m, unscored.Groups.Single(g => g.IsQualitative).Score);
+        Assert.Null(unscored.TotalScore);
+        Assert.Null(unscored.Groups.Single(g => g.IsQualitative).Score);
         Assert.Null(unscored.Groups.Single(g => g.IsQualitative).QualitativeScore);
 
         w.QualitativeScore = 75m;
@@ -536,11 +556,12 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync();
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         w.QualitativeScore = 0m;
 
         var result = await w.ScoreAsync(w.Staff1);
 
-        // Sales is (100 + 0) / 2 = 50 (KH has no data) and Service is 0 (CSAT has none); both KPI groups weigh 40, so the
+        // Sales is (100 + 0) / 2 = 50 (KH is a confirmed 0) and Service is 0 (so is CSAT); both KPI groups weigh 40, so the
         // quantitative score is 25. The qualitative group (score 0, weight 20) does not dilute it.
         Assert.Equal(25m, result.QuantitativeScore);
     }
@@ -556,16 +577,19 @@ public sealed class PerformanceScoreCalculatorTests
         w.AddProgress(w.Hdv, 100m, owner: w.Staff1);
         w.AddProgress(w.Hdv, 40m, owner: w.Staff2);
         w.AddRisk(RiskEventSeverity.High, owner: w.Staff2);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
+        w.ConfirmZero(w.Staff2, w.Kh);
 
         var scored = await w.ScoreManyAsync(w.Staff1, w.Staff2, w.Staff3);
 
         Assert.Equal(3, scored.Count);
-        // KH has no data for anyone, so it counts as 0 and every Sales score is half of the HDV score.
+        // KH is a confirmed 0 for the first two, so their Sales score is half of the HDV score; Staff3 has no data at all.
         Assert.Equal(50m, scored[w.Staff1.Id].Groups.Single(g => g.Name == "Sales").Score);
         Assert.Equal(20m, scored[w.Staff2.Id].Groups.Single(g => g.Name == "Sales").Score);
-        Assert.Equal(0m, scored[w.Staff3.Id].Groups.Single(g => g.Name == "Sales").Score);
+        Assert.Null(scored[w.Staff3.Id].Groups.Single(g => g.Name == "Sales").Score);
         Assert.Empty(scored[w.Staff1.Id].RiskEvents);
         Assert.Single(scored[w.Staff2.Id].RiskEvents);
+        Assert.NotNull(scored[w.Staff1.Id].TotalScore);
         Assert.Equal(scored[w.Staff1.Id].WeightedScore, scored[w.Staff1.Id].TotalScore);
     }
 
@@ -587,7 +611,8 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 60m);
-        w.AddProgress(w.Kh, 5m); // no target: left out on every path
+        w.AddTarget(w.Kh, 0m); // P5X-02: not assigned this period, left out on every path
+        w.AddProgress(w.Kh, 5m);
         w.AddTarget(w.Csat, 50m);
         w.AddProgress(w.Csat, 40m);
         w.AddRisk(RiskEventSeverity.Low);
@@ -598,6 +623,7 @@ public sealed class PerformanceScoreCalculatorTests
         var evaluationId = saved.EvaluationId;
         var calculated = await w.CalculateEndpointAsync(evaluationId);
 
+        Assert.NotNull(saved.TotalScore);
         Assert.Equal(form.Summary.TotalScore, saved.TotalScore);
         Assert.Equal(saved.TotalScore, calculated.TotalScore);
         // Every group of the form adds up to the weighted score the calculation endpoint reports.
@@ -610,7 +636,8 @@ public sealed class PerformanceScoreCalculatorTests
         var rows = await w.Db.PerformanceContributions.AsNoTracking()
             .Where(c => c.PerformanceEvaluationId == evaluationId && c.RiskEventId == null)
             .ToListAsync();
-        Assert.Equal(2, rows.Count); // HDV and CSAT have both a target and progress; KH does not
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(2, rows.Count(r => r.ComponentScore.HasValue)); // HDV and CSAT; KH is recorded as N/A, without a score
         Assert.Equal(calculated.Groups.SelectMany(g => g.Kpis).Count(), rows.Count);
     }
 
@@ -622,6 +649,7 @@ public sealed class PerformanceScoreCalculatorTests
         w.AddProgress(w.Hdv, 70m);
         w.AddTarget(w.Csat, 100m);
         w.AddProgress(w.Csat, 90m);
+        w.ConfirmZero(w.Staff1, w.Kh);
         await w.Db.SaveChangesAsync();
 
         var form = await w.FormAsync(w.Staff1);
@@ -636,7 +664,7 @@ public sealed class PerformanceScoreCalculatorTests
     // ----- the form ----------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Form_KpiWithoutProgress_ShowsNotApplicableButCountsAsZeroInTheGroup()
+    public async Task Form_KpiWithoutProgress_ShowsTheMissingSourceAndNoGroupScore()
     {
         using var w = await World.CreateAsync();
         w.AddTarget(w.Hdv, 100m);
@@ -650,18 +678,20 @@ public sealed class PerformanceScoreCalculatorTests
         Assert.Null(hdv.ActualValue);
         Assert.Null(hdv.AchievementPercent);
         Assert.Null(hdv.ComponentScore);
-        Assert.Equal(0m, sales.GroupScore); // shown as N/A on the KPI row, but 0 in the group score
+        Assert.Equal("MISSING_SOURCE", hdv.ScoreStatus);
+        Assert.Null(sales.GroupScore); // P5X-03: nobody confirmed a 0
     }
 
     [Fact]
-    public async Task Form_WithNothingToScore_HasAZeroTotalAndATierFromThatTotal()
+    public async Task Form_WithNothingToScore_HasNoTotalAndListsTheGaps()
     {
         using var w = await World.CreateAsync(withQualitativeGroup: false);
 
         var form = await w.FormAsync(w.Staff1);
 
-        Assert.Equal(0m, form.Summary.TotalScore);
-        Assert.Equal(0m, form.Summary.WeightedScore);
+        Assert.Null(form.Summary.TotalScore);
+        Assert.Null(form.Summary.WeightedScore);
+        Assert.Equal(3, form.Summary.Blockers!.Count);
         Assert.Null(form.PreviousPeriod);
     }
 
@@ -697,17 +727,18 @@ public sealed class PerformanceScoreCalculatorTests
     [Fact]
     public async Task Form_OfACalculatedEvaluation_ShowsTheScoreJustCalculated()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         w.AddEvaluation(w.Staff1, 12.5m, PerformanceEvaluationStatus.Calculated);
         await w.Db.SaveChangesAsync();
 
         var form = await w.FormAsync(w.Staff1);
 
-        Assert.NotEqual(12.5m, form.Summary.TotalScore);
+        Assert.Equal(30m, form.Summary.TotalScore); // 50 x 60%, not the stored 12.5
         var group = form.CriteriaGroups.Single(g => g.GroupName == "Sales");
-        Assert.Equal(50m, group.GroupScore); // HDV 100 and KH without data (0)
+        Assert.Equal(50m, group.GroupScore); // HDV 100 and KH a confirmed 0
     }
 
     // ----- saving the form ------------------------------------------------------------------------------------------
@@ -715,9 +746,10 @@ public sealed class PerformanceScoreCalculatorTests
     [Fact]
     public async Task Submit_Completed_StoresTheScoreTheKpiRowsAndTheCalculatedStatusInOneSave()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
 
         var result = await w.SubmitAsync(w.Staff1, isDraft: false);
@@ -728,55 +760,58 @@ public sealed class PerformanceScoreCalculatorTests
         var stored = await w.Db.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == result.EvaluationId);
         Assert.Equal(result.TotalScore, stored.TotalScore);
         Assert.Equal(PerformanceEvaluationStatus.Calculated, stored.Status);
-        Assert.Equal(1, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == stored.Id));
+        Assert.Equal(3, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == stored.Id));
     }
 
     [Fact]
     public async Task Submit_Draft_StoresTheKpiRowsAndTheScoreButKeepsTheDraftStatus()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
 
         var result = await w.SubmitAsync(w.Staff1, isDraft: true);
 
         Assert.Equal("DRAFT", result.Status);
         Assert.NotNull(result.TotalScore);
-        Assert.Equal(1, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == result.EvaluationId));
+        Assert.Equal(3, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == result.EvaluationId));
     }
 
     [Fact]
-    public async Task Submit_Draft_WithNothingToScore_StoresAZeroTotalAndNoKpiRows()
+    public async Task Submit_Draft_WithNothingToScore_StoresNoTotalAndNoKpiRows()
     {
         using var w = await World.CreateAsync(withQualitativeGroup: false);
 
         var result = await w.SubmitAsync(w.Staff1, isDraft: true);
 
-        Assert.Equal(0m, result.TotalScore);
+        Assert.Null(result.TotalScore);
         Assert.Null(result.ProposedTier);
         Assert.Equal("DRAFT", result.Status);
         Assert.Equal(0, await w.Db.PerformanceContributions.CountAsync()); // no KPI has both a target and progress
     }
 
     [Fact]
-    public async Task Submit_Completed_WithNothingToScore_StoresAZeroTotal()
+    public async Task Submit_Completed_WithNothingToScore_IsRefusedAndChangesNothing()
     {
         using var w = await World.CreateAsync(withQualitativeGroup: false);
 
-        var result = await w.SubmitAsync(w.Staff1, isDraft: false);
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => w.SubmitAsync(w.Staff1, isDraft: false));
 
-        Assert.Equal(0m, result.TotalScore);
-        Assert.Equal("CALCULATED", result.Status);
+        // P5D-04: an evaluation with a gap cannot be finalised, and the message names every gap.
+        Assert.All([w.Hdv, w.Kh, w.Csat], kpi => Assert.Contains(kpi.Code, ex.Message));
+        Assert.Equal(0, await w.Db.PerformanceEvaluations.CountAsync());
         Assert.Equal(0, await w.Db.PerformanceContributions.CountAsync());
     }
 
     [Fact]
     public async Task Submit_Draft_KeepsAnAlreadyCalculatedEvaluationCalculated()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
         var completed = await w.SubmitAsync(w.Staff1, isDraft: false);
         Assert.Equal("CALCULATED", completed.Status);
@@ -821,12 +856,14 @@ public sealed class PerformanceScoreCalculatorTests
     [Fact]
     public async Task Submit_Again_UpdatesTheSameKpiRowsInsteadOfAddingMore()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 50m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
         var first = await w.SubmitAsync(w.Staff1, isDraft: true);
-        var firstRow = await w.Db.PerformanceContributions.AsNoTracking().SingleAsync();
+        var firstRows = await w.Db.PerformanceContributions.AsNoTracking().ToListAsync();
+        var firstRow = firstRows.Single(r => r.ActualValue == 50m);
 
         w.AddProgress(w.Hdv, 50m, date: InPeriod.AddDays(1));
         await w.Db.SaveChangesAsync();
@@ -834,9 +871,9 @@ public sealed class PerformanceScoreCalculatorTests
 
         Assert.Equal(first.EvaluationId, second.EvaluationId);
         var rows = await w.Db.PerformanceContributions.AsNoTracking().ToListAsync();
-        Assert.Single(rows);
-        Assert.Equal(firstRow.Id, rows[0].Id);
-        Assert.Equal(100m, rows[0].ActualValue);
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(firstRows.Select(r => r.Id).Order(), rows.Select(r => r.Id).Order());
+        Assert.Equal(100m, rows.Single(r => r.Id == firstRow.Id).ActualValue);
     }
 
     [Fact]
@@ -956,7 +993,11 @@ public sealed class PerformanceScoreCalculatorTests
     [Fact]
     public async Task Submit_WithQualitativeScoresPayload_IgnoresQualitativeAndSavesQuantitativeScore()
     {
-        using var w = await World.CreateAsync();
+        using var w = await World.CreateAsync(withQualitativeGroup: false);
+        w.AddTarget(w.Hdv, 100m);
+        w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
+        await w.Db.SaveChangesAsync();
 
         var request = new SubmitEvaluationRequestDto(
             w.Staff1.Id,
@@ -967,7 +1008,7 @@ public sealed class PerformanceScoreCalculatorTests
         var result = await w.SubmitAsync(request);
 
         Assert.Equal("DRAFT", result.Status);
-        Assert.Equal(0m, result.TotalScore);
+        Assert.Equal(30m, result.TotalScore); // Sales 50 x 60%, the 90 sent for the group is ignored
     }
 
     [Fact]
@@ -1008,6 +1049,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m);
         w.AddProgress(w.Hdv, 100m);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         w.AddRisk(RiskEventSeverity.Medium);
         var evaluation = w.AddEvaluation(w.Staff1, null, PerformanceEvaluationStatus.Draft);
         await w.Db.SaveChangesAsync();
@@ -1015,6 +1057,7 @@ public sealed class PerformanceScoreCalculatorTests
 
         var calculated = await w.CalculateEndpointAsync(evaluation.Id);
 
+        Assert.NotNull(calculated.TotalScore);
         Assert.Equal(form.Summary.TotalScore, calculated.TotalScore);
     }
 
@@ -1026,6 +1069,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m, employee: w.Staff1);
         w.AddProgress(w.Hdv, 100m, owner: w.Staff1);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
         var noProfilePosition = new JobPosition
         {
@@ -1060,6 +1104,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m, employee: w.Staff2);
         w.AddProgress(w.Hdv, 100m, owner: w.Staff2);
+        w.ConfirmZero(w.Staff2, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
         var noProfilePosition = new JobPosition
         {
@@ -1102,6 +1147,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m, employee: w.Staff1);
         w.AddProgress(w.Hdv, 100m, owner: w.Staff1);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         await w.Db.SaveChangesAsync();
         var expected = (await w.ScoreAsync(w.Staff1)).TotalScore;
 
@@ -1114,7 +1160,7 @@ public sealed class PerformanceScoreCalculatorTests
         Assert.Equal(expected, stored.TotalScore); // the calculated score, not a fixed default
         Assert.NotEqual(80m, stored.TotalScore);
         Assert.Equal(PerformanceEvaluationStatus.Calculated, stored.Status);
-        Assert.Equal(1, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == stored.Id));
+        Assert.Equal(3, await w.Db.PerformanceContributions.CountAsync(c => c.PerformanceEvaluationId == stored.Id));
     }
 
     [Fact]
@@ -1150,6 +1196,7 @@ public sealed class PerformanceScoreCalculatorTests
         using var w = await World.CreateAsync(withQualitativeGroup: false);
         w.AddTarget(w.Hdv, 100m, employee: w.Staff1);
         w.AddProgress(w.Hdv, 100m, owner: w.Staff1);
+        w.ConfirmZero(w.Staff1, w.Kh, w.Csat);
         w.AddEvaluation(w.Staff1, null, PerformanceEvaluationStatus.Draft);
         await w.Db.SaveChangesAsync();
         var form = await w.FormAsync(w.Staff1);
@@ -1256,6 +1303,7 @@ public sealed class PerformanceScoreCalculatorTests
                 Version = 1,
                 EffectiveFrom = new DateOnly(2026, 1, 1),
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
                 UpdatedAt = Now,
             };
             db.EvaluationProfiles.Add(profile);
@@ -1366,7 +1414,7 @@ public sealed class PerformanceScoreCalculatorTests
                 OutsideStaff = outside,
                 QualitativeScore = qualitativeScore,
                 Calculator = calculator,
-                Evaluation = new EvaluationService(db, NullLogger<EvaluationService>.Instance, permissions, calculator, new RecordingNotifier()),
+                Evaluation = new EvaluationService(db, NullLogger<EvaluationService>.Instance, permissions, calculator, new RecordingNotifier(), time: new FixedTime(Now)),
                 Endpoint = new PerformanceEvaluationService(
                     db, permissions, calculator, new FixedTime(Now), NullLogger<PerformanceEvaluationService>.Instance),
             };
@@ -1479,9 +1527,19 @@ public sealed class PerformanceScoreCalculatorTests
             return progress;
         }
 
+        /// <summary>Gives the KPIs a target and a recorded actual of 0: a real zero, not a gap (P5X-03).</summary>
+        public void ConfirmZero(Employee employee, params KpiDefinition[] kpis)
+        {
+            foreach (var kpi in kpis)
+            {
+                AddTarget(kpi, 100m, employee);
+                AddProgress(kpi, 0m, owner: employee);
+            }
+        }
+
         public RiskEvent AddRisk(
             RiskEventSeverity severity,
-            RiskEventStatus status = RiskEventStatus.Open,
+            RiskEventStatus status = RiskEventStatus.Confirmed,
             Employee? owner = null,
             DateTimeOffset? occurredAt = null)
         {

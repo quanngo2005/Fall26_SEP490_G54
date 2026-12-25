@@ -47,7 +47,7 @@ var databaseConnection = builder.Configuration.GetConnectionString("Postgres")
 var redisConnection = builder.Configuration.GetConnectionString("Redis")
     ?? throw new InvalidOperationException("ConnectionStrings:Redis is required.");
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<OverduePeriodLockFilter>())
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ApiErrorResponses.InvalidModelState);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();

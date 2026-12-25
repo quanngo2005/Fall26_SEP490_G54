@@ -46,10 +46,11 @@ public sealed record KpiScoreResult(
     decimal? CapPoints = null,
     decimal? BaselinePoints = null);
 
-public sealed record KpiScoreEntry(Guid KpiDefinitionId, string KpiCode, KpiScoreResult Score);
-
-/// <summary>One scored part of a group: a KPI leaf or a sub-group, with its weight among its siblings.</summary>
-public sealed record GroupScorePart(decimal WeightPercent, decimal? Score);
+/// <summary>
+/// One part of a group: a KPI leaf or a sub-group, with its weight among its siblings. A part without a score is validly
+/// N/A and leaves its weight to the others, unless <paramref name="IsMissing"/>: then the group has no score either.
+/// </summary>
+public sealed record GroupScorePart(decimal WeightPercent, decimal? Score, bool IsMissing = false);
 
 /// <summary>
 /// A group node of the profile tree (<paramref name="EvaluationProfileItemId"/>) and the parts scored beneath it.

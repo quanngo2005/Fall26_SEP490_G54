@@ -41,6 +41,17 @@ public sealed class SecuredEndpointsAttributeTests
     }
 
     [Fact]
+    public void CreditApprovalController_EveryActionHasScopedPermission()
+    {
+        AssertPermissions(typeof(CreditApprovalController), new Dictionary<string, (string, string, string)>
+        {
+            ["Get"] = ("work", "read", "Own"),
+            ["Put"] = ("verification", "decide", "Dept"),
+            ["Close"] = ("verification", "decide", "Dept"),
+        });
+    }
+
+    [Fact]
     public void EvaluationController_EveryActionHasScopedPermission()
     {
         AssertPermissions(typeof(EvaluationController), new Dictionary<string, (string, string, string)>
@@ -53,7 +64,6 @@ public sealed class SecuredEndpointsAttributeTests
             ["SubmitCalibration"] = ("evaluation", "calibrate", "Dept"),
             ["GetApprovals"] = ("evaluation", "read", "Branch"),
             ["RequestRecalibration"] = ("evaluation", "finalize", "Branch"),
-            ["FinalizePeriod"] = ("evaluation", "finalize", "Branch"),
         });
     }
 

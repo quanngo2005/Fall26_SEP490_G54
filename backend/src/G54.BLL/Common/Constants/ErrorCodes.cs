@@ -91,6 +91,8 @@ public static class ErrorCodes
     public const string FutureTransactionDate = "FUTURE_TRANSACTION_DATE";
     public const string EvidenceDateInFuture = "EVIDENCE_DATE_IN_FUTURE";
     public const string EvidenceDateRequired = "EVIDENCE_DATE_REQUIRED";
+    public const string EvaluationStale = "EVALUATION_STALE";
+    public const string CalibrationNotAllowed = "CALIBRATION_NOT_ALLOWED";
     public const string TransactionAlreadyRecorded = "TRANSACTION_ALREADY_RECORDED";
     public const string TransactionConflict = "TRANSACTION_CONFLICT";
     public const string CreditApprovalMissing = "CREDIT_APPROVAL_MISSING";
@@ -262,6 +264,8 @@ public static class ErrorCodes
         [PeriodLocked] = ("Kỳ đánh giá đã bị khóa nên không thể thay đổi hoặc nhập dữ liệu KPI.", "The evaluation period is locked, so KPI data cannot be changed or imported."),
         [EvidenceDateInFuture] = ("Ngày bằng chứng không được sau ngày nghiệp vụ hiện tại.", "The evidence date cannot be after the current business date."),
         [EvidenceDateRequired] = ("Kết quả chưa có ngày bằng chứng nên chưa thể phê duyệt và ghi nhận Actual. Hãy trả về để nhân sự bổ sung ngày.", "The result has no evidence date, so it cannot be approved into Actual. Send it back so the employee adds the date."),
+        [CalibrationNotAllowed] = ("Hạng hiệu chỉnh không hợp lệ: chỉ được lệch tối đa một bậc so với hạng hệ thống, không vượt trần và phải có lý do.", "The calibrated tier is not allowed: it must stay within one step of the system tier, not exceed the cap and have a reason."),
+        [EvaluationStale] = ("Kết quả đánh giá đã cũ vì Actual thay đổi sau lần tính gần nhất. Hãy tính lại trước khi chốt hoặc công bố.", "The evaluation is stale because Actual changed after it was last calculated. Recalculate before approving or publishing."),
         [TransactionAlreadyRecorded] = ("Giao dịch này đã được ghi nhận qua kênh khác nên không cộng thêm.", "This transaction was already recorded through another channel, so it is not added again."),
         [TransactionConflict] = ("Mã giao dịch đã được ghi nhận với số tiền hoặc ngày khác. Bản đã ghi được giữ nguyên và giao dịch chuyển sang đối soát.", "The transaction code was already recorded with another amount or date. The recorded entry is kept and the transaction goes to reconciliation."),
         [CreditApprovalMissing] = ("Chưa có hạn mức tín dụng được duyệt có hiệu lực tại ngày giao dịch nên chưa ghi doanh số giải ngân.", "No approved credit limit is in effect on the transaction date, so the disbursement is not recorded."),

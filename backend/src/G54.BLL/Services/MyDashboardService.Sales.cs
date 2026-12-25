@@ -443,7 +443,7 @@ public sealed partial class MyDashboardService
 
     private static decimal? AchievementSalesRate(KpiDefinition kpi, decimal? actual, decimal target) =>
         actual.HasValue && IsSalesTargetValid(kpi.Direction, target)
-            ? PerformanceScoreFormula.AchievementPercent(kpi.Direction, kpi.Unit, actual.Value, target)
+            ? PerformanceScoreFormula.AchievementPercent(kpi.Direction, actual.Value, target)
             : null;
 
     private static decimal? RoundSales(decimal? value) =>
