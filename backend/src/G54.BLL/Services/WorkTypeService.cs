@@ -90,9 +90,15 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
         WorkTypeFilterDto filter,
         CancellationToken cancellationToken = default)
     {
+        if (filter.UnassignedOnly == true && filter.JobPositionId.HasValue)
+        {
+            throw new ValidationException("Không thể lọc đồng thời theo vị trí công việc và chưa gán vị trí.");
+        }
+
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var status = EnumApiFormat.ParseEnum<RecordStatus>(filter.Status, "status");
+        var (sortBy, descending) = ParseSort(filter.SortBy, filter.SortDir);
         var query = db.WorkTypes.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(filter.Keyword))
@@ -102,7 +108,8 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
             query = query.Where(w =>
                 EF.Functions.ILike(w.Code, pattern, LikePattern.Escape) ||
                 EF.Functions.ILike(w.Name, pattern, LikePattern.Escape) ||
-                (w.Description != null && EF.Functions.ILike(w.Description, pattern, LikePattern.Escape)));
+                (w.Description != null && EF.Functions.ILike(w.Description, pattern, LikePattern.Escape)) ||
+                (w.ProductCode != null && EF.Functions.ILike(w.ProductCode, pattern, LikePattern.Escape)));
         }
 
         if (status.HasValue)
@@ -111,62 +118,226 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
             query = query.Where(w => w.Status == recordStatus);
         }
 
+        if (filter.KpiDefinitionId.HasValue)
+        {
+            var kpiDefinitionId = filter.KpiDefinitionId.Value;
+            query = query.Where(w => w.WorkTypeKpis.Any(k => k.KpiDefinitionId == kpiDefinitionId));
+        }
+
+        if (filter.JobPositionId.HasValue)
+        {
+            var jobPositionId = filter.JobPositionId.Value;
+            query = query.Where(w => w.JobPositionWorkTypes.Any(jp =>
+                jp.JobPositionId == jobPositionId
+                && jp.JobPosition.Status == RecordStatus.Active
+                && jp.JobPosition.Code != JobPositionService.DevelopmentBootstrapCode));
+        }
+
+        if (filter.UnassignedOnly == true)
+        {
+            query = query.Where(w => !w.JobPositionWorkTypes.Any(jp =>
+                jp.JobPosition.Status == RecordStatus.Active
+                && jp.JobPosition.Code != JobPositionService.DevelopmentBootstrapCode));
+        }
+
         var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(w => w.Code)
+        var orderedQuery = (sortBy, descending) switch
+        {
+            ("name", false) => query.OrderBy(w => w.Name).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            ("name", true) => query.OrderByDescending(w => w.Name).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            ("openworkscount", false) => query.OrderBy(w => w.Works.Count(work => WorkStatusGroups.Open.Contains(work.Status))).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            ("openworkscount", true) => query.OrderByDescending(w => w.Works.Count(work => WorkStatusGroups.Open.Contains(work.Status))).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            ("status", false) => query.OrderBy(w => w.Status).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            ("status", true) => query.OrderByDescending(w => w.Status).ThenBy(w => w.Code).ThenBy(w => w.Id),
+            (_, true) => query.OrderByDescending(w => w.Code).ThenBy(w => w.Id),
+            _ => query.OrderBy(w => w.Code).ThenBy(w => w.Id),
+        };
+
+        var workTypes = await orderedQuery
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(w => new WorkTypeDetailDto(
+            .Select(w => new
+            {
                 w.Id,
                 w.Code,
                 w.Name,
                 w.Description,
                 w.ProductCode,
-                w.Status.ToEnumString(),
+                w.Status,
                 w.UpdatedAt,
-                w.WorkTypeKpis
-                    .OrderBy(k => k.KpiDefinition.Code)
-                    .Select(k => new WorkTypeKpiDetailDto(
-                        k.KpiDefinitionId,
-                        k.KpiDefinition.Code,
-                        k.KpiDefinition.Name,
-                        k.IsRequired,
-                        k.Multiplier,
-                        k.EffectiveFrom,
-                        k.EffectiveTo))
-                    .ToList()))
+            })
             .ToListAsync(cancellationToken);
 
+        var items = await ProjectWorkTypeDetailsAsync(workTypes.Select(w => (w.Id, w.Code, w.Name, w.Description, w.ProductCode, w.Status, w.UpdatedAt)).ToList(), cancellationToken);
         return new PagedResult<WorkTypeDetailDto>(items, totalCount, page, pageSize);
+    }
+
+    public async Task<WorkTypeSummaryDto> GetSummaryAsync(
+        string? status = null,
+        CancellationToken cancellationToken = default)
+    {
+        var parsedStatus = EnumApiFormat.ParseEnum<RecordStatus>(status, "status");
+        var all = db.WorkTypes.AsNoTracking();
+
+        var totalCount = await all.CountAsync(cancellationToken);
+        var activeCount = await all.CountAsync(w => w.Status == RecordStatus.Active, cancellationToken);
+        var unassignedCount = await all.CountAsync(
+            w => !w.JobPositionWorkTypes.Any(jp =>
+                jp.JobPosition.Status == RecordStatus.Active
+                && jp.JobPosition.Code != JobPositionService.DevelopmentBootstrapCode),
+            cancellationToken);
+
+        int filteredTotalCount;
+        int filteredUnassignedCount;
+        if (parsedStatus.HasValue)
+        {
+            var recordStatus = parsedStatus.Value;
+            var filtered = all.Where(w => w.Status == recordStatus);
+            filteredTotalCount = await filtered.CountAsync(cancellationToken);
+            filteredUnassignedCount = await filtered.CountAsync(
+                w => !w.JobPositionWorkTypes.Any(jp =>
+                    jp.JobPosition.Status == RecordStatus.Active
+                    && jp.JobPosition.Code != JobPositionService.DevelopmentBootstrapCode),
+                cancellationToken);
+        }
+        else
+        {
+            filteredTotalCount = totalCount;
+            filteredUnassignedCount = unassignedCount;
+        }
+
+        return new WorkTypeSummaryDto(
+            totalCount,
+            activeCount,
+            unassignedCount,
+            filteredTotalCount,
+            filteredUnassignedCount);
     }
 
     public async Task<WorkTypeDetailDto?> GetWorkTypeByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        return await db.WorkTypes
+        var workType = await db.WorkTypes
             .AsNoTracking()
             .Where(w => w.Id == id)
-            .Select(w => new WorkTypeDetailDto(
+            .Select(w => new
+            {
                 w.Id,
                 w.Code,
                 w.Name,
                 w.Description,
                 w.ProductCode,
-                w.Status.ToEnumString(),
+                w.Status,
                 w.UpdatedAt,
-                w.WorkTypeKpis
-                    .OrderBy(k => k.KpiDefinition.Code)
-                    .Select(k => new WorkTypeKpiDetailDto(
-                        k.KpiDefinitionId,
-                        k.KpiDefinition.Code,
-                        k.KpiDefinition.Name,
-                        k.IsRequired,
-                        k.Multiplier,
-                        k.EffectiveFrom,
-                        k.EffectiveTo))
-                    .ToList()))
+            })
             .SingleOrDefaultAsync(cancellationToken);
+
+        if (workType is null)
+        {
+            return null;
+        }
+
+        var items = await ProjectWorkTypeDetailsAsync(
+            [(workType.Id, workType.Code, workType.Name, workType.Description, workType.ProductCode, workType.Status, workType.UpdatedAt)],
+            cancellationToken);
+        return items[0];
+    }
+
+    private async Task<List<WorkTypeDetailDto>> ProjectWorkTypeDetailsAsync(
+        List<(Guid Id, string Code, string Name, string? Description, string? ProductCode, RecordStatus Status, DateTimeOffset UpdatedAt)> rows,
+        CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = rows.Select(r => r.Id).ToList();
+
+        var kpis = await db.WorkTypeKpis
+            .AsNoTracking()
+            .Where(k => ids.Contains(k.WorkTypeId))
+            .OrderBy(k => k.KpiDefinition.Code)
+            .Select(k => new
+            {
+                k.WorkTypeId,
+                Dto = new WorkTypeKpiDetailDto(
+                    k.KpiDefinitionId,
+                    k.KpiDefinition.Code,
+                    k.KpiDefinition.Name,
+                    k.IsRequired,
+                    k.Multiplier,
+                    k.EffectiveFrom,
+                    k.EffectiveTo),
+            })
+            .ToListAsync(cancellationToken);
+
+        var positions = await db.JobPositionWorkTypes
+            .AsNoTracking()
+            .Where(jp =>
+                ids.Contains(jp.WorkTypeId)
+                && jp.JobPosition.Status == RecordStatus.Active
+                && jp.JobPosition.Code != JobPositionService.DevelopmentBootstrapCode)
+            .OrderBy(jp => jp.JobPosition.Title)
+            .ThenBy(jp => jp.JobPosition.Code)
+            .Select(jp => new
+            {
+                jp.WorkTypeId,
+                Dto = new WorkTypePositionDto(
+                    jp.JobPositionId,
+                    jp.JobPosition.Code,
+                    jp.JobPosition.Title),
+            })
+            .ToListAsync(cancellationToken);
+
+        var openCounts = await db.Works
+            .AsNoTracking()
+            .Where(w => w.WorkTypeId.HasValue && ids.Contains(w.WorkTypeId.Value) && WorkStatusGroups.Open.Contains(w.Status))
+            .GroupBy(w => w.WorkTypeId!.Value)
+            .Select(g => new { WorkTypeId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.WorkTypeId, x => x.Count, cancellationToken);
+
+        var kpisByWorkType = kpis
+            .GroupBy(k => k.WorkTypeId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Dto).ToList());
+
+        var positionsByWorkType = positions
+            .GroupBy(p => p.WorkTypeId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Dto).ToList());
+
+        return rows.Select(w => new WorkTypeDetailDto(
+            w.Id,
+            w.Code,
+            w.Name,
+            w.Description,
+            w.ProductCode,
+            w.Status.ToEnumString(),
+            w.UpdatedAt,
+            kpisByWorkType.GetValueOrDefault(w.Id) ?? [],
+            openCounts.GetValueOrDefault(w.Id),
+            positionsByWorkType.GetValueOrDefault(w.Id) ?? []))
+            .ToList();
+    }
+
+    private static (string SortBy, bool Descending) ParseSort(string? sortBy, string? sortDir)
+    {
+        var key = string.IsNullOrWhiteSpace(sortBy) ? "code" : sortBy.Trim().ToLowerInvariant();
+        if (key is not ("code" or "name" or "openworkscount" or "status"))
+        {
+            throw new ValidationException("Cột sắp xếp không hợp lệ.");
+        }
+
+        var descending = string.IsNullOrWhiteSpace(sortDir)
+            ? false
+            : sortDir.Trim().ToLowerInvariant() switch
+            {
+                "asc" => false,
+                "desc" => true,
+                _ => throw new ValidationException("Chiều sắp xếp phải là asc hoặc desc."),
+            };
+
+        return (key, descending);
     }
 
     public async Task<WorkTypeDetailDto> UpdateWorkTypeAsync(

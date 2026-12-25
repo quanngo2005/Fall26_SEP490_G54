@@ -153,9 +153,9 @@ describe('WorkTypeFormDialogComponent', () => {
       data: { ...existingWorkType, id: 'w-new', code: 'WT_TEST', name: 'Kiểm thử' },
     });
 
-    const postPos = http.expectOne(`${environment.apiUrl}/job-positions/p1/work-types`);
+    const postPos = http.expectOne(`${environment.apiUrl}/work-types/w-new/positions/p1`);
     expect(postPos.request.method).toBe('POST');
-    expect(postPos.request.body).toEqual({ workTypeId: 'w-new' });
+    expect(postPos.request.body).toBeNull();
     postPos.flush({ success: true, status: 201, data: { id: 'p1' } });
 
     expect(createdEvents.length).toBe(1);
@@ -219,7 +219,7 @@ describe('WorkTypeFormDialogComponent', () => {
     });
 
     http
-      .expectOne(`${environment.apiUrl}/job-positions/p1/work-types`)
+      .expectOne(`${environment.apiUrl}/work-types/w-part/positions/p1`)
       .flush(
         { success: false, status: 500, traceId: 'TRACE-999' },
         { status: 500, statusText: 'Server Error' },
@@ -232,7 +232,7 @@ describe('WorkTypeFormDialogComponent', () => {
     expect(partialBox?.textContent).toContain('TRACE-999');
 
     root.querySelector<HTMLButtonElement>('.work-type-footer .button-primary')?.click();
-    const retryReq = http.expectOne(`${environment.apiUrl}/job-positions/p1/work-types`);
+    const retryReq = http.expectOne(`${environment.apiUrl}/work-types/w-part/positions/p1`);
     retryReq.flush({ success: true, status: 201, data: { id: 'p1' } });
 
     expect(createdEvents.length).toBe(1);
@@ -335,11 +335,11 @@ describe('WorkTypeFormDialogComponent', () => {
     expect(putReq.request.body.kpis[0].multiplier).toBe(2);
     putReq.flush({ success: true, status: 200, data: editDetail });
 
-    const unassignReq = http.expectOne(`${environment.apiUrl}/job-positions/p1/work-types/w-edit`);
+    const unassignReq = http.expectOne(`${environment.apiUrl}/work-types/w-edit/positions/p1`);
     expect(unassignReq.request.method).toBe('DELETE');
     unassignReq.flush({ success: true, status: 200, data: { id: 'p1' } });
 
-    const assignReq = http.expectOne(`${environment.apiUrl}/job-positions/p2/work-types`);
+    const assignReq = http.expectOne(`${environment.apiUrl}/work-types/w-edit/positions/p2`);
     expect(assignReq.request.method).toBe('POST');
     assignReq.flush({ success: true, status: 201, data: { id: 'p2' } });
 
