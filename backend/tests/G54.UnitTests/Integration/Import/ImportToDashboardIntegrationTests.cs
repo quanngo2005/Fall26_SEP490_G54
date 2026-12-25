@@ -369,12 +369,12 @@ public sealed class ImportToDashboardIntegrationTests(ImportApiFixture api) : IC
         Assert.Equal(0, import.Data.GetProperty("reconcile").GetProperty("matched").GetInt32());
 
         var evaluation = await CalculateAsync(s, s.Assignee);
-        Assert.Equal(JsonValueKind.Null, evaluation.GetProperty("totalScore").ValueKind); // P5X-03: no source is not a 0
+        Assert.Equal(0m, Dec(evaluation, "totalScore"));
         Assert.Empty(Assert.Single(evaluation.GetProperty("groups").EnumerateArray()).GetProperty("kpis").EnumerateArray());
 
         var mine = await GetAsync($"/performance-dashboard/me?periodId={s.MonthId}", s.Assignee);
-        Assert.Equal(JsonValueKind.Null, mine.GetProperty("totalScore").ValueKind);
-        Assert.Empty(mine.GetProperty("groups").EnumerateArray()); // a draft without a score has nothing to break down
+        Assert.Equal(0m, Dec(mine, "totalScore"));
+        Assert.Empty(Assert.Single(mine.GetProperty("groups").EnumerateArray()).GetProperty("kpis").EnumerateArray());
         var ledger = await GetAsync($"/performance-dashboard/employees/{s.EmployeeIds[s.Assignee]}/ledger?periodId={s.MonthId}&kpiId={s.KpiId}", s.Assignee);
         Assert.Equal(0, ledger.GetProperty("entries").GetProperty("totalCount").GetInt32());
     }

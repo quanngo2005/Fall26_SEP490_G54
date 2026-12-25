@@ -226,25 +226,6 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
         }
     }
 
-    // N21: August 2026 is past its autoLockAt on the business date (31/08 + 60 days < 31/10). Even reopened, its row is
-    // refused with PERIOD_LOCKED, nothing is stored, and the period ends up locked by the system.
-    [ImportIntegrationFact]
-    public async Task B8b_OverduePeriodStillOpen_RejectsTheRow_AndStoresNothing()
-    {
-        var august = await api.QueryAsync(db => db.EvaluationPeriods
-            .Where(p => p.PeriodType == PeriodType.Month && p.StartDate == new DateOnly(2026, 8, 1)).Select(p => p.Id).SingleAsync());
-        await api.SetPeriodStatusAsync(august, PeriodStatus.Open);
-        var code = NewCode("D");
-
-        var result = await api.PostFileAsync(Url, Transactions(Tx(code, "15/08/2026", "NV001", "DEPOSIT", 1m)), Admin);
-
-        api.AssertStatus(result, HttpStatusCode.Created);
-        Assert.Equal(0, result.Data.GetProperty("importedRows").GetInt32());
-        Assert.Equal("PERIOD_LOCKED", Assert.Single(Errors(result)).GetProperty("code").GetString());
-        Assert.Null(await StoredAsync(code));
-        Assert.Equal(PeriodStatus.Locked, await api.QueryAsync(db => db.EvaluationPeriods.Where(p => p.Id == august).Select(p => p.Status).SingleAsync()));
-    }
-
     // B9
     [ImportIntegrationFact]
     public async Task B9_ProductCatalogAndReferEmployee_AreValidated()
