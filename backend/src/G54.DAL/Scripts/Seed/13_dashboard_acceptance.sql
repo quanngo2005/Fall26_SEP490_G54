@@ -137,10 +137,21 @@ ON CONFLICT DO NOTHING;
 
 -- SO06/C04: service ratings 4, 5, 5 in the month (latest CURRENT_DATE - 3, so the source is partial) and one
 -- rating in the previous month that must not be counted.
-INSERT INTO import_batch (id, file_type, file_name, total_rows, imported_rows, duplicate_rows, error_rows, imported_by, imported_at)
-VALUES (md5('accept-rating-batch')::uuid, 'SERVICE_RATING', 'acceptance-service-ratings.xlsx', 4, 4, 0, 0,
-        '5eed0000-0000-0000-0007-000000000004', now())
-ON CONFLICT DO NOTHING;
+-- Declared by this fixture for the unit of the sales officers: Core Banking is complete through yesterday, the ratings
+-- only through the latest one.
+INSERT INTO import_batch (id, file_type, file_name, total_rows, imported_rows, duplicate_rows, error_rows, imported_by, imported_at,
+                          data_complete_through, covered_department_id)
+SELECT md5(b.key)::uuid, b.file_type, b.file_name, b.total, b.total, 0, 0, '5eed0000-0000-0000-0007-000000000004', now(),
+       b.complete_through, e.department_id
+FROM accept_month m
+CROSS JOIN LATERAL (VALUES
+    ('accept-rating-batch', 'SERVICE_RATING', 'acceptance-service-ratings.xlsx', 4,
+     GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 3)),
+    ('accept-transaction-batch', 'TRANSACTION', 'acceptance-transactions.xlsx', 0, (now() AT TIME ZONE 'UTC')::date - 1)
+) AS b(key, file_type, file_name, total, complete_through)
+JOIN employee e ON e.id = '5eed0000-0000-0000-0007-00000000002e'
+ON CONFLICT (id) DO UPDATE SET data_complete_through = EXCLUDED.data_complete_through,
+    covered_department_id = EXCLUDED.covered_department_id;
 
 INSERT INTO service_rating (id, import_batch_id, employee_id, transaction_code, rating_date, score, customer_comment, created_at)
 SELECT md5('accept-rating:' || r.code)::uuid, md5('accept-rating-batch')::uuid, '5eed0000-0000-0000-0007-00000000002e',
