@@ -25,7 +25,8 @@
   background: #9a3412;
 }
 
-.is-at_risk .fill {
+.is-at_risk .fill,
+.is-not_met .fill {
   background: #b91c1c;
 }
 
@@ -49,7 +50,8 @@
   color: #9a3412;
 }
 
-.is-at_risk .caption {
+.is-at_risk .caption,
+.is-not_met .caption {
   color: #b91c1c;
 }
 

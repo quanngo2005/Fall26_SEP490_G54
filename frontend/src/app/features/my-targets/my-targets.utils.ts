@@ -115,11 +115,11 @@ export function changedYearCell(kpi: MyTargetKpi): ChangedCell | null {
 export type ProgressBucket = 'NEEDS_ATTENTION' | 'ALL' | 'ON_PACE';
 
 export function inNeedsAttention(status: PaceStatus): boolean {
-  return status === 'SLOW' || status === 'AT_RISK';
+  return status === 'SLOW' || status === 'AT_RISK' || status === 'NOT_MET';
 }
 
 export function inOnPace(status: PaceStatus): boolean {
-  return status === 'ACHIEVED' || status === 'ON_PACE';
+  return status === 'MET' || status === 'ON_TRACK';
 }
 
 export interface ProgressCardCounts {
@@ -133,7 +133,7 @@ export function progressCardCounts(kpis: readonly MyTargetProgressKpi[]): Progre
   return {
     onPace: kpis.filter((k) => inOnPace(k.progress.paceStatus)).length,
     slow: kpis.filter((k) => k.progress.paceStatus === 'SLOW').length,
-    atRisk: kpis.filter((k) => k.progress.paceStatus === 'AT_RISK').length,
+    atRisk: kpis.filter((k) => ['AT_RISK', 'NOT_MET'].includes(k.progress.paceStatus)).length,
     inReview: kpis.reduce((sum, k) => sum + k.progress.inReviewCount, 0),
   };
 }
@@ -148,20 +148,31 @@ export function filterProgress(
   return kpis.filter((k) => inOnPace(k.progress.paceStatus));
 }
 
-/** Pace gap, worst (most negative) first — D16 sort order for the quarter-progress table. */
+function paceSeverity(status: PaceStatus): number {
+  if (status === 'AT_RISK' || status === 'NOT_MET') return 0;
+  return status === 'SLOW' ? 1 : 2;
+}
+
+/** Worst status first, then the furthest behind its expected value; KPIs without a pace come last in their status. */
 export function sortByPaceGap(
   kpis: readonly MyTargetProgressKpi[],
 ): readonly MyTargetProgressKpi[] {
   return [...kpis].sort(
     (a, b) =>
-      a.progress.achievedPercent -
-      a.progress.expectedPacePercent -
-      (b.progress.achievedPercent - b.progress.expectedPacePercent),
+      paceSeverity(a.progress.paceStatus) - paceSeverity(b.progress.paceStatus) ||
+      (a.progress.adherenceRate ?? Number.MAX_VALUE) -
+        (b.progress.adherenceRate ?? Number.MAX_VALUE),
   );
 }
 
-export function missingToTarget(progress: MyTargetProgressKpi['progress']): number {
-  return Math.max(0, progress.target - progress.achieved);
+export function missingToTarget(progress: MyTargetProgressKpi['progress']): number | null {
+  return progress.achieved === null ? null : Math.max(0, progress.target - progress.achieved);
+}
+
+/** Plain average over the KPIs that have a rate; null when none has one. */
+export function averageAchievedPercent(kpis: readonly MyTargetProgressKpi[]): number | null {
+  const rates = kpis.flatMap((kpi) => kpi.progress.achievedPercent ?? []);
+  return rates.length ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length : null;
 }
 
 // ---- E6 year view -----------------------------------------------------------------------------
@@ -179,7 +190,7 @@ export function yearElapsedPercent(today: string, year: number): number {
 export type QuarterKey = 'Q1' | 'Q2' | 'Q3' | 'Q4';
 export const QUARTER_KEYS: readonly QuarterKey[] = ['Q1', 'Q2', 'Q3', 'Q4'];
 
-export type QuarterCellState = 'ACHIEVED_PAST' | 'MISSED_PAST' | 'CURRENT' | 'FUTURE';
+export type QuarterCellState = 'ACHIEVED_PAST' | 'MISSED_PAST' | 'UNRATED_PAST' | 'CURRENT';
 
 /** Calendar quarter (Jan-Mar, Apr-Jun, ...) end date, `YYYY-MM-DD`, used only to tell past/current/future apart. */
 function quarterEndDate(year: number, quarter: QuarterKey): string {
@@ -201,9 +212,15 @@ function quarterTimeState(year: number, quarter: QuarterKey, today: string): Qua
   return 'CURRENT';
 }
 
+/** A finished quarter is met or missed only when the API concluded it. */
+function pastCellState(status: PaceStatus | undefined): QuarterCellState {
+  if (status === 'MET') return 'ACHIEVED_PAST';
+  return status === 'NOT_MET' ? 'MISSED_PAST' : 'UNRATED_PAST';
+}
+
 export interface YearViewQuarterCell {
   readonly quarter: QuarterKey;
-  readonly achieved: number;
+  readonly achieved: number | null;
   readonly target: number;
   /** `null` for a future quarter: nothing has run yet, cell shows "—". */
   readonly state: QuarterCellState | null;
@@ -215,8 +232,8 @@ export interface YearViewRow {
   readonly kpiName: string;
   readonly unit: string;
   readonly yearTarget: number;
-  readonly cumulativeAchieved: number;
-  readonly percentOfYear: number;
+  readonly cumulativeAchieved: number | null;
+  readonly percentOfYear: number | null;
   readonly quarters: readonly YearViewQuarterCell[];
 }
 
@@ -234,16 +251,14 @@ export function buildYearViewRows(
     const quarters = QUARTER_KEYS.map((q): YearViewQuarterCell => {
       const found = quarterKpis[q].find((k) => k.kpiId === yk.kpiId);
       const timeState = quarterTimeState(year, q, today);
-      const achieved = found?.progress.achieved ?? 0;
+      const achieved = found?.progress.achieved ?? null;
       const target = found?.progress.target ?? 0;
-      const state: QuarterCellState | null =
+      const state =
         timeState === 'FUTURE'
           ? null
           : timeState === 'CURRENT'
             ? 'CURRENT'
-            : achieved >= target
-              ? 'ACHIEVED_PAST'
-              : 'MISSED_PAST';
+            : pastCellState(found?.progress.paceStatus);
       return { quarter: q, achieved, target, state };
     });
     return {

@@ -18,7 +18,7 @@ describe('SalesPriorityComponent', () => {
   }
 
   const actions = (host: HTMLElement) =>
-    Array.from(host.querySelectorAll('li .muted'), (item) => item.textContent?.trim());
+    Array.from(host.querySelectorAll('li span.muted'), (item) => item.textContent?.trim());
 
   it('follows the API priority order, shows the top 3 and expands to the full list', () => {
     const kpis: SalesKpi[] = ['a', 'b', 'c', 'd'].map((id) => ({
@@ -78,6 +78,23 @@ describe('SalesPriorityComponent', () => {
     const opener = host.querySelector<HTMLButtonElement>('li > button')!;
     opener.click();
     expect(selections).toHaveBeenCalledOnceWith({ kpiId: KPI_ID, opener });
+  });
+
+  it('shows the API score and says once which part is missing', () => {
+    const kpis: SalesKpi[] = [
+      { ...salesKpi, kpiId: 'scored', priorityScore: 72.5 },
+      { ...salesKpi, kpiId: 'a', priorityScore: null, priorityMissing: ['FOCUS'] },
+      { ...salesKpi, kpiId: 'b', priorityScore: null, priorityMissing: ['FOCUS', 'WEIGHT'] },
+    ];
+    const { host, text } = setup({ ...salesDashboard.scopes[0], kpis }, ['scored', 'a', 'b']);
+    const scores = Array.from(host.querySelectorAll('li small'), (item) => item.textContent);
+    expect(scores).toEqual([text.priorityScore.replace('{score}', '72,5')]);
+    expect(host.querySelector('.note')?.textContent).toBe(
+      text.priorityMissing.replace(
+        '{parts}',
+        `${text.priorityPart.FOCUS}, ${text.priorityPart.WEIGHT}`,
+      ),
+    );
   });
 
   it('shows the empty message without a month or priority KPIs', () => {

@@ -1,6 +1,40 @@
 /** SCR-PRF-01 wire types. Dates are ISO date-only. */
 export type SalesScopeName = 'MONTH' | 'WEEK' | 'DAY';
-export type SalesKpiStatus = 'MET' | 'ON_TRACK' | 'SLOW' | 'AT_RISK' | 'NO_DATA' | 'NO_TARGET';
+/** Set by the API (`KpiRiskClassifier`); the UI never derives a status itself. */
+export type SalesKpiStatus =
+  | 'MET'
+  | 'ON_TRACK'
+  | 'SLOW'
+  | 'AT_RISK'
+  | 'NOT_MET'
+  | 'NOT_STARTED'
+  | 'UNCLASSIFIED'
+  | 'NO_DATA'
+  | 'NO_TARGET';
+export type SalesStatusReason =
+  | 'NO_CALENDAR'
+  | 'NO_CLOSED_DAY'
+  | 'NO_PLAN'
+  | 'NOTHING_DUE_YET'
+  | 'NO_OPENING_PLAN'
+  | 'NO_GROWTH_PLAN'
+  | 'NO_POLICY'
+  | 'OUT_OF_CATALOG'
+  | 'SOURCE_UNKNOWN'
+  | 'SOURCE_LATE'
+  | 'SOURCE_PARTIAL'
+  | 'NOT_DUE';
+export type SalesForecastReason =
+  | 'NOT_SUPPORTED'
+  | 'PERIOD_NOT_RUNNING'
+  | 'NO_TARGET'
+  | 'NO_DATA'
+  | 'NO_PLAN'
+  | 'TOO_EARLY'
+  | 'NEGATIVE_COUNT'
+  | 'SOURCE_UNKNOWN'
+  | 'SOURCE_LATE';
+export type SalesPriorityPart = 'WEIGHT' | 'FOCUS';
 /** The KPI table shows the attention KPIs, every KPI, or one status picked from the status summary. */
 export type SalesKpiFilter = 'ATTENTION' | 'ALL' | SalesKpiStatus;
 export type SalesWorkTiming = 'OVERDUE' | 'TODAY';
@@ -18,6 +52,7 @@ export interface SalesDashboard {
     isClosed: boolean;
   };
   systemDate: string;
+  /** Days Core Banking and the service ratings are confirmed complete through for the unit; null when unconfirmed. */
   dataDate: string | null;
   qualityDate: string | null;
   overview: {
@@ -32,11 +67,16 @@ export interface SalesDashboard {
     actionRequiredCount: number;
     waitingCount: number;
     businessRateParts: SalesRatePart[];
-    /** Month KPIs with AT_RISK / SLOW / ON_TRACK / MET: the risk card's denominator. */
+    /** `businessRate` up to the last closed day: the only rate comparable with `expectedRate`. */
+    closedBusinessRate: number | null;
+    unclassifiedKpiCount: number;
+    /** Once the month is over `atRiskKpiCount` counts the NOT_MET KPIs. */
+    isPeriodEnded: boolean;
+    /** Month KPIs with AT_RISK / SLOW / ON_TRACK / MET / NOT_MET: the risk card's denominator. */
     evaluatedKpiCount: number;
     noDataKpiCount: number;
     noTargetKpiCount: number;
-    /** AT_RISK and SLOW month KPIs in the API's priority order. */
+    /** Month KPIs that need attention in the API's priority order. */
     priorityKpiIds: string[];
   };
   scopes: SalesScope[];
@@ -65,8 +105,21 @@ export interface SalesScope {
   elapsedWorkingDays: number;
   remainingWorkingDays: number;
   expectedRate: number | null;
+  /** Last closed working day; today is still a remaining day. */
+  closedThrough: string | null;
   kpis: SalesKpi[];
 }
+
+/** `reason` is set, and the values are null, when there is no forecast. */
+export interface SalesForecast {
+  value: number | null;
+  rate: number | null;
+  shortfall: number | null;
+  isHigh: boolean;
+  reason: SalesForecastReason | null;
+}
+
+/** `actual`, `achievementRate` and `gap` include today; status and pace fields stop at `closedThrough`. */
 
 export interface SalesKpi {
   kpiId: string;
@@ -90,6 +143,20 @@ export interface SalesKpi {
   pendingValue: number | null;
   returnedCount: number;
   returnedValue: number | null;
+  closedActual: number | null;
+  expected: number | null;
+  adherenceRate: number | null;
+  paceGap: number | null;
+  statusReason: SalesStatusReason | null;
+  /** Day the imported source is confirmed complete through; the pace fields use it when the reason is SOURCE_LATE. */
+  sourceCompleteThrough: string | null;
+  isLowSample: boolean;
+  currentDailyPace: number | null;
+  paceIncreaseRate: number | null;
+  /** MONTH scope only. */
+  forecast: SalesForecast | null;
+  priorityScore: number | null;
+  priorityMissing: SalesPriorityPart[];
 }
 
 export interface SalesWork {

@@ -1,5 +1,11 @@
-import { MyTargetKpi, MyTargetProgressKpi, MyTargetYear } from '../../core/my-targets.models';
 import {
+  MyTargetKpi,
+  MyTargetProgressKpi,
+  MyTargetYear,
+  PaceStatus,
+} from '../../core/my-targets.models';
+import {
+  averageAchievedPercent,
   bannerFor,
   buildYearViewRows,
   deltaVsPreviousYearPercent,
@@ -8,6 +14,7 @@ import {
   isIncreasedOver15,
   isNewKpi,
   progressCardCounts,
+  missingToTarget,
   sortByPaceGap,
   summaryCards,
   yearElapsedPercent,
@@ -61,7 +68,10 @@ function progressKpi(overrides: Partial<MyTargetProgressKpi> = {}): MyTargetProg
       inReviewCount: 0,
       achievedPercent: 50,
       expectedPacePercent: 50,
-      paceStatus: 'ON_PACE',
+      adherenceRate: 100,
+      paceStatus: 'ON_TRACK',
+      statusReason: null,
+      sourceCompleteThrough: null,
     },
     ...overrides,
   };
@@ -122,7 +132,7 @@ describe('my-targets.utils', () => {
         kpiId: 'risk',
         progress: { ...progressKpi().progress, paceStatus: 'AT_RISK' },
       }),
-      progressKpi({ kpiId: 'ok', progress: { ...progressKpi().progress, paceStatus: 'ON_PACE' } }),
+      progressKpi({ kpiId: 'ok', progress: { ...progressKpi().progress, paceStatus: 'ON_TRACK' } }),
     ];
     expect(filterProgress(kpis, 'NEEDS_ATTENTION').map((k) => k.kpiId)).toEqual(['slow', 'risk']);
     expect(filterProgress(kpis, 'ON_PACE').map((k) => k.kpiId)).toEqual(['ok']);
@@ -134,18 +144,32 @@ describe('my-targets.utils', () => {
     expect(counts.onPace).toBe(1);
   });
 
-  it('sorts progress rows by pace gap, worst first', () => {
+  it('sorts progress rows by status, then the furthest behind; unknown pace last', () => {
+    const row = (kpiId: string, paceStatus: PaceStatus, adherenceRate: number | null) =>
+      progressKpi({ kpiId, progress: { ...progressKpi().progress, paceStatus, adherenceRate } });
     const kpis = [
-      progressKpi({
-        kpiId: 'a',
-        progress: { ...progressKpi().progress, achievedPercent: 40, expectedPacePercent: 50 },
-      }),
-      progressKpi({
-        kpiId: 'b',
-        progress: { ...progressKpi().progress, achievedPercent: 20, expectedPacePercent: 50 },
-      }),
+      row('unknown', 'NO_DATA', null),
+      row('track', 'ON_TRACK', 99),
+      row('slow', 'SLOW', 90),
+      row('risk-quality', 'AT_RISK', null),
+      row('risk', 'AT_RISK', 40),
     ];
-    expect(sortByPaceGap(kpis).map((k) => k.kpiId)).toEqual(['b', 'a']);
+    expect(sortByPaceGap(kpis).map((k) => k.kpiId)).toEqual([
+      'risk',
+      'risk-quality',
+      'slow',
+      'track',
+      'unknown',
+    ]);
+  });
+
+  it('keeps missing data unknown instead of zero', () => {
+    const empty = progressKpi({
+      progress: { ...progressKpi().progress, achieved: null, achievedPercent: null },
+    });
+    expect(missingToTarget(empty.progress)).toBeNull();
+    expect(averageAchievedPercent([empty])).toBeNull();
+    expect(averageAchievedPercent([empty, progressKpi()])).toBe(50);
   });
 
   it('computes the % of the year elapsed', () => {
@@ -159,7 +183,9 @@ describe('my-targets.utils', () => {
       progressKpi({ progress: { ...progressKpi().progress, target: 400, achieved: 180 } }),
     ];
     const q1 = [
-      progressKpi({ progress: { ...progressKpi().progress, target: 100, achieved: 100 } }),
+      progressKpi({
+        progress: { ...progressKpi().progress, target: 100, achieved: 100, paceStatus: 'MET' },
+      }),
     ];
     const q2 = [
       progressKpi({ progress: { ...progressKpi().progress, target: 100, achieved: 80 } }),
@@ -176,5 +202,21 @@ describe('my-targets.utils', () => {
     expect(rows[0].quarters[0].state).toBe('ACHIEVED_PAST');
     expect(rows[0].quarters[1].state).toBe('CURRENT');
     expect(rows[0].quarters[2].state).toBeNull();
+
+    // Finished quarters follow the API's conclusion, not a comparison made here.
+    const pastState = (paceStatus: PaceStatus) =>
+      buildYearViewRows(
+        yearKpis,
+        {
+          Q1: [progressKpi({ progress: { ...progressKpi().progress, paceStatus } })],
+          Q2: [],
+          Q3: [],
+          Q4: [],
+        },
+        2027,
+        '2027-05-15',
+      )[0].quarters[0].state;
+    expect(pastState('NOT_MET')).toBe('MISSED_PAST');
+    expect(pastState('NO_DATA')).toBe('UNRATED_PAST');
   });
 });

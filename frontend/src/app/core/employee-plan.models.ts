@@ -2,6 +2,7 @@
  * DM employee plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan"): year numbers and quarters per employee,
  * saved as flexible drafts; publishing and post-publish adjustments use the Phase 3 / mid-term adjustment routes.
  */
+import { SalesKpiStatus, SalesStatusReason } from './sales-dashboard.models';
 import { PlanAggregation, PlanDirection, PlanHistory, PlanValue } from './target-plan.models';
 
 export type EmployeePlanStatus = 'NONE' | 'DRAFT' | 'SENT';
@@ -228,17 +229,24 @@ export interface EmployeePeriodPoint {
   readonly actual: number | null;
 }
 
-export interface EmployeePeriodCell {
+/** The shared KPI status; `closedActual` and `expected` are both taken at the closed cutoff. */
+export interface EmployeePeriodResult {
+  readonly status: SalesKpiStatus;
+  readonly statusReason: SalesStatusReason | null;
+  readonly closedActual: number | null;
+  readonly expected: number | null;
+}
+
+export interface EmployeePeriodCell extends EmployeePeriodResult {
   readonly employeeId: string;
   readonly target: number | null;
   readonly actual: number | null;
-  readonly expected: number | null;
   /** A month without its own row: its quarter split evenly. */
   readonly derived: boolean;
   readonly series: EmployeePeriodPoint[];
 }
 
-export interface EmployeePeriodKpi {
+export interface EmployeePeriodKpi extends EmployeePeriodResult {
   readonly kpiId: string;
   readonly code: string;
   readonly name: string;
@@ -249,7 +257,6 @@ export interface EmployeePeriodKpi {
   readonly editable: boolean;
   readonly target: number | null;
   readonly actual: number | null;
-  readonly expected: number | null;
   readonly departmentTarget: number | null;
   readonly children: EmployeePeriodPoint[];
   readonly series: EmployeePeriodPoint[];
@@ -270,6 +277,10 @@ export interface EmployeePeriod {
   readonly departmentName: string;
   readonly year: number;
   readonly today: string;
+  /** Working days of the period that are over, out of all of them; today is never closed. */
+  readonly closedDays: number;
+  readonly workingDays: number;
+  readonly closedThrough: string | null;
   readonly period: EmployeePeriodInfo;
   readonly children: EmployeePeriodInfo[];
   readonly editable: boolean;

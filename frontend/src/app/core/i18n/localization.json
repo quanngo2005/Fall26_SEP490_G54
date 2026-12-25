@@ -421,20 +421,30 @@
         "failed": "Không thể đăng nhập. Vui lòng thử lại."
       },
       "unitDashboard": {
+        "periodLabel": "Kỳ",
+        "closedDays": "Chốt đến hết {date} · {closed}/{total} ngày làm việc",
         "period": {
           "MONTH": "Tháng {index}/{year}",
           "QUARTER": "Quý {index}/{year}",
           "YEAR": "Năm {year}"
         },
         "risk": "có nguy cơ",
+        "priority": "KPI cần ưu tiên",
         "focus": "Trọng tâm",
         "points": "{score} điểm",
         "blocked": "{count} KPI chưa phân loại được nên không nằm trong danh sách này.",
+        "priorityPart": {
+          "WEIGHT": "thiếu trọng số KPI",
+          "FOCUS": "chưa có danh sách KPI trọng tâm của kỳ"
+        },
         "comparison": "So sánh phòng và PGD",
         "unit": "Đơn vị",
+        "person": "Cán bộ",
         "progress": "Tiến độ KPI",
         "source": {
-          "SERVICE_RATING": "Đánh giá dịch vụ"
+          "CORE_BANKING": "Core Banking",
+          "SERVICE_RATING": "Đánh giá dịch vụ",
+          "BALANCE": "Số dư cuối ngày"
         },
         "allocation": "Tình trạng giao chỉ tiêu",
         "difference": "Chênh lệch",
@@ -455,13 +465,16 @@
           "CLOSED": "Đã đóng"
         },
         "versionStatus": {
-          "DRAFT": "Bản nháp"
+          "DRAFT": "Bản nháp",
+          "APPLIED": "Đã áp dụng"
         },
         "ranking": "Đánh giá và xếp hạng",
         "averageScore": "Điểm bình quân phòng",
         "tiers": "Phân bố hạng",
         "back": "Quay lại",
         "samples": "Số mẫu",
+        "forecast": "Dự báo cuối kỳ",
+        "unassigned": "Chưa gán cán bộ",
         "ledger": "Giao dịch đã ghi nhận",
         "day": "Ngày",
         "weight": "Trọng số",
@@ -476,9 +489,10 @@
         "overview": "Tổng quan",
         "period": "Tháng {month}",
         "systemDate": "Ngày hệ thống",
-        "dataDate": "Ngày dữ liệu giao dịch",
-        "qualityDate": "Ngày dữ liệu đánh giá dịch vụ",
+        "dataDate": "Giao dịch đủ đến ngày",
+        "qualityDate": "Đánh giá dịch vụ đủ đến ngày",
         "unavailable": "Chưa có dữ liệu",
+        "unconfirmed": "Chưa xác nhận",
         "loading": "Đang tải dashboard…",
         "loadError": "Không thể tải dashboard.",
         "retry": "Thử lại",
@@ -486,8 +500,10 @@
         "businessRate": "Hoàn thành KPI kinh doanh",
         "difference": "{value} điểm %",
         "expected": "Kỳ vọng {rate}",
+        "closedVsExpected": "Đến hết {date}: {rate} · kỳ vọng {expected}",
         "expectedLabel": "Kỳ vọng",
         "riskCard": "KPI có nguy cơ",
+        "riskCardEnded": "KPI không đạt",
         "slowCount": "{count} hơi chậm",
         "overdueCard": "Công việc quá hạn",
         "dueCount": "{count} việc đến hạn hôm nay",
@@ -513,16 +529,34 @@
         "rateVsExpected": "Đạt / kỳ vọng",
         "gap": "Khoảng cách",
         "dailyPace": "Nhịp cần đạt",
+        "closedActual": "Đã đạt đến ngày chốt",
+        "expectedValue": "Kỳ vọng đến ngày chốt",
+        "adherence": "Đạt so với kỳ vọng",
+        "paceGap": "Chênh so với kỳ vọng",
+        "currentPace": "Nhịp hiện tại",
+        "paceIncrease": "Cần tăng nhịp",
+        "closedNote": "Nhịp và trạng thái tính đến hết {date}. Hôm nay vẫn là ngày còn lại.",
+        "noClosedDay": "Phạm vi này chưa có ngày làm việc nào kết thúc.",
+        "adherenceShort": "{rate} kỳ vọng",
+        "lowSample": "Ít mẫu",
+        "forecast": "Dự báo cuối tháng",
+        "forecastValue": "Giá trị dự báo",
+        "forecastRate": "Tỷ lệ so với chỉ tiêu",
+        "forecastShortfall": "Dự kiến còn thiếu",
+        "forecastHigh": "Dự báo vượt 200% chỉ tiêu. Hãy kiểm tra lại chỉ tiêu hoặc dữ liệu.",
+        "priorityScore": "Điểm ưu tiên {score}",
+        "priorityMissing": "KPI không hiện điểm ưu tiên vì {parts}. Các KPI này xếp sau, theo trạng thái và mức chênh.",
+        "forecastFormula": "Dự báo cuối tháng bằng chỉ tiêu nhân tỷ lệ đạt so với kỳ vọng. Chỉ hiện khi đã có ít nhất 5 ngày làm việc kết thúc và kỳ vọng từ 10% chỉ tiêu. Kết quả chờ đối soát không được tính.",
         "statusLabel": "Trạng thái",
         "emptyKpis": "Chưa có KPI được giao trong kỳ này.",
         "referenceNote": "Mốc quy đổi từ chỉ tiêu tháng. Điểm KPI chính thức giữ nguyên.",
         "calculations": "Cách tính",
-        "expectedFormula": "Kỳ vọng bằng số ngày làm việc đã qua chia tổng số ngày làm việc của phạm vi đang xem.",
+        "expectedFormula": "Kỳ vọng tính đến hết ngày làm việc gần nhất đã kết thúc; hôm nay vẫn là ngày còn lại. KPI cộng dồn lấy chỉ tiêu nhân tỷ lệ ngày làm việc đã kết thúc. KPI số dư đi dần từ kế hoạch cuối tháng trước đến chỉ tiêu tháng này.",
         "referenceFormula": "Với KPI cộng dồn, mốc ngày hoặc tuần bằng chỉ tiêu tháng nhân tỷ lệ ngày làm việc của phạm vi so với tháng. Các KPI khác giữ nguyên chỉ tiêu tháng.",
         "achievementFormula": "Tỷ lệ hoàn thành theo chiều KPI. Càng cao càng tốt: thực tế chia mục tiêu, nhân 100. Càng thấp càng tốt: đạt 100% khi thực tế không vượt mục tiêu. Đúng mục tiêu: lấy 100 trừ tỷ lệ lệch tuyệt đối so với mục tiêu.",
         "businessFormula": "Tỷ lệ KPI kinh doanh là bình quân có trọng số của các KPI cộng dồn càng cao càng tốt có tỷ lệ hoàn thành. KPI thiếu trọng số dùng trọng số đều.",
-        "paceFormula": "Với KPI cộng dồn càng cao càng tốt, nhịp cần đạt bằng phần còn thiếu chia số ngày làm việc còn lại.",
-        "statusFormula": "KPI càng thấp càng tốt đã đạt khi thực tế không vượt mục tiêu. Hệ thống dùng ngưỡng đã cấu hình để xác định đúng tiến độ hoặc hơi chậm cho KPI cộng dồn càng cao càng tốt, và độ lệch cho phép để xác định hơi chậm cho các KPI còn lại.",
+        "paceFormula": "Nhịp cần đạt bằng phần còn thiếu đến ngày chốt chia số ngày làm việc còn lại, tính cả hôm nay. Nhịp hiện tại bằng phần đã đạt chia số ngày đã kết thúc.",
+        "statusFormula": "KPI cộng dồn và số dư được xếp theo mức đạt so với kỳ vọng, dùng ngưỡng Đúng tiến độ và Hơi chậm trong Tham số hệ thống. KPI chất lượng so trực tiếp với ngưỡng và biên cho phép của từng KPI. Khi kỳ kết thúc chỉ còn Đã đạt hoặc Không đạt.",
         "trend": "Xu hướng hoàn thành KPI kinh doanh",
         "byMonth": "Theo kỳ tháng",
         "trendMonth": "Tháng {month} · {rate} · Xem chỉ tiêu",
@@ -541,7 +575,7 @@
         "statusFilter": "{status} · {count} KPI",
         "monthLabel": "Tháng {month}",
         "overdueDays": "Quá hạn {count} ngày",
-        "progressNote": "Cột Tiến độ chỉ áp dụng cho KPI cộng dồn đã có chỉ tiêu. KPI tỷ lệ và chất lượng so trực tiếp thực đạt với ngưỡng; KPI chưa giao chỉ tiêu không có tiến độ (—).",
+        "progressNote": "Cột Tiến độ so kết quả đến ngày chốt với kỳ vọng. KPI tỷ lệ và chất lượng so trực tiếp thực đạt với ngưỡng nên không có tiến độ (—).",
         "actual": "Thực đạt",
         "targetThreshold": "Chỉ tiêu / Ngưỡng",
         "progressColumn": "Tiến độ",
@@ -553,7 +587,7 @@
         "statusSummary": "Tổng hợp trạng thái KPI",
         "ofKpis": "/ {count} KPI đang đánh giá",
         "noSlow": "Không có KPI hơi chậm",
-        "kpiScope": "{noData} chưa có dữ liệu · {unassigned} chưa giao",
+        "kpiScope": "{noData} chưa có dữ liệu · {unassigned} chưa giao · {unclassified} chưa phân loại",
         "waitingReply": "{count} đang chờ phản hồi",
         "close": "Đóng",
         "groupOverdue": "Quá hạn · {count}",
@@ -566,7 +600,7 @@
         "formulaNote": "Bình quân % hoàn thành của các KPI khối lượng, theo trọng số hồ sơ đánh giá quy về 100%. Chưa áp trần % hoàn thành.",
         "formulaPart": "trọng số {weight} · đạt {rate}",
         "excluded": {
-          "NOT_VOLUME": "Không tính: KPI chất lượng, tỷ lệ",
+          "NOT_VOLUME": "Không tính: KPI chất lượng, tỷ lệ, số dư",
           "NO_TARGET": "Không tính: chưa có chỉ tiêu",
           "NO_DATA": "Không tính: chưa có dữ liệu"
         },
@@ -595,9 +629,40 @@
           "ON_TRACK": "Đúng tiến độ",
           "SLOW": "Hơi chậm",
           "AT_RISK": "Có nguy cơ",
+          "NOT_MET": "Không đạt",
           "NOT_STARTED": "Chưa bắt đầu",
+          "UNCLASSIFIED": "Chưa phân loại",
           "NO_DATA": "Chưa có dữ liệu",
           "NO_TARGET": "Chưa giao chỉ tiêu"
+        },
+        "statusReason": {
+          "NO_CALENDAR": "Kỳ này chưa có lịch làm việc",
+          "NO_CLOSED_DAY": "Chưa có ngày làm việc nào kết thúc",
+          "NO_PLAN": "Thiếu chỉ tiêu tháng để tính kỳ vọng",
+          "NOTHING_DUE_YET": "Kế hoạch đến ngày chốt đang bằng 0",
+          "NO_OPENING_PLAN": "Thiếu kế hoạch số dư cuối tháng trước",
+          "NO_GROWTH_PLAN": "Kế hoạch số dư không tăng trong kỳ",
+          "NO_POLICY": "Chưa có quy tắc xếp loại cho KPI này",
+          "OUT_OF_CATALOG": "KPI nằm ngoài danh mục phân loại",
+          "SOURCE_UNKNOWN": "Chưa có xác nhận nguồn đã đủ dữ liệu",
+          "SOURCE_LATE": "Nguồn mới đủ đến ngày trước đó",
+          "SOURCE_PARTIAL": "Một số cán bộ chưa có số dư ngày chốt",
+          "NOT_DUE": "Chưa đến hạn"
+        },
+        "forecastReason": {
+          "NOT_SUPPORTED": "KPI này không áp dụng dự báo.",
+          "PERIOD_NOT_RUNNING": "Chỉ dự báo khi tháng đang diễn ra.",
+          "NO_TARGET": "Chưa có chỉ tiêu để dự báo.",
+          "NO_DATA": "Chưa có dữ liệu để dự báo.",
+          "NO_PLAN": "Chưa tính được kỳ vọng nên chưa dự báo.",
+          "TOO_EARLY": "Còn quá sớm để dự báo.",
+          "NEGATIVE_COUNT": "Số lượng đang âm nên không dự báo.",
+          "SOURCE_UNKNOWN": "Chưa rõ nguồn đã đủ dữ liệu nên chưa dự báo.",
+          "SOURCE_LATE": "Nguồn chưa đủ dữ liệu đến ngày chốt nên chưa dự báo."
+        },
+        "priorityPart": {
+          "WEIGHT": "thiếu trọng số KPI",
+          "FOCUS": "chưa có danh sách KPI trọng tâm của tháng"
         },
         "scope": {
           "MONTH": "Tháng",
@@ -862,7 +927,8 @@
         "collapseEmployees": "Thu gọn danh sách",
         "employeesTruncated": "Hiển thị {shown} / {total} nhân viên",
         "drawerTargetTitle": "MỤC TIÊU KỲ {period}",
-        "assignedTargetPercent": "Đã giao {percent}% mục tiêu chi nhánh",
+        "averageAchievement": "Đạt bình quân {percent}% chỉ tiêu",
+        "averageAchievementNoData": "Chưa có số thực hiện",
         "viewAllocation": "Xem phân bổ",
         "assignedKpiCount": "{count} KPI đã giao cho phòng ban trong kỳ",
         "noAssignedKpi": "Chưa có KPI nào được giao trong kỳ này",
@@ -3231,7 +3297,8 @@
             "help": "Tổng điểm dưới ngưỡng này sẽ hiển thị cảnh báo trên Dashboard (0–100 điểm)"
           },
           "dashboardOverdueMaxDays": {
-            "label": "Số ngày quá hạn tối đa hiện trên Dashboard"
+            "label": "Số ngày quá hạn tối đa hiện trên Dashboard",
+            "help": "Việc quá hạn lâu hơn số ngày này không hiện trên trang Tổng quan, vẫn còn trong danh sách công việc (1–365 ngày)"
           },
           "perfAttentionTopN": {
             "label": "Số nhân sự hiển thị trên thẻ Cần lưu ý",
@@ -3265,48 +3332,57 @@
             "label": "KPI cá nhân hơi chậm (%)",
             "help": "Phần trăm kỳ vọng tối thiểu để KPI cộng dồn cá nhân được xếp hơi chậm."
           },
-          "personalQualityTolerance": {
-            "label": "Độ lệch chất lượng KPI cá nhân",
-            "help": "Mức thiếu tối đa so với mục tiêu để KPI chất lượng cá nhân được xếp hơi chậm."
-          },
           "riskMarginCardActive": {
-            "label": "Biên chậm: tỷ lệ thẻ hoạt động (điểm %)"
+            "label": "Biên chậm: tỷ lệ thẻ hoạt động (điểm %)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginLeadConv": {
-            "label": "Biên chậm: tỷ lệ chuyển đổi khách hàng tiềm năng (điểm %)"
+            "label": "Biên chậm: tỷ lệ chuyển đổi khách hàng tiềm năng (điểm %)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginCrossSell": {
-            "label": "Biên chậm: bán chéo (nhóm/KH)"
+            "label": "Biên chậm: bán chéo (nhóm/KH)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginCsat": {
-            "label": "Biên chậm: điểm hài lòng (điểm)"
+            "label": "Biên chậm: điểm hài lòng (điểm)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginDocCompliance": {
-            "label": "Biên chậm: tuân thủ hồ sơ (điểm %)"
+            "label": "Biên chậm: tuân thủ hồ sơ (điểm %)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginOneStar": {
-            "label": "Biên chậm: tỷ lệ đánh giá 1 sao (điểm %)"
+            "label": "Biên chậm: tỷ lệ đánh giá 1 sao (điểm %)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "riskMarginChurn": {
-            "label": "Biên chậm: tỷ lệ khách hàng rời bỏ (điểm %)"
+            "label": "Biên chậm: tỷ lệ khách hàng rời bỏ (điểm %)",
+            "help": "Lệch ngưỡng không quá giá trị này thì xếp Hơi chậm, lệch nhiều hơn thì xếp Có nguy cơ."
           },
           "lowSampleCsat": {
-            "label": "Mốc ít mẫu: điểm hài lòng"
+            "label": "Mốc ít mẫu: điểm hài lòng",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           },
           "lowSampleOneStar": {
-            "label": "Mốc ít mẫu: tỷ lệ đánh giá 1 sao"
+            "label": "Mốc ít mẫu: tỷ lệ đánh giá 1 sao",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           },
           "lowSampleLeadConv": {
-            "label": "Mốc ít mẫu: tỷ lệ chuyển đổi khách hàng tiềm năng"
+            "label": "Mốc ít mẫu: tỷ lệ chuyển đổi khách hàng tiềm năng",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           },
           "lowSampleCardActive": {
-            "label": "Mốc ít mẫu: tỷ lệ thẻ hoạt động"
+            "label": "Mốc ít mẫu: tỷ lệ thẻ hoạt động",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           },
           "lowSampleDocCompliance": {
-            "label": "Mốc ít mẫu: tuân thủ hồ sơ"
+            "label": "Mốc ít mẫu: tuân thủ hồ sơ",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           },
           "lowSampleCrossSell": {
-            "label": "Mốc ít mẫu: bán chéo"
+            "label": "Mốc ít mẫu: bán chéo",
+            "help": "Số quan sát ít hơn giá trị này thì KPI gắn nhãn Ít mẫu. Trạng thái không đổi."
           }
         },
         "confirmTitle": "Xác nhận lưu tham số hệ thống",
@@ -3720,7 +3796,7 @@
             "ended": "Kết quả chỉ tiêu {period} · {dept}"
           },
           "sub": {
-            "CURRENT": "{from} – {to} · ngày {day}/{days} · còn {left} ngày",
+            "CURRENT": "{from} – {to} · đã chốt {day}/{days} ngày làm việc · còn {left} ngày",
             "ENDED": "{from} – {to} · đã kết thúc, số liệu chốt, chỉ xem",
             "UPCOMING": "{from} – {to} · chưa đến kỳ",
             "edit": "Chỉ chuyển chỉ tiêu giữa nhân viên; tổng giao mỗi KPI phải bằng KH {period} của phòng"
@@ -3737,21 +3813,13 @@
             "editTitle": "Điều chỉnh",
             "all": "Tất cả",
             "standard": "TĐ chuẩn {period}",
-            "standardValue": "{pct}% · ngày {day}/{days}",
+            "standardValue": "{pct}% · chốt {day}/{days} ngày làm việc",
             "ended": "Kỳ đã kết thúc",
             "endedValue": "{date} · không điều chỉnh",
             "changed": "KPI đã thay đổi",
             "balanced": "KPI cân đối",
             "people": "Nhân viên thay đổi KH",
             "other": "Chưa kết luận"
-          },
-          "status": {
-            "DONE": "Hoàn thành",
-            "ON_TRACK": "Đúng tiến độ",
-            "SLOW": "Chậm tiến độ",
-            "AT_RISK": "Nguy cơ không HT",
-            "MISSED": "Không hoàn thành",
-            "NONE": "—"
           },
           "glossaryAria": "Giải thích các cột",
           "terms": {
@@ -3769,19 +3837,19 @@
             },
             "standard": {
               "term": "TĐ chuẩn",
-              "def": "= ngày đã qua ÷ ngày của kỳ = {day}/{days} = {pct}%"
+              "def": "= ngày làm việc đã chốt ÷ ngày làm việc của kỳ = {day}/{days} = {pct}%"
             },
             "gap": {
               "term": "Chênh TĐ",
-              "def": "= % HTKH − TĐ chuẩn"
+              "def": "= (TH − kỳ vọng) ÷ KH, tính đến ngày chốt {closed}"
             },
             "left": {
               "term": "Còn phải TH",
-              "def": "= KH − TH lũy kế, cần đạt trong {left} ngày còn lại"
+              "def": "= KH − TH lũy kế, cần đạt trong {left} ngày làm việc còn lại"
             },
             "status": {
               "term": "Trạng thái",
-              "def": "Hoàn thành: % HTKH ≥ 100% · Đúng tiến độ: Chênh TĐ ≥ 0% · Chậm tiến độ: Chênh TĐ từ −10% đến dưới 0% · Nguy cơ không HT: Chênh TĐ dưới −10%"
+              "def": "Hệ thống so TH với kỳ vọng tại ngày chốt, cùng cách tính với Trang chủ và Chỉ tiêu của tôi"
             },
             "actualEnded": {
               "term": "TH cả kỳ",
@@ -3797,7 +3865,7 @@
             },
             "result": {
               "term": "Kết quả",
-              "def": "Hoàn thành: % HTKH ≥ 100% · Không hoàn thành: % HTKH dưới 100%"
+              "def": "Hoàn thành: đạt chỉ tiêu cả kỳ · Không hoàn thành: chưa đạt"
             },
             "now": {
               "term": "KH hiện tại",
@@ -3842,9 +3910,9 @@
             "next": "KH mới",
             "delta": "Tăng/giảm",
             "pctNext": "% HTKH mới",
-            "statusNext": "Trạng thái mới",
             "employee": "Nhân viên",
-            "running": "(đang TH)"
+            "running": "(đang TH)",
+            "afterSave": "Tính khi lưu"
           },
           "expandAria": "Mở chi tiết {kpi}",
           "chart": {
@@ -3867,8 +3935,7 @@
             "quarters": "Q1–Q4",
             "months": "tháng",
             "edit": "Sửa ở cột KH mới. Tổng KH mới {sum} / KH phòng {total}.",
-            "ended": "Số liệu chốt ngày {date}.",
-            "notTracked": "KPI không cộng dồn: chỉ xem KH và TH, không xét tiến độ."
+            "ended": "Số liệu chốt ngày {date}."
           },
           "total": "Cả phòng ({n} nhân viên)",
           "totalEdit": "Tổng / KH phòng",
@@ -6919,9 +6986,6 @@
           "emptyGroup": "Nhóm không có KPI."
         },
         "paceBar": {
-          "onTrack": "Đạt nhịp",
-          "slow": "Chậm",
-          "atRisk": "Nguy cơ",
           "levelPrefix": "Mức",
           "aboveThreshold": "Đạt ngưỡng"
         },
@@ -7084,8 +7148,8 @@
         "tabCurrentQuarter": "Quý hiện tại",
         "tabYear": "Cả năm",
         "cardOnPace": "KPI đạt nhịp",
-        "cardSlow": "Chậm · lệch 0 đến -10%",
-        "cardAtRisk": "Nguy cơ · lệch dưới -10%",
+        "cardSlow": "KPI hơi chậm",
+        "cardAtRisk": "KPI có nguy cơ hoặc không đạt",
         "cardInReview": "Kết quả chờ đối soát",
         "filterNeedsAttention": "Cần chú ý {count}",
         "filterOnPace": "Đạt nhịp {count}",
@@ -7096,10 +7160,6 @@
         "colPace": "Tiến độ",
         "colMissing": "Còn thiếu",
         "colPaceStatus": "Nhịp",
-        "paceAchieved": "Đạt",
-        "paceOnPace": "Đạt nhịp",
-        "paceSlow": "Chậm",
-        "paceAtRisk": "Nguy cơ",
         "achievedFootnote": "\"Đã đạt\" chỉ gồm kết quả đã đối soát tự động với giao dịch (mã GD/CIF, Refer ID).",
         "cardCumulative": "Luỹ kế năm (KPI cộng dồn)",
         "cardElapsed": "Thời gian đã qua của năm",
@@ -7986,20 +8046,30 @@
         "failed": "We could not sign you in. Please try again."
       },
       "unitDashboard": {
+        "periodLabel": "Period",
+        "closedDays": "Closed through {date} · {closed}/{total} working days",
         "period": {
           "MONTH": "Month {index}/{year}",
           "QUARTER": "Quarter {index}/{year}",
           "YEAR": "Year {year}"
         },
         "risk": "at risk",
+        "priority": "Priority KPIs",
         "focus": "Focus",
         "points": "{score} points",
         "blocked": "{count} KPIs could not be classified, so they are not in this list.",
+        "priorityPart": {
+          "WEIGHT": "the KPI weight is missing",
+          "FOCUS": "the period has no focus KPI list yet"
+        },
         "comparison": "Departments and transaction offices",
         "unit": "Unit",
+        "person": "Officer",
         "progress": "KPI progress",
         "source": {
-          "SERVICE_RATING": "Service rating"
+          "CORE_BANKING": "Core Banking",
+          "SERVICE_RATING": "Service rating",
+          "BALANCE": "End-of-day balance"
         },
         "allocation": "Target allocation",
         "difference": "Difference",
@@ -8020,13 +8090,16 @@
           "CLOSED": "Closed"
         },
         "versionStatus": {
-          "DRAFT": "Draft"
+          "DRAFT": "Draft",
+          "APPLIED": "Applied"
         },
         "ranking": "Evaluation and ranking",
         "averageScore": "Department average score",
         "tiers": "Ranking tiers",
         "back": "Back",
         "samples": "Samples",
+        "forecast": "End-of-period forecast",
+        "unassigned": "Not assigned to an officer",
         "ledger": "Recorded transactions",
         "day": "Date",
         "weight": "Weight",
@@ -8041,9 +8114,10 @@
         "overview": "Overview",
         "period": "Period {month}",
         "systemDate": "System date",
-        "dataDate": "Transaction data date",
-        "qualityDate": "Service rating data date",
+        "dataDate": "Transactions complete through",
+        "qualityDate": "Service ratings complete through",
         "unavailable": "No data",
+        "unconfirmed": "Not confirmed",
         "loading": "Loading dashboard…",
         "loadError": "Could not load the dashboard.",
         "retry": "Retry",
@@ -8051,8 +8125,10 @@
         "businessRate": "Business KPI achievement",
         "difference": "{value} percentage points",
         "expected": "Expected {rate}",
+        "closedVsExpected": "Through {date}: {rate} · expected {expected}",
         "expectedLabel": "Expected",
         "riskCard": "At-risk KPIs",
+        "riskCardEnded": "KPIs not met",
         "slowCount": "{count} slow",
         "overdueCard": "Overdue work",
         "dueCount": "{count} due today",
@@ -8078,16 +8154,34 @@
         "rateVsExpected": "Achievement / expected",
         "gap": "Gap to target",
         "dailyPace": "Required daily pace",
+        "closedActual": "Actual through the cutoff",
+        "expectedValue": "Expected through the cutoff",
+        "adherence": "Actual versus expected",
+        "paceGap": "Difference from expected",
+        "currentPace": "Current daily pace",
+        "paceIncrease": "Pace increase needed",
+        "closedNote": "Pace and status are taken through {date}. Today still counts as a remaining day.",
+        "noClosedDay": "No working day has finished in this scope yet.",
+        "adherenceShort": "{rate} of expected",
+        "lowSample": "Small sample",
+        "forecast": "Month-end forecast",
+        "forecastValue": "Forecast value",
+        "forecastRate": "Share of target",
+        "forecastShortfall": "Expected shortfall",
+        "forecastHigh": "The forecast is above 200% of target. Check the target or the data.",
+        "priorityScore": "Priority score {score}",
+        "priorityMissing": "KPIs without a priority score: {parts}. They come after the scored ones, by status and gap.",
+        "forecastFormula": "The month-end forecast is the target multiplied by actual versus expected. It needs at least 5 finished working days and an expected value of 10% of target or more. Results awaiting reconciliation are not included.",
         "statusLabel": "Status",
         "emptyKpis": "No KPIs were assigned for this period.",
         "referenceNote": "Reference milestones are based on monthly targets. The official KPI score stays the same.",
         "calculations": "How it is calculated",
-        "expectedFormula": "Expected achievement equals elapsed working days divided by total working days in the selected scope.",
+        "expectedFormula": "Expected values stop at the last finished working day; today still counts as remaining. Cumulative KPIs take the target multiplied by the share of finished working days. Balance KPIs move from the plan at the end of last month to this month’s target.",
         "referenceFormula": "For cumulative KPIs, the daily or weekly milestone is the monthly target multiplied by the share of monthly working days in that scope. Other KPIs keep the monthly target.",
         "achievementFormula": "Achievement follows the KPI direction. Higher is better: actual divided by target, times 100. Lower is better: 100% when actual is at or below target. On target: subtract the absolute percentage deviation from 100.",
         "businessFormula": "Business KPI achievement is the weighted average of higher-is-better cumulative KPIs with an achievement rate. A KPI without a configured weight uses an equal weight.",
-        "paceFormula": "For higher-is-better cumulative KPIs, the required daily pace is the remaining gap divided by the remaining working days.",
-        "statusFormula": "Lower-is-better KPIs meet the target when actual is at or below target. Configured thresholds determine whether higher-is-better cumulative KPIs are on track or slow. The configured tolerance determines whether other KPIs are slow.",
+        "paceFormula": "The required daily pace is what is missing at the cutoff divided by the remaining working days, today included. The current pace is the actual divided by the finished days.",
+        "statusFormula": "Cumulative and balance KPIs are rated by actual versus expected, using the on-track and slow marks in System parameters. Quality KPIs are compared with their threshold and the margin of each KPI. Once the period is over the result is only Met or Not met.",
         "trend": "Business KPI achievement trend",
         "byMonth": "By month",
         "trendMonth": "Month {month} · {rate} · View targets",
@@ -8106,7 +8200,7 @@
         "statusFilter": "{status} · {count} KPIs",
         "monthLabel": "Month {month}",
         "overdueDays": "Overdue {count} days",
-        "progressNote": "Progress applies only to cumulative KPIs with a target. Rate and quality KPIs compare the actual with the threshold directly; unassigned KPIs have no progress (—).",
+        "progressNote": "Progress compares the result at the cutoff with the expected value. Rate and quality KPIs compare the actual with the threshold directly, so they have no progress (—).",
         "actual": "Actual",
         "targetThreshold": "Target / Threshold",
         "progressColumn": "Progress",
@@ -8118,7 +8212,7 @@
         "statusSummary": "KPI status summary",
         "ofKpis": "/ {count} evaluated KPIs",
         "noSlow": "No slightly behind KPIs",
-        "kpiScope": "{noData} without data · {unassigned} not assigned",
+        "kpiScope": "{noData} without data · {unassigned} not assigned · {unclassified} not classified",
         "waitingReply": "{count} waiting for a reply",
         "close": "Close",
         "groupOverdue": "Overdue · {count}",
@@ -8131,7 +8225,7 @@
         "formulaNote": "Weighted average achievement of volume KPIs, using evaluation-profile weights scaled to 100%. No achievement cap is applied.",
         "formulaPart": "weight {weight} · achieved {rate}",
         "excluded": {
-          "NOT_VOLUME": "Not counted: quality or ratio KPI",
+          "NOT_VOLUME": "Not counted: quality, ratio or balance KPI",
           "NO_TARGET": "Not counted: no target",
           "NO_DATA": "Not counted: no data yet"
         },
@@ -8160,9 +8254,40 @@
           "ON_TRACK": "On track",
           "SLOW": "Slow",
           "AT_RISK": "At risk",
+          "NOT_MET": "Not met",
           "NOT_STARTED": "Not started",
+          "UNCLASSIFIED": "Not classified",
           "NO_DATA": "No data",
           "NO_TARGET": "No target assigned"
+        },
+        "statusReason": {
+          "NO_CALENDAR": "This period has no working calendar",
+          "NO_CLOSED_DAY": "No working day has finished yet",
+          "NO_PLAN": "A monthly target needed for the expected value is missing",
+          "NOTHING_DUE_YET": "The plan up to the cutoff is 0",
+          "NO_OPENING_PLAN": "The balance plan for the end of last month is missing",
+          "NO_GROWTH_PLAN": "The balance plan does not grow in this period",
+          "NO_POLICY": "This KPI has no classification rule yet",
+          "OUT_OF_CATALOG": "This KPI is outside the classification catalog",
+          "SOURCE_UNKNOWN": "Nobody has confirmed that the source is complete",
+          "SOURCE_LATE": "The source is only complete up to an earlier day",
+          "SOURCE_PARTIAL": "Some employees have no balance on the cutoff day",
+          "NOT_DUE": "Not due yet"
+        },
+        "forecastReason": {
+          "NOT_SUPPORTED": "This KPI is not forecast.",
+          "PERIOD_NOT_RUNNING": "A forecast is shown only while the month is running.",
+          "NO_TARGET": "There is no target to forecast against.",
+          "NO_DATA": "There is no data to forecast from.",
+          "NO_PLAN": "The expected value is unknown, so there is no forecast.",
+          "TOO_EARLY": "It is too early to forecast.",
+          "NEGATIVE_COUNT": "The count is negative, so there is no forecast.",
+          "SOURCE_UNKNOWN": "It is not known whether the source is complete, so there is no forecast.",
+          "SOURCE_LATE": "The source does not reach the cutoff yet, so there is no forecast."
+        },
+        "priorityPart": {
+          "WEIGHT": "KPI weight is missing",
+          "FOCUS": "the month has no focus KPI list"
         },
         "scope": {
           "MONTH": "Month",
@@ -8427,7 +8552,8 @@
         "collapseEmployees": "Collapse list",
         "employeesTruncated": "Showing {shown} / {total} employees",
         "drawerTargetTitle": "PERIOD TARGET {period}",
-        "assignedTargetPercent": "Assigned {percent}% branch target",
+        "averageAchievement": "{percent}% of target achieved on average",
+        "averageAchievementNoData": "No actual figures yet",
         "viewAllocation": "View allocation",
         "assignedKpiCount": "{count} KPIs assigned to this department in the period",
         "noAssignedKpi": "No KPI has been assigned in this period",
@@ -10151,7 +10277,8 @@
             "help": "Scores below this threshold trigger dashboard attention flags (0–100 pts)"
           },
           "dashboardOverdueMaxDays": {
-            "label": "Max overdue days shown on the dashboard"
+            "label": "Max overdue days shown on the dashboard",
+            "help": "Works overdue for longer than this are left out of the home dashboard but stay in the work list (1–365 days)"
           },
           "perfAttentionTopN": {
             "label": "Employees shown in Needs Attention card",
@@ -10185,48 +10312,57 @@
             "label": "Personal KPI slow threshold (%)",
             "help": "Minimum percentage of expected pace for an individual cumulative KPI to be classified as slow."
           },
-          "personalQualityTolerance": {
-            "label": "Personal KPI quality tolerance",
-            "help": "Maximum shortfall from target for an individual quality KPI to be classified as slow."
-          },
           "riskMarginCardActive": {
-            "label": "Slow margin: active card rate (pp)"
+            "label": "Slow margin: active card rate (pp)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginLeadConv": {
-            "label": "Slow margin: lead conversion rate (pp)"
+            "label": "Slow margin: lead conversion rate (pp)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginCrossSell": {
-            "label": "Slow margin: cross-selling (groups/customer)"
+            "label": "Slow margin: cross-selling (groups/customer)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginCsat": {
-            "label": "Slow margin: customer satisfaction (points)"
+            "label": "Slow margin: customer satisfaction (points)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginDocCompliance": {
-            "label": "Slow margin: document compliance (pp)"
+            "label": "Slow margin: document compliance (pp)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginOneStar": {
-            "label": "Slow margin: 1-star rating rate (pp)"
+            "label": "Slow margin: 1-star rating rate (pp)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "riskMarginChurn": {
-            "label": "Slow margin: customer churn (pp)"
+            "label": "Slow margin: customer churn (pp)",
+            "help": "A miss up to this value is rated Slow; a larger miss is rated At risk."
           },
           "lowSampleCsat": {
-            "label": "Small sample mark: customer satisfaction"
+            "label": "Small sample mark: customer satisfaction",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           },
           "lowSampleOneStar": {
-            "label": "Small sample mark: 1-star rating rate"
+            "label": "Small sample mark: 1-star rating rate",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           },
           "lowSampleLeadConv": {
-            "label": "Small sample mark: lead conversion rate"
+            "label": "Small sample mark: lead conversion rate",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           },
           "lowSampleCardActive": {
-            "label": "Small sample mark: active card rate"
+            "label": "Small sample mark: active card rate",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           },
           "lowSampleDocCompliance": {
-            "label": "Small sample mark: document compliance"
+            "label": "Small sample mark: document compliance",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           },
           "lowSampleCrossSell": {
-            "label": "Small sample mark: cross-selling"
+            "label": "Small sample mark: cross-selling",
+            "help": "With fewer observations than this the KPI is labelled Small sample. Its status does not change."
           }
         },
         "confirmTitle": "Confirm System Parameter Changes",
@@ -10640,7 +10776,7 @@
             "ended": "Target results {period} · {dept}"
           },
           "sub": {
-            "CURRENT": "{from} – {to} · day {day}/{days} · {left} days left",
+            "CURRENT": "{from} – {to} · {day}/{days} working days closed · {left} left",
             "ENDED": "{from} – {to} · ended, figures closed, view only",
             "UPCOMING": "{from} – {to} · not started",
             "edit": "Only move targets between employees; each KPI must still add up to the department plan for {period}"
@@ -10657,21 +10793,13 @@
             "editTitle": "Reassignment",
             "all": "All",
             "standard": "Standard progress {period}",
-            "standardValue": "{pct}% · day {day}/{days}",
+            "standardValue": "{pct}% · {day}/{days} working days closed",
             "ended": "Period ended",
             "endedValue": "{date} · no changes",
             "changed": "KPIs changed",
             "balanced": "KPIs balanced",
             "people": "Employees with a new plan",
             "other": "No conclusion"
-          },
-          "status": {
-            "DONE": "Achieved",
-            "ON_TRACK": "On track",
-            "SLOW": "Behind",
-            "AT_RISK": "At risk",
-            "MISSED": "Not achieved",
-            "NONE": "—"
           },
           "glossaryAria": "What the columns mean",
           "terms": {
@@ -10689,19 +10817,19 @@
             },
             "standard": {
               "term": "Standard",
-              "def": "= days gone ÷ days of the period = {day}/{days} = {pct}%"
+              "def": "= closed working days ÷ working days of the period = {day}/{days} = {pct}%"
             },
             "gap": {
               "term": "Gap",
-              "def": "= % of plan − standard progress"
+              "def": "= (actual − expected) ÷ plan, as of the cutoff {closed}"
             },
             "left": {
               "term": "Still to do",
-              "def": "= plan − actual to date, within the {left} days left"
+              "def": "= plan − actual to date, within the {left} working days left"
             },
             "status": {
               "term": "Status",
-              "def": "Achieved: % of plan ≥ 100% · On track: gap ≥ 0% · Behind: gap from −10% to below 0% · At risk: gap below −10%"
+              "def": "Actual is compared with the expected value at the cutoff, the same way as on Home and My targets"
             },
             "actualEnded": {
               "term": "Actual",
@@ -10717,7 +10845,7 @@
             },
             "result": {
               "term": "Result",
-              "def": "Achieved: % of plan ≥ 100% · Not achieved: % of plan below 100%"
+              "def": "Achieved: the period target was reached · Not achieved: it was not"
             },
             "now": {
               "term": "Current plan",
@@ -10762,9 +10890,9 @@
             "next": "New plan",
             "delta": "Change",
             "pctNext": "New % of plan",
-            "statusNext": "New status",
             "employee": "Employee",
-            "running": "(in progress)"
+            "running": "(in progress)",
+            "afterSave": "Set after saving"
           },
           "expandAria": "Open the details of {kpi}",
           "chart": {
@@ -10787,8 +10915,7 @@
             "quarters": "Q1–Q4",
             "months": "month",
             "edit": "Edit the new plan column. New total {sum} / department plan {total}.",
-            "ended": "Figures closed on {date}.",
-            "notTracked": "Non-additive KPI: plan and actual only, no progress status."
+            "ended": "Figures closed on {date}."
           },
           "total": "Department ({n} employees)",
           "totalEdit": "Total / department plan",
@@ -14330,9 +14457,6 @@
           "emptyGroup": "This group has no KPIs."
         },
         "paceBar": {
-          "onTrack": "On track",
-          "slow": "Slow",
-          "atRisk": "At risk",
           "levelPrefix": "Level",
           "aboveThreshold": "Above threshold"
         },
@@ -14495,8 +14619,8 @@
         "tabCurrentQuarter": "Current quarter",
         "tabYear": "Year",
         "cardOnPace": "KPIs on pace",
-        "cardSlow": "Slow · gap 0 to -10%",
-        "cardAtRisk": "At risk · gap under -10%",
+        "cardSlow": "KPIs slightly behind",
+        "cardAtRisk": "KPIs at risk or not met",
         "cardInReview": "Awaiting reconciliation",
         "filterNeedsAttention": "Needs attention {count}",
         "filterOnPace": "On pace {count}",
@@ -14507,10 +14631,6 @@
         "colPace": "Pace",
         "colMissing": "Missing",
         "colPaceStatus": "Pace",
-        "paceAchieved": "Achieved",
-        "paceOnPace": "On pace",
-        "paceSlow": "Slow",
-        "paceAtRisk": "At risk",
         "achievedFootnote": "\"Achieved\" only counts results auto-reconciled against a transaction (code/CIF, Refer ID).",
         "cardCumulative": "Cumulative year (KPIs summed)",
         "cardElapsed": "% of the year elapsed",

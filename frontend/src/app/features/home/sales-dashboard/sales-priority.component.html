@@ -22,11 +22,17 @@
           <app-status-badge tone="warning">{{localization.salesDashboard.partial}}</app-status-badge>
         }
         <span class="muted">{{action(kpi)}}</span>
+        @if (kpi.priorityScore !== null) {
+          <small class="muted">{{message('priorityScore', { score: decimal(kpi.priorityScore) })}}</small>
+        }
       </li>
     } @empty {
       <li class="muted">{{localization.salesDashboard.emptyAlerts}}</li>
     }
   </ul>
+  @if (missingParts(); as parts) {
+    <p class="muted note">{{message('priorityMissing', { parts })}}</p>
+  }
   @if (kpis().length > 3) {
     <button class="text-button" type="button" (click)="showAll.set(!showAll())">
       {{showAll()

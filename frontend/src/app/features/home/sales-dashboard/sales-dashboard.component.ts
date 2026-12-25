@@ -89,8 +89,8 @@ export class SalesDashboardComponent extends SalesDashboardDisplay {
   );
   protected readonly rateDifference = computed(() => {
     const overview = this.data()?.overview;
-    if (overview?.businessRate == null || overview.expectedRate == null) return null;
-    return overview.businessRate - overview.expectedRate;
+    if (overview?.closedBusinessRate == null || overview.expectedRate == null) return null;
+    return overview.closedBusinessRate - overview.expectedRate;
   });
 
   protected readonly exporting = signal(false);

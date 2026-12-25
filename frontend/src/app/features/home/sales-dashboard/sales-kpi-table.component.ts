@@ -1,6 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 import {
   SalesDashboard,
+  SalesKpi,
   SalesKpiFilter,
   SalesScope,
   SalesScopeName,
@@ -43,6 +44,11 @@ export class SalesKpiTableComponent extends SalesDashboardDisplay {
         (right.weight ?? -1) - (left.weight ?? -1) || left.name.localeCompare(right.name, locale),
     );
   });
+
+  /** The closed Actual and the expected value read as a share of the target. */
+  protected shareOfTarget(value: number | null, kpi: SalesKpi): number | null {
+    return value === null || kpi.target <= 0 ? null : (value / kpi.target) * 100;
+  }
 
   protected barPosition(value: number | null): number {
     return Math.max(0, Math.min(100, value ?? 0));

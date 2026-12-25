@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
+import { I18nService } from '../../../core/i18n/i18n.service';
 import { SalesKpi } from '../../../core/sales-dashboard.models';
 import { SalesDashboardService } from '../../../core/sales-dashboard.service';
 import { salesDashboard, salesKpi, salesKpiDetail } from './sales-dashboard-fixtures.spec';
@@ -17,10 +18,10 @@ describe('SalesKpiDrawerComponent', () => {
     });
   });
 
-  function setup(kpi: SalesKpi) {
+  function setup(kpi: SalesKpi, view = salesDashboard.scopes[1]) {
     const fixture = TestBed.createComponent(SalesKpiDrawerComponent);
     fixture.componentRef.setInput('kpi', kpi);
-    fixture.componentRef.setInput('view', salesDashboard.scopes[1]);
+    fixture.componentRef.setInput('view', view);
     fixture.componentRef.setInput('dashboard', salesDashboard);
     fixture.detectChanges();
     return { fixture, host: fixture.nativeElement as HTMLElement };
@@ -37,13 +38,43 @@ describe('SalesKpiDrawerComponent', () => {
     expect(summaryLinks[0].closest('div')?.textContent).toContain('500.000.000 VND');
     expect(summaryLinks[1].closest('div')?.querySelector('dd')?.textContent?.trim()).toBe('1');
     expect(summaryLinks[1].closest('div')?.textContent).toContain('200.000.000 VND');
-    expect(host.querySelector('details ul')?.childElementCount).toBe(6);
+    expect(host.querySelector('details ul')?.childElementCount).toBe(7);
     expect(host.querySelector('table a[href="/submissions"]')?.textContent).toContain('W-001');
     expect(host.querySelector('a[href="/my-work"]')?.textContent).toContain('(3)');
     const closed = jasmine.createSpy('closed');
     fixture.componentInstance.closed.subscribe(closed);
     host.querySelector<HTMLButtonElement>('.drawer-close')?.click();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the closed figures and the forecast, or why there is no forecast', () => {
+    api.getKpi.and.returnValue(of(salesKpiDetail));
+    const { fixture, host } = setup(salesKpi, salesDashboard.scopes[0]);
+    const text = TestBed.inject(I18nService).localization.salesDashboard;
+    const stats = host.querySelector('.stats')!.textContent;
+    expect(stats).toContain('1,1 tỷ');
+    expect(stats).toContain('76,7%');
+    expect(stats).toContain('−334.780.000 VND');
+    expect(stats).toContain('58,3%');
+    expect(host.querySelector('.context')?.textContent).toContain('15/12/2026');
+    expect(host.querySelector('.forecast .stats')?.textContent).toContain('699.990.000 VND');
+
+    fixture.componentRef.setInput('kpi', {
+      ...salesKpi,
+      status: 'UNCLASSIFIED',
+      statusReason: 'NO_PLAN',
+      isLowSample: true,
+      expected: null,
+      forecast: { value: null, rate: null, shortfall: null, isHigh: false, reason: 'TOO_EARLY' },
+    });
+    fixture.componentRef.setInput('view', salesDashboard.scopes[2]);
+    fixture.detectChanges();
+    expect(host.querySelector('.forecast')?.textContent).toContain(text.forecastReason.TOO_EARLY);
+    expect(host.querySelector('.forecast .stats')).toBeNull();
+    const context = host.querySelector('.context')?.textContent;
+    expect(context).toContain(text.statusReason.NO_PLAN);
+    expect(context).toContain(text.lowSample);
+    expect(context).toContain(text.noClosedDay);
   });
 
   it('shows a detail error with trace ID and retries to display service feedback', () => {

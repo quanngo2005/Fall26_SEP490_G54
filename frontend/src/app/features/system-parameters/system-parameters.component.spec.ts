@@ -194,7 +194,8 @@ describe('SystemParametersComponent', () => {
     const thresholds = [
       { key: 'personalOnTrackPercent', value: 95, valueType: 'PERCENT' },
       { key: 'personalSlowPercent', value: 85, valueType: 'PERCENT' },
-      { key: 'personalQualityTolerance', value: 0.2, valueType: 'DECIMAL' },
+      { key: 'riskMarginCsat', value: 0.3, valueType: 'DECIMAL' },
+      { key: 'lowSampleCsat', value: 10, valueType: 'INTEGER' },
     ] as const;
     list.and.returnValue(
       of([

@@ -1,4 +1,4 @@
-import { EmployeePeriodInfo } from '../../../core/employee-plan.models';
+import { EmployeePeriod, EmployeePeriodInfo } from '../../../core/employee-plan.models';
 import {
   clockOf,
   onTrack,
@@ -17,34 +17,26 @@ const december: EmployeePeriodInfo = {
 };
 
 describe('period-progress', () => {
-  it('counts the days gone by, today included, as the standard progress', () => {
-    expect(clockOf(december, '2026-12-09')).toEqual({ day: 9, days: 31, standard: 29, left: 22 });
-    expect(clockOf(december, '2027-01-05').day).toBe(31);
-    expect(clockOf(december, '2026-11-20').day).toBe(0);
+  it('takes the closed working days of the API as the standard progress', () => {
+    const at = (closedDays: number, workingDays: number) =>
+      clockOf({ closedDays, workingDays } as EmployeePeriod);
+    expect(at(6, 23)).toEqual({ day: 6, days: 23, standard: 26, left: 17 });
+    expect(at(0, 0).standard).toBe(0);
   });
 
-  it('rates progress against the standard like my targets', () => {
-    const clock = clockOf(december, '2026-12-09');
-    expect(progressOf(63, 63, clock, 'CURRENT', true).status).toBe('DONE');
-    expect(progressOf(10, 3, clock, 'CURRENT', true)).toEqual({
-      pct: 30,
-      gap: 1,
-      status: 'ON_TRACK',
-    });
-    expect(progressOf(63, 16, clock, 'CURRENT', true)).toEqual({
-      pct: 25,
-      gap: -4,
+  it('measures the gap on the closed day, not on the latest total', () => {
+    const result = {
       status: 'SLOW',
-    });
-    expect(progressOf(6, 0, clock, 'CURRENT', true).status).toBe('AT_RISK');
-    expect(progressOf(72, 67, clock, 'ENDED', true)).toEqual({
-      pct: 93,
-      gap: null,
-      status: 'MISSED',
-    });
-    expect(progressOf(10, 5, clock, 'CURRENT', false).status).toBe('NONE');
-    expect(progressOf(null, 5, clock, 'CURRENT', true).pct).toBeNull();
-    expect(onTrack('ON_TRACK')).toBeTrue();
+      statusReason: null,
+      closedActual: 14,
+      expected: 16,
+    } as const;
+    expect(progressOf(50, 25, result)).toEqual({ pct: 50, gap: -4 });
+    expect(progressOf(50, 25, { ...result, expected: null }).gap).toBeNull();
+    expect(progressOf(50, 25)).toEqual({ pct: 50, gap: null });
+    expect(progressOf(50, null).pct).toBeNull();
+    expect(progressOf(null, 5).pct).toBeNull();
+    expect(onTrack('MET')).toBeTrue();
     expect(onTrack('SLOW')).toBeFalse();
   });
 
