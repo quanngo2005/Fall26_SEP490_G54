@@ -74,6 +74,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPerformanceEvaluationService, PerformanceEvaluationService>();
         services.AddScoped<IPerformanceDashboardService, PerformanceDashboardService>();
         services.AddScoped<IMyDashboardService, MyDashboardService>();
+        services.AddScoped<IUnitDashboardService, UnitDashboardService>();
         services.AddScoped<ITargetAssignmentService, TargetAssignmentService>();
         services.AddSingleton<IWorkingDayCalendar, ConfiguredWorkingDayCalendar>();
         services.AddScoped<IEvaluationService, EvaluationService>();

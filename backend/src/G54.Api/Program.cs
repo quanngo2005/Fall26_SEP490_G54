@@ -57,6 +57,7 @@ builder.Services.Configure<G54.BLL.Common.SystemParametersOptions>(builder.Confi
 builder.Services.AddLiveSystemParameters();
 builder.Configuration.AddJsonFile("working-calendar.json", optional: true);
 builder.Services.Configure<G54.BLL.Common.WorkingCalendarOptions>(builder.Configuration.GetSection(G54.BLL.Common.WorkingCalendarOptions.SectionName));
+builder.Services.Configure<G54.BLL.Common.UnitProfileReferenceOptions>(builder.Configuration.GetSection(G54.BLL.Common.UnitProfileReferenceOptions.SectionName));
 builder.Services.AddDataAccess(databaseConnection);
 builder.Services.AddAuthenticationDataAccess(databaseConnection);
 // Overrides the NullAuditContextProvider registered by AddDataAccess: within the API, the actor/request
