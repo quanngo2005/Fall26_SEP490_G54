@@ -35,6 +35,8 @@ public partial class AppDbContext
                 .HasForeignKey(e => e.EffectiveToPeriodId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("fk_kpi_definition_effective_to");
+            // The last period decides whether a withdrawn KPI still counts, so it always comes with the KPI.
+            entity.Navigation(e => e.EffectiveToPeriod).AutoInclude();
 
             entity.HasMany(e => e.JobPositions).WithMany(p => p.KpiDefinitions)
                 .UsingEntity<Dictionary<string, object>>(

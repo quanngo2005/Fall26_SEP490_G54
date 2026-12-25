@@ -38,6 +38,11 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid? UpdatedBy { get; set; }
 
+    /// <summary>KPI-CALC F6: shared Customer of this Lead's CIF; null until linked (transition, CA-approved).</summary>
+    public Guid? CustomerId { get; set; }
+
+    public virtual Customer? Customer { get; set; }
+
     public virtual BusinessCampaign BusinessCampaign { get; set; } = null!;
 
     public virtual Employee? AssigneeEmployee { get; set; }

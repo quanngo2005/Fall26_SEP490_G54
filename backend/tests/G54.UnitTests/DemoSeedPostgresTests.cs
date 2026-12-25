@@ -82,7 +82,10 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
     /// <summary>
     /// Parks the seeded rows that the KPI Phase 2 migration's Down guard refuses to roll back over (contract, decision
     /// 6B option b) in backup tables: department history, balance snapshots (TRUNCATE, the table is append-only),
-    /// approval dates and signed CASA readings (zeroed, so evaluation contributions keep their rows).
+    /// approval dates and signed CASA readings (zeroed, so evaluation contributions keep their rows), and every
+    /// risk_event row (its penalty marked LEGACY, which the KPI Phase 5 Down guard accepts). The restore puts every
+    /// risk_event column back, because the Down of 20261105160000_AddRiskEventScreens drops penalty_points,
+    /// recorded_at, reversal_*, work_id and code_no (an existing limit of that migration, left unchanged).
     /// <see cref="RestorePhase2RollbackBlockersAsync"/> puts them back once the schema is migrated forward again.
     /// </summary>
     public Task SuspendPhase2RollbackBlockersAsync() => ExecuteAsync("""
@@ -90,10 +93,38 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         CREATE TABLE phase2_backup_snapshot AS SELECT * FROM kpi_balance_snapshot;
         CREATE TABLE phase2_backup_approved AS SELECT id, approved_at FROM evaluation_profile WHERE approved_at IS NOT NULL;
         CREATE TABLE phase2_backup_signed AS SELECT id, value FROM actual_progress WHERE value < 0;
+        CREATE TABLE phase2_backup_evidence AS SELECT id, evidence_date FROM result_submission WHERE evidence_date IS NOT NULL;
+        CREATE TABLE phase3_backup_conflict AS SELECT * FROM transaction_conflict;
+        CREATE TABLE phase3_backup_event AS SELECT * FROM transaction_event;
+        CREATE TABLE phase3_backup_credit AS SELECT * FROM credit_approval;
+        CREATE TABLE phase3_backup_adjustment AS SELECT * FROM ledger_adjustment;
+        CREATE TABLE phase3_backup_cif_credit AS SELECT * FROM customer_kpi_credit;
+        CREATE TABLE phase3_backup_lead AS SELECT id, customer_id FROM campaign_customer WHERE customer_id IS NOT NULL;
+        CREATE TABLE phase3_backup_customer AS SELECT * FROM customer;
+        CREATE TABLE phase5_backup_risk_rows AS SELECT to_jsonb(r) AS row FROM risk_event r;
+        UPDATE risk_event SET penalty_source = 'LEGACY' WHERE penalty_source <> 'LEGACY';
+        CREATE TABLE phase3_backup_code AS SELECT id, transaction_code, transaction_amount FROM result_submission
+        WHERE transaction_code IS NOT NULL OR transaction_amount IS NOT NULL;
+        CREATE TABLE phase2_backup_denominator AS
+        SELECT a.id, a.denominator FROM actual_progress a
+        JOIN target_assignment t ON t.id = a.target_assignment_id
+        JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.aggregation_type = 'AVG'
+        WHERE a.denominator IS NOT NULL;
         DELETE FROM employee_department_history;
         TRUNCATE kpi_balance_snapshot;
         UPDATE evaluation_profile SET approved_at = NULL WHERE approved_at IS NOT NULL;
         UPDATE actual_progress SET value = 0 WHERE value < 0;
+        UPDATE result_submission SET evidence_date = NULL WHERE evidence_date IS NOT NULL;
+        DELETE FROM transaction_conflict;
+        DELETE FROM transaction_event;
+        DELETE FROM credit_approval;
+        DELETE FROM ledger_adjustment;
+        DELETE FROM customer_kpi_credit;
+        UPDATE campaign_customer SET customer_id = NULL WHERE customer_id IS NOT NULL;
+        DELETE FROM customer;
+        UPDATE result_submission SET transaction_code = NULL, transaction_amount = NULL
+        WHERE transaction_code IS NOT NULL OR transaction_amount IS NOT NULL;
+        UPDATE actual_progress a SET denominator = NULL FROM phase2_backup_denominator b WHERE b.id = a.id;
         """);
 
     public Task RestorePhase2RollbackBlockersAsync() => ExecuteAsync("""
@@ -101,7 +132,71 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
         INSERT INTO kpi_balance_snapshot SELECT * FROM phase2_backup_snapshot b WHERE NOT EXISTS (SELECT 1 FROM kpi_balance_snapshot s WHERE s.employee_id = b.employee_id AND s.kpi_definition_id = b.kpi_definition_id AND s.business_date = b.business_date AND s.revision = b.revision) ORDER BY business_date, revision;
         UPDATE evaluation_profile p SET approved_at = b.approved_at FROM phase2_backup_approved b WHERE b.id = p.id;
         UPDATE actual_progress a SET value = b.value FROM phase2_backup_signed b WHERE b.id = a.id;
-        DROP TABLE phase2_backup_history, phase2_backup_snapshot, phase2_backup_approved, phase2_backup_signed;
+        UPDATE result_submission r SET evidence_date = b.evidence_date FROM phase2_backup_evidence b WHERE b.id = r.id;
+        UPDATE result_submission r SET transaction_code = b.transaction_code, transaction_amount = b.transaction_amount
+        FROM phase3_backup_code b WHERE b.id = r.id;
+        INSERT INTO customer SELECT * FROM phase3_backup_customer ON CONFLICT DO NOTHING;
+        UPDATE campaign_customer c SET customer_id = b.customer_id FROM phase3_backup_lead b WHERE b.id = c.id;
+        INSERT INTO customer_kpi_credit SELECT * FROM phase3_backup_cif_credit ON CONFLICT DO NOTHING;
+        INSERT INTO ledger_adjustment SELECT * FROM phase3_backup_adjustment ON CONFLICT DO NOTHING;
+        INSERT INTO credit_approval SELECT * FROM phase3_backup_credit ON CONFLICT DO NOTHING;
+        INSERT INTO transaction_event SELECT * FROM phase3_backup_event ON CONFLICT DO NOTHING;
+        INSERT INTO transaction_conflict SELECT * FROM phase3_backup_conflict ON CONFLICT DO NOTHING;
+        UPDATE actual_progress a SET denominator = b.denominator FROM phase2_backup_denominator b WHERE b.id = a.id;
+        DO $$
+        DECLARE wrong bigint;
+        BEGIN
+            -- Before the restore: migrating forward again really recreated the four Phase 5 columns and backfilled them
+            -- as designed (LEGACY with the recorded penalty for confirmed or resolved events, nothing for the others).
+            SELECT count(*) INTO wrong FROM risk_event r
+            WHERE r.confirmed_at IS NOT NULL OR r.confirmed_by IS NOT NULL
+               OR CASE WHEN r.status IN ('CONFIRMED', 'RESOLVED')
+                       THEN r.penalty_source IS DISTINCT FROM 'LEGACY' OR r.confirmed_penalty IS DISTINCT FROM COALESCE(
+                            (SELECT abs(c.component_score) FROM performance_contribution c WHERE c.risk_event_id = r.id),
+                            r.penalty_points)
+                       ELSE r.penalty_source IS NOT NULL OR r.confirmed_penalty IS NOT NULL END;
+            IF wrong > 0 THEN
+                RAISE EXCEPTION 'KPI Phase 5 did not backfill % risk_event rows as designed', wrong;
+            END IF;
+        END $$;
+        DO $$
+        DECLARE assignments text;
+        BEGIN
+            SELECT string_agg(format('%I = (b.saved).%I', column_name, column_name), ', ') INTO assignments
+            FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'risk_event' AND column_name <> 'id';
+            -- Like the migrations' backfills: the restore must not look like an edit, so updated_at is not touched.
+            ALTER TABLE risk_event DISABLE TRIGGER trg_risk_event_updated_at;
+            -- Migrating forward again renumbered code_no: move the numbers away so no two rows share one during the restore.
+            UPDATE risk_event SET code_no = code_no + 1000000;
+            EXECUTE format('UPDATE risk_event r SET %s FROM (SELECT jsonb_populate_record(NULL::risk_event, row) AS saved '
+                || 'FROM phase5_backup_risk_rows) b WHERE (b.saved).id = r.id', assignments);
+            ALTER TABLE risk_event ENABLE TRIGGER trg_risk_event_updated_at;
+        END $$;
+        DO $$
+        DECLARE changed bigint;
+        DECLARE columns text;
+        BEGIN
+            -- This checks the helper's own restore (no row lost or added, every column back), not that the migrations
+            -- keep the data: the AddRiskEventScreens Down does not, and the restore above is what puts it back.
+            SELECT count(*) INTO changed FROM (
+                (SELECT row FROM phase5_backup_risk_rows EXCEPT SELECT to_jsonb(r) FROM risk_event r)
+                UNION ALL
+                (SELECT to_jsonb(r) FROM risk_event r EXCEPT SELECT row FROM phase5_backup_risk_rows)) d;
+            IF changed > 0 THEN
+                SELECT string_agg(DISTINCT key, ', ') INTO columns
+                FROM phase5_backup_risk_rows b
+                LEFT JOIN risk_event r ON r.id = (b.row ->> 'id')::uuid
+                CROSS JOIN LATERAL (SELECT k AS key FROM jsonb_object_keys(b.row || COALESCE(to_jsonb(r), '{}'::jsonb)) k) keys
+                WHERE r.id IS NULL OR b.row -> key IS DISTINCT FROM to_jsonb(r) -> key;
+                RAISE EXCEPTION 'risk_event differs from before the rollback in % rows, columns: %', changed, columns;
+            END IF;
+        END $$;
+        DROP TABLE phase5_backup_risk_rows;
+        DROP TABLE phase2_backup_history, phase2_backup_snapshot, phase2_backup_approved, phase2_backup_signed,
+        phase2_backup_denominator, phase2_backup_evidence, phase3_backup_conflict, phase3_backup_event,
+        phase3_backup_credit, phase3_backup_code, phase3_backup_adjustment, phase3_backup_cif_credit, phase3_backup_lead,
+        phase3_backup_customer;
         """);
 
     private async Task ExecuteAsync(string sql)
@@ -735,37 +830,42 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         using var scope = fixture.Provider?.CreateScope() ?? new ServiceCollection().AddDataAccess("Host=unused").BuildServiceProvider().CreateScope();
         var allMigrations = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetMigrations().ToArray();
 
-        Assert.Equal("20261221141636_RenameBranchesAndRemoveUnusedTeams", allMigrations[^1]);
-        // The dev migration and the KPI Phase 2 migration landed together.
-        Assert.Equal("20261221015257_KpiCalculationPhase2HistorySnapshotSignedActual", allMigrations[^2]);
-        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^3]);
-        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^4]);
-        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^5]);
-        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^6]);
-        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^7]);
-        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^8]);
-        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^9]);
-        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^10]);
-        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^11]);
-        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^12]);
-        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^13]);
-        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^14]);
-        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^15]);
-        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^16]);
-        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^17]);
-        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^18]);
-        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^19]);
-        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^20]);
-        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^21]);
-        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^22]);
-        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^23]);
-        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^24]);
-        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^25]);
-        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^26]);
-        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^27]);
-        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^28]);
-        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^29]);
-        var migrations = allMigrations[..^29];
+        Assert.Equal("20261224210000_RevokeSystemAdminDecisionPermissions", allMigrations[^1]);
+        Assert.Equal("20261223114226_ImportBatchDataCoverage", allMigrations[^2]);
+        Assert.Equal("20261222112214_KpiCalculationPhase5Evaluation", allMigrations[^3]);
+        Assert.Equal("20261221141636_RenameBranchesAndRemoveUnusedTeams", allMigrations[^4]);
+        Assert.Equal("20261221133644_KpiCalculationPhase3CustomerAdjustment", allMigrations[^5]);
+        Assert.Equal("20261221133214_KpiCalculationPhase3TransactionIdentityCreditApproval", allMigrations[^6]);
+        Assert.Equal("20261221132905_KpiCalculationPhase3ManualEvidenceDate", allMigrations[^7]);
+        Assert.Equal("20261221015257_KpiCalculationPhase2HistorySnapshotSignedActual", allMigrations[^8]);
+        Assert.Equal("20261216194920_AddBranchIdToBusinessObjective", allMigrations[^9]);
+        Assert.Equal("20261216110000_AddPermissionSetupSidebarItem", allMigrations[^10]);
+        Assert.Equal("20261216100000_RenameSystemAdminRoleToVietnamese", allMigrations[^11]);
+        Assert.Equal("20261215063200_ReworkAppealTwoLevelWorkflow", allMigrations[^12]);
+        Assert.Equal("20261215010000_ReplaceTargetOverviewSidebarItem", allMigrations[^13]);
+        Assert.Equal("20261214074918_RemoveCallRecordingAiTriage", allMigrations[^14]);
+        Assert.Equal("20261213162400_AddTargetPlanVersionDepartment", allMigrations[^15]);
+        Assert.Equal("20261213144128_DropRankingSlotQuotas", allMigrations[^16]);
+        Assert.Equal("20261213141749_PeriodRankingRatioConfig", allMigrations[^17]);
+        Assert.Equal("20261213104304_AddTargetKind", allMigrations[^18]);
+        Assert.Equal("20261213090000_RemoveHalfYearPeriodLevel", allMigrations[^19]);
+        Assert.Equal("20261213082348_EvaluationFullWorkflowAndSnapshot", allMigrations[^20]);
+        Assert.Equal("20261213062330_AddTargetPlanVersion", allMigrations[^21]);
+        Assert.Equal("20261210140949_NormalizeKpiCap", allMigrations[^22]);
+        Assert.Equal("20261210120000_RemoveHrOfficerRole", allMigrations[^23]);
+        Assert.Equal("20261210061438_KpiConversionUnitSize", allMigrations[^24]);
+        Assert.Equal("20261209081855_AddKpiPointsPerUnit", allMigrations[^25]);
+        Assert.Equal("20261208213500_RemoveTellerJobPositions", allMigrations[^26]);
+        Assert.Equal("20261208161000_RemoveQueueCounterSystem", allMigrations[^27]);
+        Assert.Equal("20261208032640_AddEmployeePlanDraft", allMigrations[^28]);
+        Assert.Equal("20261207155344_PointBasedEvaluationRules", allMigrations[^29]);
+        Assert.Equal("20261207033008_AddTargetPlanDraft", allMigrations[^30]);
+        Assert.Equal("20261202150000_AddTargetPlanSidebarItem", allMigrations[^31]);
+        Assert.Equal("20261202084444_AddTargetAssignmentValueSource", allMigrations[^32]);
+        Assert.Equal("20261201120000_StandardizeRolePermissionMatrix", allMigrations[^33]);
+        Assert.Equal("20261129103507_AddWorkTypeMultiplierRequests", allMigrations[^34]);
+        Assert.Equal("20261129031751_AddCampaignOwnerDepartment", allMigrations[^35]);
+        var migrations = allMigrations[..^35];
 
         Assert.Equal("20261127041931_AddFocusKpisToEvaluationPeriod", migrations[^1]);
         Assert.Equal("20261126120000_AddQueueCounterPermission", migrations[^2]);

@@ -74,6 +74,13 @@ public partial class KpiDefinition
 
     /// <summary>A SUM KPI whose Actual is a signed movement (e.g. CASA net change); false rejects negative Actual (KPI-CALC CP-D06).</summary>
     public bool AllowsNegativeActual { get; set; }
+
+    /// <summary>KPI-CALC F1 (AUDIT-D02): credited only from tranches of a Work with an active approved credit limit.</summary>
+    public bool RequiresCreditApproval { get; set; }
+
+    /// <summary>KPI-CALC F6 (P3D-06): credited once per Customer from a verified CIF-opening event, never from Work,
+    /// transaction or appeal paths.</summary>
+    public bool CreditedFromCifEvent { get; set; }
     public KpiStatus Status { get; set; }
 
     /// <summary>Why the approver rejected the KPI; set while <see cref="KpiStatus.Rejected"/>, cleared on resubmission.</summary>
