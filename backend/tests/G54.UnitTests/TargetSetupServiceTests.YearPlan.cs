@@ -454,6 +454,7 @@ public sealed partial class TargetSetupServiceTests
             Code = $"P-{kpiId:N}"[..12],
             Name = "Profile",
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             EffectiveFrom = new DateOnly(2020, 1, 1),
         };
         profile.EvaluationProfileItems.Add(new EvaluationProfileItem { Id = Guid.NewGuid(), EvaluationProfileId = profile.Id, KpiDefinitionId = kpiId, WeightPercent = 100m, DisplayOrder = 1 });

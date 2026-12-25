@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -8,6 +9,7 @@ using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
@@ -16,7 +18,8 @@ public sealed partial class WorkService(
     ILogger<WorkService> logger,
     TimeProvider time,
     IPermissionService permissions,
-    INotifier notifier) : IWorkService
+    INotifier notifier,
+    IOptions<SystemParametersOptions> parameters) : IWorkService
 {
     private const int MaxStatusReasonLength = 500;
 

@@ -61,7 +61,7 @@ public sealed class SystemParameterServiceTests : IDisposable
             ("perfAttentionDropPoints", 2.75m),
             ("personalOnTrackPercent", 94m),
             ("personalSlowPercent", 84m),
-            ("personalQualityTolerance", 0.25m),
+            ("riskMarginCsat", 0.25m),
             ("tierAQuotaPercent", 25m),
             ("kpiLockTime", "22:30:00"),
             ("workOverdueEnabled", false)));
@@ -85,7 +85,7 @@ public sealed class SystemParameterServiceTests : IDisposable
         await secondNodeService.RefreshAsync();
         Assert.Equal(94m, secondNodeStore.Current.PersonalOnTrackPercent);
         Assert.Equal(84m, secondNodeStore.Current.PersonalSlowPercent);
-        Assert.Equal(0.25m, secondNodeStore.Current.PersonalQualityTolerance);
+        Assert.Equal(0.25m, secondNodeStore.Current.RiskMarginCsat);
         Assert.Equal(25m, secondNodeStore.Current.TierAQuotaPercent);
         Assert.Equal("22:30:00", secondNodeStore.Current.KpiLockTime);
     }
@@ -102,6 +102,18 @@ public sealed class SystemParameterServiceTests : IDisposable
 
         Assert.Equal("sa.admin", result.Single(i => i.Key == "appealWindowDays").UpdatedBy);
         Assert.Equal(10, _store.Current.AppealWindowDays);
+    }
+
+    /// <summary>TC-YE07: the SLOW mark may not pass the ON_TRACK mark, whichever of the two is sent.</summary>
+    [Fact]
+    public async Task Update_RejectsAnInvertedPairOfPaceThresholds()
+    {
+        await Assert.ThrowsAsync<ValidationException>(() => Service().UpdateAsync(Update(("personalSlowPercent", 96m))));
+        await Assert.ThrowsAsync<ValidationException>(() => Service().UpdateAsync(Update(("personalOnTrackPercent", 84m))));
+        Assert.Empty(await _db.SystemParameters.ToListAsync());
+
+        await Service().UpdateAsync(Update(("personalOnTrackPercent", 80m), ("personalSlowPercent", 70m)));
+        Assert.Equal(80m, _store.Current.PersonalOnTrackPercent);
     }
 
     [Fact]
@@ -123,8 +135,8 @@ public sealed class SystemParameterServiceTests : IDisposable
     [InlineData("personalOnTrackPercent", 101)]
     [InlineData("personalSlowPercent", -1)]
     [InlineData("personalSlowPercent", 101)]
-    [InlineData("personalQualityTolerance", -1)]
-    [InlineData("personalQualityTolerance", 6)]
+    [InlineData("riskMarginCsat", -1)]
+    [InlineData("riskMarginCsat", 6)]
     [InlineData("handoverThresholdVnd", -5)]
     [InlineData("importFormats", ".csv")]
     [InlineData("kpiLockTime", "25:99:00")]

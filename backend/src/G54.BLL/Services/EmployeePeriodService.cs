@@ -9,6 +9,7 @@ using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
@@ -19,7 +20,7 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed partial class EmployeePeriodService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier,
-    TimeProvider? time = null) : IEmployeePeriodService
+    IWorkingDayCalendar workingCalendar, IOptions<SystemParametersOptions> systemParameters, TimeProvider? time = null) : IEmployeePeriodService
 {
     private const int MaxReasonLength = 500;
 
@@ -27,12 +28,12 @@ public sealed partial class EmployeePeriodService(
     {
         var scope = PeriodScope.Parse(period);
         var model = await LoadAsync(departmentId, year, userId, false, cancellationToken);
-        return Build(model, scope);
+        return Build(model, scope, await LoadProgressAsync(model, scope, cancellationToken));
     }
 
     // ---------------------------------------------------------------- read
 
-    private static EmployeePeriodDto Build(PeriodModel m, PeriodScope scope)
+    private static EmployeePeriodDto Build(PeriodModel m, PeriodScope scope, PeriodProgress progress)
     {
         var (start, end, name) = m.Range(scope);
         var state = StateOf(start, end, m.Today);
@@ -49,18 +50,25 @@ public sealed partial class EmployeePeriodService(
         {
             var kpi = deptYear.KpiDefinition;
             var additive = kpi.AggregationType == KpiAggregationType.Sum;
+            // Balances add up over people too, although not over time.
+            var addsPeople = additive || kpi.AggregationType == KpiAggregationType.Balance;
             var employeeIds = m.EmployeesOf(kpi.Id);
             var cells = employeeIds.Select(e =>
             {
                 var target = m.Target(kpi, e, scope, out var derived);
-                var actual = m.Actual(kpi, e, start, end);
+                var result = progress.OfEmployee(m, kpi, e, target);
                 return new EmployeePeriodCellDto(
-                    e, target, actual, Expected(target, additive, start, end, m.Today), derived, Series(m, kpi, e, scope));
+                    e, target, Rounded(result.Actual), Rounded(result.Expected), derived, Series(m, kpi, e, scope))
+                {
+                    Status = result.Risk.Status,
+                    StatusReason = result.Risk.Reason,
+                    ClosedActual = Rounded(result.ClosedActual),
+                };
             }).ToList();
             var sent = employeeIds.Select(e => m.EmpYear(kpi.Id, e)).Where(r => r is not null).ToList();
             var kpiEditable = editable && sent.Count > 0 && sent.All(r => r!.Status == TargetAssignmentStatus.Active)
                 && (additive || scope.Kind == PeriodKind.Year);
-            var deptSeries = Combine(cells.Select(c => c.Series).ToList(), additive);
+            var deptSeries = Combine(cells.Select(c => c.Series).ToList(), addsPeople);
             var historical = EmployeeDepartmentTimeline.UsesHistory(kpi.AggregationType);
             if (historical)
             {
@@ -70,18 +78,23 @@ public sealed partial class EmployeePeriodService(
 
             var deptChildren = scope.Kind switch
             {
-                PeriodKind.Year => Enumerable.Range(0, 4).Select(i => Point(m, kpi, employeeIds, PeriodScope.Quarter(i), additive)).ToList(),
-                PeriodKind.Quarter => Enumerable.Range(scope.Index * 3, 3).Select(j => Point(m, kpi, employeeIds, PeriodScope.Month(j), additive)).ToList(),
+                PeriodKind.Year => Enumerable.Range(0, 4).Select(i => Point(m, kpi, employeeIds, PeriodScope.Quarter(i), addsPeople)).ToList(),
+                PeriodKind.Quarter => Enumerable.Range(scope.Index * 3, 3).Select(j => Point(m, kpi, employeeIds, PeriodScope.Month(j), addsPeople)).ToList(),
                 _ => [],
             };
+            var planned = Aggregate(cells.Select(c => c.Target), addsPeople);
+            var total = progress.OfDepartment(m, kpi, employeeIds, m.DepartmentTarget(deptYear, scope) ?? m.OwnTarget(kpi, m.Department.Id, scope), planned);
             kpis.Add(new EmployeePeriodKpiDto(
                 kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
                 kpi.KpiGroup.Name, kpiEditable,
-                Aggregate(cells.Select(c => c.Target), additive),
-                historical ? m.Actual(kpi, null, start, end) : Aggregate(cells.Select(c => c.Actual), additive),
-                Aggregate(cells.Select(c => c.Expected), additive),
+                planned, Rounded(total.Actual), Rounded(total.Expected),
                 m.DepartmentTarget(deptYear, scope),
-                deptChildren, deptSeries, cells));
+                deptChildren, deptSeries, cells)
+            {
+                Status = total.Risk.Status,
+                StatusReason = total.Risk.Reason,
+                ClosedActual = Rounded(total.ClosedActual),
+            });
         }
 
         var employees = m.Employees
@@ -91,7 +104,12 @@ public sealed partial class EmployeePeriodService(
             .ToList();
         return new EmployeePeriodDto(
             m.Department.Id, m.Department.Name, m.Year, m.Today, new EmployeePeriodInfoDto(scope.Code, name, start, end, state),
-            children, editable, lockedReason, employees, kpis);
+            children, editable, lockedReason, employees, kpis)
+        {
+            ClosedDays = progress.Clock.ClosedDays,
+            WorkingDays = progress.Clock.TotalDays,
+            ClosedThrough = progress.ClosedThrough,
+        };
     }
 
     private static EmployeePeriodInfoDto Info(PeriodScope scope, PeriodModel m)
@@ -168,28 +186,7 @@ public sealed partial class EmployeePeriodService(
         return additive ? present.Sum() : Math.Round(present.Average(), 4);
     }
 
-    /// <summary>What the target asks for by today: all of it once ended, none before the start, the elapsed share between.</summary>
-    private static decimal? Expected(decimal? target, bool additive, DateOnly start, DateOnly end, DateOnly today)
-    {
-        if (target is null || !additive)
-        {
-            return target;
-        }
-
-        if (today > end)
-        {
-            return target;
-        }
-
-        if (today < start)
-        {
-            return 0m;
-        }
-
-        var elapsed = today.DayNumber - start.DayNumber + 1;
-        var total = end.DayNumber - start.DayNumber + 1;
-        return Math.Round(target.Value * elapsed / total, 4);
-    }
+    private static decimal? Rounded(decimal? value) => value is decimal v ? Math.Round(v, 4, MidpointRounding.AwayFromZero) : null;
 
     private static string StateOf(DateOnly start, DateOnly end, DateOnly today) =>
         end < today ? "ENDED" : start > today ? "UPCOMING" : "CURRENT";
@@ -278,11 +275,15 @@ public sealed partial class EmployeePeriodService(
         var actualTo = today < yearPeriod.EndDate ? today : yearPeriod.EndDate;
         var historicalKpiIds = anyStatus ? [] : deptYears.Where(t => EmployeeDepartmentTimeline.UsesHistory(t.KpiDefinition.AggregationType))
             .Select(t => t.KpiDefinitionId).Distinct().ToList();
-        var actuals = await EmployeeDepartmentTimeline.ReadActualsAsync(uow.ActualProgresses.Query(false),
-            uow.Repository<EmployeeDepartmentHistory>().Query(false), kpiIds, historicalKpiIds,
+        var actuals = await EmployeeDepartmentTimeline.ReadActualsAndRatingsAsync(uow.ActualProgresses.Query(false),
+            uow.Repository<ServiceRating>().Query(false), uow.Repository<EmployeeDepartmentHistory>().Query(false),
+            deptYears.Select(t => t.KpiDefinition).DistinctBy(k => k.Id).ToList(), historicalKpiIds,
             subtree, actualFrom, actualTo, ct, employeeIds);
 
-        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today, !anyStatus);
+        var distinctKpis = deptYears.Where(t => KpiDistinctCustomerReader.Applies(t.KpiDefinition)).Select(t => t.KpiDefinitionId).ToHashSet();
+        var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false),
+            actuals.Where(a => distinctKpis.Contains(a.KpiDefinitionId)).Select(a => new DistinctProgressRow(a.Id, a.EmployeeId, a.Value)).ToList(), ct);
+        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today, !anyStatus, cifs);
     }
 
     /// <summary>A period of the request: YEAR, Q1..Q4 or M1..M12 (400 otherwise).</summary>

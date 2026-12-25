@@ -1,6 +1,7 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -131,6 +132,63 @@ public sealed class KpiCalcHistoricalAttributionTests
         data.Record(data.EmployeeTarget, new DateOnly(2026, 6, 30), 30m);
         data.Record(data.EmployeeTarget, new DateOnly(2026, 7, 1), 70m);
 
+        var (oldKpi, newKpi) = await EmployeePeriodKpisAsync(data);
+        Assert.Equal(30m, oldKpi.Actual);
+        Assert.Equal(70m, newKpi.Actual);
+        Assert.Equal(30m, oldKpi.Series.Single(p => p.Label == "T6").Actual);
+        Assert.Equal(70m, newKpi.Series.Single(p => p.Label == "T7").Actual);
+    }
+
+    // One month target of its own must not hide the KPIs whose targets are kept by quarter.
+    [Fact]
+    public async Task AMonthWithSomeTargetsStillShowsTheKpisOfItsQuarter()
+    {
+        using var data = new Scenario();
+        var quarter = data.Period("2026-Q3", PeriodType.Quarter, new DateOnly(2026, 7, 1), new DateOnly(2026, 9, 30));
+        var july = data.Period("2026-07", PeriodType.Month, new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31));
+        july.ParentPeriodId = quarter.Id;
+        var source = await data.Db.Departments.FindAsync(data.SourceId);
+        data.Target(quarter, unit: source, value: 920m);
+        var monthly = data.Target(july, unit: source, value: 7m);
+        var other = new KpiDefinition { Id = Guid.NewGuid(), KpiGroupId = data.Kpi.KpiGroupId, Code = "NPL", Name = "NPL", Unit = "%", AggregationType = KpiAggregationType.Ratio };
+        data.Db.KpiDefinitions.Add(other);
+        monthly.KpiDefinitionId = other.Id;
+        data.Record(data.EmployeeTarget, new DateOnly(2026, 7, 10), 30m);
+        await data.Db.SaveChangesAsync();
+
+        var kpis = await data.OverviewAsync(july.Id);
+
+        Assert.Equal([("NPL", 7m, null), ("SALES_SUM", 310m, (decimal?)30m)], kpis.Select(k => (k.Code, k.TargetValue, k.ActualValue)));
+    }
+
+    // P3D-08 on the department, evaluation and employee-period screens: a rating KPI reads the ratings, by the department of
+    // the day. Its ledger rows count only before the first rating, as in the closed year 2025.
+    [Theory]
+    [InlineData("KPI_CSAT", 4.0, 1.0, 3.4)]
+    [InlineData(ServiceRatingKpi.OneStarRateCode, 0.0, 100.0, 20.0)]
+    public async Task RatingKpisReadTheRatingsAndTheLedgerOnlyBeforeTheFirstOne(string code, double source, double destination, double branch)
+    {
+        using var data = new Scenario(type: KpiAggregationType.Avg);
+        data.Kpi.Code = code;
+        data.Kpi.DataSource = KpiDataSource.ServiceRating;
+        data.Record(data.EmployeeTarget, new DateOnly(2026, 6, 30), code == ServiceRatingKpi.OneStarRateCode ? 0m : 8m, denominator: 2m);
+        data.Record(data.EmployeeTarget, new DateOnly(2026, 7, 31), 99m);
+        data.Rate(data.Employee, new DateOnly(2026, 7, 10), 5, 3);
+        data.Rate(data.Employee, new DateOnly(2026, 8, 20), 1);
+        data.Employee.DepartmentId = data.Destination.Id;
+        await data.Db.SaveChangesAsync();
+
+        var (p1, p2, hn) = ((decimal)source, (decimal)destination, (decimal)branch);
+        Assert.Equal((p1, p1, p1), await data.ActualsAsync("P1"));
+        Assert.Equal((p2, p2, p2), await data.ActualsAsync("P2"));
+        Assert.Equal((hn, hn, hn), await data.ActualsAsync("CN-HN"));
+
+        var (oldKpi, newKpi) = await EmployeePeriodKpisAsync(data);
+        Assert.Equal((p1, p2), (oldKpi.Actual, newKpi.Actual));
+    }
+
+    private static async Task<(EmployeePeriodKpiDto Old, EmployeePeriodKpiDto New)> EmployeePeriodKpisAsync(Scenario data)
+    {
         for (var i = 1; i <= 12; i++)
         {
             var start = new DateOnly(2026, i, 1);
@@ -143,16 +201,42 @@ public sealed class KpiCalcHistoricalAttributionTests
 
         await data.Db.SaveChangesAsync();
         using var uow = new UnitOfWork(data.Db);
-        var service = new EmployeePeriodService(uow, new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(), new RecordingNotifier());
+        var service = new EmployeePeriodService(uow, new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(), new RecordingNotifier(), new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         var oldUnit = await service.GetAsync(data.SourceId, 2026, "YEAR", data.SourceManager.Id, CancellationToken.None);
         var newUnit = await service.GetAsync(data.Destination.Id, 2026, "YEAR", data.SourceManager.Id, CancellationToken.None);
 
         var oldKpi = Assert.Single(oldUnit.Kpis);
         var newKpi = Assert.Single(newUnit.Kpis);
-        Assert.Equal(30m, oldKpi.Actual);
-        Assert.Equal(70m, newKpi.Actual);
-        Assert.Equal(30m, oldKpi.Series.Single(p => p.Label == "T6").Actual);
-        Assert.Equal(70m, newKpi.Series.Single(p => p.Label == "T7").Actual);
+        return (oldKpi, newKpi);
+    }
+
+    // TC-D01: D (P1) leaves on 30/09/2026 after selling 33 bn in three parts; E replaces D in P2 from 01/10 with no Actual.
+    // The sales stay in P1 and in the branch once, the boundary day 30/09 counts, and D's target is not handed to E.
+    [Fact]
+    public async Task D01_TheSalesOfALeaverStayInTheOldDepartment()
+    {
+        using var data = new Scenario();
+        data.StayIn(data.SourceId, new DateOnly(2026, 1, 1));
+        data.EmployeeTarget.TargetValue = 40_000_000_000m;
+        foreach (var day in new[] { new DateOnly(2026, 3, 15), new DateOnly(2026, 6, 15), new DateOnly(2026, 9, 30) })
+        {
+            data.Record(data.EmployeeTarget, day, 11_000_000_000m);
+        }
+
+        await data.Db.SaveChangesAsync();
+        var p2Before = await data.ActualsAsync("P2");
+
+        data.Leave(new DateOnly(2026, 10, 1));
+        var replacement = data.Hire("RM-E", data.Destination, new DateOnly(2026, 10, 1));
+        await data.Db.SaveChangesAsync();
+
+        var sales = (decimal?)33_000_000_000m;
+        Assert.Equal((sales, sales, sales), await data.ActualsAsync("P1"));
+        Assert.Equal((sales, sales, sales), await data.ActualsAsync("CN-HN"));
+        Assert.Equal(p2Before, await data.ActualsAsync("P2"));
+        Assert.Equal((0, 0, 0), await data.UnattributedCountsAsync("CN-HN"));
+        Assert.False(await data.Db.TargetAssignments.AnyAsync(t => t.EmployeeId == replacement.Id));
+        Assert.Equal(40_000_000_000m, (await data.Db.TargetAssignments.SingleAsync(t => t.Id == data.EmployeeTarget.Id)).TargetValue);
     }
 
     internal static async Task VerifyMissingHistoryAsync(Scenario data)
@@ -268,6 +352,7 @@ public sealed class KpiCalcHistoricalAttributionTests
         public Account SourceManager { get; }
         public TargetAssignment EmployeeTarget { get; }
         public TargetAssignment HlTarget { get; }
+        public KpiDefinition Kpi => _kpi;
 
         public void TransferOn(DateOnly date, DateOnly? returnOn = null, DateOnly? gapStarts = null)
         {
@@ -281,6 +366,32 @@ public sealed class KpiCalcHistoricalAttributionTests
             }
 
             Employee.DepartmentId = returnOn is null ? Destination.Id : _source.Id;
+        }
+
+        /// <summary>The employee has been in <paramref name="departmentId"/> since <paramref name="from"/>, with no move.</summary>
+        public void StayIn(Guid departmentId, DateOnly from)
+        {
+            Db.EmployeeDepartmentHistories.RemoveRange(Db.EmployeeDepartmentHistories.Local
+                .Where(h => h.EmployeeId == Employee.Id && h != _initialHistory).ToList());
+            _initialHistory.DepartmentId = departmentId;
+            _initialHistory.EffectiveFrom = from;
+            _initialHistory.EffectiveTo = null;
+            Employee.DepartmentId = departmentId;
+        }
+
+        /// <summary>The employee leaves: the open history row ends on <paramref name="firstDayOut"/> (not counted).</summary>
+        public void Leave(DateOnly firstDayOut)
+        {
+            Db.EmployeeDepartmentHistories.Local.Single(h => h.EmployeeId == Employee.Id && h.EffectiveTo == null).EffectiveTo = firstDayOut;
+            Employee.Status = EmployeeStatus.Terminated;
+        }
+
+        public Employee Hire(string code, Department unit, DateOnly from)
+        {
+            var employee = AddEmployee(code, unit, Db.JobPositions.Local.First());
+            employee.HireDate = from;
+            History(employee, unit, from);
+            return employee;
         }
 
         private EmployeeDepartmentHistory History(Employee employee, Department department, DateOnly date)
@@ -299,6 +410,11 @@ public sealed class KpiCalcHistoricalAttributionTests
         public EvaluationService Evaluation(string scope) => new(
             Db, NullLogger<EvaluationService>.Instance, new FakePermissionService(null, new UserPermissionDto("evaluation", "read", scope, "EVALUATION_READ")),
             new PerformanceScoreCalculator(Db, new PerformanceScoreFormula()), new RecordingNotifier(), new FixedTime());
+
+        public async Task<IReadOnlyList<G54.BLL.Dtos.Department.DepartmentKpiPerformanceDto>> OverviewAsync(Guid periodId) =>
+            (await new DepartmentService(
+                Db, new FakePermissionService(null, new UserPermissionDto("organization", "read", PermissionScopes.Branch, "ORGANIZATION_READ")),
+                new FixedTime(), Options.Create(new SystemParametersOptions())).GetOverviewAsync(_branchManager.Id, SourceId, periodId)).Performance.Kpis;
 
         public async Task<(decimal? Overview, decimal? BranchDashboard, decimal? DepartmentDashboard)> ActualsAsync(string unit)
         {
@@ -392,6 +508,8 @@ public sealed class KpiCalcHistoricalAttributionTests
                 UpdatedAt = Now,
                 Status = ActualProgressStatus.Valid,
             }).Entity;
+
+        public void Rate(Employee employee, DateOnly date, params short[] scores) => Db.ServiceRatings.AddRange(TestRatings.Of(employee.Id, date, scores));
 
         public void Dispose() => Db.Dispose();
 

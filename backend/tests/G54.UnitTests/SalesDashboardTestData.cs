@@ -9,7 +9,7 @@ namespace G54.UnitTests;
 
 internal sealed class SalesDashboardTestData : IDisposable
 {
-    public SalesDashboardTestData(DateTimeOffset? now = null)
+    public SalesDashboardTestData(DateTimeOffset? now = null, bool confirmSources = true)
     {
         Now = now ?? new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
         Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
@@ -20,6 +20,12 @@ internal sealed class SalesDashboardTestData : IDisposable
         Employee = AddEmployee(JobPositionCodes.Sales, department);
         OtherEmployee = AddEmployee("QA", department);
         Account = AddAccount(Employee);
+        if (confirmSources)
+        {
+            Batch(ImportFileType.Transaction, Today.AddDays(-1), branch.Id);
+            Batch(ImportFileType.ServiceRating, Today.AddDays(-1), branch.Id);
+        }
+
         Month = Period(new(2026, 12, 1), new(2026, 12, 31));
         Service = new MyDashboardService(Db, new WeekdayWorkingDayCalendar(),
             new PerformanceScoreFormula(), new FixedTimeProvider(Now), new LiveSystemParametersOptions(Parameters));
@@ -34,6 +40,18 @@ internal sealed class SalesDashboardTestData : IDisposable
     public Employee OtherEmployee { get; }
     public Account Account { get; }
     public EvaluationPeriod Month { get; }
+
+    public void Batch(ImportFileType type, DateOnly? through, Guid? departmentId, int errorRows = 0) =>
+        Db.Add(new ImportBatch
+        {
+            Id = Guid.NewGuid(),
+            FileType = type,
+            FileName = "test.xlsx",
+            ImportedAt = Now,
+            ErrorRows = errorRows,
+            DataCompleteThrough = through,
+            CoveredDepartmentId = departmentId,
+        });
 
     public Account AddAccount(Employee employee)
     {

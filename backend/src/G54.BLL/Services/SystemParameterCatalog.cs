@@ -271,8 +271,6 @@ public static class SystemParameterCatalog
             o => o.PersonalOnTrackPercent, (o, v) => o.PersonalOnTrackPercent = v),
         Pct("personalSlowPercent", SystemParameterGroups.DashboardSecurity, 0m, 100m,
             o => o.PersonalSlowPercent, (o, v) => o.PersonalSlowPercent = v),
-        Dec("personalQualityTolerance", SystemParameterGroups.DashboardSecurity, 0m, 5m,
-            o => o.PersonalQualityTolerance, (o, v) => o.PersonalQualityTolerance = v),
         Dec("riskMarginCardActive", SystemParameterGroups.DashboardSecurity, 0m, 100m,
             o => o.RiskMarginCardActive, (o, v) => o.RiskMarginCardActive = v),
         Dec("riskMarginLeadConv", SystemParameterGroups.DashboardSecurity, 0m, 100m,

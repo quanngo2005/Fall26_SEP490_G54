@@ -97,6 +97,12 @@ public sealed partial class WorkService
             query = query.Where(w => w.Priority == priority.Value);
         }
 
+        if (filter.HideLongOverdue)
+        {
+            var oldest = time.GetBusinessToday().AddDays(-parameters.Value.DashboardOverdueMaxDays);
+            query = query.Where(w => w.PlannedEndDate == null || w.PlannedEndDate >= oldest);
+        }
+
         if (!string.IsNullOrWhiteSpace(filter.Keyword))
         {
             var keyword = filter.Keyword.Trim().ToLowerInvariant();

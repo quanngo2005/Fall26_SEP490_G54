@@ -21,8 +21,12 @@ public sealed partial class TargetPlanVersionService(
     IPermissionService permissions,
     ITargetChangeLogService changeLog,
     INotifier notifier,
-    IDepartmentService departmentService) : ITargetPlanVersionService
+    IDepartmentService departmentService,
+    TimeProvider? time = null) : ITargetPlanVersionService
 {
+    // 5D item 9: the business date follows the configured clock (Fixed in a demo), never the machine clock alone.
+    private readonly TimeProvider clock = time ?? TimeProvider.System;
+
     private const int MaxNameLength = 120;
     private const int MaxReasonLength = 500;
 
@@ -208,7 +212,7 @@ public sealed partial class TargetPlanVersionService(
 
     private async Task<List<PeriodInfo>> LoadPeriodsAsync(EvaluationPeriod yearPeriod, CancellationToken ct)
     {
-        var today = TimeProvider.System.GetBusinessToday();
+        var today = clock.GetBusinessToday();
         bool Open(EvaluationPeriod p) => p.Status is PeriodStatus.Open or PeriodStatus.InReview && p.EndDate >= today;
         var quarters = await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, ct);
         var months = await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Month, yearPeriod.StartDate, yearPeriod.EndDate, ct);
@@ -220,9 +224,9 @@ public sealed partial class TargetPlanVersionService(
         ];
     }
 
-    private static YearPlanPeriodDto ToPeriodDto(PeriodInfo p)
+    private YearPlanPeriodDto ToPeriodDto(PeriodInfo p)
     {
-        var today = TimeProvider.System.GetBusinessToday();
+        var today = clock.GetBusinessToday();
         return new YearPlanPeriodDto(
             p.Period.Id, p.Period.Code, p.Type, p.Index, p.Period.StartDate, p.Period.EndDate, p.Period.Status.ToEnumString(),
             p.Period.EndDate < today ? "ENDED" : p.Period.StartDate > today ? "UPCOMING" : "CURRENT",

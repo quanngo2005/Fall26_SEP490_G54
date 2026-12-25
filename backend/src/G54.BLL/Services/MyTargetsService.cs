@@ -17,6 +17,7 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed class MyTargetsService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, TimeProvider time,
+    IWorkingDayCalendar workingCalendar,
     Microsoft.Extensions.Options.IOptions<G54.BLL.Common.SystemParametersOptions> systemParameters)
     : IMyTargetsService
 {
@@ -70,17 +71,44 @@ public sealed class MyTargetsService(
 
             var kpiIds = yearRows.Where(r => r.KpiDefinition.AggregationType != KpiAggregationType.Balance)
                 .Select(r => r.KpiDefinitionId).ToList();
-            var actuals = await uow.ActualProgresses.Query(false)
+            var ratings = uow.Repository<ServiceRating>().Query(false);
+            var actuals = await ServiceRatingKpi.LedgerRows(uow.ActualProgresses.Query(false), ratings)
                 .AsNoTracking()
                 .Where(ap => ap.Status == ActualProgressStatus.Valid
                     && ap.TargetAssignment.EmployeeId == employee.Id
                     && kpiIds.Contains(ap.TargetAssignment.KpiDefinitionId)
                     && ap.ProgressDate >= previousYearPeriod.StartDate
                     && ap.ProgressDate <= previousYearPeriod.EndDate)
-                .Select(ap => new { ap.TargetAssignment.KpiDefinitionId, ap.Value })
+                .Select(ap => new { ap.Id, ap.TargetAssignment.KpiDefinitionId, ap.ProgressDate, ap.Value, ap.Denominator })
                 .ToListAsync(cancellationToken);
-            prevActualByKpi = actuals.GroupBy(a => a.KpiDefinitionId)
-                .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
+            var ratedKpis = yearRows.Select(r => r.KpiDefinition).DistinctBy(k => k.Id).Where(ServiceRatingKpi.ReadsRatings).ToList();
+            var ratingDays = ratedKpis.Count == 0 ? [] : await ServiceRatingKpi.ReadDaysAsync(ratings.Where(r => r.EmployeeId == employee.Id
+                && r.RatingDate >= previousYearPeriod.StartDate && r.RatingDate <= previousYearPeriod.EndDate), cancellationToken);
+            actuals.AddRange(ratingDays.SelectMany(day => ratedKpis.Select(k => new
+            {
+                Id = Guid.Empty,
+                KpiDefinitionId = k.Id,
+                ProgressDate = day.Date,
+                Value = day.ValueOf(k),
+                Denominator = (decimal?)day.Count,
+            })));
+            var kpiById = yearRows.GroupBy(r => r.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First().KpiDefinition);
+            var distinctRows = actuals.Where(a => KpiDistinctCustomerReader.Applies(kpiById[a.KpiDefinitionId]))
+                .Select(a => new DistinctProgressRow(a.Id, employee.Id, a.Value)).ToList();
+            var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), distinctRows, cancellationToken);
+            foreach (var group in actuals.GroupBy(a => a.KpiDefinitionId))
+            {
+                // EX06B: last year's distinct customers; an untraced closed year keeps its recorded sum.
+                var value = KpiDistinctCustomerReader.Applies(kpiById[group.Key])
+                    ? KpiDistinctCustomerReader.Count(group.Select(a => new DistinctProgressRow(a.Id, employee.Id, a.Value)).ToList(),
+                        cifs, previousYearPeriod.Status == PeriodStatus.Closed).Actual.Actual
+                    : AggregateActual(kpiById[group.Key], group.Select(a => (a.ProgressDate, a.Value, a.Denominator)).ToList());
+                if (value is { } v)
+                {
+                    prevActualByKpi[group.Key] = v;
+                }
+            }
+
             var closingDate = KpiBalanceSnapshotReader.ClosingDate(previousYearPeriod.EndDate, time.GetBusinessToday());
             var balanceIds = yearRows.Where(r => r.KpiDefinition.AggregationType == KpiAggregationType.Balance)
                 .Select(r => r.KpiDefinitionId).ToArray();
@@ -311,35 +339,74 @@ public sealed class MyTargetsService(
                 && t.Status == TargetAssignmentStatus.Active)
             .ToListAsync(cancellationToken);
 
+        var periodTargets = (await uow.TargetAssignments.Query(false).AsNoTracking()
+                .Where(t => t.EmployeeId == employee.Id && t.EvaluationPeriodId == targetPeriod.Id && t.Status == TargetAssignmentStatus.Active)
+                .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
+            .GroupBy(t => t.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First().TargetValue);
+
         var rows = new List<MyTargetsProgressRowDto>();
         var today = time.GetBusinessToday();
         var closingDate = KpiBalanceSnapshotReader.ClosingDate(targetPeriod.EndDate, today);
-        var totalDays = Math.Max(1, targetPeriod.EndDate.DayNumber - targetPeriod.StartDate.DayNumber + 1);
-        var elapsedDays = Math.Clamp(today.DayNumber - targetPeriod.StartDate.DayNumber + 1, 0, totalDays);
-        var expectedPace = Math.Round(100m * elapsedDays / totalDays, 0, MidpointRounding.AwayFromZero);
+        var workingDays = await workingCalendar.GetWorkingDaysAsync(null, targetPeriod.StartDate, targetPeriod.EndDate, cancellationToken);
+        var monthPlans = KpiMonthPlan.Build(await KpiMonthPlan.Query(uow.TargetAssignments.Query(false), targetPeriod.StartDate, targetPeriod.EndDate)
+            .Where(t => t.EmployeeId == employee.Id).ToListAsync(cancellationToken));
+        var marks = await KpiSourceMarks.LoadAsync(uow.ImportBatches.Query(false),
+            await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken), [employee.DepartmentId], cancellationToken);
+        var isFinal = await uow.EvaluationPeriods.AnyAsync(p => (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed)
+            && p.StartDate <= targetPeriod.StartDate && p.EndDate >= targetPeriod.EndDate, cancellationToken);
+        var evaluator = new KpiProgressEvaluator(
+            targetPeriod.StartDate, targetPeriod.EndDate, today, workingDays, isFinal, systemParameters.Value);
+
+        var ratings = uow.Repository<ServiceRating>().Query(false);
+        var ratingDays = !yearRows.Any(r => ServiceRatingKpi.ReadsRatings(r.KpiDefinition)) ? [] : await ServiceRatingKpi.ReadDaysAsync(
+            ratings.Where(r => r.EmployeeId == employee.Id && r.RatingDate >= targetPeriod.StartDate && r.RatingDate <= targetPeriod.EndDate), cancellationToken);
 
         foreach (var yr in yearRows.OrderBy(r => r.KpiDefinition.Code))
         {
-            decimal targetValue = yr.KpiDefinition.AggregationType == KpiAggregationType.Sum
-                ? await ResolveQuarterTargetAsync(yr.Id, targetPeriod, cancellationToken)
-                : yr.TargetValue;
-
             var isBalance = yr.KpiDefinition.AggregationType == KpiAggregationType.Balance;
-            var actual = isBalance
-                ? (await KpiBalanceSnapshotReader.EmployeeBalanceAsync(uow.Repository<KpiBalanceSnapshot>().Query(false),
-                    employee.Id, yr.KpiDefinitionId, closingDate, cancellationToken)).Value
-                : await uow.ActualProgresses.Query(false)
-                .AsNoTracking()
-                .Where(ap => ap.Status == ActualProgressStatus.Valid
-                    && ap.TargetAssignment.EmployeeId == employee.Id
-                    && ap.TargetAssignment.KpiDefinitionId == yr.KpiDefinitionId
-                    && ap.ProgressDate >= targetPeriod.StartDate
-                    && ap.ProgressDate <= targetPeriod.EndDate)
-                .SumAsync(ap => (decimal?)ap.Value, cancellationToken);
-            var achieved = actual ?? 0m;
+            var isSum = yr.KpiDefinition.AggregationType == KpiAggregationType.Sum;
+            // A volume without a number for the period has no target; a threshold or balance falls back to the year.
+            decimal? targetValue = periodTargets.TryGetValue(yr.KpiDefinitionId, out var own) ? own : isSum ? null : yr.TargetValue;
 
-            var periodStart = new DateTimeOffset(targetPeriod.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            var periodEnd = new DateTimeOffset(targetPeriod.EndDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+            Func<DateOnly, KpiReading> read;
+            if (isBalance)
+            {
+                var balance = (await KpiBalanceSnapshotReader.EmployeeBalanceAsync(uow.Repository<KpiBalanceSnapshot>().Query(false),
+                    employee.Id, yr.KpiDefinitionId, closingDate, cancellationToken)).Value;
+                read = _ => new KpiReading(balance, balance.HasValue);
+            }
+            else
+            {
+                var progress = await ServiceRatingKpi.LedgerRows(uow.ActualProgresses.Query(false), ratings)
+                    .AsNoTracking()
+                    .Where(ap => ap.Status == ActualProgressStatus.Valid
+                        && ap.TargetAssignment.EmployeeId == employee.Id
+                        && ap.TargetAssignment.KpiDefinitionId == yr.KpiDefinitionId
+                        && ap.ProgressDate >= targetPeriod.StartDate
+                        && ap.ProgressDate <= targetPeriod.EndDate)
+                    .Select(ap => new KpiProgressRow(ap.Id, employee.Id, ap.ProgressDate, ap.Value, ap.Denominator))
+                    .ToListAsync(cancellationToken);
+                if (ServiceRatingKpi.ReadsRatings(yr.KpiDefinition))
+                {
+                    progress.AddRange(ratingDays.Select(day =>
+                        new KpiProgressRow(Guid.Empty, employee.Id, day.Date, day.ValueOf(yr.KpiDefinition), day.Count)));
+                }
+
+                // EX06B: distinct customers of the period, not the number of recorded results.
+                var cifs = KpiDistinctCustomerReader.Applies(yr.KpiDefinition)
+                    ? await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false),
+                        progress.Select(ap => ap.ToDistinct()).ToList(), cancellationToken)
+                    : null;
+                var periodClosed = targetPeriod.Status == PeriodStatus.Closed;
+                read = lastDay => KpiProgressRow.Read(yr.KpiDefinition, progress.Where(ap => ap.Date <= lastDay).ToList(), cifs, periodClosed);
+            }
+
+            var result = evaluator.Evaluate(
+                yr.KpiDefinition, targetValue, monthPlans[(employee.Id, yr.KpiDefinitionId)].ToList(), marks, read);
+            var actual = isSum || result.Actual is null ? result.Actual : isBalance ? result.Actual
+                : Math.Round(result.Actual.Value, 2, MidpointRounding.AwayFromZero);
+            var risk = result.Risk;
+            var (periodStart, periodEnd) = ResultSubmissionPeriodScope.Bounds(targetPeriod.StartDate, targetPeriod.EndDate);
             var inReviewCount = await uow.WorkTransactions.Query(false)
                 .AsNoTracking()
                 .Where(wt => wt.Status == WorkTransactionStatus.InReview
@@ -347,22 +414,17 @@ public sealed class MyTargetsService(
                     && wt.Work.WorkTypeId != null
                     && uow.WorkTypeKpis.Query(false).Any(wk => wk.WorkTypeId == wt.Work.WorkTypeId && wk.KpiDefinitionId == yr.KpiDefinitionId)
                     && wt.CreatedAt >= periodStart
-                    && wt.CreatedAt <= periodEnd)
+                    && wt.CreatedAt < periodEnd)
                 .CountAsync(cancellationToken);
-
-            var achievedPercent = targetValue > 0
-                ? Math.Round(achieved / targetValue * 100m, 0, MidpointRounding.AwayFromZero)
-                : 0m;
-            var gap = achievedPercent - expectedPace;
-            var paceStatus = achievedPercent >= 100m ? "ACHIEVED"
-                : gap >= 0 ? "ON_PACE"
-                : gap >= -10 ? "SLOW"
-                : "AT_RISK";
 
             rows.Add(new MyTargetsProgressRowDto(
                 yr.KpiDefinitionId, yr.KpiDefinition.Code, yr.KpiDefinition.Name, yr.KpiDefinition.Unit,
-                new MyTargetsProgressQuarterDto(targetValue, achieved, inReviewCount, achievedPercent, expectedPace, paceStatus)
+                new MyTargetsProgressQuarterDto(targetValue ?? 0m, actual, inReviewCount,
+                    PercentOfTarget(actual, targetValue), isSum ? PercentOfTarget(result.Expected, targetValue) : null, risk.Status)
                 {
+                    AdherenceRate = risk.Adherence is decimal adherence ? Math.Round(adherence, 2, MidpointRounding.AwayFromZero) : null,
+                    StatusReason = risk.Reason,
+                    SourceCompleteThrough = result.Source.CompleteThrough,
                     BalanceStatus = isBalance
                         ? actual.HasValue ? KpiBalanceSnapshotReader.Complete : KpiBalanceSnapshotReader.NoData
                         : null
@@ -372,24 +434,23 @@ public sealed class MyTargetsService(
         return new MyTargetsProgressDto(year, targetPeriod.Code, rows);
     }
 
-    private async Task<decimal> ResolveQuarterTargetAsync(Guid yearRowId, EvaluationPeriod targetPeriod, CancellationToken ct)
+    private static decimal? PercentOfTarget(decimal? value, decimal? target) =>
+        value.HasValue && target > 0m ? Math.Round(value.Value / target.Value * 100m, 2, MidpointRounding.AwayFromZero) : null;
+
+    // KPI-CALC Phase 4D: the same Actual as the department and evaluation screens. A closing-date KPI (NO_AGGREGATION) shows
+    // its latest reading, like the Sales dashboard; averages and ratios are never summed over days.
+    private static decimal? AggregateActual(KpiDefinition kpi, List<(DateOnly Date, decimal Value, decimal? Denominator)> rows)
     {
-        if (targetPeriod.PeriodType == PeriodType.Year)
+        if (kpi.AggregationType == KpiAggregationType.NoAggregation)
         {
-            return await uow.TargetAssignments.Query(false).AsNoTracking()
-                .Where(t => t.Id == yearRowId)
-                .Select(t => t.TargetValue)
-                .FirstOrDefaultAsync(ct);
+            return rows.Count == 0 ? null : rows.OrderByDescending(r => r.Date).First().Value;
         }
 
-        return await uow.TargetAssignments.Query(false)
-            .AsNoTracking()
-            .Where(t => t.ParentAssignmentId == yearRowId
-                && t.SplitDimension == TargetSplitDimension.Period
-                && t.EvaluationPeriodId == targetPeriod.Id
-                && t.Status == TargetAssignmentStatus.Active)
-            .Select(t => t.TargetValue)
-            .FirstOrDefaultAsync(ct);
+        var actual = KpiActualCalculator.Aggregate(
+            kpi.AggregationType, kpi.Unit, rows.Select(r => new KpiActualRow(r.Value, r.Denominator)).ToList()).Actual;
+        return kpi.AggregationType == KpiAggregationType.Sum || actual is null
+            ? actual
+            : Math.Round(actual.Value, 2, MidpointRounding.AwayFromZero);
     }
 
     private async Task<EvaluationPeriod> ResolvePeriodAsync(EvaluationPeriod yearPeriod, string? period, CancellationToken ct)

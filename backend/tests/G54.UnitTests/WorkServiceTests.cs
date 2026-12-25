@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using G54.Api.Controllers;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Models;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
@@ -30,7 +32,7 @@ public sealed class WorkServiceTests
     {
         var context = CreateInMemoryDbContext();
         var uow = new UnitOfWork(context);
-        var service = new WorkService(uow, NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier());
+        var service = new WorkService(uow, NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
         return (context, uow, service);
     }
 
@@ -586,7 +588,7 @@ public sealed class WorkServiceTests
             context.Accounts.Add(account);
             await context.SaveChangesAsync();
 
-            var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService("All"), new RecordingNotifier());
+            var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService("All"), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
             var controller = new WorksController(service)
             {
                 ControllerContext = new ControllerContext
@@ -619,7 +621,7 @@ public sealed class WorkServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new AppDbContext(options);
-        return (context, new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier()));
+        return (context, new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null, FakePermissionService.WorkCreate("All")), new RecordingNotifier(), Options.Create(new SystemParametersOptions())));
     }
 
     private static async Task<(Employee Manager, Employee Assignee, Employee Stranger, Work Work)> SeedAsync(
@@ -747,7 +749,7 @@ public sealed class WorkServiceTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         using var context = new AppDbContext(options);
         var notifier = new RecordingNotifier();
-        var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null), notifier);
+        var service = new WorkService(new UnitOfWork(context), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(null), notifier, Options.Create(new SystemParametersOptions()));
         var manager = NewEmployee("MGR");
         var assignee = NewEmployee("EMP");
         assignee.ManagerId = manager.Id;
@@ -1149,7 +1151,7 @@ public sealed class WorkServiceTests
             NullLogger<WorkService>.Instance,
             new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)),
             new FakePermissionService(null, FakePermissionService.WorkCreate("All")),
-            new RecordingNotifier());
+            new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
         var workType = new WorkType
         {

@@ -72,14 +72,26 @@ public sealed record TargetFeedbackDto(
 
 public sealed record ReplyTargetFeedbackRequest(string Reply);
 
+/// <summary>
+/// `Achieved` is the latest total, null without data. `PaceStatus` (<see cref="G54.BLL.Common.KpiRiskStatus"/>),
+/// `ExpectedPacePercent` and `AdherenceRate` are taken at the last closed working day, by the same rules as the dashboard.
+/// </summary>
 public sealed record MyTargetsProgressQuarterDto(
     decimal Target,
-    decimal Achieved,
+    decimal? Achieved,
     int InReviewCount,
-    decimal AchievedPercent,
-    decimal ExpectedPacePercent,
+    decimal? AchievedPercent,
+    decimal? ExpectedPacePercent,
     string PaceStatus)
 {
+    public decimal? AdherenceRate { get; init; }
+
+    /// <summary>Why the status is UNCLASSIFIED (<see cref="G54.BLL.Common.KpiRiskReason"/>).</summary>
+    public string? StatusReason { get; init; }
+
+    /// <summary>Day the imported source is confirmed complete through; null when nobody confirmed it or the KPI has no import.</summary>
+    public DateOnly? SourceCompleteThrough { get; init; }
+
     public string? BalanceStatus { get; init; }
 }
 

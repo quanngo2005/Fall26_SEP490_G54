@@ -61,7 +61,6 @@ public sealed class SystemParametersOptions
     public decimal PerfAttentionLowScore { get; set; } = 80m;
     public decimal PersonalOnTrackPercent { get; set; } = 95m;
     public decimal PersonalSlowPercent { get; set; } = 85m;
-    public decimal PersonalQualityTolerance { get; set; } = 0.2m;
 
     /// <summary>How far a quality KPI may miss its threshold and still be SLOW, in the unit of the KPI (P6YE-02, P6YE-03).</summary>
     public decimal RiskMarginCardActive { get; set; } = 10m;

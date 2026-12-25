@@ -10,18 +10,21 @@ public sealed partial class EmployeePeriodService
     {
         private readonly Dictionary<(Guid Kpi, Guid Employee), TargetAssignment> empYears = [];
         private readonly Dictionary<(Guid Parent, Guid Period), TargetAssignment> byParentPeriod = [];
+        private readonly Dictionary<(Guid Kpi, Guid Owner, Guid Period), decimal> ownTargets = [];
         private readonly Dictionary<Guid, TargetAssignment> byId = [];
         private readonly ILookup<(Guid Kpi, Guid Employee), EmployeeDepartmentTimeline.ScopedActual> actuals;
         private readonly ILookup<Guid, EmployeeDepartmentTimeline.ScopedActual> departmentActuals;
         private readonly bool useHistoricalActuals;
         private readonly Dictionary<Guid, HashSet<Guid>> eligible;
+        private readonly IReadOnlyDictionary<Guid, ProgressCifs> cifs;
 
         public PeriodModel(
             Department department, int year, EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months,
             List<TargetAssignment> deptYears, List<Employee> employees, List<TargetAssignment> rows,
             Dictionary<Guid, HashSet<Guid>> eligible, List<EmployeeDepartmentTimeline.ScopedActual> actuals,
-            DateOnly today, bool useHistoricalActuals)
+            DateOnly today, bool useHistoricalActuals, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
         {
+            this.cifs = cifs;
             Department = department;
             Year = year;
             YearPeriod = yearPeriod;
@@ -65,6 +68,11 @@ public sealed partial class EmployeePeriodService
         public void Remember(TargetAssignment row)
         {
             byId[row.Id] = row;
+            if (row.Status == TargetAssignmentStatus.Active && (row.EmployeeId ?? row.DepartmentId) is { } owner)
+            {
+                ownTargets[(row.KpiDefinitionId, owner, row.EvaluationPeriodId)] = row.TargetValue;
+            }
+
             if (row.EmployeeId is { } employee && row.EvaluationPeriodId == YearPeriod.Id)
             {
                 empYears[(row.KpiDefinitionId, employee)] = row;
@@ -106,7 +114,7 @@ public sealed partial class EmployeePeriodService
                 case PeriodKind.Year:
                     return EmpYear(kpi.Id, employee)?.TargetValue;
                 case PeriodKind.Quarter:
-                    return EmpQuarter(kpi.Id, employee, scope.Index)?.TargetValue;
+                    return EmpQuarter(kpi.Id, employee, scope.Index)?.TargetValue ?? OwnTarget(kpi, employee, scope);
                 default:
                     if (EmpMonth(kpi.Id, employee, scope.Index) is { } month)
                     {
@@ -115,7 +123,7 @@ public sealed partial class EmployeePeriodService
 
                     if (EmpQuarter(kpi.Id, employee, scope.Index / 3) is not { } quarter)
                     {
-                        return null;
+                        return OwnTarget(kpi, employee, scope);
                     }
 
                     derived = true;
@@ -124,6 +132,12 @@ public sealed partial class EmployeePeriodService
                         : quarter.TargetValue;
             }
         }
+
+        /// <summary>The owner's sent number for the period even when it hangs from no year row; a threshold falls back to the year.</summary>
+        public decimal? OwnTarget(KpiDefinition kpi, Guid owner, PeriodScope scope) =>
+            ownTargets.TryGetValue((kpi.Id, owner, PeriodOf(scope).Id), out var own) ? own
+            : kpi.AggregationType != KpiAggregationType.Sum && ownTargets.TryGetValue((kpi.Id, owner, YearPeriod.Id), out var year) ? year
+            : null;
 
         /// <summary>VALID actuals dated in the range up to today. A null employee reads the department's raw rows.</summary>
         public decimal? Actual(KpiDefinition kpi, Guid? employee, DateOnly start, DateOnly end)
@@ -135,21 +149,40 @@ public sealed partial class EmployeePeriodService
 
             var points = employee is { } id ? actuals[(kpi.Id, id)] : departmentActuals[kpi.Id];
             var inRange = points.Where(p => p.Date >= start && p.Date <= end).ToList();
+            if (KpiDistinctCustomerReader.Applies(kpi))
+            {
+                // EX06B: the CIF set of this employee or of the whole department, rebuilt for this range.
+                return employee is null && inRange.Count == 0 ? null : KpiDistinctCustomerReader.Count(
+                    inRange.Select(p => new DistinctProgressRow(p.Id, p.EmployeeId, p.Value)).ToList(), cifs, IsClosed(start, end)).Actual.Actual;
+            }
+
             if (kpi.AggregationType == KpiAggregationType.Sum)
             {
                 return employee is null && inRange.Count == 0 ? null : inRange.Sum(p => p.Value);
             }
 
-            if (useHistoricalActuals && EmployeeDepartmentTimeline.UsesHistory(kpi.AggregationType))
+            if (kpi.AggregationType is KpiAggregationType.Avg or KpiAggregationType.Ratio)
             {
-                var average = kpi.AggregationType == KpiAggregationType.Avg;
-                var denominator = inRange.Sum(p => p.Denominator ?? (average ? 1m : 0m));
-                var scale = !average && kpi.Unit.Trim() == "%" ? 100m : 1m;
-                return denominator == 0m ? null : Math.Round(scale * inRange.Sum(p => p.Value) / denominator, 4);
+                // KPI-CALC Phase 4D: an average or ratio is total value / total observations, never a mean of rows.
+                var actual = KpiActualCalculator.Aggregate(kpi.AggregationType, kpi.Unit,
+                    inRange.Select(p => new KpiActualRow(p.Value, p.Denominator)).ToList()).Actual;
+                return actual is null ? null : Math.Round(actual.Value, 4);
             }
 
             return inRange.Count == 0 ? null : Math.Round(inRange.Average(p => p.Value), 4);
         }
+
+        /// <summary>The rows behind <see cref="Actual"/>, for the shared progress calculation.</summary>
+        public List<KpiProgressRow> ProgressRows(Guid kpiId, Guid? employee, DateOnly start, DateOnly lastDay) =>
+            (employee is { } id ? actuals[(kpiId, id)] : departmentActuals[kpiId])
+                .Where(p => p.Date >= start && p.Date <= lastDay)
+                .Select(p => new KpiProgressRow(p.Id, p.EmployeeId, p.Date, p.Value, p.Denominator)).ToList();
+
+        public IReadOnlyDictionary<Guid, ProgressCifs> Cifs => cifs;
+
+        /// <summary>A range is closed when a CLOSED month, quarter or year of the model holds it.</summary>
+        public bool IsClosed(DateOnly start, DateOnly end) =>
+            Months.Concat(Quarters).Append(YearPeriod).Any(p => p.Status == PeriodStatus.Closed && p.StartDate <= start && p.EndDate >= end);
 
         public (DateOnly Start, DateOnly End, string Name) Range(PeriodScope scope) => scope.Kind switch
         {

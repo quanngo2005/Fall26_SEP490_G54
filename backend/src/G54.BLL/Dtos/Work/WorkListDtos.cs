@@ -30,6 +30,9 @@ public sealed class WorkFilterDto
     /// <summary>LOW, MEDIUM, HIGH or CRITICAL (any casing).</summary>
     public string? Priority { get; set; }
 
+    /// <summary>Leave out works past their deadline by more than the <c>dashboardOverdueMaxDays</c> system parameter.</summary>
+    public bool HideLongOverdue { get; set; }
+
     public int Page { get; set; } = 1;
 
     public int PageSize { get; set; } = 20;
