@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using G54.BLL.Common.Models;
+using G54.BLL.Dtos.CustomerCifEvent;
 using G54.BLL.Dtos.Submission;
 using G54.BLL.Dtos.Verification;
 using G54.BLL.Dtos.Work;
@@ -97,6 +99,147 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
         return steps;
     }
 
+    /// <summary>Profile B of the SALES position (EP-SALES v2, 2027), seeded DRAFT by 05_foundation_2027.sql.</summary>
+    public static readonly Guid ProfileBId = Guid.Parse("5eed0000-0000-0000-0002-000000000006");
+
+    /// <summary>Z02: the branch manager approves Profile B before 01/01/2027, on this simulated day.</summary>
+    public static readonly DateTimeOffset ProfileBApprovedAt = new(2026, 12, 20, 9, 0, 0, SeedClock.VietnamOffset);
+
+    /// <summary>
+    /// Z02: Profile B goes through the real flow, submitted by the system administrator (NV013) and approved by the CN-HN
+    /// branch manager on <see cref="ProfileBApprovedAt"/>; approving it ends Profile A 2026 as INACTIVE through the
+    /// service. A profile already submitted or approved is not submitted again, so a rerun or a resumed run does nothing.
+    /// Skipped when the business date is not after that day: the approval has not happened yet.
+    /// </summary>
+    public async Task<bool> ApproveProfileBAsync(CancellationToken cancellationToken = default)
+    {
+        if (clock.Cutoff <= ProfileBApprovedAt)
+        {
+            return false;
+        }
+
+        EvaluationProfileStatus status;
+        Guid submitter;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            status = await db.EvaluationProfiles.Where(p => p.Id == ProfileBId).Select(p => p.Status).SingleAsync(cancellationToken);
+            submitter = await db.Accounts.Where(a => a.Employee.EmployeeCode == "NV013").Select(a => a.Id).SingleAsync(cancellationToken);
+        }
+
+        if (status is not (EvaluationProfileStatus.Draft or EvaluationProfileStatus.PendingApproval))
+        {
+            return false;
+        }
+
+        if (status == EvaluationProfileStatus.Draft)
+        {
+            await using var scope = services.CreateAsyncScope();
+            clock.Set(ProfileBApprovedAt.AddHours(-1));
+            var result = await scope.ServiceProvider.GetRequiredService<IEvaluationProfileService>()
+                .SubmitBatchAsync(new SubmitBatchRequestDto { Ids = [ProfileBId] }, submitter, cancellationToken);
+            if (result.FailedCount > 0)
+            {
+                throw new InvalidOperationException($"Post-seed could not submit Profile B: {result.Failed[0].Message}");
+            }
+        }
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            clock.Set(ProfileBApprovedAt);
+            await scope.ServiceProvider.GetRequiredService<IEvaluationProfileService>().ApproveProfileAsync(ProfileBId, cancellationToken);
+        }
+
+        Console.WriteLine($"Post-seed: Profile B approved on {ProfileBApprovedAt:yyyy-MM-dd}.");
+        return true;
+    }
+
+    public sealed record CifOpening(string Cif, string? FullName, DateOnly OpenedOn, Guid EmployeeId);
+
+    public const string CifEvidenceSource = "SEED_CORE_CIF";
+
+    /// <summary>
+    /// D04 / CA: records the opening of every new 2026 CN-HN customer through <see cref="ICustomerKpiCreditService"/>, the
+    /// only path that credits KPI_NEW_CUST. A new customer is a CIF whose first verified 2026 account opening is not for a
+    /// customer met earlier in a campaign; it is opened on that day by that RM, with one stable evidence reference per CIF.
+    /// Only the transactions of 03_performance_2025_2026.sql count, found by their seed id: a user's own data is never credited.
+    /// An opening on or after the business date has not happened yet and waits for a later run.
+    /// A CIF that already holds a credit is skipped, so a rerun or a resumed run adds nothing. Any pending result stops the
+    /// seed: the 2026 evaluations are built only after every credit is recorded.
+    /// </summary>
+    public Task<int> RecordCifOpeningsAsync(CancellationToken cancellationToken = default) => RecordCifOpeningsAsync(CifOpeningSql, cancellationToken);
+
+    /// <param name="openingSql">Constant query giving the CIFs to credit as <see cref="CifOpening"/> rows.</param>
+    internal async Task<int> RecordCifOpeningsAsync(string openingSql, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        List<CifOpening> openings;
+        Guid actor;
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            openings = await db.Database.SqlQueryRaw<CifOpening>(openingSql).ToListAsync(cancellationToken);
+            // The CN-HN branch manager decides verifications over the whole branch.
+            actor = await db.Accounts.Where(a => a.Employee.EmployeeCode == "NV001").Select(a => a.Id).SingleAsync(cancellationToken);
+        }
+
+        var recorded = 0;
+        var pending = new List<string>();
+        foreach (var opening in openings.Where(o => o.OpenedOn < clock.BusinessDate))
+        {
+            await using var scope = services.CreateAsyncScope();
+            clock.Set(new DateTimeOffset(opening.OpenedOn.ToDateTime(new TimeOnly(16, 0)), SeedClock.VietnamOffset));
+            var result = await scope.ServiceProvider.GetRequiredService<ICustomerKpiCreditService>().RecordCifOpeningAsync(
+                new RecordCifOpeningRequestDto(opening.Cif, opening.FullName, opening.OpenedOn, opening.EmployeeId,
+                    CifEvidenceSource, $"CIF-OPEN-{opening.Cif}"),
+                actor,
+                cancellationToken);
+            if (result.Status == CustomerKpiCreditStatus.Recorded)
+            {
+                recorded++;
+            }
+            else
+            {
+                pending.Add($"{opening.Cif}:{result.Status}:{result.Reason}");
+            }
+        }
+
+        if (pending.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Post-seed CIF events: {pending.Count} not credited ({string.Join(", ", pending.Take(10))}); the seed stops here.");
+        }
+
+        Console.WriteLine($"Post-seed CIF events: {recorded} new customers credited in {watch.Elapsed.TotalSeconds:0.0}s.");
+        return recorded;
+    }
+
+    public const string CifOpeningSql = """
+        WITH account AS (
+            SELECT upper(trim(it.customer_code)) AS cif, w.customer_name, ap.progress_date, i.employee_id, w.id AS work_id
+            FROM work_result_item i
+            JOIN verified_work_result v ON v.id = i.verified_work_result_id AND v.status = 'VALID'
+            JOIN work_transaction wt ON wt.id = v.work_transaction_id
+            JOIN imported_transaction it ON it.id = wt.imported_transaction_id
+            JOIN work w ON w.id = wt.work_id AND it.id = md5('seed-sales-imported:' || w.id)::uuid
+            JOIN actual_progress ap ON ap.id = i.actual_progress_id AND ap.status = 'VALID'
+            JOIN target_assignment t ON t.id = ap.target_assignment_id
+            JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code = 'KPI_ACC_OPEN'
+            JOIN employee e ON e.id = i.employee_id
+            JOIN department d ON d.id = e.department_id AND d.code LIKE 'CN-HN%'
+            WHERE ap.progress_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31'
+              AND NULLIF(trim(it.customer_code), '') IS NOT NULL
+        ), first_account AS (
+            SELECT DISTINCT ON (cif) * FROM account ORDER BY cif, progress_date, work_id
+        )
+        SELECT f.cif AS "Cif", f.customer_name AS "FullName", f.progress_date AS "OpenedOn", f.employee_id AS "EmployeeId"
+        FROM first_account f
+        WHERE NOT EXISTS (SELECT 1 FROM campaign_customer c WHERE upper(trim(c.customer_cif)) = f.cif)
+          AND NOT EXISTS (SELECT 1 FROM customer c JOIN customer_kpi_credit k ON k.customer_id = c.id AND k.status = 'RECORDED'
+                          WHERE c.cif = f.cif)
+        ORDER BY f.progress_date, f.cif
+        """;
+
     private static int Rank(WorkStatus status, string key)
     {
         var rank = Array.IndexOf(Order, status);
@@ -145,6 +288,8 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
                     new CreateWorkSubmissionRequestDto
                     {
                         MetricItems = plan.Metrics.Select(m => new SubmissionMetricInputDto(kpis[m.KpiCode], m.Value, null)).ToList(),
+                        // P3R-01: the evidenced event is the day the RM reports it, never the approval day.
+                        EvidenceDate = EvidenceDay(plan),
                     },
                     cancellationToken);
 
@@ -158,6 +303,10 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
                     .Select(s => s.Id)
                     .SingleAsync(cancellationToken);
                 await SetSubmittedAtAsync(provider, submissionId, plan.SubmitAt!.Value, cancellationToken);
+                // A submission saved before evidence dates existed gets its evidence day before approval.
+                await provider.GetRequiredService<AppDbContext>().ResultSubmissions
+                    .Where(x => x.Id == submissionId && x.EvidenceDate == null)
+                    .ExecuteUpdateAsync(x => x.SetProperty(r => r.EvidenceDate, EvidenceDay(plan)), cancellationToken);
 
                 clock.Set(plan.VerifyAt!.Value);
                 await provider.GetRequiredService<IVerificationService>().SubmitDecisionAsync(
@@ -174,6 +323,9 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
                 throw new InvalidOperationException($"Post-seed {plan.Key}: Work stopped at {status}; it cannot be replayed.");
         }
     }
+
+    private static DateOnly EvidenceDay(Plan plan) =>
+        DateOnly.FromDateTime(plan.SubmitAt!.Value.ToOffset(SeedClock.VietnamOffset).DateTime);
 
     private static Task<int> SetSubmittedAtAsync(IServiceProvider provider, Guid submissionId, DateTimeOffset at, CancellationToken cancellationToken)
     {

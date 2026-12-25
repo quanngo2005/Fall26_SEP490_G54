@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using G54.DAL;
 using G54.DAL.Auditing;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace G54.UnitTests;
 
 /// <summary>
 /// Acceptance-mode seed (SeedData__AcceptanceFixtures=true): the demo data plus the fixed acceptance cases of
-/// 13_dashboard_acceptance.sql and the account-creation demo employee.
+/// Acceptance/01_dashboard.sql and the account-creation demo employee.
 /// </summary>
 public sealed class DemoSeedDatabaseFixture() : SeedDatabaseFixture(acceptanceFixtures: true);
 
@@ -21,11 +22,25 @@ public sealed class OperationalSeedDatabaseFixture() : SeedDatabaseFixture(accep
 /// <summary>One database and one EF service provider for the whole class (xunit builds a class instance per test).</summary>
 public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifetime
 {
+    // One full seed per mode and test run; every class then works on its own copy of that database.
+    private static readonly ConcurrentDictionary<bool, Lazy<Task<string>>> Templates = new();
+
     private string _database = null!;
+
+    /// <summary>Runs its own migrations and seed instead of copying the database already seeded in this run.</summary>
+    public bool Fresh { get; init; }
 
     public string ConnectionString { get; private set; } = null!;
 
     public ServiceProvider? Provider { get; private set; }
+
+    /// <summary>
+    /// Read right after seeding: a test of the class that reseeds the shared database rewrites the Actuals, so the
+    /// evaluations already stored turn stale (the same as the 2025 history after any reseed).
+    /// </summary>
+    public IReadOnlyList<string> FreshStale2026Evaluations { get; private set; } = [];
+
+    public IReadOnlyList<string> FreshProductCustomers { get; private set; } = [];
 
     public async Task InitializeAsync()
     {
@@ -34,11 +49,13 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
             return;
         }
 
+        var template = Fresh ? null : await Templates.GetOrAdd(acceptanceFixtures, mode => new(() => SeedTemplateAsync(mode))).Value;
         _database = $"g54_demoseed_{Guid.NewGuid():N}";
         await using (var connection = new NpgsqlConnection(admin))
         {
             await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
+            await using var create = new NpgsqlCommand(
+                $"CREATE DATABASE \"{_database}\"{(template is null ? "" : $" TEMPLATE \"{template}\"")}", connection);
             await create.ExecuteNonQueryAsync();
         }
 
@@ -57,11 +74,77 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
             .Options);
         Provider = services.BuildServiceProvider();
 
-        await using var scope = Provider.CreateAsyncScope();
+        if (template is null)
+        {
+            await SeedAsync(Provider);
+        }
+
+        FreshStale2026Evaluations = await MasterSpecSeedPostgresTests.Stale2026EvaluationsAsync(ConnectionString);
+        FreshProductCustomers = await ReadAsync(MasterSpecSeedPostgresTests.ProductCustomersSql);
+    }
+
+    private async Task SeedAsync(ServiceProvider provider)
+    {
+        await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.MigrateAsync();
         // Same order as the DbMigrator in Development: migrations first, then the development seed with demo accounts.
         await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        // As the DbMigrator after the SQL seed: the 2026 CIF events through the customer service, then the 2026 evaluations.
+        // Pooled, as the DbMigrator: the 2026 evaluation lifecycle opens a connection per service call, and unpooled that
+        // many connections run out of local ports. DisposeAsync clears the pools before dropping the database.
+        var pooled = new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = true }.ConnectionString;
+        await using var postSeed = G54.DbMigrator.PostSeed.PostSeedHost.Build(pooled, new SeedDataOptions(acceptanceFixtures), services => services.UseFixtureEfServices());
+        await G54.DbMigrator.PostSeed.PostSeedHost.RunCifEventsAndEvaluation2026Async(postSeed);
+    }
+
+    private static async Task<string> SeedTemplateAsync(bool acceptanceFixtures)
+    {
+        SeedDatabaseFixture seeded = acceptanceFixtures
+            ? new DemoSeedDatabaseFixture { Fresh = true }
+            : new OperationalSeedDatabaseFixture { Fresh = true };
+        await seeded.InitializeAsync();
+        // PostgreSQL copies a database only while nobody is connected to it.
+        await seeded.Provider!.DisposeAsync();
+        await using var connection = new NpgsqlConnection(TestPostgres.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var disconnect = new NpgsqlCommand($"""
+            ALTER DATABASE "{seeded._database}" ALLOW_CONNECTIONS false;
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{seeded._database}';
+            """, connection);
+        await disconnect.ExecuteNonQueryAsync();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => DropTemplate(seeded._database);
+        return seeded._database;
+    }
+
+    private static void DropTemplate(string database)
+    {
+        try
+        {
+            using var connection = new NpgsqlConnection(TestPostgres.AdminConnectionString);
+            connection.Open();
+            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)", connection);
+            drop.ExecuteNonQuery();
+        }
+        catch (NpgsqlException)
+        {
+            // The test container is already gone, and the database with it.
+        }
+    }
+
+    private async Task<List<string>> ReadAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
     }
 
     /// <summary>
@@ -231,6 +314,11 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
 public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private static readonly string[] StandardScopes = ["Own", "Dept", "Branch", "All"];
+
+    private static readonly string[] SystemAdminExcludedActions =
+        ["EVALUATION_SUBMIT", "EVALUATION_CALIBRATE", "EVALUATION_CALCULATE", "EVALUATION_FINALIZE", "VERIFICATION_DECIDE",
+         "RISK_EVENT_CREATE", "RISK_EVENT_CONFIRM", "RISK_EVENT_DISMISS", "RISK_EVENT_RESOLVE", "RISK_EVENT_REVERSE",
+         "QUALITY_FLAG_CREATE", "QUALITY_FLAG_REWORK", "QUALITY_FLAG_DISMISS", "QA_SAMPLE_DECIDE"];
 
     private static readonly string[] ExpectedAccountRoles =
     [
@@ -503,10 +591,11 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             ORDER BY ep.code, ep.version
             """);
         Assert.Equal(
-            ["EP-SALES=ACTIVE=100=3", "EP-SALES=DRAFT=100=3", "EP-SALES-MANAGER=ACTIVE=100=3", "EP-SALES-YEARKPI=INACTIVE=100=22"],
+            // Z02 (5E): PostSeed approves Profile B (v2), which ends Profile A 2026 (v1) as INACTIVE.
+            ["EP-SALES=INACTIVE=100=3", "EP-SALES=ACTIVE=100=3", "EP-SALES-MANAGER=ACTIVE=100=3", "EP-SALES-YEARKPI=INACTIVE=100=22"],
             totals);
 
-        // EP-SALES v2 is Profile B of the Master Spec (File 15): 17 business KPIs in place of 16.
+        // EP-SALES v2 is Profile B of the Master Spec (File 05): 17 business KPIs in place of 16.
         var groups = await QueryAsync("""
             SELECT ep.code || '=' || root.display_order || '=' || trim_scale(root.weight_percent)::text
                 || '=' || trim_scale(sum(leaf.weight_percent))::text || '=' || count(*)
@@ -536,6 +625,52 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
         Assert.Contains("WORK_TYPE_MANAGE=All", system);
         Assert.DoesNotContain(system, grant => grant.StartsWith("WORK_TYPE_APPROVE=", StringComparison.Ordinal));
         Assert.All(system, grant => Assert.EndsWith("=All", grant, StringComparison.Ordinal));
+        // N18, TC-A02: reads and configures evaluations, never acts in them and never decides work results or QA cases, which it only reads.
+        Assert.Contains("EVALUATION_READ=All", system);
+        Assert.Contains("RISK_EVENT_READ=All", system);
+        Assert.Contains("QUALITY_FLAG_READ=All", system);
+        Assert.Contains("QA_SAMPLE_READ=All", system);
+        foreach (var action in SystemAdminExcludedActions)
+        {
+            Assert.DoesNotContain(system, grant => grant.StartsWith(action + "=", StringComparison.Ordinal));
+        }
+    }
+
+    [PostgresFact]
+    public async Task ReseedingTakesTheExcludedActionsBackFromTheSystemAdministratorOfAnOlderDatabase()
+    {
+        // An older database gave SYSTEM_ADMIN every evaluation, verification and QA permission at All.
+        await ExecuteAsync("""
+            INSERT INTO role_permission (role_id, permission_id, scope)
+            SELECT r.id, p.id, 'All' FROM role r, permission p
+            WHERE r.code = 'SYSTEM_ADMIN'
+              AND p.code IN ('EVALUATION_SUBMIT', 'EVALUATION_CALIBRATE', 'EVALUATION_CALCULATE', 'EVALUATION_FINALIZE',
+                             'VERIFICATION_DECIDE',
+                             'RISK_EVENT_CREATE', 'RISK_EVENT_CONFIRM', 'RISK_EVENT_DISMISS', 'RISK_EVENT_RESOLVE', 'RISK_EVENT_REVERSE',
+                             'QUALITY_FLAG_CREATE', 'QUALITY_FLAG_REWORK', 'QUALITY_FLAG_DISMISS', 'QA_SAMPLE_DECIDE')
+            ON CONFLICT DO NOTHING;
+            """);
+        var before = await GrantsAsync("SYSTEM_ADMIN");
+        Assert.Contains("EVALUATION_SUBMIT=All", before);
+        Assert.Contains("VERIFICATION_DECIDE=All", before);
+        Assert.Contains("RISK_EVENT_REVERSE=All", before);
+
+        await using (var scope = fixture.Provider!.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        }
+
+        var system = await GrantsAsync("SYSTEM_ADMIN");
+        foreach (var action in SystemAdminExcludedActions)
+        {
+            Assert.DoesNotContain(system, grant => grant.StartsWith(action + "=", StringComparison.Ordinal));
+        }
+
+        Assert.Contains("EVALUATION_READ=All", system);
+        var branchManager = await GrantsAsync("BRANCH_MANAGER");
+        Assert.Contains("EVALUATION_SUBMIT=Branch", branchManager);
+        Assert.Contains("VERIFICATION_DECIDE=Branch", branchManager);
+        Assert.Contains("RISK_EVENT_REVERSE=All", await GrantsAsync("VERIFIER"));
     }
 
     [PostgresFact]
@@ -571,6 +706,63 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
+    public async Task EveryConfirmedRiskEventKeepsItsPenaltyAndWhoConfirmedIt()
+    {
+        // P5Y-03, seen at 5F: the screen labels a penalty as confirmed only when the event stores it.
+        Assert.Equal(["6:0"], await QueryAsync("""
+            SELECT count(*) || ':' || count(*) FILTER (WHERE r.confirmed_penalty IS DISTINCT FROM r.penalty_points
+                OR r.penalty_source IS NULL OR r.confirmed_at IS NULL OR r.confirmed_by IS NULL)
+            FROM risk_event r WHERE r.status = 'CONFIRMED' AND r.code LIKE 'EVL-RISK-%'
+            """));
+    }
+
+    [PostgresFact]
+    public async Task AcceptanceSeedsOneRiskEventInEachStateTheDemoNeverHasInTheOpenBusinessMonth()
+    {
+        // S04: OPEN, DISMISSED, RESOLVED on NV046-SO in the month of the business date 2027-01-18 (period 2027-01, OPEN).
+        var rows = await QueryAsync("""
+            SELECT r.code || '=' || r.status || ':' || e.employee_code || ':' || p.code || ':' || p.status
+                   || ':' || COALESCE(r.confirmed_penalty::text, '-') || ':' || COALESCE(r.penalty_source, '-')
+                   || ':' || (r.resolved_at IS NOT NULL)
+            FROM risk_event r
+            JOIN employee e ON e.id = r.employee_id
+            JOIN evaluation_period p ON p.period_type = 'MONTH'
+             AND (r.occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN p.start_date AND p.end_date
+            WHERE r.code LIKE 'ACC-RISK-%'
+            ORDER BY r.code
+            """);
+
+        Assert.Equal(
+            [
+                "ACC-RISK-DISMISSED=DISMISSED:NV046-SO:2027-01:OPEN:-:-:false",
+                "ACC-RISK-OPEN=OPEN:NV046-SO:2027-01:OPEN:-:-:false",
+                "ACC-RISK-RESOLVED=RESOLVED:NV046-SO:2027-01:OPEN:2.00:EVENT:true",
+            ],
+            rows);
+    }
+
+    /// <summary>
+    /// S04: the acceptance seed also holds an open appeal (Acceptance/01_dashboard.sql) and results the system locked unpublished: the 2026
+    /// periods the branch could not publish lock with UNPUBLISHED_AT_LOCK snapshots, and the lock block of each such period
+    /// names exactly those employees with an evaluation.
+    /// </summary>
+    [PostgresFact]
+    public async Task AcceptanceHasAnOpenAppealAndResultsLockedUnpublished()
+    {
+        var appeals = await QueryAsync("SELECT a.status::text FROM appeal a WHERE a.id = md5('accept-appeal:W-ACCEPT-SO-07')::uuid");
+        var mismatches = await QueryAsync(MasterSpecSeedPostgresTests.UnpublishedAtLockMismatchSql);
+        var unpublished = await QueryAsync("""
+            SELECT count(*)::text FROM performance_evaluation pe
+            JOIN evaluation_period p ON p.id = pe.evaluation_period_id AND p.status = 'LOCKED'
+            WHERE pe.snapshot_json::jsonb ->> 'Kind' = 'UNPUBLISHED_AT_LOCK'
+            """);
+
+        Assert.Equal(["OPEN"], appeals);
+        Assert.Empty(mismatches);
+        Assert.NotEqual("0", Assert.Single(unpublished));
+    }
+
+    [PostgresFact]
     public async Task TheSalesCatalogContainsExactlyTheSupportedKpisInTheirGroups()
     {
         var rows = await QueryAsync("""
@@ -587,11 +779,33 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
                 "SALES=KPI_CHURN", "SALES=KPI_CROSS_SELL", "SALES=KPI_DIRECT_LOAN_DISB", "SALES=KPI_EBANK_ACTIVE",
                 "SALES=KPI_FEE_CARD", "SALES=KPI_FX_FEE", "SALES=KPI_INSURANCE", "SALES=KPI_INSURANCE_CNT",
                 "SALES=KPI_LEAD_CONV", "SALES=KPI_LOAN_DISB", "SALES=KPI_LOAN_OUTSTANDING", "SALES=KPI_NEW_CUST", "SALES=KPI_NFI",
-                "SALES=KPI_QR", "SALES=KPI_TERM_DEP",
+                "SALES=KPI_NPL_RATIO", "SALES=KPI_QR", "SALES=KPI_TERM_DEP",
                 "SERVICE_QUALITY=KPI_1STAR_RATE", "SERVICE_QUALITY=KPI_COMPLAINT", "SERVICE_QUALITY=KPI_CSAT",
             ],
             rows);
         Assert.Equal(["COMPLIANCE", "SALES", "SERVICE_QUALITY"], await QueryAsync("SELECT code FROM kpi_group ORDER BY code"));
+    }
+
+    /// <summary>The acceptance database gives its 2026 eBanking and auto-saving Work a customer too (File 03).</summary>
+    [PostgresFact]
+    public async Task EveryCnHn2026EbankingAndAutoSavingItemHasACustomer()
+    {
+        var rows = fixture.FreshProductCustomers;
+
+        Assert.Equal(
+            ["KPI_AUTO_SAVING CN-HN 2026 items=1185 missing_cif=0 cif=1185 progress_without_item=0",
+             "KPI_EBANK_ACTIVE CN-HN 2026 items=2760 missing_cif=0 cif=2760 progress_without_item=0"],
+            rows.Where(row => row.Contains(" CN-HN 2026 ")));
+    }
+
+    /// <summary>The acceptance database also records the CIF events before its 2026 evaluations, so none is stale.</summary>
+    [PostgresFact]
+    public async Task NoCifCreditLeavesA2026EvaluationStale()
+    {
+        var rows = fixture.FreshStale2026Evaluations;
+
+        var row = Assert.Single(rows);
+        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(row, @"^stale=0\|rm_days_with_several_credits=0\|evaluated=[1-9]\d*$"), row);
     }
 
     /// <summary>% targets are percentage points, as PerformanceScoreFormula scales a % ratio by 100.</summary>
@@ -624,7 +838,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             ORDER BY k.code
             """);
 
-        Assert.Equal(["KPI_COMPLAINT", "KPI_DIRECT_LOAN_DISB", "KPI_LOAN_OUTSTANDING", "KPI_RISK_SEVERE"], withoutActuals);
+        // KPI_NPL_RATIO has a single quarter-end reading on 31/12/2026, written only once the business date passes it; this
+        // class seeds with the default business date (the clock date), so the reading may not exist yet.
+        Assert.Equal(["KPI_COMPLAINT", "KPI_DIRECT_LOAN_DISB", "KPI_LOAN_OUTSTANDING", "KPI_RISK_SEVERE"],
+            withoutActuals.Where(code => code != "KPI_NPL_RATIO"));
     }
 
     /// <summary>SCR-STRAT-05 needs every feedback state on the Hoàn Kiếm Q4 term deposit targets, and the demo employee needs a target.</summary>
@@ -694,10 +911,10 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
     }
 
     [PostgresFact]
-    public async Task TwoBranchesPhoCoAndHoaLacAreSeededWithAccountsObjectivesAndQuotas()
+    public async Task TwoBranchesHaNoiAndHoaLacAreSeededWithAccountsObjectivesAndQuotas()
     {
         var branches = await QueryAsync("SELECT code || '=' || name FROM department WHERE level_type = 'BRANCH' ORDER BY code");
-        Assert.Equal(["CN-HL=Chi nhánh Hoà Lạc", "CN-HN=Chi nhánh Phố Cổ"], branches);
+        Assert.Equal(["CN-HL=Chi nhánh Hoà Lạc", "CN-HN=Chi nhánh Hà Nội"], branches);
 
         var hlAccounts = await QueryAsync("""
             SELECT a.username
@@ -948,6 +1165,13 @@ public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : ICl
             FROM sidebar_configurations WHERE role = 'sidebar-clean'
             """));
         await ExecuteAsync("DELETE FROM sidebar_configurations WHERE role IN ('sidebar-old', 'sidebar-clean')");
+
+        // AddBranchIdToBusinessObjective ran again: it emptied branch_id and renamed the branch. Put both back for the other tests.
+        await ExecuteAsync("""
+            UPDATE business_objective SET branch_id = (SELECT id FROM department WHERE code = 'CN-HL')
+            WHERE code IN ('OBJ-2026-HL', 'OBJ-2026-HL-HDV');
+            """);
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
     }
 
     /// <summary>The role's grants as <c>CODE=Scope</c>, ordered.</summary>
