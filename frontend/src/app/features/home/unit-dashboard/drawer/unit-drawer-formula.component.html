@@ -1,0 +1,54 @@
+<app-unit-block-status [load]="block.load()" (retry)="block.retry()" />
+@if (month(); as current) {
+  <p class="muted">
+    {{monthLabel(current.startDate)}}. {{localization.salesDashboard.formulaNote}}
+  </p>
+  @if (!current.hasProfileWeights) {
+    <p class="muted">{{localization.unitDashboard.evenWeights}}</p>
+  } @else if (data().weightReference) {
+    <p class="muted">{{localization.unitDashboard.weightReference}}</p>
+  }
+  <h3 id="unit-formula-title">
+    {{unitMessage('countedKpis', { count: number(counted().length) })}}
+  </h3>
+  <div class="table-scroll" role="region" aria-labelledby="unit-formula-title" tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{{localization.salesDashboard.kpi}}</th>
+          <th class="num" scope="col">{{localization.unitDashboard.weight}}</th>
+          <th class="num" scope="col">{{localization.unitDashboard.rate}}</th>
+          <th class="num" scope="col">{{localization.unitDashboard.contribution}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (part of counted(); track part.kpiId) {
+          <tr>
+            <td>{{part.name}}</td>
+            <td class="num">{{percent(part.weightShare)}}</td>
+            <td class="num">{{percent(part.achievementRate)}}</td>
+            <td class="num">{{number(part.contribution)}}</td>
+          </tr>
+        }
+        <tr class="total">
+          <th scope="row">{{localization.unitDashboard.total}}</th>
+          <td class="num">{{counted().length ? percent(100) : '—'}}</td>
+          <td></td>
+          <th class="num" scope="row">{{number(current.businessRate)}}</th>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">{{localization.unitDashboard.roundingNote}}</p>
+  <h3>{{unitMessage('excludedKpis', { count: number(excluded().length) })}}</h3>
+  <table>
+    <tbody>
+      @for (part of excluded(); track part.kpiId) {
+        <tr>
+          <td>{{part.name}}</td>
+          <td class="muted">{{localization.salesDashboard.excluded[part.reason]}}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+}

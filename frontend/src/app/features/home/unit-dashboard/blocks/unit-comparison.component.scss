@@ -1,0 +1,21 @@
+@use '../unit-table';
+
+tbody th {
+  min-width: 120px;
+}
+
+th .text-button {
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  th,
+  td {
+    padding: 4px 5px;
+    font-size: 13px;
+  }
+
+  tbody th {
+    min-width: 0;
+  }
+}

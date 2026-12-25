@@ -1,0 +1,76 @@
+<section class="panel" aria-labelledby="unit-trend-title">
+  <div class="panel-header">
+    <h2 id="unit-trend-title">{{localization.salesDashboard.trend}}</h2>
+    <span class="muted">{{localization.salesDashboard.byMonth}}</span>
+  </div>
+  <app-unit-block-status [load]="trend.load()" (retry)="trend.retry()" />
+  @if (data(); as trend) {
+    @if (last(); as current) {
+      <div class="rate-line">
+        <strong>{{percent(current.businessRate)}}</strong>
+        <button
+          #opener
+          class="text-button"
+          type="button"
+          aria-haspopup="dialog"
+          (click)="state.open({ kind: 'FORMULA', unitId: null }, opener)"
+        >
+          {{localization.salesDashboard.formula}}
+        </button>
+      </div>
+      <span class="muted">
+        {{monthLabel(current.startDate)}} ·
+        {{current.isCurrent
+            ? message('closedVsExpected', {
+                date: date(state.data()?.closedThrough ?? null),
+                rate: percent(trend.closedBusinessRate),
+                expected: percent(trend.expectedRate),
+              })
+            : localization.salesDashboard.fullMonth}}
+      </span>
+    }
+    <div class="chart-scroll">
+      <div class="chart" role="img" [attr.aria-label]="summary(trend.points)">
+        <div class="baseline" [style.bottom.%]="position(0)"></div>
+        <div class="reference" [style.bottom.%]="position(100)"></div>
+        @for (tick of ticks(); track tick) {
+          <span class="tick" [style.bottom.%]="position(tick)">{{tick}}%</span>
+        }
+        @for (point of trend.points; track point.periodId) {
+          <div class="column" [class.current]="point.isCurrent">
+            @if (point.businessRate === null) {
+              <span class="rate no-data">{{rateText(point)}}</span>
+            } @else {
+              @let top = position(point.businessRate);
+              @let zero = position(0);
+              <span
+                class="bar"
+                [style.bottom.%]="point.businessRate < 0 ? top : zero"
+                [style.height.%]="point.businessRate < 0 ? zero - top : top - zero"
+              ></span>
+              <span class="rate" [style.bottom.%]="point.businessRate < 0 ? zero : top">{{rateText(point)}}</span>
+            }
+            @if (point.isCurrent && trend.expectedRate !== null) {
+              <i class="expected-mark" [style.bottom.%]="position(trend.expectedRate)"></i>
+            }
+            <span class="month">{{shortMonth(point)}}</span>
+          </div>
+        }
+      </div>
+    </div>
+    <div class="legend muted">
+      <span
+        ><i></i>{{localization.salesDashboard.previousMonths}} ·
+        {{localization.salesDashboard.fullMonth}}</span
+      >
+      <span><i class="now"></i>{{localization.salesDashboard.currentMonth}}</span>
+      <span><i class="target"></i>{{localization.salesDashboard.fullTarget}}</span>
+      @if (last()?.isCurrent && trend.expectedRate !== null) {
+        <span
+          ><i class="expected"></i
+          >{{message('expectedNow', { rate: percent(trend.expectedRate) })}}</span
+        >
+      }
+    </div>
+  }
+</section>

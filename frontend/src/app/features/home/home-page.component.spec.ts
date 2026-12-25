@@ -10,6 +10,7 @@ import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AdminDashboardComponent } from './admin-dashboard/admin-dashboard.component';
 import { HomePageComponent } from './home-page.component';
 import { QaDashboardComponent } from './qa-dashboard/qa-dashboard.component';
+import { UnitDashboardComponent } from './unit-dashboard/unit-dashboard.component';
 
 @Component({ selector: 'app-header', template: '' })
 class StubHeaderComponent {}
@@ -22,6 +23,9 @@ class StubAdminDashboardComponent {}
 
 @Component({ selector: 'app-qa-dashboard', template: '' })
 class StubQaDashboardComponent {}
+
+@Component({ selector: 'app-unit-dashboard', template: '' })
+class StubUnitDashboardComponent {}
 
 describe('HomePageComponent', () => {
   const user = signal<AuthenticatedUser | null>(null);
@@ -39,7 +43,13 @@ describe('HomePageComponent', () => {
     });
     TestBed.overrideComponent(HomePageComponent, {
       remove: {
-        imports: [HeaderComponent, SidebarComponent, AdminDashboardComponent, QaDashboardComponent],
+        imports: [
+          HeaderComponent,
+          SidebarComponent,
+          AdminDashboardComponent,
+          QaDashboardComponent,
+          UnitDashboardComponent,
+        ],
       },
       add: {
         imports: [
@@ -47,6 +57,7 @@ describe('HomePageComponent', () => {
           StubSidebarComponent,
           StubAdminDashboardComponent,
           StubQaDashboardComponent,
+          StubUnitDashboardComponent,
         ],
       },
     });
@@ -90,6 +101,15 @@ describe('HomePageComponent', () => {
     expect(dashboard()).toBeNull();
     expect(heading()).toBe('');
   });
+
+  for (const role of ['DEPT_MANAGER', 'BRANCH_MANAGER']) {
+    it(`shows the unit dashboard for ${role}`, () => {
+      signIn(['dashboard:read'], [role]);
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('app-unit-dashboard')).not.toBeNull();
+      expect(heading()).toBe('');
+    });
+  }
 
   it('shows the QA dashboard instead of the welcome card with quality_flag:read', () => {
     signIn(['quality_flag:read'], ['VERIFIER']);

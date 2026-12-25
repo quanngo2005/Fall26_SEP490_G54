@@ -1,0 +1,25 @@
+@use '../unit-table';
+
+h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+table {
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 6px 8px;
+}

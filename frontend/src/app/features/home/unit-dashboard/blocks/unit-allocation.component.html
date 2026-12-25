@@ -1,0 +1,38 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-allocation-title">
+    <div class="panel-header">
+      <h2 id="unit-allocation-title">{{localization.unitDashboard.allocation}}</h2>
+      <span class="muted">{{periodName(data.period)}}</span>
+    </div>
+    @if (rows().length) {
+      <div class="table-scroll" role="region" aria-labelledby="unit-allocation-title" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{localization.salesDashboard.kpi}}</th>
+              <th class="num" scope="col">{{localization.unitDashboard.unitTarget}}</th>
+              <th class="num" scope="col">{{localization.unitDashboard.allocated}}</th>
+              <th scope="col">{{localization.unitDashboard.difference}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (kpi of rows(); track kpi.kpiId) {
+              <tr>
+                <th scope="row">{{kpi.name}}</th>
+                <td class="num">{{amount(kpi.target, kpi.unit)}}</td>
+                <td class="num">{{amount(kpi.allocatedTarget, kpi.unit)}}</td>
+                <td>{{difference(kpi)}}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <p class="muted">
+      {{unitMessage('fullyAllocated', { count: number(completeCount()) })}}
+      <a [routerLink]="link(data.period)">{{state.isBranch()
+          ? localization.unitDashboard.openPlan
+          : localization.unitDashboard.openAllocation}}</a>
+    </p>
+  </section>
+}

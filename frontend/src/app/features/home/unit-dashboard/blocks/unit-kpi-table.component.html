@@ -1,0 +1,105 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-kpi-title">
+    <div class="panel-header">
+      <h2 id="unit-kpi-title">
+        {{localization.unitDashboard.progress}} · {{periodName(data.period)}}
+      </h2>
+      <button
+        class="control"
+        type="button"
+        (click)="state.filterKpis(state.view().filter === 'ATTENTION' ? 'ALL' : 'ATTENTION')"
+      >
+        {{state.view().filter === 'ATTENTION'
+            ? message('showAllKpis', { count: number(data.kpis.length) })
+            : localization.salesDashboard.attentionOnly}}
+      </button>
+    </div>
+    @if (status(); as active) {
+      <div class="line" role="status">
+        <app-status-badge [tone]="statusTone[active]">{{message('statusFilter', {
+            status: localization.salesDashboard.status[active],
+            count: number(rows().length),
+          })}}</app-status-badge>
+        <button class="text-button" type="button" (click)="state.filterKpis('ALL')">
+          {{localization.salesDashboard.clearFilter}}
+        </button>
+      </div>
+    }
+    <div class="table-scroll" role="region" aria-labelledby="unit-kpi-title" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{localization.salesDashboard.kpi}}</th>
+            <th class="num" scope="col">{{localization.salesDashboard.actual}}</th>
+            <th class="num" scope="col">{{localization.salesDashboard.targetThreshold}}</th>
+            <th class="num" scope="col">{{localization.salesDashboard.progressColumn}}</th>
+            <th class="num" scope="col">{{localization.salesDashboard.gap}}</th>
+            <th scope="col">{{localization.salesDashboard.statusLabel}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (kpi of rows(); track kpi.kpiId) {
+            <tr>
+              <th scope="row">
+                <button
+                  #opener
+                  class="text-button"
+                  type="button"
+                  aria-haspopup="dialog"
+                  (click)="state.open({ kind: 'KPI', unitId: null, kpiId: kpi.kpiId }, opener)"
+                >
+                  {{kpi.name}}
+                </button>
+                <span class="muted sub"
+                  >{{localization.unitDashboard.source[kpi.source]}}{{through(kpi)}}</span
+                >
+              </th>
+              <td class="num">{{amount(kpi.actual, kpi.unit)}}</td>
+              <td class="num">{{targetText(kpi, kpi.target)}}</td>
+              <td class="num">
+                @if (bar(kpi); as bar) {
+                  <div>{{percent(bar.actual)}} / {{percent(bar.expected)}}</div>
+                  <div class="progress" aria-hidden="true">
+                    <span
+                      [attr.data-tone]="statusTone[kpi.status]"
+                      [style.width.%]="clamp(bar.actual)"
+                    ></span>
+                    <i [style.left.%]="clamp(bar.expected)"></i>
+                  </div>
+                } @else {
+                  {{progress(data, kpi)}}
+                }
+              </td>
+              <td class="num">{{gapText(kpi)}}</td>
+              <td>
+                <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+                @if (kpi.isLowSample) {
+                  <app-status-badge>{{localization.salesDashboard.lowSample}}</app-status-badge>
+                }
+                @if (kpi.statusReason; as reason) {
+                  <span class="muted sub">{{localization.salesDashboard.statusReason[reason]}}</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6">
+                {{status()
+                    ? localization.unitDashboard.noFilteredKpi
+                    : localization.salesDashboard.noAttention}}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="line muted">
+      <span>{{date(data.period.startDate)}} – {{date(data.period.endDate)}}</span>
+      <span>{{data.period.isEnded
+          ? localization.unitDashboard.finalResult
+          : data.closedThrough
+            ? message('closedNote', { date: date(data.closedThrough) })
+            : localization.salesDashboard.noClosedDay}}</span>
+    </div>
+  </section>
+}

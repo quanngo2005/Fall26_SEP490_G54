@@ -1,0 +1,88 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-sources-title">
+    @if (state.isBranch()) {
+      <div class="panel-header">
+        <h2 id="unit-sources-title">{{localization.unitDashboard.sourceQuality}}</h2>
+        <span class="muted">{{periodName(data.period)}}</span>
+      </div>
+      <div class="table-scroll" role="region" aria-labelledby="unit-sources-title" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{localization.unitDashboard.unit}}</th>
+              @for (source of data.sources; track source.source) {
+                <th scope="col">{{sourceName(source.source)}}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (unit of units(); track unit.id) {
+              <tr>
+                <th scope="row">{{unit.name}}</th>
+                @for (item of unit.dates; track item.source) {
+                  <td>
+                    @if (item.isLate) {
+                      <app-status-badge tone="warning">{{item.date
+                          ? unitMessage('lateDate', { date: date(item.date) })
+                          : localization.salesDashboard.unconfirmed}}</app-status-badge>
+                    } @else {
+                      {{date(item.date)}}
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">
+        {{localization.unitDashboard.sourceNote}}
+        @if (data.closedThrough) {
+          {{unitMessage('requiredThrough', { date: date(data.closedThrough) })}}
+        }
+      </p>
+    } @else {
+      <div class="panel-header">
+        <h2 id="unit-sources-title">{{localization.unitDashboard.coreBanking}}</h2>
+        @if (data.importedFile; as file) {
+          <span class="muted">{{unitMessage('fileDate', { date: date(file.importedAt) })}}</span>
+        }
+      </div>
+      <dl>
+        @if (data.importedFile; as file) {
+          <div>
+            <dt>
+              {{localization.unitDashboard.matchRate}}
+              <span class="muted sub">{{unitMessage('matchedRows', {
+                  matched: number(file.matchedRows),
+                  total: number(file.matchedRows + file.notMatchedRows),
+                })}}</span>
+            </dt>
+            <dd>{{percent(file.matchRate)}}</dd>
+          </div>
+          <div>
+            <dt>
+              {{localization.unitDashboard.fileRows}}
+              <span class="muted sub">{{unitMessage('rowSplit', {
+                  matched: number(file.matchedRows),
+                  notMatched: number(file.notMatchedRows),
+                  unreconciled: number(file.unreconciledRows),
+                })}}</span>
+            </dt>
+            <dd>{{number(file.rows)}}</dd>
+          </div>
+        } @else {
+          <div class="muted">{{localization.unitDashboard.noFile}}</div>
+        }
+        <div>
+          <dt>
+            {{unitMessage('resultsToHandle', { period: periodName(data.period) })}}
+            <span class="muted sub">{{localization.unitDashboard.resultsNote}}</span>
+          </dt>
+          <dd>{{number(data.overview.resultsToHandle)}}</dd>
+        </div>
+      </dl>
+      <a routerLink="/import-history">{{localization.unitDashboard.importHistory}}</a>
+    }
+  </section>
+}
