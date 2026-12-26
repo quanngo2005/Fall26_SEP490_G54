@@ -74,7 +74,10 @@ public sealed class WorkTransactionService(
         }
 
         var canSubmit = WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Submit, out var submitted);
-        if (work.Status != WorkStatus.Submitted && !canSubmit)
+
+        // KPI-CALC F1 (P3D-01/02): a DONE credit Work still takes later tranches; it stays DONE and keeps its SLA.
+        var keepsStatus = work.Status == WorkStatus.Done && IsCreditWork(work);
+        if (work.Status != WorkStatus.Submitted && !canSubmit && !keepsStatus)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
         }
@@ -100,7 +103,7 @@ public sealed class WorkTransactionService(
             UpdatedAt = now,
         }).ToList();
         db.WorkTransactions.AddRange(added);
-        if (work.Status != WorkStatus.Submitted)
+        if (work.Status != WorkStatus.Submitted && !keepsStatus)
         {
             work.Status = submitted;
             work.UpdatedAt = now;
@@ -111,8 +114,7 @@ public sealed class WorkTransactionService(
         var carriedOver = await VerifiedResultRecorder.CarriedOverPeriodsAsync(db, [work.Id], ct);
         foreach (var item in added)
         {
-            await ReconcileAsync(item, work, importedByCode.GetValueOrDefault(item.TransactionCode), carriedOver.GetValueOrDefault(work.Id), ct);
-            await db.SaveChangesAsync(ct);
+            await ReconcileAndSaveAsync(item, work, importedByCode.GetValueOrDefault(item.TransactionCode), carriedOver.GetValueOrDefault(work.Id), ct);
         }
 
         await CompleteIfAllMatchedAsync(work, ct);
@@ -189,13 +191,12 @@ public sealed class WorkTransactionService(
 
         foreach (var item in pending)
         {
-            await ReconcileAsync(
+            await ReconcileAndSaveAsync(
                 item,
                 works[item.WorkId],
                 importedByCode.GetValueOrDefault(NormalizeCode(item.TransactionCode)),
                 carriedOver.GetValueOrDefault(item.WorkId),
                 ct);
-            await db.SaveChangesAsync(ct);
         }
 
         foreach (var workId in workIds)
@@ -251,6 +252,10 @@ public sealed class WorkTransactionService(
         return stale.Count;
     }
 
+    // A credit Work maps a KPI credited only from approved tranches (AUDIT-D02).
+    private static bool IsCreditWork(Work work) =>
+        work.WorkType?.WorkTypeKpis.Any(k => k.KpiDefinition?.RequiresCreditApproval == true) == true;
+
     /// <summary>Transaction codes are compared trimmed and upper-cased (Core Banking codes are case-insensitive).</summary>
     public static string NormalizeCode(string? code) => (code ?? string.Empty).Trim().ToUpperInvariant();
 
@@ -269,6 +274,22 @@ public sealed class WorkTransactionService(
         }
 
         return result;
+    }
+
+    // KPI-CALC F7: each code is reconciled and saved in its own transaction, so the ledger row lock taken by the
+    // recorder holds until the credit is committed and two writers on the same target and day both count.
+    private async Task ReconcileAndSaveAsync(
+        WorkTransaction item, Work work, ImportedTransaction? imported, EvaluationPeriod? carriedOverToPeriod, CancellationToken ct)
+    {
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await ReconcileAsync(item, work, imported, carriedOverToPeriod, ct);
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 
     // A code with no imported row yet, or one that cannot be credited yet (no target, locked period), stays IN_REVIEW
@@ -302,13 +323,15 @@ public sealed class WorkTransactionService(
         {
             try
             {
-                var referrerCredited = await VerifiedResultRecorder.RecordImportedAsync(db, item, work, imported, carriedOverToPeriod, referral, now, ct);
+                var referrerCredited = await VerifiedResultRecorder.RecordImportedAsync(db, item, work, imported, carriedOverToPeriod, referral, now, time, ct);
                 item.ImportedTransactionId = imported.Id;
                 Set(item, WorkTransactionStatus.Matched, referrerCredited ? null : ReasonReferrerNotCredited, now);
             }
-            catch (AppException ex) when (ex.ErrorCode == ErrorCodes.MetricTypeMismatch)
+            catch (AppException ex) when (ex.ErrorCode is ErrorCodes.MetricTypeMismatch
+                or ErrorCodes.TransactionAlreadyRecorded or ErrorCodes.TransactionConflict)
             {
-                // BR-09: automatic mapping is blocked and the result goes to the manager.
+                // BR-09: automatic mapping is blocked and the result goes to the manager. KPI-CALC F4: a code already
+                // recorded through another channel, or recorded with other data (kept for reconciliation), is final too.
                 Set(item, WorkTransactionStatus.NotMatched, ex.ErrorCode, now);
             }
             catch (AppException ex)

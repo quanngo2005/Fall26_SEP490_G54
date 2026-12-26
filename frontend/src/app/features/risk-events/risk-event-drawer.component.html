@@ -72,11 +72,21 @@
             </dd>
           </div>
           <div>
-            <dt>{{localization.riskEvents.drawer.penalty}}</dt>
+            <dt>
+              {{d.confirmedAt
+                  ? localization.evaluations.lifecycle.confirmedPenalty
+                  : localization.riskEvents.drawer.penalty}}
+            </dt>
             <dd>
               <span class="penalty" [class.muted]="isReversed()">{{penaltyText()}}</span>
             </dd>
           </div>
+          @if (penaltySourceText(); as source) {
+            <div>
+              <dt>{{localization.evaluations.lifecycle.penaltySource}}</dt>
+              <dd>{{source}}</dd>
+            </div>
+          }
           <div>
             <dt>{{localization.riskEvents.drawer.appliesTo}}</dt>
             <dd>{{periodText()}}</dd>

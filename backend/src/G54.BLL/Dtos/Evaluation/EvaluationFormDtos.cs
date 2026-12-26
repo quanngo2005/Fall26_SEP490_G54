@@ -26,8 +26,9 @@ public sealed record EvaluationProfileSummaryDto(
 
 /// <summary>
 /// One KPI leaf of a group. WeightPercent is its share of the root group: its weight among its siblings multiplied
-/// by the weights of its parent groups, so the active leaves of a group add up to 100. A KPI without a target or without
-/// progress has no actual, achievement or score to show (null, shown as N/A); in the group score it counts as 0 and keeps its share.
+/// by the weights of its parent groups, so the active leaves of a group add up to 100; AppliedWeightPercent is the share the
+/// score used once the N/A KPIs left theirs. ScoreStatus is SCORED, NOT_APPLICABLE, NO_SAMPLE, MISSING_TARGET,
+/// MISSING_SOURCE or PARTIAL; the last three hold the total back. Null on snapshots taken before the status existed.
 /// </summary>
 public sealed record EvaluationKpiItemDto(
     Guid KpiDefinitionId,
@@ -44,7 +45,22 @@ public sealed record EvaluationKpiItemDto(
     decimal? CapPoints = null,
     decimal? BaselinePoints = null,
     decimal? WeightedActualPoints = null,
-    decimal? PreviousComponentScore = null);
+    decimal? PreviousComponentScore = null,
+    string? ScoreStatus = null,
+    decimal? AppliedWeightPercent = null);
+
+/// <summary>
+/// Why the total score is held back (P5D-04). Code is MISSING_TARGET, MISSING_SOURCE or PARTIAL for one KPI, or one of the
+/// group codes below, for which KpiCode and KpiName are null.
+/// </summary>
+public sealed record ScoreBlockerDto(string Code, string GroupName, string? KpiCode, string? KpiName)
+{
+    /// <summary>A group with a positive weight whose KPIs are all validly N/A.</summary>
+    public const string GroupNotApplicable = "GROUP_NOT_APPLICABLE";
+
+    /// <summary>A group without an active KPI that has not been scored.</summary>
+    public const string GroupNotScored = "GROUP_NOT_SCORED";
+}
 
 /// <summary>
 /// A root group of the evaluation profile tree. EvaluationProfileItemId is the tree node and the key of its
@@ -77,7 +93,8 @@ public sealed record EvaluationCalculationSummaryDto(
     decimal? OperationsScore,
     decimal TotalRiskPenalty,
     decimal? TotalScore,
-    decimal? WeightedScore);
+    decimal? WeightedScore,
+    IReadOnlyList<ScoreBlockerDto>? Blockers = null);
 
 public sealed record PerformanceEvaluationStateDto(
     Guid? Id,
@@ -96,7 +113,7 @@ public sealed record PerformanceEvaluationStateDto(
 public sealed record PreviousPeriodSummaryDto(
     string PeriodCode,
     decimal TotalScore,
-    string Tier,
+    string? Tier,
     decimal? ScoreDifference);
 
 public sealed record EvaluationCriteriaSummaryDto(

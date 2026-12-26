@@ -164,4 +164,16 @@ describe('DepartmentAppealsComponent', () => {
       state: { appealId: row.id },
     });
   });
+
+  it('labels an appeal decided after the period locked', () => {
+    const fixture = TestBed.createComponent(DepartmentAppealsComponent);
+    fixture.detectChanges();
+    flushInitial([item({ isPostLockException: true })], 0);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ngoại lệ sau khóa kỳ');
+
+    TestBed.inject(I18nService).setLanguage('en');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Post-lock exception');
+  });
 });

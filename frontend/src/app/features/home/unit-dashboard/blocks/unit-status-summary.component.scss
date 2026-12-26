@@ -1,0 +1,32 @@
+@use '../../sales-dashboard/sales-panel';
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  border-bottom: 1px solid #e2e8f0;
+}
+
+li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+li button:enabled {
+  cursor: pointer;
+}
+
+li button:enabled:hover,
+li button[aria-pressed='true'] {
+  background: #eff6ff;
+}

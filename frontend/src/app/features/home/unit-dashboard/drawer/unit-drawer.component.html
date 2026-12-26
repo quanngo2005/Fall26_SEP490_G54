@@ -1,0 +1,60 @@
+@if (state.layer(); as layer) {
+  <app-right-drawer
+    [open]="true"
+    [titleText]="title()"
+    [subtitleText]="subtitle()"
+    (closed)="state.close()"
+  >
+    <div drawerHeaderActions>
+      @if (state.view().layers.length > 1) {
+        <button class="control" type="button" (click)="state.back()">
+          ‹ {{localization.unitDashboard.back}}
+        </button>
+      }
+    </div>
+    <app-unit-block-status [load]="load()" (retry)="layer.unitId ? other.retry() : state.retry()" />
+    @if (unit(); as data) {
+      @switch (layer.kind) {
+        @case ('KPI') {
+          @if (kpi(); as current) {
+            <app-unit-drawer-kpi
+              [data]="data"
+              [kpi]="current"
+              [person]="person()"
+              [unitId]="layer.unitId"
+            />
+          }
+        }
+        @case ('FORMULA') {
+          <app-unit-drawer-formula [data]="data" />
+        }
+        @default {
+          <app-unit-drawer-list [data]="data" [person]="person()" [unitId]="layer.unitId" />
+        }
+      }
+    }
+    <div class="footer" drawerFooter>
+      @if (unit(); as data) {
+        @if (person(); as employee) {
+          @if (layer.kind === 'KPI') {
+            <a routerLink="/reconciliations" [queryParams]="{ q: employee.code }">{{localization.unitDashboard.openReconciliation}}</a>
+          } @else {
+            <a routerLink="/employee-detail/profile" [state]="{ employeeCode: employee.code }">{{localization.unitDashboard.openProfile}}</a>
+          }
+          <a routerLink="/my-work" [queryParams]="{ employeeCode: employee.code }">{{localization.unitDashboard.openWork}}</a>
+        } @else if (layer.kind !== 'FORMULA') {
+          @if (data.unit.level === 'BRANCH') {
+            <a routerLink="/branch-performance">{{localization.unitDashboard.openBranchPerformance}}</a>
+          } @else {
+            <a
+              routerLink="/department-performance"
+              [queryParams]="{ department: data.unit.code }"
+              [state]="periodState()"
+              >{{localization.unitDashboard.openDepartmentPerformance}}</a
+            >
+          }
+        }
+      }
+    </div>
+  </app-right-drawer>
+}

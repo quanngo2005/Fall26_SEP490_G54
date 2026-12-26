@@ -73,16 +73,20 @@
             <td class="num">{{thresholdSign(kpi)}}{{amount(kpi.target, kpi.unit)}}</td>
             <td class="num">
               @if (isVolumeKpi(kpi) && kpi.status !== 'NO_TARGET') {
-                <div>{{percent(kpi.achievementRate)}} / {{percent(selected.expectedRate)}}</div>
+                @let closed = shareOfTarget(kpi.closedActual, kpi);
+                @let expected = shareOfTarget(kpi.expected, kpi);
+                <div>{{percent(closed)}} / {{percent(expected)}}</div>
                 <div class="progress" aria-hidden="true">
                   <span
                     [attr.data-tone]="statusTone[kpi.status]"
-                    [style.width.%]="barPosition(kpi.achievementRate)"
+                    [style.width.%]="barPosition(closed)"
                   ></span>
-                  @if (selected.expectedRate !== null) {
-                    <i [style.left.%]="barPosition(selected.expectedRate)"></i>
+                  @if (expected !== null) {
+                    <i [style.left.%]="barPosition(expected)"></i>
                   }
                 </div>
+              } @else if (kpi.adherenceRate !== null) {
+                {{message('adherenceShort', { rate: percent(kpi.adherenceRate) })}}
               } @else {
                 —
               }
@@ -92,6 +96,9 @@
             </td>
             <td>
               <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+              @if (kpi.isLowSample) {
+                <app-status-badge tone="neutral">{{localization.salesDashboard.lowSample}}</app-status-badge>
+              }
               @if (kpi.isPartial) {
                 @let sourceDate =
                   kpi.source === 'SERVICE_RATING' ? dashboard().qualityDate : dashboard().dataDate;
@@ -106,10 +113,13 @@
                         source: localization.salesDashboard.source[kpi.source],
                         date: sourceDate
                           ? date(sourceDate)
-                          : localization.salesDashboard.unavailable,
+                          : localization.salesDashboard.unconfirmed,
                       })}}
                   </span>
                 </span>
+              }
+              @if (kpi.statusReason; as reason) {
+                <span class="muted sub">{{localization.salesDashboard.statusReason[reason]}}</span>
               }
             </td>
           </tr>
@@ -136,6 +146,9 @@
     @if (selected.scope !== 'MONTH') {
       · {{localization.salesDashboard.referenceNote}}
     }
+    <span>{{selected.closedThrough
+        ? message('closedNote', { date: date(selected.closedThrough) })
+        : localization.salesDashboard.noClosedDay}}</span>
     <span>{{localization.salesDashboard.progressNote}}</span>
   </div>
 </section>

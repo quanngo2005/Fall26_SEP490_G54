@@ -328,12 +328,12 @@ dedicated KPI field is added later (e.g. `decimalPlaces` or `isWholeNumber`), sw
 
 ### Working days / holidays / leave
 
-Working days are computed as **Monday-Friday within the period only**, via `IWorkingDayCalendar`
-(`WeekdayWorkingDayCalendar`). **Public holidays are NOT subtracted**, so a month with a holiday has more working
-days here than in a design that already removes them (Q4/2026 has 22 + 21 + 23 = 66 weekdays). Approved leave does
+Working days are computed **within the period only**, via `IWorkingDayCalendar` (`ConfiguredWorkingDayCalendar`): Monday to
+Friday, minus the public holidays and plus the make-up days of `backend/src/G54.Api/working-calendar.json` (Phase 6, P6Z-01), the same
+calendar as Risk and Forecast. Splits already stored are not recomputed. Approved leave does
 **not** change a target or its split (BR-30, `docs/BPMS_AI_Agent_Context.md`): the earlier idea of redistributing the
 not-yet-achieved remainder over the remaining days (MSG25) and a `leaveDays` field is dropped, not planned.
-A holiday calendar, if added later, replaces `WeekdayWorkingDayCalendar` behind the same interface with no caller change.
+A year without any declared holiday is not configured and has no working day; add it to the file before planning that year.
 
 ## `GET /target-assignments/employees/{employeeId}/suggested-daily` (planned per-month / per-week / per-day target)
 

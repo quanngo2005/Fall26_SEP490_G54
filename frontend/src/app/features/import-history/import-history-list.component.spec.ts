@@ -23,6 +23,8 @@ const batch = (id: string, fileName: string, errorRows: number): ImportBatchSumm
   errors: null,
   importedAt: '2026-11-04T10:00:00Z',
   importedBy: 'u1',
+  dataCompleteThrough: null,
+  coveredDepartmentId: null,
 });
 
 describe('ImportHistoryListComponent', () => {

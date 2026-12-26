@@ -11,4 +11,7 @@ services:
   api:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      # Fixed is refused in Production, and System mode refuses a BusinessDate.
+      BusinessClock__Mode: System
+      BusinessClock__BusinessDate: !reset null
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY in docker/.env before using the production overlay}

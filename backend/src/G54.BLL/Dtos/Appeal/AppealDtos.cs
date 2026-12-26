@@ -217,7 +217,8 @@ public sealed record AppealListItemDto(
     string? ForwardedByEmployeeName = null,
     string? DmNote = null,
     string? ResolvedByEmployeeName = null,
-    string? Note = null);
+    string? Note = null,
+    bool IsPostLockException = false);
 
 public sealed record AppealDetailDto(
     Guid Id,
@@ -259,4 +260,5 @@ public sealed record AppealDetailDto(
     bool CanDmReview = false,
     bool CanQaDecide = false,
     bool CanBmAct = false,
-    IReadOnlyList<AppealWorkKpiDto>? WorkKpis = null);
+    IReadOnlyList<AppealWorkKpiDto>? WorkKpis = null,
+    bool IsPostLockException = false);

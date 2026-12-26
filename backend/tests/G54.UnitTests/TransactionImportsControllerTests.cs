@@ -64,7 +64,7 @@ public sealed class TransactionImportsControllerTests
     {
         var controller = CreateController(new StubService());
 
-        var result = await controller.Import(null, CancellationToken.None);
+        var result = await controller.Import(null, null, null, CancellationToken.None);
 
         var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse>(bad.Value);
@@ -78,7 +78,7 @@ public sealed class TransactionImportsControllerTests
         var controller = CreateController(new StubService());
         var emptyFile = MakeXlsxFile(length: 0);
 
-        var result = await controller.Import(emptyFile, CancellationToken.None);
+        var result = await controller.Import(emptyFile, null, null, CancellationToken.None);
 
         var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse>(bad.Value);
@@ -92,7 +92,7 @@ public sealed class TransactionImportsControllerTests
         var controller = CreateController(new StubService());
         var csvFile = MakeXlsxFile("test.csv", length: 10);
 
-        var result = await controller.Import(csvFile, CancellationToken.None);
+        var result = await controller.Import(csvFile, null, null, CancellationToken.None);
 
         var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse>(bad.Value);
@@ -107,7 +107,7 @@ public sealed class TransactionImportsControllerTests
         var controller = CreateController(new StubService(), options: options);
         var largeFile = MakeXlsxFile("large.xlsx", length: 2 * 1024 * 1024);
 
-        var result = await controller.Import(largeFile, CancellationToken.None);
+        var result = await controller.Import(largeFile, null, null, CancellationToken.None);
 
         var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse>(bad.Value);
@@ -126,7 +126,7 @@ public sealed class TransactionImportsControllerTests
         var controller = CreateController(service);
         controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
 
-        var result = await controller.Import(file, CancellationToken.None);
+        var result = await controller.Import(file, null, null, CancellationToken.None);
 
         var created = Assert.IsType<CreatedResult>(result.Result);
         Assert.Equal(201, created.StatusCode);
@@ -147,7 +147,7 @@ public sealed class TransactionImportsControllerTests
         var controller = CreateController(service, workService: workService);
 
         var file = MakeXlsxFile("transactions.xlsx", length: 100);
-        var result = await controller.Import(file, CancellationToken.None);
+        var result = await controller.Import(file, null, null, CancellationToken.None);
 
         var created = Assert.IsType<CreatedResult>(result.Result);
         Assert.Equal($"/transaction-imports/{batchId}", created.Location);
@@ -168,7 +168,7 @@ public sealed class TransactionImportsControllerTests
             new StubService { BatchToImport = batch },
             workService: new StubWorkTransactionService { ThrowOnReconcile = true });
 
-        var result = await controller.Import(MakeXlsxFile("transactions.xlsx", length: 100), CancellationToken.None);
+        var result = await controller.Import(MakeXlsxFile("transactions.xlsx", length: 100), null, null, CancellationToken.None);
 
         var created = Assert.IsType<CreatedResult>(result.Result);
         var envelope = Assert.IsType<ApiResponse<ImportBatchDto>>(created.Value);
@@ -247,6 +247,9 @@ public sealed class TransactionImportsControllerTests
 
     private sealed class StubService : ITransactionImportService
     {
+        public Task<IReadOnlyList<G54.BLL.Dtos.Employee.DepartmentOptionDto>> ListDepartmentsAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
         public PagedResult<ImportBatchDto> Page { get; set; } = null!;
         public ImportBatchDto? BatchToImport { get; set; }
         public ImportBatchDto? Imported { get; set; }
@@ -260,7 +263,7 @@ public sealed class TransactionImportsControllerTests
         public string? RequestedEmployeeCode { get; private set; }
         public string? RequestedProductCode { get; private set; }
 
-        public Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, CancellationToken ct = default) =>
+        public Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, G54.BLL.Dtos.TransactionImport.ImportCoverageDto? coverage = null, CancellationToken ct = default) =>
             Task.FromResult(BatchToImport ?? Imported ?? throw new NotImplementedException());
 
         public Task<PagedResult<ImportBatchDto>> ListBatchesAsync(int page, int pageSize, CancellationToken ct = default)

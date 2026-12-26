@@ -88,6 +88,16 @@ public static class ErrorCodes
 
     // Mid-period target change (docs/api/TARGET_ASSIGNMENT_CONTRACT.md, BR-15 / BR-29)
     public const string MonthHardLocked = "MONTH_HARD_LOCKED";
+    public const string FutureTransactionDate = "FUTURE_TRANSACTION_DATE";
+    public const string EvidenceDateInFuture = "EVIDENCE_DATE_IN_FUTURE";
+    public const string EvidenceDateRequired = "EVIDENCE_DATE_REQUIRED";
+    public const string EvaluationStale = "EVALUATION_STALE";
+    public const string CalibrationNotAllowed = "CALIBRATION_NOT_ALLOWED";
+    public const string TransactionAlreadyRecorded = "TRANSACTION_ALREADY_RECORDED";
+    public const string TransactionConflict = "TRANSACTION_CONFLICT";
+    public const string CreditApprovalMissing = "CREDIT_APPROVAL_MISSING";
+    public const string CreditDossierClosed = "CREDIT_DOSSIER_CLOSED";
+    public const string CreditLimitExceeded = "CREDIT_LIMIT_EXCEEDED";
 
     // Risk events (docs/api/RISK_EVENT_CONTRACT.md)
     public const string RiskEventInvalidState = "RISK_EVENT_INVALID_STATE";
@@ -141,6 +151,9 @@ public static class ErrorCodes
     public const string DataImportReferenceNotFound = "DATA_IMPORT_REFERENCE_NOT_FOUND";
     public const string DataImportConflict = "DATA_IMPORT_CONFLICT";
 
+    // KPI-CALC CA-06: warning only; the row is still imported.
+    public const string CustomerNameMismatch = "CUSTOMER_NAME_MISMATCH";
+
     // Transaction import (docs/api/TRANSACTION_IMPORT_CONTRACT.md)
     public const string ImportInvalidFile = "IMPORT_INVALID_FILE";
 
@@ -168,6 +181,12 @@ public static class ErrorCodes
     public const string CampaignHasAssignments = "CAMPAIGN_HAS_ASSIGNMENTS";
     public const string CampaignWorkLocked = "CAMPAIGN_WORK_LOCKED";
     public const string CampaignNotCompletable = "CAMPAIGN_NOT_COMPLETABLE";
+    public const string LedgerAdjustmentAlreadyApplied = "LEDGER_ADJUSTMENT_ALREADY_APPLIED";
+    public const string LedgerAdjustmentInvalid = "LEDGER_ADJUSTMENT_INVALID";
+
+    // KPI-CALC CT14: NEW_CUST credit reversal.
+    public const string CustomerCreditAlreadyReversed = "CUSTOMER_CREDIT_ALREADY_REVERSED";
+    public const string CifEvidenceRevoked = "CIF_EVIDENCE_REVOKED";
 
     private static readonly Dictionary<string, (string Vi, string En)> DefaultMessages = new()
     {
@@ -243,6 +262,16 @@ public static class ErrorCodes
         [EvaluationDisputePending] = ("Còn điểm đánh giá đang tranh chấp (Disputed_Pending) nên chưa thể khóa kỳ đánh giá (BR-31).", "Some scores are disputed (Disputed_Pending), so the evaluation period cannot be locked yet (BR-31)."),
         [EvaluationPeriodInvalidState] = ("Trạng thái hiện tại của kỳ đánh giá không cho phép thao tác này.", "The current state of the evaluation period does not allow this action."),
         [PeriodLocked] = ("Kỳ đánh giá đã bị khóa nên không thể thay đổi hoặc nhập dữ liệu KPI.", "The evaluation period is locked, so KPI data cannot be changed or imported."),
+        [EvidenceDateInFuture] = ("Ngày bằng chứng không được sau ngày nghiệp vụ hiện tại.", "The evidence date cannot be after the current business date."),
+        [EvidenceDateRequired] = ("Kết quả chưa có ngày bằng chứng nên chưa thể phê duyệt và ghi nhận Actual. Hãy trả về để nhân sự bổ sung ngày.", "The result has no evidence date, so it cannot be approved into Actual. Send it back so the employee adds the date."),
+        [CalibrationNotAllowed] = ("Hạng hiệu chỉnh không hợp lệ: chỉ được lệch tối đa một bậc so với hạng hệ thống, không vượt trần và phải có lý do.", "The calibrated tier is not allowed: it must stay within one step of the system tier, not exceed the cap and have a reason."),
+        [EvaluationStale] = ("Kết quả đánh giá đã cũ vì Actual thay đổi sau lần tính gần nhất. Hãy tính lại trước khi chốt hoặc công bố.", "The evaluation is stale because Actual changed after it was last calculated. Recalculate before approving or publishing."),
+        [TransactionAlreadyRecorded] = ("Giao dịch này đã được ghi nhận qua kênh khác nên không cộng thêm.", "This transaction was already recorded through another channel, so it is not added again."),
+        [TransactionConflict] = ("Mã giao dịch đã được ghi nhận với số tiền hoặc ngày khác. Bản đã ghi được giữ nguyên và giao dịch chuyển sang đối soát.", "The transaction code was already recorded with another amount or date. The recorded entry is kept and the transaction goes to reconciliation."),
+        [CreditApprovalMissing] = ("Chưa có hạn mức tín dụng được duyệt có hiệu lực tại ngày giao dịch nên chưa ghi doanh số giải ngân.", "No approved credit limit is in effect on the transaction date, so the disbursement is not recorded."),
+        [CreditDossierClosed] = ("Hồ sơ tín dụng đã kết thúc nên không nhận thêm đợt giải ngân.", "The credit dossier is closed, so no further tranche is accepted."),
+        [CreditLimitExceeded] = ("Đợt giải ngân làm tổng thực chi vượt hạn mức được duyệt nên chưa được ghi nhận.", "The tranche would take total disbursement above the approved limit, so it is not recorded."),
+        [FutureTransactionDate] = ("Ngày giao dịch sau ngày nghiệp vụ hiện tại nên chưa được ghi nhận.", "The transaction date is after the current business date, so it is not recorded."),
         [MonthHardLocked] = ("Tháng này đã bị khóa cứng (hard-lock) nên không thể đổi target có hiệu lực trong tháng đó.", "This month is hard-locked, so a target cannot take effect within it."),
         [RiskEventInvalidState] = ("Trạng thái hiện tại của sự kiện rủi ro không cho phép thao tác này.", "The current state of the risk event does not allow this action."),
         [RiskEventPeriodUnavailable] = ("Không có kỳ đánh giá đang mở chứa ngày xảy ra sự kiện rủi ro nên không thể ghi điểm.", "No open evaluation period contains the risk event date, so the penalty cannot be recorded."),
@@ -268,6 +297,7 @@ public static class ErrorCodes
         [RolePositionMismatch] = ("Vai trò phải khớp với vị trí công việc của nhân sự.", "The role must match the employee's job position."),
         [RoleNotFound] = ("Không tìm thấy vai trò yêu cầu.", "The requested role was not found."),
         [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
+        [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
         [CampaignCustomerClosed] = ("Khách hàng này đã chốt và không thể cập nhật thêm.", "This customer is already closed and cannot be updated further."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),
         [WorkTypeNotInCampaign] = ("Sản phẩm đã chọn không thuộc danh mục sản phẩm của chiến dịch.", "The selected product is not one of the campaign's work types."),
@@ -275,6 +305,10 @@ public static class ErrorCodes
         [CampaignHasAssignments] = ("Chiến dịch đã có khách hàng được phân bổ hoặc công việc được sinh ra nên không thể thay đổi sản phẩm hoặc gỡ thành viên. Vui lòng phân công lại trước.", "The campaign already has assigned customers or generated work, so the product cannot change or a participant cannot be removed. Reassign first."),
         [CampaignWorkLocked] = ("Công việc này thuộc một chiến dịch và chỉ có thể cập nhật từ màn hình Chiến dịch của tôi.", "This work belongs to a campaign and can only be updated from My Campaigns."),
         [CampaignNotCompletable] = ("Trạng thái hiện tại của chiến dịch không cho phép hoàn tất hoặc hủy.", "The campaign's current status does not allow completing or cancelling it."),
+        [LedgerAdjustmentAlreadyApplied] = ("Kết quả này đã được điều chỉnh.", "This result has already been adjusted."),
+        [LedgerAdjustmentInvalid] = ("Thông tin điều chỉnh kết quả không hợp lệ.", "Invalid result adjustment."),
+        [CustomerCreditAlreadyReversed] = ("Ghi nhận khách hàng mới này đã được hủy.", "This new-customer credit has already been reversed."),
+        [CifEvidenceRevoked] = ("Chứng từ mở CIF này đã bị hủy, không thể ghi nhận lại.", "This CIF opening evidence was revoked and cannot be recorded again."),
     };
 
     public static string GetDefaultMessage(string code, bool english = false)

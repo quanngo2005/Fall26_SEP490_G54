@@ -1,0 +1,116 @@
+@use '../unit-table';
+
+.panel {
+  padding-inline: 0;
+}
+
+.panel-header,
+.chip,
+.note {
+  padding-inline: 16px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.chip {
+  margin-bottom: 8px;
+}
+
+.note {
+  margin: 8px 0 0;
+}
+
+table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+th,
+td {
+  padding: 4px 8px;
+}
+
+thead th {
+  min-width: 118px;
+  max-width: 150px;
+  vertical-align: bottom;
+  line-height: 17px;
+}
+
+/* The names stay in view while the KPIs scroll. */
+th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 210px;
+  min-width: 210px;
+  max-width: 210px;
+  border-right: 1px solid #e2e8f0;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+thead th:first-child,
+.total th {
+  background: #f8fafc;
+}
+
+.cell {
+  width: 100%;
+  min-height: 40px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #0f172a;
+  font: inherit;
+  line-height: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell:hover {
+  background: #eff6ff;
+}
+
+.cell b {
+  display: block;
+}
+
+small {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+small[data-tone='danger'] {
+  color: #be123c;
+}
+
+small[data-tone='warning'] {
+  color: #b45309;
+}
+
+small[data-tone='success'] {
+  color: #047857;
+}
+
+small[data-tone='info'] {
+  color: #1d4ed8;
+}
+
+@media (max-width: 767px) {
+  th:first-child {
+    width: 120px;
+    min-width: 120px;
+  }
+}

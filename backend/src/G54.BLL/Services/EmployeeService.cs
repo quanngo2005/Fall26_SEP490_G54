@@ -330,6 +330,7 @@ public sealed class EmployeeService(
             employee.Phone = phone;
             employee.JobPositionId = dto.JobPositionId;
             employee.ManagerId = managerId;
+            await SyncEmploymentHistoryAsync(db, employee, status, _time.GetBusinessToday(), cancellationToken);
             employee.Status = status;
             employee.UpdatedAt = DateTimeOffset.UtcNow;
             await LockAccountIfTerminatedAsync(id, status, cancellationToken);
@@ -407,6 +408,47 @@ public sealed class EmployeeService(
         });
     }
 
+    /// <summary>
+    /// Records the last working day (P5D-01): terminating an employee closes the open department interval after today, and
+    /// taking them back opens a new one. A transfer that had not started yet is dropped. Nothing is saved here.
+    /// </summary>
+    internal static async Task SyncEmploymentHistoryAsync(
+        AppDbContext context, Employee employee, EmployeeStatus newStatus, DateOnly today, CancellationToken ct)
+    {
+        var leaves = newStatus == EmployeeStatus.Terminated;
+        if (leaves == (employee.Status == EmployeeStatus.Terminated))
+        {
+            return;
+        }
+
+        var rows = await context.EmployeeDepartmentHistories
+            .Where(h => h.EmployeeId == employee.Id && (h.EffectiveTo == null || h.EffectiveTo > today))
+            .ToListAsync(ct);
+        if (leaves)
+        {
+            foreach (var row in rows)
+            {
+                if (row.EffectiveFrom > today)
+                {
+                    context.EmployeeDepartmentHistories.Remove(row);
+                }
+                else
+                {
+                    row.EffectiveTo = today.AddDays(1);
+                }
+            }
+        }
+        else if (rows.All(h => h.EffectiveTo != null))
+        {
+            context.EmployeeDepartmentHistories.Add(new EmployeeDepartmentHistory
+            {
+                EmployeeId = employee.Id,
+                DepartmentId = employee.DepartmentId,
+                EffectiveFrom = rows.Max(h => h.EffectiveTo) ?? today,
+            });
+        }
+    }
+
     internal static bool IsDepartmentHistoryConflict(Exception ex) =>
         (ex is DbUpdateException ? ex.InnerException : ex) is PostgresException
         {
@@ -427,6 +469,7 @@ public sealed class EmployeeService(
         var employee = await db.Employees.SingleOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException("Nhân viên", id);
 
+        await SyncEmploymentHistoryAsync(db, employee, status, _time.GetBusinessToday(), cancellationToken);
         employee.Status = status;
         employee.UpdatedAt = DateTimeOffset.UtcNow;
         await LockAccountIfTerminatedAsync(id, status, cancellationToken);
@@ -448,6 +491,7 @@ public sealed class EmployeeService(
 
         if (employee.Status != EmployeeStatus.Terminated)
         {
+            await SyncEmploymentHistoryAsync(db, employee, EmployeeStatus.Terminated, _time.GetBusinessToday(), cancellationToken);
             employee.Status = EmployeeStatus.Terminated;
             employee.UpdatedAt = DateTimeOffset.UtcNow;
         }

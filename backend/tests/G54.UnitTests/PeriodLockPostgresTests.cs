@@ -1,6 +1,8 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetAssignment;
@@ -282,6 +284,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(_kpiId, value, null)]),
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
+            EvidenceDate = TimeProvider.System.GetBusinessToday(), // KPI-CALC F2 (P3R-01)
             UpdatedAt = now,
         };
         db.ResultSubmissions.Add(submission);
@@ -327,6 +330,35 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         Assert.Equal(1, await CountAsync(db => db.WorkResultItems));
         await using var verify = _provider.CreateAsyncScope();
         Assert.Equal(25m, (await verify.ServiceProvider.GetRequiredService<AppDbContext>().ActualProgresses.SingleAsync()).Value);
+    }
+
+    // Refactor 1.4: a write refused because the period is overdue gives its row lock back at once, not when the context goes.
+    [PostgresFact]
+    public async Task EvaluationWrite_RefusedAsOverdue_ReleasesThePeriodRow()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var service = new EvaluationService(
+            db,
+            NullLogger<EvaluationService>.Instance,
+            scope.ServiceProvider.GetRequiredService<IPermissionService>(),
+            new PerformanceScoreCalculator(db, new PerformanceScoreFormula()),
+            new RecordingNotifier());
+
+        var refused = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(_monthPeriodId, null), _adminAccount));
+
+        Assert.Equal(ErrorCodes.PeriodLocked, refused.ErrorCode);
+        await using var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(TestPostgres.AdminConnectionString) { Database = _database, Pooling = false }.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var take = new NpgsqlCommand("SELECT 1 FROM evaluation_period WHERE id = $1 FOR UPDATE NOWAIT", connection, transaction)
+        {
+            Parameters = { new NpgsqlParameter { Value = _monthPeriodId } },
+        };
+        Assert.Equal(1, await take.ExecuteScalarAsync());
+        Assert.Null(db.Database.CurrentTransaction);
     }
 
     [PostgresFact]

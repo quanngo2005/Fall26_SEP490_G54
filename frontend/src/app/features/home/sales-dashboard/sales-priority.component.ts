@@ -24,6 +24,13 @@ export class SalesPriorityComponent extends SalesDashboardDisplay {
     this.showAll() ? this.kpis() : this.kpis().slice(0, 3),
   );
 
+  /** Why the API could not score some of the listed KPIs; empty when every KPI has its parts. */
+  protected readonly missingParts = computed(() =>
+    [...new Set(this.kpis().flatMap((kpi) => kpi.priorityMissing))]
+      .map((part) => this.localization.salesDashboard.priorityPart[part])
+      .join(', '),
+  );
+
   /** Only what is left to reach the threshold, plus the daily pace when it is a usable step. */
   protected action(kpi: SalesKpi): string {
     if (kpi.gap === null) return '—';

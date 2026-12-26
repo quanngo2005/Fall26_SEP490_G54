@@ -26,6 +26,10 @@ public sealed class EvaluationBranchScopePublishFinalizeTests
         hl.DepartmentId = hl.Employee.DepartmentId;
         hl.Employee.DepartmentId = hn.Employee.DepartmentId;
         hl.Status = otherStatus;
+        // KPI-CALC 5D (P5D-06): only an approved department is published, with the tier the approval stored.
+        hn.Status = PerformanceEvaluationStatus.Final;
+        hn.FinalTier = "A2";
+        DowngradeTestData.Seed(db);
         await db.SaveChangesAsync();
         var before = Snapshot(hl);
         var notifier = new RecordingNotifier();
@@ -35,147 +39,225 @@ public sealed class EvaluationBranchScopePublishFinalizeTests
 
         db.ChangeTracker.Clear();
         Assert.Equal(1, result.TotalPublishedEvaluations);
-        Assert.Equal(PerformanceEvaluationStatus.Final, (await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)).Status);
+        var published = await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id);
+        Assert.Equal(PerformanceEvaluationStatus.Final, published.Status);
+        Assert.Contains("\"Kind\":\"PUBLISHED\"", published.SnapshotJson);
         Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hl.Id)));
         Assert.Equal(hn.EmployeeId, Assert.Single(notifier.Drafts).RecipientEmployeeId);
         Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.SingleAsync()).Status);
     }
 
+    // Refactor 3.2: a second publication tells only the people it published; neither someone published before nor
+    // someone approved outside the ranking (no tier, D01) hears about it.
     [Fact]
-    public async Task Finalize_BranchRejectsAnEvaluationFromAnotherBranch_WithoutChanges()
+    public async Task PublishAgain_NotifiesOnlyTheNewlyPublished()
     {
         await using var db = CreateContext();
-        var (period, manager, hn, hl) = await SeedAsync(db, PerformanceEvaluationStatus.Final);
-        var hnBefore = Snapshot(hn);
-        var hlBefore = Snapshot(hl);
-        var notifier = new RecordingNotifier();
-        var service = CreateService(db, PermissionScopes.Branch, notifier);
-
-        var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Lock"), manager.Id));
-
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, error.ErrorCode);
-        Assert.False(db.ChangeTracker.HasChanges());
-        db.ChangeTracker.Clear();
-        Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.SingleAsync()).Status);
-        Assert.Equal(hnBefore, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)));
-        Assert.Equal(hlBefore, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hl.Id)));
-        Assert.Empty(notifier.Drafts);
-    }
-
-    [Fact]
-    public async Task Finalize_BranchRejectsPendingCarryOverFromAnotherBranch_WithoutChanges()
-    {
-        await using var db = CreateContext();
-        var (period, manager, hn, hl) = await SeedAsync(db, PerformanceEvaluationStatus.Final);
-        db.PerformanceEvaluations.Remove(hl);
-        db.EvaluationPeriods.Add(new EvaluationPeriod
-        {
-            Id = Guid.NewGuid(),
-            Code = "2026-11",
-            Name = "2026-11",
-            PeriodType = PeriodType.Month,
-            StartDate = new DateOnly(2026, 11, 1),
-            EndDate = new DateOnly(2026, 11, 30),
-            Status = PeriodStatus.Open,
-        });
-        var pending = new ResultSubmission
-        {
-            Id = Guid.NewGuid(),
-            WorkId = Guid.NewGuid(),
-            SubmitterEmployeeId = hl.EmployeeId,
-            SubmissionNo = 1,
-            Status = SubmissionStatus.Submitted,
-            SubmittedAt = SeedTime,
-            UpdatedAt = SeedTime,
-        };
-        db.ResultSubmissions.Add(pending);
+        var (period, manager, hn, _) = await SeedAsync(db);
+        hn.Status = PerformanceEvaluationStatus.Final;
+        hn.FinalTier = "A2";
+        DowngradeTestData.Seed(db);
         await db.SaveChangesAsync();
-        var before = Snapshot(hn);
-        var notifier = new RecordingNotifier();
-        var service = CreateService(db, PermissionScopes.Branch, notifier);
+        await CreateService(db, PermissionScopes.Branch, new RecordingNotifier())
+            .PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, null), manager.Id);
+        var late = AddApproved("RM-LATE", "B");
+        AddApproved("RM-LEFT", null);
+        await db.SaveChangesAsync();
+        var second = new RecordingNotifier();
+        var third = new RecordingNotifier();
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+        var result = await CreateService(db, PermissionScopes.Branch, second)
+            .PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, null), manager.Id);
+        await CreateService(db, PermissionScopes.Branch, third)
+            .PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, null), manager.Id);
 
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, error.ErrorCode);
-        Assert.False(db.ChangeTracker.HasChanges());
-        db.ChangeTracker.Clear();
-        Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
-        Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync()));
-        var storedPending = await db.ResultSubmissions.SingleAsync();
-        Assert.Null(storedPending.CarriedOverToPeriodId);
-        Assert.Equal(SubmissionStatus.Submitted, storedPending.Status);
-        Assert.Equal(SeedTime, storedPending.UpdatedAt);
-        Assert.Empty(notifier.Drafts);
+        Assert.Equal(1, result.TotalPublishedEvaluations);
+        Assert.Equal(late.Id, Assert.Single(second.Drafts).RecipientEmployeeId);
+        Assert.Empty(third.Drafts);
+
+        Employee AddApproved(string code, string? tier)
+        {
+            var employee = new Employee
+            {
+                Id = Guid.NewGuid(),
+                EmployeeCode = code,
+                FullName = code,
+                Email = $"{code}@example.test",
+                DepartmentId = manager.DepartmentId,
+                JobPositionId = manager.JobPositionId,
+                Status = EmployeeStatus.Active,
+            };
+            db.AddRange(employee, new PerformanceEvaluation
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = employee.Id,
+                EvaluationPeriodId = period.Id,
+                Status = PerformanceEvaluationStatus.Final,
+                FinalTier = tier,
+                TotalScore = 80m,
+                UpdatedAt = SeedTime,
+            });
+            return employee;
+        }
     }
 
-    // KPI-CALC CP-D01: the shared period also covers CN-HL when CN-HL has no evaluation yet, so a Branch-scoped
-    // finalize is rejected; it used to lock the period as soon as CN-HL had no evaluation.
+    // Decision of 25/12/2026: a branch manager locks the shared period by hand once every branch has published.
     [Fact]
-    public async Task Finalize_BranchRejectsWhenAnotherBranchHasNoEvaluation_WithoutChanges()
+    public async Task LockByHand_WhenEveryBranchIsPublished_LocksAsTheManager()
     {
         await using var db = CreateContext();
-        var (period, manager, hn, hl) = await SeedAsync(db, PerformanceEvaluationStatus.Final);
-        db.PerformanceEvaluations.Remove(hl);
-        await db.SaveChangesAsync();
-        var before = Snapshot(hn);
-        var service = CreateService(db, PermissionScopes.Branch, new RecordingNotifier());
+        var (period, manager, hn, _) = await SeedPublishedAsync(db);
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+        var result = await CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(period.Id, manager.Id);
 
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, error.ErrorCode);
         db.ChangeTracker.Clear();
-        Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.SingleAsync()).Status);
-        Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync()));
+        var locked = await db.EvaluationPeriods.SingleAsync();
+        Assert.Equal((PeriodStatus.Locked, period.EndDate), (locked.Status, locked.HardLockedThrough));
+        Assert.Equal(("LOCKED", "BM-HN"), (result.Status, result.LockedBy));
+        Assert.Contains("\"lockedBy\":\"BM-HN\"", locked.RankingPolicySnapshotJson);
+        Assert.Contains("\"Kind\":\"PUBLISHED\"", (await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)).SnapshotJson);
     }
+
+    public static TheoryData<string, string, string> LockRefusals => new()
+    {
+        { "own approved, not published", ErrorCodes.PerformanceEvaluationInvalidState, "RM-HN" },
+        { "own disputed", ErrorCodes.EvaluationDisputePending, "RM-HN" },
+        { "own open risk", ErrorCodes.PerformanceEvaluationInvalidState, "RM-HN" },
+        { "other branch not published", ErrorCodes.PerformanceEvaluationInvalidState, "CN-HL" },
+        { "not ended", ErrorCodes.EvaluationPeriodInvalidState, "30/11/2026" },
+        { "appeal window open", ErrorCodes.EvaluationPeriodInvalidState, "11/11/2026" },
+        { "open child", ErrorCodes.EvaluationPeriodInvalidState, "2026-10-CHILD" },
+        { "week", ErrorCodes.EvaluationPeriodInvalidState, "tuần" },
+        { "already locked", ErrorCodes.PeriodLocked, "" },
+    };
 
     [Theory]
-    [InlineData(PermissionScopes.All, true)]
-    [InlineData(PermissionScopes.Branch, false)]
-    public async Task Finalize_LocksWhenScopeCoversThePeriod(string scope, bool otherBranchExists)
+    [MemberData(nameof(LockRefusals))]
+    public async Task LockByHand_IsRefused_AndChangesNothing(string because, string errorCode, string named)
     {
         await using var db = CreateContext();
-        var (period, manager, _, hl) = await SeedAsync(db, PerformanceEvaluationStatus.Final);
-        if (!otherBranchExists)
+        var (period, manager, hn, hl) = await SeedPublishedAsync(db);
+        switch (because)
         {
-            var hlEmployee = await db.Employees.SingleAsync(e => e.Id == hl.EmployeeId);
-            db.PerformanceEvaluations.Remove(hl);
-            db.Employees.Remove(hlEmployee);
-            db.Departments.Remove(await db.Departments.SingleAsync(d => d.Id == hlEmployee.DepartmentId));
-            await db.SaveChangesAsync();
+            case "own approved, not published":
+                hn.SnapshotJson = null;
+                break;
+            case "own disputed":
+                hn.Status = PerformanceEvaluationStatus.Disputed;
+                break;
+            case "own open risk":
+                db.RiskEvents.Add(new RiskEvent
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = hn.EmployeeId,
+                    Code = "RR-LOCK",
+                    EventType = "COMPLIANCE",
+                    Description = "Thiếu chữ ký",
+                    OccurredAt = SeedTime,
+                    Status = RiskEventStatus.Open,
+                });
+                break;
+            case "other branch not published":
+                hl.SnapshotJson = null;
+                break;
+            case "not ended":
+                period.EndDate = new DateOnly(2026, 11, 30);
+                break;
+            case "appeal window open":
+                hl.NumbersPublishedAt = new DateTimeOffset(2026, 11, 6, 4, 0, 0, TimeSpan.Zero);
+                break;
+            case "open child":
+                period.PeriodType = PeriodType.Quarter;
+                db.EvaluationPeriods.Add(new EvaluationPeriod
+                {
+                    Id = Guid.NewGuid(),
+                    Code = "2026-10-CHILD",
+                    Name = "2026-10-CHILD",
+                    PeriodType = PeriodType.Month,
+                    ParentPeriodId = period.Id,
+                    StartDate = period.StartDate,
+                    EndDate = period.EndDate,
+                    Status = PeriodStatus.InReview,
+                });
+                break;
+            case "week":
+                period.PeriodType = PeriodType.Week;
+                break;
+            case "already locked":
+                period.Status = PeriodStatus.Locked;
+                break;
         }
-        var service = CreateService(db, scope, new RecordingNotifier());
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await db.SaveChangesAsync();
+        var statusBefore = period.Status;
+        var before = Snapshot(hn);
 
+        var refused = await Assert.ThrowsAnyAsync<AppException>(() =>
+            CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(period.Id, manager.Id));
+
+        Assert.Equal((409, errorCode), (refused.StatusCode, refused.ErrorCode));
+        Assert.Contains(named, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("RM-HL", refused.Message, StringComparison.Ordinal);
         db.ChangeTracker.Clear();
-        var storedPeriod = await db.EvaluationPeriods.SingleAsync();
-        Assert.Equal("LOCKED", result.PeriodStatus);
-        Assert.Equal(PeriodStatus.Locked, storedPeriod.Status);
-        Assert.Equal(storedPeriod.EndDate, storedPeriod.HardLockedThrough);
+        var stored = await db.EvaluationPeriods.SingleAsync(p => p.Id == period.Id);
+        Assert.Equal((statusBefore, (string?)null), (stored.Status, stored.RankingPolicySnapshotJson));
+        Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hn.Id)));
     }
 
     [Fact]
-    public async Task Finalize_RejectsClosedPeriod()
+    public async Task LockByHand_WithoutPermissionOrPeriod_IsRefused()
     {
         await using var db = CreateContext();
-        var (period, manager, _, _) = await SeedAsync(db, PerformanceEvaluationStatus.Final);
-        period.Status = PeriodStatus.Closed;
+        var (period, manager, _, _) = await SeedPublishedAsync(db);
+        var unauthorized = new EvaluationService(db, NullLogger<EvaluationService>.Instance,
+            new FakePermissionService(null, new UserPermissionDto("evaluation", "read", PermissionScopes.All)),
+            new PerformanceScoreCalculator(db, new PerformanceScoreFormula()), new RecordingNotifier(), time: new OctoberClock());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => unauthorized.LockPeriodAsync(period.Id, manager.Id));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            CreateService(db, PermissionScopes.Branch, new RecordingNotifier()).LockPeriodAsync(Guid.NewGuid(), manager.Id));
+        Assert.Equal(PeriodStatus.Open, (await db.EvaluationPeriods.AsNoTracking().SingleAsync()).Status);
+    }
+
+    private static async Task<(EvaluationPeriod Period, Employee Manager, PerformanceEvaluation Hn, PerformanceEvaluation Hl)>
+        SeedPublishedAsync(AppDbContext db)
+    {
+        var seeded = await SeedAsync(db, PerformanceEvaluationStatus.Final);
+        foreach (var evaluation in new[] { seeded.Hn, seeded.Hl })
+        {
+            evaluation.FinalTier = "A2";
+            evaluation.SnapshotJson = """{"Kind":"PUBLISHED"}""";
+        }
+
+        DowngradeTestData.Seed(db);
         await db.SaveChangesAsync();
-        var service = CreateService(db, PermissionScopes.All, new RecordingNotifier());
+        return seeded;
+    }
 
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+    // R07 (replaces the removed Branch-scoped finalize tests): a branch manager of CN-HN who sends CN-HL's department id
+    // to approve or send back gets 403/404, and the CN-HL evaluation is left exactly as it was.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ApproveOrReject_R07_OtherBranchDepartment_IsRefused_AndLeavesItUntouched(bool approve)
+    {
+        await using var db = CreateContext();
+        var (period, manager, _, hl) = await SeedAsync(db);
+        hl.Status = approve ? PerformanceEvaluationStatus.Submitted : PerformanceEvaluationStatus.Final;
+        hl.FinalTier = approve ? null : "A2";
+        DowngradeTestData.Seed(db);
+        await db.SaveChangesAsync();
+        var hlDepartmentId = (await db.Employees.SingleAsync(e => e.Id == hl.EmployeeId)).DepartmentId;
+        var before = Snapshot(hl);
+        var service = CreateService(db, PermissionScopes.Branch, new RecordingNotifier());
 
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal(ErrorCodes.Conflict, error.ErrorCode);
+        var refused = await Assert.ThrowsAnyAsync<AppException>(() => approve
+            ? service.ApproveDepartmentCalibrationAsync(hlDepartmentId, new ApproveDepartmentRankingRequestDto(period.Id), manager.Id)
+            : service.RejectDepartmentCalibrationAsync(hlDepartmentId, new RejectCalibrationRequestDto(period.Id, "Sai phạm vi"), manager.Id));
+
+        Assert.True(refused.StatusCode is 403 or 404, $"status {refused.StatusCode}");
         db.ChangeTracker.Clear();
-        Assert.Equal(PeriodStatus.Closed, (await db.EvaluationPeriods.SingleAsync()).Status);
+        Assert.Equal(before, Snapshot(await db.PerformanceEvaluations.SingleAsync(e => e.Id == hl.Id)));
     }
 
     private static AppDbContext CreateContext() => new(new DbContextOptionsBuilder<AppDbContext>()
@@ -186,7 +268,8 @@ public sealed class EvaluationBranchScopePublishFinalizeTests
         NullLogger<EvaluationService>.Instance,
         new FakePermissionService(null, new UserPermissionDto("evaluation", "finalize", scope, "EVALUATION_FINALIZE")),
         new PerformanceScoreCalculator(db, new PerformanceScoreFormula()),
-        notifier);
+        notifier,
+        time: new OctoberClock());
 
     private static (PerformanceEvaluationStatus, string?, DateTimeOffset?, string?, DateTimeOffset, string?, Guid?)
         Snapshot(PerformanceEvaluation evaluation) => (
@@ -243,5 +326,11 @@ public sealed class EvaluationBranchScopePublishFinalizeTests
             Comment = "Original comment",
             UpdatedAt = SeedTime,
         };
+    }
+
+    // N21: the clock sits inside the October window, before its auto-lock deadline.
+    private sealed class OctoberClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 11, 10, 2, 0, 0, TimeSpan.Zero);
     }
 }

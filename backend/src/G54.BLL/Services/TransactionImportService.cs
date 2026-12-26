@@ -1,10 +1,12 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Import.Parsing;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Common.Import.Template;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.TransactionImport;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
@@ -25,9 +27,11 @@ public sealed class TransactionImportService(
         "Kỳ đánh giá của ngày giao dịch đã bị khóa; mọi thay đổi phải thực hiện qua bút toán đảo (Reversal Entry) ở kỳ đang mở.";
 
 
-    public async Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, CancellationToken ct = default)
+    public async Task<ImportBatchDto> ImportAsync(
+        string fileName, Stream excel, Guid userId, ImportCoverageDto? coverage = null, CancellationToken ct = default)
     {
-        var (rows, fields) = ReadRows(excel);
+        await ImportBatchSupport.EnsureCoverageValidAsync(uow, coverage, clock.GetBusinessToday(), ct);
+        var (rows, fields) = ReadRows(excel, coverage);
         var importerEmployeeId = await ImportBatchSupport.ResolveEmployeeIdAsync(uow, userId, ct);
         var employees = await LoadEmployeesAsync(rows, ct);
         var products = await LoadProductCodesAsync(ct);
@@ -38,10 +42,13 @@ public sealed class TransactionImportService(
 
         // A concurrent import of the same codes can win the unique index between our read and our insert:
         // reload what exists and classify the rows again, once, instead of failing the whole request.
+        // Overlapping codes inserted in different orders can also deadlock; the aborted import is retried the same way,
+        // after a short random pause so imports aborted together do not collide again in lockstep.
+        // Npgsql's execution strategy wraps a transient failure in InvalidOperationException, so match on the SQLSTATE.
         for (var attempt = 0; ; attempt++)
         {
             var existing = await LoadExistingAsync(rows, ct);
-            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, rows, fields, employees, products, productKpis, lockedPeriods, hardLockedPeriods, existing);
+            var (batch, errors) = Build(fileName, importerEmployeeId ?? userId, coverage, rows, fields, employees, products, productKpis, lockedPeriods, hardLockedPeriods, existing);
             await uow.ImportBatches.AddAsync(batch, ct);
             try
             {
@@ -55,12 +62,19 @@ public sealed class TransactionImportService(
 
                 return ImportBatchSupport.ToDto(batch, errors);
             }
-            catch (DbUpdateException ex) when (attempt < 2 && PostgresConflict.IsUniqueViolation(ex))
+            catch (Exception ex) when (attempt < 4 && (PostgresConflict.IsUniqueViolation(ex) || PostgresConflict.IsDeadlock(ex)))
             {
                 ImportBatchSupport.Detach(uow, batch);
+                if (PostgresConflict.IsDeadlock(ex))
+                {
+                    await Task.Delay(Random.Shared.Next(50, 250), ct);
+                }
             }
         }
     }
+
+    public Task<IReadOnlyList<DepartmentOptionDto>> ListDepartmentsAsync(CancellationToken ct = default) =>
+        ImportBatchSupport.ListDepartmentsAsync(uow, ct);
 
     public Task<PagedResult<ImportBatchDto>> ListBatchesAsync(int page, int pageSize, CancellationToken ct = default) =>
         ImportBatchSupport.ListBatchesAsync(uow, ImportFileType.Transaction, page, pageSize, ct);
@@ -129,6 +143,7 @@ public sealed class TransactionImportService(
     private (ImportBatch Batch, List<ImportRowErrorDto> Errors) Build(
         string fileName,
         Guid userId,
+        ImportCoverageDto? coverage,
         List<Row> rows,
         FieldNames fields,
         Dictionary<string, EmployeeLookup> employees,
@@ -150,10 +165,18 @@ public sealed class TransactionImportService(
         };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var duplicates = 0;
+        var businessToday = clock.GetBusinessToday();
         foreach (var row in rows)
         {
             var error = Validate(row, fields, employees, products, productKpis[row.ProductCode]);
-            if (error is null && ImportBatchSupport.IsLocked(lockedPeriods, row.Date!.Value))
+
+            // KPI-CALC P3D-03: a row dated after the business date is rejected on its own; the other rows still import.
+            if (error is null && row.Date!.Value > businessToday)
+            {
+                error = (fields.TransactionDate, ErrorCodes.FutureTransactionDate,
+                    $"'{fields.TransactionDate}' ({row.Date.Value:dd/MM/yyyy}) sau ngày nghiệp vụ {businessToday:dd/MM/yyyy}; dòng này không được ghi nhận.");
+            }
+            else if (error is null && ImportBatchSupport.IsLocked(lockedPeriods, row.Date!.Value))
             {
                 error = (fields.TransactionDate, ImportBatchSupport.PeriodLockedCode, PeriodLockedMessage);
             }
@@ -214,7 +237,7 @@ public sealed class TransactionImportService(
             });
         }
 
-        ImportBatchSupport.Complete(batch, batch.Transactions.Count, duplicates, errors);
+        ImportBatchSupport.Complete(batch, batch.Transactions.Count, duplicates, errors, coverage);
         return (batch, errors);
     }
 
@@ -413,11 +436,12 @@ public sealed class TransactionImportService(
             (field, "REQUIRED_FIELD_MISSING", $"'{field}' là bắt buộc nhập.");
     }
 
-    private (List<Row> Rows, FieldNames Fields) ReadRows(Stream excel) => ImportBatchSupport.ReadRows(
+    private (List<Row> Rows, FieldNames Fields) ReadRows(Stream excel, ImportCoverageDto? coverage) => ImportBatchSupport.ReadRows(
         reader,
         excel,
         parameters.Value.ImportMaxRows,
         TransactionImportTemplateProvider.Template,
+        coverage,
         (sheet, headerIndex) =>
         {
             var template = TransactionImportTemplateProvider.Template;

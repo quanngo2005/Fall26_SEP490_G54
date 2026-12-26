@@ -19,7 +19,8 @@ public sealed record PersonalEvaluationCriteriaItemDto(
     string TargetDisplay = "—",
     string ActualDisplay = "—",
     decimal? CapPoints = null,
-    decimal? PreviousScore = null);
+    decimal? PreviousScore = null,
+    string? ScoreStatus = null);
 
 public sealed record PersonalEvaluationCriteriaGroupDto(
     Guid EvaluationProfileItemId,
@@ -61,7 +62,10 @@ public sealed record PersonalEvaluationViewDto(
     string PeriodStatus = "OPEN",
     bool IsStaticSnapshot = false,
     DateTimeOffset? NumbersPublishedAt = null,
-    int AppealWindowDays = 0);
+    int AppealWindowDays = 0,
+    bool IsPublished = false,
+    bool IsUnpublishedAtLock = false,
+    DateTimeOffset? AutoLockAt = null);
 
 public sealed record PersonalCriteriaLedgerItemDto(
     Guid Id,

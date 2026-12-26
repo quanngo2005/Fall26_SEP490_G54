@@ -11,7 +11,7 @@ public sealed record MyProgressCardDto(
     string Role,
     string CardTitle,
     DashboardPeriodInfoDto Period,
-    decimal CurrentRate,
+    decimal? CurrentRate,
     string PacingStatus,
     string PacingStatusLabel,
     decimal? ExpectedRateToday,

@@ -52,20 +52,22 @@ export class DepartmentDetailDrawerComponent extends LocalizedComponent {
   protected readonly hasMoreMembers = computed(() => this.members().length > PREVIEW_SIZE);
   protected readonly manager = computed(() => this.detail()?.manager ?? null);
 
-  protected readonly targetPercent = computed(() => {
-    const kpis = this.overview()?.performance.kpis;
-    if (kpis && kpis.length > 0) {
-      const avg = Math.round(
-        kpis.reduce((acc, k) => acc + (k.achievementPercent ?? 0), 0) / kpis.length,
-      );
-      if (avg > 0) return avg;
-    }
-    return 35;
+  /** Average achievement of the KPIs that have an actual; a KPI without one is left out, not counted as 0. */
+  protected readonly averageAchievement = computed(() => {
+    const percents = (this.overview()?.performance.kpis ?? [])
+      .map((kpi) => kpi.achievementPercent)
+      .filter((percent) => percent !== null);
+    return percents.length === 0
+      ? null
+      : Math.round(percents.reduce((sum, percent) => sum + percent, 0) / percents.length);
   });
 
-  protected readonly targetAssignedText = computed(() =>
-    this.i18n.translate('department.assignedTargetPercent', { percent: this.targetPercent() }),
-  );
+  protected readonly achievementText = computed(() => {
+    const percent = this.averageAchievement();
+    return percent === null
+      ? this.localization.department.averageAchievementNoData
+      : this.i18n.translate('department.averageAchievement', { percent });
+  });
 
   protected readonly targetTitle = computed(() =>
     this.i18n.translate('department.drawerTargetTitle', { period: this.periodName() }),
@@ -134,7 +136,7 @@ export class DepartmentDetailDrawerComponent extends LocalizedComponent {
   }
 
   protected periodName(): string {
-    return this.overview()?.period?.name ?? 'Q4/2026';
+    return this.overview()?.period?.name ?? '—';
   }
 
   protected viewAllText(): string {

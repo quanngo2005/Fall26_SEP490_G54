@@ -14,7 +14,7 @@
   } @else {
     <div class="track">
       <div class="fill" [style.width.%]="fillPercent()"></div>
-      @if (kind() === 'NORMAL') {
+      @if (kind() === 'NORMAL' && expectedPacePercent() !== null) {
         <div class="tick" [style.left.%]="tickPercent()" aria-hidden="true"></div>
       }
     </div>
@@ -22,7 +22,7 @@
       @if (kind() === 'BALANCE') {
         {{text.levelPrefix}} {{balanceLevelPercent() | appNumber: 1}}%
       } @else {
-        {{progressPercent() | appNumber: 1}}% · {{statusLabel()}}
+        {{progressPercent() === null ? '—' : (progressPercent() | appNumber: 1) + '%'}}
       }
     </span>
   }

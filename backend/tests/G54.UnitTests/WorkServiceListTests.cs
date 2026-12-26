@@ -1,4 +1,6 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Work;
 using G54.BLL.Services;
 using G54.DAL;
@@ -6,6 +8,7 @@ using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
@@ -108,7 +111,7 @@ public sealed class WorkServiceListTests : IDisposable
     }
 
     private WorkService Service(string? scope) =>
-        new(new UnitOfWork(_db), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(scope), new RecordingNotifier());
+        new(new UnitOfWork(_db), NullLogger<WorkService>.Instance, TimeProvider.System, new FakePermissionService(scope), new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
     private static WorkFilterDto Filter(Action<WorkFilterDto>? change = null)
     {
@@ -191,6 +194,25 @@ public sealed class WorkServiceListTests : IDisposable
     }
 
     // ----- Filters --------------------------------------------------------------------------
+
+    [Fact]
+    public async Task HideLongOverdue_LeavesOutWorksPastTheParameterAndKeepsWorksWithoutADeadline()
+    {
+        await SeedAsync();
+        var today = TimeProvider.System.GetBusinessToday();
+        (await AddWorkAsync("LATE-7", _member, WorkStatus.Overdue)).PlannedEndDate = today.AddDays(-7);
+        (await AddWorkAsync("LATE-8", _member, WorkStatus.Overdue)).PlannedEndDate = today.AddDays(-8);
+        await AddWorkAsync("NO-DATE", _member, WorkStatus.Overdue);
+        await _db.SaveChangesAsync();
+        var service = Service("All");
+
+        var all = await service.GetWorksAsync(_managerAccount.Id, Filter());
+        var recent = await service.GetWorksAsync(_managerAccount.Id, Filter(f => f.HideLongOverdue = true));
+
+        Assert.Equal(3, all.TotalCount);
+        Assert.Equal(["LATE-7", "NO-DATE"], recent.Items.Select(i => i.Code).Order());
+        Assert.Equal(2, recent.TotalCount);
+    }
 
     [Fact]
     public async Task FiltersByOneOrMoreStatuses_InAnyCasing()

@@ -51,7 +51,7 @@ public sealed partial class PerformanceDashboardService
         }
 
         var groups = scored
-            ? await BuildGroupsAsync(evaluation!, cancellationToken)
+            ? await BuildGroupsAsync(evaluation!, period.EndDate, cancellationToken)
             : [];
 
         return new PersonalPerformanceDashboardDto(
@@ -86,6 +86,7 @@ public sealed partial class PerformanceDashboardService
     /// </summary>
     private async Task<List<DashboardGroupDto>> BuildGroupsAsync(
         EvaluationRow evaluation,
+        DateOnly periodEnd,
         CancellationToken cancellationToken)
     {
         var items = await db.EvaluationProfileItems.AsNoTracking()
@@ -99,7 +100,7 @@ public sealed partial class PerformanceDashboardService
         // below pick it deterministically.
         var byKpi = contributions.OrderByDescending(c => c.TargetVersionSnapshot).ToLookup(c => c.KpiDefinitionId);
 
-        return EvaluationProfileTree.Build(items)
+        return EvaluationProfileTree.Build(items, periodEnd)
             .Select(root =>
             {
                 var kpis = EvaluationProfileTree.Leaves(root)

@@ -29,21 +29,40 @@ public sealed partial class MyDashboardService
         var calendarDays = new Dictionary<Guid, IReadOnlyList<DateOnly>>();
         var targets = await LoadSalesTargetsAsync(caller.EmployeeId, previous, calendarDays, cancellationToken);
         var actuals = await LoadSalesActualsAsync(caller.EmployeeId, previous, targets, cancellationToken);
-        var (profiles, profileWeights) = await LoadSalesProfileAsync(caller.JobPositionId, previous, cancellationToken);
+        var (profiles, profileWeights) = await LoadSalesProfileAsync(
+            caller.JobPositionId, previous, targets[period.Id], cancellationToken);
         var profile = profiles[period.Id];
-        var outstanding = await LoadSalesResultsAsync(caller.EmployeeId, period, null, cancellationToken);
+        var outstanding = await SalesResultReader.LoadAsync(db, [caller.EmployeeId], period.StartDate, period.EndDate, null, cancellationToken);
         var outstandingByKpi = outstanding.SelectMany(r => r.Kpis.Select(k => (k.Id, r.Result)))
             .ToLookup(r => r.Id, r => r.Result);
-        var dataDate = await db.ImportedTransactions.AsNoTracking().Where(t => t.TransactionDate <= today)
-            .MaxAsync(t => (DateOnly?)t.TransactionDate, cancellationToken);
-        var qualityDate = await db.ServiceRatings.AsNoTracking().Where(r => r.RatingDate <= today)
-            .MaxAsync(r => (DateOnly?)r.RatingDate, cancellationToken);
+        var marks = await KpiSourceMarks.LoadAsync(db.ImportBatches,
+            await DepartmentHierarchy.LoadAsync(db.Departments, cancellationToken), [caller.DepartmentId], cancellationToken);
         var ratings = await db.ServiceRatings.AsNoTracking()
             .Where(r => r.EmployeeId == caller.EmployeeId && r.RatingDate >= period.StartDate && r.RatingDate <= period.EndDate)
             .GroupBy(r => new { r.RatingDate, r.Score })
             .Select(g => new { g.Key.RatingDate, g.Key.Score, Count = g.Count() })
             .ToListAsync(cancellationToken);
         var days = await GetSalesWorkingDaysAsync(period, calendarDays, cancellationToken);
+        // Same rule as PeriodLockGuard: a month is final once any LOCKED or CLOSED period (month, quarter, year) holds it.
+        var firstMonth = previous[0].StartDate;
+        var lockedPeriods = await db.EvaluationPeriods.AsNoTracking()
+            .Where(p => (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed)
+                && p.StartDate <= period.EndDate && p.EndDate >= firstMonth)
+            .Select(p => new { p.StartDate, p.EndDate }).ToListAsync(cancellationToken);
+        bool IsClosed(EvaluationPeriod month) =>
+            lockedPeriods.Any(l => l.StartDate <= month.StartDate && l.EndDate >= month.EndDate);
+        var isFinal = IsClosed(period);
+        if (period.StartDate < today)
+        {
+            // A confirmed source without rows is a real 0; without the confirmation it stays "no data".
+            var requiredThrough = KpiSourceMarks.RequiredThrough(days, period.EndDate, today);
+            targets[period.Id] = targets[period.Id].Select(t => t with
+            {
+                EmptyMeansZero = t.Kpi.AggregationType == KpiAggregationType.Sum
+                    && marks.Check(t.Kpi, requiredThrough, isFinal).IsProven,
+            }).ToArray();
+        }
+
         // DAY/WEEK anchor on the latest working day up to today, so a weekend does not show an empty day.
         var anchor = days.Where(d => d <= today).DefaultIfEmpty(period.StartDate).Max();
         var monday = anchor.AddDays(-((int)anchor.DayOfWeek + 6) % 7);
@@ -61,6 +80,11 @@ public sealed partial class MyDashboardService
         var balances = await KpiBalanceSnapshotReader.LatestRevisions(db.KpiBalanceSnapshots.AsNoTracking()
                 .Where(s => s.EmployeeId == caller.EmployeeId && balanceIds.Contains(s.KpiDefinitionId) && closingDates.Contains(s.BusinessDate)))
             .ToDictionaryAsync(s => (s.KpiDefinitionId, s.BusinessDate), s => s.BalanceValue, cancellationToken);
+        var openingPlans = previous.Count > 1 && previous[^2].EndDate.AddDays(1) == period.StartDate
+            ? targets[previous[^2].Id].Where(t => t.Versions.Count > 0)
+                .GroupBy(t => t.Kpi.Id).ToDictionary(g => g.Key, g => g.First().Value)
+            : [];
+        var gapRatios = new Dictionary<Guid, decimal?>();
         var scopes = dateScopes.Select(scope =>
         {
             var distribution = new int[5];
@@ -69,23 +93,21 @@ public sealed partial class MyDashboardService
                 distribution[rating.Score - 1] += rating.Count;
             }
 
-            var yesterday = today.AddDays(-1);
-            var cutoff = scope.End < yesterday ? scope.End : yesterday;
-            return BuildSalesScope(scope, today, days, targets[period.Id], actuals, profile, outstandingByKpi,
-                settings, distribution, !dataDate.HasValue || dataDate < cutoff, !qualityDate.HasValue || qualityDate < cutoff,
-                balances, KpiBalanceSnapshotReader.ClosingDate(scope.End, balanceToday));
+            return BuildSalesScope(scope, period, today, days, targets[period.Id], actuals, profile, outstandingByKpi,
+                settings, distribution, marks, isFinal,
+                balances, KpiBalanceSnapshotReader.ClosingDate(scope.End, balanceToday), openingPlans, gapRatios);
         }).ToArray();
+        var priorities = RankSalesPriority(scopes[0].Kpis, gapRatios, profileWeights, period.FocusKpiIds);
+        var priorityByKpi = priorities.ToDictionary(p => p.KpiId);
+        scopes[0] = scopes[0] with
+        {
+            Kpis = scopes[0].Kpis.Select(k => priorityByKpi.TryGetValue(k.KpiId, out var priority)
+                ? k with { PriorityScore = RoundSales(priority.Score), PriorityMissing = priority.Missing }
+                : k).ToArray(),
+        };
 
-        // Same rule as PeriodLockGuard: a month is final once any LOCKED or CLOSED period (month, quarter, year) holds it.
-        var firstMonth = previous[0].StartDate;
-        var lockedPeriods = await db.EvaluationPeriods.AsNoTracking()
-            .Where(p => (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed)
-                && p.StartDate <= period.EndDate && p.EndDate >= firstMonth)
-            .Select(p => new { p.StartDate, p.EndDate }).ToListAsync(cancellationToken);
-        bool IsClosed(EvaluationPeriod month) =>
-            lockedPeriods.Any(l => l.StartDate <= month.StartDate && l.EndDate >= month.EndDate);
         var trend = previous.Select(p => new SalesTrendDto(p.Id, p.Code, p.StartDate,
-            RoundSales(CalculateSalesBusinessRate(BuildSalesRateParts(p, targets[p.Id], actuals, profiles[p.Id]))),
+            RoundSales(KpiBusinessRate.Rate(BuildSalesRateParts(p, targets[p.Id], actuals, profiles[p.Id]))),
             p.Id == period.Id, IsClosed(p))).ToArray();
         var (works, overdue, dueToday) = await LoadSalesWorksAsync(caller.EmployeeId, today, cancellationToken);
         var actions = outstanding.Where(r => r.Result.State != "IN_REVIEW")
@@ -108,18 +130,25 @@ public sealed partial class MyDashboardService
         var overview = new SalesOverviewDto(trend[^1].BusinessRate,
             month.Kpis.Any(k => k.IsPartial && k.AggregationType == "SUM" && k.Direction == "HIGHER_BETTER"),
             month.ExpectedRate, month.Kpis.Count,
-            month.Kpis.Count(k => k.Status == "AT_RISK"), month.Kpis.Count(k => k.Status == "SLOW"),
+            month.Kpis.Count(k => k.Status is KpiRiskStatus.AtRisk or KpiRiskStatus.NotMet),
+            month.Kpis.Count(k => k.Status == KpiRiskStatus.Slow),
             overdue, dueToday, actions.Count, waiting.InReviewCount + waiting.OpenAppealCount,
             BuildSalesRateParts(period, targets[period.Id], actuals, profile)
                 .Select(p => new SalesRatePartDto(p.Kpi.Id, p.Kpi.Name, RoundSales(p.Share), RoundSales(p.Rate), p.Excluded))
                 .ToArray(),
-            month.Kpis.Count(k => k.Status is "AT_RISK" or "SLOW" or "ON_TRACK" or "MET"),
-            month.Kpis.Count(k => k.Status == "NO_DATA"), month.Kpis.Count(k => k.Status == "NO_TARGET"),
-            RankSalesPriority(month.Kpis, profileWeights));
+            month.Kpis.Count(k => KpiRiskStatus.IsConcluded(k.Status)),
+            month.Kpis.Count(k => k.Status == KpiRiskStatus.NoData), month.Kpis.Count(k => k.Status == KpiRiskStatus.NoTarget),
+            priorities.Select(p => p.KpiId).ToArray())
+        {
+            ClosedBusinessRate = RoundSales(KpiBusinessRate.Rate(
+                BuildSalesRateParts(period, targets[period.Id], actuals, profile, today.AddDays(-1)))),
+            UnclassifiedKpiCount = month.Kpis.Count(k => k.Status == KpiRiskStatus.Unclassified),
+            IsPeriodEnded = today > period.EndDate,
+        };
 
         return new MySalesDashboardDto(await LoadSalesEmployeeAsync(caller, cancellationToken),
-            new SalesPeriodDto(period.Id, period.Code, period.Name, period.StartDate, period.EndDate, IsClosed(period)), today,
-            dataDate, qualityDate, overview, scopes, works, actions, waiting, trend);
+            new SalesPeriodDto(period.Id, period.Code, period.Name, period.StartDate, period.EndDate, isFinal), today,
+            marks.CoreBanking, marks.ServiceRating, overview, scopes, works, actions, waiting, trend);
     }
 
     public async Task<MySalesKpiDetailDto> GetSalesKpiAsync(
@@ -145,7 +174,7 @@ public sealed partial class MyDashboardService
             return new MySalesKpiDetailDto(kpiId, openWorks, [], feedback);
         }
 
-        var results = await LoadSalesResultsAsync(caller.EmployeeId, period, kpiId, cancellationToken);
+        var results = await SalesResultReader.LoadAsync(db, [caller.EmployeeId], period.StartDate, period.EndDate, kpiId, cancellationToken);
         return new MySalesKpiDetailDto(kpiId, openWorks, results.Take(50)
             .Select(r => r.Result with { Value = RoundSales(r.Result.Value) }).ToArray(), []);
     }
@@ -211,15 +240,18 @@ public sealed partial class MyDashboardService
         var quarters = await db.EvaluationPeriods.AsNoTracking()
             .Where(p => p.PeriodType == PeriodType.Quarter && parentIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         var periodIds = monthIds.Concat(quarters.Keys).ToArray();
-        var assignments = (await db.TargetAssignments.AsNoTracking()
-            .Where(t => t.EmployeeId == employeeId && t.Status == TargetAssignmentStatus.Active
+        var loaded = await db.TargetAssignments.AsNoTracking()
+            .Where(t => t.EmployeeId == employeeId
+                && (t.Status == TargetAssignmentStatus.Active || t.Status == TargetAssignmentStatus.Superseded)
                 && periodIds.Contains(t.EvaluationPeriodId))
-            .Include(t => t.KpiDefinition).OrderBy(t => t.Id).ToListAsync(ct)).ToLookup(t => t.EvaluationPeriodId);
+            .Include(t => t.KpiDefinition).OrderBy(t => t.Id).ToListAsync(ct);
+        var superseded = loaded.Where(t => t.Status == TargetAssignmentStatus.Superseded).ToDictionary(t => t.Id);
+        var assignments = loaded.Where(t => t.Status == TargetAssignmentStatus.Active).ToLookup(t => t.EvaluationPeriodId);
 
         var result = new Dictionary<Guid, SalesTarget[]>();
         foreach (var period in periods)
         {
-            var rows = assignments[period.Id].Select(t => new SalesTarget(t.KpiDefinition, t.TargetValue)).ToArray();
+            var rows = assignments[period.Id].Select(t => new SalesTarget(t.KpiDefinition, t.TargetValue, TargetVersionChain.Of(t, superseded))).ToArray();
             if (rows.Length == 0 && period.ParentPeriodId is Guid parentId && quarters.TryGetValue(parentId, out var quarter)
                 && assignments.Contains(parentId))
             {
@@ -228,8 +260,17 @@ public sealed partial class MyDashboardService
                 if (quarterDays.Count > 0)
                 {
                     var ratio = (decimal)monthDays.Count / quarterDays.Count;
-                    rows = assignments[parentId].Select(t => new SalesTarget(t.KpiDefinition,
-                        Math.Round(t.TargetValue * ratio, 4, MidpointRounding.AwayFromZero))).ToArray();
+                    rows = assignments[parentId].Select(t =>
+                    {
+                        // Only a volume is split over the quarter; a threshold or a balance keeps its value and has no month plan.
+                        if (t.KpiDefinition.AggregationType != KpiAggregationType.Sum)
+                        {
+                            return new SalesTarget(t.KpiDefinition, t.TargetValue, []);
+                        }
+
+                        var value = Math.Round(t.TargetValue * ratio, 4, MidpointRounding.AwayFromZero);
+                        return new SalesTarget(t.KpiDefinition, value, [new KpiTargetVersion(period.StartDate, value)]);
+                    }).ToArray();
                 }
             }
 
@@ -256,7 +297,8 @@ public sealed partial class MyDashboardService
     {
         // Like CalculateRateForPeriodAsync: every valid reading of the caller for the KPI counts, whichever target
         // (month or quarter) it was recorded against.
-        var kpiIds = targets.Values.SelectMany(t => t).Select(t => t.Kpi.Id).Distinct().ToArray();
+        var kpis = targets.Values.SelectMany(t => t).Select(t => t.Kpi).DistinctBy(k => k.Id).ToArray();
+        var kpiIds = kpis.Where(k => !ServiceRatingKpi.ReadsRatings(k)).Select(k => k.Id).ToArray();
         var start = periods[0].StartDate;
         var end = periods[^1].EndDate;
         var rows = await db.ActualProgresses.AsNoTracking()
@@ -264,265 +306,257 @@ public sealed partial class MyDashboardService
                 && a.ProgressDate >= start && a.ProgressDate <= end
                 && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId))
             .Select(a => new SalesActual(a.TargetAssignmentId, a.TargetAssignment.KpiDefinitionId,
-                a.ProgressDate, a.Value, a.Denominator)).ToListAsync(ct);
-        return rows.ToLookup(a => a.KpiId);
+                a.ProgressDate, a.Value, a.Denominator)
+            { Id = a.Id }).ToListAsync(ct);
+
+        // Rating KPIs are read from the ratings, never from the ledger, as in the official score (P3D-08).
+        var ratedKpis = kpis.Where(ServiceRatingKpi.ReadsRatings).ToArray();
+        if (ratedKpis.Length > 0)
+        {
+            var ratings = await ServiceRatingKpi.ReadDaysAsync(db.ServiceRatings
+                .Where(r => r.EmployeeId == employeeId && r.RatingDate >= start && r.RatingDate <= end), ct);
+            rows.AddRange(ratings.SelectMany(day => ratedKpis.Select(k =>
+                new SalesActual(Guid.Empty, k.Id, day.Date, day.ValueOf(k), day.Count))));
+        }
+
+        // EX06B: attach the CIFs of eBank / Auto Saving rows so every scope rebuilds its own distinct set.
+        var distinctKpis = targets.Values.SelectMany(t => t).Where(t => KpiDistinctCustomerReader.Applies(t.Kpi)).Select(t => t.Kpi.Id).ToHashSet();
+        var cifs = await KpiDistinctCustomerReader.LoadAsync(db.WorkResultItems,
+            rows.Where(a => distinctKpis.Contains(a.KpiId)).Select(a => new DistinctProgressRow(a.Id, employeeId, a.Value)).ToList(), ct);
+        return rows.Select(a => cifs.TryGetValue(a.Id, out var c) ? a with { Cifs = c } : a).ToLookup(a => a.KpiId);
     }
 
     /// <summary>
     /// KPI leaves by period and their weights in the selected period's whole profile: root group weight times
-    /// the share inside that group (<see cref="EvaluationProfileTree.LeafShares"/>).
+    /// the share inside that group (<see cref="EvaluationProfileTree.LeafShares"/>). A KPI assigned with target 0 is not
+    /// applicable and leaves its share to its group (P5X-02), as in the official score.
     /// </summary>
     private async Task<(Dictionary<Guid, Dictionary<Guid, EvaluationProfileItem>> Leaves, Dictionary<Guid, decimal> ProfileWeights)>
-        LoadSalesProfileAsync(Guid jobPositionId, List<EvaluationPeriod> periods, CancellationToken ct)
+        LoadSalesProfileAsync(Guid jobPositionId, List<EvaluationPeriod> periods, SalesTarget[] selectedTargets, CancellationToken ct)
     {
         var start = periods[0].StartDate;
         var selected = periods[^1];
         var profiles = await db.EvaluationProfiles.AsNoTracking()
             .Include(p => p.EvaluationProfileItems).ThenInclude(i => i.KpiDefinition)
             .Where(p => p.JobPositionId == jobPositionId && (p.Status == EvaluationProfileStatus.Active
-                    || (p.Status == EvaluationProfileStatus.Inactive && p.ApprovedAt != null))
+                    || p.Status == EvaluationProfileStatus.Inactive) && p.ApprovedAt != null
                 && p.EffectiveFrom <= selected.EndDate && (p.EffectiveTo == null || p.EffectiveTo >= start))
             .OrderByDescending(p => p.EffectiveFrom).ThenByDescending(p => p.Version).ThenBy(p => p.Id)
             .ToListAsync(ct);
         var itemsByPeriod = periods.ToDictionary(period => period.Id, period => profiles
-            .Where(p => p.EffectiveFrom <= period.EndDate && (p.EffectiveTo == null || p.EffectiveTo >= period.StartDate))
-            .OrderByDescending(p => p.EffectiveFrom <= period.StartDate)
-            .FirstOrDefault()?.EvaluationProfileItems ?? []);
+            .FirstOrDefault(p => EvaluationProfileSelection.IsUsable(p, period))?.EvaluationProfileItems ?? []);
         var leaves = itemsByPeriod.ToDictionary(x => x.Key, x => x.Value
             .Where(i => i.KpiDefinitionId != null)
             .OrderBy(i => i.DisplayOrder).ThenBy(i => i.Id)
             .GroupBy(i => i.KpiDefinitionId!.Value).ToDictionary(g => g.Key, g => g.First()));
-        var profileWeights = new Dictionary<Guid, decimal>();
-        foreach (var root in EvaluationProfileTree.Build(itemsByPeriod[selected.Id]))
-        {
-            foreach (var (kpiId, share) in EvaluationProfileTree.LeafShares(root))
-            {
-                profileWeights.TryAdd(kpiId, root.Item.WeightPercent * share / 100m);
-            }
-        }
-
-        return (leaves, profileWeights);
+        var notApplicable = selectedTargets.Where(t => !KpiRiskClassifier.IsTargetValid(t.Kpi.Direction, t.Value))
+            .Select(t => t.Kpi.Id).ToHashSet();
+        return (leaves, EvaluationProfileTree.ProfileWeights(itemsByPeriod[selected.Id], selected.EndDate, notApplicable));
     }
 
     private static SalesScopeDto BuildSalesScope(
-        SalesDateScope scope, DateOnly today, IReadOnlyList<DateOnly> monthDays, IReadOnlyList<SalesTarget> targets,
+        SalesDateScope scope, EvaluationPeriod period, DateOnly today, IReadOnlyList<DateOnly> monthDays, IReadOnlyList<SalesTarget> targets,
         ILookup<Guid, SalesActual> actuals, Dictionary<Guid, EvaluationProfileItem> profile,
         ILookup<Guid, SalesResultDto> outstanding, SystemParametersOptions settings, int[] ratingDistribution,
-        bool corePartial, bool qualityPartial, Dictionary<(Guid, DateOnly), decimal> balances, DateOnly balanceDate)
+        KpiSourceMarks marks, bool isFinal, Dictionary<(Guid, DateOnly), decimal> balances, DateOnly balanceDate,
+        Dictionary<Guid, decimal> openingPlans, Dictionary<Guid, decimal?> gapRatios)
     {
-        var days = monthDays.Where(d => d >= scope.Start && d <= scope.End).ToArray();
-        var elapsed = days.Count(d => d <= today);
-        var remaining = days.Length - elapsed;
-        decimal? expected = days.Length == 0 ? null : elapsed * 100m / days.Length;
+        var isMonth = scope.Name == "MONTH";
+        var periodClosed = period.Status == PeriodStatus.Closed;
+        var fullClock = KpiPeriodClock.At(monthDays, scope.Start, scope.End, today);
+        var requiredThrough = KpiSourceMarks.RequiredThrough(monthDays, scope.End, today);
+        // A balance is judged on the month in every scope: the week and the day have no closing plan of their own.
+        var balanceClock = KpiPeriodClock.At(monthDays, period.StartDate, period.EndDate,
+            today > period.EndDate || scope.End >= today ? today : scope.End.AddDays(1));
+        DateOnly ClosedEnd(DateOnly cutoffDay) => scope.End < cutoffDay ? scope.End : cutoffDay.AddDays(-1);
         var rows = targets.OrderBy(t => profile.GetValueOrDefault(t.Kpi.Id)?.DisplayOrder ?? int.MaxValue)
             .ThenBy(t => t.Kpi.Code, StringComparer.Ordinal)
             .Select(t =>
             {
                 var kpi = t.Kpi;
+                // A late source is judged on the last day it is complete, so actual and E stay on the same date.
+                var source = marks.Check(kpi, requiredThrough, isFinal);
+                var cutoffDay = source.CutoffDay(scope.Start, today);
+                var clock = cutoffDay == today ? fullClock : KpiPeriodClock.At(monthDays, scope.Start, scope.End, cutoffDay);
+                var closedEnd = ClosedEnd(cutoffDay);
                 var isSum = kpi.AggregationType == KpiAggregationType.Sum;
-                var target = isSum && scope.Name != "MONTH"
-                    ? monthDays.Count == 0 ? 0m : t.Value * days.Length / monthDays.Count
+                var target = isSum && !isMonth
+                    ? monthDays.Count == 0 ? 0m : t.Value * clock.TotalDays / monthDays.Count
                     : t.Value;
                 var isBalance = kpi.AggregationType == KpiAggregationType.Balance;
                 var (actual, samples) = isBalance
                     ? (balances.TryGetValue((kpi.Id, balanceDate), out var balance) ? (decimal?)balance : null, (decimal?)null)
-                    : AggregateSalesActual(t, actuals, scope.Start, scope.End);
+                    : AggregateSalesActual(t, actuals, scope.Start, scope.End, periodClosed);
+                var (closedActual, closedSamples) = isBalance ? (actual, null)
+                    : AggregateSalesActual(t, actuals, scope.Start, closedEnd, periodClosed);
+                if (isSum && closedActual is null && actual.HasValue
+                    && !actuals[kpi.Id].Any(a => a.Date >= scope.Start && a.Date <= closedEnd))
+                {
+                    closedActual = 0m;
+                }
+
+                var opening = isBalance && openingPlans.TryGetValue(kpi.Id, out var plan) ? plan : (decimal?)null;
+                var input = new KpiRiskInput(target, closedActual,
+                    SalesExpected(t, target, isMonth, clock, balanceClock, opening, monthDays, cutoffDay),
+                    isBalance ? balanceClock : clock, opening, closedSamples, scope.End);
+                var risk = KpiRiskClassifier.Classify(kpi, input, settings);
+                if (risk.Status == KpiRiskStatus.NoData && actual.HasValue)
+                {
+                    // The only readings are from today, which is not closed yet.
+                    risk = new KpiRiskResult(KpiRiskStatus.Unclassified, Reason: KpiRiskReason.NoClosedDay);
+                }
+
+                risk = source.Apply(kpi, risk);
+                if (isMonth)
+                {
+                    gapRatios[kpi.Id] = risk.GapRatio;
+                }
+
                 // Only volume KPIs have a percentage; quality, ratio and lower-is-better KPIs compare the value with the target.
-                var rate = SupportsSalesPacing(kpi) ? AchievementSalesRate(kpi, actual, target) : null;
-                var gap = SalesGap(kpi.Direction, target, actual);
-                var pace = SupportsSalesPacing(kpi) && gap > 0m && remaining > 0 ? gap / remaining : null;
+                var rate = KpiBusinessRate.IsVolume(kpi) ? KpiBusinessRate.Achievement(kpi, actual, target) : null;
+                var gap = KpiBusinessRate.Gap(kpi.Direction, target, actual);
+                // Nothing is required any more once the latest total reaches the target.
+                var pace = KpiBusinessRate.IsVolume(kpi) && gap > 0m && source.Reason is null ? KpiForecastCalculator.Pace(input) : new KpiPace(null, null, null);
+                var forecast = !isMonth ? null
+                    : source.Reason is string reason && KpiRiskPolicy.For(kpi.Code, settings).SupportsForecast
+                        ? new KpiForecast(null, null, null, false, reason)
+                        : KpiForecastCalculator.Forecast(kpi, input, settings);
                 var serviceRating = kpi.DataSource == KpiDataSource.ServiceRating;
                 var pending = outstanding[kpi.Id].Where(r => r.State == "IN_REVIEW").ToArray();
                 var returned = outstanding[kpi.Id].Where(r => r.State != "IN_REVIEW").ToArray();
                 return new SalesKpiDto(kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(),
                     serviceRating ? "SERVICE_RATING" : "CORE_BANKING",
                     RoundSales(profile.GetValueOrDefault(kpi.Id)?.WeightPercent), RoundSales(target)!.Value,
-                    isBalance ? actual : RoundSales(actual), RoundSales(rate), RoundSales(gap), RoundSales(pace),
+                    isBalance ? actual : RoundSales(actual), RoundSales(rate), RoundSales(gap), RoundSales(pace.Required),
                     isBalance ? null : serviceRating ? ratingDistribution.Sum() : isSum ? null : RoundSales(samples),
-                    kpi.Direction.ToEnumString(), SalesStatus(kpi, target, actual, rate, expected, settings),
-                    isBalance ? !actual.HasValue : serviceRating ? qualityPartial : corePartial,
+                    kpi.Direction.ToEnumString(), risk.Status,
+                    isBalance ? !actual.HasValue : source.Reason is not null,
                     serviceRating ? ratingDistribution : null,
                     pending.Length, pending.Any(r => r.Value.HasValue) ? RoundSales(pending.Sum(r => r.Value)) : null,
-                    returned.Length, returned.Any(r => r.Value.HasValue) ? RoundSales(returned.Sum(r => r.Value)) : null);
+                    returned.Length, returned.Any(r => r.Value.HasValue) ? RoundSales(returned.Sum(r => r.Value)) : null)
+                {
+                    ClosedActual = RoundSales(closedActual),
+                    Expected = RoundExpected(input.Expected),
+                    AdherenceRate = RoundSales(risk.Adherence),
+                    PaceGap = source.Reason == KpiRiskReason.SourceUnknown ? null : RoundExpected(closedActual - input.Expected),
+                    SourceCompleteThrough = source.CompleteThrough,
+                    StatusReason = risk.Reason,
+                    IsLowSample = KpiRiskPolicy.For(kpi.Code, settings).IsLowSample(closedSamples),
+                    CurrentDailyPace = RoundSales(pace.Current),
+                    PaceIncreaseRate = RoundSales(pace.IncreasePercent),
+                    Forecast = forecast is null ? null : new SalesForecastDto(RoundSales(forecast.Value), RoundSales(forecast.Rate),
+                        RoundSales(forecast.Shortfall), forecast.IsHigh, forecast.Reason),
+                };
             }).ToArray();
-        return new SalesScopeDto(scope.Name, scope.Start, scope.End, days.Length, elapsed, remaining, RoundSales(expected), rows);
+        return new SalesScopeDto(scope.Name, scope.Start, scope.End, fullClock.TotalDays, fullClock.ClosedDays, fullClock.RemainingDays,
+            RoundSales(fullClock.ClosedShare * 100m), rows)
+        {
+            ClosedThrough = monthDays.Where(d => d >= scope.Start && d <= ClosedEnd(today)).Select(d => (DateOnly?)d).LastOrDefault(),
+        };
+    }
+
+    /// <summary>E of the scope at the closed cutoff: the month plan, its path for a balance, or the week/day reference share.</summary>
+    private static decimal? SalesExpected(
+        SalesTarget target, decimal scopeTarget, bool isMonth, KpiPeriodClock clock, KpiPeriodClock balanceClock, decimal? opening,
+        IReadOnlyList<DateOnly> monthDays, DateOnly today)
+    {
+        if (target.Kpi.AggregationType == KpiAggregationType.Balance)
+        {
+            return target.Versions.Count == 0 ? null : KpiExpectedProgress.ForBalance(opening, scopeTarget, balanceClock.ClosedShare);
+        }
+
+        if (!KpiBusinessRate.IsVolume(target.Kpi) || scopeTarget <= 0m)
+        {
+            return null;
+        }
+
+        return clock.Phase == KpiPeriodPhase.Ended ? scopeTarget
+            : isMonth ? KpiExpectedProgress.ForMonth(target.Versions, monthDays, today)
+            : scopeTarget * clock.ClosedShare;
     }
 
     private static (decimal? Actual, decimal? Samples) AggregateSalesActual(
-        SalesTarget target, ILookup<Guid, SalesActual> actuals, DateOnly start, DateOnly end)
+        SalesTarget target, ILookup<Guid, SalesActual> actuals, DateOnly start, DateOnly end, bool periodClosed)
     {
         var rows = actuals[target.Kpi.Id].Where(a => a.Date >= start && a.Date <= end).ToArray();
         if (rows.Length == 0)
         {
-            return (null, null);
+            return (target.EmptyMeansZero ? 0m : null, null);
         }
 
-        var sum = rows.Sum(a => a.Value);
+        if (KpiDistinctCustomerReader.Applies(target.Kpi))
+        {
+            var distinct = rows.Select(a => new DistinctProgressRow(a.Id, Guid.Empty, a.Value)).ToList();
+            var cifs = rows.Where(a => a.Cifs is not null).ToDictionary(a => a.Id, a => a.Cifs!);
+            return (KpiDistinctCustomerReader.Count(distinct, cifs, periodClosed).Actual.Actual, rows.Length);
+        }
+
+        // KPI-CALC Phase 4D: SUM, AVG and RATIO come from the shared calculator.
+        var shared = KpiActualCalculator.Aggregate(target.Kpi.AggregationType, target.Kpi.Unit,
+            rows.Select(a => new KpiActualRow(a.Value, a.Denominator)).ToArray());
         if (target.Kpi.AggregationType == KpiAggregationType.Avg)
         {
-            var observations = rows.Sum(a => a.Denominator ?? 1m);
-            return (observations > 0m ? sum / observations : null, observations);
+            return (shared.Actual, rows.Sum(a => a.Denominator ?? 1m));
         }
 
         var denominator = rows.Sum(a => a.Denominator ?? 0m);
         var hasDenominator = rows.Any(a => a.Denominator.HasValue);
         decimal? actual = target.Kpi.AggregationType switch
         {
-            KpiAggregationType.Ratio => PerformanceScoreFormula.ResolveActual(
-                target.Kpi.AggregationType, target.Kpi.Unit, sum, denominator),
+            KpiAggregationType.Ratio => shared.Actual,
             KpiAggregationType.NoAggregation => rows.OrderByDescending(a => a.Date).ThenBy(a => a.AssignmentId)
                 .ThenByDescending(a => a.Value).First().Value,
-            _ => sum,
+            _ => rows.Sum(a => a.Value),
         };
         return (actual, hasDenominator ? denominator : rows.Length);
     }
 
-    /// <summary>
-    /// Every KPI of the period with its share in the business rate. Only volume KPIs with a target and data count;
-    /// the others are listed with the reason they are left out. Weights come from the evaluation profile
-    /// (equal weights when missing) and are normalised over the counted KPIs; no achievement cap is applied.
-    /// </summary>
-    private static SalesRatePart[] BuildSalesRateParts(
+    /// <summary>Every KPI of the period in display order with its share in the business rate (<see cref="KpiBusinessRate"/>).</summary>
+    private static KpiRatePart[] BuildSalesRateParts(
         EvaluationPeriod period, IReadOnlyList<SalesTarget> targets, ILookup<Guid, SalesActual> actuals,
-        Dictionary<Guid, EvaluationProfileItem> profile)
+        Dictionary<Guid, EvaluationProfileItem> profile, DateOnly? until = null)
     {
-        var parts = targets.OrderBy(t => profile.GetValueOrDefault(t.Kpi.Id)?.DisplayOrder ?? int.MaxValue)
+        var end = until < period.EndDate ? until.Value : period.EndDate;
+        return KpiBusinessRate.Parts(targets.OrderBy(t => profile.GetValueOrDefault(t.Kpi.Id)?.DisplayOrder ?? int.MaxValue)
             .ThenBy(t => t.Kpi.Code, StringComparer.Ordinal)
-            .Select(t =>
-            {
-                if (!SupportsSalesPacing(t.Kpi))
-                {
-                    return new SalesRatePart(t.Kpi, null, null, null, "NOT_VOLUME");
-                }
-
-                if (!IsSalesTargetValid(t.Kpi.Direction, t.Value))
-                {
-                    return new SalesRatePart(t.Kpi, null, null, null, "NO_TARGET");
-                }
-
-                var rate = AchievementSalesRate(t.Kpi, AggregateSalesActual(t, actuals, period.StartDate, period.EndDate).Actual, t.Value);
-                return new SalesRatePart(t.Kpi, rate, profile.GetValueOrDefault(t.Kpi.Id)?.WeightPercent, null,
-                    rate.HasValue ? null : "NO_DATA");
-            }).ToArray();
-        var counted = parts.Where(p => p.Excluded is null).ToArray();
-        if (counted.Length == 0)
-        {
-            return parts;
-        }
-
-        var equalWeight = 100m / counted.Length;
-        var totalWeight = counted.Sum(p => p.Weight ?? equalWeight);
-        return parts.Select(p => p.Excluded is null
-            ? p with { Share = totalWeight > 0m ? (p.Weight ?? equalWeight) * 100m / totalWeight : 100m / counted.Length }
-            : p).ToArray();
+            .Select(t => new KpiRateInput(t.Kpi, t.Value,
+                AggregateSalesActual(t, actuals, period.StartDate, end, period.Status == PeriodStatus.Closed).Actual,
+                profile.GetValueOrDefault(t.Kpi.Id)?.WeightPercent)));
     }
 
-    private static decimal? CalculateSalesBusinessRate(IReadOnlyList<SalesRatePart> parts)
-    {
-        var counted = parts.Where(p => p.Excluded is null).ToArray();
-        return counted.Length == 0 ? null : counted.Sum(p => p.Rate!.Value * p.Share!.Value) / 100m;
-    }
-
-    /// <summary>
-    /// Distance to the threshold in the KPI's unit (percentage points for % KPIs), 0 once met: the shortfall for
-    /// higher-is-better, the excess for lower-is-better and the absolute difference for on-target KPIs.
-    /// </summary>
-    private static decimal? SalesGap(KpiDirection direction, decimal target, decimal? actual) =>
-        !actual.HasValue || !IsSalesTargetValid(direction, target) ? null : direction switch
-        {
-            KpiDirection.LowerBetter => Math.Max(0m, actual.Value - target),
-            KpiDirection.OnTarget => Math.Abs(actual.Value - target),
-            _ => Math.Max(0m, target - actual.Value),
-        };
-
-    private static bool SupportsSalesPacing(KpiDefinition kpi) =>
-        kpi.AggregationType == KpiAggregationType.Sum && kpi.Direction == KpiDirection.HigherBetter;
-
-    private static bool IsSalesTargetValid(KpiDirection direction, decimal target) =>
-        direction == KpiDirection.LowerBetter ? target >= 0m : target > 0m;
-
-    private static decimal? AchievementSalesRate(KpiDefinition kpi, decimal? actual, decimal target) =>
-        actual.HasValue && IsSalesTargetValid(kpi.Direction, target)
-            ? PerformanceScoreFormula.AchievementPercent(kpi.Direction, kpi.Unit, actual.Value, target)
-            : null;
+    /// <summary>Four decimals: rounding the plan of a small count to two would shift the shown percentage.</summary>
+    private static decimal? RoundExpected(decimal? value) =>
+        value.HasValue ? Math.Round(value.Value, 4, MidpointRounding.AwayFromZero) : null;
 
     private static decimal? RoundSales(decimal? value) =>
         value.HasValue ? Math.Round(value.Value, 2, MidpointRounding.AwayFromZero) : null;
 
-    private static string SalesStatus(KpiDefinition kpi, decimal target, decimal? actual, decimal? rate, decimal? expected,
-        SystemParametersOptions settings)
-    {
-        if (!IsSalesTargetValid(kpi.Direction, target))
-        {
-            return "NO_TARGET";
-        }
-
-        if (!actual.HasValue)
-        {
-            return "NO_DATA";
-        }
-
-        if (kpi.Direction == KpiDirection.LowerBetter)
-        {
-            return actual.Value <= target ? "MET" : "AT_RISK";
-        }
-
-        if (!SupportsSalesPacing(kpi))
-        {
-            var miss = kpi.Direction == KpiDirection.OnTarget ? Math.Abs(actual.Value - target) : target - actual.Value;
-            return miss <= 0m ? "MET" : miss <= settings.PersonalQualityTolerance ? "SLOW" : "AT_RISK";
-        }
-
-        if (rate >= 100m)
-        {
-            return "MET";
-        }
-
-        if (rate >= expected * settings.PersonalOnTrackPercent / 100m)
-        {
-            return "ON_TRACK";
-        }
-
-        return rate >= expected * settings.PersonalSlowPercent / 100m ? "SLOW" : "AT_RISK";
-    }
-
     /// <summary>
-    /// Orders the AT_RISK and SLOW KPIs (BR-07, 18/12/2026): AT_RISK first, then larger adverse gap relative to the
-    /// target (the gap is already oriented by direction), then higher weight in the whole evaluation profile, then KPI
-    /// code. Ranking only: statuses and scores are unchanged. A criterion some KPIs of a tie lack (no target, KPI not
-    /// in the profile) is skipped for that tie.
+    /// Orders the KPIs that need attention (<see cref="KpiPriorityRanker"/>). A period without a focus list leaves the focus
+    /// unknown, which is not the same as "not in focus".
     /// </summary>
-    internal static IReadOnlyList<Guid> RankSalesPriority(
-        IEnumerable<SalesKpiDto> kpis, IReadOnlyDictionary<Guid, decimal> profileWeights)
+    private static IReadOnlyList<KpiPriority> RankSalesPriority(
+        IReadOnlyList<SalesKpiDto> kpis, Dictionary<Guid, decimal?> gapRatios,
+        Dictionary<Guid, decimal> profileWeights, string? focusKpiIds)
     {
-        Func<SalesKpiDto, decimal?>[] criteria =
-        [
-            k => k.Status == "AT_RISK" ? 1m : 0m,
-            k => k.Gap is decimal gap && k.Target != 0m ? gap / Math.Abs(k.Target) : null,
-            k => profileWeights.TryGetValue(k.KpiId, out var weight) ? weight : null,
-        ];
-        return RankSalesTie(kpis.Where(k => k.Status is "AT_RISK" or "SLOW").ToList(), criteria, 0)
-            .Select(k => k.KpiId).ToArray();
+        var weights = KpiPriorityRanker.Normalize(profileWeights);
+        var focus = focusKpiIds is null ? null : EvaluationPeriodService.ParseFocusKpiIds(focusKpiIds);
+        return KpiPriorityRanker.Rank(kpis.Select(k => new KpiPriorityCandidate(k.KpiId, k.Code, k.Status,
+            gapRatios.GetValueOrDefault(k.KpiId), weights.TryGetValue(k.KpiId, out var weight) ? weight : null, focus?.Contains(k.KpiId))));
     }
 
-    private static IEnumerable<SalesKpiDto> RankSalesTie(
-        List<SalesKpiDto> tie, Func<SalesKpiDto, decimal?>[] criteria, int index)
+    private sealed record SalesTarget(KpiDefinition Kpi, decimal Value, IReadOnlyList<KpiTargetVersion> Versions)
     {
-        if (tie.Count <= 1 || index == criteria.Length)
-        {
-            return tie.OrderBy(k => k.Code, StringComparer.Ordinal);
-        }
-
-        var criterion = criteria[index];
-        return tie.Any(k => criterion(k) is null)
-            ? RankSalesTie(tie, criteria, index + 1)
-            : tie.GroupBy(k => criterion(k)!.Value).OrderByDescending(g => g.Key)
-                .SelectMany(g => RankSalesTie(g.ToList(), criteria, index + 1));
+        /// <summary>The source is confirmed complete, so no reading means 0 instead of "no data".</summary>
+        public bool EmptyMeansZero { get; init; }
     }
 
-    private sealed record SalesTarget(KpiDefinition Kpi, decimal Value);
-    private sealed record SalesRatePart(KpiDefinition Kpi, decimal? Rate, decimal? Weight, decimal? Share, string? Excluded);
-    private sealed record SalesActual(Guid AssignmentId, Guid KpiId, DateOnly Date, decimal Value, decimal? Denominator);
+    private sealed record SalesActual(Guid AssignmentId, Guid KpiId, DateOnly Date, decimal Value, decimal? Denominator)
+    {
+        public Guid Id { get; init; }
+
+        public ProgressCifs? Cifs { get; init; }
+    }
     private sealed record SalesDateScope(string Name, DateOnly Start, DateOnly End);
 
 
@@ -533,8 +567,9 @@ public sealed partial class MyDashboardService
     private async Task<(SalesWorkDto[] Works, int Overdue, int DueToday)> LoadSalesWorksAsync(
         Guid employeeId, DateOnly today, CancellationToken ct)
     {
+        var oldest = today.AddDays(-parameters.Value.DashboardOverdueMaxDays);
         var due = OpenSalesWorks(employeeId)
-            .Where(w => w.Status != WorkStatus.Submitted && w.PlannedEndDate <= today)
+            .Where(w => w.Status != WorkStatus.Submitted && w.PlannedEndDate <= today && w.PlannedEndDate >= oldest)
             .Select(w => new { Work = w, Overdue = w.PlannedEndDate < today || w.Status == WorkStatus.Overdue });
         var counts = await due.GroupBy(w => w.Overdue)
             .Select(g => new { Overdue = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Overdue, g => g.Count, ct);
@@ -558,72 +593,4 @@ public sealed partial class MyDashboardService
             w.Kpi?.KpiDefinitionId, w.Kpi?.Name, RoundSales(w.TargetValue), w.PlannedEndDate!.Value,
             w.Overdue ? "OVERDUE" : "TODAY")).ToArray(), counts.GetValueOrDefault(true), counts.GetValueOrDefault(false));
     }
-
-    private async Task<SalesOutstanding[]> LoadSalesResultsAsync(
-        Guid employeeId, EvaluationPeriod period, Guid? kpiId, CancellationToken ct)
-    {
-        var from = new DateTimeOffset(period.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var until = new DateTimeOffset(period.EndDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-        var mine = db.ResultSubmissions.AsNoTracking()
-            .Where(s => s.SubmitterEmployeeId == employeeId && s.Status != SubmissionStatus.Draft);
-        var query = mine.Where(s => s.Work.AssigneeEmployeeId == employeeId
-            && s.SubmittedAt >= from && s.SubmittedAt <= until
-            && !mine.Any(newer => newer.WorkId == s.WorkId && newer.SubmissionNo > s.SubmissionNo)
-            && db.WorkTypeKpis.Any(k => k.WorkTypeId == s.Work.WorkTypeId && (kpiId == null || k.KpiDefinitionId == kpiId)));
-        var rows = await query.OrderByDescending(s => s.SubmittedAt).ThenBy(s => s.Id)
-            .Select(s => new
-            {
-                s.Id,
-                s.Status,
-                s.WorkId,
-                s.Work.WorkTypeId,
-                s.Work.Code,
-                s.Work.CustomerCif,
-                s.Work.TargetValue,
-                Total = db.WorkTransactions.Count(t => t.WorkId == s.WorkId),
-                Matched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.Matched),
-                NotMatched = db.WorkTransactions.Count(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched),
-                MismatchReason = db.WorkTransactions
-                    .Where(t => t.WorkId == s.WorkId && t.Status == WorkTransactionStatus.NotMatched)
-                    .OrderBy(t => t.CreatedAt).ThenBy(t => t.TransactionCode).Select(t => t.Reason).FirstOrDefault(),
-                Verification = s.Verifications.OrderByDescending(v => v.RoundNo).ThenByDescending(v => v.VerifiedAt)
-                    .ThenBy(v => v.Id).Select(v => new { v.Decision, v.Comment }).FirstOrDefault(),
-            }).ToListAsync(ct);
-
-        var workTypeIds = rows.Select(r => r.WorkTypeId!.Value).Distinct().ToArray();
-        var mappings = (await db.WorkTypeKpis.AsNoTracking()
-            .Where(k => workTypeIds.Contains(k.WorkTypeId) && (kpiId == null || k.KpiDefinitionId == kpiId))
-            .OrderBy(k => k.KpiDefinition.Code).ThenBy(k => k.KpiDefinitionId)
-            .Select(k => new { k.WorkTypeId, k.KpiDefinitionId, k.KpiDefinition.Name }).ToListAsync(ct))
-            .ToLookup(k => k.WorkTypeId);
-
-        var result = new List<SalesOutstanding>();
-        foreach (var row in rows)
-        {
-            var match = MySubmissionService.MatchStatusOf(row.Total, row.Matched, row.NotMatched);
-            var decision = row.Verification?.Decision;
-            var (state, reason) = (decision, match, row.Status) switch
-            {
-                (VerificationDecision.Rejected or VerificationDecision.NeedMoreInfo, _, _) =>
-                    ("REWORK", row.Verification!.Comment),
-                (_, VerificationMatchStatus.NotMatched, _) => ("NOT_MATCHED", row.MismatchReason),
-                (_, VerificationMatchStatus.InReview, _) => ("IN_REVIEW", null),
-                (null or VerificationDecision.Pending, _, SubmissionStatus.Submitted or SubmissionStatus.UnderReview) =>
-                    ("IN_REVIEW", null),
-                _ => (null, null),
-            };
-            var kpis = mappings[row.WorkTypeId!.Value].DistinctBy(k => k.KpiDefinitionId)
-                .Select(k => new SalesMappedKpi(k.KpiDefinitionId, k.Name)).ToArray();
-            if (state is not null && kpis.Length > 0)
-            {
-                result.Add(new SalesOutstanding(new SalesResultDto(row.Id, row.WorkId, row.Code, row.CustomerCif,
-                    row.TargetValue, state, reason), kpis));
-            }
-        }
-
-        return result.ToArray();
-    }
-
-    private sealed record SalesOutstanding(SalesResultDto Result, SalesMappedKpi[] Kpis);
-    private sealed record SalesMappedKpi(Guid Id, string Name);
 }

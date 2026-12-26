@@ -24,11 +24,14 @@
         </div>
 
         <div class="ui-page-actions">
+          @if (autoLockText(); as lockText) {
+            <span class="auto-lock-text">{{lockText}}</span>
+          }
           @if (!isBranchFinalized() && viewMode() === 'all') {
             <button
               type="button"
-              class="button button-secondary"
-              [disabled]="!canPublishPeriod() || lockSubmitting() || publishingPeriod()"
+              class="button button-primary"
+              [disabled]="!canPublishPeriod() || publishingPeriod()"
               [title]="
                 branchFinalizeWarnings().length > 0
                   ? branchFinalizeWarnings()[0]
@@ -38,47 +41,6 @@
             >
               <span>{{t()['btnPublishPeriod'] || 'Publish toàn kỳ (Final)'}}</span>
             </button>
-
-            <div class="approve-anchor-wrap">
-              <button
-                type="button"
-                class="button button-primary"
-                [disabled]="!canClosePeriod() || lockSubmitting() || publishingPeriod()"
-                [title]="
-                  closePeriodWarnings().length > 0
-                    ? closePeriodWarnings()[0]
-                    : t()['closeReadyText'] || ''
-                "
-                (click)="openLockModal()"
-              >
-                <app-layout-icon name="check" />
-                <span>{{t()['btnClosePeriod'] || 'Đóng kỳ (Khóa cứng)'}}</span>
-              </button>
-
-              @if (approvePopoverOpen()) {
-                <div class="approve-confirm-popover" role="dialog" aria-modal="false">
-                  <p class="approve-confirm-text">Có chắc ghi nhận kết quả cuối cùng?</p>
-                  <div class="approve-confirm-actions">
-                    <button
-                      type="button"
-                      class="button button-secondary button-xs"
-                      [disabled]="lockSubmitting()"
-                      (click)="closeApprovePopover()"
-                    >
-                      <span>Hủy</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="button button-primary button-xs"
-                      [disabled]="lockSubmitting()"
-                      (click)="confirmFinalApprove()"
-                    >
-                      <span>{{lockSubmitting() ? 'Đang duyệt...' : 'Xác nhận'}}</span>
-                    </button>
-                  </div>
-                </div>
-              }
-            </div>
           }
         </div>
       </header>
@@ -672,8 +634,8 @@
                             {{t()['statusLocked'] || 'Đã khóa'}}
                           } @else if (branchFinalizeWarnings().length > 0) {
                             {{branchFinalizeWarnings().length}} cảnh báo
-                          } @else if (isPeriodPublished() && canClosePeriod()) {
-                            {{t()['statusReadyToClose'] || 'Sẵn sàng đóng kỳ'}}
+                          } @else if (isPeriodPublished()) {
+                            {{localization.evaluations.lifecycle.flagPublished}}
                           } @else {
                             {{t()['statusReady'] || 'Sẵn sàng'}}
                           }
@@ -694,16 +656,30 @@
                       <li class="branch-message-item">{{warn}}</li>
                     }
                   </ul>
-                } @else if (isPeriodPublished() && canClosePeriod()) {
+                } @else if (isPeriodPublished()) {
                   <p class="branch-message-ok">
-                    {{t()['closeReadyText'] ||
-                        '100% đánh giá đã ở trạng thái Final. Có thể bấm Đóng kỳ (Khóa cứng).'}}
+                    {{localization.evaluations.lifecycle.publishedNotice}}
                   </p>
                 } @else {
                   <p class="branch-message-ok">
                     {{t()['publishReadyText'] ||
                         'Tất cả điều kiện đã đạt. Có thể bấm Publish toàn kỳ sang Final.'}}
                   </p>
+                }
+                @if (blockerGroups().length > 0) {
+                  <h4 class="blocker-title">
+                    {{localization.evaluations.lifecycle.blockersTitle}}
+                  </h4>
+                  @for (group of blockerGroups(); track group.departmentId) {
+                    <p class="blocker-dept">{{group.departmentName}}</p>
+                    <ul class="branch-message-list">
+                      @for (blocker of group.blockers; track blocker.employeeId + blocker.code) {
+                        <li class="branch-message-item">
+                          {{blocker.fullName}} ({{blocker.employeeCode}}): {{blocker.message}}
+                        </li>
+                      }
+                    </ul>
+                  }
                 }
               </section>
             }
@@ -714,9 +690,7 @@
                   <app-layout-icon name="riskEvents" class="warning-icon" />
                   <div class="warning-body">
                     <strong>
-                      {{t()['departmentDeviationReasonBanner'] ||
-                          'Giải trình lệch tỷ lệ từ Trưởng phòng:'}}
-                      {{(selectedDepartment()?.exceededRatioTiers ?? []).join(', ')}}
+                      {{deviationReasonTitle()}}
                     </strong>
                     <p>{{devReason}}</p>
                   </div>
@@ -822,173 +796,6 @@
             <div class="spinner-sm"></div>
           }
           <span>{{t()['rejectModalConfirm'] || 'Xác nhận trả về'}}</span>
-        </button>
-      </footer>
-    </div>
-  </div>
-}
-
-<!-- Approve Modal -->
-@if (isApproveModalOpen()) {
-  <div
-    animate.leave="g54-leave-fade"
-    class="modal-backdrop"
-    role="presentation"
-    (click)="closeApproveModal()"
-    (keydown.escape)="closeApproveModal()"
-  >
-    <div
-      class="modal-container"
-      (click)="$event.stopPropagation()"
-      (keydown)="$event.stopPropagation()"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      [attr.aria-label]="t()['approveModalTitle'] || 'Phê duyệt xếp hạng phòng ban'"
-    >
-      <header class="modal-header">
-        <h3 class="modal-title">
-          {{t()['approveModalTitle'] || 'Phê duyệt xếp hạng phòng ban'}}
-        </h3>
-        <button type="button" class="btn-close" (click)="closeApproveModal()" aria-label="Close">
-          ✕
-        </button>
-      </header>
-
-      <div class="modal-body">
-        <p class="modal-message">
-          {{t()['approveModalMessage'] ||
-              'Bạn có chắc chắn muốn phê duyệt kết quả xếp hạng của phòng ban này không?'}}
-        </p>
-        <p class="modal-target-dept">
-          <strong>{{selectedDepartment()?.departmentName}}</strong>
-        </p>
-
-        <div class="form-group">
-          <label for="approve-note" class="form-label">
-            {{t()['approveModalNoteLabel'] || 'Ghi chú phê duyệt (không bắt buộc)'}}
-          </label>
-          <textarea
-            id="approve-note"
-            class="form-textarea"
-            rows="3"
-            [placeholder]="t()['approveModalNotePlaceholder'] || 'Nhập ghi chú phê duyệt...'"
-            [ngModel]="approveNote()"
-            (ngModelChange)="approveNote.set($event)"
-          ></textarea>
-        </div>
-      </div>
-
-      <footer class="modal-footer">
-        <button
-          type="button"
-          class="button button-secondary"
-          (click)="closeApproveModal()"
-          [disabled]="approveSubmitting()"
-        >
-          {{t()['approveModalCancel'] || 'Hủy'}}
-        </button>
-        <button
-          type="button"
-          class="button button-primary"
-          [disabled]="approveSubmitting()"
-          (click)="submitApproveDepartment()"
-        >
-          @if (approveSubmitting()) {
-            <div class="spinner-sm"></div>
-          }
-          <span>{{t()['approveModalConfirm'] || 'Xác nhận duyệt'}}</span>
-        </button>
-      </footer>
-    </div>
-  </div>
-}
-
-<!-- Lock Period Modal -->
-@if (isLockModalOpen()) {
-  <div
-    animate.leave="g54-leave-fade"
-    class="modal-backdrop"
-    role="presentation"
-    (click)="closeLockModal()"
-    (keydown.escape)="closeLockModal()"
-  >
-    <div
-      class="modal-container"
-      (click)="$event.stopPropagation()"
-      (keydown)="$event.stopPropagation()"
-      role="dialog"
-      tabindex="-1"
-      aria-modal="true"
-      [attr.aria-label]="tLock().lockModalTitle"
-    >
-      <header class="modal-header">
-        <h3 class="modal-title">{{tLock().lockModalTitle}}</h3>
-        <button type="button" class="btn-close" (click)="closeLockModal()" aria-label="Close">
-          ✕
-        </button>
-      </header>
-
-      <div class="modal-body">
-        <div class="lock-warning-banner">
-          <span class="warning-icon">⚠</span>
-          <span>{{tLock().lockModalWarning}}</span>
-        </div>
-
-        <div class="form-group">
-          <label for="lock-sig" class="form-label">
-            {{tLock().lockModalTokenLabel}}
-          </label>
-          <input
-            id="lock-sig"
-            type="password"
-            class="form-input"
-            [placeholder]="tLock().lockModalTokenPlaceholder"
-            [ngModel]="lockSignatureToken()"
-            (ngModelChange)="lockSignatureToken.set($event)"
-          />
-        </div>
-
-        <div class="form-group">
-          <label for="lock-comments" class="form-label">
-            {{tLock().lockModalCommentsLabel}}
-          </label>
-          <textarea
-            id="lock-comments"
-            class="form-textarea"
-            rows="3"
-            [placeholder]="tLock().lockModalCommentsPlaceholder"
-            [ngModel]="lockApprovalComments()"
-            (ngModelChange)="lockApprovalComments.set($event)"
-          ></textarea>
-        </div>
-
-        @if (lockError(); as lErr) {
-          <div class="modal-error-banner" role="alert">
-            <span>{{lErr}}</span>
-          </div>
-        }
-      </div>
-
-      <footer class="modal-footer">
-        <button
-          type="button"
-          class="button button-secondary"
-          (click)="closeLockModal()"
-          [disabled]="lockSubmitting()"
-        >
-          {{tLock().lockModalCancel}}
-        </button>
-        <button
-          type="button"
-          class="button button-primary"
-          [disabled]="lockSubmitting()"
-          (click)="submitLockPeriod()"
-        >
-          @if (lockSubmitting()) {
-            <div class="spinner-sm"></div>
-          }
-          <span>{{tLock().lockModalConfirm}}</span>
         </button>
       </footer>
     </div>

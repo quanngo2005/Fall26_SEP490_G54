@@ -86,7 +86,7 @@ public sealed class TransactionImportSampleTests
         var service = new TransactionImportService(new UnitOfWork(db), TimeProvider.System, new G54.BLL.Common.Import.Reading.ClosedXmlSheetReader(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         await using var stream = SampleFiles.Open(SampleFiles.Transactions, source);
 
-        var batch = await service.ImportAsync("06_Giao_dich.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+        var batch = await service.ImportAsync("06_Giao_dich.xlsx", stream, Guid.NewGuid(), ct: CancellationToken.None);
 
         Assert.Equal(23, batch.TotalRows);
         Assert.Equal(18, batch.ImportedRows);

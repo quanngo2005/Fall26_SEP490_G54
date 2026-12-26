@@ -285,7 +285,7 @@ public sealed class QualityAssuranceService(
 
         foreach (var date in results.SelectMany(r => r.WorkResultItems).Select(i => i.ActualProgress.ProgressDate).Distinct())
         {
-            await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, date, cancellationToken);
+            await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, date, time.GetBusinessNow(), cancellationToken);
         }
 
         foreach (var result in results)

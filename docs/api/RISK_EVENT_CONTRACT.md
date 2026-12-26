@@ -26,7 +26,7 @@ OPEN ──confirm──▶ CONFIRMED ──resolve──▶ RESOLVED
 | `POST /risk-events/{id}/dismiss` | `risk_event:dismiss`, `All` |
 | `POST /risk-events/{id}/resolve` | `risk_event:resolve`, `All` |
 
-`SYSTEM_ADMIN` được seed đủ quyền `risk_event:*`; `VERIFIER` (QA) được seed đủ quyền `risk_event:*`, `DEPT_MANAGER` và `BRANCH_MANAGER` chỉ đọc.
+`SYSTEM_ADMIN` chỉ có `risk_event:read` (24/12/2026, TC-A02); `VERIFIER` (QA) được seed đủ quyền `risk_event:*`, `DEPT_MANAGER` và `BRANCH_MANAGER` chỉ đọc.
 
 Lỗi chung: 401 không token hoặc tài khoản khóa; 403 thiếu quyền hoặc thao tác trên sự kiện của chính mình; 404 không có risk event.
 
@@ -45,7 +45,11 @@ Lỗi chung: 401 không token hoặc tài khoản khóa; 403 thiếu quyền ho�
   "occurredAt": "2026-10-20T03:00:00+00:00",
   "resolvedAt": null,
   "updatedAt": "2026-10-28T03:00:00+00:00",
-  "contributionId": null
+  "contributionId": null,
+  "confirmedAt": null,
+  "confirmedBy": null,
+  "confirmedPenalty": null,
+  "penaltySource": null
 }
 ```
 
@@ -84,10 +88,21 @@ Người có quyền QA xác nhận một risk event đang `OPEN` là đúng. C�
 | Điều kiện | Kết quả |
 |---|---|
 | `status` khác `OPEN` | 409 `RISK_EVENT_INVALID_STATE` |
-| Không có kỳ đánh giá chứa ngày xảy ra (`occurredAt`, tính theo giờ UTC+7), hoặc kỳ đó `LOCKED` / `CLOSED` | 409 `RISK_EVENT_PERIOD_UNAVAILABLE` |
+| Không có kỳ đánh giá chứa ngày xảy ra (`occurredAt`, tính theo giờ UTC+7), hoặc có kỳ chứa ngày đó (tháng, quý, nửa năm, năm) đã `LOCKED` / `CLOSED` hay đã quá giờ tự khóa. Kỳ ngày và tuần còn mở không làm kỳ tháng đã khóa nhận thêm sự kiện | 409 `RISK_EVENT_PERIOD_UNAVAILABLE` |
 | Hai yêu cầu xác nhận đồng thời | một thành công, một 409 `RISK_EVENT_INVALID_STATE` (ràng buộc unique `uq_performance_contribution_risk_event`) |
 
-Nhiều kỳ chứa cùng một ngày: chọn kỳ có `startDate` muộn nhất, rồi `endDate`, rồi `id` (cùng quy tắc chọn kỳ với khiếu nại).
+Nhiều kỳ chứa cùng một ngày: dòng contribution gắn kỳ có `startDate` muộn nhất, rồi `endDate`, rồi `id` (cùng quy tắc chọn kỳ với khiếu nại).
+
+### Mức phạt chốt lúc xác nhận (P5Y-03)
+
+Bốn trường `confirmedAt` (giờ nghiệp vụ), `confirmedBy`, `confirmedPenalty`, `penaltySource` được ghi cùng lúc và không đổi khi cấu hình đổi sau đó.
+
+| Nguồn, theo thứ tự ưu tiên | `penaltySource` |
+|---|---|
+| `penaltyPoints` nhập trên sự kiện | `EVENT` |
+| Tham số hệ thống theo `severity`, đọc thẳng từ DB lúc xác nhận | `PARAM:riskPenaltyHigh@<updated_at, UTC>` |
+| Mặc định của service | `DEFAULT:riskPenaltyHigh` |
+| Sự kiện xác nhận trước khi có các trường này | `LEGACY` (`confirmedAt`, `confirmedBy` để trống) |
 
 ### Dòng contribution được ghi
 
@@ -97,7 +112,7 @@ Nhiều kỳ chứa cùng một ngày: chọn kỳ có `startDate` muộn nhất
 | `employee_id` | nhân viên bị ghi nhận |
 | `evaluation_period_id` | kỳ chọn ở trên |
 | `performance_evaluation_id` | đánh giá của nhân viên trong kỳ đó, `null` nếu chưa có |
-| `component_score` | `-(mức phạt theo severity)`: `CRITICAL` -20, `HIGH` -10, `MEDIUM` -5, `LOW` -2 (cùng bảng với `EvaluationService`) |
+| `component_score` | `-confirmedPenalty` (mặc định của service: `CRITICAL` 20, `HIGH` 10, `MEDIUM` 5, `LOW` 2) |
 | các cột KPI (target, actual, achievement, weight, progress) | `null` |
 
 Dòng này chỉ ghi nhận, không sửa `performance_evaluation.total_score`; điểm phạt rủi ro vẫn được trừ khi tính form đánh giá như hiện nay và không thuộc phép tính `POST /performance-evaluations/{id}/calculate` (xem `PERFORMANCE_EVALUATION_CONTRACT.md`). Dòng contribution gắn risk event không hiện trong danh sách KPI của dashboard.
@@ -128,7 +143,7 @@ Response 200 (`RiskEventConfirmationDto`):
 
 ## 7. Bác bỏ — `POST /risk-events/{id}/dismiss`
 
-Sự kiện không hợp lệ: `OPEN` → `DISMISSED`. Không có body, không ghi contribution. Từ đây điểm phạt của sự kiện không còn được tính (các phép tính bỏ qua `DISMISSED`). 200 với `RiskEventDto`; `status` khác `OPEN` (kể cả `CONFIRMED`): 409 `RISK_EVENT_INVALID_STATE`.
+Sự kiện không hợp lệ: `OPEN` → `DISMISSED`. Không có body, không ghi contribution. Sự kiện `OPEN` hay `DISMISSED` đều không bị phạt. 200 với `RiskEventDto`; `status` khác `OPEN` (kể cả `CONFIRMED`): 409 `RISK_EVENT_INVALID_STATE`.
 
 ## 8. Giải quyết — `POST /risk-events/{id}/resolve`
 
@@ -136,7 +151,7 @@ Sự kiện đã xử lý xong: `CONFIRMED` → `RESOLVED`, ghi `resolvedAt` và
 
 ## 9. Màn Sự kiện rủi ro (SCR-RSK-01 / D1 / M1)
 
-Bổ sung cho ba màn của QA: danh sách, drawer chi tiết và modal ghi sự kiện. Quyền mới (migration `AddRiskEventScreens`): `risk_event:read` (QA, Admin ở `All`; Trưởng phòng `Dept`, Giám đốc chi nhánh `Branch`), `risk_event:create` và `risk_event:reverse` (chỉ QA, Admin, `All`).
+Bổ sung cho ba màn của QA: danh sách, drawer chi tiết và modal ghi sự kiện. Quyền mới (migration `AddRiskEventScreens`): `risk_event:read` (QA, Admin ở `All`; Trưởng phòng `Dept`, Giám đốc chi nhánh `Branch`), `risk_event:create` và `risk_event:reverse` (chỉ QA, `All`).
 
 ### 9.1 Ghi sự kiện — `POST /risk-events` (mở rộng)
 
@@ -145,10 +160,10 @@ Thêm các trường tùy chọn vào body (§4):
 | Trường | Kiểu | Quy tắc |
 |---|---|---|
 | `penaltyPoints` | number | điểm phạt (dương, ≤ 100, tối đa 2 chữ số thập phân); bỏ trống thì dùng mức theo `severity` (§6) |
-| `workCode` | string | mã công việc liên kết; không có công việc này thì 400 `VALIDATION_ERROR` |
+| `workCode` | string | mã công việc liên kết, bắt buộc; không có công việc này thì 400 `VALIDATION_ERROR` |
 | `record` | boolean | `true` = ghi nhận ngay: sự kiện tạo ở `CONFIRMED` và dòng contribution âm được ghi trong cùng một lần lưu (cùng điều kiện kỳ của §6: 409 `RISK_EVENT_PERIOD_UNAVAILABLE`). Mặc định `false` (giữ luồng `OPEN` → `confirm`) |
 
-Điểm phạt hiệu lực của một sự kiện là `penaltyPoints` nếu có, ngược lại theo `severity`. Mọi phép tính điểm (đánh giá, dashboard, `component_score`) dùng điểm hiệu lực này. Sự kiện đã ghi **không sửa được**.
+Chỉ sự kiện `CONFIRMED` hoặc `RESOLVED` chưa đảo mới bị trừ điểm và mới áp trần hạng (P5Y-01), với mức `confirmedPenalty`. Sự kiện thuộc mọi kỳ (tháng, quý, năm) chứa ngày xảy ra theo giờ Việt Nam, mỗi kỳ tính một lần (P5Y-04). Form, bảng xếp hạng, sổ cái, dashboard dùng chung một tập này. Trước khi xác nhận, `penaltyPoints` của danh sách là mức dự kiến: mức nhập trên sự kiện, ngược lại theo `severity`. Sự kiện đã ghi **không sửa được**.
 
 ### 9.2 Danh sách — `GET /risk-events`
 
@@ -166,7 +181,7 @@ Quyền `risk_event:read`; người có `Dept` / `Branch` chỉ thấy nhân vi�
 
 ### 9.3 Chi tiết — `GET /risk-events/{id}/details`
 
-`{ item: RiskEventListItem, jobPositionTitle, description, periodCode, periodName, recordedByName, recordedAt, reversedAt, reversedByName, reversalReason, attachments: [{ id, fileName, fileSize, mimeType }], canReverse, isOwnEvent }`. `canReverse` = `true` khi `status` là `CONFIRMED` hoặc `RESOLVED`, chưa đảo, người gọi có `risk_event:reverse` và sự kiện không ghi cho chính người gọi. `isOwnEvent` = `true` khi sự kiện ghi cho chính người gọi: màn hình ẩn mọi thao tác (confirm/dismiss/resolve/reverse trả 403). 404 nếu không có hoặc ngoài phạm vi.
+`{ item: RiskEventListItem, jobPositionTitle, description, periodCode, periodName, recordedByName, recordedAt, reversedAt, reversedByName, reversalReason, attachments: [{ id, fileName, fileSize, mimeType }], canReverse, isOwnEvent, confirmedAt, confirmedByName, penaltySource }`. `canReverse` = `true` khi `status` là `CONFIRMED` hoặc `RESOLVED`, chưa đảo, người gọi có `risk_event:reverse` và sự kiện không ghi cho chính người gọi. `isOwnEvent` = `true` khi sự kiện ghi cho chính người gọi: màn hình ẩn mọi thao tác (confirm/dismiss/resolve/reverse trả 403). 404 nếu không có hoặc ngoài phạm vi.
 
 ### 9.4 Đính kèm — `POST /risk-events/{id}/evidence`
 
@@ -179,6 +194,6 @@ Body `{ "reason": "…" }` (10–2000 ký tự). Quyền `risk_event:reverse` ("
 | Điều kiện | Kết quả |
 |---|---|
 | Đã gỡ điểm phạt (`DISMISSED`), hoặc `status` là `OPEN` | 409 `RISK_EVENT_INVALID_STATE` |
-| Kỳ chứa ngày vi phạm đã khóa | 409 `RISK_EVENT_PERIOD_UNAVAILABLE` |
+| Một kỳ chứa ngày vi phạm đã khóa hoặc quá giờ tự khóa | 409 `RISK_EVENT_PERIOD_UNAVAILABLE` |
 | `reason` ngắn hơn 10 ký tự | 400 `VALIDATION_ERROR` |
 | Sự kiện của chính người gọi | 403 `FORBIDDEN` |

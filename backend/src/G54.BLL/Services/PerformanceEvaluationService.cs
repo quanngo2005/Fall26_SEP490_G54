@@ -1,6 +1,8 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
+using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.Performance;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -47,18 +49,51 @@ public sealed class PerformanceEvaluationService(
             .SingleOrDefaultAsync(e => e.Id == evaluationId, cancellationToken)
             ?? throw new NotFoundException("Đánh giá hiệu suất", evaluationId);
 
-        await EnsureInScopeAsync(caller, evaluation.Employee.DepartmentId, cancellationToken);
+        // Review 5D M1/M11: scope and scorer use the department owning the evaluation of the period.
+        var ownerDepartmentId = await EvaluationRoster.OwningDepartmentIdAsync(
+            db, evaluation.EmployeeId, evaluation.EvaluationPeriod, cancellationToken);
+        await EnsureInScopeAsync(caller, ownerDepartmentId, cancellationToken);
+        // 5D item 5: take the period row, then read its status again, so the calculation cannot interleave with the lock.
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (transaction is not null)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM evaluation_period WHERE id = {evaluation.EvaluationPeriodId} FOR UPDATE", cancellationToken);
+            await db.Entry(evaluation.EvaluationPeriod).ReloadAsync(cancellationToken);
+        }
+
         EnsureCalculable(evaluation);
+        // 5D (N21): a period past its autoLockAt is not recalculated, even before the sweep locks it.
+        await PeriodLockGuard.EnsureWritableAtAsync(db, evaluation.EvaluationPeriod, time.GetBusinessNow(), cancellationToken);
 
         var now = time.GetUtcNow();
+        // L5: the profile applying to the period is chosen again, as on the board; the stored one may be outdated.
+        var applied = (await db.EvaluationProfiles
+                .Include(p => p.EvaluationProfileItems)
+                    .ThenInclude(i => i.KpiDefinition)
+                        .ThenInclude(k => k!.KpiGroup)
+                .Where(p => p.JobPositionId == evaluation.Employee.JobPositionId)
+                .UsableFor(evaluation.EvaluationPeriod)
+                .ToListAsync(cancellationToken))
+            .LatestByPosition()
+            .GetValueOrDefault(evaluation.Employee.JobPositionId)
+            ?? throw new ValidationException("Vị trí của nhân viên chưa có hồ sơ đánh giá đã duyệt áp dụng cho kỳ này.");
+        evaluation.EvaluationProfileId = applied.Id;
+        evaluation.EvaluationProfile = applied;
         var qualitativeScores = EvaluationService.ParseStoredComment(evaluation.Comment, logger).QualitativeScores;
         var result = (await calculator.CalculateAsync(
-            [new PerformanceScoreSubject(evaluation.EmployeeId, evaluation.Employee.DepartmentId, evaluation.EvaluationProfile, qualitativeScores)],
+            [new PerformanceScoreSubject(evaluation.EmployeeId, ownerDepartmentId, evaluation.EvaluationProfile, qualitativeScores)],
             evaluation.EvaluationPeriod,
             cancellationToken))[evaluation.EmployeeId];
-        var contributionIds = await StageAsync(db, evaluation, result, isDraft: false, now, cancellationToken);
+        var contributionIds = await StageAsync(db, evaluation, result, isDraft: false, now, time.GetBusinessNow().ToUniversalTime(), cancellationToken);
 
         await SaveAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         LogCalculated(logger, evaluation.Id, accountId, contributionIds.Count, null);
 
@@ -71,7 +106,8 @@ public sealed class PerformanceEvaluationService(
             evaluation.Status.ToEnumString(),
             evaluation.CalculatedAt,
             evaluation.UpdatedAt,
-            ToGroupDtos(result, contributionIds));
+            ToGroupDtos(result, contributionIds),
+            result.Blockers);
     }
 
     // ----- Authorization & state ------------------------------------------------------------
@@ -132,17 +168,17 @@ public sealed class PerformanceEvaluationService(
 
     private static void EnsureCalculable(PerformanceEvaluation evaluation)
     {
-        if (evaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated))
-        {
-            throw new ConflictException(
-                $"Đánh giá đang ở trạng thái {evaluation.Status.ToEnumString()}, không thể tính lại điểm KPI.",
-                ErrorCodes.PerformanceEvaluationInvalidState);
-        }
-
         if (evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
         {
             throw new ConflictException(
                 $"Kỳ đánh giá đang ở trạng thái {evaluation.EvaluationPeriod.Status.ToEnumString()}, không thể tính điểm KPI.",
+                ErrorCodes.PeriodLocked);
+        }
+
+        if (evaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated))
+        {
+            throw new ConflictException(
+                $"Đánh giá đang ở trạng thái {evaluation.Status.ToEnumString()}, không thể tính lại điểm KPI.",
                 ErrorCodes.PerformanceEvaluationInvalidState);
         }
     }
@@ -203,6 +239,7 @@ public sealed class PerformanceEvaluationService(
         PerformanceScoreResult result,
         bool isDraft,
         DateTimeOffset now,
+        DateTimeOffset calculatedAt,
         CancellationToken cancellationToken)
     {
         var contributionIds = await SyncAsync(db, evaluation, result, now, cancellationToken);
@@ -214,11 +251,18 @@ public sealed class PerformanceEvaluationService(
 
         // The stored score always reflects the latest calculation: a null total clears a stale one.
         evaluation.TotalScore = result.TotalScore;
-        evaluation.CalculatedAt = result.TotalScore.HasValue ? now : null;
+        // calculated_at is business time (5D item 9); updated_at stays machine time.
+        evaluation.CalculatedAt = result.TotalScore.HasValue ? calculatedAt : null;
         evaluation.Status = (isDraft && !keepsCalculated) || !result.TotalScore.HasValue
             ? PerformanceEvaluationStatus.Draft
             : PerformanceEvaluationStatus.Calculated;
         evaluation.UpdatedAt = now;
+
+        // KPI-CALC 5D: the draft snapshot carries the fingerprint of the inputs; a frozen (approved or published) one stays.
+        if (EvaluationService.AcceptsDraftSnapshot(evaluation.SnapshotJson))
+        {
+            evaluation.SnapshotJson = EvaluationService.DraftSnapshotJson(evaluation.EvaluationProfileId, result);
+        }
 
         return contributionIds;
     }

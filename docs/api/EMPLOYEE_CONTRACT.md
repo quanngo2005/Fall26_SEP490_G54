@@ -28,6 +28,8 @@ They need `employee:manage` (scope All) and follow the same account rules as the
   history at application startup and periodically after that.
 - Moving an employee to `TERMINATED` (`PUT /employees/{id}`, `PATCH /employees/{id}/status` or `DELETE`) **locks
   the account** (BR-22). Like the import, nothing ever unlocks it again, including a later change back to `ACTIVE`.
+- Moving to `TERMINATED` also records the last working day (P5D-01): the open department interval closes after the
+  current business date and a transfer that had not started is dropped. Taking the employee back opens a new interval.
 - `DELETE /employees/{id}` never removes the row: it moves the employee to `TERMINATED` and locks the account
   (200, idempotent; 404 for an unknown id). Employees with direct reports, work, submissions or verifications are
   terminated like any other (the former 409 conflicts no longer exist); direct reports keep their `managerId`.

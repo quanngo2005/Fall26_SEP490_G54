@@ -1,0 +1,37 @@
+@use '../unit-rows';
+
+li[data-tone] {
+  padding-left: 10px;
+  border-left: 3px solid #b45309;
+}
+
+li[data-tone='danger'] {
+  border-left-color: #b91c1c;
+}
+
+li .muted {
+  line-height: 18px;
+}
+
+li .text-button {
+  min-height: 22px;
+}
+
+.end app-status-badge {
+  margin-left: 4px;
+}
+
+@media (max-width: 1100px) {
+  li {
+    flex-wrap: wrap;
+  }
+
+  .end {
+    flex: 1 1 100%;
+    text-align: left;
+  }
+
+  .end app-status-badge {
+    margin: 0 4px 0 0;
+  }
+}

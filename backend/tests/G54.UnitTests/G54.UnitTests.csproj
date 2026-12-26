@@ -25,6 +25,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\G54.BLL\G54.BLL.csproj" />
     <ProjectReference Include="..\..\src\G54.Api\G54.Api.csproj" />
+    <ProjectReference Include="..\..\src\G54.DbMigrator\G54.DbMigrator.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -113,6 +113,7 @@ public sealed class EvaluationFormTests
             Version = 1,
             EffectiveFrom = new DateOnly(2026, 1, 1),
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             UpdatedAt = now,
         };
         context.KpiGroups.Add(group);
@@ -607,7 +608,8 @@ public sealed class EvaluationFormTests
         Assert.Equal("2026-09", form.PreviousPeriod!.PeriodCode);
         Assert.Equal(earlierScore, form.PreviousPeriod.TotalScore);
         Assert.Equal(form.Summary.TotalScore - earlierScore, form.PreviousPeriod.ScoreDifference);
-        Assert.False(string.IsNullOrWhiteSpace(form.PreviousPeriod.Tier));
+        // Review 5D H4: the earlier period is approved, not published, so its tier stays hidden (none worked out instead).
+        Assert.Null(form.PreviousPeriod.Tier);
     }
 
     [Fact]

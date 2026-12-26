@@ -21,7 +21,7 @@ public sealed class KpiCalcPendingBalanceTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var service = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, fixture.Options);
+            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options);
 
         var report = await service.GetProgressAsync(fixture.Account.Id, 2027, quarterly ? "Q1" : fixture.February.Code);
 
@@ -69,9 +69,10 @@ public sealed class KpiCalcPendingBalanceTests
         Assert.Null(Assert.Single(missing.Scopes[0].Kpis).Actual);
 
         var targets = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, clock), clock, fixture.Options);
+            new TargetChangeLogService(fixture.Db, clock), clock, new WeekdayWorkingDayCalendar(), fixture.Options);
         var missingTarget = Assert.Single((await targets.GetProgressAsync(fixture.Account.Id, 2027, february.Code)).Kpis).Progress;
-        Assert.Equal(0m, missingTarget.Achieved);
+        // Phase 6: a missing balance is no longer shown as 0.
+        Assert.Null(missingTarget.Achieved);
         Assert.Equal("NO_DATA", missingTarget.BalanceStatus);
 
         await new KpiBalanceSnapshotService(fixture.Db, clock)
@@ -128,11 +129,11 @@ public sealed class KpiCalcPendingBalanceTests
     public async Task B02_B09_B16_CorrectionIsSharedByTheThreeMonthlyConsumers()
     {
         await using var fixture = await Fixture.CreateAsync();
-        var writer = new KpiBalanceSnapshotService(fixture.Db, fixture.Clock);
         var date = fixture.February.EndDate;
+        var writer = new KpiBalanceSnapshotService(fixture.Db, AfterClose(date));
         await writer.RecordAsync(fixture.Rm.Id, fixture.KpiId, date, 858.9123m, "corrected import", "Account reconciliation");
         var targets = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, fixture.Options);
+            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options);
         var sales = new MyDashboardService(fixture.Db, new WeekdayWorkingDayCalendar(),
             new PerformanceScoreFormula(), fixture.Clock, fixture.Options);
         var calculator = new PerformanceScoreCalculator(fixture.Db, new PerformanceScoreFormula(), time: fixture.Clock);
@@ -228,6 +229,7 @@ public sealed class KpiCalcPendingBalanceTests
                 Version = 1,
                 EffectiveFrom = new DateOnly(2027, 1, 1),
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             };
             var root = new EvaluationProfileItem { Id = Guid.NewGuid(), EvaluationProfileId = profile.Id, Name = "Business", WeightPercent = 100m };
             var leaf = new EvaluationProfileItem
@@ -261,9 +263,9 @@ public sealed class KpiCalcPendingBalanceTests
             }
 
             await db.SaveChangesAsync();
-            var writer = new KpiBalanceSnapshotService(db, new ClosingClock());
             foreach (var (month, balance) in new[] { (january, 846m), (february, 849m), (march, 858.9m) })
             {
+                var writer = new KpiBalanceSnapshotService(db, AfterClose(month.EndDate));
                 await writer.RecordAsync(rm.Id, kpi.Id, month.EndDate, balance, "closing fixture");
             }
 
@@ -284,6 +286,10 @@ public sealed class KpiCalcPendingBalanceTests
             Status = PeriodStatus.Open,
         };
     }
+
+    // N21: closing balances are written the day after the month ends, inside its open window.
+    private static ClosingClock AfterClose(DateOnly endDate) =>
+        new(new DateTimeOffset(endDate.AddDays(1).ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
 
     private sealed class ClosingClock(DateTimeOffset? now = null) : TimeProvider
     {

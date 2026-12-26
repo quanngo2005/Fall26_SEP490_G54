@@ -3,9 +3,11 @@ import { inject, Injectable } from '@angular/core';
 import { filter, map, Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ApiResponse } from './api-response.model';
+import { EmployeeDepartmentOption } from './employee.models';
 import {
   ImportBatchResult,
   ImportBatchSummary,
+  ImportCoverage,
   ImportedTransaction,
   ImportRowError,
   ImportUploadEvent,
@@ -49,14 +51,29 @@ export class ImportHistoryService {
    * `POST /transaction-imports` (multipart field `file`). The server saves the valid rows and reconciles pending work
    * transaction codes in the same request, so the result carries both the row counts and `reconcile`.
    */
-  upload(file: File): Observable<ImportUploadEvent> {
-    return uploadImportFile(this.http, this.url, file);
+  upload(file: File, coverage: ImportCoverage | null = null): Observable<ImportUploadEvent> {
+    return uploadImportFile(this.http, this.url, file, coverage);
+  }
+
+  /** `GET {url}/departments`: the active units a confirmed day can cover. */
+  departments(): Observable<EmployeeDepartmentOption[]> {
+    return getImportDepartments(this.http, this.url);
   }
 
   /** `GET /transaction-imports/template`: the blank workbook with the template headers. */
   downloadTemplate(): Observable<Blob> {
     return this.http.get(`${this.url}/template`, { responseType: 'blob' });
   }
+}
+
+/** `GET {url}/departments`. Shared by both import file types; needs only the import permission. */
+export function getImportDepartments(
+  http: HttpClient,
+  url: string,
+): Observable<EmployeeDepartmentOption[]> {
+  return http
+    .get<ApiResponse<EmployeeDepartmentOption[]>>(`${url}/departments`)
+    .pipe(map((response) => unwrap(response)));
 }
 
 /** `GET {url}/{id}`: one import batch with its counts. Shared by every import file type. */
@@ -106,9 +123,14 @@ export function uploadImportFile(
   http: HttpClient,
   url: string,
   file: File,
+  coverage: ImportCoverage | null,
 ): Observable<ImportUploadEvent> {
   const body = new FormData();
   body.append('file', file, file.name);
+  if (coverage) {
+    body.append('dataCompleteThrough', coverage.dataCompleteThrough);
+    body.append('coveredDepartmentId', coverage.coveredDepartmentId);
+  }
   return http
     .post<ApiResponse<ImportBatchResult>>(url, body, {
       reportProgress: true,

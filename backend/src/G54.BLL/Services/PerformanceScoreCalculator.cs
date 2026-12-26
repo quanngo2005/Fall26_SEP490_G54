@@ -29,20 +29,15 @@ public sealed class PerformanceScoreCalculator(
             return results;
         }
 
-        if (subjects.Any(s => s.Profile.Status != EvaluationProfileStatus.Active
-            && (s.Profile.Status != EvaluationProfileStatus.Inactive || s.Profile.ApprovedAt is null)))
+        if (subjects.FirstOrDefault(s => !EvaluationProfileSelection.IsUsable(s.Profile, period)) is { } refused)
         {
-            throw new ValidationException("Chỉ chấm điểm bằng hồ sơ đánh giá đã được duyệt.");
-        }
-
-        if (subjects.Any(s => s.Profile.EffectiveFrom > period.EndDate || s.Profile.EffectiveTo < period.StartDate))
-        {
-            throw new ValidationException("Hồ sơ đánh giá không có hiệu lực trong kỳ chấm điểm.");
+            throw new ValidationException(
+                $"Chưa có hồ sơ đánh giá đã duyệt có hiệu lực trọn kỳ {period.Name} cho vị trí {refused.Profile.JobPosition?.Title ?? refused.Profile.Name}.");
         }
 
         var roots = subjects.ToDictionary(
             s => s.EmployeeId,
-            s => EvaluationProfileTree.Build(s.Profile.EvaluationProfileItems));
+            s => EvaluationProfileTree.Build(s.Profile.EvaluationProfileItems, period.EndDate));
         var employeeIds = roots.Keys.ToList();
         var departmentIds = subjects.Select(s => s.DepartmentId).Distinct().ToList();
         var leaves = roots.Values.SelectMany(r => r).SelectMany(EvaluationProfileTree.ActiveLeaves).ToArray();
@@ -57,8 +52,15 @@ public sealed class PerformanceScoreCalculator(
 
         var targets = await LoadTargetsAsync(period, employeeIds, departmentIds, kpiIds, cancellationToken);
         var baseMultipliers = await LoadBaseMultipliersAsync(kpiIds, period, cancellationToken);
-        var progress = (await LoadProgressAsync(period, employeeIds, cancellationToken))
+        var distinctKpiIds = leaves.Where(leaf => leaf.Kpi is not null && KpiDistinctCustomerReader.Applies(leaf.Kpi))
+            .Select(leaf => leaf.Kpi!.Id).ToHashSet();
+        var progress = (await LoadProgressAsync(period, employeeIds, distinctKpiIds, cancellationToken))
             .ToLookup(row => row.EmployeeId);
+        var needsRatings = leaves.Any(leaf => leaf.Kpi is not null && ServiceRatingKpi.ReadsRatings(leaf.Kpi));
+        var ratings = !needsRatings ? [] : await ServiceRatingKpi.ReadDaysAsync(db.ServiceRatings
+            .Where(r => employeeIds.Contains(r.EmployeeId) && r.RatingDate >= period.StartDate && r.RatingDate <= period.EndDate), cancellationToken);
+        var ratingsByEmployee = ratings.ToLookup(r => r.EmployeeId);
+        var sources = await LoadSourcesAsync(period, leaves, departmentIds, cancellationToken);
         var risks = (await LoadRiskEventsAsync(period, employeeIds, cancellationToken))
             .ToLookup(risk => risk.EmployeeId);
 
@@ -70,8 +72,9 @@ public sealed class PerformanceScoreCalculator(
                 targets,
                 baseMultipliers,
                 progress[subject.EmployeeId].ToList(),
+                ratingsByEmployee[subject.EmployeeId],
                 risks[subject.EmployeeId].OrderByDescending(r => r.OccurredAt).ToList(),
-                period, closingDate, balanceByEmployee[subject.EmployeeId]);
+                period, closingDate, balanceByEmployee[subject.EmployeeId], sources);
         }
 
         return results;
@@ -83,13 +86,15 @@ public sealed class PerformanceScoreCalculator(
         List<TargetRow> targets,
         IReadOnlyDictionary<Guid, decimal> baseMultipliers,
         List<ProgressRow> progress,
+        IEnumerable<ServiceRatingDay> ratings,
         List<RiskEvent> risks,
         EvaluationPeriod period,
         DateOnly closingDate,
-        IEnumerable<KpiBalanceSnapshot> balances)
+        IEnumerable<KpiBalanceSnapshot> balances,
+        HashSet<(Guid DepartmentId, Guid KpiDefinitionId)> sources)
     {
         // Every version of a KPI in effect during the period is its own segment (BR-15): one ScoredKpi per segment,
-        // its target and weight prorated to the days it covers. A KPI with a single segment spanning the whole
+        // its weight, and a cumulative (SUM) target, prorated to the days it covers. A KPI with a single segment spanning the whole
         // period (the common case, and every case before BR-15) scores exactly as before.
         var segmentsByKpi = new Dictionary<Guid, List<ScoredKpi>>();
         foreach (var leaf in roots.SelectMany(EvaluationProfileTree.ActiveLeaves))
@@ -103,29 +108,34 @@ public sealed class PerformanceScoreCalculator(
                     .OrderByDescending(t => t.EffectiveFrom).ThenByDescending(t => t.Version).FirstOrDefault();
                 var value = balances.FirstOrDefault(s => s.KpiDefinitionId == kpi.Id)?.BalanceValue;
                 segmentsByKpi[kpi.Id] = [ScoreSegment(leaf, kpi,
-                    target is null ? null : (target, 1m, leaf.Item.WeightPercent), [], baseMultiplier, value)];
+                    target is null ? null : (target, 1m, leaf.Item.WeightPercent), [], baseMultiplier, hasSource: false, value)];
                 continue;
             }
 
-            var kpiProgress = progress.Where(row => row.KpiDefinitionId == kpi.Id).ToList();
-            segmentsByKpi[kpi.Id] = ScoreKpi(leaf, kpi, targetRows, kpiProgress, period, baseMultiplier);
+            // KPI-CALC P3D-08: ratings replace the ledger rows of a rating KPI, with or without a target.
+            var kpiProgress = ServiceRatingKpi.ReadsRatings(kpi)
+                ? ratings.Select(r => new ProgressRow(null, r.EmployeeId, kpi.Id, null, r.Date, r.ValueOf(kpi), r.ValueOf(kpi), r.ValueOf(kpi), r.Count)).ToList()
+                : progress.Where(row => row.KpiDefinitionId == kpi.Id).ToList();
+            segmentsByKpi[kpi.Id] = ScoreKpi(leaf, kpi, targetRows, kpiProgress, period, baseMultiplier,
+                sources.Contains((subject.DepartmentId, kpi.Id)));
         }
 
-        // Each segment's score is a rate against its own target. Weight it by its share of the full leaf.
-        decimal? AggregateKpiScore(ProfileNode leaf)
+        // Each segment's score is a rate against its own target. Weight it by its share of the full leaf; a segment that is
+        // validly N/A leaves its days to the others.
+        GroupScorePart ScoreLeaf(ProfileNode leaf)
         {
             var segments = segmentsByKpi[leaf.Item.KpiDefinitionId!.Value];
-            if (!segments.Any(s => s.ComponentScore.HasValue))
-            {
-                return null;
-            }
-
-            return leaf.Item.WeightPercent == 0m
-                ? 0m
-                : segments.Sum(s => (s.ComponentScore ?? 0m) * s.ItemWeightPercent) / leaf.Item.WeightPercent;
+            var scored = segments.Where(s => s.ComponentScore.HasValue).ToList();
+            var weight = leaf.Item.WeightPercent - segments.Where(IsNotApplicable).Sum(s => s.ItemWeightPercent);
+            var isMissing = segments.Any(s => s.Status is KpiScoreStatus.MissingTarget or KpiScoreStatus.MissingSource);
+            return new GroupScorePart(
+                leaf.Item.WeightPercent,
+                isMissing || scored.Count == 0 || weight <= 0m ? null : scored.Sum(s => s.ComponentScore!.Value * s.ItemWeightPercent) / weight,
+                isMissing);
         }
 
         var groups = new List<ScoredGroup>();
+        var blockers = new List<ScoreBlockerDto>();
         foreach (var root in roots)
         {
             var isQualitative = EvaluationProfileTree.IsQualitative(root);
@@ -133,35 +143,37 @@ public sealed class PerformanceScoreCalculator(
             decimal? score;
             if (isQualitative)
             {
-                // A group the reviewer has not scored yet counts as 0, never as a full score (awaiting BA confirmation).
                 subject.QualitativeScores.TryGetValue(root.Item.Id, out qualitative);
-                score = RoundScore(qualitative?.Score ?? 0m);
+                score = RoundScore(qualitative?.Score);
             }
             else
             {
-                score = ScoreNode(root, leaf => leaf.Kpi is { Status: KpiStatus.Active }
-                    ? AggregateKpiScore(leaf)
-                    : null);
+                score = ScoreNode(root, ScoreLeaf).Score;
             }
 
             var shares = EvaluationProfileTree.LeafShares(root);
+            var appliedShares = EvaluationProfileTree.LeafShares(root, segmentsByKpi.Where(s => s.Value.All(IsNotApplicable)).Select(s => s.Key).ToHashSet());
             var kpis = EvaluationProfileTree.ActiveLeaves(root)
                 .SelectMany(leaf =>
                 {
                     var kpiId = leaf.Item.KpiDefinitionId!.Value;
-                    var share = shares.GetValueOrDefault(kpiId);
                     return segmentsByKpi[kpiId].Select(segment =>
                     {
                         // The segment's share of the root follows the same day-fraction the segment's weight does.
                         var fraction = leaf.Item.WeightPercent > 0m ? segment.ItemWeightPercent / leaf.Item.WeightPercent : 1m;
-                        return segment with { SharePercent = share * fraction };
+                        return segment with
+                        {
+                            SharePercent = shares.GetValueOrDefault(kpiId) * fraction,
+                            AppliedSharePercent = appliedShares.GetValueOrDefault(kpiId) * fraction,
+                        };
                     });
                 })
                 .ToList();
 
+            var name = EvaluationProfileTree.NodeName(root);
             groups.Add(new ScoredGroup(
                 root.Item.Id,
-                EvaluationProfileTree.NodeName(root),
+                name,
                 EvaluationProfileTree.CatalogGroupCode(root),
                 root.Item.WeightPercent,
                 isQualitative,
@@ -169,65 +181,83 @@ public sealed class PerformanceScoreCalculator(
                 qualitative?.Notes,
                 score,
                 kpis));
+
+            var blocking = kpis.Where(k => k.BlocksTotal)
+                .Select(k => new ScoreBlockerDto(k.Status.ToEnumString(), name, k.Code, k.Name)).Distinct().ToList();
+            blockers.AddRange(blocking);
+            if (blocking.Count == 0 && !score.HasValue && root.Item.WeightPercent > 0m)
+            {
+                blockers.Add(new ScoreBlockerDto(isQualitative ? ScoreBlockerDto.GroupNotScored : ScoreBlockerDto.GroupNotApplicable, name, null, null));
+            }
         }
 
-        var weighted = RoundScore(formula.CalculateTotal(
+        // P5D-04: the groups that can be scored keep their score, the total waits until every group has one.
+        var weighted = blockers.Count > 0 ? null : RoundScore(formula.CalculateTotal(
             groups.Select(g => new GroupScoreEntry(g.EvaluationProfileItemId, g.WeightPercent, g.Score)).ToList()));
         var penalty = risks.Sum(r => EvaluationService.RiskPenalty(r, parameters?.Value));
         decimal? total = weighted.HasValue
             ? RoundScore(Math.Max(0m, weighted.Value - penalty))
             : null;
 
-        var quantitative = RoundScore(EvaluationProfileTree.WeightedMean(
-            groups.Where(g => !g.IsQualitative).Select(g => (g.WeightPercent, g.Score))));
+        var quantitativeGroups = groups.Where(g => !g.IsQualitative).ToList();
+        var quantitative = quantitativeGroups.Any(g => !g.Score.HasValue || g.Kpis.Any(k => k.BlocksTotal))
+            ? null
+            : RoundScore(EvaluationProfileTree.WeightedMean(quantitativeGroups.Select(g => (g.WeightPercent, g.Score))));
 
-        return new PerformanceScoreResult(subject.EmployeeId, groups, weighted, risks, penalty, total, quantitative);
+        return new PerformanceScoreResult(subject.EmployeeId, groups, weighted, risks, penalty, total, quantitative) { Blockers = blockers };
     }
 
+    private static bool IsNotApplicable(ScoredKpi kpi) => kpi.Status is KpiScoreStatus.NotApplicable or KpiScoreStatus.NoSample;
+
     /// <summary>
-    /// Scores a node of the profile tree: a KPI leaf through <paramref name="leafScore"/> and
-    /// <see cref="EvaluationProfileTree.ScoredLeaf"/> (an active KPI that cannot be scored counts as 0), a group through
-    /// the formula from its children weighted among siblings. Only an inactive KPI is left out and the others normalised.
+    /// Scores a node of the profile tree: a KPI leaf through <paramref name="leafScore"/>, a group through the formula from
+    /// its children weighted among siblings. An inactive or validly N/A KPI is left out and the others normalised; a KPI
+    /// without its target or source leaves every group above it without a score.
     /// </summary>
-    private decimal? ScoreNode(ProfileNode node, Func<ProfileNode, decimal?> leafScore)
+    private GroupScorePart ScoreNode(ProfileNode node, Func<ProfileNode, GroupScorePart> leafScore)
     {
+        var weight = node.Item.WeightPercent;
         if (node.IsLeaf)
         {
-            return EvaluationProfileTree.ScoredLeaf(node, leafScore(node));
+            return node.Counts ? leafScore(node) : new GroupScorePart(weight, null);
         }
 
-        var parts = node.Children
-            .Select(child => new GroupScorePart(child.Item.WeightPercent, ScoreNode(child, leafScore)))
-            .ToList();
-
-        return RoundScore(formula.CalculateGroup(new GroupScoreInput(
-            node.Item.Id,
-            EvaluationProfileTree.NodeName(node),
-            node.Item.WeightPercent,
-            parts)));
+        var parts = node.Children.Select(child => ScoreNode(child, leafScore)).ToList();
+        var score = RoundScore(formula.CalculateGroup(new GroupScoreInput(
+            node.Item.Id, EvaluationProfileTree.NodeName(node), weight, parts)));
+        return new GroupScorePart(weight, score, parts.Any(p => p.IsMissing && p.WeightPercent > 0m));
     }
 
     /// <summary>
     /// One <see cref="ScoredKpi"/> per version of the KPI's target in effect during <paramref name="period"/> (BR-15
-    /// segments), ordered by effective date. A version's target value and the leaf's weight are prorated to the
-    /// fraction of the period it covers; its actual is aggregated only from the progress whose
+    /// segments), ordered by effective date. The leaf's weight is prorated to the fraction of the period a version
+    /// covers, and so is a cumulative (SUM) target; a rate or an average keeps its threshold. Its actual is aggregated only from the progress whose
     /// <see cref="ProgressRow.ProgressDate"/> falls within that version's window. The next version owns its first day
     /// when effective dates overlap. Matching by date rather than by
     /// the exact <see cref="ProgressRow.TargetAssignmentId"/> it was recorded against also keeps counting progress
     /// attached to an older carrier row (e.g. after a plain reallocation) towards whichever segment covers its date.
     /// No target at all still yields one row (actual only, no score), as before BR-15.
     /// </summary>
-    private List<ScoredKpi> ScoreKpi(ProfileNode leaf, KpiDefinition kpi, List<TargetRow> targetRows, List<ProgressRow> rows, EvaluationPeriod period, decimal baseMultiplier)
+    private List<ScoredKpi> ScoreKpi(ProfileNode leaf, KpiDefinition kpi, List<TargetRow> targetRows, List<ProgressRow> rows,
+        EvaluationPeriod period, decimal baseMultiplier, bool branchHasSource)
     {
+        // Rows in one segment also prove the source for the others.
+        var hasSource = branchHasSource || rows.Count > 0;
         if (targetRows.Count == 0)
         {
-            return [ScoreSegment(leaf, kpi, null, rows, baseMultiplier)];
+            return [ScoreSegment(leaf, kpi, null, rows, baseMultiplier, hasSource, periodClosed: period.Status == PeriodStatus.Closed)];
         }
 
         var periodStart = period.StartDate.DayNumber;
         var periodDays = period.EndDate.DayNumber - periodStart + 1;
         var ordered = targetRows.OrderBy(t => t.EffectiveFrom).ThenBy(t => t.Version).ToArray();
         var segments = new List<ScoredKpi>();
+        // EX06B: a customer counts once per evaluation period, in the segment holding its earliest business date.
+        var firstSeen = KpiDistinctCustomerReader.Applies(kpi)
+            ? rows.Where(r => r.Cifs is not null)
+                .SelectMany(r => r.Cifs!.Items.Where(c => c.RawValue > 0m).Select(c => (c.Cif, Day: r.ProgressDate.DayNumber)))
+                .GroupBy(x => x.Cif, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Min(x => x.Day), StringComparer.Ordinal)
+            : null;
         for (var i = 0; i < ordered.Length; i++)
         {
             var target = ordered[i];
@@ -239,16 +269,27 @@ public sealed class PerformanceScoreCalculator(
             }
 
             var segmentRows = rows.Where(r => r.ProgressDate.DayNumber >= start && r.ProgressDate.DayNumber < endExclusive).ToList();
+            if (firstSeen is not null)
+            {
+                segmentRows = segmentRows.Select(r => r.Cifs is null ? r : r with
+                {
+                    Cifs = r.Cifs with
+                    {
+                        Items = r.Cifs.Items.Where(c => firstSeen.TryGetValue(c.Cif, out var day) && day >= start && day < endExclusive).ToList(),
+                    },
+                }).ToList();
+            }
+
             var startOffset = start - periodStart;
             var endOffset = endExclusive - periodStart;
             // Use differences of cumulative fractions and weights so adjacent windows add up exactly.
             var fraction = (decimal)endOffset / periodDays - (decimal)startOffset / periodDays;
             var weight = leaf.Item.WeightPercent;
             var segmentWeight = weight * endOffset / periodDays - weight * startOffset / periodDays;
-            segments.Add(ScoreSegment(leaf, kpi, (target, fraction, segmentWeight), segmentRows, baseMultiplier));
+            segments.Add(ScoreSegment(leaf, kpi, (target, fraction, segmentWeight), segmentRows, baseMultiplier, hasSource, periodClosed: period.Status == PeriodStatus.Closed));
         }
 
-        return segments.Count > 0 ? segments : [ScoreSegment(leaf, kpi, null, rows, baseMultiplier)];
+        return segments.Count > 0 ? segments : [ScoreSegment(leaf, kpi, null, rows, baseMultiplier, hasSource, periodClosed: period.Status == PeriodStatus.Closed)];
     }
 
     /// <summary>The half-open scoring window expressed in day numbers.</summary>
@@ -260,26 +301,55 @@ public sealed class PerformanceScoreCalculator(
     }
 
     private ScoredKpi ScoreSegment(ProfileNode leaf, KpiDefinition kpi, (TargetRow Target, decimal Fraction, decimal Weight)? segment,
-        List<ProgressRow> rows, decimal baseMultiplier, decimal? balance = null)
+        List<ProgressRow> rows, decimal baseMultiplier, bool hasSource, decimal? balance = null, bool periodClosed = false)
     {
-        var actual = balance.HasValue ? new ActualAggregate(balance.Value, null) : Aggregate(kpi.AggregationType, rows);
+        var (actual, status) = balance.HasValue
+            ? (new ActualAggregate(balance.Value, null), KpiScoreStatus.Scored)
+            : ResolveActual(kpi.AggregationType, rows, hasSource);
 
-        // The product multiplier (BR-48) converts the real amount to points only here; other aggregations score the real actual.
+        // The product multiplier (BR-48) converts the real amount to points only here; other aggregations score the real
+        // actual. An amount without a recorded multiplier counts at the base one.
+        decimal Points() => rows.Sum(r => r.RecordedPoints + (r.Value - r.RecordedAmount) * baseMultiplier);
         var weightedActual = actual is not null && kpi.AggregationType == KpiAggregationType.Sum
-            ? rows.Sum(r => r.WeightedValue)
+            ? Points()
             : actual?.Value;
+
+        // EX06B: only the Actual changes, to the number of distinct customers in this segment. Points keep the average
+        // multiplier the results were recorded with, so the score formula and its multiplier are untouched.
+        if (!balance.HasValue && rows.Count > 0 && KpiDistinctCustomerReader.Applies(kpi))
+        {
+            var distinct = KpiDistinctCustomerReader.Count(
+                rows.Select(r => new DistinctProgressRow(r.ProgressId!.Value, r.EmployeeId, r.Value)).ToList(),
+                rows.Where(r => r.Cifs is not null).ToDictionary(r => r.ProgressId!.Value, r => r.Cifs!), periodClosed);
+            if (!distinct.Legacy)
+            {
+                var recorded = rows.Sum(r => r.Value);
+                actual = distinct.Actual.Actual is { } customers ? new ActualAggregate(customers, null) : null;
+                status = actual is null ? KpiScoreStatus.MissingSource : status;
+                weightedActual = actual is null ? null
+                    : recorded > 0m ? actual.Value * Points() / recorded : actual.Value;
+            }
+        }
         // Rounded to the column's own precision (numeric(18,4)): a day-fraction multiplication otherwise leaves
         // decimal residue (e.g. 310m * 15m / 31m) that a single-segment target (fraction == 1) never had.
-        var targetValue = segment is { } s ? Math.Round(s.Target.TargetValue * s.Fraction, 4, MidpointRounding.ToEven) : (decimal?)null;
+        var targetValue = segment is { } s
+            ? Math.Round(s.Target.TargetValue * (kpi.AggregationType == KpiAggregationType.Sum ? s.Fraction : 1m), 4, MidpointRounding.ToEven)
+            : (decimal?)null;
         var resolvedActual = RoundScore(
             PerformanceScoreFormula.ResolveActual(kpi.AggregationType, kpi.Unit, actual?.Value, actual?.Denominator));
         var standardPoints = kpi.StandardPoints ?? (parameters?.Value ?? new SystemParametersOptions()).EvalStandardKpiPoints;
-        // The baseline in points uses the multiplier the results were actually recorded with (their average), so a
-        // conversion changed mid-period or several work types with different multipliers cannot skew the ratio.
-        var scoringMultiplier = kpi.AggregationType == KpiAggregationType.Sum && actual is { Value: > 0m } && weightedActual.HasValue
-            ? weightedActual.Value / actual.Value
-            : baseMultiplier;
-        var score = actual is not null
+        // P5X-02: a target of 0 is N/A whatever the source says; no target at all is a gap, not N/A.
+        if (targetValue is null && kpi.BaselineValue is null)
+        {
+            status = KpiScoreStatus.MissingTarget;
+        }
+        else if (targetValue <= 0m && kpi.Direction != KpiDirection.LowerBetter)
+        {
+            status = KpiScoreStatus.NotApplicable;
+        }
+
+        // P5X-06: the plan is worth the approved base multiplier, each result the multiplier recorded with it.
+        var score = status is KpiScoreStatus.Scored or KpiScoreStatus.Partial
             ? RoundScore(formula.CalculateKpi(new KpiScoreInput(
                 kpi.Id,
                 kpi.Code,
@@ -289,10 +359,10 @@ public sealed class PerformanceScoreCalculator(
                 kpi.MaxAchievementPercent,
                 targetValue,
                 weightedActual!.Value,
-                actual.Denominator,
+                actual!.Denominator,
                 kpi.BaselineValue,
                 actual.Value,
-                scoringMultiplier,
+                baseMultiplier,
                 kpi.AllowIncentive,
                 standardPoints)))
             : null;
@@ -325,7 +395,8 @@ public sealed class PerformanceScoreCalculator(
             score?.IsBaselineMet ?? false,
             score?.IsIncentiveEligible ?? false,
             score?.CapPoints,
-            score?.BaselinePoints);
+            score?.BaselinePoints,
+            status);
     }
 
     private async Task<Dictionary<Guid, decimal>> LoadBaseMultipliersAsync(
@@ -343,12 +414,17 @@ public sealed class PerformanceScoreCalculator(
                 && wtk.EffectiveFrom <= period.EndDate
                 && (wtk.EffectiveTo == null || wtk.EffectiveTo >= period.StartDate)
                 && wtk.Multiplier > 0m)
-            .Select(wtk => new { wtk.KpiDefinitionId, wtk.KpiDefinition.PointsPerUnit, wtk.KpiDefinition.UnitSize, wtk.Multiplier })
+            .Select(wtk => new { wtk.KpiDefinitionId, wtk.EffectiveFrom, wtk.KpiDefinition.PointsPerUnit, wtk.KpiDefinition.UnitSize, wtk.Multiplier })
             .ToListAsync(cancellationToken);
 
         return rows
             .GroupBy(r => r.KpiDefinitionId)
-            .ToDictionary(g => g.Key, g => g.Min(r => PointMath.Effective(r.PointsPerUnit, r.UnitSize, r.Multiplier)));
+            .ToDictionary(g => g.Key, g =>
+            {
+                // The rate in force on the first day; a KPI first mapped during the period uses its earliest rate.
+                var from = g.Any(r => r.EffectiveFrom <= period.StartDate) ? period.StartDate : g.Min(r => r.EffectiveFrom);
+                return g.Where(r => r.EffectiveFrom <= from).Min(r => PointMath.Effective(r.PointsPerUnit, r.UnitSize, r.Multiplier));
+            });
     }
 
     // ----- Data (one query per table for all subjects) --------------------------------------
@@ -379,6 +455,7 @@ public sealed class PerformanceScoreCalculator(
     private async Task<List<ProgressRow>> LoadProgressAsync(
         EvaluationPeriod period,
         List<Guid> employeeIds,
+        HashSet<Guid> distinctKpiIds,
         CancellationToken cancellationToken)
     {
         var rows = await db.ActualProgresses.AsNoTracking()
@@ -401,13 +478,16 @@ public sealed class PerformanceScoreCalculator(
 
         // Points = the real amount of each verified result times the multiplier it was approved with.
         var progressIds = rows.Select(r => r.Id).ToList();
-        var weightedByProgress = (await db.WorkResultItems.AsNoTracking()
+        var recordedByProgress = (await db.WorkResultItems.AsNoTracking()
                 .Where(i => progressIds.Contains(i.ActualProgressId)
                     && i.VerifiedWorkResult.Status == VerifiedResultStatus.Valid)
-                .Select(i => new { i.ActualProgressId, i.Value })
+                .Select(i => new { i.ActualProgressId, i.RawValue, i.Value })
                 .ToListAsync(cancellationToken))
             .GroupBy(i => i.ActualProgressId)
-            .ToDictionary(g => g.Key, g => g.Sum(i => i.Value));
+            .ToDictionary(g => g.Key, g => (Amount: g.Sum(i => i.RawValue), Points: g.Sum(i => i.Value)));
+        // EX06B: the CIFs behind eBank / Auto Saving rows, so each segment counts distinct customers.
+        var cifs = await KpiDistinctCustomerReader.LoadAsync(db.WorkResultItems, rows.Where(r => distinctKpiIds.Contains(r.KpiDefinitionId))
+            .Select(r => new DistinctProgressRow(r.Id, r.EmployeeId, r.Value)).ToList(), cancellationToken);
 
         return rows
             .Select(r => new ProgressRow(
@@ -417,25 +497,62 @@ public sealed class PerformanceScoreCalculator(
                 r.TargetAssignmentId,
                 r.ProgressDate,
                 r.Value,
-                weightedByProgress.GetValueOrDefault(r.Id, r.Value),
-                r.Denominator))
+                recordedByProgress.GetValueOrDefault(r.Id).Amount,
+                recordedByProgress.GetValueOrDefault(r.Id).Points,
+                r.Denominator)
+            { Cifs = cifs.GetValueOrDefault(r.Id) })
             .ToList();
     }
 
-    /// <summary>Risk events that happened inside the period and were not dismissed.</summary>
+    /// <summary>
+    /// The (department, KPI) pairs whose branch has at least one result of the KPI in the period. The database holds no
+    /// "import complete" mark, so this is the evidence that an employee without a row really has none (P5X-03).
+    /// </summary>
+    private async Task<HashSet<(Guid DepartmentId, Guid KpiDefinitionId)>> LoadSourcesAsync(
+        EvaluationPeriod period, ProfileNode[] leaves, List<Guid> departmentIds, CancellationToken cancellationToken)
+    {
+        var kpis = leaves.Select(leaf => leaf.Kpi!).Where(k => k.AggregationType != KpiAggregationType.Balance).DistinctBy(k => k.Id).ToList();
+        if (kpis.Count == 0)
+        {
+            return [];
+        }
+
+        var rated = kpis.Where(ServiceRatingKpi.ReadsRatings).Select(k => k.Id).ToHashSet();
+        var kpiIds = kpis.Select(k => k.Id).Where(id => !rated.Contains(id)).ToList();
+        var recorded = await db.ActualProgresses.AsNoTracking()
+            .Where(a => a.Status == ActualProgressStatus.Valid
+                && a.ProgressDate >= period.StartDate
+                && a.ProgressDate <= period.EndDate
+                && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId))
+            .Select(a => new
+            {
+                a.TargetAssignment.KpiDefinitionId,
+                DepartmentId = a.TargetAssignment.Employee != null ? a.TargetAssignment.Employee.DepartmentId : a.TargetAssignment.DepartmentId,
+            })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var ratedDepartments = rated.Count == 0 ? [] : await db.ServiceRatings.AsNoTracking()
+            .Where(r => r.RatingDate >= period.StartDate && r.RatingDate <= period.EndDate)
+            .Select(r => r.Employee.DepartmentId).Distinct().ToListAsync(cancellationToken);
+
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments, cancellationToken);
+        Guid Branch(Guid id) => hierarchy.Nodes.ContainsKey(id) ? hierarchy.BranchRoot(id) : id;
+        var found = recorded.Where(r => r.DepartmentId.HasValue).Select(r => (Branch: Branch(r.DepartmentId!.Value), r.KpiDefinitionId))
+            .Concat(ratedDepartments.SelectMany(d => rated.Select(k => (Branch: Branch(d), KpiDefinitionId: k))))
+            .ToHashSet();
+        return departmentIds.SelectMany(d => kpis.Where(k => found.Contains((Branch(d), k.Id))).Select(k => (d, k.Id))).ToHashSet();
+    }
+
+    /// <summary>The risk events that count in the period (<see cref="RiskEventRules"/>).</summary>
     private async Task<List<RiskEvent>> LoadRiskEventsAsync(
         EvaluationPeriod period,
         List<Guid> employeeIds,
         CancellationToken cancellationToken)
     {
-        var periodStart = period.StartDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var periodEnd = period.EndDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
-
         return await db.RiskEvents.AsNoTracking()
-            .Where(re => employeeIds.Contains(re.EmployeeId)
-                && re.OccurredAt >= periodStart
-                && re.OccurredAt <= periodEnd
-                && re.Status != RiskEventStatus.Dismissed)
+            .Where(re => employeeIds.Contains(re.EmployeeId))
+            .Counted()
+            .OccurredIn(period)
             .ToListAsync(cancellationToken);
     }
 
@@ -467,6 +584,24 @@ public sealed class PerformanceScoreCalculator(
         return [.. closedSegments, .. openEnded];
     }
 
+    /// <summary>The Actual of the rows and whether its source is complete; no row is 0 only for a sum with a proven source.</summary>
+    private static (ActualAggregate? Actual, KpiScoreStatus Status) ResolveActual(KpiAggregationType type, List<ProgressRow> rows, bool hasSource)
+    {
+        var averages = type is KpiAggregationType.Avg or KpiAggregationType.Ratio;
+        if (rows.Count == 0)
+        {
+            return !hasSource ? (null, KpiScoreStatus.MissingSource)
+                : type == KpiAggregationType.Sum ? (new ActualAggregate(0m, null), KpiScoreStatus.Scored)
+                : (null, averages ? KpiScoreStatus.NoSample : KpiScoreStatus.MissingSource);
+        }
+
+        var actual = Aggregate(type, rows);
+        var incomplete = type == KpiAggregationType.Ratio && rows.Any(r => r.Denominator is null);
+        return (actual, actual is null
+            ? averages && !incomplete ? KpiScoreStatus.NoSample : KpiScoreStatus.MissingSource
+            : incomplete ? KpiScoreStatus.Partial : KpiScoreStatus.Scored);
+    }
+
     private static ActualAggregate? Aggregate(KpiAggregationType type, List<ProgressRow> rows)
     {
         if (rows.Count == 0)
@@ -474,22 +609,19 @@ public sealed class PerformanceScoreCalculator(
             return null;
         }
 
-        switch (type)
+        // KPI-CALC Phase 4D: the shared calculator does the arithmetic; RATIO hands N/D to the score formula, which scales it.
+        var result = KpiActualCalculator.Aggregate(type, string.Empty, rows.Select(r => new KpiActualRow(r.Value, r.Denominator)).ToList());
+        if (result.Status != KpiActualStatus.Ok)
         {
-            case KpiAggregationType.Sum:
-                return new ActualAggregate(rows.Sum(r => r.Value), null);
-            case KpiAggregationType.Avg:
-                // A day row stores the sum of its entries and their count; a row without a count is one entry.
-                var entryCount = rows.Sum(r => r.Denominator ?? 1m);
-                return entryCount > 0m
-                    ? new ActualAggregate(Math.Round(rows.Sum(r => r.Value) / entryCount, ScoreDecimals, MidpointRounding.ToEven), null)
-                    : null;
-            case KpiAggregationType.Ratio:
-                var denominator = rows.Sum(r => r.Denominator ?? 0m);
-                return denominator > 0m ? new ActualAggregate(rows.Sum(r => r.Value), denominator) : null;
-            default:
-                return null;
+            return null;
         }
+
+        return type switch
+        {
+            KpiAggregationType.Sum => new ActualAggregate(result.Actual!.Value, null),
+            KpiAggregationType.Avg => new ActualAggregate(Math.Round(result.Actual!.Value, ScoreDecimals, MidpointRounding.ToEven), null),
+            _ => new ActualAggregate(result.Numerator!.Value, result.Denominator),
+        };
     }
 
     // ----- Scores ---------------------------------------------------------------------------
@@ -519,14 +651,18 @@ public sealed class PerformanceScoreCalculator(
         DateOnly? EffectiveTo);
 
     private sealed record ProgressRow(
-        Guid ProgressId,
+        Guid? ProgressId,
         Guid EmployeeId,
         Guid KpiDefinitionId,
-        Guid TargetAssignmentId,
+        Guid? TargetAssignmentId,
         DateOnly ProgressDate,
         decimal Value,
-        decimal WeightedValue,
-        decimal? Denominator);
+        decimal RecordedAmount,
+        decimal RecordedPoints,
+        decimal? Denominator)
+    {
+        public ProgressCifs? Cifs { get; init; }
+    }
 
     private sealed record ActualAggregate(decimal Value, decimal? Denominator);
 }

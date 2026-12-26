@@ -3,6 +3,7 @@ using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
+using G54.BLL.Common.Validation;
 using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.Department;
 using G54.BLL.Dtos.Evaluation;
@@ -18,11 +19,9 @@ namespace G54.BLL.Services;
 public sealed partial class EvaluationService
 {
     private const int ExportHeaderRow = G54.BLL.Common.Export.ExcelExportHelper.HeaderRow;
-    private static readonly (string Fill, string Font) ExportGoodTone = G54.BLL.Common.Export.ExcelExportHelper.GoodTone;
     private static readonly (string Fill, string Font) ExportInfoTone = G54.BLL.Common.Export.ExcelExportHelper.InfoTone;
     private static readonly (string Fill, string Font) ExportWarnTone = G54.BLL.Common.Export.ExcelExportHelper.WarnTone;
     private static readonly (string Fill, string Font) ExportBadTone = G54.BLL.Common.Export.ExcelExportHelper.BadTone;
-    private static readonly (string Fill, string Font) ExportNeutralTone = G54.BLL.Common.Export.ExcelExportHelper.NeutralTone;
 
     public async Task<DepartmentEvaluationDashboardDto> GetDepartmentEvaluationDashboardAsync(
         Guid? periodId,
@@ -116,10 +115,10 @@ public sealed partial class EvaluationService
                 .ToList();
         var comparePeriod = ResolveDashboardComparePeriod(comparePeriodId, period, compareOptions);
 
-        var activeEmployees = await db.Employees
-            .AsNoTracking()
-            .Include(e => e.JobPosition)
-            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+        // With a period, the owning department of each evaluation decides (review 5D group 1); without one, today's.
+        var activeQuery = db.Employees.AsNoTracking().Include(e => e.JobPosition).Where(e => e.Status == EmployeeStatus.Active);
+        activeQuery = period is null ? activeQuery.Where(e => subtree.Contains(e.DepartmentId)) : activeQuery.OwnedIn(subtree, period, db);
+        var activeEmployees = await activeQuery
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
@@ -135,6 +134,7 @@ public sealed partial class EvaluationService
                 .Select(pe => pe.EmployeeId)
                 .Distinct()
                 .ToListAsync(cancellationToken);
+
 
             if (transferredEmpIds.Count > 0)
             {
@@ -234,7 +234,7 @@ public sealed partial class EvaluationService
             cancellationToken);
         var profileTreesByPosition = profilesByPosition.ToDictionary(
             kvp => kvp.Key,
-            kvp => EvaluationProfileTree.Build(kvp.Value.EvaluationProfileItems));
+            kvp => EvaluationProfileTree.Build(kvp.Value.EvaluationProfileItems, period.EndDate));
 
         var openAppealSet = (await LoadOpenAppealEmployeesAsync(employeeIds, period, cancellationToken)).ToHashSet();
 
@@ -270,10 +270,6 @@ public sealed partial class EvaluationService
             : null;
 
         var isPeriodLocked = period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
-        var lockDate = RankingLockDate(period, Params.RankingLockDay);
-        var hasReachedLockDate = isPeriodLocked || today >= lockDate;
-        var risksByEmployee = await LoadRiskEventsByEmployeeAsync(employeeIds, period, cancellationToken);
-        var focusKpiIds = EvaluationPeriodService.ParseFocusKpiIds(period.FocusKpiIds);
         var staffRows = new List<DepartmentEvaluationStaffRowDto>(activeEmployees.Count);
         var rankableCurrentScores = new List<decimal>();
         var rankableTiers = new List<string>();
@@ -285,8 +281,9 @@ public sealed partial class EvaluationService
         foreach (var emp in activeEmployees)
         {
             evalDict.TryGetValue(emp.Id, out var pe);
-            var snapshot = isPeriodLocked ? TryDeserializeSnapshot(pe?.SnapshotJson) : null;
-            var scored = scoredMap.GetValueOrDefault(emp.Id);
+            // A published result reads from its snapshot on every screen and export (contract section 4, N27).
+            var snapshot = isPeriodLocked || IsPublishedEvaluation(pe, isPeriodStatic: false) ? TryDeserializeSnapshot(pe?.SnapshotJson) : null;
+            var scored = pe is null ? null : scoredMap.GetValueOrDefault(emp.Id);
             previousScoredMap.TryGetValue(emp.Id, out var previousScored);
 
             var (_, coachingPlan, _, calibData, _, _, _) = ParseStoredComment(pe?.Comment, logger);
@@ -295,22 +292,11 @@ public sealed partial class EvaluationService
             var rawTotalScore = snapshot?.TotalScore ?? (keepsStored ? pe!.TotalScore : scored?.TotalScore);
             var totalScore = RoundDashboardOrNull(rawTotalScore);
 
-            string? tierCode = null;
-            var canDiscloseTier = pe is not null
-                && pe.Status != PerformanceEvaluationStatus.Draft
-                && !hasOpenDispute
-                && (hasReachedLockDate || pe.NumbersPublishedAt.HasValue || pe.Status == PerformanceEvaluationStatus.Final);
-            if (canDiscloseTier)
-            {
-                tierCode = snapshot?.FinalTier ?? pe!.FinalTier ?? calibData?.CalibratedTier;
-                if (string.IsNullOrWhiteSpace(tierCode) && totalScore.HasValue)
-                {
-                    risksByEmployee.TryGetValue(emp.Id, out var empRisks);
-                    var directTier = TierDeterminer.DetermineTier(totalScore.Value, empRisks, downgradeConfig);
-                    var focusGate = EvaluateFocusKpis(focusKpiIds, scored, Params.EvalKpiMetThresholdPercent);
-                    tierCode = CapTier(directTier, focusGate.MaxAllowedTier);
-                }
-            }
+            var isFinal = pe is not null && pe.Status == PerformanceEvaluationStatus.Final;
+            // An unpublished result at the lock shows no tier (contract section 5, N19).
+            var tierCode = snapshot?.Kind == SnapshotUnpublishedAtLock
+                ? null
+                : snapshot?.FinalTier ?? (isFinal && !hasOpenDispute ? ResolveFinalTierCode(pe!) : null);
             var isPip = emp.IsOnPip || (calibData?.CoachingFlag ?? (!string.IsNullOrWhiteSpace(coachingPlan) || tierCode is "C" or "D"));
 
             string rowStatus;
@@ -704,8 +690,7 @@ public sealed partial class EvaluationService
 
         if (period is not null)
         {
-            var start = StartOfBusinessDay(period.StartDate);
-            var endExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
+            var (start, endExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
 
             var completedWithDeadline = await db.Works
                 .AsNoTracking()
@@ -768,60 +753,59 @@ public sealed partial class EvaluationService
     private async Task<EvaluationSlaSummaryDto> LoadEmployeeSlaSummaryAsync(
         Guid employeeId,
         EvaluationPeriod period,
+        CancellationToken cancellationToken) =>
+        (await LoadSlaSummariesAsync([employeeId], period, cancellationToken))[employeeId];
+
+    /// <summary>M14: the SLA summary of many employees in two queries, not two per employee.</summary>
+    private async Task<Dictionary<Guid, EvaluationSlaSummaryDto>> LoadSlaSummariesAsync(
+        IReadOnlyCollection<Guid> employeeIds,
+        EvaluationPeriod period,
         CancellationToken cancellationToken)
     {
         var today = timeProvider.GetBusinessToday();
-        var openWorks = await db.Works
+        var openWorks = (await db.Works
             .AsNoTracking()
-            .Where(w => w.AssigneeEmployeeId == employeeId && WorkStatusGroups.Open.Contains(w.Status))
-            .Select(w => new { w.Status, w.PlannedEndDate })
-            .ToListAsync(cancellationToken);
+            .Where(w => employeeIds.Contains(w.AssigneeEmployeeId) && WorkStatusGroups.Open.Contains(w.Status))
+            .Select(w => new { EmployeeId = w.AssigneeEmployeeId, w.Status, w.PlannedEndDate })
+            .ToListAsync(cancellationToken))
+            .ToLookup(w => w.EmployeeId);
 
-        var inProgressCount = openWorks.Count(w => WorkStatusGroups.InExecution.Contains(w.Status));
-        var openOverdueCount = openWorks.Count(w =>
-            w.PlannedEndDate.HasValue && (w.Status == WorkStatus.Overdue || w.PlannedEndDate.Value < today));
-
-        var start = StartOfBusinessDay(period.StartDate);
-        var endExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
-
-        var completedWithDeadline = await db.Works
+        var (start, endExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
+        var completed = (await db.Works
             .AsNoTracking()
-            .Where(w => w.AssigneeEmployeeId == employeeId
+            .Where(w => employeeIds.Contains(w.AssigneeEmployeeId)
                 && WorkStatusGroups.Completed.Contains(w.Status)
                 && w.PlannedEndDate != null
                 && w.UpdatedAt >= start
                 && w.UpdatedAt < endExclusive)
-            .Select(w => new { PlannedEndDate = w.PlannedEndDate!.Value, w.UpdatedAt })
-            .ToListAsync(cancellationToken);
+            .Select(w => new { EmployeeId = w.AssigneeEmployeeId, PlannedEndDate = w.PlannedEndDate!.Value, w.UpdatedAt })
+            .ToListAsync(cancellationToken))
+            .ToLookup(w => w.EmployeeId);
 
-        var onTimeCompletedCount = 0;
-        var lateCompletedCount = 0;
-        foreach (var work in completedWithDeadline)
+        var result = new Dictionary<Guid, EvaluationSlaSummaryDto>();
+        foreach (var employeeId in employeeIds.Distinct())
         {
-            var completedBusinessDate = DateOnly.FromDateTime(
-                work.UpdatedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime);
-            if (completedBusinessDate <= work.PlannedEndDate)
-            {
-                onTimeCompletedCount++;
-            }
-            else
-            {
-                lateCompletedCount++;
-            }
+            var open = openWorks[employeeId].ToList();
+            var inProgressCount = open.Count(w => WorkStatusGroups.InExecution.Contains(w.Status));
+            var openOverdueCount = open.Count(w =>
+                w.PlannedEndDate.HasValue && (w.Status == WorkStatus.Overdue || w.PlannedEndDate.Value < today));
+            var onTimeCompletedCount = completed[employeeId].Count(w =>
+                DateOnly.FromDateTime(w.UpdatedAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime) <= w.PlannedEndDate);
+            var lateCompletedCount = completed[employeeId].Count() - onTimeCompletedCount;
+            var overdueCount = openOverdueCount + lateCompletedCount;
+            var totalSlaTracked = onTimeCompletedCount + overdueCount;
+            decimal? onTimeRatePercent = totalSlaTracked > 0
+                ? RoundDashboard((decimal)onTimeCompletedCount / totalSlaTracked * 100m)
+                : null;
+            result[employeeId] = new EvaluationSlaSummaryDto(
+                onTimeCompletedCount,
+                overdueCount,
+                inProgressCount,
+                onTimeRatePercent,
+                onTimeCompletedCount + lateCompletedCount);
         }
 
-        var overdueCount = openOverdueCount + lateCompletedCount;
-        var totalSlaTracked = onTimeCompletedCount + overdueCount;
-        decimal? onTimeRatePercent = totalSlaTracked > 0
-            ? RoundDashboard((decimal)onTimeCompletedCount / totalSlaTracked * 100m)
-            : null;
-
-        return new EvaluationSlaSummaryDto(
-            onTimeCompletedCount,
-            overdueCount,
-            inProgressCount,
-            onTimeRatePercent,
-            onTimeCompletedCount + lateCompletedCount);
+        return result;
     }
 
     private static List<DepartmentEvaluationProfileGroupColumnDto> BuildDashboardProfileGroupColumns(
@@ -996,7 +980,7 @@ public sealed partial class EvaluationService
         return result;
     }
 
-    private async Task<List<DashboardKpiRow>> LoadDashboardKpiRowsAsync(
+    private async Task<List<KpiUnitRowReader.UnitKpiRow>> LoadDashboardKpiRowsAsync(
         Guid departmentId,
         List<Guid> subtree,
         EvaluationPeriod period,
@@ -1070,121 +1054,12 @@ public sealed partial class EvaluationService
 
         var latest = latestByKpi.Values
             .OrderBy(a => a.Code, StringComparer.Ordinal)
+            .Select(a => new KpiUnitRowReader.TargetRow(
+                a.KpiDefinitionId, a.Version, a.TargetValue, a.Code, a.Name, a.Unit, a.Direction, a.AggregationType, a.MaxAchievementPercent))
             .ToList();
 
-        if (latest.Count == 0)
-        {
-            return [];
-        }
-
-        var progress = await EmployeeDepartmentTimeline.ReadActualsAsync(db.ActualProgresses, db.EmployeeDepartmentHistories,
-            latest.Select(a => a.KpiDefinitionId).ToList(),
-            latest.Where(a => EmployeeDepartmentTimeline.UsesHistory(a.AggregationType)).Select(a => a.KpiDefinitionId).ToList(),
-            subtree, period.StartDate, period.EndDate, cancellationToken);
-        var byKpi = progress.Where(p => !p.Unattributed).ToLookup(p => p.KpiDefinitionId);
-        var unattributed = progress.Where(p => p.Unattributed).ToLookup(p => p.KpiDefinitionId);
-
-        var balances = await LoadDashboardBalanceActualsAsync(
-            latest.Where(a => a.AggregationType == KpiAggregationType.Balance).Select(a => a.KpiDefinitionId).ToList(),
-            subtree, period, cancellationToken);
-
-        return latest
-            .Select(a =>
-            {
-                if (a.AggregationType == KpiAggregationType.Balance)
-                {
-                    var (balanceValue, balanceStatus) = balances[a.KpiDefinitionId];
-                    return new DashboardKpiRow(
-                        a.KpiDefinitionId,
-                        a.Code,
-                        a.Name,
-                        a.Unit,
-                        a.Direction,
-                        a.TargetValue,
-                        balanceValue,
-                        DepartmentService.Achievement(a.Direction, a.TargetValue, balanceValue, a.MaxAchievementPercent),
-                        0,
-                        balanceStatus);
-                }
-
-                var actual = AggregateDashboardActual(a, byKpi[a.KpiDefinitionId]
-                    .Select(p => new DashboardProgressRow(p.Value, p.Denominator)).ToList());
-                return new DashboardKpiRow(
-                    a.KpiDefinitionId,
-                    a.Code,
-                    a.Name,
-                    a.Unit,
-                    a.Direction,
-                    a.TargetValue,
-                    actual,
-                    DepartmentService.Achievement(a.Direction, a.TargetValue, actual, a.MaxAchievementPercent),
-                    unattributed[a.KpiDefinitionId].Count());
-            })
-            .ToList();
-    }
-
-    /// <summary>
-    /// BALANCE KPIs (B06/B08) on the department evaluation dashboard: same rule as
-    /// <see cref="DepartmentService"/> — sum of each attributed employee's closing-date balance snapshot,
-    /// attribution decided by department HISTORY at the closing date.
-    /// </summary>
-    private async Task<Dictionary<Guid, (decimal? Value, string Status)>> LoadDashboardBalanceActualsAsync(
-        List<Guid> balanceKpiIds,
-        List<Guid> subtree,
-        EvaluationPeriod period,
-        CancellationToken cancellationToken)
-    {
-        var result = new Dictionary<Guid, (decimal?, string)>();
-        if (balanceKpiIds.Count == 0)
-        {
-            return result;
-        }
-
-        var closingDate = KpiBalanceSnapshotReader.ClosingDate(period.EndDate, timeProvider.GetBusinessToday());
-        var candidateEmployeeIds = await db.EmployeeDepartmentHistories.AsNoTracking()
-            .Where(h => h.EffectiveFrom <= closingDate && (h.EffectiveTo == null || h.EffectiveTo > closingDate)
-                && subtree.Contains(h.DepartmentId))
-            .Select(h => h.EmployeeId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var timeline = await EmployeeDepartmentTimeline.LoadAsync(
-            db.EmployeeDepartmentHistories, candidateEmployeeIds, closingDate, closingDate, cancellationToken);
-
-        foreach (var kpiId in balanceKpiIds)
-        {
-            result[kpiId] = await KpiBalanceSnapshotReader.UnitBalanceAsync(
-                db, candidateEmployeeIds, subtree, kpiId, closingDate, timeline.DepartmentOn, cancellationToken);
-        }
-
-        return result;
-    }
-
-    private static decimal? AggregateDashboardActual(DashboardTargetRow target, List<DashboardProgressRow> rows)
-    {
-        if (rows.Count == 0)
-        {
-            return null;
-        }
-
-        switch (target.AggregationType)
-        {
-            case KpiAggregationType.Sum:
-                return RoundDashboard(rows.Sum(r => r.Value));
-            case KpiAggregationType.Avg:
-                var entryCount = rows.Sum(r => r.Denominator ?? 1m);
-                return entryCount == 0m ? null : RoundDashboard(rows.Sum(r => r.Value) / entryCount);
-            case KpiAggregationType.Ratio:
-                var denominator = rows.Sum(r => r.Denominator ?? 0m);
-                if (denominator == 0m)
-                {
-                    return null;
-                }
-
-                var ratio = rows.Sum(r => r.Value) / denominator;
-                return RoundDashboard(target.Unit.Trim() == "%" ? ratio * 100m : ratio);
-            default:
-                return null;
-        }
+        return await KpiUnitRowReader.BuildAsync(
+            db, timeProvider, latest, subtree, period, false, DepartmentService.Achievement, cancellationToken);
     }
 
     private async Task<List<DepartmentEvaluationTrendPointDto>> BuildDashboardTrendAsync(
@@ -1674,23 +1549,9 @@ public sealed partial class EvaluationService
         KpiAggregationType AggregationType,
         decimal? MaxAchievementPercent);
 
-    private sealed record DashboardProgressRow(decimal Value, decimal? Denominator);
-
     private sealed record DashboardEmployeeOperations(
         int OnTimeCompletedCount,
         int InProgressCount,
         int OverdueCount,
         decimal? OnTimeSlaPercent);
-
-    private sealed record DashboardKpiRow(
-        Guid KpiDefinitionId,
-        string Code,
-        string Name,
-        string Unit,
-        KpiDirection Direction,
-        decimal TargetValue,
-        decimal? ActualValue,
-        decimal? AchievementPercent,
-        int UnattributedActualCount,
-        string? BalanceStatus = null);
 }

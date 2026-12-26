@@ -28,6 +28,24 @@ export const salesKpi: SalesKpi = {
   pendingValue: 500_000_000,
   returnedCount: 1,
   returnedValue: 200_000_000,
+  closedActual: 1_100_000_000,
+  expected: 1_434_780_000,
+  adherenceRate: 76.67,
+  paceGap: -334_780_000,
+  statusReason: null,
+  sourceCompleteThrough: null,
+  isLowSample: false,
+  currentDailyPace: 100_000_000,
+  paceIncreaseRate: 58.33,
+  forecast: {
+    value: 2_300_010_000,
+    rate: 76.67,
+    shortfall: 699_990_000,
+    isHigh: false,
+    reason: null,
+  },
+  priorityScore: 80,
+  priorityMissing: [],
 };
 
 export const salesDashboard: SalesDashboard = {
@@ -54,6 +72,9 @@ export const salesDashboard: SalesDashboard = {
     dueTodayWorkCount: 1,
     actionRequiredCount: 2,
     waitingCount: 6,
+    closedBusinessRate: 38.5,
+    unclassifiedKpiCount: 0,
+    isPeriodEnded: false,
     evaluatedKpiCount: 2,
     noDataKpiCount: 0,
     noTargetKpiCount: 0,
@@ -84,6 +105,7 @@ export const salesDashboard: SalesDashboard = {
       elapsedWorkingDays: 11,
       remainingWorkingDays: 12,
       expectedRate: 47.83,
+      closedThrough: '2026-12-15',
       kpis: [
         salesKpi,
         {
@@ -106,9 +128,10 @@ export const salesDashboard: SalesDashboard = {
       startDate: '2026-12-14',
       endDate: '2026-12-20',
       totalWorkingDays: 5,
-      elapsedWorkingDays: 3,
-      remainingWorkingDays: 2,
-      expectedRate: 60,
+      elapsedWorkingDays: 2,
+      remainingWorkingDays: 3,
+      expectedRate: 40,
+      closedThrough: '2026-12-15',
       kpis: [{ ...salesKpi, target: 650, actual: 400, status: 'ON_TRACK' }],
     },
     {
@@ -116,9 +139,10 @@ export const salesDashboard: SalesDashboard = {
       startDate: '2026-12-16',
       endDate: '2026-12-16',
       totalWorkingDays: 1,
-      elapsedWorkingDays: 1,
-      remainingWorkingDays: 0,
-      expectedRate: 100,
+      elapsedWorkingDays: 0,
+      remainingWorkingDays: 1,
+      expectedRate: 0,
+      closedThrough: null,
       kpis: [
         {
           ...salesKpi,

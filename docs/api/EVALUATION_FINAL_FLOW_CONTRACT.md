@@ -1,5 +1,7 @@
 # Evaluation Final Flow (DM -> BM -> FINAL)
 
+> **Phase 5D (2026-12-22):** the system locks a period on its deadline; `POST /evaluations/approvals/finalize` is removed. Where this file differs from `EVALUATION_LIFECYCLE_CONTRACT.md`, that contract applies (roles, publishing, locking, appeals after the lock).
+
 Status: implemented (2026-11-20). Extends `EVALUATION_CONTRACT.md` (form, my-evaluation) and
 `RANKING_BOARD_CONTRACT.md` (ranking screen). Enums are UPPER_SNAKE strings matching PostgreSQL names.
 
@@ -16,7 +18,7 @@ Actors: DM = Department Manager (Trưởng phòng), BM = Branch Manager (Giám �
 | `DISPUTED` | Employee appeal | Score frozen until the appeal is resolved; blocks save and send |
 | `CALCULATED` | DM "Hoàn tất" (on or after lock day), or BM returns to check | Score locked by DM; the employee is notified (`EVALUATION_CALCULATED`) |
 | `SUBMITTED` | BM-side "Gửi Giám đốc chi nhánh" on the ranking board | Sent to BM for approval |
-| `FINAL` | BM approval of the calibration (`approvals/{departmentId}/approve`, `approvals/finalize`) | Last record; the final tier is real and shown in reports |
+| `FINAL` | BM approval of the calibration (`approvals/{departmentId}/approve`) | Last record; the final tier is real and shown in reports |
 
 Removed: `EMPLOYEE_CHECK`, `EMPLOYEE_CONFIRMED`, `IN_REVIEW`, `APPROVED`. `PerformanceEvaluationStatus` in
 `PostgresEnums.cs`, the DB enum (migration `20261120020000_RemoveEmployeeCheckEvaluationStatuses`), and
@@ -29,8 +31,8 @@ Removed: `EMPLOYEE_CHECK`, `EMPLOYEE_CONFIRMED`, `IN_REVIEW`, `APPROVED`. `Perfo
 | --- | --- | --- | --- | --- |
 | `DRAFT` | `CALCULATED` | DM | `POST /evaluations/submit` (`isDraft = false`) or `POST /evaluations/ranking-board/bulk-calculate` | `rankingLockDay` reached (`IsRankingLocked`); form has a total score. Skips `DISPUTED`/`SUBMITTED`/`FINAL` in bulk |
 | `CALCULATED` | `SUBMITTED` | DM | `POST /evaluations/ranking-board/send-to-director` | Batch for subordinate employees (excluding DM). Blocked by `sendBlockers` |
-| `SUBMITTED` | `FINAL` | BM | `POST /evaluations/approvals/{departmentId}/approve`, `POST /evaluations/approvals/publish` | BM Publish moves all evaluations in period (employees + DMs) to `FINAL` without locking period; BM can still re-edit `FINAL` and re-publish |
-| `FINAL` | `FINAL` (Locked) | BM | `POST /evaluations/approvals/finalize` | Hard-Locks period (`LOCKED`) and freezes `snapshot_json` for static reads |
+| `SUBMITTED` | `FINAL` | BM | `POST /evaluations/approvals/{departmentId}/approve`, `POST /evaluations/approvals/publish` | BM approves (`FINAL`), then publishes the branch in one step without locking the period. A published result can no longer be edited or re-published (see `EVALUATION_LIFECYCLE_CONTRACT.md`) |
+| any | unchanged (period `LOCKED`) | System | none, on `autoLockAt` | Only published results are official; the others carry `isUnpublishedAtLock` |
 | `SUBMITTED` | `CALCULATED` | BM | `POST /evaluations/approvals/{departmentId}/recalibrate` | BM asks for re-check; reason required |
 | any | `DISPUTED` | Employee | `POST /submissions/{id}/appeals` or `POST /evaluations/{id}/appeals` | Blocks DM submit/send, BM approve/publish/finalize; restored on withdraw or decision |
 
@@ -66,20 +68,19 @@ The time gate of the old flow (lock day + `AppealRejectedHours`) is removed.
 
 ## Automatic calculation
 
-There is no background job that moves statuses. Every change above is made by a user action.
+No background job moves an evaluation's status. Only the period lock is automatic.
 
 ## Endpoints in this flow
 
 | Endpoint | Permission | Scope | Actor |
 | --- | --- | --- | --- |
 | `POST /evaluations/submit` (`isDraft = false`) | `evaluation:submit` | `Dept` | Department Manager |
-| `POST /evaluations/ranking-board/send-to-director` | `evaluation:finalize` | `Branch` | Department Manager (sends the ranking) |
+| `POST /evaluations/ranking-board/send-to-director` | `evaluation:calibrate` | `Dept` | Department Manager (sends the ranking) |
 | `POST /evaluations/approvals/{departmentId}/approve` | `evaluation:finalize` | `Branch` | Branch Manager |
 | `POST /evaluations/approvals/{departmentId}/recalibrate` | `evaluation:finalize` | `Branch` | Branch Manager |
-| `POST /evaluations/approvals/finalize` | `evaluation:finalize` | `Branch` | Branch Manager |
 
 `evaluation:finalize` at `Branch` is held by `BRANCH_MANAGER`. `DEPT_MANAGER` receives 403 on the approve,
-recalibrate and finalize endpoints.
+recalibrate endpoints.
 
 Removed endpoints (not present in the controller): `POST /evaluations/send-to-employee`,
 `POST /evaluations/personal/confirm`, `POST /evaluations/personal/acknowledge`, `POST /evaluations/lock-score`.

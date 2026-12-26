@@ -108,7 +108,7 @@ public sealed class CampaignCustomersController(
         }
 
         await using var stream = file!.OpenReadStream();
-        var result = await importService.PreviewAsync(campaignId, file.FileName, stream, cancellationToken);
+        var result = await importService.PreviewAsync(campaignId, file.FileName, stream, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, "Preview import succeeded.", HttpContext.TraceIdentifier));
     }
 

@@ -28,22 +28,19 @@ describe('PaceBarComponent', () => {
     return fixture;
   };
 
-  it('is on track (green) when the gap is >= 0', () => {
-    const element = render({ gapPercent: 5 }).nativeElement as HTMLElement;
-    expect(element.querySelector('.pace-bar')?.classList).toContain('is-on_track');
-    expect(element.textContent).toContain('Đạt nhịp');
-  });
-
-  it('is slow when -10 <= gap < 0', () => {
-    const element = render({ gapPercent: -4 }).nativeElement as HTMLElement;
-    expect(element.querySelector('.pace-bar')?.classList).toContain('is-slow');
-    expect(element.textContent).toContain('Chậm');
-  });
-
-  it('is at risk when gap < -10', () => {
-    const element = render({ gapPercent: -15 }).nativeElement as HTMLElement;
+  it('is colored by the status it is given and marks the expected pace', () => {
+    const element = render({ status: 'AT_RISK', progressPercent: 43, expectedPacePercent: 48 })
+      .nativeElement as HTMLElement;
     expect(element.querySelector('.pace-bar')?.classList).toContain('is-at_risk');
-    expect(element.textContent).toContain('Nguy cơ');
+    expect(element.querySelector<HTMLElement>('.tick')?.style.left).toBe('48%');
+    expect(element.querySelector('.caption')?.textContent?.trim()).toBe('43%');
+  });
+
+  it('shows a dash and no tick when the figures are unknown', () => {
+    const element = render({ status: 'NO_DATA', progressPercent: null, expectedPacePercent: null })
+      .nativeElement as HTMLElement;
+    expect(element.querySelector('.tick')).toBeNull();
+    expect(element.querySelector('.caption')?.textContent?.trim()).toBe('—');
   });
 
   it('shows a level instead of a tick for a balance KPI', () => {

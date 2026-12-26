@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -31,7 +32,8 @@ public sealed class RiskEventService(
     public async Task<RiskEventDto> CreateAsync(CreateRiskEventRequestDto request, Guid userId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var now = time.GetUtcNow();
+        // The violation and its recording live on the business clock; only the audit stamp keeps the machine time.
+        var now = time.GetBusinessNow().ToUniversalTime();
         var (employeeId, eventType, description, severity, occurredAt, workCode) = Validate(request, now);
         var caller = await ResolveCallerAsync(userId, cancellationToken);
         if (employeeId == caller.Id)
@@ -71,14 +73,14 @@ public sealed class RiskEventService(
             PenaltyPoints = request.PenaltyPoints,
             WorkId = workId,
             RecordedAt = now,
-            UpdatedAt = now,
+            UpdatedAt = time.GetUtcNow(),
         };
         db.RiskEvents.Add(riskEvent);
         PerformanceContribution? contribution = null;
         if (request.Record)
         {
             // Recording writes the event and its penalty in one save, so a locked period leaves nothing behind.
-            contribution = await ConfirmCoreAsync(riskEvent, now, cancellationToken);
+            contribution = await ConfirmCoreAsync(riskEvent, caller.Id, cancellationToken);
         }
 
         try
@@ -118,8 +120,7 @@ public sealed class RiskEventService(
             throw InvalidState();
         }
 
-        var now = time.GetUtcNow();
-        var contribution = await ConfirmCoreAsync(riskEvent, now, cancellationToken);
+        var contribution = await ConfirmCoreAsync(riskEvent, caller.Id, cancellationToken);
         var period = contribution.EvaluationPeriodId;
         var evaluationId = contribution.PerformanceEvaluationId;
         await SaveTransitionAsync(cancellationToken);
@@ -146,7 +147,7 @@ public sealed class RiskEventService(
             period,
             evaluationId,
             contribution.ComponentScore!.Value,
-            now);
+            riskEvent.UpdatedAt);
     }
 
     public async Task<RiskEventDto> DismissAsync(Guid riskEventId, Guid userId, CancellationToken cancellationToken = default)
@@ -187,17 +188,20 @@ public sealed class RiskEventService(
 
     /// <summary>
     /// Marks the event <c>CONFIRMED</c> and adds its negative contribution (not saved here). The period of the violation date must be
-    /// open: a locked or missing period throws <c>RISK_EVENT_PERIOD_UNAVAILABLE</c>.
+    /// open: a locked or missing period throws <c>RISK_EVENT_PERIOD_UNAVAILABLE</c>. The penalty is fixed here with who, when and
+    /// where the figure came from, so a later configuration change never rewrites it (P5Y-03).
     /// </summary>
-    private async Task<PerformanceContribution> ConfirmCoreAsync(RiskEvent riskEvent, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<PerformanceContribution> ConfirmCoreAsync(RiskEvent riskEvent, Guid confirmedBy, CancellationToken cancellationToken)
     {
-        var period = await FindPeriodAsync(db, riskEvent.OccurredAt, cancellationToken);
+        var now = time.GetUtcNow();
+        var period = await FindPeriodAsync(db, riskEvent.OccurredAt, time.GetBusinessNow(), cancellationToken);
         var evaluationId = await db.PerformanceEvaluations.AsNoTracking()
             .Where(e => e.EmployeeId == riskEvent.EmployeeId && e.EvaluationPeriodId == period.Id)
             .OrderBy(e => e.Id)
             .Select(e => (Guid?)e.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
+        var (penalty, source) = await ResolvePenaltyAsync(riskEvent, cancellationToken);
         var contribution = new PerformanceContribution
         {
             Id = Guid.NewGuid(),
@@ -205,13 +209,41 @@ public sealed class RiskEventService(
             EmployeeId = riskEvent.EmployeeId,
             EvaluationPeriodId = period.Id,
             PerformanceEvaluationId = evaluationId,
-            ComponentScore = -EvaluationService.RiskPenalty(riskEvent, parameters?.Value),
+            ComponentScore = -penalty,
             UpdatedAt = now,
         };
         db.PerformanceContributions.Add(contribution);
         riskEvent.Status = RiskEventStatus.Confirmed;
+        riskEvent.ConfirmedAt = time.GetBusinessNow().ToUniversalTime();
+        riskEvent.ConfirmedBy = confirmedBy;
+        riskEvent.ConfirmedPenalty = penalty;
+        riskEvent.PenaltySource = source;
         riskEvent.UpdatedAt = now;
         return contribution;
+    }
+
+    /// <summary>
+    /// The points entered on the event, else the configured amount of its severity, else the service default. The configured
+    /// row is read from the database, not from the cached options, so the amount and the version recorded with it always match.
+    /// </summary>
+    private async Task<(decimal Penalty, string Source)> ResolvePenaltyAsync(RiskEvent riskEvent, CancellationToken cancellationToken)
+    {
+        if (riskEvent.PenaltyPoints is { } own)
+        {
+            return (own, "EVENT");
+        }
+
+        var key = riskEvent.Severity switch
+        {
+            RiskEventSeverity.Low => "riskPenaltyLow",
+            RiskEventSeverity.Medium => "riskPenaltyMedium",
+            RiskEventSeverity.High => "riskPenaltyHigh",
+            _ => "riskPenaltyCritical",
+        };
+        var row = await db.SystemParameters.AsNoTracking().SingleOrDefaultAsync(p => p.Key == key && !p.IsDeleted, cancellationToken);
+        return row is not null && SystemParameterCatalog.Find(key)!.TryValidateStoredText(row.Value, out var text)
+            ? (decimal.Parse(text, CultureInfo.InvariantCulture), $"PARAM:{key}@{(row.UpdatedAt ?? row.CreatedAt).ToUniversalTime():yyyy-MM-ddTHH:mm:ss.ffffffZ}")
+            : (EvaluationService.MapRiskPenalty(riskEvent.Severity, parameters?.Value), $"DEFAULT:{key}");
     }
 
     private async Task<Guid> ResolveWorkAsync(string workCode, CancellationToken cancellationToken)
@@ -322,22 +354,29 @@ public sealed class RiskEventService(
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-    /// <summary>The period containing the event date (UTC+7 calendar day); the latest start wins on overlap.</summary>
-    internal static async Task<EvaluationPeriod> FindPeriodAsync(AppDbContext db, DateTimeOffset occurredAt, CancellationToken cancellationToken)
+    /// <summary>
+    /// The period containing the event date (UTC+7 calendar day); the latest start wins on overlap. An event counts in every period
+    /// containing its date (P5Y-04), so one locked or overdue period (month, quarter, year) refuses it even while the day period is open.
+    /// </summary>
+    internal static async Task<EvaluationPeriod> FindPeriodAsync(AppDbContext db, DateTimeOffset occurredAt, DateTimeOffset businessNow,
+        CancellationToken cancellationToken)
     {
         var date = DateOnly.FromDateTime(occurredAt.ToOffset(TimeProviderExtensions.BusinessUtcOffset).DateTime);
-        var period = await db.EvaluationPeriods.AsNoTracking()
+        var periods = await db.EvaluationPeriods.AsNoTracking()
             .Where(p => p.StartDate <= date && p.EndDate >= date)
             .OrderByDescending(p => p.StartDate).ThenByDescending(p => p.EndDate).ThenBy(p => p.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (period is null || period.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            .ToListAsync(cancellationToken);
+        // Review 5D-BE-3: a period past its autoLockAt takes no penalty either, even if the lock sweep has not run (N21);
+        // the risk contract keeps its own code.
+        if (periods.Count == 0
+            || await G54.BLL.Common.Validation.PeriodLockGuard.AnyLockedAsync(db, periods, businessNow, cancellationToken))
         {
             throw new ConflictException(
                 ErrorCodes.GetDefaultMessage(ErrorCodes.RiskEventPeriodUnavailable),
                 ErrorCodes.RiskEventPeriodUnavailable);
         }
 
-        return period;
+        return periods[0];
     }
 
     private static RiskEventDto ToDto(RiskEvent e, Guid? contributionId) => new(
@@ -352,7 +391,11 @@ public sealed class RiskEventService(
         e.OccurredAt,
         e.ResolvedAt,
         e.UpdatedAt,
-        contributionId);
+        contributionId,
+        e.ConfirmedAt,
+        e.ConfirmedBy,
+        e.ConfirmedPenalty,
+        e.PenaltySource);
 
     private static ConflictException InvalidState() =>
         new(ErrorCodes.GetDefaultMessage(ErrorCodes.RiskEventInvalidState), ErrorCodes.RiskEventInvalidState);

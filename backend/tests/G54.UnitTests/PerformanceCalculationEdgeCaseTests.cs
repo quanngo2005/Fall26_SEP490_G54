@@ -93,10 +93,11 @@ public sealed class PerformanceCalculationEdgeCaseTests
 
         var dto = await rig.Service().CalculateAsync(rig.ManagerAccount.Id, rig.Evaluation.Id);
 
-        // The target does not apply, so the KPI has nothing to score against: no detail row, and it counts as 0.
+        // The target does not apply, so the KPI has nothing to score against: no detail row, and the evaluation waits (P5D-04).
         Assert.Empty(Assert.Single(dto.Groups).Kpis);
-        Assert.Equal(0m, dto.TotalScore);
-        Assert.Equal("CALCULATED", dto.Status);
+        Assert.Null(dto.TotalScore);
+        Assert.Contains(dto.Blockers!, b => b.Code == "MISSING_TARGET");
+        Assert.Equal("DRAFT", dto.Status);
         Assert.Equal(0, await rig.Db.PerformanceContributions.CountAsync());
     }
 
@@ -169,7 +170,7 @@ public sealed class PerformanceCalculationEdgeCaseTests
     // ----- Groups and total -----------------------------------------------------------------
 
     [Fact]
-    public async Task Calculate_AGroupWithoutDataScoresZeroAndKeepsItsWeight()
+    public async Task Calculate_AGroupWithoutDataHoldsTheTotalAndKeepsItsWeight()
     {
         using var rig = await Rig.CreateAsync([60m, 40m]);
         var scored = rig.AddKpi(0, "SCORED");
@@ -182,9 +183,10 @@ public sealed class PerformanceCalculationEdgeCaseTests
         var dto = await rig.Service().CalculateAsync(rig.ManagerAccount.Id, rig.Evaluation.Id);
 
         Assert.Equal(50m, dto.Groups[0].ComponentScore);
-        Assert.Equal(0m, dto.Groups[1].ComponentScore); // counts as 0, not left out
-        Assert.Equal(30m, dto.TotalScore); // 50 x 60% + 0 x 40%, not rescaled to 50
-        Assert.Equal("CALCULATED", dto.Status);
+        Assert.Null(dto.Groups[1].ComponentScore);
+        Assert.Null(dto.TotalScore); // P5D-04: neither 30 (missing as 0) nor 50 (weight moved)
+        Assert.Contains(dto.Blockers!, b => b is { Code: "MISSING_SOURCE", KpiCode: "SILENT" });
+        Assert.Equal("DRAFT", dto.Status);
     }
 
     [Fact]
@@ -276,6 +278,7 @@ public sealed class PerformanceCalculationEdgeCaseTests
                 Version = 1,
                 EffectiveFrom = PeriodStart,
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
                 UpdatedAt = Now,
             };
             db.EvaluationProfiles.Add(profile);

@@ -29,7 +29,7 @@ public sealed class KpiFormulaEdgeCaseTests
     [Fact]
     public void CalculateKpi_ClampsAnAbsurdAchievementToWhatTheColumnCanStore()
     {
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 0.0001m, 1_000_000m));
+        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 0.0001m, 1_000_000m, allowIncentive: true));
 
         Assert.Equal(MaxStoredPercent, result.AchievementPercentRaw);
         Assert.Equal(MaxStoredPercent, result.AchievementPercentCapped);
@@ -100,7 +100,7 @@ public sealed class KpiFormulaEdgeCaseTests
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 5m, 0m, max: 80m));
 
-        Assert.Equal(80m, result.AchievementPercentRaw);
+        Assert.Equal(100m, result.AchievementPercentRaw); // LOWER_BETTER rule: the limit is met, the cap applies after
         Assert.Equal(80m, result.AchievementPercentCapped);
     }
 
@@ -114,19 +114,22 @@ public sealed class KpiFormulaEdgeCaseTests
     }
 
     [Fact]
-    public void CalculateKpi_LowerBetterWithAZeroBaselineLosesAPointForEveryUnitOver()
+    public void CalculateKpi_LowerBetterWithAZeroTargetIsMetOnlyByZero()
     {
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 0m, 3m) with { BaselineValue = 0m });
+        var over = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 0m, 3m) with { BaselineValue = 0m });
+        var met = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 0m, 0m) with { BaselineValue = 0m });
 
-        Assert.Equal(97m, result.AchievementPercentRaw);
+        // P5X-02: "no more than 0 cases" is met or it is not.
+        Assert.Equal(0m, over.AchievementPercentRaw);
+        Assert.Equal(100m, met.AchievementPercentRaw);
     }
     [Fact]
-    public void CalculateKpi_LowerBetterMeetingTheTargetEarnsTheMaximum()
+    public void CalculateKpi_LowerBetterMeetingTheTargetEarns100WhateverTheMaximum()
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 10m, 2m, max: 150m));
 
-        Assert.Equal(150m, result.AchievementPercentRaw);
-        Assert.Equal(150m, result.AchievementPercentCapped);
+        Assert.Equal(100m, result.AchievementPercentRaw); // LOWER_BETTER rule
+        Assert.Equal(100m, result.AchievementPercentCapped);
     }
 
     [Fact]
@@ -134,7 +137,7 @@ public sealed class KpiFormulaEdgeCaseTests
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, -50m));
 
-        Assert.Equal(0m, result.AchievementPercentRaw);
+        Assert.Equal(-50m, result.AchievementPercentRaw); // P5X-05: kept for the record
         Assert.Equal(0m, result.AchievementPercentCapped);
         Assert.Equal(0m, result.ComponentScore);
     }
@@ -144,11 +147,11 @@ public sealed class KpiFormulaEdgeCaseTests
     [Fact]
     public void CalculateKpi_RatioInPercentWithLowerBetter_ComparesTheScaledRatioInverted()
     {
-        // 5 / 50 = 10 % against a 5 % target: each point over the target costs one point of the maximum.
+        // 5 / 50 = 10 % against a 5 % target: twice the limit earns half (LOWER_BETTER rule).
         var result = _formula.CalculateKpi(Kpi(
             KpiDirection.LowerBetter, 5m, 5m, aggregation: KpiAggregationType.Ratio, denominator: 50m, unit: "%"));
 
-        Assert.Equal(95m, result.AchievementPercentRaw);
+        Assert.Equal(50m, result.AchievementPercentRaw);
     }
 
     [Fact]
@@ -170,7 +173,7 @@ public sealed class KpiFormulaEdgeCaseTests
             KpiDirection.LowerBetter, 5m, 0m, aggregation: KpiAggregationType.Ratio, denominator: 10m, unit: "%", max: 120m));
 
         Assert.Equal(0m, higher.AchievementPercentRaw);
-        Assert.Equal(120m, lower.AchievementPercentRaw); // a zero rate is the best possible, bounded by the maximum
+        Assert.Equal(100m, lower.AchievementPercentRaw); // LOWER_BETTER rule: the limit is met, no bonus above 100
     }
 
     [Fact]
@@ -204,9 +207,8 @@ public sealed class KpiFormulaEdgeCaseTests
 
     [Theory]
     [InlineData(KpiDirection.HigherBetter)]
-    [InlineData(KpiDirection.LowerBetter)]
     [InlineData(KpiDirection.OnTarget)]
-    public void CalculateKpi_WithAZeroTarget_HasNoScoreInEveryDirection(KpiDirection direction)
+    public void CalculateKpi_WithAZeroTarget_HasNoScoreUnlessLowerBetter(KpiDirection direction)
     {
         var result = _formula.CalculateKpi(Kpi(direction, 0m, 10m));
 

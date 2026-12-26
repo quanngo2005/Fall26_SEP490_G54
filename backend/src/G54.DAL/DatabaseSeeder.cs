@@ -1,5 +1,6 @@
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace G54.DAL;
 
@@ -18,20 +19,32 @@ public sealed class DatabaseSeeder(AppDbContext dbContext, SeedDataOptions optio
     private readonly AppDbContext _dbContext = dbContext;
     private readonly SeedDataOptions _options = options;
 
-    /// <summary>Permissions the SYSTEM_ADMIN role never receives automatically.</summary>
+    /// <summary>
+    /// Permissions the SYSTEM_ADMIN role never receives automatically. It reads and configures evaluations but does not
+    /// submit, calibrate, calculate or finalize them (5E, N18), does not decide work results,
+    /// and only reads risk events, quality flags and QA samples (TC-A02).
+    /// </summary>
     public static readonly string[] SystemAdminExcludedPermissions =
-        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE"];
+        ["FULL_ACCESS", "DEPARTMENT_MANAGE", "EMPLOYEE_MANAGE", "JOB_POSITION_MANAGE", "WORK_TYPE_APPROVE",
+         "EVALUATION_SUBMIT", "EVALUATION_CALIBRATE", "EVALUATION_CALCULATE", "EVALUATION_FINALIZE",
+         "VERIFICATION_DECIDE",
+         "RISK_EVENT_CREATE", "RISK_EVENT_CONFIRM", "RISK_EVENT_DISMISS", "RISK_EVENT_RESOLVE", "RISK_EVENT_REVERSE",
+         "QUALITY_FLAG_CREATE", "QUALITY_FLAG_REWORK", "QUALITY_FLAG_DISMISS", "QA_SAMPLE_DECIDE"];
 
-    private const string DevSeedResourcePrefix = "G54.DAL.Scripts.Seed.";
-    private const string AcceptanceResourcePrefix = "G54.DAL.Scripts.Acceptance.";
+    private const string ScriptResourcePrefix = "G54.DAL.Scripts.";
 
-    // Fixed acceptance cases (dates relative to CURRENT_DATE); seeded only in acceptance mode, never into demo data.
-    private const string AcceptanceSeedScript = DevSeedResourcePrefix + "13_dashboard_acceptance.sql";
-    private const string RemoveAcceptanceFixturesScript = AcceptanceResourcePrefix + "00_remove_acceptance_fixtures.sql";
-    private const string AccountCreationDemoScript = AcceptanceResourcePrefix + "01_account_creation_demo.sql";
-    private static readonly string[] MasterSpecOperationalScripts =
-        [DevSeedResourcePrefix + "16_master_spec_targets_2027.sql", DevSeedResourcePrefix + "17_master_spec_campaign_customers.sql",
-         DevSeedResourcePrefix + "18_master_spec_demo_month_work.sql", DevSeedResourcePrefix + "19_master_spec_service_ratings.sql"];
+    // Execution order of each mode; a new script must be added here. Later scripts read temp tables of earlier ones.
+    private static readonly string[] DemoScripts =
+        ["Acceptance.00_remove_acceptance_fixtures.sql", "Seed.01_master_data.sql", "Seed.02_targets_2025_2026.sql",
+         "Seed.03_performance_2025_2026.sql", "Seed.04_demo_samples.sql", "Seed.05_foundation_2027.sql",
+         "Seed.06_targets_2027.sql", "Seed.07_operations_2027.sql"];
+
+    // Acceptance mode adds the fixed cases (dates relative to CURRENT_DATE). D03: files 06 and 07 share the 2027 slots of
+    // NV046/047-SO with that fixture, and 07 closes open works its tests use, so an acceptance database skips both.
+    private static readonly string[] AcceptanceScripts =
+        ["Acceptance.00_remove_acceptance_fixtures.sql", "Seed.01_master_data.sql", "Seed.02_targets_2025_2026.sql",
+         "Seed.03_performance_2025_2026.sql", "Seed.04_demo_samples.sql", "Acceptance.01_dashboard.sql",
+         "Seed.05_foundation_2027.sql", "Acceptance.02_extra_cases.sql"];
     private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(5);
 
     // Seeded demo employees (NV001-NV045 and Sales acceptance accounts) -> the single role of their job position (one role per account), the same
@@ -75,45 +88,10 @@ public sealed class DatabaseSeeder(AppDbContext dbContext, SeedDataOptions optio
     /// </summary>
     public async Task SeedAsync(string? demoPasswordHash = null, CancellationToken cancellationToken = default)
     {
-        var seedResources = typeof(DatabaseSeeder).Assembly.GetManifestResourceNames()
-            .Where(name => name.StartsWith(DevSeedResourcePrefix, StringComparison.Ordinal))
-            .Where(name => _options.AcceptanceFixtures || name != AcceptanceSeedScript)
-            // D03: the Master Spec operational plan, campaigns, demo-month Work and ratings (16-19) share the 2027 slots of NV046/047-SO with the
-            // acceptance fixture, so an isolated acceptance database keeps only the fixture.
-            .Where(name => !_options.AcceptanceFixtures || !MasterSpecOperationalScripts.Contains(name))
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToArray();
-
-        if (seedResources.Length == 0)
-        {
-            throw new InvalidOperationException($"No embedded seed scripts found with prefix '{DevSeedResourcePrefix}'.");
-        }
-
-        // Each script is one command; the comparison-year and evaluation scripts insert tens of thousands of
-        // trigger-validated rows and can run past Npgsql's 30-second default on a busy machine.
-        _dbContext.Database.SetCommandTimeout(SeedCommandTimeout);
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        // Transaction-local settings read by the seed scripts: the simulated business date (never CURRENT_DATE), the
-        // deterministic random seed and the bank's time zone. The machine clock is not touched.
-        var businessDate = _options.EffectiveBusinessDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var randomSeed = _options.RandomSeed.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT set_config('bpms.business_date', {businessDate}, true), set_config('bpms.random_seed', {randomSeed}, true), set_config('TimeZone', 'Asia/Ho_Chi_Minh', true)",
-            cancellationToken);
+        await using var transaction = await BeginSeedTransactionAsync("2025", cancellationToken);
         // The fixture is removed first in both modes: demo data keeps none, and acceptance re-creates it for the
         // current month, so a run in a new month or year never moves an old fixture row across periods.
-        IEnumerable<string> scripts = [RemoveAcceptanceFixturesScript, .. seedResources];
-        if (_options.AcceptanceFixtures)
-        {
-            scripts = scripts.Append(AccountCreationDemoScript);
-        }
-
-        foreach (var resourceName in scripts)
-        {
-            var sql = await ReadEmbeddedScriptAsync(resourceName, cancellationToken);
-            // sql-reviewed: executes static embedded seed SQL bundled inside G54.DAL assembly
-            await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
-        }
+        await RunScriptsAsync(_options.AcceptanceFixtures ? AcceptanceScripts : DemoScripts, cancellationToken);
 
         if (!string.IsNullOrEmpty(demoPasswordHash))
         {
@@ -150,6 +128,33 @@ public sealed class DatabaseSeeder(AppDbContext dbContext, SeedDataOptions optio
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task<IDbContextTransaction> BeginSeedTransactionAsync(string evaluationScope, CancellationToken cancellationToken)
+    {
+        // Each script is one command; the comparison-year and evaluation scripts insert tens of thousands of
+        // trigger-validated rows and can run past Npgsql's 30-second default on a busy machine.
+        _dbContext.Database.SetCommandTimeout(SeedCommandTimeout);
+        var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // Transaction-local settings read by the seed scripts: the simulated business date (never CURRENT_DATE), the
+        // deterministic random seed, the bank's time zone, the evaluation years to build and whether an earlier run already
+        // wrote the 2026 history. The machine clock is not touched.
+        var businessDate = _options.EffectiveBusinessDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var randomSeed = _options.RandomSeed.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('bpms.business_date', {businessDate}, true), set_config('bpms.random_seed', {randomSeed}, true), set_config('TimeZone', 'Asia/Ho_Chi_Minh', true), set_config('bpms.evaluation_scope', {evaluationScope}, true), set_config('bpms.history_2026_exists', EXISTS (SELECT 1 FROM work WHERE code LIKE 'W-BULK-2026-%')::text, true)",
+            cancellationToken);
+        return transaction;
+    }
+
+    private async Task RunScriptsAsync(IEnumerable<string> scripts, CancellationToken cancellationToken)
+    {
+        foreach (var script in scripts)
+        {
+            var sql = await ReadEmbeddedScriptAsync(ScriptResourcePrefix + script, cancellationToken);
+            // sql-reviewed: executes static embedded seed SQL bundled inside G54.DAL assembly
+            await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
     }
 
     private static async Task<string> ReadEmbeddedScriptAsync(string resourceName, CancellationToken cancellationToken)

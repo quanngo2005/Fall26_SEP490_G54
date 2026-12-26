@@ -74,8 +74,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPerformanceEvaluationService, PerformanceEvaluationService>();
         services.AddScoped<IPerformanceDashboardService, PerformanceDashboardService>();
         services.AddScoped<IMyDashboardService, MyDashboardService>();
+        services.AddScoped<IUnitDashboardService, UnitDashboardService>();
         services.AddScoped<ITargetAssignmentService, TargetAssignmentService>();
-        services.AddScoped<IWorkingDayCalendar, WeekdayWorkingDayCalendar>();
+        services.AddSingleton<IWorkingDayCalendar, ConfiguredWorkingDayCalendar>();
         services.AddScoped<IEvaluationService, EvaluationService>();
         services.AddScoped<IEvaluationProfileService, EvaluationProfileService>();
         services.AddScoped<CampaignAccess>();
@@ -87,7 +88,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IServiceRatingImportService, ServiceRatingImportService>();
         services.AddScoped<IServiceRatingImportTemplateProvider, ServiceRatingImportTemplateProvider>();
         services.AddScoped<IWorkTransactionService, WorkTransactionService>();
+        services.AddScoped<ILedgerAdjustmentService, LedgerAdjustmentService>();
+        services.AddScoped<ICreditApprovalService, CreditApprovalService>();
+        services.AddScoped<ICustomerKpiCreditService, CustomerKpiCreditService>();
         services.AddHostedService<WorkOverdueBackgroundService>();
+        services.AddHostedService<PeriodAutoLockBackgroundService>();
         services.AddHostedService<EmployeeDepartmentSyncBackgroundService>();
         services.AddScoped<IHandoverEscalationService, HandoverEscalationService>();
         services.AddHostedService<HandoverEscalationBackgroundService>();

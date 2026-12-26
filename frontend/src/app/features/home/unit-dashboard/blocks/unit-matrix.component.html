@@ -1,0 +1,109 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-matrix-title">
+    <div class="panel-header">
+      <h2 id="unit-matrix-title">
+        {{state.isBranch()
+            ? localization.unitDashboard.unitMatrix
+            : localization.unitDashboard.peopleMatrix}}
+      </h2>
+      <div class="line">
+        <span class="muted">{{periodName(data.period)}}</span>
+        <button class="control" type="button" (click)="showAll.set(!showAll())">
+          {{showAll()
+              ? localization.salesDashboard.attentionOnly
+              : message('showAllKpis', { count: number(data.kpis.length) })}}
+        </button>
+      </div>
+    </div>
+    @if (state.view().onlyAtRisk) {
+      <div class="line chip" role="status">
+        <app-status-badge tone="danger">{{unitMessage('riskFilter', {
+            risk: riskWord(data),
+            count: number(rows().length),
+          })}}</app-status-badge>
+        <button class="text-button" type="button" (click)="state.filterChildren(false)">
+          {{localization.salesDashboard.clearFilter}}
+        </button>
+      </div>
+    }
+    @if (kpis().length) {
+      <div class="table-scroll" role="region" aria-labelledby="unit-matrix-title" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">
+                {{state.isBranch()
+                    ? localization.unitDashboard.unit
+                    : localization.unitDashboard.person}}
+              </th>
+              @for (kpi of kpis(); track kpi.kpiId) {
+                <th scope="col">{{kpi.name}}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="total">
+              <th scope="row">
+                {{state.isBranch()
+                    ? localization.unitDashboard.wholeBranch
+                    : localization.unitDashboard.wholeDepartment}}
+              </th>
+              @for (kpi of kpis(); track kpi.kpiId) {
+                <td>
+                  <button
+                    #opener
+                    class="cell"
+                    type="button"
+                    aria-haspopup="dialog"
+                    (click)="state.open({ kind: 'KPI', unitId: null, kpiId: kpi.kpiId }, opener)"
+                  >
+                    <b>{{figure(data, kpi, kpi)}}</b>
+                    <small [attr.data-tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</small>
+                  </button>
+                </td>
+              }
+            </tr>
+            @for (child of rows(); track child.id) {
+              <tr>
+                <th scope="row">
+                  <button
+                    #opener
+                    class="text-button"
+                    type="button"
+                    aria-haspopup="dialog"
+                    (click)="state.open(childLayer(child), opener)"
+                  >
+                    {{child.name}}
+                  </button>
+                </th>
+                @for (kpi of kpis(); track kpi.kpiId) {
+                  <td>
+                    @if (cellOf(child, kpi.kpiId); as cell) {
+                      <button
+                        #opener
+                        class="cell"
+                        type="button"
+                        aria-haspopup="dialog"
+                        (click)="state.open(cellLayer(child, kpi.kpiId), opener)"
+                      >
+                        <b>{{figure(data, kpi, cell)}}</b>
+                        <small [attr.data-tone]="statusTone[cell.status]">{{localization.salesDashboard.status[cell.status]}}</small>
+                      </button>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="muted note">{{localization.salesDashboard.noAttention}}</p>
+    }
+    <p class="muted note">
+      {{data.period.isEnded
+          ? localization.unitDashboard.matrixEndedNote
+          : localization.unitDashboard.matrixNote}}
+    </p>
+  </section>
+}

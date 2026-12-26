@@ -61,12 +61,12 @@ public sealed class PerformanceScoreFormulaTests
     }
 
     [Fact]
-    public void CalculateKpi_LowerBetterWithZeroActual_UsesTheMaximumWhenThereIsOne()
+    public void CalculateKpi_LowerBetterWithZeroActual_Is100EvenWithAHigherMaximum()
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.LowerBetter, 5m, 0m, max: 120m));
 
-        Assert.Equal(120m, result.AchievementPercentRaw);
-        Assert.Equal(120m, result.AchievementPercentCapped);
+        Assert.Equal(100m, result.AchievementPercentRaw); // LOWER_BETTER rule
+        Assert.Equal(100m, result.AchievementPercentCapped);
     }
 
     [Fact]
@@ -81,20 +81,22 @@ public sealed class PerformanceScoreFormulaTests
     [InlineData(100, 100, 100)]
     [InlineData(100, 90, 90)]
     [InlineData(100, 110, 90)]
-    [InlineData(100, 300, 0)]
+    [InlineData(100, 300, -100)] // P5X-05: raw keeps its sign
     public void CalculateKpi_OnTarget_FallsAwayFromTheTargetOnBothSides(decimal target, decimal actual, decimal expected)
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.OnTarget, target, actual));
 
         Assert.Equal(expected, result.AchievementPercentRaw);
+        Assert.Equal(Math.Max(0m, expected), result.AchievementPercentCapped);
     }
 
     [Fact]
-    public void CalculateKpi_NeverReturnsANegativeAchievement()
+    public void CalculateKpi_NeverAppliesANegativeAchievement()
     {
         var result = _formula.CalculateKpi(Kpi(KpiDirection.OnTarget, 10m, 1000m));
 
-        Assert.Equal(0m, result.AchievementPercentRaw);
+        Assert.Equal(-9800m, result.AchievementPercentRaw); // P5X-05
+        Assert.Equal(0m, result.AchievementPercentCapped);
         Assert.Equal(0m, result.ComponentScore);
     }
 
@@ -164,12 +166,15 @@ public sealed class PerformanceScoreFormulaTests
     }
 
     [Fact]
-    public void CalculateKpi_WithoutAMaximum_LeavesTheScoreUncapped()
+    public void CalculateKpi_WithoutAMaximum_CapsAt100UnlessTheKpiAllowsAnIncentive()
     {
-        var result = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, 180m));
+        var incentive = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, 180m, allowIncentive: true));
+        var plain = _formula.CalculateKpi(Kpi(KpiDirection.HigherBetter, 100m, 180m));
 
-        Assert.Equal(180m, result.AchievementPercentRaw);
-        Assert.Equal(180m, result.AchievementPercentCapped);
+        Assert.Equal(180m, incentive.AchievementPercentRaw);
+        Assert.Equal(180m, incentive.AchievementPercentCapped);
+        Assert.Equal(180m, plain.AchievementPercentRaw);
+        Assert.Equal(100m, plain.AchievementPercentCapped); // P5X-01
     }
 
     [Fact]
@@ -283,7 +288,7 @@ public sealed class PerformanceScoreFormulaTests
     }
 
     [Fact]
-    public void CalculateTotal_LeavesOutGroupsWithoutAScore()
+    public void CalculateTotal_WaitsForEveryWeightedGroup()
     {
         var groups = new List<GroupScoreEntry>
         {
@@ -291,7 +296,7 @@ public sealed class PerformanceScoreFormulaTests
             new(Guid.NewGuid(), 60m, null),
         };
 
-        Assert.Equal(40m, _formula.CalculateTotal(groups));
+        Assert.Null(_formula.CalculateTotal(groups)); // P5D-04
     }
 
     [Fact]

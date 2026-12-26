@@ -656,6 +656,50 @@ describe('MyEvaluationComponent', () => {
     expect(component.departmentRankingDetail()).toBeNull();
   });
 
+  it('ranks on the whole department without a job title, and says when the period locked unpublished', () => {
+    spyOn(mockEvaluationService, 'getPersonalEvaluation').and.returnValues(
+      of({ ...mockEvalData, status: 'FINAL' }),
+      of({ ...mockEvalData, status: 'CALCULATED', tier: null, isUnpublishedAtLock: true }),
+    );
+
+    component.loadEvaluation('2026-Q2');
+    fixture.detectChanges();
+    expect(component.departmentRankingDetail()).toBe('4 / 11 trong phòng');
+
+    component.loadEvaluation('2026-Q2');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      component.localization.evaluations.lifecycle.unpublishedAtLockNotice,
+    );
+    expect(component.departmentRankingDetail()).toBeNull();
+  });
+
+  it('treats only a published result as official: FINAL unpublished at lock or awaiting publication shows no tier or rank', () => {
+    spyOn(mockEvaluationService, 'getPersonalEvaluation').and.returnValues(
+      of({ ...mockEvalData, status: 'FINAL', isUnpublishedAtLock: true }),
+      of({ ...mockEvalData, status: 'FINAL', isPublished: false }),
+      of({ ...mockEvalData, status: 'FINAL', isPublished: true }),
+    );
+    const lifecycle = component.localization.evaluations.lifecycle;
+
+    component.loadEvaluation('2026-Q2');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(lifecycle.unpublishedAtLockNotice);
+    expect(component.tierText()).toBe(component.localization.evaluations.emptyValue);
+    expect(component.departmentRankingDetail()).toBeNull();
+    expect(component.statusNoticeText()).not.toBe(component.localization.myEvaluation.noticeFinal);
+
+    component.loadEvaluation('2026-Q2');
+    fixture.detectChanges();
+    expect(component.tierText()).toBe(component.localization.evaluations.emptyValue);
+    expect(component.statusNoticeText()).toBe(lifecycle.noticeAwaitingPublish);
+
+    component.loadEvaluation('2026-Q2');
+    fixture.detectChanges();
+    expect(component.tierText()).toContain('A2');
+    expect(component.statusNoticeText()).toBe(component.localization.myEvaluation.noticeFinal);
+  });
+
   it('localizes status, deadline, period name, role title, and units cleanly in English', () => {
     spyOn(mockEvaluationService, 'getPersonalEvaluation').and.returnValue(
       of({

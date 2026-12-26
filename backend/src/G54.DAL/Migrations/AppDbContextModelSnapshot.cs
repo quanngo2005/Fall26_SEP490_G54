@@ -588,6 +588,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("customer_cif");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
                     b.Property<string>("CustomerName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -637,8 +641,14 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex(new[] { "BusinessCampaignId", "AssigneeEmployeeId" }, "ix_campaign_customer_assignee");
 
+                    b.HasIndex(new[] { "CustomerId" }, "ix_campaign_customer_customer");
+
                     b.HasIndex(new[] { "BusinessCampaignId", "CustomerCif" }, "uq_campaign_customer_cif")
                         .IsUnique();
+
+                    b.HasIndex(new[] { "BusinessCampaignId", "CustomerId" }, "uq_campaign_customer_customer")
+                        .IsUnique()
+                        .HasFilter("customer_id IS NOT NULL");
 
                     b.HasIndex(new[] { "WorkId" }, "uq_campaign_customer_work")
                         .IsUnique()
@@ -678,6 +688,247 @@ namespace G54.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("campaign_work_type", (string)null);
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CreditApproval", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("ApprovedLimit")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("approved_limit");
+
+                    b.Property<DateOnly>("ApprovedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("approved_on");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<DateOnly?>("ClosedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("closed_on");
+
+                    b.Property<string>("ConfirmationSource")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("confirmation_source");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DossierCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("dossier_code");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("ACTIVE")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("WorkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_id");
+
+                    b.HasKey("Id")
+                        .HasName("credit_approval_pkey");
+
+                    b.HasIndex(new[] { "WorkId" }, "uq_credit_approval_work")
+                        .IsUnique();
+
+                    b.ToTable("credit_approval", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_credit_approval_closed", "(status = 'CLOSED') = (closed_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_credit_approval_limit", "approved_limit > 0");
+
+                            t.HasCheckConstraint("ck_credit_approval_status", "status IN ('ACTIVE','CLOSED')");
+
+                            t.HasCheckConstraint("ck_credit_approval_text", "btrim(dossier_code) <> '' AND btrim(confirmation_source) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.Customer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Cif")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("cif");
+
+                    b.Property<DateOnly?>("CifOpenedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("cif_opened_on");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreationEventReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("creation_event_reference");
+
+                    b.Property<string>("CreationEventSource")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("creation_event_source");
+
+                    b.Property<Guid?>("CreditedEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credited_employee_id");
+
+                    b.Property<string>("EventStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("event_status");
+
+                    b.Property<string>("FullName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("full_name");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("customer_pkey");
+
+                    b.HasIndex("CreditedEmployeeId");
+
+                    b.HasIndex(new[] { "Cif" }, "uq_customer_cif")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "CreationEventSource", "CreationEventReference" }, "uq_customer_creation_event")
+                        .IsUnique()
+                        .HasFilter("creation_event_reference IS NOT NULL");
+
+                    b.ToTable("customer", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_cif", "cif = upper(btrim(cif)) AND cif <> ''");
+
+                            t.HasCheckConstraint("ck_customer_event_status", "event_status IN ('PENDING','VERIFIED','INVALID')");
+
+                            t.HasCheckConstraint("ck_customer_verified_evidence", "event_status <> 'VERIFIED' OR (cif_opened_on IS NOT NULL AND credited_employee_id IS NOT NULL AND creation_event_source IS NOT NULL AND creation_event_reference IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerKpiCredit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("ActualProgressId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actual_progress_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateOnly>("ProgressDate")
+                        .HasColumnType("date")
+                        .HasColumnName("progress_date");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reversal_reason");
+
+                    b.Property<DateTimeOffset?>("ReversedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reversed_at");
+
+                    b.Property<Guid?>("ReversedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("RECORDED")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TargetAssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_assignment_id");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("customer_kpi_credit_pkey");
+
+                    b.HasIndex("ActualProgressId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("TargetAssignmentId");
+
+                    b.HasIndex(new[] { "CustomerId" }, "uq_customer_kpi_credit_recorded")
+                        .IsUnique()
+                        .HasFilter("status = 'RECORDED'");
+
+                    b.ToTable("customer_kpi_credit", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_kpi_credit_reversal", "(status = 'REVERSED') = (reversed_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_customer_kpi_credit_status", "status IN ('RECORDED','REVERSED')");
+                        });
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.Department", b =>
@@ -1379,6 +1630,14 @@ namespace G54.DAL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CoveredDepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("covered_department_id");
+
+                    b.Property<DateOnly?>("DataCompleteThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("data_complete_through");
+
                     b.Property<int>("DuplicateRows")
                         .HasColumnType("integer")
                         .HasColumnName("duplicate_rows");
@@ -1420,9 +1679,14 @@ namespace G54.DAL.Migrations
                     b.HasKey("Id")
                         .HasName("import_batch_pkey");
 
+                    b.HasIndex(new[] { "CoveredDepartmentId" }, "ix_import_batch_covered_department");
+
                     b.HasIndex(new[] { "FileType", "ImportedAt" }, "ix_import_batch_file_type");
 
-                    b.ToTable("import_batch", (string)null);
+                    b.ToTable("import_batch", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_import_batch_coverage", "(data_complete_through IS NULL) = (covered_department_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.ImportBatchError", b =>
@@ -1733,6 +1997,12 @@ namespace G54.DAL.Migrations
                         .HasDefaultValue("PROCESSOR")
                         .HasColumnName("credit_role");
 
+                    b.Property<bool>("CreditedFromCifEvent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("credited_from_cif_event");
+
                     b.Property<string>("DataSource")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1801,6 +2071,12 @@ namespace G54.DAL.Migrations
                     b.Property<Guid?>("RequestedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("requested_by");
+
+                    b.Property<bool>("RequiresCreditApproval")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("requires_credit_approval");
 
                     b.Property<decimal?>("StandardPoints")
                         .HasPrecision(10, 4)
@@ -1920,6 +2196,96 @@ namespace G54.DAL.Migrations
                     b.ToTable("kpi_group", null, t =>
                         {
                             t.HasCheckConstraint("ck_kpi_group_no_self_parent", "parent_kpi_group_id IS NULL OR parent_kpi_group_id <> id");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.LedgerAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<Guid>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("FromEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_employee_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("KpiDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("kpi_definition_id");
+
+                    b.Property<Guid>("OriginalResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_result_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReplacementResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replacement_result_id");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<Guid?>("ToEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_employee_id");
+
+                    b.Property<decimal>("ValueAfter")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("value_after");
+
+                    b.Property<decimal>("ValueBefore")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("value_before");
+
+                    b.HasKey("Id")
+                        .HasName("ledger_adjustment_pkey");
+
+                    b.HasIndex("KpiDefinitionId");
+
+                    b.HasIndex("ReplacementResultId");
+
+                    b.HasIndex(new[] { "OriginalResultId" }, "uq_ledger_adjustment_original")
+                        .IsUnique();
+
+                    b.ToTable("ledger_adjustment", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ledger_adjustment_kind", "kind IN ('AMOUNT_CORRECTION','CANCELLATION','EMPLOYEE_TRANSFER')");
+
+                            t.HasCheckConstraint("ck_ledger_adjustment_reason", "btrim(reason) <> ''");
+
+                            t.HasCheckConstraint("ck_ledger_adjustment_replacement", "(kind = 'CANCELLATION') = (replacement_result_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_ledger_adjustment_transfer", "(kind = 'EMPLOYEE_TRANSFER') = (to_employee_id IS NOT NULL)");
                         });
                 });
 
@@ -2177,11 +2543,9 @@ namespace G54.DAL.Migrations
                         {
                             t.HasCheckConstraint("ck_performance_contribution_achievement_capped", "achievement_percent_capped IS NULL OR achievement_percent_capped >= 0");
 
-                            t.HasCheckConstraint("ck_performance_contribution_achievement_raw", "achievement_percent_raw IS NULL OR achievement_percent_raw >= 0");
-
                             t.HasCheckConstraint("ck_performance_contribution_cap_points", "cap_points IS NULL OR cap_points >= 0");
 
-                            t.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= achievement_percent_raw");
+                            t.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= GREATEST(achievement_percent_raw, 0)");
 
                             t.HasCheckConstraint("ck_performance_contribution_denominator", "actual_denominator IS NULL OR actual_denominator > 0");
 
@@ -2719,6 +3083,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("text")
                         .HasColumnName("comment");
 
+                    b.Property<DateOnly?>("EvidenceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("evidence_date");
+
                     b.Property<int>("Status")
                         .HasColumnType("submission_status")
                         .HasColumnName("status");
@@ -2738,6 +3106,16 @@ namespace G54.DAL.Migrations
                     b.Property<Guid>("SubmitterEmployeeId")
                         .HasColumnType("uuid")
                         .HasColumnName("submitter_employee_id");
+
+                    b.Property<decimal?>("TransactionAmount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("transaction_amount");
+
+                    b.Property<string>("TransactionCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transaction_code");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -2787,6 +3165,19 @@ namespace G54.DAL.Migrations
                         .HasColumnName("code_no")
                         .HasDefaultValueSql("nextval('risk_event_code_seq')");
 
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<decimal?>("ConfirmedPenalty")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("confirmed_penalty");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text")
@@ -2810,6 +3201,11 @@ namespace G54.DAL.Migrations
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("penalty_points");
+
+                    b.Property<string>("PenaltySource")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("penalty_source");
 
                     b.Property<DateTimeOffset>("RecordedAt")
                         .ValueGeneratedOnAdd()
@@ -2870,6 +3266,8 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex("WorkId");
 
+                    b.HasIndex(new[] { "ConfirmedBy" }, "ix_risk_event_confirmed_by");
+
                     b.HasIndex(new[] { "EmployeeId" }, "ix_risk_event_employee");
 
                     b.HasIndex(new[] { "RecordedBy" }, "ix_risk_event_recorded_by");
@@ -2879,6 +3277,8 @@ namespace G54.DAL.Migrations
 
                     b.ToTable("risk_event", null, t =>
                         {
+                            t.HasCheckConstraint("ck_risk_event_confirmed_penalty", "confirmed_penalty IS NULL OR (penalty_source IS NOT NULL AND confirmed_penalty >= 0 AND confirmed_penalty <= 100)");
+
                             t.HasCheckConstraint("ck_risk_event_penalty_points", "penalty_points IS NULL OR (penalty_points > 0 AND penalty_points <= 100)");
 
                             t.HasCheckConstraint("ck_risk_event_resolved_at", "resolved_at IS NULL OR resolved_at >= occurred_at");
@@ -3975,6 +4375,146 @@ namespace G54.DAL.Migrations
                     b.ToTable("tier_criterion_requirement", (string)null);
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.TransactionConflict", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("ImportedTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("imported_transaction_id");
+
+                    b.Property<decimal>("IncomingAmount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("incoming_amount");
+
+                    b.Property<DateOnly>("IncomingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("incoming_date");
+
+                    b.Property<decimal>("RecordedAmount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("recorded_amount");
+
+                    b.Property<DateOnly>("RecordedDate")
+                        .HasColumnType("date")
+                        .HasColumnName("recorded_date");
+
+                    b.Property<Guid?>("ResultSubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_submission_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("OPEN")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TransactionCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transaction_code");
+
+                    b.HasKey("Id")
+                        .HasName("transaction_conflict_pkey");
+
+                    b.HasIndex("ImportedTransactionId");
+
+                    b.HasIndex("ResultSubmissionId");
+
+                    b.HasIndex(new[] { "TransactionCode", "Status" }, "ix_transaction_conflict_code");
+
+                    b.ToTable("transaction_conflict", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_transaction_conflict_channel", "channel IN ('MANUAL','IMPORT')");
+
+                            t.HasCheckConstraint("ck_transaction_conflict_source", "(result_submission_id IS NULL) <> (imported_transaction_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_transaction_conflict_status", "status IN ('OPEN','RESOLVED')");
+                        });
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TransactionEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("FirstChannel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("first_channel");
+
+                    b.Property<string>("TransactionCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transaction_code");
+
+                    b.Property<DateOnly>("TransactionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("transaction_date");
+
+                    b.Property<Guid>("VerifiedWorkResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verified_work_result_id");
+
+                    b.HasKey("Id")
+                        .HasName("transaction_event_pkey");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("VerifiedWorkResultId");
+
+                    b.HasIndex(new[] { "TransactionCode" }, "uq_transaction_event_code")
+                        .IsUnique();
+
+                    b.ToTable("transaction_event", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_transaction_event_channel", "first_channel IN ('MANUAL','IMPORT')");
+
+                            t.HasCheckConstraint("ck_transaction_event_code", "transaction_code = upper(btrim(transaction_code)) AND transaction_code <> ''");
+                        });
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.UserRole", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4827,6 +5367,12 @@ namespace G54.DAL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_campaign_customer_closed_work_type");
 
+                    b.HasOne("G54.DAL.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_campaign_customer_customer");
+
                     b.HasOne("G54.DAL.Entities.Work", "Work")
                         .WithMany()
                         .HasForeignKey("WorkId")
@@ -4838,6 +5384,8 @@ namespace G54.DAL.Migrations
                     b.Navigation("BusinessCampaign");
 
                     b.Navigation("ClosedWorkType");
+
+                    b.Navigation("Customer");
 
                     b.Navigation("Work");
                 });
@@ -4861,6 +5409,60 @@ namespace G54.DAL.Migrations
                     b.Navigation("BusinessCampaign");
 
                     b.Navigation("WorkType");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CreditApproval", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Work", "Work")
+                        .WithMany()
+                        .HasForeignKey("WorkId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_credit_approval_work");
+
+                    b.Navigation("Work");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.Customer", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Employee", "CreditedEmployee")
+                        .WithMany()
+                        .HasForeignKey("CreditedEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_credited_employee");
+
+                    b.Navigation("CreditedEmployee");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.CustomerKpiCredit", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.ActualProgress", null)
+                        .WithMany()
+                        .HasForeignKey("ActualProgressId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_kpi_credit_progress");
+
+                    b.HasOne("G54.DAL.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_kpi_credit_customer");
+
+                    b.HasOne("G54.DAL.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_kpi_credit_employee");
+
+                    b.HasOne("G54.DAL.Entities.TargetAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("TargetAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_kpi_credit_target");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.Department", b =>
@@ -5026,6 +5628,17 @@ namespace G54.DAL.Migrations
                     b.Navigation("RiskEvent");
                 });
 
+            modelBuilder.Entity("G54.DAL.Entities.ImportBatch", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Department", "CoveredDepartment")
+                        .WithMany()
+                        .HasForeignKey("CoveredDepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_import_batch_covered_department");
+
+                    b.Navigation("CoveredDepartment");
+                });
+
             modelBuilder.Entity("G54.DAL.Entities.ImportBatchError", b =>
                 {
                     b.HasOne("G54.DAL.Entities.ImportBatch", "ImportBatch")
@@ -5158,6 +5771,29 @@ namespace G54.DAL.Migrations
                         .HasConstraintName("fk_kpi_group_parent");
 
                     b.Navigation("ParentKpiGroup");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.LedgerAdjustment", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.KpiDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("KpiDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ledger_adjustment_kpi");
+
+                    b.HasOne("G54.DAL.Entities.VerifiedWorkResult", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ledger_adjustment_original");
+
+                    b.HasOne("G54.DAL.Entities.VerifiedWorkResult", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacementResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ledger_adjustment_replacement");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.Notification", b =>
@@ -5438,6 +6074,12 @@ namespace G54.DAL.Migrations
 
             modelBuilder.Entity("G54.DAL.Entities.RiskEvent", b =>
                 {
+                    b.HasOne("G54.DAL.Entities.Employee", "ConfirmedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("ConfirmedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_risk_event_confirmed_by");
+
                     b.HasOne("G54.DAL.Entities.Employee", "Employee")
                         .WithMany("RiskEvents")
                         .HasForeignKey("EmployeeId")
@@ -5463,6 +6105,8 @@ namespace G54.DAL.Migrations
                         .HasForeignKey("WorkId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_risk_event_work");
+
+                    b.Navigation("ConfirmedByEmployee");
 
                     b.Navigation("Employee");
 
@@ -5800,6 +6444,38 @@ namespace G54.DAL.Migrations
                         .HasConstraintName("fk_tier_criterion_requirement_criterion");
 
                     b.Navigation("TierCriterion");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TransactionConflict", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.ImportedTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("ImportedTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transaction_conflict_imported");
+
+                    b.HasOne("G54.DAL.Entities.ResultSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("ResultSubmissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transaction_conflict_submission");
+                });
+
+            modelBuilder.Entity("G54.DAL.Entities.TransactionEvent", b =>
+                {
+                    b.HasOne("G54.DAL.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transaction_event_employee");
+
+                    b.HasOne("G54.DAL.Entities.VerifiedWorkResult", null)
+                        .WithMany()
+                        .HasForeignKey("VerifiedWorkResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transaction_event_result");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.UserRole", b =>

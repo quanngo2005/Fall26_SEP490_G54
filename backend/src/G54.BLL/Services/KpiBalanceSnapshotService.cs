@@ -31,7 +31,7 @@ public sealed class KpiBalanceSnapshotService(AppDbContext db, TimeProvider time
             throw new ValidationException("KPI hoặc giá trị ghi nhận số dư không hợp lệ.");
         }
 
-        await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, businessDate, cancellationToken);
+        await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, businessDate, time.GetBusinessNow(), cancellationToken);
         var revision = 1 + (await db.KpiBalanceSnapshots
             .Where(s => s.EmployeeId == employeeId && s.KpiDefinitionId == kpiId && s.BusinessDate == businessDate)
             .MaxAsync(s => (int?)s.Revision, cancellationToken) ?? 0);

@@ -1,18 +1,19 @@
-import { EmployeePeriodInfo, EmployeePeriodKpi } from '../../../core/employee-plan.models';
-
-/** Same rule as "my targets" (MyTargetsService): % of the plan reached against the share of the period gone by. */
-export type PeriodStatus = 'DONE' | 'ON_TRACK' | 'SLOW' | 'AT_RISK' | 'MISSED' | 'NONE';
+import {
+  EmployeePeriod,
+  EmployeePeriodInfo,
+  EmployeePeriodResult,
+} from '../../../core/employee-plan.models';
+import { SalesKpiStatus } from '../../../core/sales-dashboard.models';
 
 export interface Progress {
   /** Actual ÷ plan, in %, or null without a plan. */
   readonly pct: number | null;
-  /** pct − standard, in points, or null. */
+  /** (Actual − expected) ÷ plan at the closed cutoff, in points, or null. */
   readonly gap: number | null;
-  readonly status: PeriodStatus;
 }
 
 export interface PeriodClock {
-  /** Days gone by, today included (0 before the start, all days once ended). */
+  /** Working days that are over; today is never one of them. */
   readonly day: number;
   readonly days: number;
   /** Standard progress (tiến độ chuẩn): day ÷ days, in %. */
@@ -20,48 +21,37 @@ export interface PeriodClock {
   readonly left: number;
 }
 
-const DAY = 86_400_000;
-
 export function dateOf(iso: string): Date {
   return new Date(`${iso}T00:00:00`);
 }
 
-export function clockOf(period: EmployeePeriodInfo, today: string): PeriodClock {
-  const start = dateOf(period.startDate).getTime();
-  const end = dateOf(period.endDate).getTime();
-  const now = dateOf(today).getTime();
-  const days = Math.round((end - start) / DAY) + 1;
-  const day = Math.min(days, Math.max(0, Math.round((now - start) / DAY) + 1));
-  return { day, days, standard: Math.round((day / days) * 100), left: days - day };
+export function clockOf({ closedDays: day, workingDays: days }: EmployeePeriod): PeriodClock {
+  return { day, days, standard: days ? Math.round((day / days) * 100) : 0, left: days - day };
 }
 
-/** Progress is tracked for additive KPIs where more is better; the others only show the plan and the actual. */
-export function tracked(kpi: EmployeePeriodKpi): boolean {
-  return kpi.aggregationType === 'SUM' && kpi.direction === 'HIGHER_BETTER';
-}
-
+/** Percentages of a row; its status comes from the API, so every screen shows the same one. */
 export function progressOf(
   target: number | null,
   actual: number | null,
-  clock: PeriodClock,
-  state: EmployeePeriodInfo['state'],
-  isTracked: boolean,
+  result?: EmployeePeriodResult,
 ): Progress {
-  const pct = target ? Math.round(((actual ?? 0) / target) * 100) : null;
-  if (pct === null || !isTracked || state === 'UPCOMING') {
-    return { pct, gap: null, status: 'NONE' };
+  if (!target) {
+    return { pct: null, gap: null };
   }
-  if (state === 'ENDED') {
-    return { pct, gap: null, status: pct >= 100 ? 'DONE' : 'MISSED' };
-  }
-  const gap = pct - clock.standard;
-  const status = pct >= 100 ? 'DONE' : gap >= 0 ? 'ON_TRACK' : gap >= -10 ? 'SLOW' : 'AT_RISK';
-  return { pct, gap, status };
+  const closed = result?.closedActual ?? null;
+  const expected = result?.expected ?? null;
+  return {
+    pct: actual === null ? null : Math.round((actual / target) * 100),
+    gap:
+      closed === null || expected === null
+        ? null
+        : Math.round(((closed - expected) / target) * 100),
+  };
 }
 
 /** True when the status counts as "on track" for the employee count of a KPI row. */
-export function onTrack(status: PeriodStatus): boolean {
-  return status === 'DONE' || status === 'ON_TRACK';
+export function onTrack(status: SalesKpiStatus): boolean {
+  return status === 'MET' || status === 'ON_TRACK';
 }
 
 /** Position of today on a chart of `count` points (months of a year or quarter, weeks of a month), or null. */

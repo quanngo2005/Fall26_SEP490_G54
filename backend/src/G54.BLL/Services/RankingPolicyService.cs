@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -340,7 +341,7 @@ public sealed class RankingPolicyService(
             var empQuery = db.Employees.AsNoTracking()
                 .Include(e => e.Department)
                 .Include(e => e.JobPosition)
-                .Where(e => e.Status == EmployeeStatus.Active);
+                .InEvaluationOf(period, db);
 
             if (departmentId.HasValue)
             {
@@ -348,7 +349,7 @@ public sealed class RankingPolicyService(
                 var subtree = hierarchy.Nodes.ContainsKey(departmentId.Value)
                     ? hierarchy.Subtree(departmentId.Value)
                     : [departmentId.Value];
-                empQuery = empQuery.Where(e => subtree.Contains(e.DepartmentId));
+                empQuery = empQuery.OwnedIn(subtree, period, db);
             }
 
             var employees = await empQuery.OrderBy(e => e.EmployeeCode).ToListAsync(ct);
@@ -373,13 +374,10 @@ public sealed class RankingPolicyService(
                     ? await calculator.CalculateAsync(subjectsToCalc, period, ct)
                     : new Dictionary<Guid, PerformanceScoreResult>();
 
-                var periodStart = period.StartDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-                var periodEnd = period.EndDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
                 var risks = (await db.RiskEvents.AsNoTracking()
-                        .Where(r => empIds.Contains(r.EmployeeId)
-                            && r.OccurredAt >= periodStart
-                            && r.OccurredAt <= periodEnd
-                            && r.Status != RiskEventStatus.Dismissed)
+                        .Where(r => empIds.Contains(r.EmployeeId))
+                        .Counted()
+                        .OccurredIn(period)
                         .ToListAsync(ct))
                     .GroupBy(r => r.EmployeeId)
                     .ToDictionary(g => g.Key, g => g.ToList());
@@ -397,7 +395,7 @@ public sealed class RankingPolicyService(
                         continue;
                     }
 
-                    var (bus, svc, ops) = calc is not null ? calc.ComponentScores() : (total, total, total);
+                    (decimal? bus, decimal? svc, decimal? ops) = calc is not null ? calc.ComponentScores() : (null, null, null);
                     var empRisks = risks.GetValueOrDefault(emp.Id) ?? [];
                     realSubjects.Add(new RankingSubjectInput(
                         emp.Id,
@@ -508,23 +506,11 @@ public sealed class RankingPolicyService(
             .Include(ep => ep.EvaluationProfileItems)
                 .ThenInclude(epi => epi.KpiDefinition)
                     .ThenInclude(kd => kd!.KpiGroup)
-            .Where(ep => ids.Contains(ep.JobPositionId)
-                && (ep.Status == EvaluationProfileStatus.Active
-                    || (ep.Status == EvaluationProfileStatus.Inactive && ep.ApprovedAt != null))
-                && ep.EffectiveFrom <= period.EndDate
-                && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
+            .Where(ep => ids.Contains(ep.JobPositionId))
+            .UsableFor(period)
             .ToListAsync(ct);
 
-        return profiles
-            .GroupBy(ep => ep.JobPositionId)
-            .ToDictionary(
-                g => g.Key,
-                g => g
-                    .OrderByDescending(ep => ep.EffectiveFrom <= period.StartDate)
-                    .ThenByDescending(ep => ep.EffectiveFrom)
-                    .ThenByDescending(ep => ep.Version)
-                    .ThenBy(ep => ep.Id)
-                    .First());
+        return profiles.LatestByPosition();
     }
 
     private async Task<RankingPolicyDefinitionDto> BuildFallbackDefinitionFromLegacyTablesAsync(CancellationToken ct)

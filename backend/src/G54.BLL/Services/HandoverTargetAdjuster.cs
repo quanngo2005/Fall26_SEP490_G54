@@ -1,4 +1,5 @@
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Validation;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -97,7 +98,7 @@ internal static class HandoverTargetAdjuster
 
         var amount = Math.Min(expected, fromChain.Min(t => t.TargetValue));
         if (amount <= 0
-            || !await IsOpenAsync(db, fromMonth.EvaluationPeriod, monthDate, cancellationToken)
+            || !await IsOpenAsync(db, fromMonth.EvaluationPeriod, monthDate, BusinessNow(today, now), cancellationToken)
             || await HasChildrenThatCannotFollowAsync(db, fromChain, cancellationToken)
             || await HasChildrenThatCannotFollowAsync(db, toChain, cancellationToken))
         {
@@ -233,13 +234,13 @@ internal static class HandoverTargetAdjuster
         });
     }
 
-    private static async Task<bool> IsOpenAsync(AppDbContext db, EvaluationPeriod month, DateOnly date, CancellationToken cancellationToken)
+    private static async Task<bool> IsOpenAsync(AppDbContext db, EvaluationPeriod month, DateOnly date, DateTimeOffset businessNow, CancellationToken cancellationToken)
     {
         try
         {
             PeriodLockGuard.EnsureWritable(month);
             PeriodLockGuard.EnsureMonthOpen(month, date);
-            await PeriodLockGuard.EnsureDateWritableAsync(db, date, cancellationToken);
+            await PeriodLockGuard.EnsureDateWritableAsync(db, date, businessNow, cancellationToken);
             return true;
         }
         catch (ConflictException)
@@ -247,4 +248,9 @@ internal static class HandoverTargetAdjuster
             return false;
         }
     }
+
+    // The business clock's "now": its business date with the time of day in +07, as TimeProvider.GetBusinessNow (N21).
+    private static DateTimeOffset BusinessNow(DateOnly today, DateTimeOffset now) => new(
+        today.ToDateTime(TimeOnly.FromTimeSpan(now.ToOffset(TimeProviderExtensions.BusinessUtcOffset).TimeOfDay)),
+        TimeProviderExtensions.BusinessUtcOffset);
 }

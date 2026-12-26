@@ -34,7 +34,10 @@ public static class TimeProviderExtensions
 /// KPI-CALC P2R-06: business clock with a fixed business date for demo and testing. Only the business date is fixed;
 /// <see cref="TimeProvider.GetUtcNow"/> stays the system clock so audit, logging and security timestamps are real.
 /// </summary>
-public sealed class BusinessClockTimeProvider(DateOnly businessDate) : TimeProvider
+/// <paramref name="system"/> is the machine clock, <see cref="TimeProvider.System"/> unless a test gives another one (N20).
+public sealed class BusinessClockTimeProvider(DateOnly businessDate, TimeProvider? system = null) : TimeProvider
 {
     public DateOnly BusinessDate { get; } = businessDate;
+
+    public override DateTimeOffset GetUtcNow() => (system ?? System).GetUtcNow();
 }

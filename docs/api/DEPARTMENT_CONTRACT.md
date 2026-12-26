@@ -304,13 +304,16 @@ Field definitions:
   (`null` if either side is `null`).
 - `performance.target` has **no data source yet** and is always `null`.
 - `performance.kpis` (kept for older clients): one row per KPI having an `ACTIVE` target assignment on this exact node
-  and period (highest `version` wins). `targetValue` is the stored target. `actualValue` aggregates valid
+  and period (highest `version` wins). In a `MONTH` period, a KPI without its own month target uses the target of the parent
+  quarter (`SUM` prorated by calendar days, others unchanged). Otherwise `targetValue` is the stored target. `actualValue` aggregates valid
   `actual_progress` rows with `progressDate` inside the period. For `SUM`, `AVG` and `RATIO`, each row belongs to the
   department recorded for that date in `employee_department_history` (`effectiveFrom` inclusive, `effectiveTo` exclusive).
   The selected department includes its subtree. Rows dated before the employee's `hireDate` are excluded.
   `SUM` -> sum; `AVG` -> sum(value)/sum(observation count, defaulting to 1 per row);
   `RATIO` -> sum(value)/sum(denominator), multiplied by 100 when the unit is `%`;
   `NO_AGGREGATION` -> `null`. `null` when there are no rows (or a zero ratio denominator).
+  A `SERVICE_RATING` `AVG` KPI (CSAT, 1-star rate) reads `service_rating` instead of `actual_progress`
+  (`SERVICE_RATING_IMPORT_CONTRACT.md`), attributed to departments the same way.
   `achievementPercent` (nullable, never negative): `HIGHER_BETTER` -> actual/target*100;
   `LOWER_BETTER` -> the cap below (100 when none) once actual <= target, otherwise target/actual*100;
   `ON_TARGET` -> 100 - |actual-target|/target*100. Never below 0. Capped by the KPI's

@@ -10,9 +10,7 @@ import { Localization } from '../../../core/i18n/i18n.models';
 import {
   BranchApprovalOverview,
   CalibrationOverview,
-  DepartmentApprovalResult,
   CalibrationDecisionResult,
-  FinalizePeriodResult,
 } from '../../../core/evaluation.models';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { LayoutIconComponent } from '../../../shared/layout/layout-icon.component';
@@ -189,7 +187,6 @@ describe('DepartmentRankingApprovalComponent', () => {
       'approveDepartment',
       'rejectDepartment',
       'saveBranchAdjustments',
-      'finalize',
       'periods',
       'getPeriodFocusKpis',
       'updatePeriodFocusKpis',
@@ -199,7 +196,7 @@ describe('DepartmentRankingApprovalComponent', () => {
       'updatePeriodRankingRatioConfig',
     ]);
 
-    i18nServiceSpy = jasmine.createSpyObj('I18nService', ['formatNumber'], {
+    i18nServiceSpy = jasmine.createSpyObj('I18nService', ['formatNumber', 'translate'], {
       localization: {
         evaluationForm: {
           statusDraft: 'Bản nháp',
@@ -215,6 +212,14 @@ describe('DepartmentRankingApprovalComponent', () => {
         },
         evaluations: {
           emptyValue: '-',
+          lifecycle: {
+            flagStale: 'Điểm cũ, cần tính lại',
+            flagCalibrationOutdated: 'Hiệu chỉnh cũ, cần xem lại',
+            flagUnpublishedAtLock: 'Chưa công bố khi khóa',
+            flagPublished: 'Đã công bố',
+            publishedNotice: 'Kết quả kỳ đã công bố.',
+            blockersTitle: 'Nhân sự còn vướng',
+          },
           departmentRanking: {
             colStt: 'STT',
             colId: 'MÃ NV',
@@ -287,14 +292,6 @@ describe('DepartmentRankingApprovalComponent', () => {
             rejectReasonMinLength: 'Lý do trả về phải có ít nhất 10 ký tự.',
             rejectModalCancel: 'Hủy',
             rejectModalConfirm: 'Xác nhận trả về',
-            approveModalTitle: 'Phê duyệt xếp hạng phòng ban',
-            approveModalMessage:
-              'Bạn có chắc chắn muốn phê duyệt kết quả xếp hạng của phòng ban này không?',
-            approveModalNoteLabel: 'Ghi chú phê duyệt (không bắt buộc)',
-            approveModalNotePlaceholder: 'Nhập ghi chú phê duyệt...',
-            approveModalCancel: 'Hủy',
-            approveModalConfirm: 'Xác nhận duyệt',
-            approveSuccess: 'Đã phê duyệt kết quả xếp hạng phòng ban thành công.',
             rejectSuccess: 'Đã trả hồ sơ về Trưởng phòng để hiệu chuẩn lại.',
             tabHiddenSuffix: 'ẩn',
             colIndex: '#',
@@ -453,6 +450,10 @@ describe('DepartmentRankingApprovalComponent', () => {
       }),
     );
     i18nServiceSpy.formatNumber.and.callFake((val: number) => String(val));
+    i18nServiceSpy.translate.and.callFake(
+      (key: string, params?: Record<string, string | number>) =>
+        `${key}:${Object.values(params ?? {}).join('|')}`,
+    );
 
     const kpiDefinitionServiceSpy = jasmine.createSpyObj('KpiDefinitionService', ['list']);
     kpiDefinitionServiceSpy.list.and.returnValue(
@@ -499,6 +500,24 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(component.calibrationData()).toEqual(mockCalibration);
   });
 
+  it('names the exceeded tiers inside the deviation banner of the department manager', () => {
+    component.viewMode.set('single');
+    component.branchOverview.set({
+      ...mockOverview,
+      departments: mockOverview.departments.map((d) => ({
+        ...d,
+        departmentDeviationReason: 'Vượt kế hoạch huy động vốn.',
+        exceededRatioTiers: ['A1', 'A2'],
+      })),
+    });
+    fixture.detectChanges();
+
+    const title = fixture.nativeElement.querySelector('.dm-deviation-banner strong') as HTMLElement;
+    expect(title.textContent?.trim()).toBe(
+      'evaluations.departmentApproval.departmentDeviationReasonBanner: (A1, A2)',
+    );
+  });
+
   it('should sort all departments by score desc, score asc, and largest delta', () => {
     component.onAllDeptSortSelected('scoreDesc');
     expect(component.sortedAllDepartments()[0].departmentId).toBe('d-2');
@@ -523,30 +542,6 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(headerTexts).toContain('HỆ THỐNG');
     expect(headerTexts).toContain('HẠNG CHỐT');
     expect(headerTexts).toContain('LÝ DO');
-  });
-
-  it('should open and submit approve modal successfully', () => {
-    const approveResult: DepartmentApprovalResult = {
-      departmentId: 'd-1',
-      periodId: 'p-1',
-      status: 'APPROVED',
-      approvedEvaluationsCount: 12,
-      message: 'Phê duyệt thành công',
-    };
-    evaluationServiceSpy.approveDepartment.and.returnValue(of(approveResult));
-
-    component.openApproveModal();
-    expect(component.isApproveModalOpen()).toBeTrue();
-
-    component.approveNote.set('Đồng ý xếp hạng');
-    component.submitApproveDepartment();
-
-    expect(evaluationServiceSpy.approveDepartment).toHaveBeenCalledWith('d-1', {
-      periodId: 'p-1',
-      note: 'Đồng ý xếp hạng',
-    });
-    expect(component.isApproveModalOpen()).toBeFalse();
-    expect(component.toastMessage()).toContain('thành công');
   });
 
   it('should validate reject reason minlength and submit reject successfully', () => {
@@ -578,27 +573,126 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(component.isRejectModalOpen()).toBeFalse();
   });
 
-  it('should submit lock period successfully', () => {
-    const lockResult: FinalizePeriodResult = {
-      periodId: 'p-1',
-      periodStatus: 'LOCKED',
-      finalizedAt: '2026-10-02T10:00:00Z',
-      totalEvaluationsFinalized: 20,
-      message: 'Khóa thành công',
-    };
-    evaluationServiceSpy.finalize.and.returnValue(of(lockResult));
-
-    component.openLockModal();
-    component.lockSignatureToken.set('123456');
-    component.lockApprovalComments.set('Đồng ý khóa kết quả');
-    component.submitLockPeriod();
-
-    expect(evaluationServiceSpy.finalize).toHaveBeenCalledWith({
-      periodId: 'p-1',
-      signatureToken: '123456',
-      approvalComments: 'Đồng ý khóa kết quả',
+  it('shows the automatic lock time and blockers by department, with no period lock action', () => {
+    component.branchOverview.set({
+      ...mockOverview,
+      autoLockAt: '2027-02-12T17:00:00+07:00',
+      blockers: [
+        {
+          employeeId: 'emp-1',
+          employeeCode: 'NV001',
+          fullName: 'Nguyễn Văn A',
+          departmentId: 'd-1',
+          departmentName: 'Phòng Khách hàng Cá nhân',
+          code: 'STALE',
+          message: 'Điểm đã cũ vì dữ liệu nguồn thay đổi sau lần tính gần nhất',
+        },
+        {
+          employeeId: 'emp-9',
+          employeeCode: 'NV009',
+          fullName: 'Trần Thị B',
+          departmentId: 'd-2',
+          departmentName: 'Phòng Khách hàng Doanh nghiệp',
+          code: 'DISPUTED',
+          message: 'Khiếu nại đang mở',
+        },
+        {
+          employeeId: 'emp-2',
+          employeeCode: 'NV002',
+          fullName: 'Lê Văn C',
+          departmentId: 'd-1',
+          departmentName: 'Phòng Khách hàng Cá nhân',
+          code: 'NOT_SUBMITTED',
+          message: 'Trưởng phòng chưa gửi',
+        },
+      ],
     });
-    expect(component.isLockModalOpen()).toBeFalse();
+    fixture.detectChanges();
+
+    expect(component.autoLockText()).toBe('evaluations.lifecycle.autoLockAt:12/02/2027 17:00');
+    expect(component.blockerGroups().map((g) => [g.departmentId, g.blockers.length])).toEqual([
+      ['d-1', 2],
+      ['d-2', 1],
+    ]);
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('evaluations.lifecycle.autoLockAt:12/02/2027 17:00');
+    expect(text).toContain('Nhân sự còn vướng');
+    expect(text).toContain('Nguyễn Văn A (NV001): Điểm đã cũ vì dữ liệu nguồn thay đổi');
+    expect(text).not.toContain('Đóng kỳ');
+    expect('finalize' in evaluationServiceSpy).toBeFalse();
+
+    component.branchOverview.set({
+      ...mockOverview,
+      autoLockAt: '2027-02-12T17:00:00+07:00',
+      period: { ...mockOverview.period, status: 'LOCKED' },
+    });
+    expect(component.autoLockText()).toBeNull();
+  });
+
+  it('lets BM return an approved department until publishing, then reloads its ranks and blockers', () => {
+    evaluationServiceSpy.rejectDepartment.and.returnValue(
+      of({
+        departmentId: 'd-2',
+        periodId: 'p-1',
+        status: 'RECALIBRATION_REQUESTED',
+        message: 'Đã trả về',
+      }),
+    );
+    component.selectDepartment('d-2');
+    expect(component.selectedDepartment()?.status).toBe('APPROVED');
+    expect(component.canRejectCurrentDept()).toBeTrue();
+
+    component.branchOverview.set({
+      ...mockOverview,
+      departments: mockOverview.departments.map((d) =>
+        d.departmentId === 'd-2' ? { ...d, status: 'FINAL' } : d,
+      ),
+    });
+    expect(component.canRejectCurrentDept()).toBeTrue();
+
+    evaluationServiceSpy.getBranchApprovals.calls.reset();
+    evaluationServiceSpy.rankingBoard.calls.reset();
+    evaluationServiceSpy.getCalibration.calls.reset();
+    component.openRejectModal();
+    component.rejectReason.set('Điểm đã cũ, cần tính lại trước khi công bố.');
+    component.submitRejectDepartment();
+
+    expect(evaluationServiceSpy.rejectDepartment).toHaveBeenCalledWith('d-2', {
+      periodId: 'p-1',
+      reason: 'Điểm đã cũ, cần tính lại trước khi công bố.',
+    });
+    expect(evaluationServiceSpy.getBranchApprovals).toHaveBeenCalled();
+    expect(evaluationServiceSpy.rankingBoard).toHaveBeenCalledWith('p-1', 'd-2', null);
+    expect(evaluationServiceSpy.getCalibration).toHaveBeenCalledWith('p-1', 'd-2', undefined, true);
+
+    component.branchOverview.set({ ...mockOverview, isPublished: true });
+    expect(component.canRejectCurrentDept()).toBeFalse();
+    expect(component.canEditSingleDepartment()).toBeFalse();
+  });
+
+  it('reloads the board after BM saves tiers of an approved department', () => {
+    evaluationServiceSpy.saveBranchAdjustments.and.returnValue(
+      of({
+        departmentId: 'd-2',
+        periodId: 'p-1',
+        status: 'APPROVED',
+        adjustedCount: 1,
+        message: 'OK',
+      }),
+    );
+    component.selectDepartment('d-2');
+    expect(component.canEditSingleDepartment()).toBeTrue();
+    const staff = component.singleRankingBoard()!.staffRows[0];
+    component.onSingleTierChange({ row: staff, tier: 'A2' });
+    component.onSingleReasonChange({ row: staff, reason: 'Cân đối sau khi duyệt' });
+
+    evaluationServiceSpy.rankingBoard.calls.reset();
+    evaluationServiceSpy.getBranchApprovals.calls.reset();
+    component.saveSingleDepartmentRanking();
+
+    expect(evaluationServiceSpy.saveBranchAdjustments).toHaveBeenCalled();
+    expect(evaluationServiceSpy.rankingBoard).toHaveBeenCalledWith('p-1', 'd-2', null);
+    expect(evaluationServiceSpy.getBranchApprovals).toHaveBeenCalled();
   });
 
   it('should navigate to evaluations/form when clicking employee link', () => {
@@ -647,7 +741,7 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(component.isPeriodLocked()).toBeFalse();
   });
 
-  it('should allow BM to adjust submitted rankings, save on Submitted status, show Message warnings, and finalize via Duyệt popover', () => {
+  it('should allow BM to adjust submitted rankings, save them, and publish once every department is approved', () => {
     evaluationServiceSpy.saveBranchAdjustments.and.returnValue(
       of({
         departmentId: 'd-1',
@@ -657,52 +751,35 @@ describe('DepartmentRankingApprovalComponent', () => {
         message: 'OK',
       }),
     );
-    evaluationServiceSpy.finalize.and.returnValue(
+    evaluationServiceSpy.publishPeriodResults.and.returnValue(
       of({
         periodId: 'p-1',
-        periodCode: 'Q3-2026',
-        periodStatus: 'LOCKED',
-        finalizedAt: '2026-11-27T08:00:00Z',
-        totalEvaluationsFinalized: 20,
-        message: 'Locked',
+        periodStatus: 'IN_REVIEW',
+        publishedAt: '2026-11-27T08:00:00Z',
+        totalPublishedEvaluations: 20,
+        message: 'Published',
       }),
     );
 
-    // Message warnings present before finalizing (missing period quota, disputedPendingCount = 1)
+    // Message warnings present while d-1 waits for approval and an appeal is open
     expect(component.branchFinalizeWarnings().length).toBeGreaterThan(0);
 
-    // Start adjusting
     component.startBranchAdjusting();
     expect(component.isAdjustingBranch()).toBeTrue();
     expect(component.isDepartmentExpanded('d-1')).toBeTrue();
 
-    // Change tier & reason for emp-1 in mockCalibration
     component.onBranchEmpTierChange('emp-1', 'B');
     component.onBranchEmpReasonChange('emp-1', 'Điều chỉnh theo chi nhánh');
     expect(component.hasPendingBranchChanges()).toBeTrue();
 
-    // Open anchored Duyệt popover and confirm final approval
-    component.openApprovePopover();
-    expect(component.approvePopoverOpen()).toBeTrue();
+    component.publishPeriodResults();
 
-    evaluationServiceSpy.periods.and.returnValue(
-      of([
-        {
-          id: 'p-1',
-          code: 'Q3-2026',
-          name: 'Quý 3/2026',
-          startDate: '2026-07-01',
-          endDate: '2099-12-31',
-          periodType: 'QUARTER',
-          status: 'LOCKED',
-          isActive: false,
-        },
-      ]),
-    );
-    component.confirmFinalApprove();
+    expect(evaluationServiceSpy.saveBranchAdjustments).toHaveBeenCalled();
+    expect(evaluationServiceSpy.publishPeriodResults).toHaveBeenCalledWith({ periodId: 'p-1' });
 
-    expect(evaluationServiceSpy.finalize).toHaveBeenCalledWith({ periodId: 'p-1' });
+    component.branchOverview.set({ ...mockOverview, isPublished: true });
     expect(component.isBranchFinalized()).toBeTrue();
+    expect(component.canPublishPeriod()).toBeFalse();
   });
 
   it('should not lock period when endDate passed while status is still OPEN/IN_REVIEW, and lock only when LOCKED/CLOSED', () => {
@@ -762,6 +839,17 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(component.isCurrentDeptDmRanked()).toBeFalse();
     expect(component.canApproveCurrentDept()).toBeFalse();
 
+    // A DM without a system tier cannot be ranked, so they never hold the department back
+    component.singleRankingBoard.set({
+      ...curBoard,
+      staffRows: curBoard.staffRows.map((r) =>
+        r.isDepartmentManager ? { ...r, systemTier: null, finalTier: null } : r,
+      ),
+    });
+    expect(component.isCurrentDeptDmRanked()).toBeTrue();
+    expect(component.canApproveCurrentDept()).toBeTrue();
+    component.singleRankingBoard.set(curBoard);
+
     // BM ranks DM and saves via single-department Lưu button
     const dmRow = component.singleRankingBoard()!.staffRows[0];
     component.onSingleTierChange({ row: dmRow, tier: 'A2' });
@@ -786,44 +874,62 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(evaluationServiceSpy.publishPeriodResults).toHaveBeenCalledWith({ periodId: 'p-1' });
   });
 
-  it('enforces Publish and Close guards (requires 100% FINAL before Hard-Lock)', () => {
+  it('publishes only after every department is approved and locks editing once published', () => {
     component.branchOverview.set({
       ...mockOverview,
-      branchCapPercent: 20,
-      totalEmployees: 31,
-      totalStaffEmployees: 31,
-      totalDmEmployees: 4,
-      rankedDmCount: 2,
-      isPublished: false,
-      canPublish: false,
-      canClosePeriod: false,
-      publishBlockers: ['Còn 2/4 Trưởng phòng (DM) chưa được Giám đốc chi nhánh xếp hạng.'],
-      closeBlockers: ['Còn 35 đánh giá chưa ở trạng thái FINAL.'],
-    });
-
-    expect(component.totalBranchEmployees()).toBe(31);
-    expect(component.totalDmEmployees()).toBe(4);
-    expect(component.canPublishPeriod()).toBeFalse();
-    expect(component.canClosePeriod()).toBeFalse();
-    expect(component.closePeriodWarnings().length).toBeGreaterThan(0);
-
-    // Once all rankings are Published to FINAL -> Close/Hard-Lock unlocks
-    component.branchOverview.set({
-      ...mockOverview,
-      branchCapPercent: 20,
       totalEmployees: 31,
       totalStaffEmployees: 31,
       totalDmEmployees: 4,
       rankedDmCount: 4,
-      isPublished: true,
+      isPublished: false,
       canPublish: true,
-      canClosePeriod: true,
       publishBlockers: [],
-      closeBlockers: [],
       disputedPendingCount: 0,
     });
-    expect(component.canClosePeriod()).toBeTrue();
-    expect(component.closePeriodWarnings().length).toBe(0);
+    expect(component.totalBranchEmployees()).toBe(31);
+    expect(component.totalDmEmployees()).toBe(4);
+    // d-1 is still IN_REVIEW
+    expect(component.canPublishPeriod()).toBeFalse();
+    expect(component.branchFinalizeWarnings()).toContain(component.publishHintText());
+
+    component.branchOverview.set({
+      ...mockOverview,
+      departments: mockOverview.departments.map((d) => ({ ...d, status: 'APPROVED' })),
+      isPublished: false,
+      canPublish: true,
+      publishBlockers: [],
+      disputedPendingCount: 0,
+    });
+    expect(component.canPublishPeriod()).toBeTrue();
+    expect(component.isBranchFinalized()).toBeFalse();
+
+    // Too many tier A staff is shown but never blocks the publication
+    component.branchOverview.update((ov) => ({ ...ov!, publishWarnings: ['Vượt trần hạng A'] }));
+    expect(component.branchFinalizeWarnings()).toEqual(['Vượt trần hạng A']);
+    expect(component.canPublishPeriod()).toBeTrue();
+
+    // Approving keeps FINAL; only isPublished marks a published period
+    component.branchOverview.set({
+      ...mockOverview,
+      departments: mockOverview.departments.map((d) => ({ ...d, status: 'FINAL' })),
+      isPublished: false,
+      canPublish: true,
+      publishBlockers: [],
+      disputedPendingCount: 0,
+    });
+    expect(component.isPeriodPublished()).toBeFalse();
+
+    component.branchOverview.set({
+      ...mockOverview,
+      departments: mockOverview.departments.map((d) => ({ ...d, status: 'APPROVED' })),
+      isPublished: true,
+      canPublish: false,
+      publishBlockers: [],
+      disputedPendingCount: 0,
+    });
+    expect(component.isPeriodPublished()).toBeTrue();
+    expect(component.isBranchFinalized()).toBeTrue();
+    expect(component.canPublishPeriod()).toBeFalse();
   });
 
   it('shows realtime staff counts, clamps allocation counts to [0, 100], and converts counts to department ratios on save/send', () => {
@@ -907,9 +1013,7 @@ describe('DepartmentRankingApprovalComponent', () => {
       rankedDmCount: 1,
       isPublished: false,
       canPublish: false,
-      canClosePeriod: false,
       publishBlockers: ['Còn 3/4 Trưởng phòng (DM) chưa được Giám đốc chi nhánh xếp hạng.'],
-      closeBlockers: ['Còn 27 đánh giá chưa ở trạng thái FINAL.'],
       disputedPendingCount: 0,
     });
     fixture.detectChanges();
@@ -920,7 +1024,8 @@ describe('DepartmentRankingApprovalComponent', () => {
     expect(text).not.toContain('Điều kiện Đóng kỳ');
     expect(component.branchFinalizeWarnings()).toEqual([
       'Còn 3/4 Trưởng phòng (DM) chưa được Giám đốc chi nhánh xếp hạng.',
+      component.publishHintText(),
     ]);
-    expect(component.canClosePeriod()).toBeFalse();
+    expect(component.canPublishPeriod()).toBeFalse();
   });
 });

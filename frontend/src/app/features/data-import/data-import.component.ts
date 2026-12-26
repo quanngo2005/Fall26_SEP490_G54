@@ -17,6 +17,7 @@ import { normalizePermission } from '../../core/organization.guard';
 import {
   ImportBatchResult,
   ImportBatchSummary,
+  ImportCoverage,
   ImportFileType,
   ImportUploadEvent,
 } from '../../core/import-history.models';
@@ -29,6 +30,7 @@ import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../sh
 import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
 import { fill } from '../home/qa-dashboard/qa-dashboard-display';
 import { ImportBatchDrawerComponent } from '../import-history/import-batch-drawer.component';
+import { ImportCoverageComponent } from './import-coverage.component';
 import { saveFile } from '../performance-dashboard/performance-page';
 
 export type DataImportStep = 'CHOOSE' | 'UPLOAD' | 'PREVIEW' | 'RESULT';
@@ -63,6 +65,7 @@ const TEMPLATE_FILE_NAMES: Record<DataImportType, string> = {
     SidebarComponent,
     LayoutIconComponent,
     ImportBatchDrawerComponent,
+    ImportCoverageComponent,
   ],
   templateUrl: './data-import.component.html',
   styleUrls: [
@@ -81,7 +84,6 @@ export class DataImportComponent extends LocalizedComponent {
 
   protected readonly dateTime = 'DD/MM/YYYY HH:mm';
   protected readonly waitingReason = WAITING_FOR_FILE_REASON;
-  protected readonly shownErrorRows = SHOWN_ERROR_ROWS;
 
   protected readonly canImportRatings = canManageServiceRatingImport(
     inject(AuthService).currentUser()?.permissions,
@@ -92,6 +94,8 @@ export class DataImportComponent extends LocalizedComponent {
   protected readonly fileType = signal<DataImportType>('TRANSACTION');
   protected readonly step = signal<DataImportStep>('CHOOSE');
   protected readonly file = signal<File | null>(null);
+  /** `undefined` while the confirmation is only half filled, which blocks the upload. */
+  protected readonly coverage = signal<ImportCoverage | null | undefined>(null);
   protected readonly fileError = signal<string | null>(null);
   protected readonly dragging = signal(false);
   protected readonly progress = signal(0);
@@ -161,8 +165,10 @@ export class DataImportComponent extends LocalizedComponent {
   }
 
   protected selectType(type: DataImportType): void {
+    if (type === this.fileType()) return;
     this.clearEmployee();
     this.fileType.set(type);
+    this.coverage.set(null);
     this.templateFailed.set(false);
     this.uploadError.set(null);
     this.uploadErrorDetail.set(null);
@@ -203,14 +209,16 @@ export class DataImportComponent extends LocalizedComponent {
       this.previewEmployee(file);
       return;
     }
+    const coverage = this.coverage();
+    if (coverage === undefined) return;
     this.step.set('UPLOAD');
     this.progress.set(0);
     this.uploadError.set(null);
     this.uploadErrorDetail.set(null);
     const isTransaction = this.fileType() === 'TRANSACTION';
     const upload: Observable<ImportUploadEvent> = isTransaction
-      ? this.imports.upload(file)
-      : this.ratings.upload(file);
+      ? this.imports.upload(file, coverage)
+      : this.ratings.upload(file, coverage);
     upload.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (event) => {
         if (event.kind === 'progress') {
@@ -237,6 +245,7 @@ export class DataImportComponent extends LocalizedComponent {
     this.errorBatchId.set(null);
     this.uploadError.set(null);
     this.uploadErrorDetail.set(null);
+    this.coverage.set(null);
     this.step.set('CHOOSE');
   }
 

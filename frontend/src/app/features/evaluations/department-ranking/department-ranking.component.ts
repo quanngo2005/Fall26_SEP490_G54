@@ -38,6 +38,11 @@ import {
   RankingBoardTierRow,
 } from './department-ranking-tier-table/department-ranking-tier-table.component';
 import { RankingFocusKpiCardComponent } from './ranking-focus-kpi-card/ranking-focus-kpi-card.component';
+import {
+  calibrationRefusal,
+  compareNullableScore,
+  compareOfficialRank,
+} from '../evaluation-lifecycle.utils';
 
 const TIER_CLASS: Record<RankingTierCode, string> = {
   A1: 'tier-a',
@@ -234,23 +239,22 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
     );
     if (composite === 'none') {
       const direction = this.scoreOrder() === 'desc' ? -1 : 1;
-      return rows.sort((a, b) => {
-        const diff = (a.quantitativeScore.value ?? 0) - (b.quantitativeScore.value ?? 0);
-        return diff === 0 ? a.rank - b.rank : diff * direction;
-      });
+      return rows.sort(
+        (a, b) =>
+          compareNullableScore(a.quantitativeScore.value, b.quantitativeScore.value, direction) ||
+          compareOfficialRank(a.rank, b.rank),
+      );
     }
     const direction = composite === 'risk' ? 1 : -1;
     return rows.sort((a, b) => {
       const keyA = compositeSortKey(a, composite);
       const keyB = compositeSortKey(b, composite);
-      if (keyA === keyB) return a.rank - b.rank;
+      if (keyA === keyB) return compareOfficialRank(a.rank, b.rank);
       if (keyA === null) return 1;
       if (keyB === null) return -1;
       return (keyA - keyB) * direction;
     });
   });
-
-  readonly tierOptions: RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
 
   /** Tier table rows: standardized A1..C distribution from BM target ratios when present, or board tiers fallback. */
   readonly tierTableRows = computed<RankingBoardTierRow[]>(() => {
@@ -332,9 +336,9 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
   /** Editable while period is not locked/closed and evaluations are not all FINAL. */
   readonly isCurrentPeriod = computed(() => !this.isPeriodLocked() && !this.isAllFinal());
 
-  /** Ranking adjustment is allowed while the record is DRAFT, CALCULATED, or SUBMITTED (until FINAL/LOCKED). */
+  /** Adjustable while DRAFT, CALCULATED or SUBMITTED, with a system tier, not published and the period open. */
   canAdjustRow(row: RankingBoardStaffRow): boolean {
-    if (this.isPeriodLocked()) return false;
+    if (this.isPeriodLocked() || row.isPublished || row.systemTier === null) return false;
     return (
       row.evaluationStatus === 'DRAFT' ||
       row.evaluationStatus === 'CALCULATED' ||
@@ -456,8 +460,11 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
           this.applyBoard(board);
           this.showToast(this.localization.evaluations.departmentRanking.draftSaved, 'success');
         },
-        error: () =>
-          this.showToast(this.localization.evaluations.departmentRanking.saveError, 'error'),
+        error: (error: { error?: { errorCode?: string; message?: string } }) =>
+          this.showToast(
+            calibrationRefusal(error) ?? this.localization.evaluations.departmentRanking.saveError,
+            'error',
+          ),
       });
   }
 
@@ -512,9 +519,11 @@ export class DepartmentRankingComponent extends LocalizedComponent implements On
       .subscribe({
         next: (res) => {
           this.showToast(
-            this.i18n.translate('evaluations.departmentRanking.publishNumbersSuccess', {
-              days: res.appealWindowDays,
-            }),
+            res.publishedCount > 0
+              ? this.i18n.translate('evaluations.departmentRanking.publishNumbersSuccess', {
+                  days: res.appealWindowDays,
+                })
+              : this.i18n.translate('evaluations.departmentRanking.publishNumbersUnchanged'),
             'success',
           );
           this.reloadBoard();

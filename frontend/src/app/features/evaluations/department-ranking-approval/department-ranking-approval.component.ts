@@ -10,6 +10,7 @@ import { KpiDefinitionService } from '../../../core/kpi-definition.service';
 import { KpiDefinition } from '../../../core/kpi-definition.models';
 import {
   BranchApprovalOverview,
+  EvaluationBlocker,
   CalibrationEmployeeRow,
   CalibrationOverview,
   DepartmentApprovalSummary,
@@ -53,6 +54,12 @@ import {
 } from './department-ranking-summary-table/department-ranking-summary-table.component';
 
 import { RouteStateService } from '../../../core/route-state.service';
+import {
+  allowedCalibrationTiers,
+  compareNullableScore,
+  compareOfficialRank,
+  formatOffsetDateTime,
+} from '../evaluation-lifecycle.utils';
 
 export type AllDepartmentSort = 'scoreDesc' | 'scoreAsc' | 'deltaDesc';
 @Component({
@@ -253,11 +260,34 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return period.status === 'LOCKED' || period.status === 'CLOSED';
   });
 
-  isPeriodPublished = computed<boolean>(() => {
-    const ov = this.branchOverview();
-    if (ov?.isPublished) return true;
-    const depts = ov?.departments ?? [];
-    return depts.length > 0 && depts.every((d) => d.status === 'FINAL');
+  /** Approving a department also leaves it FINAL, so only the API flag tells a published period. */
+  isPeriodPublished = computed<boolean>(() => this.branchOverview()?.isPublished === true);
+
+  /** When the system locks the period, in Vietnam time as sent by the API. */
+  autoLockText = computed<string | null>(() => {
+    const at = this.branchOverview()?.autoLockAt;
+    if (!at || this.isPeriodLocked()) return null;
+    return this.i18n.translate('evaluations.lifecycle.autoLockAt', {
+      time: formatOffsetDateTime(at),
+    });
+  });
+
+  /** Employees holding back approval or publishing, one group per department. */
+  blockerGroups = computed(() => {
+    const groups = new Map<
+      string,
+      { departmentId: string; departmentName: string; blockers: EvaluationBlocker[] }
+    >();
+    for (const blocker of this.branchOverview()?.blockers ?? []) {
+      const group = groups.get(blocker.departmentId) ?? {
+        departmentId: blocker.departmentId,
+        departmentName: blocker.departmentName,
+        blockers: [],
+      };
+      group.blockers.push(blocker);
+      groups.set(blocker.departmentId, group);
+    }
+    return [...groups.values()];
   });
 
   loadingOverview = signal<boolean>(false);
@@ -273,24 +303,11 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   rejectError = signal<string | null>(null);
   rejectSubmitting = signal<boolean>(false);
 
-  // Approve modal
-  isApproveModalOpen = signal<boolean>(false);
-  approveNote = signal<string>('');
-  approveSubmitting = signal<boolean>(false);
-
-  // Finalize / Publish modal
-  isLockModalOpen = signal<boolean>(false);
-  lockSignatureToken = signal<string>('');
-  lockApprovalComments = signal<string>('');
-  lockError = signal<string | null>(null);
-  lockSubmitting = signal<boolean>(false);
-
   // Branch-wide BM adjustment & anchored Duyệt popover
   readonly tierChoices: RankingTierCode[] = ['A1', 'A2', 'A3', 'B', 'C'];
   isAdjustingBranch = signal<boolean>(false);
   branchDraftTier = signal<Map<string, RankingTierCode>>(new Map());
   branchDraftReason = signal<Map<string, string>>(new Map());
-  approvePopoverOpen = signal<boolean>(false);
   approvingDept = signal<boolean>(false);
   compareOverview = signal<BranchApprovalOverview | null>(null);
   compareCalibrations = signal<Map<string, CalibrationOverview>>(new Map());
@@ -307,10 +324,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return (
       this.branchOverview()?.period?.name || this.t()['pageTitle'] || 'Phê duyệt xếp hạng chi nhánh'
     );
-  });
-
-  protected readonly tLock = computed(() => {
-    return this.i18n.localization.evaluations.branchPeriods;
   });
 
   readonly periodTypes = computed(() => [...new Set(this.periods().map((p) => p.periodType))]);
@@ -370,6 +383,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     const deptId = this.selectedDepartmentId();
     const depts = this.branchOverview()?.departments ?? [];
     return depts.find((d) => d.departmentId === deptId) ?? null;
+  });
+
+  protected readonly deviationReasonTitle = computed(() => {
+    const tiers = this.selectedDepartment()?.exceededRatioTiers ?? [];
+    return this.i18n.translate('evaluations.departmentApproval.departmentDeviationReasonBanner', {
+      tiers: tiers.length > 0 ? ` (${tiers.join(', ')})` : '',
+    });
   });
 
   departmentSelectOptions = computed<SelectOption[]>(() => {
@@ -504,16 +524,17 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     const composite = this.compositeSort();
     if (composite === 'none') {
       const direction = this.scoreOrder() === 'desc' ? -1 : 1;
-      return [...filtered].sort((a, b) => {
-        const diff = (a.quantitativeScore.value ?? 0) - (b.quantitativeScore.value ?? 0);
-        return diff === 0 ? a.rank - b.rank : diff * direction;
-      });
+      return [...filtered].sort(
+        (a, b) =>
+          compareNullableScore(a.quantitativeScore.value, b.quantitativeScore.value, direction) ||
+          compareOfficialRank(a.rank, b.rank),
+      );
     }
     const direction = composite === 'risk' ? 1 : -1;
     return [...filtered].sort((a, b) => {
       const keyA = compositeSortKey(a, composite);
       const keyB = compositeSortKey(b, composite);
-      if (keyA === keyB) return a.rank - b.rank;
+      if (keyA === keyB) return compareOfficialRank(a.rank, b.rank);
       if (keyA === null) return 1;
       if (keyB === null) return -1;
       return (keyA - keyB) * direction;
@@ -537,7 +558,11 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         reason,
         isChanged,
         isReasonMissing: isChanged && !reason.trim(),
-        canAdjust: !locked && row.evaluationStatus !== 'DISPUTED',
+        canAdjust:
+          !locked &&
+          row.evaluationStatus !== 'DISPUTED' &&
+          !row.isPublished &&
+          row.systemTier !== null,
       };
     });
   });
@@ -548,7 +573,8 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   isCurrentDeptDmRanked = computed<boolean>(() => {
     const rows = this.singleRankingBoard()?.staffRows ?? [];
-    const dmRows = rows.filter((r) => r.isDepartmentManager);
+    // A manager without a system tier cannot be ranked (canAdjust above), so they never hold the department back.
+    const dmRows = rows.filter((r) => r.isDepartmentManager && r.systemTier !== null);
     if (dmRows.length === 0) return true;
     const pending = this.singlePendingTier();
     return dmRows.every(
@@ -576,14 +602,14 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     );
   });
 
+  /** BM can return a sent or approved department until the period is published or locked (contract §1). */
   canRejectCurrentDept = computed<boolean>(() => {
     const dept = this.selectedDepartment();
-    return dept != null && dept.status === 'IN_REVIEW';
-  });
-
-  canPublish = computed<boolean>(() => {
-    const ov = this.branchOverview();
-    return ov != null && ov.canFinalize;
+    return (
+      dept != null &&
+      !this.isBranchFinalized() &&
+      (dept.status === 'IN_REVIEW' || dept.status === 'APPROVED' || dept.status === 'FINAL')
+    );
   });
 
   publishHintText = computed<string>(() => {
@@ -595,9 +621,8 @@ export class DepartmentRankingApprovalComponent implements OnInit {
       .replace('{total}', String(total));
   });
 
-  isBranchFinalized = computed<boolean>(() => {
-    return this.isPeriodLocked();
-  });
+  /** Nothing can be edited once the period is locked or published. */
+  isBranchFinalized = computed<boolean>(() => this.isPeriodLocked() || this.isPeriodPublished());
 
   hasSubmittedDepartments = computed<boolean>(() => {
     const depts = this.branchOverview()?.departments ?? [];
@@ -640,6 +665,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
       }
     }
 
+    warnings.push(...(ov.publishWarnings ?? []));
+
+    const departments = ov.departments ?? [];
+    if (departments.some((d) => d.status !== 'APPROVED' && d.status !== 'FINAL')) {
+      warnings.push(this.publishHintText());
+    }
+
     const missingReasonCount = this.countBranchMissingReasons();
     if (missingReasonCount > 0) {
       warnings.push(`Có ${missingReasonCount} nhân sự đã điều chỉnh hạng nhưng chưa nhập lý do.`);
@@ -648,47 +680,16 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     return warnings;
   });
 
-  closePeriodWarnings = computed<string[]>(() => {
-    const warnings: string[] = [];
-    const ov = this.branchOverview();
-    if (!ov || this.isPeriodLocked()) return warnings;
-
-    if ((ov.disputedPendingCount ?? 0) > 0) {
-      warnings.push(`Còn ${ov.disputedPendingCount} khiếu nại điểm đang chờ xử lý.`);
-    }
-    if (!this.isPeriodPublished()) {
-      warnings.push(
-        this.t()['closeRequiresFinalHint'] ||
-          'Chỉ mở khi 100% xếp hạng (phòng ban & DM) đã Publish sang trạng thái Final.',
-      );
-    }
-    for (const blocker of ov.closeBlockers ?? []) {
-      if (!warnings.includes(blocker)) {
-        warnings.push(blocker);
-      }
-    }
-    return warnings;
-  });
-
   canPublishPeriod = computed<boolean>(() => {
-    if (this.isPeriodLocked()) return false;
+    if (this.isBranchFinalized()) return false;
     const ov = this.branchOverview();
     if (!ov) return false;
+    const approved = ov.departments.every((d) => d.status === 'APPROVED' || d.status === 'FINAL');
+    if (ov.departments.length === 0 || !approved) return false;
     if (ov.canPublish !== undefined) {
       return ov.canPublish && this.countBranchMissingReasons() === 0;
     }
     return this.branchFinalizeWarnings().length === 0;
-  });
-
-  canClosePeriod = computed<boolean>(() => {
-    if (this.isPeriodLocked()) return false;
-    const ov = this.branchOverview();
-    if (!ov || !this.isPeriodPublished()) return false;
-    if (this.branchFinalizeWarnings().length > 0) return false;
-    if (ov.canClosePeriod !== undefined) {
-      return ov.canClosePeriod;
-    }
-    return this.closePeriodWarnings().length === 0;
   });
 
   totalBranchEmployees = computed<number>(() => {
@@ -940,7 +941,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
   }
 
   canEditSingleDepartment = computed<boolean>(() => {
-    return !this.isPeriodLocked() && this.isDepartmentSubmitted();
+    return !this.isBranchFinalized() && this.isDepartmentSubmitted();
   });
 
   onSingleTierChange(event: { row: RankingBoardStaffRow; tier: RankingTierCode }): void {
@@ -1015,9 +1016,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
               'Đã lưu xếp hạng phòng ban thành công.',
             'success',
           );
-          this.loadSingleRankingBoard(deptId);
-          this.loadDepartmentCalibration(deptId);
-          this.loadBranchOverview();
+          this.reloadDepartment(deptId);
         },
         error: (err: { error?: { message?: string } }) => {
           this.savingSingleDept.set(false);
@@ -1117,6 +1116,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         draftReason: this.getEmpDraftReason(emp),
         isTierChanged: this.isEmpTierChanged(emp),
         lockedTiers: this.tierChoices.filter((tier) => this.isBranchEmpTierLocked(emp, tier)),
+        canAdjust: !emp.isPublished && !!emp.proposedTier,
         achievedCriteria: staff?.achievedCriteria ?? null,
         totalCriteria: staff?.totalCriteria ?? null,
         incentiveKpiCount: staff?.incentiveKpiCount ?? null,
@@ -1157,10 +1157,11 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     this.branchDraftReason.set(new Map());
   }
 
-  getEmpDraftTier(emp: CalibrationEmployeeRow): RankingTierCode {
+  /** The tier being picked, else the calibrated, else the system tier; null when there is none (never a default B). */
+  getEmpDraftTier(emp: CalibrationEmployeeRow): RankingTierCode | null {
     return (
       this.branchDraftTier().get(emp.employeeId) ??
-      ((emp.calibratedTier || emp.proposedTier || 'B') as RankingTierCode)
+      ((emp.calibratedTier || emp.proposedTier || null) as RankingTierCode | null)
     );
   }
 
@@ -1170,18 +1171,13 @@ export class DepartmentRankingApprovalComponent implements OnInit {
 
   isEmpTierChanged(emp: CalibrationEmployeeRow): boolean {
     const draftTier = this.getEmpDraftTier(emp);
-    const baseTier = emp.proposedTier || emp.calibratedTier || 'B';
+    const baseTier = emp.proposedTier || emp.calibratedTier || null;
     return draftTier !== baseTier;
   }
 
+  /** Outside one step of the system tier or above the cap (EVALUATION_LIFECYCLE_CONTRACT §3). */
   isBranchEmpTierLocked(emp: CalibrationEmployeeRow, tier: RankingTierCode): boolean {
-    const maxTier = (emp as CalibrationEmployeeRow & { maxAllowedTier?: string | null })
-      .maxAllowedTier;
-    if (!maxTier) return false;
-    const order: Record<string, number> = { A1: 1, A2: 2, A3: 3, B: 4, C: 5 };
-    const tierOrder = order[tier] ?? 99;
-    const maxOrder = order[maxTier] ?? 1;
-    return tierOrder < maxOrder;
+    return !allowedCalibrationTiers(emp.proposedTier, emp.tierCap).includes(tier);
   }
 
   onBranchEmpTierChange(empId: string, tier: string): void {
@@ -1260,30 +1256,29 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         departmentId: dept.departmentId,
         periodId: pid,
         isDraft: false,
-        adjustments: calib.rankedRoster.map((emp) => ({
-          employeeId: emp.employeeId,
-          calibratedTier: this.getEmpDraftTier(emp),
-          reason: this.isEmpTierChanged(emp) ? this.getEmpDraftReason(emp).trim() || null : null,
-          coachingFlag: emp.coachingFlag,
-        })),
+        adjustments: calib.rankedRoster.flatMap((emp) => {
+          const calibratedTier = this.getEmpDraftTier(emp);
+          if (calibratedTier === null) return [];
+          return [
+            {
+              employeeId: emp.employeeId,
+              calibratedTier,
+              reason: this.isEmpTierChanged(emp)
+                ? this.getEmpDraftReason(emp).trim() || null
+                : null,
+              coachingFlag: emp.coachingFlag,
+            },
+          ];
+        }),
       });
     }
 
     return requests;
   }
 
-  openApprovePopover(): void {
-    if (this.isBranchFinalized() || this.lockSubmitting()) return;
-    this.approvePopoverOpen.set(true);
-  }
-
-  closeApprovePopover(): void {
-    this.approvePopoverOpen.set(false);
-  }
-
   publishPeriodResults(): void {
     const pid = this.periodId();
-    if (!pid || this.isPeriodLocked() || this.publishingPeriod() || this.lockSubmitting()) return;
+    if (!pid || this.isBranchFinalized() || this.publishingPeriod()) return;
     if (this.countBranchMissingReasons() > 0) {
       this.showToast('Vui lòng nhập lý do điều chỉnh cho các nhân sự đã đổi hạng.', 'error');
       return;
@@ -1301,7 +1296,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
       .subscribe({
         next: (res) => {
           this.publishingPeriod.set(false);
-          this.approvePopoverOpen.set(false);
           this.isAdjustingBranch.set(false);
           this.branchDraftTier.set(new Map());
           this.branchDraftReason.set(new Map());
@@ -1323,54 +1317,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
           this.showToast(err?.error?.message || 'Chưa thể Publish toàn kỳ.', 'error');
         },
       });
-  }
-
-  confirmFinalApprove(): void {
-    const pid = this.periodId();
-    if (!pid || this.isBranchFinalized() || this.lockSubmitting()) return;
-    if (this.countBranchMissingReasons() > 0) {
-      this.approvePopoverOpen.set(false);
-      this.showToast('Vui lòng nhập lý do điều chỉnh cho các nhân sự đã đổi hạng.', 'error');
-      return;
-    }
-
-    this.lockSubmitting.set(true);
-    const requests = this.buildBranchAdjustmentRequests();
-    const save$ =
-      requests.length > 0
-        ? forkJoin(requests.map((req) => this.evaluationService.saveBranchAdjustments(req)))
-        : of([]);
-
-    save$.pipe(switchMap(() => this.evaluationService.finalize({ periodId: pid }))).subscribe({
-      next: (res) => {
-        this.lockSubmitting.set(false);
-        this.approvePopoverOpen.set(false);
-        this.isAdjustingBranch.set(false);
-        this.branchDraftTier.set(new Map());
-        this.branchDraftReason.set(new Map());
-        this.deptCalibrations.set(new Map());
-        this.deptRankingBoards.set(new Map());
-        this.showToast(
-          res.message || 'Đã ghi nhận kết quả cuối cùng và khóa kỳ đánh giá.',
-          'success',
-        );
-        this.evaluationService.periods().subscribe({
-          next: (list) => this.periods.set(list ?? []),
-        });
-        this.loadBranchOverview();
-        for (const deptId of this.expandedDeptIds()) {
-          this.loadDepartmentCalibrationForExpand(deptId);
-        }
-      },
-      error: (err: { error?: { message?: string } }) => {
-        this.lockSubmitting.set(false);
-        this.approvePopoverOpen.set(false);
-        this.showToast(
-          err?.error?.message || 'Chưa thể ghi nhận kết quả cuối cùng. Vui lòng kiểm tra cảnh báo.',
-          'error',
-        );
-      },
-    });
   }
 
   loadDepartmentCalibrationForExpand(deptId: string): void {
@@ -1708,38 +1654,6 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     this.isEditingFocusKpis.set(false);
   }
 
-  openApproveModal(): void {
-    this.approveNote.set('');
-    this.isApproveModalOpen.set(true);
-  }
-
-  closeApproveModal(): void {
-    this.isApproveModalOpen.set(false);
-    this.approveNote.set('');
-  }
-
-  submitApproveDepartment(): void {
-    const deptId = this.selectedDepartmentId();
-    const pid = this.periodId();
-    if (!deptId || !pid) return;
-
-    this.approveSubmitting.set(true);
-    this.evaluationService
-      .approveDepartment(deptId, { periodId: pid, note: this.approveNote().trim() || null })
-      .subscribe({
-        next: (res) => {
-          this.approveSubmitting.set(false);
-          this.closeApproveModal();
-          this.showToast(this.t()['approveSuccess'] || res.message, 'success');
-          this.loadBranchOverview();
-        },
-        error: (err: { error?: { message?: string } }) => {
-          this.approveSubmitting.set(false);
-          this.showToast(err?.error?.message || 'Lỗi phê duyệt phòng ban.', 'error');
-        },
-      });
-  }
-
   openRejectModal(): void {
     this.rejectReason.set('');
     this.rejectError.set(null);
@@ -1773,7 +1687,7 @@ export class DepartmentRankingApprovalComponent implements OnInit {
         this.rejectSubmitting.set(false);
         this.closeRejectModal();
         this.showToast(this.t()['rejectSuccess'] || res.message, 'success');
-        this.loadBranchOverview();
+        this.reloadDepartment(deptId);
       },
       error: (err: { error?: { message?: string } }) => {
         this.rejectSubmitting.set(false);
@@ -1782,49 +1696,17 @@ export class DepartmentRankingApprovalComponent implements OnInit {
     });
   }
 
-  openLockModal(): void {
-    this.lockSignatureToken.set('');
-    this.lockApprovalComments.set('');
-    this.lockError.set(null);
-    this.isLockModalOpen.set(true);
-  }
-
-  closeLockModal(): void {
-    this.isLockModalOpen.set(false);
-    this.lockError.set(null);
-  }
-
-  submitLockPeriod(): void {
-    const pid = this.periodId();
-    if (!pid) return;
-
-    this.lockSubmitting.set(true);
-    this.lockError.set(null);
-
-    this.evaluationService
-      .finalize({
-        periodId: pid,
-        signatureToken: this.lockSignatureToken().trim() || null,
-        approvalComments: this.lockApprovalComments().trim() || null,
-      })
-      .subscribe({
-        next: (res) => {
-          this.lockSubmitting.set(false);
-          this.closeLockModal();
-          this.showToast(
-            this.tLock().lockSuccess || res.message || 'Khóa kỳ đánh giá thành công.',
-            'success',
-          );
-          this.evaluationService.periods().subscribe({
-            next: (list) => this.periods.set(list ?? []),
-          });
-          this.loadBranchOverview();
-        },
-        error: (err: { error?: { message?: string } }) => {
-          this.lockSubmitting.set(false);
-          this.lockError.set(err?.error?.message || 'Lỗi khi khóa kỳ đánh giá.');
-        },
-      });
+  /**
+   * After a save or a return the API recomputes the department's ranks and blockers, so the overview, the board and the
+   * calibration are read again instead of keeping the old ranks.
+   */
+  private reloadDepartment(deptId: string): void {
+    this.loadBranchOverview();
+    this.loadSingleRankingBoard(deptId);
+    this.loadDepartmentCalibration(deptId);
+    if (this.isDepartmentExpanded(deptId)) {
+      this.loadDepartmentCalibrationForExpand(deptId);
+    }
   }
 
   navigateToTraceability(employeeId: string): void {

@@ -882,7 +882,7 @@ internal static class AutomaticNotifications
 
     private static string ClampTitle(string value) => value.Length > MaxTitleLength ? value[..MaxTitleLength] : value;
 
-    private static string ClampBody(string value) => value.Length > MaxBodyLength ? value[..MaxBodyLength] : value;
+    internal static string ClampBody(string value) => value.Length > MaxBodyLength ? value[..MaxBodyLength] : value;
 
     private static string Describe(Work work) => $"{work.Code} - {work.Title}";
 

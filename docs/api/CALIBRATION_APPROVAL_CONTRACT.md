@@ -19,7 +19,6 @@ Following [API_CONVENTIONS.md](API_CONVENTIONS.md):
 | `POST` | `/evaluations/calibration/submit` | Save draft or submit calibrated rankings to Executive with Tier A quota check | `evaluation:calibrate` (Dept) |
 | `GET` | `/evaluations/approvals` | Get branch-wide evaluation approval overview and department comparative ratios | `evaluation:read` (Branch) |
 | `POST` | `/evaluations/approvals/{departmentId}/recalibrate` | Reject department calibration proposal and return for re-calibration | `evaluation:finalize` (Branch) |
-| `POST` | `/evaluations/approvals/finalize` | Executive approval and hard-lock of evaluation period | `evaluation:finalize` (Branch) |
 
 ---
 
@@ -36,14 +35,17 @@ Get department calibration overview for a specific evaluation period and optiona
 
 #### Business Rules
 - **BR-20 / Dynamic Ranking Policy (GB-910)**: Proposed tier, effective ranking score, coaching/warning flags, quota caps, and tie-breaker ordering are computed by the active `RankingPolicy` (or the frozen `ranking_policy_snapshot_json` on locked periods; see `docs/api/SYSTEM_PARAMETER_CONTRACT.md` §3). Each ranked employee row also exposes `proposedTierExplanation` (`string[] | null`) listing step-by-step trace messages explaining how `proposedTier` was derived.
-- **BR-34**: Default ranking sort (configurable via `tieBreakers` in `RankingPolicy`):
-  1. `EffectiveScore` / `TotalScore` DESC
-  2. `BusinessScore` DESC (tie-breaker)
-  3. `ServiceQualityScore` DESC
-  4. `EmployeeCode` ASC
+- **BR-34 / P5A-03 / P5D-03**: the official `rank` is worked out last, over the tiers after caps and calibration:
+  1. final tier (`calibratedTier`, or the published tier), best first
+  2. `EffectiveScore` / `TotalScore` DESC, compared at 4 decimals
+  3. the group order in `tieBreakers` of the `RankingPolicy`, completed by `BusinessScore`, `ServiceQualityScore`, `OperationsScore` DESC
+  Employees equal on everything share a rank and the next one is skipped (1-2-2-4). `EmployeeCode` only orders the display; `EMPLOYEE_CODE_ASC` in a stored policy never decides a rank. Sorting a screen never changes `rank`.
+- **Caps (P5Y-05)**: the strictest cap only lowers or keeps a tier, and no later rule lifts it back. `scoreTier` is the tier of the score alone, `tierCap` the strictest cap applied (`null` when none), `proposedTier` the system tier after both. The score is never changed by a cap.
+- **Focus KPIs (P5Y-06)**: a KPI that is not applicable leaves the set; a missing target or source, or a set where nothing is applicable, leaves `proposedTier`, `calibratedTier` and `rank` `null` with the reason in `proposedTierExplanation`. A profile without any focus KPI has no requirement.
+- **Leavers (P5D-01)**: the roster holds everyone still working on the last day of the period, even if they have left since. Someone who left earlier but has an unpublished evaluation is listed without rank or tier, with `rankExclusionReason`.
 - **BR-37**: Department Tier A quota cap uses live system parameter `tierAQuotaPercent` (default 20%, minimum 1 for small teams; Bell Curve targets read `tierAQuotaPercent`, `tierBTargetPercent`, `tierCTargetPercent`, `tierDTargetPercent`).
 - Bell Curve Gaussian distribution $\mu$ (mean) and $\sigma$ (standard deviation) calculated dynamically from scores.
-- **Scores**: an evaluation that has a stored `totalScore` and is not `DRAFT` shows the stored score in every score column (a stored score is never recalculated). A `DRAFT` evaluation, or an employee without one, is scored by the shared score calculation (the same as `GET /evaluations/form` and `POST /performance-evaluations/{id}/calculate`), with the qualitative scores saved on the evaluation. An employee whose score cannot be determined (no evaluation profile, or a profile without any root group) has `null` scores, `rank`, `proposedTier` and `calibratedTier` (N/A, never a default score): such an employee is listed after the ranked ones, is not ranked, and does not count in `quota` or `bellCurve`. `qualitativeScore` is `null` when the employee has no qualitative group. Calibrating or submitting for an employee who has no evaluation yet creates the evaluation with the score of the shared score calculation and its KPI detail rows (no fixed default score); if the employee's position has no evaluation profile the request is rejected with 400 `VALIDATION_ERROR` before anything is saved.
+- **Scores**: an evaluation that has a stored `totalScore` and is not `DRAFT` shows the stored score, with the group scores kept in its snapshot (`null` when none was kept, never the total in their place); a stored score is never recalculated. A `DRAFT` evaluation, or an employee without one, is scored by the shared score calculation (the same as `GET /evaluations/form` and `POST /performance-evaluations/{id}/calculate`), with the qualitative scores saved on the evaluation. An employee whose score cannot be determined (no evaluation profile, or a profile without any root group) has `null` scores, `rank`, `proposedTier` and `calibratedTier` (N/A, never a default score): such an employee is listed after the ranked ones, is not ranked, and does not count in `quota` or `bellCurve`. `qualitativeScore` is `null` when the employee has no qualitative group. Calibrating or submitting for an employee who has no evaluation yet creates the evaluation with the score of the shared score calculation and its KPI detail rows (no fixed default score); if the employee's position has no evaluation profile the request is rejected with 400 `VALIDATION_ERROR` before anything is saved.
 - **BR-31**: an evaluation whose status is `DISPUTED` (Disputed_Pending, see `APPEAL_CONTRACT.md` 2.6) is hidden from this
   screen: it is not in `rankedRoster`, gets no `rank`, and does not count in `quota` or `bellCurve`. The response adds
   `disputedPendingCount` (int, default 0) so the client can show how many scores are held back.
@@ -209,7 +211,7 @@ counts, `averageScore`, tier counts) and `canFinalize` is `false` while any exis
 returns how many there are.
 
 `canFinalize` is also `false` while any evaluation of the period is still `DRAFT` or `CALCULATED` (never sent for
-review), whichever department it belongs to: the same condition `POST /evaluations/approvals/finalize` refuses with 409
+review), whichever department it belongs to: the same condition `POST /evaluations/approvals/publish` refuses with 409
 `PERFORMANCE_EVALUATION_INVALID_STATE`.
 
 #### 200 OK Response
@@ -298,7 +300,7 @@ Reject department proposal and request re-calibration (UC106 Alt).
 
 ---
 
-### 2.4a `GET /evaluations/approvals/pre-close-check`
+### 2.4a `GET /evaluations/pre-close-check`
 
 Pre-close operational checklist before finalizing/locking an evaluation period (SCR-EVL-03-M1). Not documented
 before this change; added here alongside the carry-over `isBlocking` field below.
@@ -355,7 +357,10 @@ regardless of `isBlocking`, for display purposes.
 
 ---
 
-### 2.5 `POST /evaluations/approvals/finalize`
+### 2.5 `POST /evaluations/approvals/finalize` — removed (5D)
+
+**Removed.** The system locks each period at its `autoLockAt` (P5Z-01, see `EVALUATION_LIFECYCLE_CONTRACT.md`); a BM
+locks earlier with `POST /evaluation-periods/{id}/lock` (section 5.1 there). The section below is kept for history only.
 
 Executive digital sign-off and hard-lock of evaluation period (UC106, UC107, BR-29).
 

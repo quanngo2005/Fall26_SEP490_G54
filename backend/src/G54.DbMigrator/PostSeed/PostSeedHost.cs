@@ -15,7 +15,8 @@ namespace G54.DbMigrator.PostSeed;
 /// </summary>
 public static class PostSeedHost
 {
-    public static ServiceProvider Build(string connectionString, SeedDataOptions seedOptions)
+    /// <param name="configure">Last word on the registrations; the seed tests replace the DbContext options with it.</param>
+    public static ServiceProvider Build(string connectionString, SeedDataOptions seedOptions, Action<IServiceCollection>? configure = null)
     {
         var clock = new SeedClock(seedOptions.EffectiveBusinessDate);
         var services = new ServiceCollection();
@@ -34,10 +35,17 @@ public static class PostSeedHost
             seedOptions.RandomSeed,
             sp.GetRequiredService<IOptions<SystemParametersOptions>>()));
         services.AddSingleton<PostSeedRunner>();
+        services.AddSingleton<PostSeedEvaluationRunner>();
+        services.AddSingleton<DemoMonthReadings>();
+        configure?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
-    /// <summary>Loads the system parameters (the API does this in a hosted service) and runs the plans.</summary>
+    /// <summary>
+    /// Loads the system parameters (the API does this in a hosted service), records the 2026 CIF events, evaluates and locks
+    /// the 2026 periods from the Actual that now includes the customer credits, then runs the plans (January 2027)
+    /// and the January readings that count them.
+    /// </summary>
     public static async Task RunAsync(
         ServiceProvider provider,
         Func<AppDbContext, SeedClock, SeedDataOptions, Task<IReadOnlyList<PostSeedRunner.Plan>>> planner)
@@ -52,7 +60,41 @@ public static class PostSeedHost
                 provider.GetRequiredService<SeedDataOptions>());
         }
 
+        await provider.GetRequiredService<PostSeedRunner>().ApproveProfileBAsync();
+        await provider.GetRequiredService<PostSeedRunner>().RecordCifOpeningsAsync();
+        await EvaluateAndLock2026Async(provider);
         await provider.GetRequiredService<PostSeedRunner>().RunAsync(plans);
+        await provider.GetRequiredService<DemoMonthReadings>().RunAsync();
+    }
+
+    /// <summary>
+    /// The 2026 steps without the demo-month Work: the CIF events, then the evaluations and the period locks. Both skip
+    /// what an earlier run already wrote.
+    /// </summary>
+    public static async Task RunCifEventsAndEvaluation2026Async(ServiceProvider provider)
+    {
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISystemParameterService>().RefreshAsync();
+        }
+
+        await provider.GetRequiredService<PostSeedRunner>().ApproveProfileBAsync();
+        await provider.GetRequiredService<PostSeedRunner>().RecordCifOpeningsAsync();
+        await EvaluateAndLock2026Async(provider);
+    }
+
+    /// <summary>
+    /// The 2026 evaluation lifecycle and period locks (<see cref="PostSeedEvaluationRunner"/>). Without demo accounts nobody
+    /// can act, so the periods are only locked, with no evaluation.
+    /// </summary>
+    public static async Task EvaluateAndLock2026Async(ServiceProvider provider)
+    {
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISystemParameterService>().RefreshAsync();
+        }
+
+        await provider.GetRequiredService<PostSeedEvaluationRunner>().EvaluateAndLock2026Async();
     }
 
     /// <summary>

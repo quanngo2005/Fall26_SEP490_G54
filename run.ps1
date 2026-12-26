@@ -5,7 +5,16 @@ param(
     # rebuilds it. Use it when the migration fails after the seed changed (see reset_dev_business_data.sql).
     [switch]$ResetDevData,
     [ValidateRange(1, 3600)]
-    [int]$FrontendTimeoutSeconds = 600
+    [int]$FrontendTimeoutSeconds = 600,
+    # Demo day (yyyy-MM-dd) for this run only; overrides SEED_BUSINESS_DATE in docker/.env.
+    [ValidateScript({
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($_, "yyyy-MM-dd", [cultureinfo]::InvariantCulture, "None", [ref]$parsed)) {
+            throw "Date must be a real day in the yyyy-MM-dd format, for example 2027-01-25."
+        }
+        $true
+    })]
+    [string]$Date
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +43,14 @@ function Import-DevelopmentEnvironment {
     $env:BootstrapAdmin__Email = if ($settings.ContainsKey("BOOTSTRAP_ADMIN_EMAIL")) { $settings["BOOTSTRAP_ADMIN_EMAIL"] } else { "" }
     $env:BootstrapAdmin__Password = if ($settings.ContainsKey("BOOTSTRAP_ADMIN_PASSWORD")) { $settings["BOOTSTRAP_ADMIN_PASSWORD"] } else { "" }
     $env:SeedData__DemoPassword = if ($settings.ContainsKey("SEED_DEMO_PASSWORD")) { $settings["SEED_DEMO_PASSWORD"] } else { "" }
+    # One demo day for the seed and the API's fixed business clock (Development only).
+    $businessDate = if ($Date) { $Date } elseif ($settings["SEED_BUSINESS_DATE"]) { $settings["SEED_BUSINESS_DATE"] } else { "2027-01-18" }
+    $env:SeedData__BusinessDate = $businessDate
+    $env:BusinessClock__Mode = "Fixed"
+    $env:BusinessClock__BusinessDate = $businessDate
+    # Docker Compose reads this name; the process environment wins over docker/.env.
+    $env:SEED_BUSINESS_DATE = $businessDate
+    Write-Host "Business date: $businessDate"
     $env:Jwt__Key = if ($settings.ContainsKey("JWT_KEY")) { $settings["JWT_KEY"] } else { "" }
 
     $connectionString = [System.Data.Common.DbConnectionStringBuilder]::new()
@@ -195,13 +212,16 @@ if (-not $frontendAlreadyRunning -and (Get-Command Get-NetTCPConnection -ErrorAc
 }
 
 if (-not $apiAlreadyRunning) {
+    $apiArguments = @("-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$apiRunner`"")
+    if ($Date) { $apiArguments += @("-Date", $Date) }
     $apiWindow = Start-Process -FilePath $powerShell `
-        -ArgumentList @("-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$apiRunner`"") `
+        -ArgumentList $apiArguments `
         -WorkingDirectory $root `
         -PassThru
     Write-Host "Starting API in PowerShell window (PID $($apiWindow.Id))..."
 } else {
     Write-Host "API is already responding at http://localhost:5000."
+    if ($Date) { Write-Warning "-Date was not applied to the running API. Close its window and run again." }
 }
 
 if (-not $frontendAlreadyRunning) {

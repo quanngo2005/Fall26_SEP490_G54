@@ -87,6 +87,34 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         Assert.Collection(await ReadProgressAsync(db, target.Id),
             row => Assert.Equal((FirstDay, 4m, (decimal?)1m), (row.ProgressDate, row.Value, row.Denominator)),
             row => Assert.Equal((SecondDay, 10m, (decimal?)2m), (row.ProgressDate, row.Value, row.Denominator)));
+
+        // KPI-CALC P3D-08: a SERVICE_RATING AVG KPI scores from the imported ratings behind those readings, Σscore / count.
+        var batch = new ImportBatch
+        {
+            Id = Guid.NewGuid(),
+            FileType = ImportFileType.ServiceRating,
+            FileName = "csat.xlsx",
+            TotalRows = 3,
+            ImportedRows = 3,
+            ImportedBy = Guid.NewGuid(),
+            ImportedAt = Now,
+        };
+        db.ImportBatches.Add(batch);
+        foreach (var (code, day, score) in new[] { ("CSAT-1", FirstDay, (short)4), ("CSAT-2", SecondDay, (short)5), ("CSAT-3", SecondDay, (short)5) })
+        {
+            db.ServiceRatings.Add(new ServiceRating
+            {
+                Id = Guid.NewGuid(),
+                ImportBatchId = batch.Id,
+                EmployeeId = rm.Id,
+                TransactionCode = code,
+                RatingDate = day,
+                Score = score,
+                CreatedAt = Now,
+            });
+        }
+
+        await db.SaveChangesAsync();
         Assert.Equal(4.6667m, await ScoreActualAsync(db, rm, kpi, period));
     }
 
@@ -218,6 +246,9 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         await using var scope = fixture.Provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var (rm, kpi, period, target) = await SeedAsync(db, "AVG-LEGACY", KpiAggregationType.Avg, KpiValueSource.Amount, "unit");
+
+        // KPI-CALC P3D-08: SERVICE_RATING AVG KPIs score from ratings; legacy AVG readings apply to the other sources.
+        kpi.DataSource = KpiDataSource.Transaction;
         Assert.Null(await ScoreActualAsync(db, rm, kpi, period));
         var legacy = Progress(target.Id, FirstDay, 4m);
         var counted = Progress(target.Id, SecondDay, 10m);
@@ -445,6 +476,7 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
             UpdatedAt = now,
+            EvidenceDate = DateOnly.FromDateTime(now.UtcDateTime),
         };
         var verification = new Verification
         {
@@ -458,7 +490,7 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         };
         db.AddRange(work, submission, verification);
         await VerifiedResultRecorder.RecordAsync(db, new FixedClock(now), verification, work, rm,
-            [new SubmissionMetricInputDto(kpi, stars, denominator)], now, CancellationToken.None);
+            [new SubmissionMetricInputDto(kpi, stars, denominator)], submission, now, CancellationToken.None);
         await db.SaveChangesAsync();
         return await db.VerifiedWorkResults.Where(r => r.VerificationId == verification.Id).Select(r => r.Id).SingleAsync();
     }
@@ -471,6 +503,8 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         var profile = new EvaluationProfile
         {
             Status = profileStatus,
+            EffectiveFrom = period.StartDate,
+            ApprovedAt = profileStatus == EvaluationProfileStatus.Active ? new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero) : null,
             EvaluationProfileItems =
             [
                 root,

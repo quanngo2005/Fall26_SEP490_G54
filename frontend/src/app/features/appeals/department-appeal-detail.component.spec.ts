@@ -184,4 +184,13 @@ describe('DepartmentAppealDetailComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('A decision note is required.');
   });
+
+  it('labels an appeal decided after the period locked', () => {
+    const fixture = TestBed.createComponent(DepartmentAppealDetailComponent);
+    fixture.detectChanges();
+    const d = detail({ isPostLockException: true });
+    http.expectOne(`${base}/${d.id}`).flush(envelope(d));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ngoại lệ sau khóa kỳ');
+  });
 });

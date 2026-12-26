@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace G54.DbMigrator.PostSeed;
 
 /// <summary>
-/// Plans the demo-month Work that File 18 hands to the services (key [MS-POST:demo:&lt;code&gt;]): start one hour after
+/// Plans the demo-month Work that File 07 hands to the services (key [MS-POST:demo:&lt;code&gt;]): start one hour after
 /// assignment, submit 1-3 working days later, verify the next working day, complete 0-2 working days later. Only the
 /// steps before 00:00 of the business date are planned, so the month ends with Work in progress, submitted, verified
 /// and done. Values follow Spec 06 (deposit size bands, direct-credit products, insurance premium) and are drawn from a
@@ -99,10 +99,10 @@ public static class DemoMonthPlanner
         };
     }
 
-    private static DateTimeOffset At(DateOnly day, int hour, int minutes) =>
+    internal static DateTimeOffset At(DateOnly day, int hour, int minutes) =>
         new DateTimeOffset(day.ToDateTime(new TimeOnly(hour, 0)), SeedClock.VietnamOffset).AddMinutes(minutes);
 
-    private static DateOnly NextWorkingDay(DateOnly day, int workingDays)
+    internal static DateOnly NextWorkingDay(DateOnly day, int workingDays)
     {
         while (workingDays > 0)
         {
@@ -117,7 +117,7 @@ public static class DemoMonthPlanner
     }
 
     /// <summary>FNV-1a over the UTF-16 code units.</summary>
-    private static uint Hash(string value)
+    internal static uint Hash(string value)
     {
         var hash = 2166136261u;
         foreach (var c in value)

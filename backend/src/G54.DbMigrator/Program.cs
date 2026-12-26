@@ -79,7 +79,7 @@ if (string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase
 
     // Post-seed runs the business services over the committed SQL seed; any failure ends the run with an error and
     // the next run resumes each tagged Work from the status it reached.
-    // Default: the demo month (File 18 hand-over) whenever the operational seed has demo accounts; 'off' skips it and
+    // Default: the demo month (File 07 hand-over) whenever the operational seed has demo accounts; 'off' skips it and
     // 'probe' runs the benchmark set instead.
     var postSeed = Environment.GetEnvironmentVariable("SeedData__PostSeed")?.Trim().ToLowerInvariant();
     if (postSeed is not (null or "" or "demo" or "probe" or "off"))
@@ -103,9 +103,24 @@ if (string.Equals(environment, "Development", StringComparison.OrdinalIgnoreCase
                 ? G54.DbMigrator.PostSeed.PostSeedHost.ProbePlansAsync
                 : G54.DbMigrator.PostSeed.DemoMonthPlanner.PlansAsync);
     }
-    else if (postSeed != "off")
+    else
     {
-        Console.WriteLine("Post-seed skipped: it needs demo accounts and no acceptance fixtures.");
+        if (postSeed != "off")
+        {
+            Console.WriteLine("Demo-month post-seed skipped: it needs demo accounts and no acceptance fixtures. The 2026 CIF events and evaluation lock still run.");
+        }
+
+        // The 2026 evaluations read the CIF events, so they are built after the SQL seed in every mode, and the 2026 periods
+        // lock; the CIF events and the evaluations need demo accounts to act.
+        await using var postSeedProvider = G54.DbMigrator.PostSeed.PostSeedHost.Build(connectionString, seedOptions);
+        if (demoPasswordHash is not null)
+        {
+            await G54.DbMigrator.PostSeed.PostSeedHost.RunCifEventsAndEvaluation2026Async(postSeedProvider);
+        }
+        else
+        {
+            await G54.DbMigrator.PostSeed.PostSeedHost.EvaluateAndLock2026Async(postSeedProvider);
+        }
     }
 }
 if (bootstrapAdminEnabled)

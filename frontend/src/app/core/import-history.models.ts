@@ -10,6 +10,15 @@ export interface ImportBatchSummary {
   errors: null;
   importedAt: string;
   importedBy: string;
+  /** Day the source confirmed the unit's data complete through; null when not confirmed or when rows were rejected. */
+  dataCompleteThrough: string | null;
+  coveredDepartmentId: string | null;
+}
+
+/** Confirmation sent with an import: every row of the unit (and the units below it) up to the day is in the system. */
+export interface ImportCoverage {
+  dataCompleteThrough: string;
+  coveredDepartmentId: string;
 }
 
 /** One rejected row of an import (`ImportRowErrorDto`). `field` is the header name as written in the uploaded file. */

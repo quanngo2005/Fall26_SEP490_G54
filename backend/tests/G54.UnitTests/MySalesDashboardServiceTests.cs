@@ -9,12 +9,33 @@ public sealed class MySalesDashboardServiceTests
 {
     private static readonly string[] ScopeNames = ["MONTH", "WEEK", "DAY"];
     private static readonly int[] ScopeDayCounts = [23, 5, 1];
-    private static readonly int[] ScopeElapsedCounts = [12, 3, 1];
-    private static readonly int[] ScopeRemainingCounts = [11, 2, 0];
+    private static readonly int[] ScopeElapsedCounts = [11, 2, 0];
+    private static readonly int[] ScopeRemainingCounts = [12, 3, 1];
     private static readonly decimal[] ScopeTargets = [230m, 50m, 10m];
     private static readonly string[] ActionTypes = ["NOT_MATCHED", "REWORK", "REWORK", "TARGET_CONFIRMATION"];
     private static readonly string[] ActionReasons = ["Wrong amount", "More evidence", "Rejected", "Xác nhận chỉ tiêu năm 2027"];
     private static readonly string[] ResultCodes = ["MISMATCH", "REWORK", "REJECTED", "REVIEW", "RECONCILING"];
+
+    // Refactor 3.3: a period starts at 00:00 Vietnam time and ends before 00:00 of the day after it.
+    [Theory]
+    [InlineData("2026-12-01T00:00:00+07:00", true)]
+    [InlineData("2026-12-01T06:59:00+07:00", true)]
+    [InlineData("2026-12-01T07:00:00+07:00", true)]
+    [InlineData("2027-01-01T00:00:00+07:00", false)]
+    [InlineData("2027-01-01T06:59:00+07:00", false)]
+    [InlineData("2027-01-01T07:00:00+07:00", false)]
+    public async Task OutstandingResults_UseVietnameseDays(string sentAt, bool inPeriod)
+    {
+        using var data = new SalesDashboardTestData();
+        var work = data.Work("WK-EDGE", null, WorkStatus.Submitted, data.WorkType(data.Kpi("KPI-EDGE")));
+        data.Submit(work, DateTimeOffset.Parse(sentAt, System.Globalization.CultureInfo.InvariantCulture));
+        await data.Db.SaveChangesAsync();
+
+        var results = await SalesResultReader.LoadAsync(
+            data.Db, [data.Employee.Id], data.Month.StartDate, data.Month.EndDate, null, CancellationToken.None);
+
+        Assert.Equal(inPeriod ? 1 : 0, results.Length);
+    }
 
     [Fact]
     public async Task ScopesCalculateWorkingDaysTargetsActualGapAndPace()
@@ -34,16 +55,18 @@ public sealed class MySalesDashboardServiceTests
         Assert.Equal(ScopeDayCounts, dashboard.Scopes.Select(s => s.TotalWorkingDays));
         Assert.Equal(ScopeElapsedCounts, dashboard.Scopes.Select(s => s.ElapsedWorkingDays));
         Assert.Equal(ScopeRemainingCounts, dashboard.Scopes.Select(s => s.RemainingWorkingDays));
-        Assert.Equal<decimal?>([52.17m, 60m, 100m], dashboard.Scopes.Select(s => s.ExpectedRate));
+        Assert.Equal<decimal?>([47.83m, 40m, 0m], dashboard.Scopes.Select(s => s.ExpectedRate));
         var metrics = dashboard.Scopes.Select(s => Assert.Single(s.Kpis)).ToArray();
         Assert.Equal(ScopeTargets, metrics.Select(k => k.Target));
         Assert.Equal<decimal?>([67.13m, 37.13m, 12.13m], metrics.Select(k => k.Actual));
         Assert.Equal<decimal?>([29.18m, 74.25m, 121.25m], metrics.Select(k => k.AchievementRate));
         Assert.Equal<decimal?>([162.88m, 12.88m, 0m], metrics.Select(k => k.Gap));
-        Assert.Equal<decimal?>([14.81m, 6.44m, null], metrics.Select(k => k.RequiredDailyPace));
+        // Closed total 55 over 12 days left, today included; the day is already over its share.
+        Assert.Equal<decimal?>([14.58m, 8.33m, null], metrics.Select(k => k.RequiredDailyPace));
         Assert.All(metrics, k => Assert.Null(k.SampleCount));
         Assert.Equal("AT_RISK", metrics[0].Status);
-        Assert.Equal("MET", metrics[2].Status);
+        Assert.Equal("ON_TRACK", metrics[1].Status);
+        Assert.Equal(("UNCLASSIFIED", "NO_CLOSED_DAY"), (metrics[2].Status, metrics[2].StatusReason));
         Assert.Equal(1, dashboard.Overview.AtRiskKpiCount);
         Assert.Equal("Branch", dashboard.Employee.BranchName);
         Assert.Equal("Sales office", dashboard.Employee.DepartmentName);
@@ -150,16 +173,18 @@ public sealed class MySalesDashboardServiceTests
     [InlineData(KpiAggregationType.Sum, 10000, 7124, "SLOW")]
     [InlineData(KpiAggregationType.Sum, 10000, 6375, "SLOW")]
     [InlineData(KpiAggregationType.Sum, 10000, 6374, "AT_RISK")]
-    [InlineData(KpiAggregationType.Avg, 500, 480, "SLOW")]
-    [InlineData(KpiAggregationType.Avg, 500, 479, "AT_RISK")]
+    [InlineData(KpiAggregationType.Avg, 500, 500, "ON_TRACK")]
+    [InlineData(KpiAggregationType.Avg, 500, 470, "SLOW")]
+    [InlineData(KpiAggregationType.Avg, 500, 469, "AT_RISK")]
     public async Task StatusUsesUnroundedValuesInContractOrder(KpiAggregationType aggregation, int targetCents, int? actualCents, string status)
     {
-        using var data = new SalesDashboardTestData();
-        var period = data.Period(new(2026, 12, 14), new(2026, 12, 17));
-        var target = data.Target(data.Kpi("A", aggregation), period, targetCents / 100m);
+        using var data = new SalesDashboardTestData(confirmSources: actualCents.HasValue);
+        var period = data.Period(new(2026, 12, 11), new(2026, 12, 16));
+        var target = data.Target(
+            data.Kpi(aggregation == KpiAggregationType.Avg ? "KPI_CSAT" : "A", aggregation), period, targetCents / 100m);
         if (actualCents is int value)
         {
-            data.Actual(target, data.Today, value / 100m);
+            data.Actual(target, data.Today.AddDays(-1), value / 100m);
         }
 
         await data.SaveAsync();
@@ -189,21 +214,21 @@ public sealed class MySalesDashboardServiceTests
     [Theory]
     [InlineData(KpiDirection.LowerBetter, -1, null, "NO_TARGET", "LOWER_BETTER", null)]
     [InlineData(KpiDirection.LowerBetter, 0, null, "NO_DATA", "LOWER_BETTER", null)]
-    [InlineData(KpiDirection.LowerBetter, 0, 0, "MET", "LOWER_BETTER", 0)]
+    [InlineData(KpiDirection.LowerBetter, 0, 0, "ON_TRACK", "LOWER_BETTER", 0)]
     [InlineData(KpiDirection.LowerBetter, 0, 253, "AT_RISK", "LOWER_BETTER", 253)]
-    [InlineData(KpiDirection.LowerBetter, 200, 199, "MET", "LOWER_BETTER", 0)]
-    [InlineData(KpiDirection.LowerBetter, 200, 200, "MET", "LOWER_BETTER", 0)]
-    [InlineData(KpiDirection.LowerBetter, 200, 253, "AT_RISK", "LOWER_BETTER", 53)]
+    [InlineData(KpiDirection.LowerBetter, 200, 199, "ON_TRACK", "LOWER_BETTER", 0)]
+    [InlineData(KpiDirection.LowerBetter, 200, 200, "ON_TRACK", "LOWER_BETTER", 0)]
+    [InlineData(KpiDirection.LowerBetter, 200, 253, "SLOW", "LOWER_BETTER", 53)]
+    [InlineData(KpiDirection.LowerBetter, 200, 301, "AT_RISK", "LOWER_BETTER", 101)]
     [InlineData(KpiDirection.OnTarget, 0, 0, "NO_TARGET", "ON_TARGET", null)]
     [InlineData(KpiDirection.OnTarget, 500, null, "NO_DATA", "ON_TARGET", null)]
-    [InlineData(KpiDirection.OnTarget, 500, 500, "MET", "ON_TARGET", 0)]
-    [InlineData(KpiDirection.OnTarget, 500, 480, "SLOW", "ON_TARGET", 20)]
-    [InlineData(KpiDirection.OnTarget, 500, 479, "AT_RISK", "ON_TARGET", 21)]
-    [InlineData(KpiDirection.OnTarget, 500, 521, "AT_RISK", "ON_TARGET", 21)]
+    [InlineData(KpiDirection.OnTarget, 500, 500, "UNCLASSIFIED", "ON_TARGET", 0)]
+    [InlineData(KpiDirection.OnTarget, 500, 480, "UNCLASSIFIED", "ON_TARGET", 20)]
+    [InlineData(KpiDirection.OnTarget, 500, 521, "UNCLASSIFIED", "ON_TARGET", 21)]
     public async Task DirectionControlsAchievementStatusAndPacing(
         KpiDirection direction, int targetCents, int? actualCents, string status, string directionName, int? gapCents)
     {
-        using var data = new SalesDashboardTestData();
+        using var data = new SalesDashboardTestData(confirmSources: actualCents.HasValue);
         var kpi = data.Kpi(direction == KpiDirection.LowerBetter ? "KPI_1STAR_RATE" : "ON_TARGET",
             direction == KpiDirection.LowerBetter ? KpiAggregationType.Ratio : KpiAggregationType.Sum);
         kpi.Direction = direction;
@@ -212,7 +237,7 @@ public sealed class MySalesDashboardServiceTests
         var target = data.Target(kpi, data.Month, targetCents / 100m);
         if (actualCents is int value)
         {
-            data.Actual(target, data.Today, value / 100m, 100m);
+            data.Actual(target, data.Today.AddDays(-1), value / 100m, 100m);
         }
 
         await data.SaveAsync();
@@ -251,7 +276,7 @@ public sealed class MySalesDashboardServiceTests
         foreach (var metric in dashboard.Scopes[0].Kpis)
         {
             Assert.Equal(metric.KpiId == lower.Id ? 0m : metric.KpiId == higher.Id ? 35m : 50m, metric.Gap);
-            Assert.Equal(metric.KpiId == higher.Id ? 3.18m : null, metric.RequiredDailyPace);
+            Assert.Equal(metric.KpiId == higher.Id ? 8.33m : null, metric.RequiredDailyPace);
         }
 
         // "Cách tính": every KPI is listed; only the volume KPI counts, with the whole weight.
@@ -270,7 +295,7 @@ public sealed class MySalesDashboardServiceTests
     [Fact]
     public async Task BusinessRatePartsNormaliseWeightsAndExplainMissingTargetsAndData()
     {
-        using var data = new SalesDashboardTestData();
+        using var data = new SalesDashboardTestData(confirmSources: false);
         var deposit = data.Kpi("DEPOSIT");
         var cards = data.Kpi("CARDS");
         var loans = data.Kpi("LOANS");
@@ -317,7 +342,7 @@ public sealed class MySalesDashboardServiceTests
         using var data = new SalesDashboardTestData();
         data.Actual(data.Target(data.Kpi("DEPOSIT"), data.Month, 100m), data.Today, 70m);
         data.Actual(data.Target(data.Kpi("CARDS"), data.Month, 10m), data.Today, 0m);
-        data.Target(data.Kpi("LOANS"), data.Month, 50m);
+        data.Target(data.Kpi("LOANS", KpiAggregationType.Avg), data.Month, 50m);
         data.Actual(data.Target(data.Kpi("FEES"), data.Month, 0m), data.Today, 9m);
         await data.SaveAsync();
 
@@ -330,7 +355,7 @@ public sealed class MySalesDashboardServiceTests
     [Fact]
     public async Task OnlyUnassignedOrMissingDataKpisLeaveAZeroDenominatorAndNoPriority()
     {
-        using var data = new SalesDashboardTestData();
+        using var data = new SalesDashboardTestData(confirmSources: false);
         data.Target(data.Kpi("LOANS"), data.Month, 50m);
         data.Target(data.Kpi("FEES"), data.Month, 0m);
         await data.SaveAsync();
@@ -362,8 +387,10 @@ public sealed class MySalesDashboardServiceTests
                 Name = "Sales",
                 Version = version,
                 EffectiveFrom = version == 1 ? data.Month.StartDate : data.Today,
-                EffectiveTo = version == 1 ? data.Today.AddDays(-1) : null,
                 Status = version == 1 ? EvaluationProfileStatus.Active : laterStatus,
+                ApprovedAt = version == 1 || laterStatus == EvaluationProfileStatus.Active
+                    ? new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero)
+                    : null,
             };
             data.Db.Add(profile);
             var depositWeight = version == 1 ? 80m : 20m;
@@ -443,6 +470,7 @@ public sealed class MySalesDashboardServiceTests
             Code = "SALES",
             Name = "Sales",
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
         };
         data.Db.Add(profile);
         EvaluationProfileItem Item(Guid? parent, KpiDefinition? kpi, decimal weight, int order)
@@ -475,34 +503,24 @@ public sealed class MySalesDashboardServiceTests
         await data.SaveAsync();
 
         var dashboard = await data.Service.GetSalesAsync(data.Account.Id, null);
+        // The month has no focus list: focus is unknown, so there is no score and the order falls back to the code.
+        Assert.Equal([quality.Id, deposit.Id, loans.Id], dashboard.Overview.PriorityKpiIds);
+        Assert.All(dashboard.Scopes[0].Kpis, k => Assert.Equal((null, "FOCUS"), (k.PriorityScore, Assert.Single(k.PriorityMissing))));
+
+        data.Month.FocusKpiIds = "[]";
+        await data.SaveAsync();
+        dashboard = await data.Service.GetSalesAsync(data.Account.Id, null);
         Assert.Equal([deposit.Id, loans.Id, quality.Id], dashboard.Overview.PriorityKpiIds);
-    }
+        Assert.Equal<decimal?>([80m, 80m, 65m], dashboard.Overview.PriorityKpiIds
+            .Select(id => dashboard.Scopes[0].Kpis.Single(k => k.KpiId == id).PriorityScore));
 
-    [Fact]
-    public void PriorityPutsAtRiskFirstThenRelativeGapThenProfileWeightThenCode()
-    {
-        static SalesKpiDto Kpi(string code, string status, decimal target, decimal? gap) => new(
-            Guid.NewGuid(), code, code, "KH", "SUM", "CORE_BANKING", null, target, 0m, null, gap, null, null,
-            "HIGHER_BETTER", status, false, null, 0, null, 0, null);
-        var b = Kpi("B", "AT_RISK", 10m, 8m);
-        var c = Kpi("C", "AT_RISK", 1_000_000m, 300_000m);
-        var e = Kpi("E", "AT_RISK", 10m, 3m);
-        var d = Kpi("D", "SLOW", 10m, 9m);
-        var met = Kpi("M", "MET", 10m, 0m);
-        var weights = new Dictionary<Guid, decimal> { [b.KpiId] = 5m, [c.KpiId] = 10m, [e.KpiId] = 30m, [d.KpiId] = 90m };
-        // B lacks 80% of its target, C and E 30% (units differ, only the relative gap is compared); E weighs more in
-        // the whole profile than C; D is only slow, whatever its weight.
-        Assert.Equal([b.KpiId, e.KpiId, c.KpiId, d.KpiId],
-            MyDashboardService.RankSalesPriority([d, met, c, e, b], weights));
-
-        // A KPI outside the profile skips the weight for its whole tie, which then falls back to the code.
-        var a = Kpi("A", "AT_RISK", 10m, 3m);
-        Assert.Equal([a.KpiId, c.KpiId, e.KpiId], MyDashboardService.RankSalesPriority([e, c, a], weights));
-
-        // A zero target skips the relative gap for the tie, so the profile weight decides.
-        var zeroTarget = Kpi("Z", "AT_RISK", 0m, 5m);
-        weights[zeroTarget.KpiId] = 20m;
-        Assert.Equal([zeroTarget.KpiId, b.KpiId], MyDashboardService.RankSalesPriority([b, zeroTarget], weights));
+        // A KPI with target 0 leaves its share to its own group: Y now carries the whole 80, Q is a quarter of it.
+        data.Db.TargetAssignments.Single(t => t.KpiDefinitionId == deposit.Id).TargetValue = 0m;
+        data.Month.FocusKpiIds = $"[\"{quality.Id}\"]";
+        await data.SaveAsync();
+        dashboard = await data.Service.GetSalesAsync(data.Account.Id, null);
+        Assert.Equal<decimal?>([80m, 77.5m], dashboard.Overview.PriorityKpiIds
+            .Select(id => dashboard.Scopes[0].Kpis.Single(k => k.KpiId == id).PriorityScore));
     }
 
     [Fact]
@@ -539,6 +557,7 @@ public sealed class MySalesDashboardServiceTests
             Code = "SALES",
             Name = "Sales",
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
         };
         data.Db.Add(profile);
         if (weightedKpis > 0)
@@ -593,6 +612,23 @@ public sealed class MySalesDashboardServiceTests
     }
 
     [Fact]
+    public async Task WorksOverdueLongerThanTheParameterAreHidden()
+    {
+        using var data = new SalesDashboardTestData();
+        data.Work("LATE-7", data.Today.AddDays(-7));
+        data.Work("LATE-8", data.Today.AddDays(-8), WorkStatus.Overdue);
+        await data.SaveAsync();
+
+        var byDefault = await data.Service.GetSalesAsync(data.Account.Id, null);
+        Assert.Equal(1, byDefault.Overview.OverdueWorkCount);
+        Assert.Equal("LATE-7", Assert.Single(byDefault.TodayWorks).Code);
+
+        data.Parameters.Current.DashboardOverdueMaxDays = 8;
+        var widened = await data.Service.GetSalesAsync(data.Account.Id, null);
+        Assert.Equal(2, widened.Overview.OverdueWorkCount);
+    }
+
+    [Fact]
     public async Task DashboardFiltersOrdersAndLimitsWorks()
     {
         using var data = new SalesDashboardTestData();
@@ -628,9 +664,11 @@ public sealed class MySalesDashboardServiceTests
     }
 
     [Fact]
-    public async Task CoverageDatesIgnoreFutureRowsAndRatingCountsRespectCallerAndScope()
+    public async Task CoverageDatesComeFromTheConfirmationAndRatingCountsRespectCallerAndScope()
     {
-        using var data = new SalesDashboardTestData();
+        using var data = new SalesDashboardTestData(confirmSources: false);
+        data.Batch(ImportFileType.Transaction, data.Today.AddDays(-1), data.Employee.DepartmentId);
+        data.Batch(ImportFileType.ServiceRating, data.Today.AddDays(-2), data.Employee.DepartmentId);
         var deposit = data.Kpi("DEPOSIT");
         var quality = data.Kpi("QUALITY", KpiAggregationType.Avg, KpiDataSource.ServiceRating);
         var historical = data.Period(new(2026, 11, 1), new(2026, 11, 30));
@@ -675,7 +713,7 @@ public sealed class MySalesDashboardServiceTests
         var banking = Assert.Single(dashboard.Scopes[0].Kpis, k => k.KpiId == deposit.Id);
         Assert.False(banking.IsPartial);
         Assert.Null(banking.RatingDistribution);
-        Assert.Null(banking.Actual);
+        Assert.Equal(0m, banking.Actual);
         var monthlyRating = Assert.Single(dashboard.Scopes[0].Kpis, k => k.KpiId == quality.Id);
         Assert.True(monthlyRating.IsPartial);
         Assert.Equal(2m, monthlyRating.SampleCount);
@@ -689,7 +727,16 @@ public sealed class MySalesDashboardServiceTests
         Assert.Equal(0m, dailyRating.SampleCount);
         Assert.Null(dailyRating.Actual);
 
-        transaction.TransactionDate = data.Today.AddDays(-2);
+        // The newest row says nothing about completeness; only the confirmation does.
+        transaction.TransactionDate = data.Today.AddDays(-9);
+        await data.SaveAsync();
+        Assert.False((await data.Service.GetSalesAsync(data.Account.Id, null)).Overview.IsPartial);
+        foreach (var batch in data.Db.ImportBatches.Where(b => b.FileType == ImportFileType.Transaction))
+        {
+            batch.DataCompleteThrough = data.Today.AddDays(-2);
+        }
+
+        historical.Status = PeriodStatus.Locked;
         await data.SaveAsync();
         var refreshed = await data.Service.GetSalesAsync(data.Account.Id, null);
         Assert.True(refreshed.Overview.IsPartial);
@@ -698,18 +745,46 @@ public sealed class MySalesDashboardServiceTests
     }
 
     [Fact]
+    public async Task RatingKpisReadTheRatingsThemselvesAndNotTheLedger()
+    {
+        using var data = new SalesDashboardTestData();
+        foreach (var code in new[] { "KPI_CSAT", "KPI_1STAR_RATE" })
+        {
+            var kpi = data.Kpi(code, KpiAggregationType.Avg, KpiDataSource.ServiceRating);
+            data.Actual(data.Target(kpi, data.Month, 4m), data.Today.AddDays(-1), 4.9m);
+        }
+
+        foreach (var score in new short[] { 1, 5 })
+        {
+            data.Db.Add(new ServiceRating
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = data.Employee.Id,
+                TransactionCode = $"R{score}",
+                RatingDate = data.Today.AddDays(-1),
+                Score = score,
+            });
+        }
+
+        await data.SaveAsync();
+
+        var rows = (await data.Service.GetSalesAsync(data.Account.Id, data.Month.Id)).Scopes[0].Kpis.ToDictionary(k => k.Code, k => k.Actual);
+        Assert.Equal((3m, 50m), (rows["KPI_CSAT"], rows["KPI_1STAR_RATE"]));
+    }
+
+    [Fact]
     public async Task DashboardUsesTheCurrentThresholdsAndTrendCount()
     {
         using var data = new SalesDashboardTestData();
-        var period = data.Period(new(2026, 12, 14), new(2026, 12, 17));
+        var period = data.Period(new(2026, 12, 11), new(2026, 12, 16));
         data.Period(new(2026, 10, 1), new(2026, 10, 31));
         data.Period(new(2026, 11, 1), new(2026, 11, 30));
         var first = data.Kpi("A");
         var second = data.Kpi("B");
-        var quality = data.Kpi("C", KpiAggregationType.Avg);
-        data.Actual(data.Target(first, period, 100m), data.Today, 72m);
-        data.Actual(data.Target(second, period, 100m), data.Today, 70m);
-        data.Actual(data.Target(quality, period, 5m), data.Today, 4.85m);
+        var quality = data.Kpi("KPI_CSAT", KpiAggregationType.Avg);
+        data.Actual(data.Target(first, period, 100m), data.Today.AddDays(-1), 72m);
+        data.Actual(data.Target(second, period, 100m), data.Today.AddDays(-1), 70m);
+        data.Actual(data.Target(quality, period, 5m), data.Today.AddDays(-1), 4.85m);
         await data.SaveAsync();
 
         var defaults = await data.Service.GetSalesAsync(data.Account.Id, period.Id);
@@ -719,7 +794,7 @@ public sealed class MySalesDashboardServiceTests
         {
             ["personalOnTrackPercent"] = 100m,
             ["personalSlowPercent"] = 95m,
-            ["personalQualityTolerance"] = 0.1m,
+            ["riskMarginCsat"] = 0.1m,
             ["perfTrendPeriodCount"] = 2m,
         });
         var refreshed = await data.Service.GetSalesAsync(data.Account.Id, period.Id);
@@ -879,6 +954,26 @@ public sealed class MySalesDashboardServiceTests
         data.Month.PeriodType = PeriodType.Week;
         await data.SaveAsync();
         await Assert.ThrowsAsync<NotFoundException>(() => data.Service.GetSalesAsync(data.Account.Id, null));
+    }
+
+    // EX06B: a month rebuilds its distinct customers; an untraced amount keeps its recorded sum only in a CLOSED period.
+    [Theory]
+    [InlineData(PeriodStatus.Open, null)]
+    [InlineData(PeriodStatus.Closed, 4)]
+    public async Task Ex06_DistinctCustomers_AndUntracedAmountFollowsPeriodStatus(PeriodStatus status, int? untraced)
+    {
+        using var data = new SalesDashboardTestData();
+        var kpi = data.Kpi("KPI_EBANK_ACTIVE");
+        var target = data.Target(kpi, data.Month, 10m);
+        data.Month.Status = status;
+        Ex06TestData.Record(data.Db, target.Id, data.Employee.Id, "CIF-A", data.Month.StartDate);
+        Ex06TestData.Record(data.Db, target.Id, data.Employee.Id, "cif-a", data.Today);
+        await data.SaveAsync();
+        Assert.Equal(1m, Assert.Single((await data.Service.GetSalesAsync(data.Account.Id, null)).Scopes[0].Kpis).Actual);
+
+        data.Actual(target, data.Today, 2m);
+        await data.SaveAsync();
+        Assert.Equal((decimal?)untraced, Assert.Single((await data.Service.GetSalesAsync(data.Account.Id, null)).Scopes[0].Kpis).Actual);
     }
 }
 

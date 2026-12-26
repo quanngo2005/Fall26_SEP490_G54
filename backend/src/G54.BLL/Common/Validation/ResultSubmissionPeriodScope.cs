@@ -8,7 +8,7 @@ namespace G54.BLL.Common.Validation;
 /// Which evaluation period a result submission counts against for period-close purposes (pending counts, pre-close
 /// check, period CloseAsync, appeal-to-period linking). A submission still owned by its originating period is
 /// matched by <c>SubmittedAt</c> falling inside the period's business-day window (UTC+7, not UTC midnight, which
-/// was the source of a 7-hour boundary bug). Once <c>FinalizeAndLockPeriodAsync</c> carries a pending submission
+/// was the source of a 7-hour boundary bug). Once the automatic period lock carries a pending submission
 /// over to the next period (<see cref="ResultSubmission.CarriedOverToPeriodId"/>), it belongs to that period
 /// instead, regardless of when it was originally submitted.
 /// </summary>

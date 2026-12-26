@@ -14,7 +14,17 @@ public sealed record ImportBatchDto(
     List<ImportRowErrorDto>? Errors,
     DateTimeOffset ImportedAt,
     Guid ImportedBy,
-    ReconcileSummaryDto? Reconcile = null);
+    ReconcileSummaryDto? Reconcile = null)
+{
+    /// <summary>Day the source confirmed the data complete through; null when not confirmed or when the batch has row errors.</summary>
+    public DateOnly? DataCompleteThrough { get; init; }
+
+    /// <summary>The unit, with everything below it, the confirmation speaks for.</summary>
+    public Guid? CoveredDepartmentId { get; init; }
+}
+
+/// <summary>What the importer confirms with the file: all rows of the unit up to and including the day are in BPMS after it.</summary>
+public sealed record ImportCoverageDto(DateOnly DataCompleteThrough, Guid DepartmentId);
 
 /// <summary>How the work transaction codes found in a batch ended up after the automatic reconcile (UC87).</summary>
 public sealed record ReconcileSummaryDto(int Matched, int NotMatched, int InReview);

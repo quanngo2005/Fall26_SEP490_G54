@@ -1,0 +1,76 @@
+@let view = data();
+@let count = counts();
+<div class="badges">
+  <app-status-badge>{{periodName(view.period)}}</app-status-badge>
+  <app-status-badge [tone]="count.risk ? 'danger' : 'info'"
+    >{{unitMessage('kpiShare', { count: number(count.risk), total: number(count.total) })}}
+    {{riskWord(view)}}</app-status-badge
+  >
+  @if (count.slow) {
+    <app-status-badge tone="warning">{{message('slowCount', { count: number(count.slow) })}}</app-status-badge>
+  }
+</div>
+@if (!person()) {
+  <p class="muted">
+    {{localization.salesDashboard.source.CORE_BANKING}}: {{sourceDate(view, 'CORE_BANKING')}} ·
+    {{localization.salesDashboard.source.SERVICE_RATING}}:
+    {{sourceDate(view, 'SERVICE_RATING')}}
+  </p>
+}
+<h3>{{localization.unitDashboard.attentionKpis}}</h3>
+<ul>
+  @for (line of lines(); track line.kpi.kpiId) {
+    <li>
+      <div>
+        <button
+          #opener
+          class="text-button"
+          type="button"
+          (click)="
+            state.open(
+              {
+                kind: 'KPI',
+                unitId: unitId(),
+                kpiId: line.kpi.kpiId,
+                personId: person()?.id,
+              },
+              opener
+            )
+          "
+        >
+          {{line.kpi.name}}
+        </button>
+        <div class="muted">{{detail(line)}}</div>
+      </div>
+      <app-status-badge [tone]="statusTone[line.measure.status]">{{localization.salesDashboard.status[line.measure.status]}}</app-status-badge>
+    </li>
+  } @empty {
+    <li class="muted">{{localization.salesDashboard.noAttention}}</li>
+  }
+</ul>
+@if (!person()) {
+  <h3>{{localization.unitDashboard.peopleSupport}}</h3>
+  <ul>
+    @for (child of people(); track child.id) {
+      <li>
+        <button
+          #opener
+          class="text-button"
+          type="button"
+          (click)="state.open({ kind: 'PERSON', unitId: unitId(), personId: child.id }, opener)"
+        >
+          {{child.name}}
+        </button>
+        <span class="muted"
+          >{{unitMessage('kpiShare', {
+              count: number(child.atRiskKpiCount),
+              total: number(child.evaluatedKpiCount),
+            })}}
+          {{riskWord(view)}}</span
+        >
+      </li>
+    } @empty {
+      <li class="muted">{{localization.unitDashboard.noPersonSupport}}</li>
+    }
+  </ul>
+}

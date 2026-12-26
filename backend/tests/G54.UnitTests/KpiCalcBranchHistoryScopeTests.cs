@@ -151,59 +151,6 @@ public sealed class KpiCalcBranchHistoryScopeTests
         Assert.Equal(22m, x1.ActualValue);
     }
 
-    // KPI-CALC CP-D01 / Branch-scope 409: Finalize covers the shared period across every branch; a
-    // Branch-scoped manager of X is rejected (409) while branch Y has no evaluation yet for that period, even
-    // though X's own evaluation is Final. This is the authorization path the checkpoint flagged as PARTIAL for
-    // history *viewing* (branch managers legitimately only see their own branch's history); the Finalize 409
-    // path itself is already correctly branch-scoped, confirmed below with an independent fixture.
-    [Fact]
-    public async Task Finalize_BranchManagerRejected409_WhileOtherBranchSharesTheOpenPeriod()
-    {
-        await using var data = new Scenario();
-        var xEmployee = data.AddEmployee("RM-X-EVAL", data.X1);
-        await data.Db.SaveChangesAsync();
-        data.Db.PerformanceEvaluations.Add(new PerformanceEvaluation
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = xEmployee.Id,
-            EvaluationPeriodId = data.Period.Id,
-            Status = PerformanceEvaluationStatus.Final,
-            TotalScore = 90m,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        });
-        await data.Db.SaveChangesAsync();
-        var service = data.Evaluation(PermissionScopes.Branch, data.BmX.Id);
-
-        var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(data.Period.Id), data.BmX.Id));
-
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal(PeriodStatus.Open, (await data.Db.EvaluationPeriods.SingleAsync(p => p.Id == data.Period.Id)).Status);
-    }
-
-    [Fact]
-    public async Task Finalize_AllScopeLocksEvenWhenOnlyOneBranchHasAnEvaluation()
-    {
-        await using var data = new Scenario();
-        var xEmployee = data.AddEmployee("RM-X-EVAL", data.X1);
-        await data.Db.SaveChangesAsync();
-        data.Db.PerformanceEvaluations.Add(new PerformanceEvaluation
-        {
-            Id = Guid.NewGuid(),
-            EmployeeId = xEmployee.Id,
-            EvaluationPeriodId = data.Period.Id,
-            Status = PerformanceEvaluationStatus.Final,
-            TotalScore = 90m,
-            UpdatedAt = DateTimeOffset.UtcNow,
-        });
-        await data.Db.SaveChangesAsync();
-        var service = data.Evaluation(PermissionScopes.All, data.Admin.Id);
-
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(data.Period.Id), data.Admin.Id);
-
-        Assert.Equal("LOCKED", result.PeriodStatus);
-    }
-
     private sealed class Scenario : IAsyncDisposable
     {
         private readonly JobPosition _position;

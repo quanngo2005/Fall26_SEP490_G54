@@ -1,0 +1,42 @@
+<section class="panel" aria-labelledby="unit-ranking-title">
+  <div class="panel-header">
+    <h2 id="unit-ranking-title">{{localization.unitDashboard.ranking}}</h2>
+    @if (data()?.scored?.period; as period) {
+      <span class="muted">{{month(period.code)}}</span>
+    }
+  </div>
+  <app-unit-block-status [load]="block.load()" (retry)="block.retry()" />
+  @if (data(); as ranking) {
+    <ul>
+      @if (ranking.scored; as scored) {
+        <li>
+          <div>
+            {{localization.unitDashboard.averageScore}}
+            <div class="muted">{{localization.unitDashboard.scoreScale}}</div>
+          </div>
+          <span class="count">{{number(scored.performance.average)}}</span>
+        </li>
+        <li>
+          <div>{{localization.unitDashboard.scoredPeople}}</div>
+          <span class="count"
+            >{{number(scored.performance.evaluatedEmployeeCount)}} /
+            {{number(scored.performance.totalEmployeeCount)}}</span
+          >
+        </li>
+        <li>
+          <div>{{localization.unitDashboard.tiers}}</div>
+          <span class="end">{{tiers(scored) || localization.unitDashboard.noTier}}</span>
+        </li>
+      } @else {
+        <li class="muted">{{localization.unitDashboard.noScore}}</li>
+      }
+      @for (point of ranking.unscored; track point.periodId) {
+        <li class="muted">
+          {{unitMessage('monthUnscored', { month: month(point.periodCode) })}}
+        </li>
+      }
+    </ul>
+    <p class="muted">{{localization.unitDashboard.runningUnranked}}</p>
+    <a routerLink="/evaluations/department-ranking">{{localization.unitDashboard.openRanking}}</a>
+  }
+</section>

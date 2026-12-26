@@ -1,4 +1,4 @@
--- Removes the acceptance fixture rows of Seed/13_dashboard_acceptance.sql (and the account-creation demo employee) by their
+-- Removes the acceptance fixture rows of 01_dashboard.sql (and the account-creation demo employee) by their
 -- exact keys. DatabaseSeeder runs it before the development seed in both modes: the default (demo) seed keeps no fixture
 -- data, and the acceptance seed re-creates the fixture fresh, so moving CURRENT_DATE into a new month or year never
 -- updates a row that still points at an earlier period. NV046-SO / NV047-SO themselves are Master Spec RMs and stay.
@@ -37,6 +37,14 @@ WHERE r.verification_id IN (SELECT v.id FROM verification v
                             WHERE s.work_id IN (SELECT id FROM fixture_work))
    OR r.work_transaction_id IN (SELECT id FROM work_transaction WHERE work_id IN (SELECT id FROM fixture_work));
 
+-- S04 risk event states of 02_extra_cases.sql, with what a calculation or upload attached to them.
+DELETE FROM performance_contribution
+WHERE risk_event_id IN (SELECT md5('accept-risk:' || s)::uuid FROM unnest(ARRAY['OPEN', 'DISMISSED', 'RESOLVED']) AS s);
+DELETE FROM evidence
+WHERE risk_event_id IN (SELECT md5('accept-risk:' || s)::uuid FROM unnest(ARRAY['OPEN', 'DISMISSED', 'RESOLVED']) AS s);
+DELETE FROM risk_event
+WHERE id IN (SELECT md5('accept-risk:' || s)::uuid FROM unnest(ARRAY['OPEN', 'DISMISSED', 'RESOLVED']) AS s);
+
 DELETE FROM work_result_item
 WHERE verified_work_result_id IN (SELECT id FROM fixture_result) OR actual_progress_id IN (SELECT id FROM fixture_actual);
 DELETE FROM verified_work_result WHERE id IN (SELECT id FROM fixture_result);
@@ -58,7 +66,8 @@ WHERE result_submission_id IN (SELECT id FROM result_submission WHERE work_id IN
 DELETE FROM work WHERE id IN (SELECT id FROM fixture_work);
 
 -- Service ratings cascade from their import batches.
-DELETE FROM import_batch WHERE id IN (md5('accept-rating-batch')::uuid, md5('chau-rating-batch')::uuid);
+DELETE FROM import_batch WHERE id IN (md5('accept-rating-batch')::uuid, md5('accept-transaction-batch')::uuid,
+    md5('chau-rating-batch')::uuid);
 
 DELETE FROM employee_target_ack a
 USING employee e

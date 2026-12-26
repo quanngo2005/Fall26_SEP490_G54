@@ -8,6 +8,7 @@ import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AdminDashboardComponent } from './admin-dashboard/admin-dashboard.component';
 import { QaDashboardComponent } from './qa-dashboard/qa-dashboard.component';
 import { SalesDashboardComponent } from './sales-dashboard/sales-dashboard.component';
+import { UnitDashboardComponent } from './unit-dashboard/unit-dashboard.component';
 
 @Component({
   selector: 'app-home-page',
@@ -18,6 +19,7 @@ import { SalesDashboardComponent } from './sales-dashboard/sales-dashboard.compo
     AdminDashboardComponent,
     QaDashboardComponent,
     SalesDashboardComponent,
+    UnitDashboardComponent,
   ],
   templateUrl: './home-page.component.html',
   styleUrl: './home-page.component.scss',
@@ -33,5 +35,8 @@ export class HomePageComponent extends LocalizedComponent {
   );
   protected readonly showSalesDashboard = computed(() =>
     hasRole(this.currentUser()?.roles, ROLE.employee),
+  );
+  protected readonly showUnitDashboard = computed(() =>
+    hasRole(this.currentUser()?.roles, ROLE.deptManager, ROLE.branchManager),
   );
 }

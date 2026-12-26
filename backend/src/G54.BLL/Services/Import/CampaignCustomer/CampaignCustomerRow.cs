@@ -15,5 +15,8 @@ public sealed class CampaignCustomerRow
     public Guid? ExistingId { get; set; }
     public List<ImportError> Errors { get; } = [];
 
+    /// <summary>KPI-CALC CA-06: issues that do not stop the row.</summary>
+    public List<ImportError> Warnings { get; } = [];
+
     public void AddError(string column, string code, string message) => Errors.Add(new ImportError(column, code, message));
 }

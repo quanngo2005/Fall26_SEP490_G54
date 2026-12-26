@@ -1,7 +1,9 @@
 # Branch Evaluation Periods Contract (SCR-EVL-03 list)
 
-Trạng thái: `GET /evaluations/branch-periods` **đã triển khai** (backend + frontend `branch-evaluation-list`). Khóa kỳ dùng lại
-`POST /evaluations/approvals/finalize` (xem `CALIBRATION_APPROVAL_CONTRACT.md` mục 2.5).
+> **Phase 5D (22/12/2026):** hệ thống tự khóa kỳ, không còn thao tác khóa tay và `POST /evaluations/approvals/finalize` đã bị bỏ. Chỗ nào khác với `EVALUATION_LIFECYCLE_CONTRACT.md` thì theo file đó.
+
+Trạng thái: `GET /evaluations/branch-periods` **đã triển khai** (backend + frontend `branch-evaluation-list`).
+Kỳ do hệ thống tự khóa đúng hạn.
 
 Mọi response dùng envelope `ApiResponse` (xem `API_CONVENTIONS.md`). Nguồn dữ liệu: `evaluation_period`,
 `performance_evaluation`, `employee`, `department`. Không có dữ liệu suy diễn hay mặc định: thứ gì chưa có nguồn thì trả `null`.
@@ -70,7 +72,7 @@ Danh sách kỳ đánh giá (trừ kỳ `DAY`) kèm tiến độ duyệt của c
 | `approvedDepartmentCount` | int | Số phòng có đánh giá và tất cả đều `APPROVED` hoặc `FINAL` |
 | `totalDepartmentCount` | int | Số phòng trong phạm vi |
 | `canOpen` | bool | `displayStatus == IN_REVIEW` |
-| `canLock` | bool | Xem mục 2 (đủ điều kiện finalize) |
+| `canLock` | bool | Luôn `false`: màn hình chưa có nút khóa kỳ |
 | `canViewHistory` | bool | Kỳ đã `LOCKED` hoặc `CLOSED` |
 
 `appealWindow` khi có dữ liệu thật sẽ có dạng `{ "startDate": "yyyy-MM-dd|null", "endDate": "yyyy-MM-dd|null", "isExpired": bool, "isClosed": bool }`.
@@ -82,13 +84,16 @@ Lỗi: 401 (chưa đăng nhập), 403 (thiếu `evaluation:read` Branch), 400 `V
 Thứ tự ưu tiên:
 
 1. `LOCKED`: kỳ `LOCKED` hoặc `CLOSED`.
-2. `PUBLISHED`: kỳ chưa khóa, không có đánh giá `DISPUTED` (BR-31), có ít nhất 1 phòng trong phạm vi và `approvedDepartmentCount == totalDepartmentCount`. Đây là trạng thái "sẵn sàng khóa". Domain chưa có bước publish riêng (xem `docs/BE_STATUS.md`).
+2. `PUBLISHED` (review 5D M6, D01): kỳ chưa khóa, mọi đánh giá trong phạm vi đều `FINAL`, có ít nhất một bản đã công bố và mọi bản `FINAL` có hạng đều có snapshot `PUBLISHED`. Bản `FINAL` không hạng của người ngoài xếp hạng (D01) không được công bố và không tính. Chỉ duyệt mà chưa công bố thì vẫn `IN_REVIEW`.
 3. `IN_REVIEW`: có phòng đã gửi (`submittedDepartmentCount > 0`) hoặc kỳ ở `IN_REVIEW`.
 4. `EVALUATING`: đã có đánh giá của nhân sự trong phạm vi nhưng chưa phòng nào gửi.
 5. `IN_PROGRESS`: chưa có đánh giá nào.
 
-`canLock` = `PUBLISHED`. Khóa kỳ gọi `POST /evaluations/approvals/finalize` (quyền `evaluation:finalize`, scope `Branch`), có thể trả 409
-`EVALUATION_DISPUTE_PENDING` hoặc 409 `CONFLICT` nếu kỳ đã khóa; FE phải hiển thị lỗi thật, không giả lập thành công.
+Đánh giá được tính cho phòng phụ trách của kỳ (phòng ghi trên đánh giá, nếu trống thì phòng theo lịch sử ở ngày cuối kỳ), không theo phòng
+hiện tại. Người chờ nghỉ hoặc nghỉ sau ngày cuối kỳ vẫn được tính. Người nghỉ trước ngày cuối kỳ chỉ còn được tính khi đánh giá đã `FINAL`.
+
+`canLock` luôn `false` vì màn hình chưa có nút khóa. Kỳ do hệ thống khóa tại `autoLockAt`, hoặc BM khóa sớm hơn qua
+`POST /evaluation-periods/{id}/lock` (`EVALUATION_LIFECYCLE_CONTRACT.md` mục 5.1); cờ này không cho biết API có nhận hay không.
 
 ## 3. Phần chưa có nguồn dữ liệu (chờ xác nhận sản phẩm)
 

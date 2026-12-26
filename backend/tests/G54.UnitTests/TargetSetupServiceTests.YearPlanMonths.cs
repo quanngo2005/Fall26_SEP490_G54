@@ -150,6 +150,26 @@ public sealed partial class TargetSetupServiceTests
     /// A DRAFT plan of the year for the SUM KPI: branch 1000, department A 600 (100/150/150/200) and department B 400
     /// (100 each quarter); the year has its 12 months.
     /// </summary>
+    // P3D-08: last year's CSAT comes from the ratings; the ledger answers only for the days before the first rating.
+    [Fact]
+    public async Task YearPlanHistory_RatingKpi_ReadsTheRatings_ForTheBranchAndEachDepartment()
+    {
+        var f = await CreateAsync();
+        var past = await AddYearWithMonthsAsync(f, 2028);
+        var (year, deptA, deptB) = await PlanWithQuartersAsync(f, 2029);
+        var kpi = await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId);
+        (kpi.AggregationType, kpi.DataSource) = (KpiAggregationType.Avg, KpiDataSource.ServiceRating);
+        await AddLastYearActualsAsync(f, past, deptA); // month number as the value, on the 15th of every month
+        var (inA, inB) = ((await f.Db.Employees.FirstAsync(e => e.DepartmentId == deptA)).Id, (await f.Db.Employees.FirstAsync(e => e.DepartmentId == deptB)).Id);
+        f.Db.ServiceRatings.AddRange(TestRatings.Of(inA, new(past, 3, 1), 5, 4).Concat(TestRatings.Of(inB, new(past, 3, 2), 3)));
+        await f.Db.SaveChangesAsync();
+
+        var plan = Assert.Single((await f.Service.GetYearPlanAsync(f.BranchId, year, f.UserId, CancellationToken.None)).Kpis);
+        Assert.Equal([1m, 2m, 4m, null], plan.History.Single(h => h.Year == past).ActualMonths.Take(4));
+        Assert.Equal([1m, 2m, 4.5m, null], plan.Departments.Single(d => d.DepartmentId == deptA).History.Single(h => h.Year == past).ActualMonths.Take(4));
+        Assert.Equal([null, null, 3m, null], plan.Departments.Single(d => d.DepartmentId == deptB).History.Single(h => h.Year == past).ActualMonths.Take(4));
+    }
+
     private static async Task<(int Year, Guid DeptA, Guid DeptB)> PlanWithQuartersAsync(Fixture f, int year)
     {
         await AddYearWithMonthsAsync(f, year);

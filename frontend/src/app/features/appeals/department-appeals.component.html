@@ -168,6 +168,9 @@
                           <app-status-badge [tone]="statusTone(item.status)">
                             {{statusLabel(item.status)}}
                           </app-status-badge>
+                          @if (item.isPostLockException) {
+                            <app-status-badge tone="neutral">{{localization.evaluations.lifecycle.postLockException}}</app-status-badge>
+                          }
                         </td>
                       </tr>
                     } @empty {

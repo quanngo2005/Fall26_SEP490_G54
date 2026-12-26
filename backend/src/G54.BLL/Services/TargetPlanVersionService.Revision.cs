@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Validation;
@@ -525,6 +526,35 @@ public sealed partial class TargetPlanVersionService
         foreach (var kpi in kpis)
         {
             var employeeIds = kpi.Employees.Select(e => e.Year.EmployeeId!.Value).ToList();
+            if (KpiDistinctCustomerReader.Applies(kpi.Kpi) && kpi.Quarters.Count > 0)
+            {
+                // EX06B: one read for all quarters, then each employee's distinct customers per quarter.
+                var from = kpi.Quarters.Min(q => q.Period.Period.StartDate);
+                var to = kpi.Quarters.Max(q => q.Period.Period.EndDate);
+                var rows = await uow.ActualProgresses.Query(false).AsNoTracking()
+                    .Where(a => a.Status == ActualProgressStatus.Valid
+                        && a.TargetAssignment.KpiDefinitionId == kpi.Kpi.Id
+                        && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value)
+                        && a.ProgressDate >= from && a.ProgressDate <= to)
+                    .Select(a => new { Row = new DistinctProgressRow(a.Id, a.TargetAssignment.EmployeeId!.Value, a.Value), a.ProgressDate })
+                    .ToListAsync(ct);
+                var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), rows.Select(r => r.Row).ToList(), ct);
+                foreach (var (period, _, _) in kpi.Quarters)
+                {
+                    foreach (var group in rows.Where(r => r.ProgressDate >= period.Period.StartDate && r.ProgressDate <= period.Period.EndDate)
+                        .GroupBy(r => r.Row.EmployeeId))
+                    {
+                        if (KpiDistinctCustomerReader.Count(group.Select(r => r.Row).ToList(), cifs,
+                            period.Period.Status == PeriodStatus.Closed).Actual.Actual is { } customers)
+                        {
+                            result[(kpi.Kpi.Id, group.Key, period.Period.Id)] = customers;
+                        }
+                    }
+                }
+
+                continue;
+            }
+
             foreach (var (period, _, _) in kpi.Quarters)
             {
                 var totals = await uow.ActualProgresses.Query(false).AsNoTracking()

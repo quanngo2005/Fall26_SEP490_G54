@@ -50,7 +50,7 @@ Mọi response (thành công **và** lỗi, kể cả 400 model-validation, 401/
 | Method | Route | Body | Thành công |
 |---|---|---|---|
 | GET | `/works/{workId}/submission-context` | — | 200 `SubmissionContextDto` |
-| POST | `/works/{workId}/submissions` | multipart: `comment`, `metricItems[]` hoặc `metricItemsJson`, `files[]` | 201 `SubmissionResultDto`, message `WORK_RESULT_SUBMITTED` (`SuccessMessages`) |
+| POST | `/works/{workId}/submissions` | multipart: `comment`, `metricItems[]` hoặc `metricItemsJson`, `evidenceDate?` (yyyy-MM-dd), `transactionCode?` + `transactionAmount?` (cùng nhau), `files[]` | 201 `SubmissionResultDto`, message `WORK_RESULT_SUBMITTED` (`SuccessMessages`) |
 | GET | `/works/{workId}/submissions` | — | 200 `SubmissionDetailDto[]` |
 | GET | `/submissions/{submissionId}` | — | 200 `SubmissionDetailDto` |
 | POST | `/submissions/{submissionId}/withdraw` | — | 200 `SubmissionResultDto` |
@@ -225,3 +225,15 @@ Các trường status khác (`SubmissionDetailDto.status`, `SubmissionContextDto
 
 ## 5. Mã lỗi
 Định nghĩa tại `backend/src/G54.BLL/Common/Constants/ErrorCodes.cs` (message VI/EN qua `ErrorCodes.GetDefaultMessage`). Mã mới trong GB-252: `SUBMISSION_INVALID_STATE`, `VERIFICATION_INVALID_STATE`, `KPI_RESULT_NOT_FOUND`. Mã bổ sung sau đó: `KPI_TARGET_NOT_ASSIGNED`.
+
+## KPI Phase 3 · Ngày bằng chứng (F2, P3R-01)
+
+- `evidenceDate` là ngày nghiệp vụ của sự kiện có bằng chứng. Không bắt buộc khi nộp; sau ngày nghiệp vụ hiện tại thì trả 400 `EVIDENCE_DATE_IN_FUTURE`.
+- Phê duyệt (`APPROVED`) có chỉ số KPI mà kết quả chưa có `evidenceDate` trả 409 `EVIDENCE_DATE_REQUIRED`, không ghi Actual. Người duyệt trả về để nhân sự nộp lại kèm ngày.
+- Actual được ghi vào `evidenceDate`, không dùng ngày duyệt thay thế. Kỳ khóa và watermark được kiểm theo ngày này.
+
+## KPI Phase 3 · Mã giao dịch nguồn (F4, P3D-04/05)
+
+- `transactionCode` được chuẩn hóa trim + chữ hoa, dùng chung không gian mã với import Core Banking (`transaction_event`, unique). Thiếu một trong hai trường `transactionCode`/`transactionAmount` → 400.
+- Khi phê duyệt: mã chưa ghi → ghi Actual và giữ mã. Mã đã ghi cùng số tiền và ngày → phê duyệt không cộng thêm Actual. Mã đã ghi khác số tiền hoặc ngày → giữ bản đã ghi, tạo `transaction_conflict` OPEN, không cộng thêm.
+- Phía import, cùng quy tắc: dòng đối soát trả `NOT_MATCHED` với lý do `TRANSACTION_ALREADY_RECORDED` hoặc `TRANSACTION_CONFLICT`.

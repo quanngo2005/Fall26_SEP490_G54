@@ -13,6 +13,17 @@ function bodyOf(
   return error.error && typeof error.error === 'object' ? error.error : null;
 }
 
+/** The API's own refusal of the violation date (for example a date after the business date), to show as sent. */
+export function occurredAtRefusal(error: unknown): string | null {
+  const body = bodyOf(error);
+  if (body?.errorCode !== 'VALIDATION_ERROR' || !Array.isArray(body.errors)) return null;
+  return (
+    body.errors.find(
+      (value): value is string => typeof value === 'string' && value.includes('occurredAt'),
+    ) ?? null
+  );
+}
+
 /** Maps a failed risk event call to a key under `riskEvents.errors`, using the stable `errorCode` first. */
 export function riskErrorKey(error: unknown, scope: RiskErrorScope): string {
   const status = error instanceof HttpErrorResponse ? error.status : null;
@@ -50,7 +61,10 @@ export function fileExtension(name: string): string {
   return dot < 0 ? '' : name.slice(dot).toLowerCase();
 }
 
-/** The `yyyy-MM-dd` of today in the browser's calendar, the largest date the form accepts. */
+/**
+ * The `yyyy-MM-dd` of today in the browser's calendar: only the form's starting value. The API checks the date against the
+ * business clock, so the form sets no upper limit.
+ */
 export function todayInput(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');

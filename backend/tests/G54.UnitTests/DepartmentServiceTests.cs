@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -282,6 +283,27 @@ public sealed class DepartmentServiceTests
             () => service.GetOverviewAsync(world.AdminAccount, world.Department.Id, world.DayPeriod.Id));
         await Assert.ThrowsAsync<NotFoundException>(
             () => service.GetOverviewAsync(world.AdminAccount, world.Department.Id, Guid.NewGuid()));
+    }
+
+    // Refactor 3.3: a period starts at 00:00 Vietnam time and ends before 00:00 of the day after it.
+    [Theory]
+    [InlineData("2026-10-01T00:00:00+07:00", true)]
+    [InlineData("2026-10-01T06:59:00+07:00", true)]
+    [InlineData("2026-10-01T07:00:00+07:00", true)]
+    [InlineData("2026-11-01T00:00:00+07:00", false)]
+    [InlineData("2026-11-01T06:59:00+07:00", false)]
+    [InlineData("2026-11-01T07:00:00+07:00", false)]
+    public async Task OverviewCountsCompletedWorkByVietnameseDays(string completedAt, bool inPeriod)
+    {
+        var world = await World.CreateAsync();
+        var service = world.ServiceFor(world.AdminAccount, "All");
+        var work = world.Db.Works.Single(w => w.Code == "W5");
+        work.UpdatedAt = DateTimeOffset.Parse(completedAt, CultureInfo.InvariantCulture);
+        await world.Db.SaveChangesAsync();
+
+        var overview = await service.GetOverviewAsync(world.AdminAccount, world.Department.Id, null);
+
+        Assert.Equal(inPeriod ? 1 : 0, overview.Operational.CompletedInPeriod);
     }
 
     [Fact]
@@ -925,6 +947,7 @@ public sealed class DepartmentServiceTests
                 EffectiveFrom = new DateOnly(2026, 1, 1),
                 UpdatedAt = Clock,
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             };
             var position = new JobPosition
             {

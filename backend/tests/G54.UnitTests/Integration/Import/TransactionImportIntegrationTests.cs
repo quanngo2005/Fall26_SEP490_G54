@@ -10,8 +10,8 @@ namespace G54.UnitTests.Integration.Import;
 /// <summary>
 /// Core Banking transaction import (<c>POST /transaction-imports</c>) over HTTP against PostgreSQL.
 /// Plan: docs/plans/IMPORT_INTEGRATION_TEST_PLAN.md section B. Seeded employees NV001-NV021 and the product catalog
-/// (WorkType.ProductCode) come from the demo seed. Built files use per-test transaction codes and periods in
-/// years nobody else uses, so tests do not depend on each other.
+/// (WorkType.ProductCode) come from the demo seed. Built files use per-test transaction codes in the seeded 2026
+/// periods (the API's fixed business date is 31/10/2026); a test that changes a shared period restores it in <c>finally</c>.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IClassFixture<ImportApiFixture>
@@ -33,9 +33,19 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
     public async Task B1_Sample_Imports18Flags5StoresValuesThenReimportIsAllDuplicates()
     {
         await api.SetEmployeeStatusAsync("NV006", EmployeeStatus.Terminated);
-        var september = await api.QueryAsync(db => db.EvaluationPeriods
-            .Where(p => p.PeriodType == PeriodType.Month && p.StartDate == new DateOnly(2026, 9, 1)).Select(p => p.Id).SingleAsync());
-        await api.SetPeriodStatusAsync(september, PeriodStatus.Locked);
+        await api.SetPeriodStatusAsync(ImportApiFixture.September, PeriodStatus.Locked);
+        try
+        {
+            await ImportSampleAsync();
+        }
+        finally
+        {
+            await api.SetPeriodStatusAsync(ImportApiFixture.September, PeriodStatus.Open);
+        }
+    }
+
+    private async Task ImportSampleAsync()
+    {
         var sample = SampleFiles.Read(SampleFiles.Transactions);
 
         var result = await api.PostFileAsync(Url, sample, Admin, "06_Giao_dich.xlsx");
@@ -155,7 +165,7 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
         var file = Transactions(
             Tx(realDate, new DateTime(2026, 10, 5), "NV001", "DEPOSIT", 15000000m),
             Tx(textDate, "05/10/2026", "NV001", "DEPOSIT", "15.000.000"),
-            Tx(dayFirst, "10/05/2026", "NV001", "DEPOSIT", "1"),
+            Tx(dayFirst, "09/10/2026", "NV001", "DEPOSIT", "1"),
             Tx(commaAmount, "2026-10-05", "NV001", "DEPOSIT", "15,000,000"),
             Tx(badAmount, "05/10/2026", "NV001", "DEPOSIT", "abc"),
             Tx(badDate, "31/02/2026", "NV001", "DEPOSIT", 1m));
@@ -166,7 +176,8 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
         Assert.Equal(4, result.Data.GetProperty("importedRows").GetInt32());
         Assert.Equal(new DateOnly(2026, 10, 5), (await StoredAsync(realDate))!.TransactionDate);
         Assert.Equal(new DateOnly(2026, 10, 5), (await StoredAsync(textDate))!.TransactionDate);
-        Assert.Equal(new DateOnly(2026, 5, 10), (await StoredAsync(dayFirst))!.TransactionDate); // dd/MM, never MM/dd
+        // dd/MM, never MM/dd (10/05 became 09/10: May is past its auto-lock on the business date, N21).
+        Assert.Equal(new DateOnly(2026, 10, 9), (await StoredAsync(dayFirst))!.TransactionDate);
         Assert.Equal(15000000m, (await StoredAsync(textDate))!.Amount);
         Assert.Equal(15000000m, (await StoredAsync(commaAmount))!.Amount);
         var errors = Errors(result);
@@ -174,38 +185,64 @@ public sealed class TransactionImportIntegrationTests(ImportApiFixture api) : IC
         Assert.All(errors, e => Assert.Equal("INVALID_VALUE", e.GetProperty("code").GetString()));
     }
 
-    // B8: a row is rejected when ANY month, quarter or year containing its date is LOCKED or CLOSED
+    // B8: a row is rejected when ANY month, quarter or year containing its date is LOCKED or CLOSED. The seeded
+    // October 2026 < Q4 < 2026 are used; September (Q3) is outside the month and the quarter.
     [ImportIntegrationTheory]
-    [InlineData(PeriodType.Month, PeriodStatus.Locked, true, 2041)]
-    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, true, 2042)]
-    [InlineData(PeriodType.Year, PeriodStatus.Locked, true, 2043)]
-    [InlineData(PeriodType.Month, PeriodStatus.Closed, true, 2044)]
-    [InlineData(PeriodType.Year, PeriodStatus.Closed, true, 2045)]
-    [InlineData(PeriodType.Quarter, PeriodStatus.InReview, false, 2046)]
-    [InlineData(PeriodType.Month, PeriodStatus.Open, false, 2047)]
-    public async Task B8_PeriodLock_EachPeriodTypeBlocksRowsInsideIt(PeriodType lockedType, PeriodStatus status, bool rejected, int year)
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, true)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, true)]
+    [InlineData(PeriodType.Year, PeriodStatus.Locked, true)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, true)]
+    [InlineData(PeriodType.Year, PeriodStatus.Closed, true)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.InReview, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Open, false)]
+    public async Task B8_PeriodLock_EachPeriodTypeBlocksRowsInsideIt(PeriodType lockedType, PeriodStatus status, bool rejected)
     {
-        // Each case owns a year that no other test or the seed uses.
-        var yearId = await api.AddPeriodAsync(PeriodType.Year, new DateOnly(year, 1, 1), new DateOnly(year, 12, 31),
-            lockedType == PeriodType.Year ? status : PeriodStatus.Open);
-        var quarterId = await api.AddPeriodAsync(PeriodType.Quarter, new DateOnly(year, 1, 1), new DateOnly(year, 3, 31),
-            lockedType == PeriodType.Quarter ? status : PeriodStatus.Open, yearId);
-        await api.AddPeriodAsync(PeriodType.Month, new DateOnly(year, 1, 1), new DateOnly(year, 1, 31),
-            lockedType == PeriodType.Month ? status : PeriodStatus.Open, quarterId);
+        var periodId = lockedType switch
+        {
+            PeriodType.Month => ImportApiFixture.October,
+            PeriodType.Quarter => ImportApiFixture.Q4,
+            _ => ImportApiFixture.Year2026,
+        };
         var inside = NewCode("I");
         var outsideQuarter = NewCode("O");
+        await api.SetPeriodStatusAsync(periodId, status);
+        try
+        {
+            var result = await api.PostFileAsync(Url, Transactions(
+                Tx(inside, "15/10/2026", "NV001", "DEPOSIT", 1m),
+                Tx(outsideQuarter, "15/09/2026", "NV001", "DEPOSIT", 1m)), Admin);
 
-        var result = await api.PostFileAsync(Url, Transactions(
-            Tx(inside, $"15/01/{year}", "NV001", "DEPOSIT", 1m),
-            Tx(outsideQuarter, $"15/07/{year}", "NV001", "DEPOSIT", 1m)), Admin);
+            api.AssertStatus(result, HttpStatusCode.Created);
+            var errors = Errors(result);
+            Assert.Equal(rejected, errors.Any(e => e.GetProperty("row").GetInt32() == 2 && e.GetProperty("code").GetString() == "PERIOD_LOCKED"));
+            Assert.Equal(!rejected, await StoredAsync(inside) is not null);
+            // September is outside the month and quarter; only a locked/closed year also covers it.
+            var yearBlocks = lockedType == PeriodType.Year && rejected;
+            Assert.Equal(!yearBlocks, await StoredAsync(outsideQuarter) is not null);
+        }
+        finally
+        {
+            await api.SetPeriodStatusAsync(periodId, PeriodStatus.Open);
+        }
+    }
+
+    // N21: August 2026 is past its autoLockAt on the business date (31/08 + 60 days < 31/10). Even reopened, its row is
+    // refused with PERIOD_LOCKED, nothing is stored, and the period ends up locked by the system.
+    [ImportIntegrationFact]
+    public async Task B8b_OverduePeriodStillOpen_RejectsTheRow_AndStoresNothing()
+    {
+        var august = await api.QueryAsync(db => db.EvaluationPeriods
+            .Where(p => p.PeriodType == PeriodType.Month && p.StartDate == new DateOnly(2026, 8, 1)).Select(p => p.Id).SingleAsync());
+        await api.SetPeriodStatusAsync(august, PeriodStatus.Open);
+        var code = NewCode("D");
+
+        var result = await api.PostFileAsync(Url, Transactions(Tx(code, "15/08/2026", "NV001", "DEPOSIT", 1m)), Admin);
 
         api.AssertStatus(result, HttpStatusCode.Created);
-        var errors = Errors(result);
-        Assert.Equal(rejected, errors.Any(e => e.GetProperty("row").GetInt32() == 2 && e.GetProperty("code").GetString() == "PERIOD_LOCKED"));
-        Assert.Equal(!rejected, await StoredAsync(inside) is not null);
-        // July is outside the month and quarter; only a locked/closed year also covers it.
-        var yearBlocks = lockedType == PeriodType.Year && rejected;
-        Assert.Equal(!yearBlocks, await StoredAsync(outsideQuarter) is not null);
+        Assert.Equal(0, result.Data.GetProperty("importedRows").GetInt32());
+        Assert.Equal("PERIOD_LOCKED", Assert.Single(Errors(result)).GetProperty("code").GetString());
+        Assert.Null(await StoredAsync(code));
+        Assert.Equal(PeriodStatus.Locked, await api.QueryAsync(db => db.EvaluationPeriods.Where(p => p.Id == august).Select(p => p.Status).SingleAsync()));
     }
 
     // B9

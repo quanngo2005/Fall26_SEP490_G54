@@ -21,7 +21,7 @@ public sealed class EmployeePeriodServiceTests
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
         var db = new AppDbContext(options);
-        return new EmployeePeriodService(new UnitOfWork(db), new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(), new RecordingNotifier());
+        return new EmployeePeriodService(new UnitOfWork(db), new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(), new RecordingNotifier(), new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
     }
 
     [Theory]
