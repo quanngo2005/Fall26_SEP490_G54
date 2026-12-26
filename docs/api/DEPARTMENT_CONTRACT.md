@@ -345,7 +345,7 @@ Field definitions:
   either is `null`), `weight` (the effective weight of the KPI in its group, in %), `score` (= `achievementPercent × weight / 100`,
   rounded to 2 decimals, `null` without `achievementPercent`) and `previousScore` (same formula on `previousAchievementPercent`, `null` without it) and `campaignActualValue` (BR-26): the part of `actualValue` that came from campaign
   work, i.e. the sum of `work_result_item.raw_value` of `VALID` verified results whose work has a `business_campaign_id` and whose progress date lies within that campaign's dates,
-  linked to the same progress rows. Only defined for `SUM` KPIs (`null` for `AVG`/`RATIO`/`NO_AGGREGATION` and when
+  linked to the same progress rows, plus the new-customer credits of those rows matched to a campaign (`CAMPAIGN_CONTRACT.md` §3.2). Only defined for `SUM` KPIs (`null` for `AVG`/`RATIO`/`NO_AGGREGATION` and when
   `actualValue` is `null`). BAU = `actualValue - campaignActualValue`.
 - `performance.trend`: up to `PerfTrendPeriodCount` periods of the selected `periodType` ending with the selected one
   (`startDate` not after it), oldest first; `average` as above per period, `null` when nobody is scored. Empty without `period`.

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Campaign;
@@ -134,6 +135,16 @@ public sealed partial class CampaignService
             .Where(x => x.CampaignId != null && ids.Contains(x.CampaignId.Value))
             .ToListAsync(cancellationToken);
 
+        // A new-customer KPI is credited by the CIF event, never by the Work, so its results are read from the credits.
+        var cifCredits = new List<CampaignCifCredit>();
+        if (kpiOf.Values.Any(k => k.CreditedFromCifEvent))
+        {
+            var from = campaigns.Min(c => c.StartDate);
+            var to = campaigns.Max(c => c.EndDate);
+            cifCredits = await CampaignCifCreditReader.LoadAsync(
+                db, db.CustomerKpiCredits.Where(c => c.ProgressDate >= from && c.ProgressDate <= to), cancellationToken);
+        }
+
         return campaigns.ToDictionary(c => c.Id, c =>
         {
             var kpi = kpiOf.GetValueOrDefault(c.Id);
@@ -145,7 +156,8 @@ public sealed partial class CampaignService
                     : actualItems
                         .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id
                             && x.ProgressDate >= c.StartDate && x.ProgressDate <= c.EndDate)
-                        .Sum(x => x.RawValue),
+                        .Sum(x => x.RawValue)
+                        + cifCredits.Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id).Sum(x => x.Value),
                 c.Total,
                 c.Handled,
                 c.Closed,
@@ -176,7 +188,8 @@ public sealed partial class CampaignService
                 .Select(k => new
                 {
                     k.WorkTypeId,
-                    Kpi = new CampaignKpi(k.KpiDefinitionId, k.KpiDefinition.Code, k.KpiDefinition.Name, k.KpiDefinition.Unit),
+                    Kpi = new CampaignKpi(k.KpiDefinitionId, k.KpiDefinition.Code, k.KpiDefinition.Name, k.KpiDefinition.Unit,
+                        k.KpiDefinition.CreditedFromCifEvent),
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(k => k.WorkTypeId)
@@ -195,7 +208,7 @@ public sealed partial class CampaignService
         return result;
     }
 
-    private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit);
+    private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit, bool CreditedFromCifEvent);
 
     private sealed record CampaignFigures(
         CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified)

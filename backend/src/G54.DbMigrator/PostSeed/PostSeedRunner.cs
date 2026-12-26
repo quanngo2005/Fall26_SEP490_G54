@@ -167,7 +167,15 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
     /// A CIF that already holds a credit is skipped, so a rerun or a resumed run adds nothing. Any pending result stops the
     /// seed: the 2026 evaluations are built only after every credit is recorded.
     /// </summary>
-    public Task<int> RecordCifOpeningsAsync(CancellationToken cancellationToken = default) => RecordCifOpeningsAsync(CifOpeningSql, cancellationToken);
+    public async Task<int> RecordCifOpeningsAsync(CancellationToken cancellationToken = default)
+    {
+        var recorded = await RecordCifOpeningsAsync(CifOpeningSql, cancellationToken);
+        await using var scope = services.CreateAsyncScope();
+        // sql-reviewed: compile-time constant SQL without parameters
+        var listed = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync(CampaignOpeningSql, cancellationToken);
+        Console.WriteLine($"Post-seed CIF events: {listed} new customers listed in the campaigns of their quarter.");
+        return recorded;
+    }
 
     /// <param name="openingSql">Constant query giving the CIFs to credit as <see cref="CifOpening"/> rows.</param>
     internal async Task<int> RecordCifOpeningsAsync(string openingSql, CancellationToken cancellationToken)
@@ -240,6 +248,31 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
           AND NOT EXISTS (SELECT 1 FROM customer c JOIN customer_kpi_credit k ON k.customer_id = c.id AND k.status = 'RECORDED'
                           WHERE c.cif = f.cif)
         ORDER BY f.progress_date, f.cif
+        """;
+
+    /// <summary>
+    /// The new customers Trụ sở and Hàng Đậu opened in the last quarter of 2026 are customers of that quarter's campaign,
+    /// CLOSED by the RM who holds the credit. It runs after the credits, so it cannot change them. The account opening is
+    /// linked as the customer's Work but does not join the campaign: its product is not the campaign's.
+    /// </summary>
+    private const string CampaignOpeningSql = """
+        INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_name, assignee_employee_id, assigned_at,
+                                       contact_status, call_answered, closed_work_type_id, work_id, updated_at, updated_by)
+        SELECT DISTINCT ON (c.cif) md5('ms-campaign-customer:' || w.code)::uuid, b.id, c.cif, w.customer_name, k.employee_id, w.assigned_at,
+               'CLOSED', TRUE, cwt.work_type_id, w.id,
+               GREATEST(w.assigned_at, k.progress_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '17 hours'), a.id
+        FROM customer_kpi_credit k
+        JOIN customer c ON c.id = k.customer_id
+        JOIN business_campaign b ON b.code IN ('CMP-HN-TS-2026Q4', 'CMP-HN-HD-2026Q4') AND k.progress_date BETWEEN b.start_date AND b.end_date
+        JOIN participant p ON p.business_campaign_id = b.id AND p.employee_id = k.employee_id
+        JOIN campaign_work_type cwt ON cwt.business_campaign_id = b.id
+        JOIN work w ON w.customer_cif = c.cif AND w.assignee_employee_id = k.employee_id AND w.status IN ('VERIFIED', 'DONE')
+        JOIN work_type t ON t.id = w.work_type_id AND t.code = 'WT_ACCOUNT_OPEN'
+        LEFT JOIN account a ON a.employee_id = k.employee_id
+        WHERE k.status = 'RECORDED' AND c.creation_event_source = 'SEED_CORE_CIF'
+          AND (w.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN b.start_date AND k.progress_date
+        ORDER BY c.cif, w.assigned_at, w.id
+        ON CONFLICT DO NOTHING
         """;
 
     private static int Rank(WorkStatus status, string key)

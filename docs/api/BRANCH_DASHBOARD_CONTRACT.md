@@ -71,7 +71,7 @@ Each `campaigns.items[]` row gains:
 | `paceGap` | number | `progressPercent - timeElapsedPercent`, rounded to 1 decimal. Negative = behind schedule. |
 | `kpiCode`, `kpiName`, `targetUnit` | string \| null | The KPI the campaign's work types are measured by (`work_type_kpi` effective today, required first, then earliest). `null` unless every work type of the campaign maps to the **same** KPI. |
 | `targetValue` | number \| null | The campaign's own target; without one, the sum of `work.target_value` of its works, `null` when `kpiName` is `null` or no work has a target. |
-| `actualValue` | number \| null | Sum of `work_result_item.raw_value` of `VALID` verified results of the campaign's works for that KPI whose `actual_progress.progress_date` lies within the campaign's `startDate`–`endDate`; `null` when `kpiName` is `null`. |
+| `actualValue` | number \| null | Sum of `work_result_item.raw_value` of `VALID` verified results of the campaign's works for that KPI whose `actual_progress.progress_date` lies within the campaign's `startDate`–`endDate`, plus, for a KPI credited from CIF events (`KPI_NEW_CUST`), the credits matched to the campaign (`CAMPAIGN_CONTRACT.md` §3.2); `null` when `kpiName` is `null`. |
 
 `metrics` gains `slowCampaignCount`: campaigns matching the request's filters (all pages, not just the current one) that are `RUNNING` and whose
 `paceGap < 0`. The client shows `slowCampaignCount / campaigns.totalCount` on the "Campaign chậm tiến độ" card, after

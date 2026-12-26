@@ -161,7 +161,8 @@ internal static class KpiUnitRowReader
     /// <summary>
     /// Sum of the raw values that VALID verified results of campaign work added to the progress rows counted in the
     /// KPI actual (same KPI, period and subtree filters), by KPI. A verified result reaches its work through the
-    /// verification's submission or through the matched transaction.
+    /// verification's submission or through the matched transaction. New-customer credits have no work and are added from
+    /// <see cref="CampaignCifCreditReader"/>.
     /// </summary>
     private static async Task<Dictionary<Guid, decimal>> LoadCampaignActualsAsync(
         AppDbContext db,
@@ -173,7 +174,7 @@ internal static class KpiUnitRowReader
             return [];
         }
 
-        return await db.WorkResultItems.AsNoTracking()
+        var actuals = await db.WorkResultItems.AsNoTracking()
             .Where(i => i.VerifiedWorkResult.Status == VerifiedResultStatus.Valid
                 && i.ActualProgress.Status == ActualProgressStatus.Valid
                 && progressIds.Contains(i.ActualProgressId)
@@ -186,6 +187,14 @@ internal static class KpiUnitRowReader
             .GroupBy(i => i.ActualProgress.TargetAssignment.KpiDefinitionId)
             .Select(g => new { KpiDefinitionId = g.Key, Value = g.Sum(i => i.RawValue) })
             .ToDictionaryAsync(x => x.KpiDefinitionId, x => x.Value, cancellationToken);
+        var cifCredits = await CampaignCifCreditReader.LoadAsync(
+            db, db.CustomerKpiCredits.Where(c => progressIds.Contains(c.ActualProgressId)), cancellationToken);
+        foreach (var credit in cifCredits)
+        {
+            actuals[credit.KpiDefinitionId] = actuals.GetValueOrDefault(credit.KpiDefinitionId) + credit.Value;
+        }
+
+        return actuals;
     }
 
     private static decimal? AggregateActual(KpiAggregationType type, string unit, IReadOnlyCollection<KpiActualRow> rows)

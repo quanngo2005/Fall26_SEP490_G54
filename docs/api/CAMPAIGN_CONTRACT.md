@@ -209,6 +209,11 @@ rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` w
 - `targetValue`: the campaign's own target; when it has none, the sum of `work.target_value` of its works (`null` when no
   work has one or the campaign has no KPI). `actualValue`: see `BRANCH_DASHBOARD_CONTRACT.md` section 3.
   `kpiName` / `targetUnit` name the KPI both are measured by.
+- **New customers.** `KPI_NEW_CUST` is credited by the CIF opening, not by Work. Each `RECORDED` credit counts for at most
+  one campaign: the one whose customer has the same CIF, is assigned to the credited employee, was assigned no later than
+  the opening day (UTC+7), and whose `startDate`–`endDate` contains that day. With several, the latest assignment wins. A
+  reversed credit no longer counts. Reading only: no KPI is written. The branch dashboard and the department report
+  (`campaignActualValue`) use the same rule.
 
 ---
 

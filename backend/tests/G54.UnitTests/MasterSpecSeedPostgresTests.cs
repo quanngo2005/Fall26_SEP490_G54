@@ -929,8 +929,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
     [PostgresFact]
     public async Task TheCampaignsHaveTargetsUnassignedCustomersAndTheVerifiedResultsOfTheirQuarter()
     {
-        // Campaign|target|customers|unassigned|closed. The attached results are the only CLOSED customers here: the leads of
-        // January 2027 are closed by the post-seed, which this fixture does not run.
+        // Campaign|target|customers|unassigned|closed. The attached results and the credited CIF openings are the only CLOSED
+        // customers here: the leads of January 2027 are closed by the demo-month step, which this fixture does not run.
         var campaigns = await QueryAsync("""
             SELECT b.code || '|' || trim_scale(b.target_value) || '|' || count(c.id) || '|' || count(c.id) FILTER (WHERE c.assignee_employee_id IS NULL)
                    || '|' || count(c.id) FILTER (WHERE c.contact_status = 'CLOSED')
@@ -941,10 +941,21 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
             SELECT 'attached ' || w.code FROM campaign_customer c
             JOIN business_campaign b ON b.id = c.business_campaign_id AND b.code LIKE '%2026Q4'
             JOIN work w ON w.id = c.work_id
-            WHERE c.contact_status = 'CLOSED'
+            WHERE c.contact_status = 'CLOSED' AND b.code NOT IN ('CMP-HN-TS-2026Q4', 'CMP-HN-HD-2026Q4')
               AND (w.status NOT IN ('VERIFIED', 'DONE') OR w.business_campaign_id <> b.id OR w.assignee_employee_id <> c.assignee_employee_id
                    OR NOT EXISTS (SELECT 1 FROM participant p WHERE p.business_campaign_id = b.id AND p.employee_id = w.assignee_employee_id)
                    OR NOT EXISTS (SELECT 1 FROM campaign_work_type t WHERE t.business_campaign_id = b.id AND t.work_type_id = w.work_type_id))
+            -- Trụ sở and Hàng Đậu are measured by KPI_NEW_CUST: each CLOSED customer is a credit of its RM, and the account
+            -- opening linked to it stays outside the campaign.
+            UNION ALL SELECT 'credited ' || c.customer_cif FROM campaign_customer c
+            JOIN business_campaign b ON b.id = c.business_campaign_id AND b.code IN ('CMP-HN-TS-2026Q4', 'CMP-HN-HD-2026Q4')
+            JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'CLOSED'
+              AND (w.status NOT IN ('VERIFIED', 'DONE') OR w.business_campaign_id IS NOT NULL OR w.assignee_employee_id <> c.assignee_employee_id
+                   OR NOT EXISTS (SELECT 1 FROM customer u JOIN customer_kpi_credit k ON k.customer_id = u.id AND k.status = 'RECORDED'
+                                  WHERE u.cif = c.customer_cif AND k.employee_id = c.assignee_employee_id
+                                    AND k.progress_date BETWEEN b.start_date AND b.end_date
+                                    AND k.progress_date >= (c.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))
             UNION ALL SELECT 'unassigned ' || c.id FROM campaign_customer c
             WHERE c.assignee_employee_id IS NULL AND (c.work_id IS NOT NULL OR c.assigned_at IS NOT NULL OR c.contact_status <> 'NOT_CONTACTED')
             UNION ALL SELECT 'still running ' || code FROM business_campaign WHERE status = 'RUNNING' AND end_date < DATE '2027-01-18'
@@ -952,8 +963,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
 
         Assert.Equal(
             ["CMP-HN-CB-2026Q4|320|955|0|282", "CMP-HN-CB-2027Q1|40|652|565|0", "CMP-HN-CL-2026Q4|5200000000|226|0|37",
-             "CMP-HN-CL-2027Q1|600000000|55|33|0", "CMP-HN-HD-2026Q4|150|247|0|0", "CMP-HN-HD-2027Q1|40|74|38|0",
-             "CMP-HN-TS-2026Q4|320|726|0|0", "CMP-HN-TS-2027Q1|60|706|610|0"],
+             "CMP-HN-CL-2027Q1|600000000|55|33|0", "CMP-HN-HD-2026Q4|150|376|0|129", "CMP-HN-HD-2027Q1|40|74|38|0",
+             "CMP-HN-TS-2026Q4|320|925|0|199", "CMP-HN-TS-2027Q1|60|706|610|0"],
             campaigns);
         Assert.Empty(wrong);
     }
