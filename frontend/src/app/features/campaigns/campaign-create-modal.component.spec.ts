@@ -353,6 +353,13 @@ describe('CampaignCreateModalComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Chỉ tiêu phải lớn hơn 0');
   });
 
+  it('says so when the work types cannot be loaded', async () => {
+    workTypes.list.and.returnValue(throwError(() => new Error('500')));
+    const fixture = await open();
+
+    expect(fixture.nativeElement.textContent).toContain('Không tải được dữ liệu chiến dịch');
+  });
+
   it('says so when the employees cannot be loaded', async () => {
     employees.list.and.returnValue(throwError(() => new Error('500')));
     const fixture = await open();

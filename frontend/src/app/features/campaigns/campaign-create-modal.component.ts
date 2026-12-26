@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, debounceTime, EMPTY, startWith, Subject, switchMap } from 'rxjs';
+import { catchError, debounceTime, EMPTY, Observable, startWith, Subject, switchMap } from 'rxjs';
 import { CampaignDetail, CampaignObjective } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
 import { EmployeeDepartmentOption, EmployeeDetail } from '../../core/employee.models';
@@ -104,14 +104,14 @@ export class CampaignCreateModalComponent extends LocalizedComponent implements 
     this.campaigns
       .objectives()
       .pipe(
-        catchError(() => EMPTY),
+        catchError(() => this.loadFailed()),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((objectives) => this.objectives.set(objectives));
     this.workTypeApi
       .list({ pageSize: 100 })
       .pipe(
-        catchError(() => EMPTY),
+        catchError(() => this.loadFailed()),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((page) =>
@@ -120,7 +120,7 @@ export class CampaignCreateModalComponent extends LocalizedComponent implements 
     this.employees
       .departments()
       .pipe(
-        catchError(() => EMPTY),
+        catchError(() => this.loadFailed()),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((departments) => this.departments.set(departments));
@@ -170,6 +170,11 @@ export class CampaignCreateModalComponent extends LocalizedComponent implements 
 
   protected close(): void {
     if (!this.saving()) this.closed.emit();
+  }
+
+  private loadFailed(): Observable<never> {
+    this.error.set(this.localization.campaign.loadFailed);
+    return EMPTY;
   }
 
   protected onEmployeeFilter(): void {
