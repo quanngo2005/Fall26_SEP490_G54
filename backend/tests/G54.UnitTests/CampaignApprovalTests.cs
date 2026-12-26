@@ -164,7 +164,12 @@ public sealed class CampaignApprovalTests
         var kpi = new KpiDefinition { Id = Guid.NewGuid(), KpiGroupId = Guid.NewGuid(), Code = "KPI-READY", Name = "KPI", Unit = "TK", AggregationType = KpiAggregationType.Sum };
         var period = new EvaluationPeriod
         {
-            Id = Guid.NewGuid(), Code = "PLAN", Name = "PLAN", PeriodType = PeriodType.Year, StartDate = campaign.StartDate, EndDate = campaign.EndDate,
+            Id = Guid.NewGuid(),
+            Code = "PLAN",
+            Name = "PLAN",
+            PeriodType = PeriodType.Year,
+            StartDate = campaign.StartDate,
+            EndDate = campaign.EndDate,
         };
         campaign.TargetValue = 60;
         db.KpiGroups.Add(new KpiGroup { Id = kpi.KpiGroupId, Code = "G", Name = "G" });
@@ -175,8 +180,16 @@ public sealed class CampaignApprovalTests
         db.Participants.Add(new Participant { Id = Guid.NewGuid(), BusinessCampaignId = campaign.Id, EmployeeId = participant.Id });
         db.TargetAssignments.Add(new TargetAssignment
         {
-            Id = Guid.NewGuid(), KpiDefinitionId = kpi.Id, EmployeeId = participant.Id, EvaluationPeriodId = period.Id, Version = 1, TargetValue = 10,
-            Status = TargetAssignmentStatus.Active, EffectiveFrom = campaign.StartDate, CreatedAt = DateTimeOffset.UtcNow, ApprovedAt = DateTimeOffset.UtcNow.AddMinutes(1),
+            Id = Guid.NewGuid(),
+            KpiDefinitionId = kpi.Id,
+            EmployeeId = participant.Id,
+            EvaluationPeriodId = period.Id,
+            Version = 1,
+            TargetValue = 10,
+            Status = TargetAssignmentStatus.Active,
+            EffectiveFrom = campaign.StartDate,
+            CreatedAt = DateTimeOffset.UtcNow,
+            ApprovedAt = DateTimeOffset.UtcNow.AddMinutes(1),
         });
         await db.SaveChangesAsync();
     }
@@ -187,18 +200,35 @@ public sealed class CampaignApprovalTests
         var position = new JobPosition { Id = Guid.NewGuid(), Code = "SALES", Title = "RM", Status = RecordStatus.Active };
         var people = Enumerable.Range(1, 3).Select(n => $"E{n}").Select(code => new Employee
         {
-            Id = Guid.NewGuid(), EmployeeCode = code, FullName = $"Name {code}", Email = $"{code}@g54.test",
-            DepartmentId = department.Id, JobPositionId = position.Id, Status = EmployeeStatus.Active,
+            Id = Guid.NewGuid(),
+            EmployeeCode = code,
+            FullName = $"Name {code}",
+            Email = $"{code}@g54.test",
+            DepartmentId = department.Id,
+            JobPositionId = position.Id,
+            Status = EmployeeStatus.Active,
         }).ToArray();
         var workType = new WorkType { Id = Guid.NewGuid(), Code = "WT", Name = "WT", Status = RecordStatus.Active };
         var objective = new BusinessObjective
         {
-            Id = Guid.NewGuid(), Code = "O", Name = "O", StartDate = new DateOnly(2027, 1, 1), EndDate = new DateOnly(2027, 12, 31), Status = BusinessObjectiveStatus.Active,
+            Id = Guid.NewGuid(),
+            Code = "O",
+            Name = "O",
+            StartDate = new DateOnly(2027, 1, 1),
+            EndDate = new DateOnly(2027, 12, 31),
+            Status = BusinessObjectiveStatus.Active,
         };
         var campaign = new BusinessCampaign
         {
-            Id = Guid.NewGuid(), BusinessObjectiveId = objective.Id, Code = "CMP-2027-001", Name = "Plan", CreatedBy = people[0].Id, OwnerDepartmentId = department.Id,
-            StartDate = new DateOnly(2027, 1, 5), EndDate = new DateOnly(2027, 3, 31), Status = BusinessCampaignStatus.Planned,
+            Id = Guid.NewGuid(),
+            BusinessObjectiveId = objective.Id,
+            Code = "CMP-2027-001",
+            Name = "Plan",
+            CreatedBy = people[0].Id,
+            OwnerDepartmentId = department.Id,
+            StartDate = new DateOnly(2027, 1, 5),
+            EndDate = new DateOnly(2027, 3, 31),
+            Status = BusinessCampaignStatus.Planned,
         };
         db.AddRange(department, position, workType, objective);
         db.AddRange(people);
