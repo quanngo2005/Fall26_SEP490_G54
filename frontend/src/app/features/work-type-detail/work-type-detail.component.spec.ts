@@ -30,6 +30,8 @@ const workType: WorkTypeDetail = {
       multiplier: 1,
       effectiveFrom: '2026-01-01',
       effectiveTo: null,
+      unit: 'TK',
+      aggregationType: 'SUM',
     },
     {
       kpiDefinitionId: 'k2',
@@ -39,6 +41,8 @@ const workType: WorkTypeDetail = {
       multiplier: 1,
       effectiveFrom: '2020-01-01',
       effectiveTo: '2020-12-31',
+      unit: 'TK',
+      aggregationType: 'SUM',
     },
   ],
 };

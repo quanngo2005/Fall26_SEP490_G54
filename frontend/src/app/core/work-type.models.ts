@@ -12,6 +12,8 @@ export interface WorkTypeKpiDetail {
   effectiveFrom: string;
   /** Date-only, YYYY-MM-DD; null means no end date. */
   effectiveTo: string | null;
+  unit: string;
+  aggregationType: 'SUM' | 'RATIO' | 'AVG' | 'NO_AGGREGATION' | 'BALANCE';
 }
 
 export interface WorkTypePosition {

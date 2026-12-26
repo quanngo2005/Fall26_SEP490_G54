@@ -14,7 +14,7 @@ import { AppDatePipe } from '../../shared/pipes';
 import { CampaignBatchModalComponent } from './campaign-batch-modal.component';
 import { CampaignCustomersTabComponent } from './campaign-customers-tab.component';
 import { CampaignLifecycleModalComponent } from './campaign-lifecycle-modal.component';
-import { statusBadgeClass, worksProgress } from './campaign.utils';
+import { fillTemplate, kpiFigures, statusBadgeClass, worksProgress } from './campaign.utils';
 
 type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
 
@@ -61,6 +61,12 @@ export class CampaignDetailComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    const createdCode = this.routeState.value('createdCode');
+    if (createdCode) {
+      this.notice.set(
+        fillTemplate(this.localization.campaign.detail.created, { code: createdCode }),
+      );
+    }
     this.routeState
       .watch('campaignId')
       .pipe(
@@ -101,9 +107,22 @@ export class CampaignDetailComponent extends LocalizedComponent {
     return Math.ceil((end - Date.now()) / DAY_MS);
   }
 
-  protected initials(fullName: string): string {
-    return (fullName.trim().split(/\s+/).pop() ?? '').charAt(0).toUpperCase();
+  /** Whole points the progress is ahead of (or, negative, behind) the elapsed time. */
+  protected paceGap({ metrics }: CampaignDetail): number {
+    return Math.round(metrics.progressPercent - metrics.timeElapsedPercent);
   }
+
+  protected paceText(gap: number): string {
+    const text = this.localization.campaign.detail;
+    if (gap === 0) return text.paceOn;
+    return fillTemplate(gap < 0 ? text.paceSlow : text.paceFast, { points: Math.abs(gap) });
+  }
+
+  protected figures(campaign: CampaignDetail, ...values: (number | null)[]) {
+    return kpiFigures(this.i18n, campaign.targetUnit, ...values);
+  }
+
+  protected fill = fillTemplate;
 
   protected back(): void {
     void this.router.navigate(['/campaigns']);

@@ -7,8 +7,9 @@
 -- * Dates come from bpms.business_date (DatabaseSeeder sets it, default 2027-01-18); nothing happens on or after it and
 --   nothing happens before an RM's hire date. Values come from md5 of a stable business key and bpms.random_seed (D16).
 -- * Only states the services produce without a ledger are written: NOT_CONTACTED/CALLED/APPOINTMENT_SET/MET with the lead
---   Work NEW/IN_PROGRESS, and lead Works CANCELLED when a campaign is completed (CampaignService.CompleteAsync).
---   CLOSED (conversion with transaction codes), submissions, verification and ledger go through
+--   Work NEW/IN_PROGRESS, and lead Works CANCELLED when a campaign is completed (CampaignService.CompleteAsync). The only
+--   CLOSED customers written here are the ones of a Work file 03 already verified.
+--   CLOSED of a lead (conversion with transaction codes), submissions, verification and ledger go through
 --   WorkTransactionService/RecordImportedAsync and are not inserted here (D11) - reported as BLOCKED.
 -- * No phone, address or other PII is stored for customers (Spec 05).
 
@@ -60,7 +61,7 @@ FROM (
     FROM (VALUES ('CN-HN-TS', 'TS', 'NV011', 'WT_NEW_CUSTOMER', 'Phát triển khách hàng mới'),
                  ('CN-HN-PGD-CB', 'CB', 'NV018', 'WT_ACCOUNT_OPEN', 'Mở tài khoản thanh toán'),
                  ('CN-HN-PGD-CL', 'CL', 'NV015', 'WT_DEPOSIT', 'Tăng trưởng tiền gửi thanh toán'),
-                 ('CN-HN-PGD-HD', 'HD', 'NV031', 'WT_NEW_CUSTOMER', 'Khách hàng mới khu vực Hoàng Diệu')
+                 ('CN-HN-PGD-HD', 'HD', 'NV031', 'WT_NEW_CUSTOMER', 'Khách hàng mới khu vực Hàng Đậu')
          ) AS d(dept_code, short, manager_code, work_type_code, theme)
     CROSS JOIN generate_series(2025, 2027) AS y
     CROSS JOIN generate_series(1, 4) AS q
@@ -90,6 +91,13 @@ WHERE c.start_date < cfg.business_date
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status
 WHERE business_campaign.status = 'RUNNING' AND EXCLUDED.status = 'COMPLETED';
 
+-- The targets of the last two quarters, in the unit of each campaign's KPI (customers, accounts, VND).
+UPDATE business_campaign bc SET target_value = t.target_value
+FROM (VALUES ('CMP-HN-TS-2026Q4', 320), ('CMP-HN-CB-2026Q4', 320), ('CMP-HN-CL-2026Q4', 5200000000), ('CMP-HN-HD-2026Q4', 150),
+             ('CMP-HN-TS-2027Q1', 60), ('CMP-HN-CB-2027Q1', 40), ('CMP-HN-CL-2027Q1', 600000000), ('CMP-HN-HD-2027Q1', 40)
+     ) AS t(code, target_value)
+WHERE bc.code = t.code AND bc.target_value IS NULL;
+
 -- Rolling migrations back past 20261124050823_CampaignLeadWorks drops business_campaign.created_by and the Up re-adds it
 -- empty; restore the creator of this seed's own campaigns (same id and code) so lead Works keep a creator.
 UPDATE business_campaign bc SET created_by = m.id
@@ -113,10 +121,9 @@ ON CONFLICT DO NOTHING;
 
 -- Lead slots: per campaign, RM and month, Spec 05 base × Spec 08 volume factor × share of the month the RM could work
 -- (campaign window, hire date), ±10% deterministic variation. Assigned on a working day, 08:30-16:30.
--- Slots are laid out over the whole campaign window and only then cut at the business date, so a slot keeps its day,
--- customer and Work code when the business date moves forward (N-01).
+-- Slots are laid out over the whole campaign window and only then cut at the business date (ms17_list below), so a
+-- slot keeps its day, customer and Work code when the business date moves forward (N-01).
 CREATE TEMP TABLE ms17_slot ON COMMIT DROP AS
-SELECT * FROM (
 WITH month_window AS (
     SELECT c.id AS campaign_id, c.code, c.start_date AS campaign_start, r.*, m::date AS month_start,
            GREATEST(m::date, c.start_date, COALESCE(r.hire_date, c.start_date)) AS from_day,
@@ -146,18 +153,15 @@ SELECT p.campaign_id, p.code AS campaign_code, p.campaign_start, p.rm_code, p.rm
         + time '08:30' + make_interval(mins => abs(hashtext('min' || p.slot_key || p.random_seed)) % 480)) AT TIME ZONE 'Asia/Ho_Chi_Minh' AS assigned_at,
        abs(hashtext('kind' || p.slot_key || p.random_seed)) % 22 < 4 AS cross_sell,
        abs(hashtext('funnel' || p.slot_key || p.random_seed)) % 1000 AS funnel
-FROM picked p
-) slot
-WHERE (slot.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < (SELECT business_date FROM ms17_cfg);
+FROM picked p;
 
--- A slot before the RM's hire date, on/after the business date or before the campaign start is a seed bug.
+-- A slot before the RM's hire date or before the campaign start is a seed bug.
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM ms17_slot s JOIN ms17_rm r ON r.rm_code = s.rm_code CROSS JOIN ms17_cfg cfg
+    IF EXISTS (SELECT 1 FROM ms17_slot s JOIN ms17_rm r ON r.rm_code = s.rm_code
                WHERE (s.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < COALESCE(r.hire_date, s.campaign_start)
-                  OR (s.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= cfg.business_date
                   OR (s.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date < s.campaign_start) THEN
-        RAISE EXCEPTION 'File 07: a lead slot falls outside hire date / campaign / business date';
+        RAISE EXCEPTION 'File 07: a lead slot falls outside hire date / campaign';
     END IF;
 END $$;
 
@@ -179,6 +183,12 @@ UPDATE ms17_lead l SET customer_cif = l.new_cif
 FROM (SELECT slot_key, row_number() OVER (PARTITION BY campaign_id, customer_cif ORDER BY assigned_at, slot_key) AS n
       FROM ms17_lead) d
 WHERE d.slot_key = l.slot_key AND d.n > 1;
+
+-- Every customer of every campaign, then only the ones already assigned stay leads. The later slots of a 2027 campaign are
+-- the part of its imported list nobody has received yet (loaded below).
+CREATE TEMP TABLE ms17_list ON COMMIT DROP AS SELECT * FROM ms17_lead;
+DELETE FROM ms17_lead
+WHERE (assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= (SELECT business_date FROM ms17_cfg);
 
 CREATE TEMP TABLE ms17_name ON COMMIT DROP AS
 SELECT ARRAY['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Huỳnh', 'Phan', 'Vũ', 'Võ', 'Đặng', 'Bùi', 'Đỗ', 'Hồ', 'Ngô', 'Dương', 'Lý', 'Đinh', 'Trịnh'] AS ho,
@@ -212,10 +222,16 @@ SET completed = c.end_date < cfg.business_date,
 FROM ms17_campaign c CROSS JOIN ms17_cfg cfg
 WHERE c.id = l.campaign_id;
 
+-- The deposit campaign of the last quarter of 2026 keeps pace: every customer assigned for more than a day was reached.
+UPDATE ms17_lead l SET contact_status = 'CALLED'
+FROM ms17_cfg cfg
+WHERE l.campaign_code = 'CMP-HN-CL-2026Q4' AND l.contact_status IN ('NOT_CONTACTED', 'CALLED')
+  AND l.assigned_at + interval '1 day' < cfg.business_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh';
+
 UPDATE ms17_lead l
 SET contacted_at = CASE WHEN l.contact_status <> 'NOT_CONTACTED'
                         THEN l.assigned_at + make_interval(hours => 3 + abs(hashtext('call' || l.slot_key)) % 21) END,
-    call_answered = CASE WHEN l.contact_status = 'CALLED' THEN abs(hashtext('ans' || l.slot_key)) % 10 >= 4
+    call_answered = CASE WHEN l.contact_status = 'CALLED' THEN l.campaign_code = 'CMP-HN-CL-2026Q4' OR abs(hashtext('ans' || l.slot_key)) % 10 >= 4
                          WHEN l.contact_status <> 'NOT_CONTACTED' THEN TRUE END,
     missed_calls = CASE WHEN l.contact_status = 'NOT_CONTACTED' THEN 0 ELSE abs(hashtext('miss' || l.slot_key)) % 3 END;
 UPDATE ms17_lead l
@@ -248,6 +264,9 @@ FROM ms17_lead l
 JOIN business_campaign bc ON bc.id = l.campaign_id
 JOIN campaign_work_type cwt ON cwt.business_campaign_id = bc.id
 JOIN work_type wt ON wt.id = cwt.work_type_id
+-- A customer loaded unassigned that someone has since allocated in the application already has its own Work.
+WHERE NOT EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.id = md5('ms-campaign-customer:' || l.slot_key)::uuid
+                  AND cc.work_id <> md5('ms-lead-work:' || l.slot_key)::uuid)
 -- A later business date moves a lead Work forward from the states this seed writes (NEW/IN_PROGRESS) only, so a Work the
 -- services have since taken further is left alone. A clash on any other key (code) fails the seed instead of skipping.
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at
@@ -262,12 +281,24 @@ SELECT md5('ms-campaign-customer:' || l.slot_key)::uuid, l.campaign_id, l.custom
 FROM ms17_lead l
 JOIN work w ON w.id = md5('ms-lead-work:' || l.slot_key)::uuid
 LEFT JOIN account a ON a.employee_id = l.employee_id
-ON CONFLICT (id) DO UPDATE SET contact_status = EXCLUDED.contact_status, call_answered = EXCLUDED.call_answered,
+ON CONFLICT (id) DO UPDATE SET assignee_employee_id = EXCLUDED.assignee_employee_id, assigned_at = EXCLUDED.assigned_at,
+    work_id = EXCLUDED.work_id, contact_status = EXCLUDED.contact_status, call_answered = EXCLUDED.call_answered,
     missed_call_count = EXCLUDED.missed_call_count, appointment_at = EXCLUDED.appointment_at, met_at = EXCLUDED.met_at,
     updated_at = EXCLUDED.updated_at
 WHERE campaign_customer.contact_status IN ('NOT_CONTACTED', 'CALLED', 'APPOINTMENT_SET', 'MET')
-  AND (campaign_customer.contact_status, campaign_customer.appointment_at, campaign_customer.met_at)
-      IS DISTINCT FROM (EXCLUDED.contact_status, EXCLUDED.appointment_at, EXCLUDED.met_at);
+  AND (campaign_customer.contact_status, campaign_customer.appointment_at, campaign_customer.met_at, campaign_customer.work_id)
+      IS DISTINCT FROM (EXCLUDED.contact_status, EXCLUDED.appointment_at, EXCLUDED.met_at, EXCLUDED.work_id);
+
+-- The imported customers not assigned yet: the whole quarter for the main transaction point and Cửa Bắc, January only for
+-- the two smaller offices. No assignee, no Work; a later business date gives them both through the insert above.
+INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_name, contact_status, updated_at)
+SELECT md5('ms-campaign-customer:' || u.slot_key)::uuid, u.campaign_id, u.customer_cif,
+       pg_temp.ms17_customer_name(u.customer_cif, u.random_seed), 'NOT_CONTACTED',
+       u.campaign_start::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours'
+FROM ms17_list u CROSS JOIN ms17_cfg cfg
+WHERE u.campaign_start >= DATE '2027-01-01' AND (u.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= cfg.business_date
+  AND (u.dept_code IN ('CN-HN-TS', 'CN-HN-PGD-CB') OR u.assigned_at < TIMESTAMPTZ '2027-02-01 00:00+07')
+ON CONFLICT (id) DO NOTHING;
 
 -- Activity history of the lead Works, as the services write it.
 INSERT INTO work_activity (id, work_id, actor_employee_id, action, message, created_at)
@@ -309,7 +340,8 @@ JOIN (SELECT rm_code, rm_idx, employee_id FROM ms17_rm
         AND NOT current_setting('bpms.history_2026_exists')::boolean) r
   ON r.employee_id = w.assignee_employee_id
 LEFT JOIN work_type wt ON wt.id = w.work_type_id
-WHERE w.business_campaign_id IS NULL
+-- (including the ones a former run attached to a campaign at the end of this section)
+WHERE (w.business_campaign_id IS NULL OR EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.work_id = w.id))
   AND (w.code LIKE 'W-BULK-%' OR w.code LIKE 'W-SALES-%' OR w.code LIKE 'W-2026-%');
 
 -- Phase 4 D04 manifest (EX04B): file 03 left the 500 second-half openings for a campaign customer without CIF; each
@@ -389,6 +421,38 @@ WHERE a.at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM work_activity x WHERE x.work_id = w.id AND x.action = a.action
                   AND x.id <> md5('ms-activity:' || a.key || ':' || w.id)::uuid)
 ON CONFLICT DO NOTHING;
+
+-- The account openings of Cửa Bắc and the deposits of Cổ Linh verified in the last quarter of 2026 are results of that
+-- quarter's campaign: the Work joins the campaign and its customer the list, CLOSED. No result is added. One Work per CIF
+-- and never a CIF the campaign has (or will have) as a lead.
+WITH result AS (
+    SELECT DISTINCT ON (c.id, w.customer_cif) c.id AS campaign_id, w.id AS work_id, w.code, w.customer_cif, w.customer_name,
+           w.assignee_employee_id, w.assigned_at, w.work_type_id, p.progress_date
+    FROM ms17_campaign c
+    JOIN campaign_work_type cwt ON cwt.business_campaign_id = c.id
+    JOIN participant pa ON pa.business_campaign_id = c.id
+    JOIN work w ON w.assignee_employee_id = pa.employee_id AND w.work_type_id = cwt.work_type_id
+    JOIN ms17_existing e ON e.id = w.id
+    JOIN work_transaction wt ON wt.work_id = w.id
+    JOIN verified_work_result v ON v.work_transaction_id = wt.id AND v.status = 'VALID'
+    JOIN work_result_item i ON i.verified_work_result_id = v.id
+    JOIN actual_progress p ON p.id = i.actual_progress_id AND p.status = 'VALID'
+    WHERE c.code IN ('CMP-HN-CB-2026Q4', 'CMP-HN-CL-2026Q4') AND w.status IN ('VERIFIED', 'DONE') AND w.business_campaign_id IS NULL
+      AND p.progress_date BETWEEN c.start_date AND c.end_date
+      AND (w.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= c.start_date
+      AND NOT EXISTS (SELECT 1 FROM ms17_list u WHERE u.campaign_id = c.id AND u.customer_cif = w.customer_cif)
+      AND NOT EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.business_campaign_id = c.id AND cc.customer_cif = w.customer_cif)
+    ORDER BY c.id, w.customer_cif, p.progress_date, w.id
+), attached AS (
+    UPDATE work w SET business_campaign_id = r.campaign_id FROM result r WHERE w.id = r.work_id
+)
+INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_name, assignee_employee_id, assigned_at,
+                               contact_status, call_answered, closed_work_type_id, work_id, updated_at, updated_by)
+SELECT md5('ms-campaign-customer:' || r.code)::uuid, r.campaign_id, r.customer_cif, r.customer_name, r.assignee_employee_id,
+       r.assigned_at, 'CLOSED', TRUE, r.work_type_id, r.work_id,
+       GREATEST(r.assigned_at, r.progress_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '17 hours'), a.id
+FROM result r
+LEFT JOIN account a ON a.employee_id = r.assignee_employee_id;
 
 -- ===== Demo-month work (formerly 18_master_spec_demo_month_work.sql) =====
 -- Master Spec seed (BPMS-SEED-DATA-MASTER-SPEC v1.3, Spec 05, Spec 07 §7.1-7.2, D05/D11/D12/D14/D16):

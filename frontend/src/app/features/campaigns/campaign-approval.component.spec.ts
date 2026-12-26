@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter, Router, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { CampaignDetail, CampaignSummary } from '../../core/campaign.models';
@@ -39,6 +39,9 @@ const summary = (id: string, code: string): CampaignSummary => ({
   targetUnit: null,
   targetValue: null,
   actualValue: null,
+  customerTotal: 0,
+  customerHandled: 0,
+  customerClosed: 0,
 });
 
 const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
@@ -71,10 +74,17 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
     customerTotal: 0,
     customerUnassigned: 0,
     customerClosed: 0,
+    customerHandled: 0,
+    customerVerified: 0,
+    timeElapsedPercent: 0,
   },
   canGenerateBatchWork: false,
   canApprove: true,
   updatedAt: '2026-10-20T10:00:00Z',
+  kpiName: 'Số tài khoản thanh toán mở mới',
+  targetUnit: 'TK',
+  targetValue: 60,
+  actualValue: 0,
   ...overrides,
 });
 
@@ -121,7 +131,10 @@ describe('CampaignApprovalComponent', () => {
     await TestBed.configureTestingModule({
       imports: [CampaignApprovalComponent],
       providers: [
-        provideRouter([{ path: 'campaigns/approval', component: CampaignApprovalComponent }]),
+        provideRouter(
+          [{ path: 'campaigns/approval', component: CampaignApprovalComponent }],
+          withRouterConfig({ onSameUrlNavigation: 'reload' }),
+        ),
         { provide: CampaignService, useValue: api },
       ],
     })
@@ -133,13 +146,42 @@ describe('CampaignApprovalComponent', () => {
     TestBed.inject(I18nService).setLanguage('vi');
   });
 
-  it('loads planned campaigns and reviews the first one', async () => {
+  it('lists the pending plans with their target and opens none by itself', async () => {
+    api.list.and.returnValue(
+      of(
+        overview([
+          { ...summary('c1', 'CMP-1'), targetUnit: 'VND', targetValue: 45e9 },
+          summary('c2', 'CMP-2'),
+        ]),
+      ),
+    );
     const { root } = await open();
 
     expect(api.list).toHaveBeenCalledWith(jasmine.objectContaining({ status: 'PLANNED' }));
-    expect(root.querySelectorAll('.queue-item').length).toBe(2);
-    expect(api.detail).toHaveBeenCalledWith('c1');
-    expect(root.textContent).toContain('WT-S01');
+    const rows = root.querySelectorAll('tbody tr');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('45 tỷ đồng');
+    expect(rows[1].textContent).toContain('Chưa đặt chỉ tiêu');
+    expect(api.detail).not.toHaveBeenCalled();
+  });
+
+  it('opens a plan as its own history entry and returns to the list', async () => {
+    const { harness, root } = await open();
+    const router = TestBed.inject(Router);
+
+    button(root, 'Thẩm định')?.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(router.url).toBe('/campaigns/approval?view=record');
+    expect(api.detail).toHaveBeenCalledOnceWith('c1');
+    expect(root.querySelector('h1')?.textContent).toContain('CMP-1 – Plan c1');
+    expect(root.querySelector('.facts')?.textContent).toContain('60 tài khoản');
+
+    root.querySelector<HTMLButtonElement>('.record-title button')!.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(router.url).toBe('/campaigns/approval');
+    expect(root.querySelectorAll('tbody tr').length).toBe(2);
   });
 
   it('breaks participants down by job position', async () => {
@@ -165,38 +207,39 @@ describe('CampaignApprovalComponent', () => {
       ),
     );
 
-    const { root } = await open();
+    const { root } = await open({ campaignId: 'c1' });
 
     expect(root.querySelector('.facts')?.textContent).toContain('(2 SO, 1 QA)');
   });
 
-  it('preselects the campaign passed in the navigation state, with no id in the URL', async () => {
+  it('opens the campaign passed in the navigation state, with no id in the URL', async () => {
     await open({ campaignId: 'c2' });
 
     expect(api.detail).toHaveBeenCalledWith('c2');
     expect(TestBed.inject(Router).url).toBe('/campaigns/approval');
   });
 
-  it('approves without a note and reloads the queue', async () => {
+  it('approves without a note and returns to the reloaded queue', async () => {
     api.decide.and.returnValue(
       of({ campaignId: 'c1', status: 'RUNNING', decidedAt: '', message: 'Đã phê duyệt' }),
     );
-    const { harness, root } = await open();
+    const { harness, root } = await open({ campaignId: 'c1' });
     api.list.and.returnValue(of(overview([summary('c2', 'CMP-2')])));
 
     button(root, 'Duyệt kế hoạch')?.click();
+    await harness.fixture.whenStable();
     harness.detectChanges();
 
     expect(api.decide).toHaveBeenCalledWith('c1', { decision: 'APPROVE', note: null });
     expect(root.textContent).toContain('Đã phê duyệt');
-    expect(root.querySelectorAll('.queue-item').length).toBe(1);
+    expect(root.querySelectorAll('tbody tr').length).toBe(1);
   });
 
   it('requires a note to reject', async () => {
     api.decide.and.returnValue(
       of({ campaignId: 'c1', status: 'CANCELLED', decidedAt: '', message: 'Đã từ chối' }),
     );
-    const { harness, component, root } = await open();
+    const { harness, component, root } = await open({ campaignId: 'c1' });
     const reject = () => button(root, 'Từ chối') as HTMLButtonElement;
 
     expect(reject().disabled).toBeTrue();
@@ -211,7 +254,7 @@ describe('CampaignApprovalComponent', () => {
 
   it('disables the decision when the user cannot approve', async () => {
     api.detail.and.callFake((id: string) => of(detail(id, { canApprove: false })));
-    const { root } = await open();
+    const { root } = await open({ campaignId: 'c1' });
 
     expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
     expect(root.querySelector('.hint')).not.toBeNull();
@@ -221,20 +264,20 @@ describe('CampaignApprovalComponent', () => {
     api.decide.and.returnValue(
       throwError(() => new HttpErrorResponse({ error: { message: 'Maker không được duyệt' } })),
     );
-    const { harness, root } = await open();
+    const { harness, root } = await open({ campaignId: 'c1' });
 
     button(root, 'Duyệt kế hoạch')?.click();
     harness.detectChanges();
 
     expect(root.querySelector('.notice.is-error')?.textContent).toContain('Maker không được duyệt');
-    expect(root.querySelectorAll('.queue-item').length).toBe(2);
+    expect(root.querySelector('h1')?.textContent).toContain('CMP-1');
   });
 
   it('shows an empty state when nothing is pending', async () => {
     api.list.and.returnValue(of(overview([])));
     const { root } = await open();
 
-    expect(root.querySelector('.queue-item')).toBeNull();
+    expect(button(root, 'Thẩm định')).toBeUndefined();
     expect(root.textContent).toContain('Không có kế hoạch nào đang chờ duyệt');
   });
 
@@ -247,6 +290,6 @@ describe('CampaignApprovalComponent', () => {
     button(root, 'Thử lại')?.click();
     harness.detectChanges();
 
-    expect(root.querySelectorAll('.queue-item').length).toBe(1);
+    expect(root.querySelectorAll('tbody tr').length).toBe(1);
   });
 });

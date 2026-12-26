@@ -49,6 +49,13 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             .Select(c => new { c.BusinessCampaignId, c.ContactStatus })
             .ToListAsync(cancellationToken);
 
+        var handled = await db.CampaignCustomers.AsNoTracking()
+            .Where(c => c.AssigneeEmployeeId == employee.Id && campaignIds.Contains(c.BusinessCampaignId))
+            .Where(CampaignService.IsHandled)
+            .GroupBy(c => c.BusinessCampaignId)
+            .Select(g => new { CampaignId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.CampaignId, x => x.Count, cancellationToken);
+
         var byCampaign = rows.GroupBy(r => r.BusinessCampaignId).ToDictionary(g => g.Key, g => g.ToList());
 
         var result = new List<MyCampaignSummaryDto>(campaigns.Count);
@@ -67,6 +74,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 campaign.StartDate,
                 campaign.EndDate,
                 myRows.Count,
+                handled.GetValueOrDefault(campaign.Id),
                 myRows.Count(r => r.ContactStatus == CampaignContactStatus.Closed),
                 byStatus));
         }

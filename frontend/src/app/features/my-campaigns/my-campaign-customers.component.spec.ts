@@ -43,6 +43,7 @@ const mine = (status: string): MyCampaign => ({
   startDate: '2026-10-01',
   endDate: '2026-12-31',
   totalAssigned: 3,
+  handled: 2,
   closed: 1,
   byStatus: [],
 });

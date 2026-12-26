@@ -448,6 +448,11 @@ namespace G54.DAL.Migrations
                         .HasColumnType("business_campaign_status")
                         .HasColumnName("status");
 
+                    b.Property<decimal?>("TargetValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("target_value");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -473,6 +478,8 @@ namespace G54.DAL.Migrations
                             t.HasCheckConstraint("ck_business_campaign_dates", "end_date >= start_date");
 
                             t.HasCheckConstraint("ck_business_campaign_no_self_parent", "parent_campaign_id IS NULL OR parent_campaign_id <> id");
+
+                            t.HasCheckConstraint("ck_business_campaign_target_value", "target_value IS NULL OR target_value > 0");
                         });
                 });
 

@@ -1,5 +1,6 @@
 import {
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   HostListener,
@@ -9,18 +10,20 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, debounceTime, EMPTY, Subject, switchMap } from 'rxjs';
-import { CampaignObjective } from '../../core/campaign.models';
+import { catchError, debounceTime, EMPTY, startWith, Subject, switchMap } from 'rxjs';
+import { CampaignDetail, CampaignObjective } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
-import { EmployeeDetail } from '../../core/employee.models';
+import { EmployeeDepartmentOption, EmployeeDetail } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
-import { WorkTypeDetail } from '../../core/work-type.models';
+import { WorkTypeDetail, WorkTypeKpiDetail } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
-import { serverMessage } from './campaign.utils';
+import { isMoneyUnit } from '../target-setup/plan/plan-engine';
+import { fromInput } from '../target-setup/plan/plan-number';
+import { fillTemplate, kpiUnit, serverMessage } from './campaign.utils';
 
 const SEARCH_DEBOUNCE_MS = 250;
-const MATCH_LIMIT = 8;
+const EMPLOYEE_PAGE_SIZE = 100;
 
 @Component({
   selector: 'app-campaign-create-modal',
@@ -38,27 +41,46 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
   private readonly workTypeApi = inject(WorkTypeService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly employeeSearch = new Subject<string>();
+  private readonly employeeFilter = new Subject<void>();
 
   readonly closed = output<void>();
-  /** Emits the id of the newly created campaign. */
-  readonly created = output<string>();
+  /** Emits the newly created campaign. */
+  readonly created = output<CampaignDetail>();
 
   protected readonly objectives = signal<CampaignObjective[]>([]);
   protected readonly workTypes = signal<WorkTypeDetail[]>([]);
+  protected readonly departments = signal<EmployeeDepartmentOption[]>([]);
   protected readonly matches = signal<EmployeeDetail[]>([]);
+  protected readonly matchTotal = signal(0);
+  protected readonly employeesFailed = signal(false);
   protected readonly participants = signal<EmployeeDetail[]>([]);
-  protected readonly workTypeIds = signal<string[]>([]);
+  protected readonly workType = signal<WorkTypeDetail | null>(null);
+  protected readonly targetText = signal('');
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected code = '';
   protected name = '';
   protected objectiveId = '';
   protected startDate = '';
   protected endDate = '';
   protected description = '';
   protected keyword = '';
+  protected departmentId = '';
+
+  protected readonly kpi = computed(() => this.kpiOf(this.workType()));
+  protected readonly isMoney = computed(() => isMoneyUnit(this.kpi()?.unit ?? ''));
+  /** The target in the KPI's unit: money is typed in tỷ and kept in VND; null when empty, undefined when unreadable. */
+  protected readonly target = computed(() =>
+    fromInput(this.targetText(), this.kpi()?.unit ?? '', 'ty'),
+  );
+  protected readonly targetInvalid = computed(() => {
+    const target = this.target();
+    return target === undefined || target === 0;
+  });
+  protected readonly allSelected = computed(
+    () => this.matches().length > 0 && this.matches().every(({ id }) => this.isSelected(id)),
+  );
+  protected readonly fill = fillTemplate;
 
   constructor() {
     super();
@@ -78,19 +100,40 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
       .subscribe((page) =>
         this.workTypes.set(page.items.filter((workType) => workType.status === 'ACTIVE')),
       );
-    this.employeeSearch
+    this.employees
+      .departments()
       .pipe(
-        debounceTime(SEARCH_DEBOUNCE_MS),
-        switchMap((keyword) =>
-          keyword
-            ? this.employees
-                .list({ keyword, status: 'ACTIVE', pageSize: MATCH_LIMIT })
-                .pipe(catchError(() => EMPTY))
-            : [null],
-        ),
+        catchError(() => EMPTY),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((page) => this.matches.set(page?.items ?? []));
+      .subscribe((departments) => this.departments.set(departments));
+    this.employeeFilter
+      .pipe(
+        debounceTime(SEARCH_DEBOUNCE_MS),
+        startWith(undefined),
+        switchMap(() => {
+          this.employeesFailed.set(false);
+          return this.employees
+            .list({
+              keyword: this.keyword.trim(),
+              departmentId: this.departmentId,
+              includeSubDepartments: true,
+              status: 'ACTIVE',
+              pageSize: EMPLOYEE_PAGE_SIZE,
+            })
+            .pipe(
+              catchError(() => {
+                this.employeesFailed.set(true);
+                return EMPTY;
+              }),
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((page) => {
+        this.matches.set(page.items);
+        this.matchTotal.set(page.totalCount);
+      });
   }
 
   @HostListener('document:keydown.escape')
@@ -102,14 +145,20 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
     if (!this.saving()) this.closed.emit();
   }
 
-  protected onKeyword(keyword: string): void {
-    this.employeeSearch.next(keyword.trim());
+  protected onEmployeeFilter(): void {
+    this.employeeFilter.next();
   }
 
-  protected addParticipant(employee: EmployeeDetail): void {
-    this.participants.update((current) => [...current, employee]);
-    this.keyword = '';
-    this.matches.set([]);
+  protected toggleParticipant(employee: EmployeeDetail): void {
+    if (this.isSelected(employee.id)) this.removeParticipant(employee.id);
+    else this.participants.update((current) => [...current, employee]);
+  }
+
+  /** Adds or removes everyone in the shown list; people picked from other departments stay. */
+  protected toggleAll(): void {
+    const shown = this.matches();
+    const others = this.participants().filter(({ id }) => !shown.some((item) => item.id === id));
+    this.participants.set(this.allSelected() ? others : [...others, ...shown]);
   }
 
   protected removeParticipant(id: string): void {
@@ -120,10 +169,39 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
     return this.participants().some((employee) => employee.id === employeeId);
   }
 
-  protected toggleWorkType(id: string): void {
-    this.workTypeIds.update((current) =>
-      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
-    );
+  protected selectWorkType(workType: WorkTypeDetail): void {
+    this.workType.set(workType);
+    this.targetText.set('');
+  }
+
+  /** The KPI the server measures the campaign by, when its results can be summed. */
+  protected kpiOf(workType: WorkTypeDetail | null): WorkTypeKpiDetail | null {
+    const today = new Date().toLocaleDateString('en-CA');
+    const [kpi] = (workType?.kpis ?? [])
+      .filter((k) => k.effectiveFrom <= today && (!k.effectiveTo || k.effectiveTo >= today))
+      .sort(
+        (a, b) =>
+          Number(b.isRequired) - Number(a.isRequired) ||
+          a.effectiveFrom.localeCompare(b.effectiveFrom),
+      );
+    return kpi?.aggregationType === 'SUM' ? kpi : null;
+  }
+
+  protected measuredIn(workType: WorkTypeDetail): string {
+    const text = this.localization.campaign.form;
+    const kpi = this.kpiOf(workType);
+    return kpi ? fillTemplate(text.measuredIn, { unit: this.unit(kpi) }) : text.noKpi;
+  }
+
+  protected unit(kpi: WorkTypeKpiDetail): string {
+    return kpiUnit(this.i18n, kpi.unit);
+  }
+
+  protected targetPlaceholder(): string {
+    const text = this.localization.campaign.form;
+    if (!this.workType()) return text.targetPickFirst;
+    if (!this.kpi()) return text.targetUnavailable;
+    return fillTemplate(text.targetExample, { value: this.isMoney() ? 45 : 60 });
   }
 
   protected submit(): void {
@@ -138,17 +216,17 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
     this.campaigns
       .create({
         businessObjectiveId: this.objectiveId,
-        code: this.code.trim(),
         name: this.name.trim(),
         description: this.description.trim() || null,
         startDate: this.startDate,
         endDate: this.endDate,
-        workTypeIds: this.workTypeIds(),
+        workTypeIds: [this.workType()!.id],
         participantEmployeeIds: this.participants().map((employee) => employee.id),
+        targetValue: this.target() ?? null,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (campaign) => this.created.emit(campaign.id),
+        next: (campaign) => this.created.emit(campaign),
         error: (error: unknown) => {
           this.saving.set(false);
           this.error.set(serverMessage(error) ?? this.localization.campaign.genericError);
@@ -166,13 +244,13 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
 
   private isValid(): boolean {
     return (
-      !!this.code.trim() &&
       !!this.name.trim() &&
       !!this.objectiveId &&
       !!this.startDate &&
       !!this.endDate &&
       this.endDate >= this.startDate &&
-      this.workTypeIds().length > 0 &&
+      !!this.workType() &&
+      !this.targetInvalid() &&
       this.participants().length > 0
     );
   }

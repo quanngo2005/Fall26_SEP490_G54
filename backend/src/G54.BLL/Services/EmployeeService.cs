@@ -72,9 +72,12 @@ public sealed class EmployeeService(
                 (e.Phone != null && EF.Functions.ILike(e.Phone, pattern, LikePattern.Escape)));
         }
 
-        if (filter.DepartmentId.HasValue)
+        if (filter.DepartmentId is { } departmentId)
         {
-            query = query.Where(e => e.DepartmentId == filter.DepartmentId.Value);
+            var departments = filter.IncludeSubDepartments
+                ? (await DepartmentHierarchy.LoadAsync(db.Departments, cancellationToken)).Subtree(departmentId)
+                : [departmentId];
+            query = query.Where(e => departments.Contains(e.DepartmentId));
         }
 
         if (filter.JobPositionId.HasValue)

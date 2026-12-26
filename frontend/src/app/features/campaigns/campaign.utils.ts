@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { CampaignStatus } from '../../core/campaign.models';
+import { CampaignStatus, CampaignSummary } from '../../core/campaign.models';
 import { ContactStatus } from '../../core/campaign-customer.models';
+import { I18nService } from '../../core/i18n/i18n.service';
 
 const STATUS_BADGE: Record<CampaignStatus, string> = {
   PLANNED: 'is-warning',
@@ -17,6 +18,39 @@ export function statusBadgeClass(status: CampaignStatus): string {
 /** Share of generated works that are completed, or null when nothing was generated yet. */
 export function worksProgress(generated: number, completed: number): number | null {
   return generated > 0 ? Math.round((completed * 100) / generated) : null;
+}
+
+const UNIT_KEYS = { TK: 'account', KH: 'customer', thẻ: 'card', HĐ: 'contract' } as const;
+
+/** A KPI unit in words; VND reads as tỷ đồng (or triệu đồng). */
+export function kpiUnit(i18n: I18nService, unit: string | null, billions = true): string {
+  const labels = i18n.localization.campaign.units;
+  if (unit === 'VND') return billions ? labels.billion : labels.million;
+  const key = UNIT_KEYS[unit as keyof typeof UNIT_KEYS];
+  return key ? labels[key] : (unit ?? '');
+}
+
+/** KPI values as "36/60" and their unit in words, skipping missing ones; money is scaled by the largest value. */
+export function kpiFigures(
+  i18n: I18nService,
+  unit: string | null,
+  ...values: (number | null)[]
+): { value: string; unit: string } {
+  const known = values.filter((value) => value !== null);
+  const billions = Math.max(...known) >= 1e9;
+  const factor = unit !== 'VND' ? 1 : billions ? 1e9 : 1e6;
+  return {
+    value: known.map((v) => i18n.formatNumber(Math.round((v / factor) * 100) / 100)).join('/'),
+    unit: kpiUnit(i18n, unit, billions),
+  };
+}
+
+/** "120/200 khách", or "24/40 việc" for a campaign without customers. */
+export function handledText(i18n: I18nService, campaign: CampaignSummary): string {
+  const text = i18n.localization.campaign;
+  return campaign.customerTotal > 0
+    ? `${campaign.customerHandled}/${campaign.customerTotal} ${text.customersUnit}`
+    : `${campaign.completedWorksCount}/${campaign.generatedWorksCount} ${text.worksUnit}`;
 }
 
 /** The API's own (localized) message for a failed call, when it sent one. */

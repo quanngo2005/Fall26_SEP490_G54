@@ -67,6 +67,89 @@ public sealed class CampaignPaceTests
         Assert.Null(fast.ActualValue);
     }
 
+    /// <summary>Plan §2: 200 customers, 120 handled, 40 closed, 36 verified, target 60, half of the time gone.</summary>
+    [Fact]
+    public async Task HandledCustomersDriveTheProgressAndTheListEqualsTheDetail()
+    {
+        await using var db = CreateDb();
+        var seed = await SeedAsync(db);
+        var campaign = await db.BusinessCampaigns.SingleAsync(c => c.Id == seed.SlowId);
+        (campaign.StartDate, campaign.EndDate, campaign.TargetValue) = (new DateOnly(2026, 10, 14), new DateOnly(2026, 10, 23), 60m);
+        for (var i = 0; i < 200; i++)
+        {
+            var work = i < 40 ? Work(campaign.Id, $"L{i}", i < 36 ? WorkStatus.Verified : WorkStatus.Submitted, Guid.NewGuid(), Now) : null;
+            if (work is not null)
+            {
+                db.Works.Add(work);
+            }
+
+            db.CampaignCustomers.Add(new CampaignCustomer
+            {
+                Id = Guid.NewGuid(),
+                BusinessCampaignId = campaign.Id,
+                CustomerCif = $"C{i}",
+                CustomerName = $"C{i}",
+                ContactStatus = i < 40 ? CampaignContactStatus.Closed
+                    : i < 70 ? CampaignContactStatus.Met
+                    : i < 90 ? CampaignContactStatus.AppointmentSet
+                    : i < 150 ? CampaignContactStatus.Called
+                    : CampaignContactStatus.NotContacted,
+                CallAnswered = i is >= 90 and < 150 ? i < 120 : null, // 30 answered, 30 missed
+                WorkId = work?.Id,
+                UpdatedAt = Now,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        var service = Service(db);
+
+        var row = (await service.GetCampaignsAsync(null, null, null, 1, 10, Guid.NewGuid())).Campaigns.Items.Single(c => c.Id == campaign.Id);
+        Assert.Equal((200, 120, 40), (row.CustomerTotal, row.CustomerHandled, row.CustomerClosed));
+        Assert.Equal((60m, 50m, 10m), (row.ProgressPercent, row.TimeElapsedPercent, row.PaceGap));
+        Assert.Equal((60m, 7m), (row.TargetValue, row.ActualValue)); // the campaign's own target replaces the sum of its works
+
+        var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
+        Assert.Equal((200, 120, 40, 36), (detail.Metrics.CustomerTotal, detail.Metrics.CustomerHandled, detail.Metrics.CustomerClosed, detail.Metrics.CustomerVerified));
+        Assert.Equal(row.ProgressPercent, detail.Metrics.ProgressPercent);
+        Assert.Equal(row.TimeElapsedPercent, detail.Metrics.TimeElapsedPercent);
+        Assert.Equal((row.KpiName, row.TargetUnit, row.TargetValue, row.ActualValue), (detail.KpiName, detail.TargetUnit, detail.TargetValue, detail.ActualValue));
+    }
+
+    [Theory]
+    [InlineData("2026-10-12", 0)] // the day before the campaign starts
+    [InlineData("2026-10-13", 7)]
+    [InlineData("2026-10-22", 7)]
+    [InlineData("2026-10-23", 0)]
+    public async Task OnlyResultsDatedWithinTheCampaignCount(string day, decimal expected)
+    {
+        await using var db = CreateDb();
+        var seed = await SeedAsync(db);
+        (await db.ActualProgresses.SingleAsync()).ProgressDate = DateOnly.Parse(day, null);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(expected, (await Service(db).GetCampaignByIdAsync(seed.SlowId, Guid.NewGuid())).ActualValue);
+    }
+
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Running, 1)]
+    [InlineData(BusinessCampaignStatus.Completed, 0)]
+    [InlineData(BusinessCampaignStatus.Planned, 0)]
+    public async Task OnlyRunningCampaignsAreCountedAsSlow(BusinessCampaignStatus status, int expected)
+    {
+        await using var db = CreateDb();
+        var seed = await SeedAsync(db);
+        (await db.BusinessCampaigns.SingleAsync(c => c.Id == seed.SlowId)).Status = status;
+        await db.SaveChangesAsync();
+
+        Assert.Equal(expected, (await Service(db).GetCampaignsAsync(null, null, null, 1, 10, Guid.NewGuid())).Metrics.SlowCampaignCount);
+    }
+
+    private static AppDbContext CreateDb() =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+
+    private static CampaignService Service(AppDbContext db) =>
+        new(db, NullLogger<CampaignService>.Instance, new FixedTime(Now), CampaignTestAccess.All(db));
+
     private static async Task<(Guid SlowId, Guid FastId)> SeedAsync(AppDbContext db)
     {
         var stamp = Now;

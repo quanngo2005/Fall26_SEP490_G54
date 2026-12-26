@@ -386,6 +386,7 @@ public partial class AppDbContext : DbContext
             {
                 table.HasCheckConstraint("ck_business_campaign_dates", "end_date >= start_date");
                 table.HasCheckConstraint("ck_business_campaign_no_self_parent", "parent_campaign_id IS NULL OR parent_campaign_id <> id");
+                table.HasCheckConstraint("ck_business_campaign_target_value", "target_value IS NULL OR target_value > 0");
             });
 
             entity.HasIndex(e => e.Code, "uq_business_campaign_code").IsUnique();
@@ -411,6 +412,9 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.TargetValue)
+                .HasPrecision(18, 4)
+                .HasColumnName("target_value");
 
             entity.HasOne(d => d.BusinessObjective).WithMany(p => p.BusinessCampaigns)
                 .HasForeignKey(d => d.BusinessObjectiveId)

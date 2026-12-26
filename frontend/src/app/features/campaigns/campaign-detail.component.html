@@ -100,38 +100,81 @@
         }
 
         <section class="stats">
+          @let text = localization.campaign.detail;
+          @let m = c.metrics;
+          @let hasCustomers = m.customerTotal > 0;
           <article class="panel surface-card">
-            <p class="stat-label">{{localization.campaign.detail.statProgress}}</p>
-            <p class="stat-value">{{c.metrics.progressPercent}}%</p>
-            <span class="progress-track">
-              <span class="progress-fill" [style.width.%]="c.metrics.progressPercent"></span>
-            </span>
+            <p class="stat-label">{{hasCustomers ? text.handled : text.worksDone}}</p>
+            <p class="stat-value">
+              @if (hasCustomers) {
+                {{m.customerHandled}}/{{m.customerTotal}}
+              } @else {
+                {{m.completedWorksCount}}/{{m.totalWorksCount}}
+              }
+              <small>
+                {{hasCustomers
+                    ? localization.campaign.customersUnit
+                    : localization.campaign.worksUnit}}
+                · {{i18n.formatNumber(m.progressPercent)}}%
+              </small>
+            </p>
+            <div class="paced">
+              <span class="progress-track">
+                <span class="progress-fill" [style.width.%]="m.progressPercent"></span>
+              </span>
+              @if (c.status === 'RUNNING') {
+                <span class="time-marker" [style.left.%]="m.timeElapsedPercent"></span>
+              }
+            </div>
+            @if (c.status === 'RUNNING') {
+              @let gap = paceGap(c);
+              <p class="stat-note">
+                <strong [class.is-slow]="gap < 0" [class.is-ahead]="gap >= 0">{{paceText(gap)}}</strong>
+                · {{fill(text.elapsed, { percent: i18n.formatNumber(m.timeElapsedPercent) })}}
+              </p>
+            }
           </article>
           <article class="panel surface-card">
-            <p class="stat-label">{{localization.campaign.detail.statParticipants}}</p>
-            <p class="stat-value">
-              {{c.participants.length}}
-              <small>{{localization.campaign.detail.statParticipantsUnit}}</small>
-            </p>
-            <ul class="avatars">
-              @for (participant of c.participants.slice(0, 4); track participant.employeeId) {
-                <li class="avatar" [title]="participant.fullName">
-                  {{initials(participant.fullName)}}
-                </li>
-              }
-              @if (c.participants.length > 4) {
-                <li class="avatar is-more">+{{c.participants.length - 4}}</li>
-              }
-            </ul>
+            <p class="stat-label">{{text.closed}}</p>
+            @if (hasCustomers) {
+              <p class="stat-value">
+                {{m.customerClosed}} <small>{{localization.campaign.customersUnit}}</small>
+              </p>
+              <p class="stat-note">{{fill(text.verified, { count: m.customerVerified })}}</p>
+            } @else {
+              <p class="stat-value">
+                <small>{{text.noCustomers}}</small>
+              </p>
+              <p class="stat-note">{{text.worksOnly}}</p>
+            }
           </article>
           <article class="panel surface-card">
-            <p class="stat-label">{{localization.campaign.detail.statWorks}}</p>
-            <p class="stat-value">
-              {{c.metrics.totalWorksCount}} / {{c.metrics.completedWorksCount}}
-            </p>
+            <p class="stat-label">{{text.result}}</p>
+            @if (c.actualValue !== null) {
+              @let result = figures(c, c.actualValue, c.targetValue);
+              @let share = c.targetValue ? (c.actualValue * 100) / c.targetValue : null;
+              <p class="stat-value">
+                {{result.value}}
+                <small>
+                  {{result.unit}}
+                  @if (share !== null) {
+                    · {{i18n.formatNumber(share, 0)}}%
+                  }
+                </small>
+              </p>
+              @if (share !== null) {
+                <span class="progress-track">
+                  <span class="progress-fill" [style.width.%]="share"></span>
+                </span>
+              }
+            } @else {
+              <p class="stat-value">{{localization.campaign.noValue}}</p>
+            }
             <p class="stat-note">
-              {{localization.campaign.detail.statCompletion}}:
-              {{progress(c.metrics.totalWorksCount, c.metrics.completedWorksCount) ?? 0}}%
+              @if (c.targetValue === null) {
+                {{localization.campaign.noTarget}} ·
+              }
+              {{c.kpiName ?? localization.campaign.form.noKpi}}
             </p>
           </article>
           <article class="panel surface-card">
@@ -141,7 +184,7 @@
               @if (days >= 0) {
                 {{days}} <small>{{localization.campaign.detail.days}}</small>
               } @else {
-                <small>{{localization.campaign.detail.overdue}}</small>
+                <small>{{fill(localization.campaign.detail.overdue, { days: -days })}}</small>
               }
             </p>
             <p class="stat-note">
@@ -201,8 +244,20 @@
             <section class="panel surface-card">
               <h2>{{localization.campaign.detail.generalInfo}}</h2>
               <dl>
+                <dt>{{localization.campaign.detail.target}}</dt>
+                <dd>
+                  @if (c.targetValue !== null) {
+                    @let target = figures(c, c.targetValue);
+                    <strong>{{target.value}} {{target.unit}}</strong>
+                  } @else {
+                    {{localization.campaign.noTarget}}
+                  }
+                  @if (c.kpiName) {
+                    <span class="muted">&nbsp;· {{c.kpiName}}</span>
+                  }
+                </dd>
                 <dt>{{localization.campaign.detail.objective}}</dt>
-                <dd>{{c.businessObjective.code}} · {{c.businessObjective.name}}</dd>
+                <dd>{{c.businessObjective.name}}</dd>
                 <dt>{{localization.campaign.detail.period}}</dt>
                 <dd class="mono">{{c.startDate | appDate}} – {{c.endDate | appDate}}</dd>
                 <dt>{{localization.campaign.detail.description}}</dt>

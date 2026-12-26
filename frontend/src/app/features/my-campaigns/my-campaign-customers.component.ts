@@ -115,11 +115,17 @@ export class MyCampaignCustomersComponent extends LocalizedComponent {
     return this.campaign()?.byStatus.find((item) => item.status === status)?.count ?? 0;
   }
 
+  protected closedText(campaign: MyCampaign): string {
+    return fillTemplate(this.localization.myCampaigns.closedCount, { count: campaign.closed });
+  }
+
   protected progress(campaign: MyCampaign): string {
     const percent =
-      campaign.totalAssigned > 0 ? Math.round((campaign.closed * 100) / campaign.totalAssigned) : 0;
-    return fillTemplate(this.localization.myCampaigns.closedOf, {
-      closed: campaign.closed,
+      campaign.totalAssigned > 0
+        ? Math.round((campaign.handled * 100) / campaign.totalAssigned)
+        : 0;
+    return fillTemplate(this.localization.myCampaigns.handledOf, {
+      handled: campaign.handled,
       total: campaign.totalAssigned,
       percent,
     });

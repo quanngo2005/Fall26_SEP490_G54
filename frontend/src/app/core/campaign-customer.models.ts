@@ -43,6 +43,7 @@ export interface CustomerAssigneeSummary {
   employeeCode: string;
   employeeName: string;
   assigned: number;
+  handled: number;
   closed: number;
 }
 
@@ -129,6 +130,7 @@ export interface MyCampaign {
   startDate: string;
   endDate: string;
   totalAssigned: number;
+  handled: number;
   closed: number;
   byStatus: CustomerStatusCount[];
 }

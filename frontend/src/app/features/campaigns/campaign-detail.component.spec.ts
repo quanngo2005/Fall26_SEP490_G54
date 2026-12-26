@@ -56,14 +56,21 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
     completedWorksCount: 41,
     inExecutionWorksCount: 30,
     pendingWorksCount: 25,
-    progressPercent: 42.7,
+    progressPercent: 50,
     customerTotal: 48,
     customerUnassigned: 6,
     customerClosed: 9,
+    customerHandled: 24,
+    customerVerified: 7,
+    timeElapsedPercent: 60,
   },
   canGenerateBatchWork: true,
   canApprove: false,
   updatedAt: '2026-10-20T10:00:00Z',
+  kpiName: 'Tiền gửi có kỳ hạn mở mới',
+  targetUnit: 'VND',
+  targetValue: 45e9,
+  actualValue: 31.5e9,
   ...overrides,
 });
 
@@ -102,10 +109,57 @@ describe('CampaignDetailComponent', () => {
 
     expect(api.detail).toHaveBeenCalledWith('c1');
     expect(root.querySelector('h1')?.textContent).toContain('CMP-2026-07 – Đẩy mạnh thẻ tín dụng');
-    expect(root.textContent).toContain('42.7%');
-    expect(root.textContent).toContain('96 / 41');
-    expect(root.textContent).toContain('OBJ-2026-03 · Tăng trưởng');
+    const stats = Array.from(root.querySelectorAll('.stats article')).map((card) =>
+      (card.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(stats[0]).toBe('Đã xử lý 24/48 khách · 50% Chậm 10 điểm · đã qua 60% thời gian');
+    expect(stats[1]).toBe('Đã chốt 9 khách7 đã đối soát');
+    expect(stats[2]).toBe('Kết quả 31,5/45 tỷ đồng · 70% Tiền gửi có kỳ hạn mở mới');
+    expect(root.querySelector<HTMLElement>('.time-marker')?.style.left).toBe('60%');
+    expect(root.querySelector('.overview')?.textContent).toContain('45 tỷ đồng');
+    expect(root.textContent).toContain('Tăng trưởng');
+    expect(root.textContent).not.toContain('OBJ-2026-03');
     expect(root.textContent).toContain('WT-S01');
+  });
+
+  it('measures a campaign without customers by its works and says when no target is set', async () => {
+    const { metrics } = detail();
+    api.detail.and.returnValue(
+      of(
+        detail({
+          metrics: { ...metrics, customerTotal: 0, progressPercent: 60, timeElapsedPercent: 50 },
+          targetUnit: 'TK',
+          targetValue: null,
+          actualValue: 28,
+        }),
+      ),
+    );
+    const { root } = await open();
+
+    const stats = root.querySelector('.stats')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(stats).toContain('Việc hoàn thành 41/96 việc · 60% Nhanh 10 điểm');
+    expect(stats).toContain('Chưa có khách');
+    expect(stats).toContain('28 tài khoản Chưa đặt chỉ tiêu');
+  });
+
+  it('shows the pace only while the campaign is running', async () => {
+    api.detail.and.returnValue(of(detail({ status: 'COMPLETED' })));
+    const { root } = await open();
+
+    expect(root.querySelector('.time-marker')).toBeNull();
+    expect(root.querySelector('.stats')?.textContent).not.toContain('Chậm');
+  });
+
+  it('names the code of a plan that was just created', async () => {
+    const harness = await RouterTestingHarness.create();
+    await TestBed.inject(Router).navigate(['/campaigns/detail'], {
+      state: { campaignId: 'c1', createdCode: 'CMP-2027-001' },
+    });
+    harness.detectChanges();
+
+    expect(harness.routeNativeElement?.querySelector('.notice')?.textContent).toContain(
+      'Đã gửi duyệt kế hoạch CMP-2027-001',
+    );
   });
 
   it('switches to the participants tab', async () => {
@@ -187,6 +241,6 @@ describe('CampaignDetailComponent', () => {
     api.detail.and.returnValue(of(detail({ endDate: '2020-01-01' })));
     const { root } = await open();
 
-    expect(root.querySelector('.is-overdue')?.textContent).toContain('Đã quá hạn');
+    expect(root.querySelector('.is-overdue')?.textContent).toMatch(/Quá hạn \d+ ngày/);
   });
 });

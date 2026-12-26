@@ -54,6 +54,7 @@ const list: CampaignCustomerList = {
         employeeCode: 'NV0231',
         employeeName: 'Lê Thị Thảo',
         assigned: 12,
+        handled: 9,
         closed: 4,
       },
     ],
@@ -103,7 +104,7 @@ describe('CampaignCustomersTabComponent', () => {
 
     expect(root.querySelector('.summary-grid')?.textContent).toContain('9/48');
     expect(root.querySelector('.summary-grid')?.textContent).toContain('(19%)');
-    expect(root.textContent).toContain('4/12 đã chốt (33%)');
+    expect(root.textContent).toContain('9/12 khách · 75%');
     expect(api.list).toHaveBeenCalledTimes(1);
   });
 

@@ -295,6 +295,8 @@ public sealed class CampaignServiceTests
             Assert.Equal(2, detail.Metrics.CustomerTotal);
             Assert.Equal(1, detail.Metrics.CustomerUnassigned);
             Assert.Equal(1, detail.Metrics.CustomerClosed);
+            Assert.Equal(1, detail.Metrics.CustomerHandled);
+            Assert.Equal(0, detail.Metrics.CustomerVerified); // closed without a verified work
             Assert.True(detail.CanGenerateBatchWork);
             Assert.False(detail.CanApprove); // Running status cannot be approved again
         }
@@ -310,7 +312,6 @@ public sealed class CampaignServiceTests
 
             var request = new CreateCampaignRequestDto(
                 BusinessObjectiveId: objective.Id,
-                Code: "CMP-NEW-01",
                 Name: "Chiến dịch Mới Tạo",
                 Description: "Mô tả chiến dịch",
                 StartDate: new DateOnly(2026, 9, 1),
@@ -321,7 +322,7 @@ public sealed class CampaignServiceTests
             var result = await service.CreateCampaignAsync(request, Guid.NewGuid());
 
             Assert.NotNull(result);
-            Assert.Equal("CMP-NEW-01", result.Code);
+            Assert.Equal("CMP-2026-001", result.Code);
             Assert.Equal("PLANNED", result.Status);
             Assert.Equal(2, result.Participants.Count);
             Assert.Single(result.WorkTypes);
@@ -330,37 +331,80 @@ public sealed class CampaignServiceTests
     }
 
     [Fact]
-    public async Task CreateCampaignAsync_ThrowsConflict_WhenCodeExists()
+    public async Task CreateCampaignAsync_TakesTheNextNumberOfTheYear_AndIgnoresOtherCodeForms()
     {
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var (objective, workType, _, _) = await SeedBasicTestDataAsync(context);
+            Task<CampaignDetailDto> CreateAsync(int year) => service.CreateCampaignAsync(
+                new CreateCampaignRequestDto(objective.Id, "Chiến dịch", null, new DateOnly(year, 1, 4), new DateOnly(year, 3, 31), [workType.Id]),
+                Guid.NewGuid());
 
-            var existing = new BusinessCampaign
+            Assert.Equal("CMP-2027-001", (await CreateAsync(2027)).Code);
+
+            string[] existing = ["CMP-2027-041", "CMP-2027-Q4-HDV", "CMP-HN-TS-2027Q1", "CMP-2028-090"];
+            context.BusinessCampaigns.AddRange(existing.Select(code => new BusinessCampaign
             {
                 Id = Guid.NewGuid(),
                 BusinessObjectiveId = objective.Id,
-                Code = "CMP-DUP-01",
-                Name = "Chiến dịch đã có",
-                StartDate = new DateOnly(2026, 9, 1),
-                EndDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
-                Status = BusinessCampaignStatus.Planned,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            await context.BusinessCampaigns.AddAsync(existing);
+                Code = code,
+                Name = code,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            }));
             await context.SaveChangesAsync();
 
-            var request = new CreateCampaignRequestDto(
-                BusinessObjectiveId: objective.Id,
-                Code: "CMP-DUP-01",
-                Name: "Chiến dịch Trùng mã",
-                Description: null,
-                StartDate: new DateOnly(2026, 9, 1),
-                EndDate: new DateOnly(2026, 11, 30));
+            Assert.Equal("CMP-2027-042", (await CreateAsync(2027)).Code);
+        }
+    }
 
-            await Assert.ThrowsAsync<ConflictException>(() =>
-                service.CreateCampaignAsync(request, Guid.NewGuid()));
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("0.00001")]
+    [InlineData("10000000000000")]
+    public async Task CreateCampaignAsync_RejectsATargetOutOfRange(string target)
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, _, _) = await SeedBasicTestDataAsync(context);
+            var request = new CreateCampaignRequestDto(
+                objective.Id, "Chiến dịch", null, new DateOnly(2027, 1, 4), new DateOnly(2027, 3, 31), [workType.Id],
+                TargetValue: decimal.Parse(target, CultureInfo.InvariantCulture));
+
+            await Assert.ThrowsAsync<ValidationException>(() => service.CreateCampaignAsync(request, Guid.NewGuid()));
+            Assert.Empty(context.BusinessCampaigns);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateCampaignAsync_LocksAStoredTargetOnceTheCampaignLeftPlanned()
+    {
+        var (context, service) = CreateTestEnvironment();
+        using (context)
+        {
+            var (objective, workType, _, _) = await SeedBasicTestDataAsync(context);
+            var created = await service.CreateCampaignAsync(
+                new CreateCampaignRequestDto(objective.Id, "Chiến dịch", null, new DateOnly(2027, 1, 4), new DateOnly(2027, 3, 31), [workType.Id]),
+                Guid.NewGuid());
+            Assert.Null(created.TargetValue);
+            var campaign = await context.BusinessCampaigns.SingleAsync();
+            async Task<decimal?> SaveAsync(decimal? target) => (await service.UpdateCampaignAsync(
+                campaign.Id,
+                new UpdateCampaignRequestDto("Chiến dịch", null, campaign.StartDate, campaign.EndDate, TargetValue: target),
+                Guid.NewGuid())).TargetValue;
+
+            Assert.Equal(50m, await SaveAsync(50m));
+            Assert.Equal(60m, await SaveAsync(60m)); // still PLANNED
+            campaign.Status = BusinessCampaignStatus.Running;
+            Assert.Equal(60m, await SaveAsync(null)); // omitted keeps it
+            Assert.Equal(60m, await SaveAsync(60m));
+            Assert.Equal(409, (await Assert.ThrowsAsync<ConflictException>(() => SaveAsync(61m))).StatusCode);
+
+            campaign.TargetValue = null; // an older running campaign gets its target once
+            Assert.Equal(70m, await SaveAsync(70m));
+            await Assert.ThrowsAsync<ConflictException>(() => SaveAsync(71m));
         }
     }
 
@@ -374,7 +418,6 @@ public sealed class CampaignServiceTests
 
             var request = new CreateCampaignRequestDto(
                 BusinessObjectiveId: objective.Id,
-                Code: "CMP-BAD-DATES",
                 Name: "Sai ngày",
                 Description: null,
                 StartDate: new DateOnly(2026, 11, 30),
@@ -572,7 +615,7 @@ public sealed class CampaignServiceTests
             var detail = await service.GetCampaignByIdAsync(campaign.Id, creator.Id);
             Assert.True(detail.CanApprove);
 
-            var req = new CampaignDecisionRequestDto("APPROVE", "Đồng ý phê duyệt", 50000000m);
+            var req = new CampaignDecisionRequestDto("APPROVE", "Đồng ý phê duyệt");
             var result = await service.DecideCampaignAsync(campaign.Id, req, creator.Id);
 
             Assert.Equal("RUNNING", result.Status);
@@ -1108,7 +1151,7 @@ public sealed class CampaignServiceTests
     }
 
     [Fact]
-    public async Task DecideCampaignAsync_ApproveWithNoteAndBudget_IncludesNoteInMessage()
+    public async Task DecideCampaignAsync_ApproveWithNote_IncludesNoteInMessage()
     {
         var (context, service) = CreateTestEnvironment();
         using (context)
@@ -1131,7 +1174,7 @@ public sealed class CampaignServiceTests
             await context.SaveChangesAsync();
 
             var branchManagerId = Guid.NewGuid();
-            var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt ngân sách 150 triệu", 150000000m);
+            var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt ngân sách 150 triệu");
 
             var result = await service.DecideCampaignAsync(campaign.Id, request, branchManagerId);
 
@@ -1184,20 +1227,6 @@ public sealed class CampaignServiceTests
                 service.DecideCampaignAsync(campaign.Id, request, Guid.NewGuid()));
 
             Assert.Contains("APPROVE hoặc REJECT", ex.Message);
-        }
-    }
-
-    [Fact]
-    public async Task DecideCampaignAsync_ThrowsValidationException_WhenBudgetIsNegative()
-    {
-        var (context, service) = CreateTestEnvironment();
-        using (context)
-        {
-            var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt", -1000m);
-            var ex = await Assert.ThrowsAsync<ValidationException>(() =>
-                service.DecideCampaignAsync(Guid.NewGuid(), request, Guid.NewGuid()));
-
-            Assert.Contains("số âm", ex.Message);
         }
     }
 
@@ -1679,7 +1708,6 @@ public sealed class CampaignServiceTests
 
             var request = new CreateCampaignRequestDto(
                 BusinessObjectiveId: objective.Id,
-                Code: "CMP-WT-RULE",
                 Name: "Chiến dịch kiểm tra số sản phẩm",
                 Description: null,
                 StartDate: new DateOnly(2026, 9, 1),

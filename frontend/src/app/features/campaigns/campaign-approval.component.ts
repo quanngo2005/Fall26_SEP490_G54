@@ -1,8 +1,8 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { catchError, EMPTY, finalize } from 'rxjs';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, EMPTY, finalize, Observable, startWith, Subject, switchMap, tap } from 'rxjs';
 import {
   CampaignDecision,
   CampaignDetail,
@@ -14,7 +14,7 @@ import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppDatePipe } from '../../shared/pipes';
-import { serverMessage } from './campaign.utils';
+import { kpiFigures, serverMessage } from './campaign.utils';
 
 const PENDING_PAGE_SIZE = 50;
 
@@ -32,15 +32,17 @@ const PENDING_PAGE_SIZE = 50;
 export class CampaignApprovalComponent extends LocalizedComponent {
   private readonly api = inject(CampaignService);
   private readonly routeState = inject(RouteStateService);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly reload = new Subject<void>();
 
   protected readonly pending = signal<CampaignSummary[]>([]);
+  /** The plan being reviewed (from the navigation state); null shows the pending list. */
+  protected readonly recordId = signal<string | null>(null);
   protected readonly selected = signal<CampaignDetail | null>(null);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly forbidden = signal(false);
-  protected readonly detailLoading = signal(false);
-  protected readonly detailFailed = signal(false);
   protected readonly deciding = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -50,64 +52,65 @@ export class CampaignApprovalComponent extends LocalizedComponent {
 
   constructor() {
     super();
-    this.load(this.routeState.value('campaignId'));
+    this.routeState
+      .watch('campaignId')
+      .pipe(
+        switchMap((id) => {
+          this.recordId.set(id);
+          this.selected.set(null);
+          this.error.set(null);
+          this.note = '';
+          return this.reload.pipe(
+            startWith(undefined),
+            switchMap(() => {
+              this.loading.set(true);
+              this.failed.set(false);
+              return (id ? this.loadRecord(id) : this.loadPending()).pipe(
+                catchError(() => {
+                  this.failed.set(true);
+                  return EMPTY;
+                }),
+                finalize(() => this.loading.set(false)),
+              );
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
   }
 
-  protected load(preferredId: string | null = null): void {
-    this.loading.set(true);
-    this.failed.set(false);
-    this.api
+  private loadRecord(id: string): Observable<unknown> {
+    return this.api.detail(id).pipe(tap((campaign) => this.selected.set(campaign)));
+  }
+
+  private loadPending(): Observable<unknown> {
+    return this.api
       .list({ status: 'PLANNED', search: this.search.trim(), pageSize: PENDING_PAGE_SIZE })
       .pipe(
-        catchError(() => {
-          this.failed.set(true);
-          return EMPTY;
+        tap((overview) => {
+          this.forbidden.set(!overview.canReview);
+          this.pending.set(overview.canReview ? overview.campaigns.items : []);
         }),
-        finalize(() => this.loading.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((overview) => {
-        this.forbidden.set(!overview.canReview);
-        if (!overview.canReview) {
-          this.pending.set([]);
-          this.selected.set(null);
-          return;
-        }
-        const items = overview.campaigns.items;
-        this.pending.set(items);
-        const keep = preferredId ?? this.selected()?.id ?? null;
-        const next = items.find((item) => item.id === keep) ?? items[0] ?? null;
-        if (next) {
-          this.select(next.id);
-        } else {
-          this.selected.set(null);
-        }
-      });
+      );
   }
 
-  protected select(id: string): void {
-    if (this.selected()?.id === id && !this.detailFailed()) return;
-    this.detailLoading.set(true);
-    this.detailFailed.set(false);
-    this.error.set(null);
-    this.note = '';
-    this.api
-      .detail(id)
-      .pipe(
-        catchError(() => {
-          this.selected.set(null);
-          this.detailFailed.set(true);
-          return EMPTY;
-        }),
-        finalize(() => this.detailLoading.set(false)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((campaign) => this.selected.set(campaign));
+  /** The query only gives the record its own history entry, so Back returns to the list; it names no record. */
+  protected open(id: string): void {
+    this.notice.set(null);
+    void this.router.navigate(['/campaigns/approval'], {
+      queryParams: { view: 'record' },
+      state: { campaignId: id },
+    });
+  }
+
+  protected back(): void {
+    void this.router.navigate(['/campaigns/approval'], { replaceUrl: true });
   }
 
   protected canSubmit(decision: CampaignDecision): boolean {
     const campaign = this.selected();
-    if (this.forbidden() || !campaign || !campaign.canApprove || this.deciding()) return false;
+    if (!campaign || !campaign.canApprove || this.deciding()) return false;
     return decision === 'APPROVE' || this.note.trim().length > 0;
   }
 
@@ -128,14 +131,19 @@ export class CampaignApprovalComponent extends LocalizedComponent {
       )
       .subscribe((result) => {
         this.notice.set(result.message);
-        this.selected.set(null);
-        this.note = '';
-        this.load();
+        this.back();
       });
   }
 
   protected statusLabel(status: CampaignStatus): string {
     return this.localization.campaign.status[status] ?? status;
+  }
+
+  /** "60 tài khoản", or that no target is set. */
+  protected target(campaign: CampaignSummary | CampaignDetail): string {
+    if (campaign.targetValue === null) return this.localization.campaign.noTarget;
+    const figures = kpiFigures(this.i18n, campaign.targetUnit, campaign.targetValue);
+    return `${figures.value} ${figures.unit}`;
   }
 
   /** Participant count per job position, e.g. "5 RM, 3 QA"; empty when no position is known. */

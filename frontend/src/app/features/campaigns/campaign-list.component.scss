@@ -1,13 +1,23 @@
 /* Table cells and tabs, filters and pagination come from the shared Common UI Kit (data-table.scss). */
-.progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.progress-text,
+.muted {
+  display: block;
   white-space: nowrap;
 }
 
+.muted {
+  color: #64748b;
+}
+
+.col-primary,
+.col-objective {
+  min-width: 124px;
+}
+
 .progress-track {
-  width: 60px;
+  display: block;
+  min-width: 120px;
+  margin-bottom: 4px;
   height: 6px;
   overflow: hidden;
   border-radius: 9999px;

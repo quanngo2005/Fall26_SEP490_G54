@@ -450,7 +450,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
     public async Task TheCnHn2026AccountAndDistinctCustomerAnchorsComeFromTransactionsWithACif()
     {
         // Phase 4 D04 / EX04 / EX06, from the verified ledger and the CIF of each imported transaction (trim, upper case,
-        // leading zeros kept): KPI|items|distinct CIF|items without CIF|CIF that were campaign customers.
+        // leading zeros kept): KPI|items|distinct CIF|items without CIF|CIF that were campaign leads.
         var rows = await QueryAsync("""
             WITH item AS (
                 SELECT k.code, NULLIF(upper(trim(it.customer_code)), '') AS cif, e.employee_code,
@@ -468,7 +468,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                   AND k.code IN ('KPI_ACC_OPEN', 'KPI_EBANK_ACTIVE', 'KPI_AUTO_SAVING'))
             SELECT code || '|' || count(*) || '|' || count(DISTINCT cif) || '|' || count(*) FILTER (WHERE cif IS NULL)
                    || CASE WHEN code = 'KPI_ACC_OPEN' THEN '|' || count(DISTINCT cif) FILTER (
-                          WHERE cif IN (SELECT upper(trim(customer_cif)) FROM campaign_customer)) ELSE '' END
+                          WHERE cif IN (SELECT upper(trim(c.customer_cif)) FROM campaign_customer c
+                              JOIN work w ON w.id = c.work_id AND w.code LIKE 'TSK-%')) ELSE '' END
             FROM item GROUP BY code ORDER BY code
             """);
         // A CIF counted twice for eBanking / auto saving within any RM-month would also be a duplicate at branch-year level.
@@ -503,7 +504,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                 WHERE k.status = 'RECORDED' AND k.progress_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31')
             SELECT count(*) || '|' || count(DISTINCT customer_id)
                    || '|' || count(*) FILTER (WHERE creation_event_source = 'SEED_CORE_CIF')
-                   || '|' || count(*) FILTER (WHERE cif IN (SELECT upper(trim(customer_cif)) FROM campaign_customer))
+                   || '|' || count(*) FILTER (WHERE cif IN (SELECT upper(trim(c.customer_cif)) FROM campaign_customer c
+                              JOIN work w ON w.id = c.work_id AND w.code LIKE 'TSK-%'))
                    || '|' || (SELECT COALESCE(sum(ap.value), 0)::int FROM actual_progress ap
                               JOIN target_assignment t ON t.id = ap.target_assignment_id
                               JOIN kpi_definition d ON d.id = t.kpi_definition_id AND d.code = 'KPI_NEW_CUST'
@@ -914,7 +916,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
             SELECT c.customer_cif FROM campaign_customer c JOIN work w ON w.id = c.work_id JOIN business_campaign b ON b.id = c.business_campaign_id
             WHERE w.customer_cif <> c.customer_cif
                OR (b.status = 'RUNNING' AND (c.contact_status = 'NOT_CONTACTED') <> (w.status = 'NEW'))
-               OR (b.status = 'COMPLETED' AND w.status <> 'CANCELLED')
+               OR (b.status = 'COMPLETED' AND (c.contact_status = 'CLOSED') = (w.status = 'CANCELLED'))
             """);
         var multiProductCustomers = await QueryAsync(
             "SELECT count(*)::text FROM (SELECT customer_cif FROM work WHERE customer_cif IS NOT NULL GROUP BY 1 HAVING count(*) > 1) x");
@@ -922,6 +924,38 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
         Assert.Empty(future);
         Assert.Empty(mismatched);
         Assert.True(int.Parse(multiProductCustomers[0], System.Globalization.CultureInfo.InvariantCulture) > 0);
+    }
+
+    [PostgresFact]
+    public async Task TheCampaignsHaveTargetsUnassignedCustomersAndTheVerifiedResultsOfTheirQuarter()
+    {
+        // Campaign|target|customers|unassigned|closed. The attached results are the only CLOSED customers here: the leads of
+        // January 2027 are closed by the post-seed, which this fixture does not run.
+        var campaigns = await QueryAsync("""
+            SELECT b.code || '|' || trim_scale(b.target_value) || '|' || count(c.id) || '|' || count(c.id) FILTER (WHERE c.assignee_employee_id IS NULL)
+                   || '|' || count(c.id) FILTER (WHERE c.contact_status = 'CLOSED')
+            FROM business_campaign b LEFT JOIN campaign_customer c ON c.business_campaign_id = b.id
+            WHERE b.target_value IS NOT NULL GROUP BY b.code, b.target_value ORDER BY b.code
+            """);
+        var wrong = await QueryAsync("""
+            SELECT 'attached ' || w.code FROM campaign_customer c
+            JOIN business_campaign b ON b.id = c.business_campaign_id AND b.code LIKE '%2026Q4'
+            JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'CLOSED'
+              AND (w.status NOT IN ('VERIFIED', 'DONE') OR w.business_campaign_id <> b.id OR w.assignee_employee_id <> c.assignee_employee_id
+                   OR NOT EXISTS (SELECT 1 FROM participant p WHERE p.business_campaign_id = b.id AND p.employee_id = w.assignee_employee_id)
+                   OR NOT EXISTS (SELECT 1 FROM campaign_work_type t WHERE t.business_campaign_id = b.id AND t.work_type_id = w.work_type_id))
+            UNION ALL SELECT 'unassigned ' || c.id FROM campaign_customer c
+            WHERE c.assignee_employee_id IS NULL AND (c.work_id IS NOT NULL OR c.assigned_at IS NOT NULL OR c.contact_status <> 'NOT_CONTACTED')
+            UNION ALL SELECT 'still running ' || code FROM business_campaign WHERE status = 'RUNNING' AND end_date < DATE '2027-01-18'
+            """);
+
+        Assert.Equal(
+            ["CMP-HN-CB-2026Q4|320|955|0|282", "CMP-HN-CB-2027Q1|40|652|565|0", "CMP-HN-CL-2026Q4|5200000000|226|0|37",
+             "CMP-HN-CL-2027Q1|600000000|55|33|0", "CMP-HN-HD-2026Q4|150|247|0|0", "CMP-HN-HD-2027Q1|40|74|38|0",
+             "CMP-HN-TS-2026Q4|320|726|0|0", "CMP-HN-TS-2027Q1|60|706|610|0"],
+            campaigns);
+        Assert.Empty(wrong);
     }
 
     [PostgresFact]

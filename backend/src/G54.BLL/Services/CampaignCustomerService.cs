@@ -392,6 +392,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             {
                 EmployeeId = g.Key,
                 Assigned = g.Count(),
+                Handled = g.AsQueryable().Count(CampaignService.IsHandled),
                 Closed = g.Count(c => c.ContactStatus == CampaignContactStatus.Closed),
             })
             .ToListAsync(ct);
@@ -407,6 +408,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 employees.TryGetValue(x.EmployeeId, out var emp) ? emp.EmployeeCode : string.Empty,
                 employees.TryGetValue(x.EmployeeId, out var emp2) ? emp2.FullName : string.Empty,
                 x.Assigned,
+                x.Handled,
                 x.Closed))
             .OrderBy(x => x.EmployeeCode, StringComparer.Ordinal)
             .ToList();

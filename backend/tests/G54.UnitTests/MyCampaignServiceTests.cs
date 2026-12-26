@@ -197,6 +197,7 @@ public sealed class MyCampaignServiceTests
         var summary = Assert.Single(result);
         Assert.Equal(f.Campaign.Id, summary.CampaignId);
         Assert.Equal(2, summary.TotalAssigned);
+        Assert.Equal(1, summary.Handled); // the CALLED row was not answered
         Assert.Equal(1, summary.Closed);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CALLED").Count);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CLOSED").Count);

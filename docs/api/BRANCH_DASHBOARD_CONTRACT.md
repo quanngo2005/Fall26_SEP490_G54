@@ -66,14 +66,14 @@ Each `campaigns.items[]` row gains:
 
 | Field | Type | Definition |
 | --- | --- | --- |
-| `progressPercent` | number | Completed works / generated works × 100, rounded to 1 decimal; `0` without works. Same value as `metrics.progressPercent` of `GET /campaigns/{id}`. |
+| `progressPercent` | number | Handled customers / all customers of the campaign × 100, rounded to 1 decimal (handled: `CAMPAIGN_CONTRACT.md` §3.2). A campaign without customers uses completed works / generated works; `0` without works. Same value as `metrics.progressPercent` of `GET /campaigns/{id}`. |
 | `timeElapsedPercent` | number | `(today - startDate + 1) / (endDate - startDate + 1) × 100`, clamped 0..100, rounded to 1 decimal. "Today" is the Vietnam calendar day (UTC+7) like every other date-only rule of the API (BR-11). |
 | `paceGap` | number | `progressPercent - timeElapsedPercent`, rounded to 1 decimal. Negative = behind schedule. |
 | `kpiCode`, `kpiName`, `targetUnit` | string \| null | The KPI the campaign's work types are measured by (`work_type_kpi` effective today, required first, then earliest). `null` unless every work type of the campaign maps to the **same** KPI. |
-| `targetValue` | number \| null | Sum of `work.target_value` of the campaign's works; `null` when `kpiName` is `null` or no work has a target. |
-| `actualValue` | number \| null | Sum of `work_result_item.raw_value` of `VALID` verified results of the campaign's works for that KPI; `null` when `kpiName` is `null`. |
+| `targetValue` | number \| null | The campaign's own target; without one, the sum of `work.target_value` of its works, `null` when `kpiName` is `null` or no work has a target. |
+| `actualValue` | number \| null | Sum of `work_result_item.raw_value` of `VALID` verified results of the campaign's works for that KPI whose `actual_progress.progress_date` lies within the campaign's `startDate`–`endDate`; `null` when `kpiName` is `null`. |
 
-`metrics` gains `slowCampaignCount`: campaigns matching the request's filters (all pages, not just the current one) whose
+`metrics` gains `slowCampaignCount`: campaigns matching the request's filters (all pages, not just the current one) that are `RUNNING` and whose
 `paceGap < 0`. The client shows `slowCampaignCount / campaigns.totalCount` on the "Campaign chậm tiến độ" card, after
 requesting `status=RUNNING`.
 

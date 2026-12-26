@@ -72,6 +72,7 @@
             <th>{{text.colCode}}</th>
             <th>{{text.colName}}</th>
             <th class="num">{{text.colAssigned}}</th>
+            <th class="num">{{text.colHandled}}</th>
             <th class="num">{{text.colClosed}}</th>
             <th>{{text.colProgress}}</th>
           </tr>
@@ -82,22 +83,24 @@
               <td class="mono">{{row.employeeCode}}</td>
               <td>{{row.employeeName}}</td>
               <td class="num">{{row.assigned}}</td>
+              <td class="num">{{row.handled}}</td>
               <td class="num">{{row.closed}}</td>
               <td>
                 <span class="progress-track">
                   <span
                     class="progress-fill"
-                    [style.width.%]="percent(row.closed, row.assigned)"
+                    [style.width.%]="percent(row.handled, row.assigned)"
                   ></span>
                 </span>
                 <span class="muted">
-                  {{row.closed}}/{{row.assigned}} {{text.closedOf}} ({{percent(row.closed, row.assigned)}}%)
+                  {{row.handled}}/{{row.assigned}} {{text.statUnit}} ·
+                  {{percent(row.handled, row.assigned)}}%
                 </span>
               </td>
             </tr>
           } @empty {
             <tr>
-              <td class="empty-cell" colspan="5">{{text.noAssignee}}</td>
+              <td class="empty-cell" colspan="6">{{text.noAssignee}}</td>
             </tr>
           }
         </tbody>

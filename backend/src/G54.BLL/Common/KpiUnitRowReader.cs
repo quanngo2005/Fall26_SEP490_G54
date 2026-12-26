@@ -178,9 +178,11 @@ internal static class KpiUnitRowReader
                 && i.ActualProgress.Status == ActualProgressStatus.Valid
                 && progressIds.Contains(i.ActualProgressId)
                 && ((i.VerifiedWorkResult.Verification != null
-                        && i.VerifiedWorkResult.Verification.ResultSubmission.Work.BusinessCampaignId != null)
+                        && i.VerifiedWorkResult.Verification.ResultSubmission.Work.BusinessCampaign!.StartDate <= i.ActualProgress.ProgressDate
+                        && i.VerifiedWorkResult.Verification.ResultSubmission.Work.BusinessCampaign!.EndDate >= i.ActualProgress.ProgressDate)
                     || (i.VerifiedWorkResult.WorkTransaction != null
-                        && i.VerifiedWorkResult.WorkTransaction.Work.BusinessCampaignId != null)))
+                        && i.VerifiedWorkResult.WorkTransaction.Work.BusinessCampaign!.StartDate <= i.ActualProgress.ProgressDate
+                        && i.VerifiedWorkResult.WorkTransaction.Work.BusinessCampaign!.EndDate >= i.ActualProgress.ProgressDate)))
             .GroupBy(i => i.ActualProgress.TargetAssignment.KpiDefinitionId)
             .Select(g => new { KpiDefinitionId = g.Key, Value = g.Sum(i => i.RawValue) })
             .ToDictionaryAsync(x => x.KpiDefinitionId, x => x.Value, cancellationToken);

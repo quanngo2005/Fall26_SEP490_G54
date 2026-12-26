@@ -32,6 +32,7 @@ public sealed record CampaignCustomerAssigneeSummaryDto(
     string EmployeeCode,
     string EmployeeName,
     int Assigned,
+    int Handled,
     int Closed);
 
 public sealed record CampaignCustomerSummaryDto(
@@ -74,6 +75,7 @@ public sealed record MyCampaignSummaryDto(
     DateOnly StartDate,
     DateOnly EndDate,
     int TotalAssigned,
+    int Handled,
     int Closed,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus);
 

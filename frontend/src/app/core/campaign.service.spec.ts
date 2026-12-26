@@ -62,13 +62,13 @@ describe('CampaignService', () => {
   it('creates a campaign plan', () => {
     const payload: CreateCampaignPayload = {
       businessObjectiveId: 'o1',
-      code: 'CMP-1',
       name: 'Plan',
       description: null,
       startDate: '2026-11-01',
       endDate: '2026-12-31',
       workTypeIds: ['w1'],
       participantEmployeeIds: ['e1'],
+      targetValue: 60,
     };
     service.create(payload).subscribe();
 

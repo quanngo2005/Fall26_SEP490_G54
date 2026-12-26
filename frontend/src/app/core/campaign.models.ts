@@ -27,7 +27,7 @@ export interface CampaignSummary {
   generatedWorksCount: number;
   completedWorksCount: number;
   updatedAt: string;
-  /** Completed / generated works x 100 (same as the detail metrics). */
+  /** Handled / all customers x 100, or completed / all works without customers (same as the detail metrics). */
   progressPercent: number;
   /** Share of the campaign days elapsed, 0..100. */
   timeElapsedPercent: number;
@@ -38,6 +38,9 @@ export interface CampaignSummary {
   targetUnit: string | null;
   targetValue: number | null;
   actualValue: number | null;
+  customerTotal: number;
+  customerHandled: number;
+  customerClosed: number;
 }
 
 export interface CampaignOverviewMetrics {
@@ -103,6 +106,11 @@ export interface CampaignMetrics {
   customerTotal: number;
   customerUnassigned: number;
   customerClosed: number;
+  /** Customers actually reached; a missed call does not count. */
+  customerHandled: number;
+  /** Closed customers whose result was verified. */
+  customerVerified: number;
+  timeElapsedPercent: number;
 }
 
 export interface CampaignDetail {
@@ -120,17 +128,22 @@ export interface CampaignDetail {
   canGenerateBatchWork: boolean;
   canApprove: boolean;
   updatedAt: string;
+  kpiName: string | null;
+  targetUnit: string | null;
+  targetValue: number | null;
+  actualValue: number | null;
 }
 
 export interface CreateCampaignPayload {
   businessObjectiveId: string;
-  code: string;
   name: string;
   description: string | null;
   startDate: string;
   endDate: string;
   workTypeIds: string[];
   participantEmployeeIds: string[];
+  /** In the KPI's unit (money in VND); null for none. */
+  targetValue: number | null;
 }
 
 export type CampaignDecision = 'APPROVE' | 'REJECT';

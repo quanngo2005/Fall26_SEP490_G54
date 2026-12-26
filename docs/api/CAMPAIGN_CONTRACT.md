@@ -105,6 +105,9 @@ Gets paginated list of campaigns with summary metrics.
           "targetUnit": "tỷ VND",
           "targetValue": 300,
           "actualValue": 66,
+          "customerTotal": 200,
+          "customerHandled": 120,
+          "customerClosed": 40,
           "updatedAt": "2026-10-20T10:00:00Z"
         }
       ],
@@ -121,6 +124,8 @@ Gets paginated list of campaigns with summary metrics.
 `progressPercent`, `timeElapsedPercent`, `paceGap`, `kpiCode`, `kpiName`, `targetUnit`, `targetValue`, `actualValue` and
 `metrics.slowCampaignCount` serve the SCR-PRF-03 campaign card; their definitions are in
 `BRANCH_DASHBOARD_CONTRACT.md` section 3 (nullable fields are `null` when the source data is missing, never `0`).
+`customerTotal`, `customerHandled` and `customerClosed` are the campaign's customer counts (definitions in §3.2). The list
+and the detail compute every one of these figures with the same function, so they are always equal.
 
 ---
 
@@ -171,11 +176,18 @@ Gets complete campaign details, linked work types, participant rosters, and prog
       "completedWorksCount": 490,
       "inExecutionWorksCount": 130,
       "pendingWorksCount": 30,
-      "progressPercent": 75.4,
+      "progressPercent": 60.0,
+      "timeElapsedPercent": 88.0,
       "customerTotal": 200,
       "customerUnassigned": 15,
-      "customerClosed": 42
+      "customerClosed": 42,
+      "customerHandled": 120,
+      "customerVerified": 36
     },
+    "kpiName": "Huy động vốn",
+    "targetUnit": "tỷ VND",
+    "targetValue": 300,
+    "actualValue": 66,
     "canGenerateBatchWork": true,
     "canApprove": false,
     "updatedAt": "2026-10-20T10:00:00Z"
@@ -186,8 +198,17 @@ Gets complete campaign details, linked work types, participant rosters, and prog
 ```
 
 `customerTotal`, `customerUnassigned` and `customerClosed` (§5) are the campaign's customer counts: all rows,
-rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. Additive fields; `0` when the campaign
-has no imported customers.
+rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` when the campaign has no imported customers.
+
+- `customerHandled`: customers the bank has actually reached: `contactStatus` is not `NOT_CONTACTED`, and a `CALLED` row
+  counts only with `callAnswered = true`. A missed call is not handled. Unassigned customers count in the total only.
+- `customerVerified`: `CLOSED` customers whose Work is `VERIFIED` or `DONE`.
+- `progressPercent`: `customerHandled / customerTotal × 100` (1 decimal). A campaign without customers uses
+  `completedWorksCount / totalWorksCount × 100` instead; `0` without works.
+- `timeElapsedPercent`: the same number as in the list (§3.1).
+- `targetValue`: the campaign's own target; when it has none, the sum of `work.target_value` of its works (`null` when no
+  work has one or the campaign has no KPI). `actualValue`: see `BRANCH_DASHBOARD_CONTRACT.md` section 3.
+  `kpiName` / `targetUnit` name the KPI both are measured by.
 
 ---
 
@@ -198,11 +219,11 @@ Creates a new campaign plan.
 ```json
 {
   "businessObjectiveId": "b1a2c3d4-0000-0000-0000-000000000001",
-  "code": "CMP-2026-HOME",
   "name": "Gói Vay Mua nhà An Cư Lãi suất Cố định",
   "description": "Tiếp cận khách hàng vay mua nhà dịp cuối năm",
   "startDate": "2026-11-01",
   "endDate": "2026-12-31",
+  "targetValue": 60,
   "workTypeIds": [
     "w1a2b3c4-0000-0000-0000-000000000001"
   ],
@@ -216,6 +237,16 @@ Creates a new campaign plan.
 **Success Response (201 Created):**
 - Header: `Location: /campaigns/c1f2a3b4-0000-0000-0000-000000000002`
 - Body: `ApiResponse<CampaignDetailDto>`
+
+**Code:** the server issues `code` as `CMP-{year of startDate}-{NNN}` (e.g. `CMP-2027-001`), one above the highest number of
+that year; codes in another form are ignored. Two requests that race for a number both succeed (up to 3 attempts, then
+409 `CONFLICT`). The code never changes afterwards, also when the dates do. A `code` sent by the client is ignored.
+
+**Target (`targetValue`, optional; also on `PUT /campaigns/{id}`):** the result the whole campaign should reach, in the
+unit of its KPI (money in VND). Greater than 0 after rounding to 4 decimals and at most `9,999,999,999,999`, otherwise
+`400 VALIDATION_ERROR`. On `PUT`, omitting it (or `null`) keeps the stored value, like `workTypeIds`. Once the campaign has left
+`PLANNED`, a stored target cannot be changed: another value returns `409 CONFLICT`. A campaign without a target may be
+given one once.
 
 ### Campaign authorization
 
@@ -233,8 +264,7 @@ Allows approval or rejection with `campaign:manage` at `Branch` scope or wider, 
 ```json
 {
   "decision": "APPROVE",
-  "note": "Phê duyệt kế hoạch triển khai chiến dịch và dự toán ngân sách khen thưởng 180 triệu VNĐ.",
-  "approvedBudget": 180000000.0
+  "note": "Phê duyệt kế hoạch triển khai chiến dịch."
 }
 ```
 
@@ -318,7 +348,7 @@ Generates and idempotently distributes lead tasks to active campaign participant
 | :--- | :--- | :--- |
 | `VALIDATION_ERROR` | 400 | Missing required fields, invalid date range (`endDate < startDate`), non-positive lead count. |
 | `NOT_FOUND` | 404 | Campaign, BusinessObjective, WorkType, or Employee not found. |
-| `CONFLICT` | 409 | Duplicate campaign code (`uq_business_campaign_code`) or campaign status already completed/cancelled. |
+| `CONFLICT` | 409 | No free campaign code after 3 attempts, campaign already completed/cancelled, or a change of the target after `PLANNED`. |
 | `TARGET_ALLOCATION_NOT_100_PERCENT` | 400 | Total allocated target percentage does not sum to 100% (BR-24). |
 | `VALIDATION_ERROR` | 400 | Also: work deadline exceeds campaign end date, or campaign end date is earlier than the deadline of already generated works (BR-12). |
 | `KPI_ALREADY_CONTRIBUTED` | 409 | Work item already exists or duplicates an existing task ID (BR-08). |
@@ -436,6 +466,9 @@ fields of `CampaignCustomerDto` are kept and are set to the campaign's work type
 `BatchWorkGeneratorRequestDto.allocationRule` in §3.5); `employeeIds` optional (defaults to all active participants).
 Import endpoints reuse `ImportPreviewDto` / `ImportCommitResultDto` (`G54.BLL/Dtos/DataImport/DataImportDtos.cs`);
 the import row columns are `Customer CIF*`, `Tên khách hàng*`, `Số điện thoại`, `Ghi chú`.
+
+`handled` (same definition as `customerHandled` in §3.2) is returned per employee next to `assigned` / `closed` in
+`summary.byAssignee[]` of `GET /campaigns/{id}/customers`, and next to `totalAssigned` / `closed` in `GET /my-campaigns`.
 
 ### 5.3 Enum wire values
 

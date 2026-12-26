@@ -77,6 +77,7 @@
                 <span class="muted">{{text.myProgress}}</span>
                 <strong>{{progress(campaign)}}</strong>
               </p>
+              <p class="muted closed-line">{{closedText(campaign)}}</p>
               <ul class="status-counts">
                 @for (item of statuses; track item) {
                   <li>

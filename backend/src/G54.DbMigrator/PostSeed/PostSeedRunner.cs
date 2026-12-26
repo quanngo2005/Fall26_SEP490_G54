@@ -234,7 +234,9 @@ public sealed class PostSeedRunner(IServiceProvider services, SeedClock clock)
         )
         SELECT f.cif AS "Cif", f.customer_name AS "FullName", f.progress_date AS "OpenedOn", f.employee_id AS "EmployeeId"
         FROM first_account f
-        WHERE NOT EXISTS (SELECT 1 FROM campaign_customer c WHERE upper(trim(c.customer_cif)) = f.cif)
+        -- A CIF met as a campaign lead is not new. A result attached to a campaign (Work not coded TSK-) says nothing about it.
+        WHERE NOT EXISTS (SELECT 1 FROM campaign_customer c LEFT JOIN work w ON w.id = c.work_id
+                          WHERE upper(trim(c.customer_cif)) = f.cif AND COALESCE(w.code LIKE 'TSK-%', TRUE))
           AND NOT EXISTS (SELECT 1 FROM customer c JOIN customer_kpi_credit k ON k.customer_id = c.id AND k.status = 'RECORDED'
                           WHERE c.cif = f.cif)
         ORDER BY f.progress_date, f.cif

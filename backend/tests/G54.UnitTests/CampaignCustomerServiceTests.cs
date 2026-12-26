@@ -208,6 +208,7 @@ public sealed class CampaignCustomerServiceTests
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CALLED").Count);
         var emp2Summary = summary.ByAssignee.Single(a => a.EmployeeId == f.Emp2.Id);
         Assert.Equal(1, emp2Summary.Assigned);
+        Assert.Equal(1, emp2Summary.Handled);
         Assert.Equal(1, emp2Summary.Closed);
     }
 

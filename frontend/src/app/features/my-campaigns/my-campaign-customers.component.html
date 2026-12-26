@@ -25,6 +25,7 @@
           <p class="progress-line">
             <span class="muted">{{text.myProgress}}</span>
             <strong>{{progress(c)}}</strong>
+            <span class="muted">{{closedText(c)}}</span>
           </p>
           <ul class="status-counts">
             @for (item of statuses; track item) {
