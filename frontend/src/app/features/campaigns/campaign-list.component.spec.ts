@@ -43,6 +43,8 @@ const campaign = (overrides: Partial<CampaignSummary> = {}): CampaignSummary => 
   actualValue: null,
   customerTotal: 0,
   customerHandled: 0,
+  blockingIssueCount: 0,
+  warningIssueCount: 0,
   customerClosed: 0,
   ...overrides,
 });

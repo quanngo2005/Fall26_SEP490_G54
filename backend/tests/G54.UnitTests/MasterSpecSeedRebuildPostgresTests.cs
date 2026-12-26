@@ -105,8 +105,8 @@ public sealed class MasterSpecSeedRebuildPostgresTests
                        (SELECT aggregation_type::text FROM kpi_definition WHERE code = 'KPI_LOAN_OUTSTANDING') || '/' ||
                        (SELECT count(*) FROM business_campaign WHERE code LIKE 'CMP-HN-%')
                 """, connection);
-            // 2025-Q1 .. 2027-Q1 = 9 quarters x 4 departments
-            Assert.Equal("0/BALANCE/36", (string?)await check.ExecuteScalarAsync());
+            // 2025-Q1 .. 2027-Q1 = 9 quarters x 4 departments, and the plan of the next quarter
+            Assert.Equal("0/BALANCE/37", (string?)await check.ExecuteScalarAsync());
         }
         finally
         {

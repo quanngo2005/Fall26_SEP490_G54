@@ -16,7 +16,9 @@
     (keydown.escape)="close(); $event.stopPropagation()"
   >
     <div class="modal-header">
-      <h2 id="campaign-create-title">{{localization.campaign.form.title}}</h2>
+      <h2 id="campaign-create-title">
+        {{campaign() ? localization.campaign.form.editTitle : localization.campaign.form.title}}
+      </h2>
       <button
         type="button"
         class="modal-close"
@@ -36,7 +38,14 @@
         }
         <h3 class="section-title">{{localization.campaign.form.sectionGeneral}}</h3>
         <div class="form-grid">
-          <div class="field full">
+          @if (campaign(); as plan) {
+            <div class="field">
+              <label for="campaign-code">{{localization.campaign.form.code}}</label>
+              <input id="campaign-code" class="input" [value]="plan.code" disabled />
+              <p class="hint">{{localization.campaign.form.lockedHint}}</p>
+            </div>
+          }
+          <div class="field" [class.full]="!campaign()">
             <label for="campaign-objective">
               {{localization.campaign.form.objective}}
               <span class="req" aria-hidden="true">*</span>
@@ -46,12 +55,16 @@
               class="select"
               name="objective"
               [(ngModel)]="objectiveId"
+              [disabled]="!!campaign()"
             >
               <option value="">{{localization.campaign.form.selectObjective}}</option>
               @for (objective of objectives(); track objective.id) {
                 <option [value]="objective.id">{{objective.name}}</option>
               }
             </select>
+            @if (campaign()) {
+              <p class="hint">{{localization.campaign.form.lockedHint}}</p>
+            }
           </div>
           <div class="field full">
             <label for="campaign-name">
@@ -250,7 +263,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <span class="footer-hint">{{localization.campaign.form.submitHint}}</span>
+        <span class="footer-hint">{{campaign() ? text.editHint : text.submitHint}}</span>
         <div class="footer-actions">
           <button
             type="button"
@@ -261,7 +274,11 @@
             {{localization.common.cancel}}
           </button>
           <button type="submit" class="button button-primary" [disabled]="saving()">
-            {{saving() ? localization.campaign.form.submitting : localization.campaign.form.submit}}
+            @if (campaign()) {
+              {{saving() ? text.saving : text.save}}
+            } @else {
+              {{saving() ? text.submitting : text.submit}}
+            }
           </button>
         </div>
       </div>

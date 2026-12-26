@@ -18,8 +18,9 @@
 .queue-head {
   justify-content: space-between;
 }
-.panel + .panel {
-  margin-top: 16px;
+.checks {
+  display: block;
+  margin: 16px 0;
 }
 .num {
   text-align: right;
@@ -80,6 +81,13 @@ td.nowrap {
   justify-content: flex-end;
   gap: 12px;
   margin: 12px 0;
+}
+.actions p {
+  flex: 1 1 220px;
+  margin: auto 0;
+  color: #be123c;
+  font-size: 13px;
+  font-weight: 600;
 }
 .button-danger {
   border: 1px solid #fecdd3;

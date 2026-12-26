@@ -595,7 +595,7 @@ public sealed class CampaignServiceTests
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, creator, _) = await SeedBasicTestDataAsync(context);
+            var (objective, workType, creator, participant) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -611,6 +611,7 @@ public sealed class CampaignServiceTests
             };
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
+            await CampaignApprovalTests.MakeReadyAsync(context, campaign, workType, participant);
 
             var detail = await service.GetCampaignByIdAsync(campaign.Id, creator.Id);
             Assert.True(detail.CanApprove);
@@ -1079,7 +1080,7 @@ public sealed class CampaignServiceTests
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -1095,6 +1096,7 @@ public sealed class CampaignServiceTests
 
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
+            await CampaignApprovalTests.MakeReadyAsync(context, campaign, workType, emp1);
 
             var branchManagerId = Guid.NewGuid();
             var request = new CampaignDecisionRequestDto("APPROVE");
@@ -1156,7 +1158,7 @@ public sealed class CampaignServiceTests
         var (context, service) = CreateTestEnvironment();
         using (context)
         {
-            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -1172,6 +1174,7 @@ public sealed class CampaignServiceTests
 
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
+            await CampaignApprovalTests.MakeReadyAsync(context, campaign, workType, emp1);
 
             var branchManagerId = Guid.NewGuid();
             var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt ngân sách 150 triệu");
@@ -1417,7 +1420,7 @@ public sealed class CampaignServiceTests
                 context,
                 NullLogger<CampaignService>.Instance,
                 new FixedTime(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)), CampaignTestAccess.All(context));
-            var (objective, _, _, _) = await SeedBasicTestDataAsync(context);
+            var (objective, workType, emp1, _) = await SeedBasicTestDataAsync(context);
 
             var campaign = new BusinessCampaign
             {
@@ -1432,6 +1435,7 @@ public sealed class CampaignServiceTests
             };
             await context.BusinessCampaigns.AddAsync(campaign);
             await context.SaveChangesAsync();
+            await CampaignApprovalTests.MakeReadyAsync(context, campaign, workType, emp1);
 
             var request = new CampaignDecisionRequestDto("APPROVE");
             if (allowed)

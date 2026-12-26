@@ -5,6 +5,9 @@ import {
   ElementRef,
   HostListener,
   inject,
+  input,
+  linkedSignal,
+  OnInit,
   output,
   signal,
 } from '@angular/core';
@@ -19,7 +22,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { WorkTypeDetail, WorkTypeKpiDetail } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
 import { isMoneyUnit } from '../target-setup/plan/plan-engine';
-import { fromInput } from '../target-setup/plan/plan-number';
+import { fromInput, scaleOf } from '../target-setup/plan/plan-number';
 import { fillTemplate, kpiUnit, serverMessage } from './campaign.utils';
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -35,7 +38,7 @@ const EMPLOYEE_PAGE_SIZE = 100;
     './campaign-modal.scss',
   ],
 })
-export class CampaignCreateModalComponent extends LocalizedComponent {
+export class CampaignCreateModalComponent extends LocalizedComponent implements OnInit {
   private readonly campaigns = inject(CampaignService);
   private readonly employees = inject(EmployeeService);
   private readonly workTypeApi = inject(WorkTypeService);
@@ -43,8 +46,10 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly employeeFilter = new Subject<void>();
 
+  /** The plan to edit; null creates a new one. */
+  readonly campaign = input<CampaignDetail | null>(null);
   readonly closed = output<void>();
-  /** Emits the newly created campaign. */
+  /** Emits the saved campaign, new or edited. */
   readonly created = output<CampaignDetail>();
 
   protected readonly objectives = signal<CampaignObjective[]>([]);
@@ -53,9 +58,19 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
   protected readonly matches = signal<EmployeeDetail[]>([]);
   protected readonly matchTotal = signal(0);
   protected readonly employeesFailed = signal(false);
-  protected readonly participants = signal<EmployeeDetail[]>([]);
-  protected readonly workType = signal<WorkTypeDetail | null>(null);
-  protected readonly targetText = signal('');
+  protected readonly participants = linkedSignal<Pick<EmployeeDetail, 'id' | 'fullName'>[]>(() =>
+    (this.campaign()?.participants ?? []).map((p) => ({ id: p.employeeId, fullName: p.fullName })),
+  );
+  protected readonly workType = linkedSignal<WorkTypeDetail | null>(() => {
+    const current = this.campaign()?.workTypes[0]?.workTypeId;
+    return this.workTypes().find(({ id }) => id === current) ?? null;
+  });
+  protected readonly targetText = linkedSignal(() => {
+    const { targetValue = null, targetUnit = null } = this.campaign() ?? {};
+    return targetValue === null
+      ? ''
+      : this.i18n.formatNumber(targetValue / scaleOf(targetUnit ?? '', 'ty'));
+  });
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -75,7 +90,9 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
   );
   protected readonly targetInvalid = computed(() => {
     const target = this.target();
-    return target === undefined || target === 0;
+    // The API keeps the stored target when none is sent, even in another KPI's unit, so a plan that has one needs a value.
+    const cleared = target === null && !!this.kpi() && this.campaign()?.targetValue != null;
+    return target === undefined || target === 0 || cleared;
   });
   protected readonly allSelected = computed(
     () => this.matches().length > 0 && this.matches().every(({ id }) => this.isSelected(id)),
@@ -134,6 +151,16 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
         this.matches.set(page.items);
         this.matchTotal.set(page.totalCount);
       });
+  }
+
+  ngOnInit(): void {
+    const plan = this.campaign();
+    if (!plan) return;
+    this.name = plan.name;
+    this.objectiveId = plan.businessObjective.id;
+    this.startDate = plan.startDate;
+    this.endDate = plan.endDate;
+    this.description = plan.description ?? '';
   }
 
   @HostListener('document:keydown.escape')
@@ -213,17 +240,20 @@ export class CampaignCreateModalComponent extends LocalizedComponent {
     }
     this.saving.set(true);
     this.error.set(null);
-    this.campaigns
-      .create({
-        businessObjectiveId: this.objectiveId,
-        name: this.name.trim(),
-        description: this.description.trim() || null,
-        startDate: this.startDate,
-        endDate: this.endDate,
-        workTypeIds: [this.workType()!.id],
-        participantEmployeeIds: this.participants().map((employee) => employee.id),
-        targetValue: this.target() ?? null,
-      })
+    const payload = {
+      name: this.name.trim(),
+      description: this.description.trim() || null,
+      startDate: this.startDate,
+      endDate: this.endDate,
+      workTypeIds: [this.workType()!.id],
+      participantEmployeeIds: this.participants().map((employee) => employee.id),
+      targetValue: this.target() ?? null,
+    };
+    const plan = this.campaign();
+    (plan
+      ? this.campaigns.update(plan.id, payload)
+      : this.campaigns.create({ businessObjectiveId: this.objectiveId, ...payload })
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (campaign) => this.created.emit(campaign),

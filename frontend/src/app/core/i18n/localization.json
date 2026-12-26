@@ -4527,6 +4527,33 @@
         }
       },
       "campaign": {
+        "check": {
+          "titles": {
+            "KPI_MISSING": "Sản phẩm chưa có KPI cộng dồn",
+            "TARGET_MISSING": "Chưa đặt chỉ tiêu chiến dịch",
+            "NO_ACTIVE_PARTICIPANT": "Không có người tham gia đang hoạt động",
+            "POSITION_MISMATCH": "{count} người có chức danh không hợp loại việc",
+            "PARTICIPANT_NO_KPI_TARGET": "{count} người chưa có chỉ tiêu cá nhân cho KPI này"
+          },
+          "advice": {
+            "KPI_MISSING": "Chọn sản phẩm khác, hoặc gắn KPI cho loại công việc này.",
+            "TARGET_MISSING": "Nhập chỉ tiêu trong Sửa kế hoạch.",
+            "NO_ACTIVE_PARTICIPANT": "Thêm ít nhất một nhân viên đang làm việc.",
+            "POSITION_MISMATCH": "Bỏ khỏi danh sách, hoặc chọn sản phẩm khác.",
+            "PARTICIPANT_NO_KPI_TARGET": "Vẫn duyệt được, nhưng kết quả của họ không cộng vào KPI cá nhân."
+          },
+          "title": "Kiểm tra trước khi duyệt",
+          "summary": "{blocking} lỗi chặn · {warnings} cảnh báo",
+          "tagBlocking": "Lỗi chặn",
+          "tagWarning": "Cảnh báo",
+          "more": "và {count} người khác",
+          "allPassed": "Đạt hết: KPI, chỉ tiêu, người tham gia, chức danh và chỉ tiêu cá nhân.",
+          "noBlocking": "Không có lỗi chặn: KPI, chỉ tiêu, người tham gia và chức danh đều đạt.",
+          "waiting": "Giám đốc chi nhánh chưa duyệt được cho đến khi hết lỗi chặn.",
+          "countBlocking": "{count} lỗi chặn",
+          "countWarning": "{count} cảnh báo",
+          "countPassed": "Đạt hết"
+        },
         "customersUnit": "khách",
         "worksUnit": "việc",
         "notStarted": "Chưa bắt đầu",
@@ -4573,6 +4600,11 @@
           "CANCELLED": "Đã hủy"
         },
         "detail": {
+          "edit": "Sửa kế hoạch",
+          "saved": "Đã lưu thay đổi. Danh sách kiểm tra đã được cập nhật.",
+          "paceFrom": "Nhịp độ tính từ ngày bắt đầu {date}",
+          "allocateLater": "Chia khách sau khi được duyệt",
+          "targetIs": "Chỉ tiêu {value}",
           "handled": "Đã xử lý",
           "worksDone": "Việc hoàn thành",
           "closed": "Đã chốt",
@@ -4623,12 +4655,18 @@
           "completion": "Tiến độ"
         },
         "form": {
+          "editTitle": "Sửa kế hoạch",
+          "code": "Mã chiến dịch",
+          "lockedHint": "Không đổi được sau khi tạo.",
+          "editHint": "Kế hoạch vẫn ở trạng thái Chờ duyệt sau khi lưu.",
+          "save": "Lưu thay đổi",
+          "saving": "Đang lưu…",
           "chooseOne": "chọn một",
           "measuredIn": "Tính theo {unit}",
           "noKpi": "Chưa có KPI cộng dồn",
-          "noKpiHint": "Loại công việc này chưa có KPI cộng dồn nên chưa đặt được chỉ tiêu.",
+          "noKpiHint": "Sản phẩm này chưa có KPI cộng dồn. Lưu được, nhưng Giám đốc chi nhánh sẽ không duyệt được.",
           "target": "Chỉ tiêu chiến dịch",
-          "targetHint": "Chỉ để theo dõi chiến dịch, không cộng vào chỉ tiêu cá nhân. Để trống được khi lập, khóa sau khi duyệt.",
+          "targetHint": "Chỉ để theo dõi chiến dịch, không cộng vào chỉ tiêu cá nhân. Để trống được khi lập, bắt buộc có trước khi duyệt, khóa sau khi duyệt.",
           "targetInvalid": "Chỉ tiêu phải lớn hơn 0.",
           "targetPickFirst": "Chọn loại công việc trước",
           "targetUnavailable": "Không đặt được chỉ tiêu",
@@ -4688,6 +4726,9 @@
         },
         "reviewPlans": "Duyệt kế hoạch",
         "approval": {
+          "colChecks": "Kiểm tra",
+          "blocked": "Còn {count} lỗi chặn nên chưa duyệt được. Trưởng phòng cần sửa kế hoạch.",
+          "refused": "Chưa duyệt được: dữ liệu vừa thay đổi và kế hoạch có lỗi chặn mới. Danh sách kiểm tra phía trên đã được cập nhật.",
           "appraise": "Thẩm định",
           "colSubmitted": "Ngày gửi",
           "backToQueue": "Quay lại danh sách chờ duyệt",
@@ -4711,6 +4752,7 @@
         "genericError": "Không thực hiện được. Vui lòng thử lại."
       },
       "campaignCustomers": {
+        "allocateLater": "Chia khách sau khi kế hoạch được duyệt.",
         "tab": "Khách hàng",
         "loading": "Đang tải khách hàng…",
         "loadFailed": "Không tải được danh sách khách hàng.",
@@ -11723,6 +11765,33 @@
         }
       },
       "campaign": {
+        "check": {
+          "titles": {
+            "KPI_MISSING": "The product has no cumulative KPI",
+            "TARGET_MISSING": "No campaign target set",
+            "NO_ACTIVE_PARTICIPANT": "No active participant",
+            "POSITION_MISMATCH": "Position does not fit the work type: {count}",
+            "PARTICIPANT_NO_KPI_TARGET": "No personal target for this KPI: {count}"
+          },
+          "advice": {
+            "KPI_MISSING": "Choose another product, or link a KPI to this work type.",
+            "TARGET_MISSING": "Enter the target in Edit plan.",
+            "NO_ACTIVE_PARTICIPANT": "Add at least one active employee.",
+            "POSITION_MISMATCH": "Remove them, or choose another product.",
+            "PARTICIPANT_NO_KPI_TARGET": "The plan can still be approved, but their results will not count toward a personal KPI."
+          },
+          "title": "Checks before approval",
+          "summary": "Blocking: {blocking} · Warnings: {warnings}",
+          "tagBlocking": "Blocking",
+          "tagWarning": "Warning",
+          "more": "and {count} more",
+          "allPassed": "All passed: KPI, target, participants, positions and personal targets.",
+          "noBlocking": "No blocking issue: KPI, target, participants and positions all pass.",
+          "waiting": "The Branch Manager cannot approve until every blocking issue is fixed.",
+          "countBlocking": "Blocking: {count}",
+          "countWarning": "Warnings: {count}",
+          "countPassed": "All passed"
+        },
         "customersUnit": "customers",
         "worksUnit": "works",
         "notStarted": "Not started",
@@ -11748,6 +11817,11 @@
         "colName": "Campaign name",
         "colPeriod": "Period",
         "detail": {
+          "edit": "Edit plan",
+          "saved": "Changes saved. The checks have been refreshed.",
+          "paceFrom": "Pace starts on {date}",
+          "allocateLater": "Customers are allocated after approval",
+          "targetIs": "Target {value}",
           "handled": "Handled",
           "worksDone": "Works completed",
           "closed": "Closed",
@@ -11798,12 +11872,18 @@
           "completion": "Progress"
         },
         "form": {
+          "editTitle": "Edit plan",
+          "code": "Campaign code",
+          "lockedHint": "Cannot be changed after creation.",
+          "editHint": "The plan stays Pending approval after saving.",
+          "save": "Save changes",
+          "saving": "Saving…",
           "chooseOne": "choose one",
           "measuredIn": "Measured in {unit}",
           "noKpi": "No cumulative KPI",
-          "noKpiHint": "This work type has no cumulative KPI, so no target can be set.",
+          "noKpiHint": "This product has no cumulative KPI. You can save the plan, but the Branch Manager will not be able to approve it.",
           "target": "Campaign target",
-          "targetHint": "Tracks this campaign only and does not add to personal targets. Optional in a draft plan, locked once approved.",
+          "targetHint": "Tracks this campaign only and does not add to personal targets. Optional in a draft plan, required for approval, locked once approved.",
           "targetInvalid": "The target must be greater than 0.",
           "targetPickFirst": "Choose a work type first",
           "targetUnavailable": "Target not available",
@@ -11863,6 +11943,9 @@
         },
         "reviewPlans": "Review plans",
         "approval": {
+          "colChecks": "Checks",
+          "blocked": "Blocking issues left: {count}. The Department Manager must edit the plan before it can be approved.",
+          "refused": "Not approved: the data has just changed and the plan has a new blocking issue. The checks above have been refreshed.",
           "appraise": "Review",
           "colSubmitted": "Submitted",
           "backToQueue": "Back to pending plans",
@@ -15539,6 +15622,7 @@
         "nextReview": "Next: Preview & send"
       },
       "campaignCustomers": {
+        "allocateLater": "Allocate customers after the plan is approved.",
         "tab": "Customers",
         "loading": "Loading customers…",
         "loadFailed": "Could not load the customer list.",

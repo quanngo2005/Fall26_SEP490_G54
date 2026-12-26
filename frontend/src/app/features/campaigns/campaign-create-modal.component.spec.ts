@@ -31,10 +31,25 @@ const employee = {
   departmentName: 'KHCN',
 };
 
+const plan = {
+  id: 'c 1',
+  code: 'CMP-1',
+  name: 'Tiền gửi quý 1',
+  description: null,
+  startDate: '2027-01-05',
+  endDate: '2027-03-31',
+  businessObjective: { id: 'o1', code: 'OBJ-1', name: 'Tăng trưởng', description: null },
+  workTypes: [{ workTypeId: 'w3' }],
+  participants: [{ employeeId: 'e7', fullName: 'Trần Văn Nam' }],
+  targetUnit: 'VND',
+  targetValue: 4_512_345_678,
+} as unknown as CampaignDetail;
+
 describe('CampaignCreateModalComponent', () => {
   const campaigns = {
     objectives: jasmine.createSpy('objectives'),
     create: jasmine.createSpy('create'),
+    update: jasmine.createSpy('update'),
   };
   const employees = {
     list: jasmine.createSpy('list'),
@@ -42,8 +57,9 @@ describe('CampaignCreateModalComponent', () => {
   };
   const workTypes = { list: jasmine.createSpy('list') };
 
-  const open = async () => {
+  const open = async (plan: CampaignDetail | null = null) => {
     const fixture = TestBed.createComponent(CampaignCreateModalComponent);
+    fixture.componentRef.setInput('campaign', plan);
     fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve, 260));
@@ -95,6 +111,7 @@ describe('CampaignCreateModalComponent', () => {
     [
       campaigns.objectives,
       campaigns.create,
+      campaigns.update,
       employees.list,
       employees.departments,
       workTypes.list,
@@ -253,7 +270,7 @@ describe('CampaignCreateModalComponent', () => {
     await fixture.whenStable();
 
     expect(root.querySelector<HTMLInputElement>('#campaign-target')?.disabled).toBeTrue();
-    expect(root.textContent).toContain('chưa đặt được chỉ tiêu');
+    expect(root.textContent).toContain('Giám đốc chi nhánh sẽ không duyệt được');
   });
 
   it('keeps people already picked when the department changes, and selects the whole list', async () => {
@@ -293,6 +310,47 @@ describe('CampaignCreateModalComponent', () => {
     root.querySelector<HTMLButtonElement>('.chip button')!.click();
     fixture.detectChanges();
     expect(chips(root)).toEqual([]);
+  });
+
+  it('edits a plan from its stored values, with the code and objective locked', async () => {
+    campaigns.update.and.returnValue(of(plan));
+    const fixture = await open(plan);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const created = jasmine.createSpy('created');
+    fixture.componentInstance.created.subscribe(created);
+
+    expect(root.querySelector('h2')?.textContent).toContain('Sửa kế hoạch');
+    expect(root.textContent).toContain('Không đổi được sau khi tạo');
+    expect(chips(root)).toEqual(['Trần Văn Nam']);
+    people(root)[0].click();
+    fixture.detectChanges();
+    submit(fixture);
+
+    expect(campaigns.create).not.toHaveBeenCalled();
+    expect(campaigns.update).toHaveBeenCalledOnceWith('c 1', {
+      name: 'Tiền gửi quý 1',
+      description: null,
+      startDate: '2027-01-05',
+      endDate: '2027-03-31',
+      workTypeIds: ['w3'],
+      participantEmployeeIds: ['e7', 'e1'],
+      targetValue: 4_512_345_678,
+    });
+    expect(created).toHaveBeenCalledWith(plan);
+  });
+
+  it('does not save a plan whose stored target was cleared', async () => {
+    const fixture = await open({ ...plan, targetValue: 4.5e9 });
+    await fixture.whenStable();
+    const target = fixture.nativeElement.querySelector('#campaign-target') as HTMLInputElement;
+    expect(target.value).toBe('4,5');
+    await type(fixture, '#campaign-target', '');
+
+    submit(fixture);
+
+    expect(campaigns.update).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Chỉ tiêu phải lớn hơn 0');
   });
 
   it('says so when the employees cannot be loaded', async () => {

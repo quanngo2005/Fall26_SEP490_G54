@@ -72,6 +72,16 @@
                 {{localization.campaignCustomers.lifecycle.cancel}}
               </button>
             }
+            @if (canManage && c.status === 'PLANNED') {
+              <button
+                type="button"
+                class="button"
+                [class]="c.canApprove ? 'button-secondary' : 'button-primary'"
+                (click)="editOpen.set(true)"
+              >
+                {{localization.campaign.detail.edit}}
+              </button>
+            }
             @if (c.canGenerateBatchWork && c.workTypes.length && c.participants.length) {
               <button type="button" class="button button-primary" (click)="batchOpen.set(true)">
                 ＋ {{localization.campaign.detail.createBatch}}
@@ -102,7 +112,8 @@
         <section class="stats">
           @let text = localization.campaign.detail;
           @let m = c.metrics;
-          @let hasCustomers = m.customerTotal > 0;
+          @let planned = c.status === 'PLANNED';
+          @let hasCustomers = planned || m.customerTotal > 0;
           <article class="panel surface-card">
             <p class="stat-label">{{hasCustomers ? text.handled : text.worksDone}}</p>
             <p class="stat-value">
@@ -126,7 +137,11 @@
                 <span class="time-marker" [style.left.%]="m.timeElapsedPercent"></span>
               }
             </div>
-            @if (c.status === 'RUNNING') {
+            @if (planned) {
+              <p class="stat-note">
+                {{fill(text.paceFrom, { date: i18n.formatDate(c.startDate) })}}
+              </p>
+            } @else if (c.status === 'RUNNING') {
               @let gap = paceGap(c);
               <p class="stat-note">
                 <strong [class.is-slow]="gap < 0" [class.is-ahead]="gap >= 0">{{paceText(gap)}}</strong>
@@ -136,7 +151,12 @@
           </article>
           <article class="panel surface-card">
             <p class="stat-label">{{text.closed}}</p>
-            @if (hasCustomers) {
+            @if (planned) {
+              <p class="stat-value">
+                <small>{{localization.campaign.notStarted}}</small>
+              </p>
+              <p class="stat-note">{{text.allocateLater}}</p>
+            } @else if (hasCustomers) {
               <p class="stat-value">
                 {{m.customerClosed}} <small>{{localization.campaign.customersUnit}}</small>
               </p>
@@ -150,7 +170,15 @@
           </article>
           <article class="panel surface-card">
             <p class="stat-label">{{text.result}}</p>
-            @if (c.actualValue !== null) {
+            @if (planned) {
+              <p class="stat-value">
+                <small>
+                  {{c.targetValue === null
+                      ? localization.campaign.noTarget
+                      : localization.campaign.notStarted}}
+                </small>
+              </p>
+            } @else if (c.actualValue !== null) {
               @let result = figures(c, c.actualValue, c.targetValue);
               @let share = c.targetValue ? (c.actualValue * 100) / c.targetValue : null;
               <p class="stat-value">
@@ -171,7 +199,10 @@
               <p class="stat-value">{{localization.campaign.noValue}}</p>
             }
             <p class="stat-note">
-              @if (c.targetValue === null) {
+              @if (planned && c.targetValue !== null) {
+                @let goal = figures(c, c.targetValue);
+                {{fill(text.targetIs, { value: goal.value + ' ' + goal.unit })}} ·
+              } @else if (!planned && c.targetValue === null) {
                 {{localization.campaign.noTarget}} ·
               }
               {{c.kpiName ?? localization.campaign.form.noKpi}}
@@ -192,6 +223,14 @@
             </p>
           </article>
         </section>
+
+        @if (planned) {
+          <app-campaign-check-panel
+            class="checks"
+            [issues]="c.approvalIssues"
+            [showWaiting]="!c.canApprove"
+          />
+        }
 
         <div class="tabs" role="tablist">
           <button
@@ -361,6 +400,13 @@
             [mode]="mode"
             (closed)="lifecycle.set(null)"
             (done)="onLifecycleDone($event)"
+          />
+        }
+        @if (editOpen()) {
+          <app-campaign-create-modal
+            [campaign]="c"
+            (closed)="editOpen.set(false)"
+            (created)="onEdited()"
           />
         }
         @if (batchOpen()) {

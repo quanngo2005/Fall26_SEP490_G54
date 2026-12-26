@@ -111,7 +111,9 @@
             </tr>
           } @empty {
             <tr>
-              <td class="empty-cell" colspan="6">{{text.noAssignee}}</td>
+              <td class="empty-cell" colspan="6">
+                {{planned() ? text.allocateLater : text.noAssignee}}
+              </td>
             </tr>
           }
         </tbody>
@@ -181,7 +183,7 @@
           <button
             type="button"
             class="button button-primary"
-            [disabled]="!editable()"
+            [disabled]="!assignable()"
             (click)="allocateOpen.set(true)"
           >
             {{text.allocate}}
@@ -191,6 +193,8 @@
     </div>
     @if (canManage() && !editable()) {
       <p class="muted hint" role="status">{{text.disabledReason}}</p>
+    } @else if (canManage() && planned()) {
+      <p class="allocate-later" role="status">{{text.allocateLater}}</p>
     }
 
     @if (assigneeName(); as name) {
@@ -228,7 +232,7 @@
                 {{customer.note ?? localization.campaign.noValue}}
               </td>
               <td>
-                @if (editable() && !isFinal(customer.contactStatus)) {
+                @if (assignable() && !isFinal(customer.contactStatus)) {
                   <select
                     #assignee
                     class="select assignee-select"

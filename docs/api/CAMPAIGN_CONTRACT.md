@@ -108,6 +108,8 @@ Gets paginated list of campaigns with summary metrics.
           "customerTotal": 200,
           "customerHandled": 120,
           "customerClosed": 40,
+          "blockingIssueCount": 0,
+          "warningIssueCount": 0,
           "updatedAt": "2026-10-20T10:00:00Z"
         }
       ],
@@ -126,6 +128,8 @@ Gets paginated list of campaigns with summary metrics.
 `BRANCH_DASHBOARD_CONTRACT.md` section 3 (nullable fields are `null` when the source data is missing, never `0`).
 `customerTotal`, `customerHandled` and `customerClosed` are the campaign's customer counts (definitions in §3.2). The list
 and the detail compute every one of these figures with the same function, so they are always equal.
+`blockingIssueCount` and `warningIssueCount` count the approval issues of a `PLANNED` campaign by `code`, not by person
+(§3.4); `0` for any other status.
 
 ---
 
@@ -191,6 +195,7 @@ Gets complete campaign details, linked work types, participant rosters, and prog
     "actualValue": 66,
     "canGenerateBatchWork": true,
     "canApprove": false,
+    "approvalIssues": [],
     "updatedAt": "2026-10-20T10:00:00Z"
   },
   "message": "Lấy thông tin chi tiết chiến dịch thành công.",
@@ -211,6 +216,8 @@ rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` w
 - `targetValue`: the campaign's own target; when it has none, the sum of `work.target_value` of its works (`null` when no
   work has one or the campaign has no KPI). `actualValue`: see `BRANCH_DASHBOARD_CONTRACT.md` section 3.
   `kpiName` / `targetUnit` name the KPI both are measured by.
+- `canGenerateBatchWork`: `true` only when the campaign is `RUNNING`.
+- `approvalIssues`: what the plan still needs before approval (§3.4). Empty unless the campaign is `PLANNED`.
 - **New customers.** `KPI_NEW_CUST` is credited by the CIF opening, not by Work. Each `RECORDED` credit counts for at most
   one campaign: the one whose customer has the same CIF, is assigned to the credited employee, was assigned no later than
   the opening day (UTC+7), and whose `startDate`–`endDate` contains that day. With several, the latest assignment wins. A
@@ -289,10 +296,31 @@ Allows approval or rejection with `campaign:manage` at `Branch` scope or wider, 
 }
 ```
 
+**Checks before approval (`approvalIssues` of `GET /campaigns/{id}`):** `APPROVE` runs the same checks again and returns
+`409 CAMPAIGN_NOT_READY`, changing nothing, while a blocking issue remains. `REJECT` does not run them.
+
+| `code` | `isBlocking` | Issue when |
+| :--- | :--- | :--- |
+| `KPI_MISSING` | `true` | The KPI of the campaign's work type (required first, then earliest) on `startDate` is missing or not a `SUM` KPI. |
+| `TARGET_MISSING` | `true` | The campaign has no `targetValue` of its own. |
+| `NO_ACTIVE_PARTICIPANT` | `true` | No participant is an `ACTIVE` employee. |
+| `POSITION_MISMATCH` | `true` | One row per active participant whose job position is not linked to the work type. |
+| `PARTICIPANT_NO_KPI_TARGET` | `false` | One row per active participant without an `ACTIVE` personal target for that KPI in a period overlapping the campaign. Not checked while `KPI_MISSING`. |
+
+```json
+{ "code": "POSITION_MISMATCH", "isBlocking": true, "employeeId": "e1f2a3b4-0000-0000-0000-000000000001", "employeeName": "Nguyễn Thu Thảo", "jobPositionTitle": "Giao dịch viên" }
+```
+
+The three employee fields are `null` for an issue of the whole plan. The API returns codes only; the client translates them.
+
+A decision writes one audit log entry (`Approve` or `Reject`, with the status and the note) and notifies the active
+participants and the campaign's creator, except the reviewer.
+
 ---
 
 ### 3.5 POST `/campaigns/{id}/batch-generate-work` (Batch Work Generator - SCR-CMP-01)
-Generates and idempotently distributes lead tasks to active campaign participants.
+Generates and idempotently distributes lead tasks to active campaign participants. Only for a `RUNNING` campaign, otherwise
+`409 CONFLICT`.
 
 **Request Body (`BatchWorkGeneratorRequestDto`):**
 ```json
@@ -355,7 +383,8 @@ Generates and idempotently distributes lead tasks to active campaign participant
 | :--- | :--- | :--- |
 | `VALIDATION_ERROR` | 400 | Missing required fields, invalid date range (`endDate < startDate`), non-positive lead count. |
 | `NOT_FOUND` | 404 | Campaign, BusinessObjective, WorkType, or Employee not found. |
-| `CONFLICT` | 409 | No free campaign code after 3 attempts, campaign already completed/cancelled, or a change of the target after `PLANNED`. |
+| `CONFLICT` | 409 | No free campaign code after 3 attempts, campaign already completed/cancelled, a change of the target after `PLANNED`, a decision on a campaign that is not `PLANNED`, or batch generation on one that is not `RUNNING`. |
+| `CAMPAIGN_NOT_READY` | 409 | `APPROVE` while the plan still has a blocking approval issue (§3.4). |
 | `TARGET_ALLOCATION_NOT_100_PERCENT` | 400 | Total allocated target percentage does not sum to 100% (BR-24). |
 | `VALIDATION_ERROR` | 400 | Also: work deadline exceeds campaign end date, or campaign end date is earlier than the deadline of already generated works (BR-12). |
 | `KPI_ALREADY_CONTRIBUTED` | 409 | Work item already exists or duplicates an existing task ID (BR-08). |
@@ -503,7 +532,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 | Error Code | HTTP Status | Context / Trigger Condition |
 | :--- | :--- | :--- |
 | `CAMPAIGN_CUSTOMER_CLOSED` | 409 | The customer row already has a final result (`CLOSED` or `LOST`) and a contact update or a reassignment was attempted. |
-| `CAMPAIGN_NOT_RUNNING` | 409 | Import/allocate/reassign: the campaign is not `PLANNED` or `RUNNING`. Contact update: the campaign is not `RUNNING`. |
+| `CAMPAIGN_NOT_RUNNING` | 409 | Import: the campaign is not `PLANNED` or `RUNNING`. Allocate, reassign and contact update: the campaign is not `RUNNING`. |
 | `WORK_TYPE_NOT_IN_CAMPAIGN` | 400 | The campaign's work type is inactive at close time. |
 | `CAMPAIGN_HAS_ASSIGNMENTS` | 409 | `PUT /campaigns/{id}`: changing the work type or removing a participant while the campaign already has customers assigned or Works generated. Reassign first. |
 | `CAMPAIGN_WORK_LOCKED` | 409 | A generic Work endpoint (status change, hand over, result submission, transaction codes) was called on a **lead Work** (a Work referenced by `campaign_customer.work_id`) whose customer is not `CLOSED`, or a status change / hand over on any lead Work; or the last transaction code of a lead Work was removed. |
@@ -518,7 +547,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 - `customerCif` required, ≤50 chars, unique within the campaign (case per import rules); existing CIF on re-import updates name/phone/note only — assignment and status are kept.
 - `customerName` required, ≤200 chars; `phone` optional, digits/`+`/space, 9–15 digits; `note` optional, ≤1000 chars.
 - Import only when the campaign is `PLANNED` or `RUNNING`; max rows match the employee import cap.
-- Allocate and reassign only when the campaign is `PLANNED` or `RUNNING`. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` or `LOST` row and requires the target employee to be an active participant.
+- Allocate and reassign only when the campaign is `RUNNING`: customers may be imported before approval, not split. An import never assigns an employee or creates a Work. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` or `LOST` row and requires the target employee to be an active participant.
 - A contact update row must belong to the caller (own scope), the campaign must be `RUNNING`, and the caller must still be an active participant (a removed or `INACTIVE` participant keeps the rows but cannot update them).
 - `CLOSED` and `LOST` are terminal states: no further contact updates once a row has one of them. `LOST` is reachable from every open status, including `NOT_CONTACTED`.
 - `LOAD_BALANCING` counts open customers only, so a `CLOSED` or `LOST` customer adds no load.

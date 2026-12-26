@@ -194,6 +194,19 @@ describe('CampaignCustomersTabComponent', () => {
     expect(root.querySelector('tbody select')).toBeNull();
   });
 
+  it('lets a plan import customers but not allocate them before approval', async () => {
+    const { root } = await open('PLANNED');
+
+    const [template, importButton, allocate] =
+      root.querySelectorAll<HTMLButtonElement>('.toolbar-actions button');
+    expect(template.disabled || importButton.disabled).toBeFalse();
+    expect(allocate.disabled).toBeTrue();
+    expect(root.querySelector('tbody select')).toBeNull();
+    expect(root.querySelector('.allocate-later')?.textContent).toContain(
+      'Chia khách sau khi kế hoạch được duyệt',
+    );
+  });
+
   it('hides the toolbar from someone who cannot manage the campaign', async () => {
     const { root } = await open('RUNNING', false);
 

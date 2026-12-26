@@ -97,7 +97,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new NotFoundException("Chiến dịch", campaignId);
         }
 
-        EnsureCampaignOpen(campaign);
+        EnsureCampaignRunning(campaign);
 
         var participantQuery = db.Participants
             .Where(p => p.BusinessCampaignId == campaignId)
@@ -244,7 +244,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
 
-        EnsureCampaignOpen(campaign);
+        EnsureCampaignRunning(campaign);
 
         await EnsureActiveParticipantAsync(db, campaignId, employeeId, cancellationToken);
 
@@ -315,6 +315,15 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         return workType is { Status: RecordStatus.Active }
             ? workType
             : throw new BusinessRuleException(ErrorCodes.WorkTypeNotInCampaign, null, 400);
+    }
+
+    /// <summary>Customers are split only once the campaign is approved; importing them needs an open campaign.</summary>
+    private static void EnsureCampaignRunning(BusinessCampaign campaign)
+    {
+        if (campaign.Status != BusinessCampaignStatus.Running)
+        {
+            throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
+        }
     }
 
     internal static void EnsureCampaignOpen(BusinessCampaign campaign)

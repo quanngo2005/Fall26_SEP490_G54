@@ -380,10 +380,12 @@ public sealed class CampaignCustomerServiceTests
         Assert.Empty(result.ByEmployee);
     }
 
-    [Fact]
-    public async Task AllocateAsync_CampaignNotPlannedOrRunning_ThrowsCampaignNotRunning()
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Planned)]
+    [InlineData(BusinessCampaignStatus.Completed)]
+    public async Task AllocateAsync_CampaignNotRunning_ThrowsCampaignNotRunning(BusinessCampaignStatus status)
     {
-        var f = await CreateAsync(campaignStatus: BusinessCampaignStatus.Completed);
+        var f = await CreateAsync(campaignStatus: status);
         f.Db.CampaignCustomers.Add(NewCustomer(f.Campaign.Id, "CUST-001"));
         await f.Db.SaveChangesAsync();
 
@@ -525,6 +527,23 @@ public sealed class CampaignCustomerServiceTests
             () => f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId));
         Assert.Equal(ErrorCodes.CampaignCustomerClosed, ex.ErrorCode);
         Assert.Equal(409, ex.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Planned)]
+    [InlineData(BusinessCampaignStatus.Completed)]
+    public async Task ReassignAsync_CampaignNotRunning_Throws409_AndKeepsTheCustomerUnassigned(BusinessCampaignStatus status)
+    {
+        var f = await CreateAsync(campaignStatus: status);
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001");
+        f.Db.CampaignCustomers.Add(customer);
+        await f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId));
+        Assert.Equal(ErrorCodes.CampaignNotRunning, ex.ErrorCode);
+        Assert.Equal(409, ex.StatusCode);
+        Assert.Null((await f.Db.CampaignCustomers.AsNoTracking().SingleAsync()).AssigneeEmployeeId);
     }
 
     [Fact]

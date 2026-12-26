@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { CampaignStatus, CampaignSummary } from '../../core/campaign.models';
+import { CampaignApprovalIssue, CampaignStatus, CampaignSummary } from '../../core/campaign.models';
 import { ContactStatus } from '../../core/campaign-customer.models';
 import { I18nService } from '../../core/i18n/i18n.service';
 
@@ -51,6 +51,11 @@ export function handledText(i18n: I18nService, campaign: CampaignSummary): strin
   return campaign.customerTotal > 0
     ? `${campaign.customerHandled}/${campaign.customerTotal} ${text.customersUnit}`
     : `${campaign.completedWorksCount}/${campaign.generatedWorksCount} ${text.worksUnit}`;
+}
+
+/** Kinds of blocking (or warning) issues, not people: the same number the list shows. */
+export function issueCount(issues: CampaignApprovalIssue[], blocking: boolean): number {
+  return new Set(issues.filter((i) => i.isBlocking === blocking).map((i) => i.code)).size;
 }
 
 /** The API's own (localized) message for a failed call, when it sent one. */

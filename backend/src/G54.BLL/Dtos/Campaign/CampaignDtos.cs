@@ -33,7 +33,9 @@ public sealed record CampaignSummaryDto(
     decimal? ActualValue = null,
     int CustomerTotal = 0,
     int CustomerHandled = 0,
-    int CustomerClosed = 0);
+    int CustomerClosed = 0,
+    int BlockingIssueCount = 0,
+    int WarningIssueCount = 0);
 
 public sealed record CampaignObjectiveDto(
     Guid Id,
@@ -73,6 +75,14 @@ public sealed record CampaignMetricsDto(
     int CustomerLost = 0,
     decimal TimeElapsedPercent = 0m);
 
+/// <summary>One thing a plan needs before approval; the employee fields are null for an issue of the whole plan.</summary>
+public sealed record CampaignApprovalIssueDto(
+    string Code,
+    bool IsBlocking,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null,
+    string? JobPositionTitle = null);
+
 public sealed record CampaignDetailDto(
     Guid Id,
     string Code,
@@ -91,7 +101,8 @@ public sealed record CampaignDetailDto(
     string? KpiName = null,
     string? TargetUnit = null,
     decimal? TargetValue = null,
-    decimal? ActualValue = null);
+    decimal? ActualValue = null,
+    IReadOnlyList<CampaignApprovalIssueDto>? ApprovalIssues = null);
 
 public sealed record CampaignOverviewMetricsDto(
     int TotalCampaigns,

@@ -5,10 +5,12 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { CampaignDetail } from '../../core/campaign.models';
+import { AuthService } from '../../core/auth.service';
 import { CampaignService } from '../../core/campaign.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { CampaignBatchModalComponent } from './campaign-batch-modal.component';
+import { CampaignCreateModalComponent } from './campaign-create-modal.component';
 import { CampaignDetailComponent } from './campaign-detail.component';
 
 @Component({ selector: 'app-header', template: '' })
@@ -19,6 +21,26 @@ class SidebarStub {}
 class BatchModalStub {
   @Input() campaign?: CampaignDetail;
 }
+@Component({ selector: 'app-campaign-create-modal', template: '' })
+class EditModalStub {
+  @Input() campaign?: CampaignDetail;
+}
+
+const planned: Partial<CampaignDetail> = {
+  status: 'PLANNED',
+  startDate: '2027-01-05',
+  canGenerateBatchWork: false,
+  targetValue: null,
+  approvalIssues: [
+    {
+      code: 'TARGET_MISSING',
+      isBlocking: true,
+      employeeId: null,
+      employeeName: null,
+      jobPositionTitle: null,
+    },
+  ],
+};
 
 const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
   id: 'c1',
@@ -72,11 +94,13 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
   targetUnit: 'VND',
   targetValue: 45e9,
   actualValue: 31.5e9,
+  approvalIssues: [],
   ...overrides,
 });
 
 describe('CampaignDetailComponent', () => {
   const api = { detail: jasmine.createSpy('detail') };
+  let permissions: string[] = [];
 
   const open = async () => {
     const harness = await RouterTestingHarness.create();
@@ -88,6 +112,7 @@ describe('CampaignDetailComponent', () => {
   };
 
   beforeEach(async () => {
+    permissions = [];
     api.detail.calls.reset();
     api.detail.and.returnValue(of(detail()));
     await TestBed.configureTestingModule({
@@ -95,11 +120,19 @@ describe('CampaignDetailComponent', () => {
       providers: [
         provideRouter([{ path: 'campaigns/detail', component: CampaignDetailComponent }]),
         { provide: CampaignService, useValue: api },
+        { provide: AuthService, useValue: { currentUser: () => ({ permissions }) } },
       ],
     })
       .overrideComponent(CampaignDetailComponent, {
-        remove: { imports: [HeaderComponent, SidebarComponent, CampaignBatchModalComponent] },
-        add: { imports: [HeaderStub, SidebarStub, BatchModalStub] },
+        remove: {
+          imports: [
+            HeaderComponent,
+            SidebarComponent,
+            CampaignBatchModalComponent,
+            CampaignCreateModalComponent,
+          ],
+        },
+        add: { imports: [HeaderStub, SidebarStub, BatchModalStub, EditModalStub] },
       })
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
@@ -161,6 +194,48 @@ describe('CampaignDetailComponent', () => {
     expect(harness.routeNativeElement?.querySelector('.notice')?.textContent).toContain(
       'Đã gửi duyệt kế hoạch CMP-2027-001',
     );
+  });
+
+  it('shows the checks of a plan instead of results it cannot have yet', async () => {
+    api.detail.and.returnValue(of(detail(planned)));
+    const { root } = await open();
+
+    const stats = root.querySelector('.stats')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(stats).toContain('Nhịp độ tính từ ngày bắt đầu 05/01/2027');
+    expect(stats).toContain('Chia khách sau khi được duyệt');
+    expect(stats).toContain('Chưa đặt chỉ tiêu');
+    const checks = root.querySelector('app-campaign-check-panel')?.textContent;
+    expect(checks).toContain('Chưa đặt chỉ tiêu chiến dịch');
+    expect(checks).toContain('Giám đốc chi nhánh chưa duyệt được');
+    expect(root.querySelector('.page-toolbar')?.textContent).not.toContain('Sửa kế hoạch');
+  });
+
+  it('edits a plan and reloads its checks after saving', async () => {
+    permissions = ['campaign:manage'];
+    api.detail.and.returnValue(of(detail(planned)));
+    const { harness, component, root } = await open();
+
+    [...root.querySelectorAll<HTMLButtonElement>('.page-toolbar button')]
+      .find((button) => button.textContent?.includes('Sửa kế hoạch'))!
+      .click();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-create-modal')).not.toBeNull();
+
+    api.detail.and.returnValue(of(detail({ ...planned, targetValue: 45e9, approvalIssues: [] })));
+    component['onEdited']();
+    harness.detectChanges();
+    expect(root.querySelector('app-campaign-create-modal')).toBeNull();
+    expect(root.querySelector('.notice')?.textContent).toContain('Đã lưu thay đổi');
+    expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain('Đạt hết');
+    expect(root.querySelector('.stats')?.textContent).toContain('Chỉ tiêu 45 tỷ đồng');
+  });
+
+  it('does not offer to edit a running campaign', async () => {
+    permissions = ['campaign:manage'];
+    const { root } = await open();
+
+    expect(root.querySelector('.page-toolbar')?.textContent).not.toContain('Sửa kế hoạch');
+    expect(root.querySelector('app-campaign-check-panel')).toBeNull();
   });
 
   it('switches to the participants tab', async () => {

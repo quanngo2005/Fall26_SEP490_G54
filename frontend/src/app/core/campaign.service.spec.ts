@@ -78,6 +78,24 @@ describe('CampaignService', () => {
     request.flush(envelope({ id: 'c1' }));
   });
 
+  it('updates a campaign plan', () => {
+    const payload = {
+      name: 'Plan',
+      description: null,
+      startDate: '2026-11-01',
+      endDate: '2026-12-31',
+      workTypeIds: ['w1'],
+      participantEmployeeIds: ['e1'],
+      targetValue: 60,
+    };
+    service.update('c 1', payload).subscribe();
+
+    const request = http.expectOne(`${url}/c%201`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual(payload);
+    request.flush(envelope({ id: 'c 1' }));
+  });
+
   it('generates batch work for a campaign', () => {
     const payload: BatchWorkPayload = {
       workTypeId: 'w1',

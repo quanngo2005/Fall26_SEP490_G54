@@ -69,6 +69,9 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
   protected readonly editable = computed(
     () => this.canManage() && EDITABLE_STATUSES.includes(this.campaign().status),
   );
+  protected readonly planned = computed(() => this.campaign().status === 'PLANNED');
+  /** Customers are imported before approval but split only once the campaign runs. */
+  protected readonly assignable = computed(() => this.editable() && !this.planned());
   protected readonly filtered = computed(
     () =>
       this.search() !== '' ||

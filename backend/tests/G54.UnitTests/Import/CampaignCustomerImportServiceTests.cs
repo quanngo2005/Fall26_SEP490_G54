@@ -238,6 +238,19 @@ public sealed class CampaignCustomerImportServiceTests
     }
 
     [Fact]
+    public async Task CommitAsync_PlannedCampaign_ImportsBeforeApproval()
+    {
+        var (db, service, campaignId) = Create(BusinessCampaignStatus.Planned);
+
+        var result = await service.CommitAsync(campaignId, Workbook(("CIF-055", "Khách hàng", "", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(1, result.Created);
+        var customer = await db.CampaignCustomers.SingleAsync();
+        Assert.Null(customer.AssigneeEmployeeId);
+        Assert.Null(customer.WorkId);
+    }
+
+    [Fact]
     public async Task PreviewAsync_UnknownCampaign_ThrowsNotFound()
     {
         var (_, service, _) = Create();

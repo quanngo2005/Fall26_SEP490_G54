@@ -982,6 +982,34 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
     }
 
     [PostgresFact]
+    public async Task ThePlanOfTheNextQuarterLacksItsTargetAndAReseedKeepsAnEdit()
+    {
+        // Code|dates|creator|product|participants|participants without a personal target for its KPI in the quarter.
+        const string plan = """
+            SELECT concat_ws('|', b.code, b.start_date, b.end_date, m.employee_code, (SELECT string_agg(w.code, ',') FROM campaign_work_type t JOIN work_type w ON w.id = t.work_type_id
+                       WHERE t.business_campaign_id = b.id), count(p.id), string_agg(e.employee_code, ',') FILTER (WHERE NOT EXISTS (
+                       SELECT 1 FROM target_assignment t JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code = 'KPI_TERM_DEP'
+                       JOIN evaluation_period ep ON ep.id = t.evaluation_period_id AND ep.start_date <= b.end_date AND ep.end_date >= b.start_date
+                       WHERE t.employee_id = e.id AND t.status = 'ACTIVE')), b.target_value)
+            FROM business_campaign b JOIN employee m ON m.id = b.created_by JOIN participant p ON p.business_campaign_id = b.id JOIN employee e ON e.id = p.employee_id
+            WHERE b.status = 'PLANNED' GROUP BY b.id, m.employee_code
+            """;
+        Assert.Equal(["CMP-HN-TS-2027Q2-TG|2027-04-05|2027-06-30|NV011|WT_TERM_DEPOSIT|13|NV011"], await QueryAsync(plan));
+
+        await using var scope = fixture.Provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE business_campaign SET target_value = 5000000000, start_date = '2027-04-12' WHERE status = 'PLANNED';
+            DELETE FROM participant p USING employee e WHERE e.id = p.employee_id AND e.employee_code = 'NV011';
+            """);
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        Assert.Equal(["CMP-HN-TS-2027Q2-TG|2027-04-12|2027-06-30|NV011|WT_TERM_DEPOSIT|12|5000000000.0000"], await QueryAsync(plan));
+
+        // The other tests of this fixture list the campaigns with a target.
+        await db.Database.ExecuteSqlRawAsync("UPDATE business_campaign SET target_value = NULL WHERE status = 'PLANNED'");
+    }
+
+    [PostgresFact]
     public async Task PostSeedApprovesProfileBThroughTheWorkflowAndAReseedKeepsIt()
     {
         // Z02 (5E): PostSeed submits Profile B (NV013) and the branch manager approves it (NV001) through

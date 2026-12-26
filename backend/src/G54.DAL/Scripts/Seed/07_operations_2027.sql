@@ -120,6 +120,36 @@ JOIN business_campaign bc ON bc.id = c.id
 JOIN ms17_rm r ON r.dept_code = c.dept_code AND (r.hire_date IS NULL OR r.hire_date <= c.end_date)
 ON CONFLICT DO NOTHING;
 
+-- One plan of Trụ sở for the quarter after the business date, waiting for approval: no campaign target yet (blocking), and the
+-- department manager takes part without a personal KPI target (warning). Its product and participants are written only with
+-- the plan itself, so a reseed never undoes an edit made in the app.
+WITH plan AS (
+    INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status,
+                                   created_by, owner_department_id)
+    SELECT md5('ms-campaign:' || q.code)::uuid, o.id, q.code, 'Tiền gửi kỳ hạn Q' || to_char(q.quarter_start, 'Q/YYYY'),
+           'Mời khách có tài khoản thanh toán gửi tiền kỳ hạn', q.quarter_start + 4,
+           (q.quarter_start + interval '3 months' - interval '1 day')::date, 'PLANNED', m.id, d.id
+    FROM (SELECT x.quarter_start, 'CMP-HN-TS-' || to_char(x.quarter_start, 'YYYY"Q"Q') || '-TG' AS code
+          FROM (SELECT (date_trunc('quarter', business_date) + interval '3 months')::date AS quarter_start FROM ms17_cfg) x) q
+    JOIN business_objective o ON o.code = 'OBJ-' || to_char(q.quarter_start, 'YYYY') || '-HN'
+    JOIN department d ON d.code = 'CN-HN-TS'
+    JOIN employee m ON m.employee_code = 'NV011'
+    ON CONFLICT DO NOTHING
+    RETURNING id, created_by
+), product AS (
+    INSERT INTO campaign_work_type (id, business_campaign_id, work_type_id)
+    SELECT md5('ms-campaign-wt:' || p.id)::uuid, p.id, wt.id FROM plan p JOIN work_type wt ON wt.code = 'WT_TERM_DEPOSIT'
+)
+INSERT INTO participant (id, business_campaign_id, employee_id)
+SELECT md5('ms-participant:' || p.id || ':' || e.employee_id)::uuid, p.id, e.employee_id
+FROM plan p
+CROSS JOIN LATERAL (SELECT p.created_by AS employee_id UNION ALL SELECT r.employee_id FROM ms17_rm r WHERE r.dept_code = 'CN-HN-TS') e;
+
+-- Same repair as above after a migration rollback.
+UPDATE business_campaign bc SET created_by = m.id
+FROM employee m
+WHERE m.employee_code = 'NV011' AND bc.code LIKE 'CMP-HN-TS-%-TG' AND bc.created_by IS NULL;
+
 -- Lead slots: per campaign, RM and month, Spec 05 base × Spec 08 volume factor × share of the month the RM could work
 -- (campaign window, hire date), ±10% deterministic variation. Assigned on a working day, 08:30-16:30.
 -- Slots are laid out over the whole campaign window and only then cut at the business date (ms17_list below), so a

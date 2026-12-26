@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -137,9 +136,11 @@ public sealed partial class CampaignService(
                 null,
                 0,
                 0,
+                0,
+                0,
                 0))
             .ToListAsync(cancellationToken);
-        items = await AddPaceAsync(items, today, cancellationToken);
+        items = await AddIssueCountsAsync(await AddPaceAsync(items, today, cancellationToken), cancellationToken);
 
         return new CampaignListOverviewDto(
             metrics,
@@ -221,7 +222,7 @@ public sealed partial class CampaignService(
             figures.Lost,
             TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()));
 
-        var canGenerateBatchWork = campaign.Status is BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned;
+        var canGenerateBatchWork = campaign.Status == BusinessCampaignStatus.Running;
         var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
         var canApprove = campaign.Status == BusinessCampaignStatus.Planned
             && manageScope.CanReview && manageScope.Contains(campaign.OwnerDepartmentId);
@@ -230,6 +231,9 @@ public sealed partial class CampaignService(
             var actor = await ResolveEmployeeAsync(currentUserId, cancellationToken);
             canApprove = !IsParticipant(participants.Select(p => p.EmployeeId), currentUserId, actor?.Id);
         }
+
+        var issuesOf = await GetApprovalIssuesAsync(
+            campaign.Status == BusinessCampaignStatus.Planned ? [id] : [], cancellationToken);
 
         return new CampaignDetailDto(
             campaign.Id,
@@ -253,7 +257,8 @@ public sealed partial class CampaignService(
             figures.Kpi?.Name,
             figures.Kpi?.Unit,
             figures.Target,
-            figures.Actual);
+            figures.Actual,
+            issuesOf.GetValueOrDefault(id, []));
     }
 
     public async Task<CampaignDetailDto> CreateCampaignAsync(
@@ -645,6 +650,11 @@ public sealed partial class CampaignService(
                     "Không thể phê duyệt chiến dịch đã quá hạn kết thúc so với thời gian máy chủ.");
             }
 
+            if ((await GetApprovalIssuesAsync([id], cancellationToken))[id].Any(i => i.IsBlocking))
+            {
+                throw new BusinessRuleException(ErrorCodes.CampaignNotReady, null, 409);
+            }
+
             campaign.Status = BusinessCampaignStatus.Running;
             campaign.UpdatedAt = DateTimeOffset.UtcNow;
             message = string.IsNullOrWhiteSpace(request.Note)
@@ -664,17 +674,19 @@ public sealed partial class CampaignService(
             throw new ValidationException("Quyết định không hợp lệ. Chỉ chấp nhận APPROVE hoặc REJECT.");
         }
 
+        AddAuditLog(
+            campaign, decision == "APPROVE" ? "Approve" : "Reject", request.Note?.Trim(), currentEmployee?.Id ?? currentUserId);
         await db.SaveChangesAsync(cancellationToken);
         LogCampaignDecided(logger, id, decision, null);
         if (notifier is not null && currentEmployee is not null)
         {
-            var rawParticipantIds = campaign.Participants.Select(p => p.EmployeeId).Distinct().ToList();
-            var participantIds = await db.Employees.AsNoTracking()
-                .Where(e => rawParticipantIds.Contains(e.Id) && e.Status == EmployeeStatus.Active)
+            var rawRecipientIds = campaign.Participants.Select(p => (Guid?)p.EmployeeId).Append(campaign.CreatedBy).ToList();
+            var recipientIds = await db.Employees.AsNoTracking()
+                .Where(e => rawRecipientIds.Contains(e.Id) && e.Status == EmployeeStatus.Active)
                 .Select(e => e.Id)
                 .ToListAsync(cancellationToken);
             await notifier.TryPublishAsync(
-                AutomaticNotifications.CampaignDecided(campaign, currentEmployee, participantIds, decision == "APPROVE", request.Note),
+                AutomaticNotifications.CampaignDecided(campaign, currentEmployee, recipientIds, decision == "APPROVE", request.Note),
                 cancellationToken);
         }
 
@@ -698,11 +710,12 @@ public sealed partial class CampaignService(
             throw new NotFoundException("Chiến dịch", id);
         }
 
-        if (campaign.Status is not (BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned))
+        if (campaign.Status != BusinessCampaignStatus.Running)
         {
             throw new BusinessRuleException(
                 ErrorCodes.Conflict,
-                "Chiến dịch không ở trạng thái Hoạt động (RUNNING) hoặc Kế hoạch (PLANNED), không thể sinh thêm đầu việc.");
+                "Chiến dịch không ở trạng thái Hoạt động (RUNNING), không thể sinh thêm đầu việc.",
+                409);
         }
 
         var workType = await db.WorkTypes.AsNoTracking().FirstOrDefaultAsync(wt => wt.Id == request.WorkTypeId, cancellationToken);
@@ -1017,16 +1030,7 @@ public sealed partial class CampaignService(
         campaign.Status = newStatus;
         campaign.UpdatedAt = now;
 
-        db.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            EntityName = "BusinessCampaign",
-            EntityId = campaign.Id.ToString(),
-            Action = action,
-            NewValues = JsonSerializer.Serialize(new { status = newStatus.ToString().ToUpperInvariant(), reason }),
-            ActorId = actor?.Id ?? currentUserId,
-            OccurredAt = now,
-        });
+        AddAuditLog(campaign, action, reason, actor?.Id ?? currentUserId);
 
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null)

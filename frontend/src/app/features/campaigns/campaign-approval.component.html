@@ -109,6 +109,8 @@
           </dl>
         </section>
 
+        <app-campaign-check-panel class="checks" [issues]="c.approvalIssues" />
+
         <section class="panel surface-card">
           <h2>{{localization.campaign.approval.decisionTitle}}</h2>
           @if (error(); as message) {
@@ -133,6 +135,11 @@
             </p>
           }
           <div class="actions">
+            @if (blocking(); as count) {
+              <p id="approval-blocked">
+                {{fill(localization.campaign.approval.blocked, { count })}}
+              </p>
+            }
             <button
               type="button"
               class="button button-danger"
@@ -145,6 +152,7 @@
               type="button"
               class="button button-primary"
               [disabled]="!canSubmit('APPROVE')"
+              [attr.aria-describedby]="blocking() ? 'approval-blocked' : null"
               (click)="decide('APPROVE')"
             >
               ✓
@@ -188,6 +196,7 @@
                   <th>{{localization.campaign.colPeriod}}</th>
                   <th class="num">{{localization.campaign.detail.statParticipants}}</th>
                   <th>{{localization.campaign.approval.colSubmitted}}</th>
+                  <th>{{localization.campaign.approval.colChecks}}</th>
                   <th></th>
                 </tr>
               </thead>
@@ -204,6 +213,20 @@
                     </td>
                     <td class="num">{{item.participantsCount}}</td>
                     <td class="mono">{{item.updatedAt | appDate}}</td>
+                    <td class="nowrap">
+                      @let check = localization.campaign.check;
+                      @if (item.blockingIssueCount) {
+                        <span class="status-badge is-danger">
+                          {{fill(check.countBlocking, { count: item.blockingIssueCount })}}
+                        </span>
+                      } @else if (item.warningIssueCount) {
+                        <span class="status-badge is-warning">
+                          {{fill(check.countWarning, { count: item.warningIssueCount })}}
+                        </span>
+                      } @else {
+                        <span class="status-badge">{{check.countPassed}}</span>
+                      }
+                    </td>
                     <td class="num">
                       <button type="button" class="button button-secondary" (click)="open(item.id)">
                         {{localization.campaign.approval.appraise}}
@@ -212,7 +235,7 @@
                   </tr>
                 } @empty {
                   <tr>
-                    <td class="empty-cell" colspan="7">
+                    <td class="empty-cell" colspan="8">
                       {{localization.campaign.approval.queueEmpty}}
                     </td>
                   </tr>

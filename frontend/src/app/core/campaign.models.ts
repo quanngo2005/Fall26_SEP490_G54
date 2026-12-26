@@ -41,6 +41,9 @@ export interface CampaignSummary {
   customerTotal: number;
   customerHandled: number;
   customerClosed: number;
+  /** Kinds of approval issues of a PLANNED campaign; 0 for any other status. */
+  blockingIssueCount: number;
+  warningIssueCount: number;
 }
 
 export interface CampaignOverviewMetrics {
@@ -114,6 +117,22 @@ export interface CampaignMetrics {
   timeElapsedPercent: number;
 }
 
+export type CampaignIssueCode =
+  | 'KPI_MISSING'
+  | 'TARGET_MISSING'
+  | 'NO_ACTIVE_PARTICIPANT'
+  | 'POSITION_MISMATCH'
+  | 'PARTICIPANT_NO_KPI_TARGET';
+
+/** One thing a plan needs before approval; the employee fields are null for an issue of the whole plan. */
+export interface CampaignApprovalIssue {
+  code: CampaignIssueCode;
+  isBlocking: boolean;
+  employeeId: string | null;
+  employeeName: string | null;
+  jobPositionTitle: string | null;
+}
+
 export interface CampaignDetail {
   id: string;
   code: string;
@@ -133,6 +152,8 @@ export interface CampaignDetail {
   targetUnit: string | null;
   targetValue: number | null;
   actualValue: number | null;
+  /** Empty unless the campaign is PLANNED. */
+  approvalIssues: CampaignApprovalIssue[];
 }
 
 export interface CreateCampaignPayload {
@@ -146,6 +167,9 @@ export interface CreateCampaignPayload {
   /** In the KPI's unit (money in VND); null for none. */
   targetValue: number | null;
 }
+
+/** The code and the objective never change after creation; a null target keeps the stored one. */
+export type UpdateCampaignPayload = Omit<CreateCampaignPayload, 'businessObjectiveId'>;
 
 export type CampaignDecision = 'APPROVE' | 'REJECT';
 

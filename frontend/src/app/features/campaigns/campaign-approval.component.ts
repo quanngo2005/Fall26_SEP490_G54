@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -14,13 +14,27 @@ import { RouteStateService } from '../../core/route-state.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppDatePipe } from '../../shared/pipes';
-import { kpiFigures, serverMessage } from './campaign.utils';
+import { CampaignCheckPanelComponent } from './campaign-check-panel.component';
+import {
+  apiErrorCode,
+  fillTemplate,
+  issueCount,
+  kpiFigures,
+  serverMessage,
+} from './campaign.utils';
 
 const PENDING_PAGE_SIZE = 50;
 
 @Component({
   selector: 'app-campaign-approval',
-  imports: [FormsModule, RouterLink, HeaderComponent, SidebarComponent, AppDatePipe],
+  imports: [
+    FormsModule,
+    RouterLink,
+    HeaderComponent,
+    SidebarComponent,
+    CampaignCheckPanelComponent,
+    AppDatePipe,
+  ],
   templateUrl: './campaign-approval.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',
@@ -40,6 +54,9 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   /** The plan being reviewed (from the navigation state); null shows the pending list. */
   protected readonly recordId = signal<string | null>(null);
   protected readonly selected = signal<CampaignDetail | null>(null);
+  protected readonly blocking = computed(() =>
+    issueCount(this.selected()?.approvalIssues ?? [], true),
+  );
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
   protected readonly forbidden = signal(false);
@@ -111,7 +128,7 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   protected canSubmit(decision: CampaignDecision): boolean {
     const campaign = this.selected();
     if (!campaign || !campaign.canApprove || this.deciding()) return false;
-    return decision === 'APPROVE' || this.note.trim().length > 0;
+    return decision === 'APPROVE' ? this.blocking() === 0 : this.note.trim().length > 0;
   }
 
   protected decide(decision: CampaignDecision): void {
@@ -123,7 +140,13 @@ export class CampaignApprovalComponent extends LocalizedComponent {
       .decide(campaign.id, { decision, note: this.note.trim() || null })
       .pipe(
         catchError((err: unknown) => {
-          this.error.set(serverMessage(err) ?? this.localization.campaign.genericError);
+          const text = this.localization.campaign;
+          if (apiErrorCode(err) === 'CAMPAIGN_NOT_READY') {
+            this.error.set(text.approval.refused);
+            this.reload.next();
+          } else {
+            this.error.set(serverMessage(err) ?? text.genericError);
+          }
           return EMPTY;
         }),
         finalize(() => this.deciding.set(false)),
@@ -138,6 +161,8 @@ export class CampaignApprovalComponent extends LocalizedComponent {
   protected statusLabel(status: CampaignStatus): string {
     return this.localization.campaign.status[status] ?? status;
   }
+
+  protected readonly fill = fillTemplate;
 
   /** "60 tài khoản", or that no target is set. */
   protected target(campaign: CampaignSummary | CampaignDetail): string {

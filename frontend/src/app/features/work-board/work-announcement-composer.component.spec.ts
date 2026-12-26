@@ -110,6 +110,8 @@ const SAMPLE_CAMPAIGNS: CampaignListOverview = {
         customerTotal: 0,
         customerHandled: 0,
         customerClosed: 0,
+        blockingIssueCount: 0,
+        warningIssueCount: 0,
       },
     ],
     totalCount: 1,

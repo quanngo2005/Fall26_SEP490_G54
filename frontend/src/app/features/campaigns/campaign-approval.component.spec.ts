@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
-import { CampaignDetail, CampaignSummary } from '../../core/campaign.models';
+import { CampaignApprovalIssue, CampaignDetail, CampaignSummary } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -42,6 +42,8 @@ const summary = (id: string, code: string): CampaignSummary => ({
   customerTotal: 0,
   customerHandled: 0,
   customerClosed: 0,
+  blockingIssueCount: 0,
+  warningIssueCount: 0,
 });
 
 const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
@@ -86,8 +88,17 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
   targetUnit: 'TK',
   targetValue: 60,
   actualValue: 0,
+  approvalIssues: [],
   ...overrides,
 });
+
+const targetMissing: CampaignApprovalIssue = {
+  code: 'TARGET_MISSING',
+  isBlocking: true,
+  employeeId: null,
+  employeeName: null,
+  jobPositionTitle: null,
+};
 
 const overview = (items: CampaignSummary[]) => ({
   metrics: {
@@ -234,6 +245,57 @@ describe('CampaignApprovalComponent', () => {
     expect(api.decide).toHaveBeenCalledWith('c1', { decision: 'APPROVE', note: null });
     expect(root.textContent).toContain('Đã phê duyệt');
     expect(root.querySelectorAll('tbody tr').length).toBe(1);
+  });
+
+  it('shows the result of the checks for each plan in the list', async () => {
+    api.list.and.returnValue(
+      of(
+        overview([
+          { ...summary('c1', 'CMP-1'), blockingIssueCount: 2, warningIssueCount: 1 },
+          { ...summary('c2', 'CMP-2'), warningIssueCount: 1 },
+          summary('c3', 'CMP-3'),
+        ]),
+      ),
+    );
+    const { root } = await open();
+
+    const badges = [...root.querySelectorAll('tbody .status-badge')];
+    expect(badges.map((badge) => badge.textContent?.trim())).toEqual([
+      '2 lỗi chặn',
+      '1 cảnh báo',
+      'Đạt hết',
+    ]);
+  });
+
+  it('locks approval while a blocking issue is left but still allows rejecting', async () => {
+    api.detail.and.callFake((id: string) => of(detail(id, { approvalIssues: [targetMissing] })));
+    const { harness, component, root } = await open({ campaignId: 'c1' });
+
+    expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
+    expect(root.querySelector('#approval-blocked')?.textContent).toContain('Còn 1 lỗi chặn');
+    expect(root.querySelector('app-campaign-check-panel')?.textContent).toContain(
+      'Chưa đặt chỉ tiêu chiến dịch',
+    );
+    (component as unknown as { note: string }).note = 'Thiếu chỉ tiêu';
+    harness.detectChanges();
+    expect((button(root, 'Từ chối') as HTMLButtonElement).disabled).toBeFalse();
+  });
+
+  it('refreshes the checks when the server finds a new blocking issue', async () => {
+    api.decide.and.returnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { errorCode: 'CAMPAIGN_NOT_READY' } }),
+      ),
+    );
+    const { harness, root } = await open({ campaignId: 'c1' });
+    api.detail.and.callFake((id: string) => of(detail(id, { approvalIssues: [targetMissing] })));
+
+    button(root, 'Duyệt kế hoạch')?.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(root.querySelector('.notice.is-error')?.textContent).toContain('dữ liệu vừa thay đổi');
+    expect((button(root, 'Duyệt kế hoạch') as HTMLButtonElement).disabled).toBeTrue();
   });
 
   it('requires a note to reject', async () => {
