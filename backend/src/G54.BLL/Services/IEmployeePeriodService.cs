@@ -13,6 +13,13 @@ public interface IEmployeePeriodService
     /// <summary>Writes what the manager may decide and sends the rest to the branch manager.</summary>
     Task<EmployeeChangesResultDto> ChangeAsync(SaveEmployeeChangesRequest request, Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Gives one employee's target of a month to another with the work handed over, by the rules of <see cref="ChangeAsync"/>:
+    /// the branch manager answers for a month that has begun, unless they hand the work over themselves. A KPI that cannot
+    /// change (none left to give, nobody to take it, a request waiting, a month ended or locked) is left alone.
+    /// </summary>
+    Task<EmployeeChangesResultDto> MoveWithWorkAsync(WorkTargetMove move, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>The requests a department sent, latest first.</summary>
     Task<IReadOnlyList<TargetChangeRequestDto>> ListDepartmentRequestsAsync(Guid departmentId, Guid userId, CancellationToken cancellationToken);
 
@@ -34,3 +41,7 @@ public interface IEmployeePeriodService
     /// <summary>The transfers of a year, latest first.</summary>
     Task<IReadOnlyList<EmployeeTransferHistoryDto>> GetTransferHistoryAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);
 }
+
+/// <summary>What a work is expected to bring to its KPIs, moving between two employees of a department in a month.</summary>
+public sealed record WorkTargetMove(
+    Guid DepartmentId, DateOnly Month, Guid FromEmployeeId, Guid ToEmployeeId, IReadOnlyCollection<Guid> KpiIds, decimal Amount, string Reason);

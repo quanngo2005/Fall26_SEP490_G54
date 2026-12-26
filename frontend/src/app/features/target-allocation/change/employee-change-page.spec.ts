@@ -131,7 +131,7 @@ describe('EmployeeChangePageComponent', () => {
   it('sends a change of the running month once it adds up and has a reason', () => {
     create(adjustment());
     type('An, Khách hàng mới', '6');
-    expect(row('KPI_NEW_CUST')).toContain('22 / 24');
+    expect(row('KPI_NEW_CUST')).toContain('thiếu 2');
     expect(row('An')).toContain('83,3%');
     note('An nhận thêm việc');
     expect(primary().disabled).toBeTrue();
@@ -225,6 +225,32 @@ describe('EmployeeChangePageComponent', () => {
     );
   });
 
+  it('titles the KPI groups once there are several, and finds the KPIs of a group or a person', () => {
+    const bands = () => [...page.querySelectorAll('tr.band')].map(shownText);
+    create(adjustment());
+    expect(bands()).toEqual([]);
+    expect(page.querySelector('[aria-label="Nhóm"]')).toBeNull();
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const other = documents({ kpiId: 'k3', code: 'KPI_CSAT', groupName: 'Chất lượng dịch vụ' });
+    create(adjustment({ kpis: [documents(), { ...other, people: other.people.slice(1) }] }));
+    click('KPI tỷ lệ');
+    expect(bands()).toEqual(['Tuân thủ', 'Chất lượng dịch vụ']);
+    const choose = (list: string, option: string) => {
+      page.querySelector<HTMLButtonElement>(`button[aria-label="${list}"]`)!.click();
+      fixture.detectChanges();
+      find('li[role=option]', option).click();
+      fixture.detectChanges();
+    };
+    choose('Nhóm', 'Chất lượng dịch vụ');
+    expect(row('KPI_DOC')).toBe('');
+    choose('Nhóm', 'Tất cả');
+    choose('Nhân viên', 'An');
+    expect(row('KPI_CSAT')).toBe('');
+    expect(row('KPI_DOC')).not.toBe('');
+  });
+
   it('is easier the other way round where less is better', () => {
     create(adjustment({ kpis: [documents({ direction: 'LOWER_BETTER' })] }));
     click('KPI tỷ lệ');
@@ -291,7 +317,7 @@ describe('EmployeeChangePageComponent', () => {
       quarters: data.quarters.map((q) => ({ ...q, open: true })),
     });
     expect(page.querySelector('app-change-periods')?.textContent).toContain('Tháng 1');
-    page.querySelector<HTMLButtonElement>('.tools app-ui-select button')!.click();
+    page.querySelector<HTMLButtonElement>('.toolbar > app-ui-select button')!.click();
     fixture.detectChanges();
     find('li[role=option]', 'Quý 3').click();
     fixture.detectChanges();

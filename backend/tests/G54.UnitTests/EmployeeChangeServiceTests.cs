@@ -244,6 +244,35 @@ public sealed class EmployeeChangeServiceTests : SentYearTests
         Assert.Equal(95m, Ratio(giver, year));
     }
 
+    /// <summary>The 2027 sample keeps the quarters and months of a ratio under the rows of the department.</summary>
+    [Fact]
+    public async Task ARatio_WhoseQuartersHangFromTheDepartment_ChangesThemToo()
+    {
+        var deptYear = await db.TargetAssignments.SingleAsync(t => t.DepartmentId == department.Id && t.KpiDefinitionId == documents.Id);
+        await db.TargetAssignments.Where(t => t.EmployeeId == giver.Id && t.KpiDefinitionId == documents.Id && t.EvaluationPeriodId != year.Id)
+            .ForEachAsync(t => t.ParentAssignmentId = deptYear.Id);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await ChangeAsync("RATIO", "Q4", Cell(documents, giver, 98m, 99m));
+
+        Assert.Equal((99m, 99m, 98m), (Ratio(giver, year), Ratio(giver, quarters[3]), Ratio(giver, quarters[2])));
+        var people = (await scoped.GetAdjustmentAsync(department.Id, 2026, dm, Ct)).Kpis.Single(k => k.KpiId == documents.Id).People;
+        Assert.Equal(99m, people.Single(p => p.EmployeeId == giver.Id).Quarters[3]);
+    }
+
+    [Fact]
+    public async Task ABalance_KeepsItsPath()
+    {
+        (await db.KpiDefinitions.SingleAsync(k => k.Id == documents.Id)).AggregationType = KpiAggregationType.Balance;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.DoesNotContain((await scoped.GetAdjustmentAsync(department.Id, 2026, dm, Ct)).Kpis, k => k.KpiId == documents.Id);
+        await Assert.ThrowsAsync<ValidationException>(() => ChangeAsync("RATIO", "Q4", Cell(documents, giver, 98m, 99m)));
+        Assert.Equal(98m, Ratio(giver, quarters[3]));
+    }
+
     [Fact]
     public async Task WhatDoesNotFit_IsRefused()
     {

@@ -1,4 +1,4 @@
-import { AdjustCell } from './adjust-grid.component';
+import { AdjustCell, AdjustRow } from './adjust-grid.component';
 
 export const MINUS = '−';
 /** Room behind the longest bar, in % of the track. */
@@ -11,6 +11,28 @@ export const textCell = (text: string, tone?: TextTone): AdjustCell => ({
   text,
   tone,
 });
+
+/** The rows of the KPIs, under a title per KPI group; a single group needs no title. */
+export function banded<K extends { readonly groupName: string }>(
+  kpis: readonly K[],
+  rowsOf: (kpi: K) => AdjustRow[],
+): AdjustRow[] {
+  const titled = new Set(kpis.map((k) => k.groupName)).size > 1;
+  return kpis.flatMap((k, i) => [
+    ...(titled && k.groupName !== kpis[i - 1]?.groupName
+      ? [
+          {
+            id: `band/${k.groupName}`,
+            kind: 'band' as const,
+            code: '',
+            name: k.groupName,
+            cells: {},
+          },
+        ]
+      : []),
+    ...rowsOf(k),
+  ]);
+}
 
 export interface BarValues {
   readonly actual: number;

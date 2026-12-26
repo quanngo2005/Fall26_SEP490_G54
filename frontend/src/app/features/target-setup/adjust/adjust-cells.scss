@@ -3,13 +3,6 @@
   --ink: #0f172a;
   --muted: #475569;
   --faint: #64748b;
-  --high: #6d28d9;
-  --high-soft: #efe9fd;
-  --met: #047857;
-  --met-soft: #e0f3ec;
-  --short: #b45309;
-  --short-soft: #fdeee2;
-  --far: #cf3341;
 }
 s {
   color: #64748b;
@@ -60,41 +53,48 @@ em {
 }
 .pill {
   flex: none;
-  &[data-level='far'] {
-    color: #fff;
-  }
+}
+td[data-tint='edit']:has(> span[data-tone='out']) {
+  background: #fff1e4;
+}
+/* the whole cell takes the number, like the cells of the plan steps */
+td:has(> .number) {
+  padding: 0;
 }
 .number {
+  display: block;
   width: 100%;
-  height: 24px;
+  height: 29px;
   box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid #93b4f5;
-  border-radius: 5px;
-  background: #fff;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: #f5f8ff;
   color: #0f172a;
   font: inherit;
   font-weight: 700;
   text-align: right;
-  &:focus {
-    border-color: #2563eb;
-    box-shadow: 0 0 0 2px rgb(37 99 235 / 15%);
-    outline: none;
+  cursor: cell;
+  &:hover {
+    background: #eff6ff;
   }
   &[data-tone='suggested'] {
-    border-color: #a7dcc4;
     background: #ecfdf5;
     color: #047857;
     font-style: italic;
   }
   &[data-tone='out'] {
-    border-color: #f0b88a;
-    background: #fff6ee;
+    background: #fff1e4;
     color: #b45309;
   }
   &[data-tone='extra'] {
-    border-color: #b79df5;
+    background: #f8f5ff;
     color: #6d28d9;
+  }
+  &:focus {
+    background: #fff;
+    box-shadow: inset 0 0 0 2px #2563eb;
+    outline: none;
   }
 }
 .bars {
@@ -132,21 +132,6 @@ em {
     background: #64748b;
   }
 }
-.given {
-  color: #b45309;
-  font-weight: 700;
-  margin-right: 20px;
-  &.ok {
-    margin-right: 0;
-    color: #047857;
-  }
-}
-td app-action-icon {
-  --action-tone: #047857;
-  --action-size: 15px;
-  margin-left: 5px;
-  vertical-align: -3px;
-}
 td .state {
   display: inline-flex;
   box-sizing: border-box;
@@ -170,7 +155,7 @@ td .state {
   }
   app-action-icon {
     --action-tone: currentColor;
-    margin: 0;
+    --action-size: 15px;
   }
 }
 td .act {
@@ -184,7 +169,7 @@ td .act {
   cursor: pointer;
   app-action-icon {
     --action-tone: #c2700a;
-    margin: 0;
+    --action-size: 15px;
   }
   &:hover {
     background: #e8edf5;

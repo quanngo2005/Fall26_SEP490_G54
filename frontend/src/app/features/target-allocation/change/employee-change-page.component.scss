@@ -1,18 +1,12 @@
-/* The line of tools above the table. The search box comes from plan-filters, whose :host is undone. */
-:host {
-  display: block;
+/* The line of tools above the table. */
+.toolbar {
+  margin-top: 10px;
 }
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin: 10px 0;
-}
-.segments {
-  max-width: 100%;
-  overflow-x: auto;
+app-ui-select {
+  --select-height: 32px;
+  --select-radius: 6px;
+  --select-border: #d3dae4;
+  --select-focus: #2563eb;
 }
 .end {
   display: inline-flex;

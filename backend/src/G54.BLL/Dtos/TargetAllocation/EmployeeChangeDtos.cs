@@ -32,6 +32,7 @@ public sealed record EmployeeAdjustKpiDto(
     string Code,
     string Name,
     string Unit,
+    string GroupName,
     string AggregationType,
     string Direction,
     decimal? Year,

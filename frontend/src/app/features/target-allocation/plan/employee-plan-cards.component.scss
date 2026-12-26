@@ -7,7 +7,8 @@
   text-align: right;
 }
 .scope > .actions {
-  grid-column: 8 / -1;
+  grid-column: change / -1;
+  justify-self: end;
 }
 .method {
   height: 28px;

@@ -49,6 +49,11 @@ const SHAPES = {
     soft: 'M5 21V4h14v17z',
     line: 'M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4',
   },
+  done: {
+    tone: GREEN,
+    soft: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    line: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.2l2.8 2.8L16 9.5',
+  },
   edit: { tone: AMBER, soft: 'M4 20l1-4.5L16 4.5 19.5 8 8.5 19z', line: 'M14 6.5l3.5 3.5' },
   excel: { tone: GREEN, soft: 'M5 3h9l5 5v13H5z', line: 'M9 11l6 7M15 11l-6 7' },
   expand: { tone: SLATE, soft: 'M3.5 4h17v16h-17z', line: 'M3.5 9.3h17M3.5 14.7h17' },

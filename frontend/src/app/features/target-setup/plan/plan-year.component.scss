@@ -28,8 +28,13 @@
   grid-column: change;
   text-align: right;
 }
-.actions {
-  grid-column: left / -1;
+.scope > .actions {
+  grid-column: change / -1;
+  justify-self: end;
+}
+/* the buttons of an open department take the room of the growth */
+.scope.is-open > .scope-growth {
+  display: none;
 }
 .more {
   display: flex;

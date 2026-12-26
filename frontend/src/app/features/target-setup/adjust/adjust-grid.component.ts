@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { ActionIconComponent, ActionIconName } from '../../../shared/ui';
 import { Level } from '../plan/progress/plan-forecast';
-import { PersonAvatarComponent } from './person-avatar.component';
+import { SplitState, SplitStateComponent } from './split-state.component';
 
 export type AdjustCell =
   | {
@@ -35,7 +35,8 @@ export type AdjustCell =
       /** The secondary target behind `target`. */
       readonly extra?: number;
     }
-  | { readonly kind: 'check'; readonly text: string; readonly ok: boolean }
+  /** What was given out, followed by a tick or by what is missing. */
+  | { readonly kind: 'split'; readonly text: string; readonly state: SplitState | null }
   /** Where someone stands with the change; `action` names a button next to it. */
   | {
       readonly kind: 'state';
@@ -51,16 +52,19 @@ export interface AdjustColumn {
   readonly width: number;
   readonly group?: string;
   readonly start?: boolean;
+  /** Cells are of the kind `split`; the heading stands over their numbers. */
+  readonly split?: boolean;
   /** `edit` where numbers are typed, `near` for its neighbours, `extra` for secondary targets. */
   readonly tint?: 'edit' | 'near' | 'extra';
 }
 
 export interface AdjustRow {
   readonly id: string;
-  readonly kind: 'kpi' | 'person' | 'actions';
+  /** `band`: the title of a KPI group, in `name`. */
+  readonly kind: 'kpi' | 'person' | 'actions' | 'band';
   readonly code: string;
   readonly name: string;
-  /** Drawn instead of the initials of a person. */
+  /** Drawn before the name. */
   readonly icon?: ActionIconName;
   /** Null for a row that does not open. */
   readonly open?: boolean | null;
@@ -83,12 +87,13 @@ export interface AdjustEdit {
 /** KPIs that open to the people (or departments) behind them, with the numbers before and after a change. */
 @Component({
   selector: 'app-adjust-grid',
-  imports: [NgTemplateOutlet, ActionIconComponent, PersonAvatarComponent],
+  imports: [NgTemplateOutlet, ActionIconComponent, SplitStateComponent],
   templateUrl: './adjust-grid.component.html',
   styleUrls: [
     './adjust-grid.component.scss',
     './adjust-cells.scss',
     '../plan/progress/progress-levels.scss',
+    './level-pill.scss',
   ],
 })
 export class AdjustGridComponent extends LocalizedComponent {
@@ -120,4 +125,29 @@ export class AdjustGridComponent extends LocalizedComponent {
     }
     return spans.some((s) => s.label) ? spans : null;
   });
+
+  /** Enter and the arrows go to the box above or below, Escape puts the number back: like the cells of the plan. */
+  protected onKey(event: KeyboardEvent, before: string): void {
+    const box = event.target as HTMLInputElement;
+    if (event.key === 'Escape') {
+      box.value = before;
+      box.select();
+      return;
+    }
+    const step = event.key === 'ArrowUp' ? -1 : ['Enter', 'ArrowDown'].includes(event.key) ? 1 : 0;
+    if (!step) {
+      return;
+    }
+    event.preventDefault();
+    const boxes = Array.from(
+      box
+        .closest('table')!
+        .querySelectorAll<HTMLInputElement>(`.number[data-column="${box.dataset['column']}"]`),
+    );
+    // leaving the box is what saves its number
+    (boxes[boxes.indexOf(box) + step] ?? box).focus();
+    if (document.activeElement === box) {
+      box.blur();
+    }
+  }
 }

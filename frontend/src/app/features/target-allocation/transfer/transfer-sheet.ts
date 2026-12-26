@@ -6,7 +6,7 @@ import {
   AdjustColumn,
   AdjustRow,
 } from '../../target-setup/adjust/adjust-grid.component';
-import { barsCell, MINUS, textCell as text } from '../../target-setup/adjust/adjust-cells';
+import { banded, barsCell, MINUS, textCell as text } from '../../target-setup/adjust/adjust-cells';
 import { addUp, isMet, Outlook, outlookOf, rateOf, total } from '../../target-setup/adjust/outlook';
 import { Scope } from '../../target-setup/plan/progress/plan-forecast';
 import { EmployeeTransferStore } from './employee-transfer.store';
@@ -18,6 +18,7 @@ type Localization = I18nService['localization'];
 export interface SheetText {
   readonly text: Localization['employeePlan']['transfer'];
   readonly progress: Localization['targetPlan']['progress'];
+  readonly split: Localization['targetPlan']['split'];
   readonly number: (value: number | null, unit: string) => string;
   readonly percent: (value: number | null) => string;
   readonly unit: (unit: string) => string;
@@ -98,8 +99,7 @@ export class TransferSheet {
     const year = this.scope === 0 ? p.wholeYear : p.quarter.replace('{n}', `${this.scope}`);
     return [
       { id: 'name', label: col.kpi, width: 320, start: true },
-      { id: 'unit', label: col.unit, width: 88, start: true },
-      { id: 'speed', label: col.speed, width: 88 },
+      { id: 'unit', label: col.unit, width: 108, start: true },
       ...columns.flatMap((i): AdjustColumn[] => {
         const month = months[i];
         const running = month.state === 'CURRENT';
@@ -110,7 +110,7 @@ export class TransferSheet {
         return [
           ...(running ? [{ id: `a${i}`, label: p.actual, width: 70, ...near }] : []),
           { id: `t${i}`, label: p.target, width: 96, ...near },
-          { id: `m${i}`, label: col.moves, width: 84, group, tint: 'edit' },
+          { id: `m${i}`, label: col.moves, width: 100, group, tint: 'edit' },
         ];
       }),
       { id: 'actual', label: p.actual, width: 74, group: year },
@@ -118,7 +118,7 @@ export class TransferSheet {
       { id: 'target', label: p.target, width: 116, group: year },
       { id: 'bars', label: '', width: columns.length > 1 ? 130 : 190, group: year },
       { id: 'rate', label: p.percent, width: 138, group: year },
-      { id: 'given', label: col.given, width: 90 },
+      { id: 'given', label: col.given, width: 176, split: true },
     ];
   }
 
@@ -127,7 +127,7 @@ export class TransferSheet {
     opened: ReadonlySet<string>,
     columns: readonly number[],
   ): AdjustRow[] {
-    return kpis.flatMap((kpi) => {
+    return banded(kpis, (kpi) => {
       const open = opened.has(kpi.kpiId);
       const people = this.peopleOf(kpi);
       return [
@@ -157,7 +157,6 @@ export class TransferSheet {
     const picked = store.isPicked(kpi);
     const cells: Record<string, AdjustCell | undefined> = {
       unit: text(t.unit(kpi.unit), 'muted'),
-      speed: text(t.number(now.speed, kpi.unit), 'muted'),
       actual: text(t.number(now.actual, kpi.unit)),
       forecast: text(t.number(after.value, kpi.unit)),
       target: text(t.number(now.target, kpi.unit)),
@@ -214,7 +213,6 @@ export class TransferSheet {
     const shown = (v: number | null) => t.number(v, kpi.unit);
     const known = now.value !== null;
     const cells: Record<string, AdjustCell | undefined> = {
-      speed: text(shown(now.speed), 'muted'),
       actual: text(known ? shown(now.actual) : '—'),
       forecast: text(shown(value)),
       target: { kind: 'change', from: shown(now.target), to: shown(target) },
@@ -298,7 +296,7 @@ export class TransferSheet {
       { id: 'next', label: col.next, width: 100, tint: 'extra' },
       { id: 'actual', label: p.actual, width: 110 },
       { id: 'both', label: col.both.replace('{n}', `${quarter}`), width: 190 },
-      { id: 'given', label: col.given, width: 110 },
+      { id: 'given', label: col.given, width: 176, split: true },
     ];
   }
 
@@ -460,7 +458,7 @@ export class TransferSheet {
     };
   }
 
-  /** What is given away of what moves: the whole amount once it fits, "3 / 4" before. */
+  /** What is given away of what moves. */
   private givenCell(
     kpi: EmployeeTransferKpi,
     moves: readonly number[],
@@ -470,12 +468,24 @@ export class TransferSheet {
       return undefined;
     }
     const given = moves.map((_, i) => taken(i));
-    const ok = moves.every((v, i) => Math.abs(v - given[i]) < 1e-6);
+    const done = moves.every((v, i) => Math.abs(v - given[i]) < 1e-6);
+    // one month short and another one over can add up: the first that is wrong is named
+    const left =
+      total(moves) - total(given) || moves.map((v, i) => v - given[i]).find((v) => v !== 0) || 0;
     const shown = (v: number) => this.t.number(v, kpi.unit);
     return {
-      kind: 'check',
-      ok,
-      text: ok ? shown(total(moves)) : `${shown(total(given))} / ${shown(total(moves))}`,
+      kind: 'split',
+      text: shown(total(given)),
+      state: {
+        done,
+        note: done
+          ? ''
+          : (left > 0 ? this.t.split.missing : this.t.split.over).replace(
+              '{n}',
+              shown(Math.abs(left)),
+            ),
+        over: left < 0,
+      },
     };
   }
 }

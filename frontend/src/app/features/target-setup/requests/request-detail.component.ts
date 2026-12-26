@@ -64,6 +64,7 @@ export class RequestDetailComponent extends ChangeText {
   private readonly sheetText = computed<ChangeSheetText>(() => ({
     words: this.words,
     progress: this.text,
+    split: this.localization.targetPlan.split,
     number: (v, unit) => this.num(v, unit),
     percent: (v) => this.percent(v),
     unit: (unit) => this.unitOf({ unit }),

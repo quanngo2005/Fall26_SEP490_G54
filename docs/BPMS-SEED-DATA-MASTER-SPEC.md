@@ -372,7 +372,7 @@ Tách bốn câu hỏi độc lập. Việc đang ở bước nào? Khách có c
 
 - Work thường đi NEW → IN_PROGRESS → SUBMITTED → VERIFIED → DONE. Theo WorkStateMachine có thể Submit từ NEW, IN_PROGRESS, REJECTED, OVERDUE. Start từ NEW, REJECTED, HANDED_OVER. Không Start lại từ OVERDUE.
 - Hồ sơ chưa đủ ở IN_PROGRESS. Từ chối có lý do, lưu các lần nộp lại. Quản lý hoàn tất khi hợp lệ. Hủy có lý do. Đánh dấu quá hạn theo hạn thực tế. Tách đã hoàn thành trễ khỏi còn mở quá hạn.
-- Bàn giao việc thường giữa nhân viên đủ điều kiện và hai người mới. Kiểm tra ngưỡng, yêu cầu pending, phạm vi và tác động HandoverTargetAdjuster. Không tự chuyển Target thêm lần nữa, không chuyển toàn bộ lịch sử.
+- Bàn giao việc thường giữa nhân viên đủ điều kiện và hai người mới. Kiểm tra ngưỡng, yêu cầu pending, phạm vi và tác động EmployeePeriodService.MoveWithWorkAsync. Không tự chuyển Target thêm lần nữa, không chuyển toàn bộ lịch sử.
 - Tạo → giao → bắt đầu → gửi → xác nhận → hoàn tất đúng thứ tự đường đi. Mốc chưa diễn ra để trống. Thời gian nhanh/phổ biến/dài khoảng 20/65/15%. Hạn tham khảo bên dưới tính theo ngày làm việc, ưu tiên cấu hình thật.
 
 | Loại | Nhanh / thường / dài | Hạn | Chuyển đổi cơ sở |

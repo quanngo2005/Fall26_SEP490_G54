@@ -180,8 +180,11 @@ const rowIds = (page: HTMLElement) =>
 const rowOf = (page: HTMLElement, id: string) =>
   page.querySelector(`tr[data-row="${id}"]`) as HTMLElement;
 const textsOf = (page: HTMLElement, id: string) =>
-  [...rowOf(page, id).children].map(
-    (td) => td.querySelector('.cell-text')?.textContent?.trim() ?? '',
+  [...rowOf(page, id).children].map((td) =>
+    [...td.querySelectorAll('.cell-text, .given, em')]
+      .map((e) => e.textContent?.trim())
+      .filter(Boolean)
+      .join(' '),
   );
 
 /** Clicks a cell of a row (its name by default, which opens a row with something inside). */
@@ -351,7 +354,7 @@ describe('PlanYearComponent', () => {
 
     expect(page.querySelector('tr.band')?.textContent?.trim()).toBe('Kinh doanh');
     expect(rowIds(page)).toEqual(['k1', 'k2']);
-    expect(textsOf(page, 'k1').slice(0, 10)).toEqual([
+    expect(textsOf(page, 'k1').slice(0, 8)).toEqual([
       'KH_MOI',
       'khách hàng',
       '900',
@@ -359,12 +362,15 @@ describe('PlanYearComponent', () => {
       '111,1%',
       '1.000',
       '0%',
-      '700',
-      '300',
-      '1/2 phòng',
+      '700 thiếu 300',
     ]);
+    expect(rowOf(page, 'k1').querySelector('.pill')?.getAttribute('data-level')).toBe('met');
     // an average is not shared out
-    expect(textsOf(page, 'k2').slice(7, 10)).toEqual(['—', '—', '2/2 phòng']);
+    expect(textsOf(page, 'k2')[7]).toBe('2/2 phòng');
+    expect(rowOf(page, 'k2').querySelector('[aria-label="Đã chia đủ"]')).not.toBeNull();
+    expect(page.querySelector('app-adjust-sheet header')?.textContent).toContain(
+      '1/2 KPI đã chia xong',
+    );
   });
 
   it('opens the departments of the first KPI that is not done', () => {
@@ -379,7 +385,7 @@ describe('PlanYearComponent', () => {
       'khách hàng',
       '500',
       '600',
-      '120,0%',
+      '120%',
       '700',
       '+16,7%',
     ]);
@@ -400,12 +406,12 @@ describe('PlanYearComponent', () => {
 
   it('adds the year before when two years are compared', () => {
     const { fixture, page } = yearStep(samplePlan());
-    expect(page.querySelector('thead')?.textContent).not.toContain('Thực đạt 2025');
+    expect(page.querySelector('thead')?.textContent).not.toContain('Năm 2025');
 
     fixture.componentRef.setInput('compareTwoYears', true);
     fixture.detectChanges();
 
-    expect(page.querySelector('thead')?.textContent).toContain('Thực đạt 2025');
+    expect(page.querySelector('thead')?.textContent).toContain('Năm 2025');
     expect(textsOf(page, 'k1').slice(2, 6)).toEqual(['800', '850', '900', '1.000']);
   });
 
@@ -441,7 +447,7 @@ describe('PlanYearComponent', () => {
   it('clears the numbers of the picked department only, until its name is clicked again', () => {
     const { fixture, page, api } = yearStep(samplePlan({ d1: 700, d2: 300 }));
     press(fixture, 'k1');
-    expect(buttonIn(page, 'Xoá số các phòng')).toBeDefined();
+    expect(buttonIn(page, 'Xoá số đã chia')).toBeDefined();
 
     press(fixture, 'k1|d2');
     expect(rowOf(page, 'k1|d2').className).toContain('picked');
@@ -453,7 +459,7 @@ describe('PlanYearComponent', () => {
 
     press(fixture, 'k1|d2');
     expect(page.querySelector('tr.picked')).toBeNull();
-    buttonIn(page, 'Xoá số các phòng').click();
+    buttonIn(page, 'Xoá số đã chia').click();
     expect(api.saveCells.calls.mostRecent().args[2].map((c) => c.departmentId)).toEqual([
       'd1',
       'd2',
@@ -466,7 +472,7 @@ describe('PlanYearComponent', () => {
     fixture.componentInstance.notify.subscribe((n) => notices.push(n));
     press(fixture, 'k1');
 
-    buttonIn(page, 'Chia ô trống theo gợi ý').click();
+    buttonIn(page, 'Gợi ý chia').click();
 
     expect(api.saveCells.calls.mostRecent().args[2]).toEqual([
       { kpiId: 'k1', departmentId: 'd2', value: 300, source: 'SUGGESTED' },
@@ -528,10 +534,20 @@ describe('PlanYearComponent', () => {
       ),
     );
 
+    // the growth waits for every number: until then its room belongs to the buttons
     expect(scopes).toEqual([
       ['Phòng Một', '2 KPI', '2/2', '+16,7%'],
-      ['Phòng Hai', '2 KPI', '1/2', '+2,6%'],
+      ['Phòng Hai', '2 KPI', '1/2', undefined],
     ]);
+  });
+
+  it('keeps the parts of a department on one line', () => {
+    const { page } = deptView(samplePlan({ d1: 700 }));
+    page.style.width = '1500px';
+    const [growth, add] = ['.scope-growth', '.actions'].map((part) =>
+      page.querySelector(`.scope ${part}`)!.getBoundingClientRect(),
+    );
+    expect(Math.abs(growth.top + growth.height / 2 - add.top - add.height / 2)).toBeLessThan(2);
   });
 
   it('clears the numbers of the picked KPI only in a department', () => {
@@ -567,7 +583,7 @@ describe('PlanYearComponent', () => {
     rowIds(page)
       .filter((id) => !id.includes('|'))
       .map((id) => textsOf(page, id))
-      .map((text) => [text[0], ...text.slice(7, 10)]);
+      .map((text) => [text[0], text[7]]);
 
   it('shows the branch above the departments, with what is left to give', () => {
     const { page } = deptView(samplePlan({ d1: 700 }));
@@ -580,8 +596,8 @@ describe('PlanYearComponent', () => {
       ['Phòng ban', '2 phòng · 1 phòng đã nhập đủ số'],
     ]);
     expect(branchRows(page)).toEqual([
-      ['KH_MOI', '700', '300', '1/2 phòng'],
-      ['NPS', '—', '—', '2/2 phòng'],
+      ['KH_MOI', '700 thiếu 300'],
+      ['NPS', '2/2 phòng'],
     ]);
     // two KPIs fit, so there is nothing to expand
     expect(page.querySelector('.more')).toBeNull();
@@ -590,12 +606,12 @@ describe('PlanYearComponent', () => {
   it('follows the language in the table headings', () => {
     const { fixture, page } = deptView(samplePlan());
     const heads = () => page.querySelector('thead')?.textContent;
-    expect(heads()).toContain('Còn phải giao');
+    expect(heads()).toContain('Đã chia');
 
     TestBed.inject(I18nService).setLanguage('en');
     fixture.detectChanges();
 
-    expect(heads()).toContain('Left to give');
+    expect(heads()).toContain('Split');
     TestBed.inject(I18nService).setLanguage('vi');
   });
 
@@ -619,7 +635,7 @@ describe('PlanYearComponent', () => {
 
     buttonIn(page, '1 KPI chưa giao phòng').click();
     fixture.detectChanges();
-    expect(branchRows(page)).toEqual([['NPS', '—', '—', 'Chưa giao']]);
+    expect(branchRows(page)).toEqual([['NPS', 'Chưa giao']]);
 
     buttonIn(page, 'Xem tất cả KPI').click();
     fixture.detectChanges();
@@ -649,8 +665,8 @@ describe('PlanYearComponent', () => {
     expect(page.textContent).toContain('2 phòng · chưa phòng nào có KPI');
     expect(buttonIn(page, '2 KPI chưa giao phòng')).toBeDefined();
     expect(branchRows(page)).toEqual([
-      ['KH_MOI', '0', '1.000', 'Chưa giao'],
-      ['NPS', '—', '—', 'Chưa giao'],
+      ['KH_MOI', 'Chưa giao'],
+      ['NPS', 'Chưa giao'],
     ]);
   });
 
@@ -673,7 +689,7 @@ describe('PlanYearComponent', () => {
   it('fills the empty numbers of one department only', () => {
     const { page, api } = deptView(samplePlan());
 
-    buttonIn(page, 'Chia theo gợi ý').click();
+    buttonIn(page, 'Gợi ý chia').click();
 
     const cells = api.saveCells.calls.mostRecent().args[2];
     expect(cells.map((c) => [c.kpiId, c.departmentId])).toEqual([['k1', 'd1']]);
@@ -757,8 +773,8 @@ describe('PlanQuarterComponent', () => {
     press(fixture, 'k1');
 
     expect(rowIds(page)).toEqual(['k1', 'k1|d1', 'k1|d2', 'k1||share']);
-    // unit, 4 quarters of last year, year, 4 quarters, left, departments done
-    expect(textsOf(page, 'k1').slice(1, 13)).toEqual([
+    // unit, 4 quarters of last year, year, 4 quarters, what is split
+    expect(textsOf(page, 'k1').slice(1, 12)).toEqual([
       'khách hàng',
       '100',
       '200',
@@ -769,11 +785,10 @@ describe('PlanQuarterComponent', () => {
       '120',
       '180',
       '240',
-      '400',
-      '1/2',
+      '1/2 phòng thiếu 400',
     ]);
-    expect(textsOf(page, 'k1|d1')[11]).toBe('0');
-    expect(textsOf(page, 'k1|d2')[11]).toBe('400');
+    expect(textsOf(page, 'k1|d1')[11]).toBe('600');
+    expect(textsOf(page, 'k1|d2')[11]).toBe('0 thiếu 400');
   });
 
   it('shows the part of each quarter in its year', () => {
@@ -880,7 +895,7 @@ describe('PlanQuarterComponent', () => {
     const { fixture, page, api } = quarterStep();
     press(fixture, 'k1');
 
-    buttonIn(page, 'Chia ô trống theo gợi ý').click();
+    buttonIn(page, 'Gợi ý chia').click();
 
     const rows = api.saveQuarters.calls.mostRecent().args[2];
     expect(rows.map((r) => r.departmentId)).toEqual(['d2']);
@@ -893,8 +908,8 @@ describe('PlanQuarterComponent', () => {
       ['.scope-name', '.scope-done'].map((part) => s.querySelector(part)?.textContent?.trim()),
     );
     expect(scopes).toEqual([
-      ['Phòng Một', '1/1'],
-      ['Phòng Hai', '0/1'],
+      ['Phòng Một', '1/1 KPI'],
+      ['Phòng Hai', '0/1 KPI'],
     ]);
 
     fixture.componentInstance.openFirstPending();
@@ -904,6 +919,16 @@ describe('PlanQuarterComponent', () => {
 
     press(fixture, 'k1|d2');
     expect(chartOf(fixture).heading()).toContain('Phòng Hai');
+  });
+
+  it('keeps the button of an open department beside what it was given', () => {
+    const { fixture, page } = quarterStep(quarterPlan(), { view: 'dept' });
+    page.style.width = '1500px';
+    openScope(fixture, 'Phòng Một');
+    const [button, done] = ['.actions button', '.scope-done'].map((part) =>
+      page.querySelector(`.scope ${part}`)!.getBoundingClientRect(),
+    );
+    expect(button.right).toBeLessThanOrEqual(done.left);
   });
 
   it('splits the branch number of a KPI no department works on', () => {
@@ -1105,7 +1130,7 @@ describe('TargetPlanPageComponent', () => {
     expect(rowIds(page)).not.toContain('k1|d2');
     // the hidden departments keep their numbers
     expect(buttonIn(page, 'Xoá số · Phòng Một')).toBeDefined();
-    expect(buttonIn(page, 'Xoá số các phòng')).toBeUndefined();
+    expect(buttonIn(page, 'Xoá số đã chia')).toBeUndefined();
 
     choose('Nhóm', 'Chất lượng dịch vụ');
     expect(counts()).toEqual(['1', '0', '0']);

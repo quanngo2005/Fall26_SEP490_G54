@@ -27,10 +27,11 @@ class Host {
     { id: 't', label: 'Chỉ tiêu', width: 90, group: 'Tháng 12', tint: 'near' },
     { id: 'r', label: 'Tỷ lệ đạt', width: 90 },
     { id: 'b', label: '', width: 90 },
-    { id: 'g', label: 'Đã chia', width: 90 },
+    { id: 'g', label: 'Đã chia', width: 90, split: true },
     { id: 's', label: 'Trưởng phòng', width: 90 },
   ];
   readonly rows: AdjustRow[] = [
+    { id: 'band/a', kind: 'band', code: '', name: 'Kinh doanh', cells: {} },
     {
       id: 'k',
       kind: 'kpi',
@@ -41,7 +42,7 @@ class Host {
       tags: [{ text: 'chưa có người nhận', tone: 'amber' }],
       cells: {
         m: { kind: 'text', text: '4', tone: 'strong' },
-        g: { kind: 'check', text: '4', ok: true },
+        g: { kind: 'split', text: '4', state: { done: true, note: '' } },
       },
     },
     {
@@ -55,8 +56,15 @@ class Host {
         t: { kind: 'change', from: '8', to: '4' },
         r: { kind: 'rate', from: '75%', to: '100%', level: 'met' },
         b: { kind: 'bars', actual: 50, forecast: 80, target: 60, before: 70 },
-        g: { kind: 'check', text: '3 / 4', ok: false },
+        g: { kind: 'split', text: '3', state: { done: false, note: 'thiếu 1' } },
       },
+    },
+    {
+      id: 'k|b',
+      kind: 'person',
+      code: 'NV2',
+      name: 'Phạm Thu Hương',
+      cells: { m: { kind: 'input', value: '1', label: 'Hương nhận', tone: 'typed' } },
     },
     {
       id: 'k|d',
@@ -78,16 +86,20 @@ describe('AdjustGridComponent', () => {
     const host = fixture.componentInstance;
 
     expect(page.querySelector('.groups .named')?.getAttribute('colspan')).toBe('2');
-    const [kpi, person, department, actions] = Array.from(page.querySelectorAll('tbody tr'));
+    const [band, kpi, person, , department, actions] = Array.from(
+      page.querySelectorAll('tbody tr'),
+    );
+    expect(band.textContent).toBe('Kinh doanh');
     expect(kpi.textContent).toContain('chưa có người nhận');
-    expect(kpi.querySelector('app-action-icon')).not.toBeNull();
+    expect(kpi.querySelector('[aria-label="Đã chia đủ"]')).not.toBeNull();
     expect(person.textContent?.replace(/\s+/g, ' ')).toContain('8 → 4');
     expect(person.querySelector('.pill')?.getAttribute('data-level')).toBe('met');
     expect((person.querySelector('.bars .plan') as HTMLElement).style.width).toBe('60%');
-    expect(person.querySelector('.given.ok')).toBeNull();
+    expect(person.querySelector('app-split-state em')?.textContent).toBe('thiếu 1');
+    // the name and the code are enough: nobody has a photo
+    expect(page.querySelector('app-person-avatar')).toBeNull();
     expect(actions.querySelector('.own')?.textContent).toBe('k|actions');
 
-    expect(department.querySelector('app-person-avatar')).toBeNull();
     expect(department.querySelector('.state')?.getAttribute('data-tone')).toBe('wait');
     (department.querySelector('[aria-label="Nhắc Phòng Một"]') as HTMLElement).click();
     expect(host.log.splice(0)).toEqual(['act k|d']);
@@ -99,6 +111,29 @@ describe('AdjustGridComponent', () => {
     input.value = '5';
     input.dispatchEvent(new Event('change'));
     expect(host.edited).toEqual({ row: 'k|a', column: 'm', input, before: '−4' });
+  });
+
+  it('goes up and down the column with Enter and the arrows, and Escape puts the number back', () => {
+    const fixture = TestBed.createComponent(Host);
+    document.body.append(fixture.nativeElement);
+    fixture.detectChanges();
+    const [first, second] = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input.number'),
+    );
+    const key = (box: HTMLInputElement, name: string) =>
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+    first.focus();
+    key(first, 'Enter');
+    expect(document.activeElement).toBe(second);
+    key(second, 'ArrowUp');
+    expect(document.activeElement).toBe(first);
+    first.value = '9';
+    key(first, 'Escape');
+    expect(first.value).toBe('−4');
+    // the last box is left, so that its number is taken
+    second.focus();
+    key(second, 'ArrowDown');
+    expect(document.activeElement).not.toBe(second);
   });
 });
 
@@ -133,18 +168,18 @@ describe('AdjustGridComponent columns', () => {
     fixture.componentRef.setInput('columns', [
       { id: 'name', label: 'KPI', width: 200, start: true },
       { id: 'r', label: 'Tỷ lệ đạt', width: 100 },
-      { id: 'g', label: 'Đã chia', width: 90 },
+      { id: 'g', label: 'Đã chia', width: 168, split: true },
       { id: 's', label: 'Trưởng phòng', width: 164, start: true },
     ] satisfies AdjustColumn[]);
     fixture.componentRef.setInput('rows', [
       row('a', {
         r: { kind: 'rate', from: '163,1%', to: '158,8%', level: 'high' },
-        g: { kind: 'check', text: '4', ok: true },
+        g: { kind: 'split', text: '4', state: { done: false, note: 'thiếu 103' } },
         s: { kind: 'state', text: 'Chờ xác nhận', tone: 'wait', action: 'Nhắc' },
       }),
       row('b', {
         r: { kind: 'rate', from: '9%', to: '9%', level: 'far' },
-        g: { kind: 'check', text: '3', ok: false },
+        g: { kind: 'split', text: '20.110', state: { done: false, note: 'vượt 1', over: true } },
         s: { kind: 'state', text: 'Đã xác nhận', tone: 'done' },
       }),
     ]);
@@ -154,7 +189,7 @@ describe('AdjustGridComponent columns', () => {
         const { left, right } = e.getBoundingClientRect();
         return [Math.round(left), Math.round(right)];
       });
-    for (const column of ['.pill', '.given', '.state']) {
+    for (const column of ['.pill', 'td .given', 'td em', 'td > .state']) {
       const [first, second] = box(column);
       expect(first).withContext(column).toEqual(second);
     }

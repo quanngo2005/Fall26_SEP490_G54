@@ -1,145 +1,159 @@
 @let t = localization.employeePlan;
 @let tp = localization.targetPlan;
-<app-plan-grid
-  [columns]="columns()"
-  [rows]="rows()"
-  [cell]="cell"
-  [parse]="parse"
-  [formatTotal]="formatTotal"
-  [version]="store.version()"
-  [pickedRow]="picked()"
-  (commit)="commit($event)"
-  (notify)="notify.emit($event)"
-  (selectRow)="picked.set($event.id)"
-  (clickRow)="pick($event)"
-  (toggleRow)="toggle($event.id)"
-  (removeRow)="remove($event)"
+<app-adjust-sheet
+  icon="kpi"
+  [heading]="localization.targetPlan.progress.primary"
+  [note]="summary()"
+  [legend]="grid.wide() ? legend() : []"
 >
-  <ng-template #slot let-row>
-    @switch (row.slot) {
-      @case ('employee') {
-        @let id = refOf(row);
-        @let total = kpisOf(id).length;
-        @let given = assignedKpis(id);
-        @let left = employeeOpen(id);
-        @let growth = employeeGrowth(id);
-        <div class="scope" [class.is-open]="open().has(id)">
-          <button
-            type="button"
-            class="scope-name"
-            [attr.aria-expanded]="open().has(id)"
-            (click)="toggle(id)"
-          >
-            <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
-            {{store.employeeName(id)}}
-          </button>
-          <span class="scope-count" [class.warn]="left">{{left
-              ? tp.status.kpisLeft.replace('{n}', '' + left)
-              : t.kpiCount.replace('{done}', '' + given).replace('{total}', '' + total)}}</span>
-          @if (step() === 'year' && growth !== null) {
-            <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
-          }
-          <span class="actions">
-            @if (store.isSent()) {
-              <button type="button" class="act" (click)="transfer.emit(id)">
-                <app-action-icon name="transfer" />
-                {{t.transfer.open}}
-              </button>
+  <app-plan-grid
+    #grid
+    [columns]="columns()"
+    [rows]="rows()"
+    [cell]="cell"
+    [parse]="parse"
+    [formatTotal]="formatTotal"
+    [version]="store.version()"
+    [pickedRow]="picked()"
+    (commit)="commit($event)"
+    (notify)="notify.emit($event)"
+    (selectRow)="picked.set($event.id)"
+    (clickRow)="pick($event)"
+    (toggleRow)="toggle($event.id)"
+    (removeRow)="remove($event)"
+  >
+    <ng-template #slot let-row>
+      @switch (row.slot) {
+        @case ('employee') {
+          @let id = refOf(row);
+          @let total = kpisOf(id).length;
+          @let given = assignedKpis(id);
+          @let left = employeeOpen(id);
+          @let growth = employeeGrowth(id);
+          <div class="scope" [class.is-open]="open().has(id)">
+            <button
+              type="button"
+              class="scope-name"
+              [attr.aria-expanded]="open().has(id)"
+              (click)="toggle(id)"
+            >
+              <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
+              {{store.employeeName(id)}}
+            </button>
+            <span class="scope-count" [class.warn]="left">{{left
+                ? tp.status.kpisLeft.replace('{n}', '' + left)
+                : t.kpiCount.replace('{done}', '' + given).replace('{total}', '' + total)}}</span>
+            @if (step() === 'year' && growth !== null) {
+              <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
             }
-            @if (store.editable() && open().has(id)) {
-              @let target = employeeClear(id);
-              <button type="button" class="act" (click)="fillEmployee(id)">
-                <app-action-icon name="suggest" />
-                {{tp.fillDepartment}}
-              </button>
-              @if (target.count) {
-                <button
-                  type="button"
-                  class="act"
-                  [attr.aria-label]="target.label"
-                  [attr.title]="target.label"
-                  (click)="clear(target)"
-                >
-                  <app-action-icon name="delete" />
+            <span class="actions">
+              @if (store.isSent()) {
+                <button type="button" class="act" (click)="transfer.emit(id)">
+                  <app-action-icon name="transfer" />
+                  {{t.transfer.open}}
                 </button>
               }
-              @if (step() === 'year') {
-                <app-plan-row-picker
-                  [buttonLabel]="tp.rowPicker.addKpi"
-                  [searchPlaceholder]="tp.rowPicker.searchKpi"
-                  [allCategoriesLabel]="tp.rowPicker.allKpiCats"
-                  [emptyLabel]="tp.rowPicker.empty"
-                  [options]="addableKpis(id)"
-                  (pick)="addKpis(id, $event)"
-                />
-              }
-            }
-          </span>
-        </div>
-      }
-      @case ('actions') {
-        @let kpi = kpiById(refOf(row));
-        @let target = kpiClear(kpi);
-        <div class="row-actions">
-          <button type="button" class="act" (click)="fillKpi(kpi)">
-            <app-action-icon name="suggest" /> {{tp.splitKpi}}
-          </button>
-          <app-plan-row-picker
-            [buttonLabel]="tp.rowPicker.addEmployee"
-            [searchPlaceholder]="tp.rowPicker.searchEmployee"
-            [allCategoriesLabel]="tp.rowPicker.allEmployeeCats"
-            [emptyLabel]="tp.rowPicker.empty"
-            [options]="addableEmployees(kpi)"
-            (pick)="addEmployees(kpi, $event)"
-          />
-          <button type="button" class="act" [disabled]="!target.count" (click)="clear(target)">
-            <app-action-icon name="delete" />
-            {{target.label}}
-          </button>
-          @if (store.gap(kpi)) {
-            <span class="actions">
-              <select #method class="method" [attr.aria-label]="t.balance.title">
-                @for (m of balanceOptions; track m) {
-                  <option [value]="m">{{t.balance.methods[m]}}</option>
+              @if (store.editable() && open().has(id)) {
+                @let target = employeeClear(id);
+                <button type="button" class="act" (click)="fillEmployee(id)">
+                  <app-action-icon name="suggest" />
+                  {{tp.fillDepartment}}
+                </button>
+                @if (target.count) {
+                  <button
+                    type="button"
+                    class="act"
+                    [attr.aria-label]="target.label"
+                    [attr.title]="target.label"
+                    (click)="clear(target)"
+                  >
+                    <app-action-icon name="delete" />
+                  </button>
                 }
-              </select>
-              <button type="button" class="act" (click)="balance(kpi, method.value)">
-                <app-action-icon name="check" />
-                {{t.balance.title}}
-              </button>
-            </span>
-          }
-        </div>
-      }
-      @case ('chart') {
-        @let c = chartOf(refOf(row));
-        <app-plan-period-chart
-          [heading]="c.heading"
-          [target]="c.target"
-          [actual]="c.actual"
-          [plan]="c.plan"
-          [planYear]="year()"
-          [tick]="c.tick"
-          [format]="c.format"
-        >
-          @if (store.editable() && c.employee === null) {
-            <span class="actions">
-              <button type="button" class="act" (click)="fillKpi(c.kpi)">
-                <app-action-icon name="suggest" /> {{tp.splitKpi}}
-              </button>
-              @if (c.clear.count) {
-                <button type="button" class="act" (click)="clear(c.clear)">
-                  <app-action-icon name="delete" />
-                  {{c.clear.label}}
-                </button>
+                @if (step() === 'year') {
+                  <app-plan-row-picker
+                    [buttonLabel]="tp.rowPicker.addKpi"
+                    [searchPlaceholder]="tp.rowPicker.searchKpi"
+                    [allCategoriesLabel]="tp.rowPicker.allKpiCats"
+                    [emptyLabel]="tp.rowPicker.empty"
+                    [options]="addableKpis(id)"
+                    (pick)="addKpis(id, $event)"
+                  />
+                }
               }
             </span>
-          }
-        </app-plan-period-chart>
+          </div>
+        }
+        @case ('actions') {
+          @let kpi = kpiById(refOf(row));
+          @let target = kpiClear(kpi);
+          <div class="row-actions">
+            <button type="button" class="act" (click)="fillKpi(kpi)">
+              <app-action-icon name="suggest" /> {{tp.splitKpi}}
+            </button>
+            @if (store.isSum(kpi)) {
+              <button type="button" class="act" (click)="balance(kpi, 'EVEN')">
+                <app-action-icon name="transfer" />
+                {{t.transfer.even}}
+              </button>
+            }
+            <button type="button" class="act" [disabled]="!target.count" (click)="clear(target)">
+              <app-action-icon name="delete" />
+              {{target.label}}
+            </button>
+            <app-plan-row-picker
+              [buttonLabel]="tp.rowPicker.addEmployee"
+              [searchPlaceholder]="tp.rowPicker.searchEmployee"
+              [allCategoriesLabel]="tp.rowPicker.allEmployeeCats"
+              [emptyLabel]="tp.rowPicker.empty"
+              [options]="addableEmployees(kpi)"
+              (pick)="addEmployees(kpi, $event)"
+            />
+            @if (store.gap(kpi)) {
+              <span class="actions">
+                <select #method class="method" [attr.aria-label]="t.balance.title">
+                  @for (m of balanceOptions; track m) {
+                    <option [value]="m">{{t.balance.methods[m]}}</option>
+                  }
+                </select>
+                <button type="button" class="act" (click)="balance(kpi, method.value)">
+                  <app-action-icon name="check" />
+                  {{t.balance.title}}
+                </button>
+              </span>
+            }
+          </div>
+        }
+        @case ('chart') {
+          @let c = chartOf(refOf(row));
+          <app-plan-period-chart
+            [heading]="c.heading"
+            [target]="c.target"
+            [actual]="c.actual"
+            [plan]="c.plan"
+            [planYear]="year()"
+            [tick]="c.tick"
+            [format]="c.format"
+          >
+            @if (store.editable() && c.employee === null) {
+              <span class="actions">
+                <button type="button" class="act" (click)="fillKpi(c.kpi)">
+                  <app-action-icon name="suggest" /> {{tp.splitKpi}}
+                </button>
+                @if (c.clear.count) {
+                  <button type="button" class="act" (click)="clear(c.clear)">
+                    <app-action-icon name="delete" />
+                    {{c.clear.label}}
+                  </button>
+                }
+              </span>
+            }
+          </app-plan-period-chart>
+        }
+        @default {
+          <p class="empty">{{tp.noMatch}}</p>
+        }
       }
-      @default {
-        <p class="empty">{{tp.noMatch}}</p>
-      }
-    }
-  </ng-template>
-</app-plan-grid>
+    </ng-template>
+  </app-plan-grid>
+</app-adjust-sheet>

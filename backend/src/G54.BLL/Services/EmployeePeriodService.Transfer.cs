@@ -94,7 +94,7 @@ public sealed partial class EmployeePeriodService
             .Where(e => m.HeldUnder(deptYear, e) is not null || receivers.Contains(e))
             .Select(e => NumbersOf(m, secondary, deptYear, e)).ToList();
         return new EmployeeTransferKpiDto(
-            kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType == KpiAggregationType.Sum, kpi.Direction.ToEnumString(),
+            kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.KpiGroup.Name, kpi.AggregationType == KpiAggregationType.Sum, kpi.Direction.ToEnumString(),
             plan.Current, plan.Achieved, plan.Keeps, plan.Transfer,
             receivers.Select(r => new EmployeeTransferReceiverDto(
                 r, months.Select(j => m.Target(kpi, r, PeriodScope.Month(j), out _) ?? 0m).ToList())).ToList(),

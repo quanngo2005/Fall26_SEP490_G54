@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, output, signal } from '@angular/core';
 import { PlanCellInput, PlanHistory, PlanKpi } from '../../../core/target-plan.models';
 import { ActionIconComponent } from '../../../shared/ui';
+import { AdjustSheetComponent, LegendItem } from '../adjust/adjust-sheet.component';
 import {
   GridCell,
   GridChange,
@@ -32,6 +33,7 @@ const BRANCH_ROWS = 12;
   selector: 'app-plan-year',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    AdjustSheetComponent,
     PlanGridComponent,
     PlanRowPickerComponent,
     PlanGiveKpiModalComponent,
@@ -144,6 +146,10 @@ export class PlanYearComponent extends PlanStep {
       ]),
       ...(scopes.length ? [] : [slotRow('empty', 'departments')]),
     ];
+  }
+
+  protected override legend(): LegendItem[] {
+    return this.changeLegend(this.year());
   }
 
   // ---------------------------------------------------------------- section titles
@@ -319,7 +325,6 @@ export class PlanYearComponent extends PlanStep {
     const years = this.compareTwoYears()
       ? [this.prevYear() - 1, this.prevYear()]
       : [this.prevYear()];
-    const inYear = (label: string, year: number) => label.replace('{year}', `${year}`);
     return [
       {
         key: 'name',
@@ -328,33 +333,19 @@ export class PlanYearComponent extends PlanStep {
         frozen: true,
       },
       { key: 'unit', label: t.col.unit, width: 110 },
-      ...years.flatMap((y) => [
-        {
-          key: `target-${y}`,
-          label: inYear(t.col.targetFull, y),
-          width: this.numberWidth(96),
-          numeric: true,
-        },
-        {
-          key: `actual-${y}`,
-          label: inYear(t.col.actualFull, y),
-          width: this.numberWidth(96),
-          numeric: true,
-        },
-      ]),
-      { key: 'reached', label: t.col.achievedFull, width: 62, numeric: true },
+      ...years.flatMap((y) => this.pastColumns(y, `-${y}`)),
+      this.reachedColumn(this.prevYear()),
       {
         key: 'plan',
-        label: inYear(t.col.planFull, this.year()),
+        label: t.progress.target,
+        group: this.yearGroup(this.year()),
         width: this.numberWidth(106),
         numeric: true,
         editable: true,
         hint: `${t.formulaHint}\n${t.formulaHelp}`,
       },
       this.changeColumn(this.year()),
-      { key: 'given', label: t.branchPanel.given, width: this.numberWidth(96), numeric: true },
-      { key: 'left', label: t.branchPanel.left, width: this.numberWidth(94), numeric: true },
-      { key: 'entered', label: t.branchPanel.entered, width: 152, numeric: true },
+      this.givenColumn(),
       { key: 'remove', label: '', width: 28 },
     ];
   });
@@ -379,26 +370,14 @@ export class PlanYearComponent extends PlanStep {
       case 'unit':
         return { text: this.store.unitLabel(kpi.unit) };
       case 'reached':
-        return { text: this.percent(previous?.actual, previous?.target) };
+        return this.rateCell(kpi, previous);
       case 'plan':
         return this.planCell(kpi, department, value);
       case 'change':
         return this.changeCell(kpi, value, previous);
       case 'given':
-        return child ? { text: '' } : this.numberCell(this.given(kpi)?.given, kpi);
-      case 'left': {
-        // by department, what the branch still has to give stands next to each of its KPIs
-        if (child && this.view() === 'kpi') {
-          return { text: '' };
-        }
-        const left = this.given(kpi)?.left ?? null;
-        return {
-          ...this.numberCell(left, kpi),
-          ...(left && left < 0 ? { tone: 'bad' as const } : {}),
-        };
-      }
-      case 'entered':
-        return child ? { text: '' } : this.enteredCell(kpi);
+        // by department, what the branch has given stands next to each of its KPIs
+        return child && this.view() === 'kpi' ? { text: '' } : this.givenCell(kpi);
       case 'remove':
         return this.removeCell(row);
       default: {
@@ -426,20 +405,23 @@ export class PlanYearComponent extends PlanStep {
     );
   }
 
-  /** How many departments of a KPI have their number. */
-  private enteredCell(kpi: PlanKpi): GridCell {
-    const t = this.localization.targetPlan.branchPanel;
+  /** What the departments of a KPI have been given: their total, else how many have their number. */
+  private givenCell(kpi: PlanKpi): GridCell {
+    const t = this.localization.targetPlan;
     if (!this.store.isShared(kpi)) {
-      return { text: t.branchOnly, tone: 'na' };
+      return { text: t.branchPanel.branchOnly, tone: 'na' };
     }
     const total = this.store.deptCells(kpi).length;
     if (!total) {
-      return { text: t.notGiven };
+      return { text: '', split: { done: false, note: t.branchPanel.notGiven } };
     }
-    const done = total - this.store.missingDepts(kpi).length;
+    const missing = this.store.missingDepts(kpi).length;
+    const sum = this.given(kpi);
     return {
-      text: t.enteredOf.replace('{done}', `${done}`).replace('{total}', `${total}`),
-      tone: done === total ? 'ok' : 'ro',
+      ...(sum
+        ? this.numberCell(sum.given, kpi)
+        : { text: this.countText(t.split.departments, total - missing, total) }),
+      split: this.splitState(kpi, sum?.left ?? null, !this.isOpen(kpi), missing),
     };
   }
 

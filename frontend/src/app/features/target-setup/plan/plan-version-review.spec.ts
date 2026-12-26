@@ -247,8 +247,7 @@ describe('PlanMonthComponent', () => {
       'plan-1-0',
       'plan-1-1',
       'plan-1-2',
-      'left',
-      'done',
+      'given',
       'remove',
     ]);
     expect(page.querySelector('thead')?.textContent).toContain('Tháng 4');
@@ -256,7 +255,7 @@ describe('PlanMonthComponent', () => {
     expect(cell('k|d1', 'target-2026-0')).toEqual(
       jasmine.objectContaining({
         text: '100',
-        title: 'Mục tiêu quý chia 3 (năm đó chưa chia tháng)',
+        title: 'Chỉ tiêu quý chia 3 (năm đó chưa chia tháng)',
       }),
     );
     expect(cell('k|d1', 'actual-2026-0').text).toBe('83');
@@ -271,13 +270,18 @@ describe('PlanMonthComponent', () => {
     commit(month(0, 90), month(1, 100));
     expect(api.saveMonths).not.toHaveBeenCalled();
     expect(cell('k|d1', 'plan-0-1').text).toBe('100');
-    expect(cell('k|d1', 'left')).toEqual(jasmine.objectContaining({ text: '110' }));
+    expect(cell('k|d1', 'given')).toEqual(
+      jasmine.objectContaining({
+        text: '190',
+        split: { done: false, note: 'thiếu 110', over: false },
+      }),
+    );
     // the KPI shows the total of its departments
     expect(cell('k', 'plan-0-0').text).toBe('90');
 
     commit(month(2, 120));
     expect(api.saveMonths).not.toHaveBeenCalled();
-    expect(cell('k|d1', 'left').tone).toBe('bad');
+    expect(cell('k|d1', 'given').split).toEqual({ done: false, note: 'vượt 10', over: true });
     expect(notices.at(-1)).toEqual({
       kind: 'error',
       text: 'Chưa lưu: 3 tháng phải cộng lại bằng 300.',
@@ -459,6 +463,6 @@ describe('PlanMonthComponent', () => {
     expect(cell('k|d1', 'plan-0-0')).toEqual(
       jasmine.objectContaining({ text: '100', edit: false }),
     );
-    expect(cell('k|d1', 'left').text).toBe('0');
+    expect(cell('k|d1', 'given').text).toBe('300');
   });
 });

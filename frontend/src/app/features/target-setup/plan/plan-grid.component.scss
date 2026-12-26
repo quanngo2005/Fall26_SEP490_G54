@@ -3,14 +3,12 @@
   min-width: 0;
 }
 .grid {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
   background: #fff;
   font-variant-numeric: tabular-nums;
   overflow: hidden;
 }
 .grid-scroll {
-  max-height: var(--grid-max-height, max(420px, calc(100vh - 246px)));
+  max-height: max(420px, calc(100vh - 292px));
   overflow: auto;
   outline: none;
   container-type: inline-size;
@@ -26,7 +24,7 @@
 th,
 td {
   box-sizing: border-box;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   overflow: hidden;
   border-bottom: 1px solid #edf0f4;
@@ -38,7 +36,7 @@ th {
   position: sticky;
   top: 0;
   z-index: 3;
-  height: 30px;
+  height: 26px;
   background: #f8fafc;
   color: #475569;
   font-size: 11.5px;
@@ -62,28 +60,12 @@ th {
     &.grouped {
       text-align: center;
       border-bottom-color: #cbd5e1;
+      color: #0f172a;
+      font-weight: 700;
     }
   }
   tr:last-child th {
     top: 24px;
-    height: 24px;
-  }
-}
-.key {
-  margin-right: 8px;
-  font-size: 11px;
-  font-weight: 500;
-  i {
-    display: inline-block;
-    width: 9px;
-    height: 9px;
-    margin-right: 4px;
-    border-radius: 2px;
-    &.mark {
-      width: 2px;
-      height: 11px;
-      vertical-align: -2px;
-    }
   }
 }
 .num {

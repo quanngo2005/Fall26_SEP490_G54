@@ -78,6 +78,9 @@ describe('PlanFileComponent', () => {
     fixture.detectChanges();
   }
 
+  // the language is kept in the browser, also for the next test
+  afterEach(() => TestBed.inject(I18nService).setLanguage('vi'));
+
   it('keeps only the answer for the year on screen', () => {
     const first = new Subject<TargetImportPreview>();
     const second = new Subject<TargetImportPreview>();

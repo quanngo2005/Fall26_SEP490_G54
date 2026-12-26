@@ -1,32 +1,5 @@
 @let text = localization.employeePlan.transfer;
 @let tp = localization.targetPlan;
-<label class="search">
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="10.5" cy="10.5" r="6.5" />
-    <path d="M15.5 15.5 21 21" />
-  </svg>
-  <input
-    type="search"
-    [placeholder]="text.search"
-    [attr.aria-label]="text.search"
-    [value]="query()"
-    (input)="query.set($any($event.target).value)"
-  />
-</label>
-<div class="segments" role="radiogroup" [attr.aria-label]="tp.filterAria">
-  @for (f of filters; track f) {
-    <button
-      type="button"
-      role="radio"
-      [class.on]="filter() === f"
-      [attr.aria-checked]="filter() === f"
-      (click)="filter.set(f)"
-    >
-      {{text.filters[f]}}
-      <span class="n" [class.open]="f === 'open' && counts()[f] > 0">{{counts()[f]}}</span>
-    </button>
-  }
-</div>
 <div class="segments" role="radiogroup" [attr.aria-label]="tp.progress.scopeAria">
   @for (s of scopes(); track s) {
     <button
@@ -41,11 +14,11 @@
   }
 </div>
 <span class="tools">
-  <button type="button" class="tb" [disabled]="!counts().picked" (click)="suggest.emit()">
+  <button type="button" class="tb" [disabled]="!picked()" (click)="suggest.emit()">
     <app-action-icon name="suggest" />
     {{text.suggest}}
   </button>
-  <button type="button" class="tb" [disabled]="!counts().picked" (click)="clear.emit()">
+  <button type="button" class="tb" [disabled]="!picked()" (click)="clear.emit()">
     <app-action-icon name="delete" />
     {{text.clear}}
   </button>

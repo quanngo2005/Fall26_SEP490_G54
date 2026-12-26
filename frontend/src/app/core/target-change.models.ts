@@ -59,6 +59,7 @@ export interface AdjustKpi {
   readonly code: string;
   readonly name: string;
   readonly unit: string;
+  readonly groupName: string;
   readonly aggregationType: PlanAggregation;
   readonly direction: PlanDirection;
   readonly year: number | null;

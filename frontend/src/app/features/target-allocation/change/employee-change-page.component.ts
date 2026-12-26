@@ -14,10 +14,15 @@ import {
   AdjustRow,
 } from '../../target-setup/adjust/adjust-grid.component';
 import { AdjustSheetComponent } from '../../target-setup/adjust/adjust-sheet.component';
+import { banded } from '../../target-setup/adjust/adjust-cells';
 import { ChangeSheet } from '../../target-setup/adjust/change-sheet';
 import { ChangeText, REASON_ICONS, REASONS } from '../../target-setup/adjust/change-text';
 import { isMet } from '../../target-setup/adjust/outlook';
 import { ReasonBarComponent, ReasonOption } from '../../target-setup/adjust/reason-bar.component';
+import {
+  FilterSegment,
+  PlanFiltersComponent,
+} from '../../target-setup/plan/plan-filters.component';
 import { fromInput } from '../../target-setup/plan/plan-number';
 import { ChangePeriodsComponent, PeriodCard } from './change-periods.component';
 import { EmployeeChangeStore } from './employee-change.store';
@@ -43,6 +48,7 @@ const RATIO = 'RATIO';
     AdjustGridComponent,
     AdjustSheetComponent,
     ChangePeriodsComponent,
+    PlanFiltersComponent,
     ReasonBarComponent,
     SecondaryTabsComponent,
     UiSelectComponent,
@@ -53,9 +59,7 @@ const RATIO = 'RATIO';
     '../../../shared/ui/ui-controls.scss',
     '../../../shared/ui/workspace-page.scss',
     '../../target-setup/plan/target-plan-page.component.scss',
-    '../../target-setup/plan/plan-filters.component.scss',
     './employee-change-page.component.scss',
-    '../../target-setup/plan/plan-segments.scss',
     '../../target-setup/plan-buttons.scss',
   ],
 })
@@ -83,6 +87,8 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
   protected readonly note = signal('');
   protected readonly query = signal('');
   protected readonly filter = signal<Filter>('all');
+  protected readonly group = signal('');
+  protected readonly unit = signal('');
   private readonly opened = signal<ReadonlySet<string>>(new Set());
 
   /** The reason picked while the kind of change allows it, else the usual one. */
@@ -137,8 +143,33 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
           },
         ];
   });
-  protected readonly filters = computed<{ id: Filter; kpis: readonly AdjustKpi[] }[]>(() => {
-    const all = this.store.kpis();
+  protected readonly groups = computed(() => [
+    ...new Set(this.store.kpis().map((k) => k.groupName)),
+  ]);
+  protected readonly units = computed(() => {
+    const ids = new Set(this.store.kpis().flatMap((k) => this.store.lines(k).map((l) => l.id)));
+    return [...this.store.persons().values()]
+      .filter((e) => ids.has(e.id))
+      .map((e) => ({ value: e.id, label: e.name, sublabel: e.code }));
+  });
+  /** KPIs left by the search, the group and the employee. */
+  private readonly candidates = computed(() => {
+    const q = this.query().trim().toLowerCase();
+    const has = (text: string) => text.toLowerCase().includes(q);
+    return this.store.kpis().filter((k) => {
+      const lines = this.store.lines(k);
+      return (
+        (!this.group() || k.groupName === this.group()) &&
+        (!this.unit() || lines.some((l) => l.id === this.unit())) &&
+        (!q ||
+          has(k.code) ||
+          has(k.name) ||
+          lines.some((l) => has(this.store.persons().get(l.id)?.name ?? '')))
+      );
+    });
+  });
+  private readonly filters = computed<{ id: Filter; kpis: readonly AdjustKpi[] }[]>(() => {
+    const all = this.candidates();
     return this.secondary
       ? [
           { id: 'all', kpis: all },
@@ -153,22 +184,16 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
         ]
       : [
           { id: 'all', kpis: all },
-          { id: 'changed', kpis: this.store.changed() },
-          { id: 'waiting', kpis: this.store.waiting() },
+          { id: 'changed', kpis: all.filter((k) => this.store.isChanged(k)) },
+          { id: 'waiting', kpis: all.filter((k) => this.store.isWaiting(k)) },
         ];
   });
-  protected readonly shown = computed(() => {
-    const kpis = this.filters().find((f) => f.id === this.filter())?.kpis ?? [];
-    const q = this.query().trim().toLowerCase();
-    const has = (text: string) => text.toLowerCase().includes(q);
-    return kpis.filter(
-      (k) =>
-        !q ||
-        has(k.code) ||
-        has(k.name) ||
-        this.store.lines(k).some((l) => has(this.store.persons().get(l.id)?.name ?? '')),
-    );
-  });
+  protected readonly segments = computed<FilterSegment[]>(() =>
+    this.filters().map((f) => ({ id: f.id, label: this.words.filters[f.id], n: f.kpis.length })),
+  );
+  protected readonly shown = computed(
+    () => this.filters().find((f) => f.id === this.filter())?.kpis ?? [],
+  );
   protected readonly sheet = computed(
     () =>
       new ChangeSheet(
@@ -176,6 +201,7 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
         {
           words: this.words,
           progress: this.text,
+          split: this.localization.targetPlan.split,
           number: (v, unit) => this.num(v, unit),
           percent: (v) => this.percent(v),
           unit: (unit) => this.unitOf({ unit }),
@@ -185,24 +211,31 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
       ),
   );
   protected readonly rows = computed<AdjustRow[]>(() =>
-    this.shown().flatMap((kpi) => {
+    banded(this.shown(), (kpi) => {
       const lines = this.store.lines(kpi);
       const waiting = this.store.isWaiting(kpi);
       const open = this.opened().has(kpi.kpiId);
       const editable = !waiting && this.store.period()?.open === true;
-      const head = this.sheet().totalRow(kpi, lines, {
-        id: kpi.kpiId,
-        code: kpi.code,
-        name: kpi.name,
-        open,
-        tags: waiting ? [{ text: this.words.tags.waiting, tone: 'amber' }] : [],
-      });
+      // a month shows it where it says how far the numbers add up
+      const tagged = waiting && this.store.kind() !== 'MONTH';
+      const head = this.sheet().totalRow(
+        kpi,
+        lines,
+        {
+          id: kpi.kpiId,
+          code: kpi.code,
+          name: kpi.name,
+          open,
+          tags: tagged ? [{ text: this.words.tags.waiting, tone: 'amber' }] : [],
+        },
+        waiting,
+      );
       return !open
         ? [head]
         : [
             head,
             ...this.sheet().personRows(kpi, lines, this.store.persons(), editable),
-            ...(this.secondary && editable
+            ...(editable
               ? [
                   {
                     id: `${kpi.kpiId}|actions`,

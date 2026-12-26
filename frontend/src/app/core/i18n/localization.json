@@ -2680,6 +2680,8 @@
           "approveSuccess": "Đã duyệt bàn giao {code}.",
           "reassignSuccess": "Đã đổi người nhận và chuyển việc cho bàn giao {code}.",
           "rejectSuccess": "Đã từ chối bàn giao {code}.",
+          "targetsRequested": "Chỉ tiêu tháng này chờ giám đốc chi nhánh duyệt: {kpis}.",
+          "targetsApplied": "Đã chuyển chỉ tiêu: {kpis}.",
           "actionError": "Không thể xử lý yêu cầu bàn giao. Vui lòng thử lại.",
           "alreadyDecided": "Yêu cầu này đã được xử lý. Danh sách đã được làm mới.",
           "workInvalidState": "Công việc không còn ở trạng thái cho phép bàn giao.",
@@ -3445,21 +3447,14 @@
             "nobody": "Không có đồng nghiệp nào phụ trách các KPI này.",
             "moves": "{department} từ {date}"
           },
-          "search": "Tìm KPI, nhân viên",
-          "filters": {
-            "picked": "KPI chuyển",
-            "all": "Tất cả",
-            "open": "Chưa chia đủ"
-          },
           "suggest": "Gợi ý chia",
           "even": "Chia đều",
           "clear": "Xoá số đã chia",
           "pickKpi": "Chọn KPI cần chuyển",
-          "primaryCount": "{n} KPI chuyển, chỉ tiêu phòng giữ nguyên",
+          "primaryCount": "{done}/{n} KPI đã chia xong, chỉ tiêu phòng giữ nguyên",
           "col": {
             "kpi": "KPI / nhân viên",
             "unit": "Đơn vị",
-            "speed": "Tốc độ/tháng",
             "moves": "Chuyển",
             "next": "Mới",
             "given": "Đã chia",
@@ -3574,7 +3569,7 @@
           "employee": {
             "MOMENTUM_FLOOR": "Theo thực đạt năm trước, không thấp hơn năm trước",
             "PREV_ACTUAL": "Theo thực đạt năm trước",
-            "PREV_TARGET": "Theo mục tiêu năm trước"
+            "PREV_TARGET": "Theo chỉ tiêu năm trước"
           },
           "quarter": {
             "DEPT_SHAPE": "Theo tỷ lệ các quý của phòng",
@@ -3601,18 +3596,16 @@
         "col": {
           "employee": "Nhân viên",
           "kpis": "KPI đã giao",
-          "given": "Đã giao",
-          "employees": "Nhân viên",
           "year": "Năm {year}",
           "share": "Tỷ trọng TT → KH",
           "kpiEmployee": "KPI / nhân viên",
           "employeeKpi": "Nhân viên / KPI"
         },
-        "clearEmployees": "Xoá số các nhân viên",
-        "clearQuarters": "Xoá số quý",
+        "clearEmployees": "Xoá số đã chia",
+        "clearQuarters": "Xoá số đã chia",
         "kpiCount": "{done}/{total} KPI được giao",
         "formulaHint": "Số, hoặc =TT26*1,1 · =PB*30% · +10%",
-        "formulaHelp": "TT26, MT26 = thực đạt / mục tiêu năm trước của nhân viên; PB = chỉ tiêu năm của phòng. \"+10%\" = TT26 + 10%.",
+        "formulaHelp": "TT26, MT26 = thực đạt / chỉ tiêu năm trước của nhân viên; PB = chỉ tiêu năm của phòng. \"+10%\" = TT26 + 10%.",
         "quarterFormulaHint": "Số, hoặc =NAM*25% · =NAM*PBQ/PB",
         "quarterFormulaHelp": "NAM = số năm của nhân viên; PBQ = số quý đó của phòng; PB = số năm của phòng; Q1..Q4 = các quý đã nhập.",
         "review": {
@@ -7327,8 +7320,8 @@
           "catalogTitle": "Chọn từ danh mục",
           "searchPlaceholder": "Tìm mã hoặc tên KPI",
           "catalogEmpty": "Không còn KPI nào trong danh mục để chọn.",
-          "previousTarget": "Có mục tiêu {year}",
-          "noPrevious": "Không có mục tiêu năm trước",
+          "previousTarget": "Có chỉ tiêu {year}",
+          "noPrevious": "Không có chỉ tiêu năm trước",
           "selected": "Đã chọn {n}",
           "addSelected": "Thêm {n} KPI",
           "cancel": "Huỷ"
@@ -7535,7 +7528,7 @@
         "importExcel": "Nhập từ Excel",
         "downloadTemplate": "Tải file mẫu",
         "templateFailed": "Không tải được file mẫu.",
-        "suggest": "Gợi ý",
+        "suggest": "Gợi ý chia",
         "branchMethod": "Chỉ tiêu chi nhánh {year}",
         "deptMethod": "Chia cho phòng",
         "quarterMethod": "Chia năm thành quý",
@@ -7543,7 +7536,7 @@
         "methods": {
           "branch": {
             "PCT_ACTUAL": "Thực đạt năm trước + x%",
-            "PCT_TARGET": "Mục tiêu năm trước + x%",
+            "PCT_TARGET": "Chỉ tiêu năm trước + x%",
             "TREND": "Theo mức tăng 2 năm gần nhất",
             "AVG2": "Trung bình thực đạt 2 năm + x%",
             "MANUAL": "Không gợi ý"
@@ -7552,20 +7545,20 @@
             "MOMENTUM_FLOOR": "Theo mức tăng của phòng, không thấp hơn năm trước",
             "MOMENTUM": "Theo mức tăng của phòng",
             "MULTI_YEAR": "Theo trung bình nhiều năm",
-            "BLEND": "Theo cả mục tiêu và thực đạt năm trước",
+            "BLEND": "Theo cả chỉ tiêu và thực đạt năm trước",
             "PREV_ACTUAL": "Theo thực đạt năm trước",
-            "PREV_TARGET": "Theo mục tiêu năm trước"
+            "PREV_TARGET": "Theo chỉ tiêu năm trước"
           },
           "quarter": {
             "SEASON_PREV": "Theo tỷ lệ các quý năm trước (thực đạt)",
             "SEASON_AVG": "Theo tỷ lệ các quý, trung bình 2 năm",
-            "TARGET_PREV": "Theo tỷ lệ các quý năm trước (mục tiêu)",
+            "TARGET_PREV": "Theo tỷ lệ các quý năm trước (chỉ tiêu)",
             "EVEN": "Chia đều 4 quý"
           },
           "month": {
             "MONTH_PREV": "Theo tỷ lệ các tháng năm trước (thực đạt)",
             "MONTH_AVG": "Theo tỷ lệ các tháng, trung bình 2 năm",
-            "MONTH_TARGET_PREV": "Theo tỷ lệ các tháng năm trước (mục tiêu)"
+            "MONTH_TARGET_PREV": "Theo tỷ lệ các tháng năm trước (chỉ tiêu)"
           }
         },
         "fillEmpty": "Điền ô trống",
@@ -7605,7 +7598,7 @@
         },
         "enter": "Nhập số",
         "formulaHint": "Số, hoặc =TT26*1,1 · =CN*30% · +10%",
-        "formulaHelp": "Công thức bắt đầu bằng \"=\". TT26, MT26, TT25, MT25 = thực đạt / mục tiêu năm của dòng; CN = số chi nhánh năm kế hoạch. \"+10%\" = TT26 + 10%.",
+        "formulaHelp": "Công thức bắt đầu bằng \"=\". TT26, MT26, TT25, MT25 = thực đạt / chỉ tiêu năm của dòng; CN = số chi nhánh năm kế hoạch. \"+10%\" = TT26 + 10%.",
         "quarterFormulaHint": "Số, hoặc =NAM*25% · =TT26*1,1 · +10%",
         "quarterFormulaHelp": "Công thức bắt đầu bằng \"=\". NAM = số năm của dòng; TT26, TT25 = thực đạt cùng quý. \"+10%\" = TT26 cùng quý + 10%.",
         "formula": {
@@ -7617,8 +7610,8 @@
         },
         "headcount": "{n} nhân sự",
         "removeKpi": "Bỏ {kpi} khỏi năm",
-        "splitKpi": "Chia ô trống theo gợi ý",
-        "clearDepartments": "Xoá số các phòng",
+        "splitKpi": "Gợi ý chia",
+        "clearDepartments": "Xoá số đã chia",
         "clearYearScope": "Xoá số · {name}",
         "noMatch": "Không có mục nào khớp bộ lọc.",
         "saveFailed": "Lưu không thành công.",
@@ -7642,7 +7635,7 @@
           "clear": "Xoá tháng",
           "clearCount": "Xoá tháng ({n})",
           "clearScopeCount": "Xoá tháng ({n}) · {name}",
-          "estimated": "Mục tiêu quý chia 3 (năm đó chưa chia tháng)",
+          "estimated": "Chỉ tiêu quý chia 3 (năm đó chưa chia tháng)",
           "unsaved": "Chưa lưu: 3 tháng phải cộng lại bằng {total}."
         },
         "yearNotDone": "Cần nhập đủ số chi nhánh và chia đủ cho các phòng.",
@@ -7655,7 +7648,7 @@
           "unit": "Đơn vị",
           "gap": "Chênh",
           "status": "Trạng thái",
-          "targetFull": "Mục tiêu {year}",
+          "targetFull": "Chỉ tiêu {year}",
           "actualFull": "Thực đạt {year}",
           "achievedFull": "Tỷ lệ đạt",
           "planFull": "Chỉ tiêu {year}",
@@ -7666,14 +7659,24 @@
           "fullYear": "Cả năm",
           "quarterN": "Quý {n}",
           "monthN": "Tháng {n}",
-          "toSplit": "Còn phải chia",
-          "doneDepartments": "Phòng",
-          "share": "Tỷ trọng"
+          "share": "Tỷ trọng",
+          "yearGroup": "Năm {year}",
+          "compareGroup": "Chỉ tiêu {plan} so với thực đạt {past}"
+        },
+        "split": {
+          "given": "Đã chia",
+          "missing": "thiếu {n}",
+          "over": "vượt {n}",
+          "complete": "Đã chia đủ",
+          "people": "{done}/{total} người",
+          "departments": "{done}/{total} phòng",
+          "summary": "{done}/{total} KPI đã chia xong",
+          "kpis": "{done}/{total} KPI"
         },
         "chart": {
           "actual": "Thực đạt",
           "plan": "Chỉ tiêu",
-          "target": "Mục tiêu",
+          "target": "Chỉ tiêu",
           "planYear": "Chỉ tiêu {year}",
           "reach": "đạt {pct}",
           "byQuarter": "{kpi} theo quý",
@@ -7756,11 +7759,8 @@
           "growth": "so với {year}: {value}",
           "unassigned": "{n} KPI chưa giao phòng",
           "showAll": "Xem tất cả KPI",
-          "given": "Đã giao phòng",
           "left": "Còn phải giao",
-          "entered": "Phòng đã có số",
           "notGiven": "Chưa giao",
-          "enteredOf": "{done}/{total} phòng",
           "branchOnly": "Chỉ tính cho chi nhánh",
           "expand": "Xem hết {n} KPI",
           "collapse": "Thu gọn"
@@ -7772,7 +7772,7 @@
           "none": "chưa phòng nào có KPI",
           "left": "Chi nhánh còn phải giao"
         },
-        "fillDepartment": "Chia theo gợi ý",
+        "fillDepartment": "Gợi ý chia",
         "takeLastYear": "Lấy theo {year}",
         "branchNoKpi": "Chi nhánh chưa có KPI.",
         "units": {
@@ -9993,6 +9993,8 @@
           "approveSuccess": "Approved handover {code}.",
           "reassignSuccess": "Changed the recipient and transferred the work for handover {code}.",
           "rejectSuccess": "Rejected handover {code}.",
+          "targetsRequested": "This month's target waits for the branch manager: {kpis}.",
+          "targetsApplied": "Targets moved: {kpis}.",
           "actionError": "Could not update the handover request. Please try again.",
           "alreadyDecided": "This request has already been handled. The list was refreshed.",
           "workInvalidState": "The work is no longer in a state that allows a handover.",
@@ -10758,21 +10760,14 @@
             "nobody": "No colleague is responsible for these KPIs.",
             "moves": "{department} from {date}"
           },
-          "search": "Search KPI, employee",
-          "filters": {
-            "picked": "Transferred",
-            "all": "All",
-            "open": "Not fully split"
-          },
           "suggest": "Suggest a split",
           "even": "Split evenly",
           "clear": "Clear the split",
           "pickKpi": "Choose the KPIs to transfer",
-          "primaryCount": "KPIs transferred: {n}, department targets unchanged",
+          "primaryCount": "{done}/{n} KPIs fully split, the department target stays",
           "col": {
             "kpi": "KPI / employee",
             "unit": "Unit",
-            "speed": "Pace/month",
             "moves": "Transfer",
             "next": "New",
             "given": "Split",
@@ -10914,15 +10909,13 @@
         "col": {
           "employee": "Employee",
           "kpis": "KPIs assigned",
-          "given": "Given out",
-          "employees": "Employees",
           "year": "Year {year}",
           "share": "Share actual → plan",
           "kpiEmployee": "KPI / employee",
           "employeeKpi": "Employee / KPI"
         },
-        "clearEmployees": "Clear employee numbers",
-        "clearQuarters": "Clear quarters",
+        "clearEmployees": "Clear the split",
+        "clearQuarters": "Clear the split",
         "kpiCount": "{done}/{total} KPIs assigned",
         "formulaHint": "Number, or =TT26*1,1 · =PB*30% · +10%",
         "formulaHelp": "TT26, MT26 = the employee's last-year actual / target; PB = the department's year target. \"+10%\" = TT26 + 10%.",
@@ -15339,7 +15332,7 @@
         "importExcel": "Import from Excel",
         "downloadTemplate": "Download template",
         "templateFailed": "The template could not be downloaded.",
-        "suggest": "Suggest",
+        "suggest": "Suggest a split",
         "branchMethod": "Branch target {year}",
         "deptMethod": "Department split",
         "quarterMethod": "Year to quarters",
@@ -15421,8 +15414,8 @@
         },
         "headcount": "{n} staff",
         "removeKpi": "Remove {kpi} from the year",
-        "splitKpi": "Fill empty cells with suggestions",
-        "clearDepartments": "Clear department numbers",
+        "splitKpi": "Suggest a split",
+        "clearDepartments": "Clear the split",
         "clearYearScope": "Clear numbers · {name}",
         "noMatch": "Nothing matches the filters.",
         "saveFailed": "The change could not be saved.",
@@ -15470,9 +15463,19 @@
           "fullYear": "Full year",
           "quarterN": "Quarter {n}",
           "monthN": "Month {n}",
-          "toSplit": "Left to split",
-          "doneDepartments": "Depts",
-          "share": "Share"
+          "share": "Share",
+          "yearGroup": "Year {year}",
+          "compareGroup": "{plan} target against {past} actual"
+        },
+        "split": {
+          "given": "Split",
+          "missing": "{n} short",
+          "over": "{n} over",
+          "complete": "Fully split",
+          "people": "{done}/{total} people",
+          "departments": "{done}/{total} depts",
+          "summary": "{done}/{total} KPIs fully split",
+          "kpis": "{done}/{total} KPIs"
         },
         "chart": {
           "actual": "Actual",
@@ -15560,11 +15563,8 @@
           "growth": "against {year}: {value}",
           "unassigned": "{n} KPIs not given",
           "showAll": "Show all KPIs",
-          "given": "Given out",
           "left": "Left to give",
-          "entered": "Departments entered",
           "notGiven": "Not given",
-          "enteredOf": "{done}/{total} departments",
           "branchOnly": "Branch only",
           "expand": "Show all {n} KPIs",
           "collapse": "Show fewer"
@@ -15576,7 +15576,7 @@
           "none": "none has a KPI yet",
           "left": "Branch left to give"
         },
-        "fillDepartment": "Fill by suggestion",
+        "fillDepartment": "Suggest a split",
         "takeLastYear": "Same as {year}",
         "branchNoKpi": "The branch has no KPI yet.",
         "units": {

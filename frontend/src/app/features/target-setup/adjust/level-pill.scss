@@ -1,0 +1,13 @@
+/* The rate of a target as a box: one width in every table, coloured by how well the target is met. */
+:host {
+  --high: #6d28d9;
+  --high-soft: #efe9fd;
+  --met: #047857;
+  --met-soft: #e0f3ec;
+  --short: #b45309;
+  --short-soft: #fdeee2;
+  --far: #cf3341;
+}
+.pill[data-level='far'] {
+  color: #fff;
+}

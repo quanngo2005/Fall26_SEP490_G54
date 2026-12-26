@@ -26,14 +26,16 @@
     </button>
   }
 </div>
-<app-ui-select
-  [class.on]="group()"
-  [prefix]="t.filters.group"
-  [ariaLabel]="t.filters.group"
-  [options]="groupOptions"
-  [value]="group()"
-  (valueChange)="group.set($event)"
-/>
+@if (groups().length > 1) {
+  <app-ui-select
+    [class.on]="group()"
+    [prefix]="t.filters.group"
+    [ariaLabel]="t.filters.group"
+    [options]="groupOptions"
+    [value]="group()"
+    (valueChange)="group.set($event)"
+  />
+}
 <app-ui-select
   [class.on]="unit()"
   [prefix]="unitLabel()"

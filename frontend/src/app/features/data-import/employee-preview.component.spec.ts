@@ -59,6 +59,9 @@ describe('EmployeePreviewComponent', () => {
     page = fixture.nativeElement as HTMLElement;
   }
 
+  // the language is kept in the browser, also for the next test
+  afterEach(() => TestBed.inject(I18nService).setLanguage('vi'));
+
   it('shows who changes departments, and what their manager has to hand over', () => {
     create(file([moving(1, 12), moving(2, 0), moving(3, 2, null), row(4, { action: 'CREATE' })]));
 

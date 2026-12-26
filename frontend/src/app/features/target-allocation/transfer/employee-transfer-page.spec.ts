@@ -65,6 +65,7 @@ const kpi = (more: Partial<EmployeeTransferKpi> = {}): EmployeeTransferKpi => ({
   code: 'KPI_NEW_CUST',
   name: 'Khách hàng mới',
   unit: 'KH',
+  groupName: 'Kinh doanh',
   additive: true,
   direction: 'HIGHER_BETTER',
   current: [8],
@@ -215,6 +216,7 @@ describe('EmployeeTransferPageComponent', () => {
       remove: { imports: [HeaderComponent, SidebarComponent] },
       add: { imports: [HeaderStub, SidebarStub] },
     });
+    TestBed.inject(I18nService).setLanguage('vi');
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(EmployeeTransferPageComponent);
     page = fixture.nativeElement as HTMLElement;
@@ -300,11 +302,17 @@ describe('EmployeeTransferPageComponent', () => {
 
     note('Nhận thêm việc');
     type('Bình nhận, Tháng 12', '0');
-    expect(row('KPI_NEW_CUST')).toContain('2 / 4');
+    expect(row('KPI_NEW_CUST')).toContain('thiếu 2');
     expect(button('Xác nhận chuyển').disabled).toBeTrue();
-    press(button('Chưa chia đủ'));
+    expect(page.textContent).toContain('0/1 KPI đã chia xong, chỉ tiêu phòng giữ nguyên');
+    press(button('Đã xong'));
+    expect(row('KPI_NEW_CUST')).toBe('');
+    press(button('Chưa xong'));
     expect(row('KPI_NEW_CUST')).not.toBe('');
     press(button('Tất cả'));
+    type('Bình nhận, Tháng 12', '9');
+    expect(row('KPI_NEW_CUST')).toContain('vượt 7');
+    press(page.querySelector('.is-icon') as HTMLElement);
 
     press(page.querySelector('.is-icon') as HTMLElement);
     expect(field('Bình nhận, Tháng 12').value).toBe('2');

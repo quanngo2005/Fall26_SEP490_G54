@@ -107,21 +107,9 @@ public sealed partial class EmployeePeriodService
     /// <summary>AVG / RATIO: the year and every open quarter and month take the new value.</summary>
     private static void SetAverage(Edit e, KpiDefinition kpi, Guid employee, decimal value)
     {
-        var m = e.Model;
-        var year = m.EmpYear(kpi.Id, employee)!;
-        Touch(e, year, value - year.TargetValue);
-        for (var i = 0; i < 4; i++)
+        foreach (var row in e.Model.OpenRows(kpi.Id, employee).Prepend(e.Model.EmpYear(kpi.Id, employee)!))
         {
-            if (m.EmpQuarter(kpi.Id, employee, i) is not { } quarter || !m.IsOpen(m.Quarters[i]))
-            {
-                continue;
-            }
-
-            Touch(e, quarter, value - quarter.TargetValue);
-            foreach (var month in Enumerable.Range(i * 3, 3).Where(j => m.IsOpen(m.Months[j])).Select(j => m.Child(quarter, m.Months[j])).OfType<TargetAssignment>())
-            {
-                Touch(e, month, value - month.TargetValue);
-            }
+            Touch(e, row, value - row.TargetValue);
         }
     }
 

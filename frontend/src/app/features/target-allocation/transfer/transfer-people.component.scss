@@ -23,6 +23,7 @@ article {
     .tag {
       background: #fdeee2;
       color: #b45309;
+      white-space: normal;
     }
   }
 }
@@ -68,6 +69,7 @@ h3 {
   font-size: 11.5px;
   font-weight: 700;
   line-height: 21px;
+  white-space: nowrap;
 }
 .met {
   display: flex;
@@ -108,7 +110,7 @@ h3 {
 }
 .to {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
   gap: 10px;
   min-width: 0;
 }

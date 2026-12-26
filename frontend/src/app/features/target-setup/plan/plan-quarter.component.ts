@@ -9,6 +9,8 @@ import {
   PlanGridComponent,
 } from './plan-grid.component';
 import { ActionIconComponent } from '../../../shared/ui';
+import { AdjustSheetComponent } from '../adjust/adjust-sheet.component';
+import { SplitStateComponent } from '../adjust/split-state.component';
 import { PlanPeriodChartComponent } from './plan-charts.component';
 import { shares } from './plan-engine';
 import { PlanPeriodStep } from './plan-period-step';
@@ -19,7 +21,13 @@ import { Scope } from './target-plan.store';
 @Component({
   selector: 'app-plan-quarter',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanPeriodChartComponent, ActionIconComponent],
+  imports: [
+    AdjustSheetComponent,
+    PlanGridComponent,
+    PlanPeriodChartComponent,
+    ActionIconComponent,
+    SplitStateComponent,
+  ],
   templateUrl: './plan-period-step.html',
   styleUrls: ['./plan-cards.scss', './plan-period-step.scss', '../plan-buttons.scss'],
 })
@@ -142,10 +150,11 @@ export class PlanQuarterComponent extends PlanPeriodStep {
     switch (kind) {
       case 'year':
         return { ...this.numberCell(year, kpi), strong: this.unitOf(row) === undefined };
-      case 'left':
-        return this.leftCell(
-          kpi,
-          year === null ? null : year - values.reduce((s, v) => s + (v.value ?? 0), 0),
+      case 'given':
+        return this.givenCell(
+          row,
+          year,
+          values.map((v) => v.value),
         );
       case 'actual':
         return this.numberCell(

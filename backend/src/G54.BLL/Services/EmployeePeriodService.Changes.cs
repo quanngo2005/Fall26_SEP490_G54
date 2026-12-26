@@ -61,20 +61,91 @@ public sealed partial class EmployeePeriodService
             throw new ValidationException("Chưa có số nào thay đổi.");
         }
 
-        var kpiIds = changes.Select(c => c.Kpi.Id).ToList();
-        var waiting = await uow.Repository<TargetChangeRequest>().Query(false).AsNoTracking()
-            .Where(r => r.DepartmentId == request.DepartmentId && r.EvaluationPeriodId == period.Id
-                && r.Status == TargetChangeStatuses.Pending && kpiIds.Contains(r.KpiDefinitionId))
-            .Select(r => r.KpiDefinition.Name)
-            .ToListAsync(cancellationToken);
-        if (waiting.Count > 0)
+        var waiting = await WaitingKpisAsync(m, period, cancellationToken);
+        var blocked = changes.Where(c => waiting.Contains(c.Kpi.Id)).ToList();
+        if (blocked.Count > 0)
         {
-            throw new ConflictException(
-                $"{string.Join(", ", waiting)}: đang có yêu cầu chờ duyệt cho {PeriodText(m, scope)}.", ErrorCodes.TargetInvalidState);
+            throw new ConflictException($"{Names(blocked)}: đang có yêu cầu chờ duyệt cho {PeriodText(m, scope)}.", ErrorCodes.TargetInvalidState);
         }
 
         var asked = changes.Where(c => NeedsApproval(m, c)).ToList();
-        var decided = changes.Except(asked).ToList();
+        return await SaveChangesAsync(m, secondary, scope, changes.Except(asked).ToList(), asked, reasonType, reason, userId, cancellationToken);
+    }
+
+    public async Task<EmployeeChangesResultDto> MoveWithWorkAsync(WorkTargetMove move, Guid userId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(move);
+        var m = await LoadAsync(move.DepartmentId, move.Month.Year, userId, true, cancellationToken, anyStatus: true, onlyKpis: move.KpiIds);
+        EnsureSent(m);
+        var scope = PeriodScope.Month(move.Month.Month - 1);
+        var period = m.PeriodOf(scope);
+        var secondary = await LoadSecondaryTargetsAsync(m, true, cancellationToken);
+        var waiting = await WaitingKpisAsync(m, period, cancellationToken);
+        var changes = m.DeptYears
+            .Where(d => m.IsOpen(period) && d.KpiDefinition.AggregationType == KpiAggregationType.Sum
+                && !waiting.Contains(d.KpiDefinitionId))
+            .Select(d => PlanMove(m, secondary, scope, d, move))
+            .OfType<KpiChange>()
+            .ToList();
+        if (changes.Count == 0)
+        {
+            return new EmployeeChangesResultDto([], []);
+        }
+
+        var asked = await IsBranchManagerAsync(m, userId, cancellationToken) ? [] : changes.Where(c => NeedsApproval(m, c)).ToList();
+        return await SaveChangesAsync(
+            m, secondary, scope, changes.Except(asked).ToList(), asked, TargetChangeReasons.Reassign, move.Reason, userId, cancellationToken);
+    }
+
+    /// <summary>The target that goes with a work, never more than the giver has; null when it has to stay.</summary>
+    private static KpiChange? PlanMove(PeriodModel m, SecondaryTargets secondary, PeriodScope scope, TargetAssignment deptYear, WorkTargetMove move)
+    {
+        decimal Now(Guid employee) => CurrentOf(m, secondary, TargetChangeKinds.Month, deptYear, scope, employee);
+        var (gives, takes) = (Now(move.FromEmployeeId), Now(move.ToEmployeeId));
+        var amount = Math.Min(move.Amount, gives);
+        if (amount <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return PlanChange(m, secondary, TargetChangeKinds.Month, scope, deptYear.KpiDefinitionId,
+            [
+                new EmployeeChangeCellInput(deptYear.KpiDefinitionId, move.FromEmployeeId, gives, gives - amount),
+                new EmployeeChangeCellInput(deptYear.KpiDefinitionId, move.ToEmployeeId, takes, takes + amount),
+            ]);
+        }
+        catch (AppException)
+        {
+            // the receiver does not work on the KPI, or not in this department
+            return null;
+        }
+    }
+
+    /// <summary>KPIs with a request the branch manager has not answered for the period.</summary>
+    private async Task<List<Guid>> WaitingKpisAsync(PeriodModel m, EvaluationPeriod period, CancellationToken ct) =>
+        await uow.Repository<TargetChangeRequest>().Query(false).AsNoTracking()
+            .Where(r => r.DepartmentId == m.Department.Id && r.EvaluationPeriodId == period.Id && r.Status == TargetChangeStatuses.Pending)
+            .Select(r => r.KpiDefinitionId)
+            .ToListAsync(ct);
+
+    private async Task<bool> IsBranchManagerAsync(PeriodModel m, Guid userId, CancellationToken ct)
+    {
+        if (m.Department.ParentDepartmentId is not { } branchId)
+        {
+            return false;
+        }
+
+        var managers = await NotificationRecipients.ManagersOfBranchAsync(uow.Employees.Query(false), branchId, ct);
+        return await uow.Repository<Account>().Query(false).AnyAsync(a => a.Id == userId && managers.Contains(a.EmployeeId), ct);
+    }
+
+    /// <summary>Writes what is decided, sends what is asked to the branch manager, and tells whoever it concerns.</summary>
+    private async Task<EmployeeChangesResultDto> SaveChangesAsync(
+        PeriodModel m, SecondaryTargets secondary, PeriodScope scope, List<KpiChange> decided, List<KpiChange> asked,
+        string reasonType, string reason, Guid userId, CancellationToken cancellationToken)
+    {
         var now = clock.GetUtcNow();
         var employees = await uow.ExecuteInTransactionAsync(async ct =>
         {
@@ -107,7 +178,7 @@ public sealed partial class EmployeePeriodService
         {
             await TellBranchAsync(
                 m, NotificationType.TargetChangeRequested, NotificationSeverity.Important, $"{m.Department.Name} gửi yêu cầu chờ duyệt",
-                $"{KindText(request.Kind)}: {Names(asked)}, {PeriodText(m, scope)} ({reason}).", cancellationToken);
+                $"{KindText(asked[0].Kind)}: {Names(asked)}, {PeriodText(m, scope)} ({reason}).", cancellationToken);
         }
 
         return new EmployeeChangesResultDto(decided.Select(c => c.Kpi.Code).ToList(), asked.Select(c => c.Kpi.Code).ToList());
@@ -167,6 +238,9 @@ public sealed partial class EmployeePeriodService
             ? secondary.QuarterValue(deptYear.Id, employee, m.Quarters[scope.Index].Id)
             : m.HeldUnder(deptYear, employee) is null ? 0m : m.Target(deptYear.KpiDefinition, employee, scope, out _) ?? 0m;
 
+    /// <summary>A balance follows a level of its own every month: one number for the rest of the year would flatten it.</summary>
+    private static bool CanAdjust(TargetAssignment deptYear) => deptYear.KpiDefinition.AggregationType != KpiAggregationType.Balance;
+
     /// <summary>One KPI of the request against the numbers in effect.</summary>
     private static KpiChange PlanChange(
         PeriodModel m, SecondaryTargets secondary, string kind, PeriodScope scope, Guid kpiId, IReadOnlyList<EmployeeChangeCellInput> cells)
@@ -174,6 +248,11 @@ public sealed partial class EmployeePeriodService
         var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == kpiId)
             ?? throw new NotFoundException($"KPI {kpiId} không có chỉ tiêu phòng năm {m.Year}.");
         var kpi = deptYear.KpiDefinition;
+        if (!CanAdjust(deptYear))
+        {
+            throw new ValidationException($"KPI {kpi.Code} là số dư cuối kỳ, có lộ trình riêng từng tháng: không điều chỉnh trong năm.");
+        }
+
         if (kpi.AggregationType == KpiAggregationType.Sum == (kind == TargetChangeKinds.Ratio))
         {
             throw new ValidationException(kind == TargetChangeKinds.Ratio
@@ -357,12 +436,12 @@ public sealed partial class EmployeePeriodService
         var codes = m.Months.Select((p, i) => (p.Id, PeriodScope.Month(i).Code)).Concat(m.Quarters.Select((p, i) => (p.Id, PeriodScope.Quarter(i).Code)))
             .ToDictionary(x => x.Id, x => x.Code);
 
-        var kpis = m.DeptYears.Select(deptYear =>
+        var kpis = m.DeptYears.Where(CanAdjust).Select(deptYear =>
         {
             var kpi = deptYear.KpiDefinition;
             var takers = ReceiversOf(m, deptYear, Guid.Empty).ToHashSet();
             return new EmployeeAdjustKpiDto(
-                kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
+                kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.KpiGroup.Name, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
                 deptYear.TargetValue,
                 Enumerable.Range(0, 4).Select(q => m.DepartmentTarget(deptYear, PeriodScope.Quarter(q))).ToList(),
                 pending.Where(p => p.KpiDefinitionId == kpi.Id).Select(p => codes[p.EvaluationPeriodId]).ToList(),

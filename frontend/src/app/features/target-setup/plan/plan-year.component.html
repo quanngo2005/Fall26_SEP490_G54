@@ -1,178 +1,189 @@
 @let t = localization.targetPlan;
-<app-plan-grid
-  [columns]="columns()"
-  [rows]="rows()"
-  [cell]="cell"
-  [parse]="parse"
-  [formatTotal]="formatTotal"
-  [version]="store.version()"
-  [pickedRow]="picked()"
-  (commit)="commit($event)"
-  (notify)="notify.emit($event)"
-  (selectRow)="picked.set($event.id)"
-  (clickRow)="pick($event)"
-  (toggleRow)="toggle($event.id)"
-  (removeRow)="remove($event)"
+<app-adjust-sheet
+  icon="kpi"
+  [heading]="localization.targetPlan.progress.primary"
+  [note]="summary()"
+  [legend]="grid.wide() ? legend() : []"
 >
-  <ng-template #slot let-row>
-    @switch (row.slot) {
-      @case ('branch') {
-        <header class="section">
-          <h2>{{t.branch}}</h2>
-          <p>{{branchSummary()}}</p>
-          <span class="actions">
-            @if (store.unassignedKpis().length; as left) {
-              <button
-                type="button"
-                class="act warn"
-                [attr.aria-pressed]="onlyUnassigned()"
-                (click)="toggleUnassigned()"
-              >
-                <app-action-icon name="alert" />
-                {{onlyUnassigned()
-                    ? t.branchPanel.showAll
-                    : t.branchPanel.unassigned.replace('{n}', '' + left)}}
-              </button>
-            }
-            @if (store.canShape()) {
-              @let target = scopeClear(branchKey);
-              <button
-                type="button"
-                class="act"
-                [disabled]="!target.cells.length"
-                [attr.aria-label]="target.label"
-                [attr.title]="target.label"
-                (click)="clear(target)"
-              >
-                <app-action-icon name="delete" />
-              </button>
-              <button type="button" class="act" (click)="addBranchKpi.emit()">
-                <app-action-icon name="add" />
-                {{t.rowPicker.addKpi}}
-              </button>
-            }
-          </span>
-        </header>
-      }
-      @case ('more') {
-        <button
-          type="button"
-          class="more"
-          [attr.aria-expanded]="allBranchKpis()"
-          (click)="allBranchKpis.set(!allBranchKpis())"
-        >
-          <app-action-icon [name]="allBranchKpis() ? 'collapse' : 'view'" />
-          {{allBranchKpis()
-              ? t.branchPanel.collapse
-              : t.branchPanel.expand.replace('{n}', '' + branchKpis().length)}}
-        </button>
-      }
-      @case ('departments') {
-        <header class="section">
-          <h2>{{t.departmentPanel.title}}</h2>
-          <p>{{departmentSummary()}}</p>
-        </header>
-      }
-      @case ('department') {
-        @let id = refOf(row);
-        @let total = kpisOfScope(id).length;
-        @let missing = missingIn(id);
-        @let growth = growthOf(id);
-        <div class="scope" [class.is-open]="open().has(id)">
-          <button
-            type="button"
-            class="scope-name"
-            [attr.aria-expanded]="open().has(id)"
-            (click)="toggle(id)"
-          >
-            <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
-            {{store.departmentName(id)}}
-          </button>
-          <span class="scope-count">{{total ? t.branchPanel.kpis.replace('{n}', '' + total) : t.status.noKpi}}</span>
-          @if (total) {
-            <span class="progress">
-              <span class="bar"
-                ><i [style.width.%]="(100 * (total - missing)) / total" [class.done]="!missing"></i
-              ></span>
-              {{total - missing}}/{{total}}
-            </span>
-            @if (growth !== null) {
-              <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
-            }
-          }
-          @if (store.canShape()) {
-            @let target = scopeClear(id);
+  <app-plan-grid
+    #grid
+    [columns]="columns()"
+    [rows]="rows()"
+    [cell]="cell"
+    [parse]="parse"
+    [formatTotal]="formatTotal"
+    [version]="store.version()"
+    [pickedRow]="picked()"
+    (commit)="commit($event)"
+    (notify)="notify.emit($event)"
+    (selectRow)="picked.set($event.id)"
+    (clickRow)="pick($event)"
+    (toggleRow)="toggle($event.id)"
+    (removeRow)="remove($event)"
+  >
+    <ng-template #slot let-row>
+      @switch (row.slot) {
+        @case ('branch') {
+          <header class="section">
+            <h2>{{t.branch}}</h2>
+            <p>{{branchSummary()}}</p>
             <span class="actions">
-              @if (total && missing) {
-                <button type="button" class="act" (click)="fillDepartment(id)">
-                  <app-action-icon name="suggest" />
-                  {{t.fillDepartment}}
-                </button>
-              } @else if (!total && store.lastYearKpis(id).length) {
-                <button type="button" class="act" (click)="takeLastYear(id)">
-                  <app-action-icon name="history" />
-                  {{t.takeLastYear.replace('{year}', '' + prevYear())}}
+              @if (store.unassignedKpis().length; as left) {
+                <button
+                  type="button"
+                  class="act warn"
+                  [attr.aria-pressed]="onlyUnassigned()"
+                  (click)="toggleUnassigned()"
+                >
+                  <app-action-icon name="alert" />
+                  {{onlyUnassigned()
+                      ? t.branchPanel.showAll
+                      : t.branchPanel.unassigned.replace('{n}', '' + left)}}
                 </button>
               }
-              @if (open().has(id) && target.cells.length) {
+              @if (store.canShape()) {
+                @let target = scopeClear(branchKey);
                 <button
                   type="button"
                   class="act"
+                  [disabled]="!target.cells.length"
                   [attr.aria-label]="target.label"
                   [attr.title]="target.label"
                   (click)="clear(target)"
                 >
                   <app-action-icon name="delete" />
                 </button>
+                <button type="button" class="act" (click)="addBranchKpi.emit()">
+                  <app-action-icon name="add" />
+                  {{t.rowPicker.addKpi}}
+                </button>
               }
-              <button type="button" class="act" (click)="giving.set(id)">
-                <app-action-icon name="add" />
-                {{t.rowPicker.addKpi}}
-              </button>
             </span>
-          }
-        </div>
-      }
-      @case ('actions') {
-        @let kpi = kpiById(refOf(row));
-        @let target = kpiClear(kpi);
-        <div class="row-actions">
-          <button type="button" class="act" (click)="splitKpi(kpi)">
-            <app-action-icon name="suggest" /> {{t.splitKpi}}
-          </button>
-          <app-plan-row-picker
-            [buttonLabel]="t.rowPicker.addDept"
-            [searchPlaceholder]="t.rowPicker.searchDept"
-            [allCategoriesLabel]="t.rowPicker.allDeptCats"
-            [emptyLabel]="t.rowPicker.empty"
-            [options]="addableDepartments(kpi)"
-            (pick)="addDepartments(kpi, $event)"
-          />
+          </header>
+        }
+        @case ('more') {
           <button
             type="button"
-            class="act"
-            [disabled]="!target.cells.length"
-            (click)="clear(target)"
+            class="more"
+            [attr.aria-expanded]="allBranchKpis()"
+            (click)="allBranchKpis.set(!allBranchKpis())"
           >
-            <app-action-icon name="delete" />
-            {{target.label}}
+            <app-action-icon [name]="allBranchKpis() ? 'collapse' : 'view'" />
+            {{allBranchKpis()
+                ? t.branchPanel.collapse
+                : t.branchPanel.expand.replace('{n}', '' + branchKpis().length)}}
           </button>
-        </div>
+        }
+        @case ('departments') {
+          <header class="section">
+            <h2>{{t.departmentPanel.title}}</h2>
+            <p>{{departmentSummary()}}</p>
+          </header>
+        }
+        @case ('department') {
+          @let id = refOf(row);
+          @let total = kpisOfScope(id).length;
+          @let missing = missingIn(id);
+          @let growth = growthOf(id);
+          <div class="scope" [class.is-open]="open().has(id)">
+            <button
+              type="button"
+              class="scope-name"
+              [attr.aria-expanded]="open().has(id)"
+              (click)="toggle(id)"
+            >
+              <i class="arrow" [class.down]="open().has(id)" aria-hidden="true"></i>
+              {{store.departmentName(id)}}
+            </button>
+            <span class="scope-count">{{total ? t.branchPanel.kpis.replace('{n}', '' + total) : t.status.noKpi}}</span>
+            @if (total) {
+              <span class="progress">
+                <span class="bar"
+                  ><i
+                    [style.width.%]="(100 * (total - missing)) / total"
+                    [class.done]="!missing"
+                  ></i
+                ></span>
+                {{total - missing}}/{{total}}
+              </span>
+              @if (growth !== null && !missing) {
+                <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
+              }
+            }
+            @if (store.canShape()) {
+              @let target = scopeClear(id);
+              <span class="actions">
+                @if (total && missing) {
+                  <button type="button" class="act" (click)="fillDepartment(id)">
+                    <app-action-icon name="suggest" />
+                    {{t.fillDepartment}}
+                  </button>
+                } @else if (!total && store.lastYearKpis(id).length) {
+                  <button type="button" class="act" (click)="takeLastYear(id)">
+                    <app-action-icon name="history" />
+                    {{t.takeLastYear.replace('{year}', '' + prevYear())}}
+                  </button>
+                }
+                @if (open().has(id) && target.cells.length) {
+                  <button
+                    type="button"
+                    class="act"
+                    [attr.aria-label]="target.label"
+                    [attr.title]="target.label"
+                    (click)="clear(target)"
+                  >
+                    <app-action-icon name="delete" />
+                  </button>
+                }
+                <button type="button" class="act" (click)="giving.set(id)">
+                  <app-action-icon name="add" />
+                  {{t.rowPicker.addKpi}}
+                </button>
+              </span>
+            }
+          </div>
+        }
+        @case ('actions') {
+          @let kpi = kpiById(refOf(row));
+          @let target = kpiClear(kpi);
+          <div class="row-actions">
+            <button type="button" class="act" (click)="splitKpi(kpi)">
+              <app-action-icon name="suggest" /> {{t.splitKpi}}
+            </button>
+            <button
+              type="button"
+              class="act"
+              [disabled]="!target.cells.length"
+              (click)="clear(target)"
+            >
+              <app-action-icon name="delete" />
+              {{target.label}}
+            </button>
+            <app-plan-row-picker
+              [buttonLabel]="t.rowPicker.addDept"
+              [searchPlaceholder]="t.rowPicker.searchDept"
+              [allCategoriesLabel]="t.rowPicker.allDeptCats"
+              [emptyLabel]="t.rowPicker.empty"
+              [options]="addableDepartments(kpi)"
+              (pick)="addDepartments(kpi, $event)"
+            />
+          </div>
+        }
+        @case ('add') {
+          <div class="row-actions">
+            <button type="button" class="act" (click)="addBranchKpi.emit()">
+              <app-action-icon name="add" />
+              {{t.rowPicker.addKpi}}
+            </button>
+          </div>
+        }
+        @default {
+          <p class="empty">{{store.kpis().length || refOf(row) ? t.noMatch : t.branchNoKpi}}</p>
+        }
       }
-      @case ('add') {
-        <div class="row-actions">
-          <button type="button" class="act" (click)="addBranchKpi.emit()">
-            <app-action-icon name="add" />
-            {{t.rowPicker.addKpi}}
-          </button>
-        </div>
-      }
-      @default {
-        <p class="empty">{{store.kpis().length || refOf(row) ? t.noMatch : t.branchNoKpi}}</p>
-      }
-    }
-  </ng-template>
-</app-plan-grid>
+    </ng-template>
+  </app-plan-grid>
+</app-adjust-sheet>
 @if (giving(); as departmentId) {
   <app-plan-give-kpi-modal [departmentId]="departmentId" (closed)="giving.set(null)" />
 }

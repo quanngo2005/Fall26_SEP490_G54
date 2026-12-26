@@ -918,7 +918,7 @@ dashboards, evaluation, scores). Results stay with the department they worked in
   `fromEmployeeId`, `reasonType` (the one asked for when the employee allows it, else their first), `openMonths` /
   `months` (`index` 1-12, `code` `M12`, `state` `CURRENT` / `UPCOMING`; the ones that can move for this reason, `months`
   from `fromMonth`; empty when none is left), `quarters` (`index`, `code`), `kpis` (empty without `fromEmployeeId`):
-  `kpiId`, `code`, `name`, `unit`, `additive`, `direction`, `current`, `achieved`, `keeps`, `transfer` (per month;
+  `kpiId`, `code`, `name`, `unit`, `groupName`, `additive`, `direction`, `current`, `achieved`, `keeps`, `transfer` (per month;
   `REASSIGN` keeps all until the DM types), `receivers` (`employeeId`, `current` per month: ACTIVE colleagues responsible
   for the KPI with a sent year, or without any number of the KPI yet, such as someone new), `secondary` (the employee's
   per quarter, null when none), `secondaryMoves` (what leaves it), `secondaryReceivers` (theirs per quarter) and `people`
@@ -946,7 +946,7 @@ decide takes effect at once and the managers of the branch are told, the rest be
 | `kind` | `period` | What changes | Who decides |
 |---|---|---|---|
 | `MONTH` | `M1`..`M12`, open | a SUM KPI's numbers move between employees within the month; the total stays | DM for a month that has not started, **BM** for the running month |
-| `RATIO` | the first open quarter | an employee's level of an average / ratio KPI, from that quarter on (year, open quarters and months) | **BM** when it gets easier and is easier than the department's level, else DM |
+| `RATIO` | the first open quarter | an employee's level of an average / ratio KPI, from that quarter on (year, open quarters and months); a `BALANCE` KPI is not listed and is refused, its level differs every month | **BM** when it gets easier and is easier than the department's level, else DM |
 | `SECONDARY` | `Q1`..`Q4`, open | more secondary target of a SUM KPI (only added, never less) | **BM** (before the year is sent the DM gives it alone, `PUT …/secondary`) |
 
 | Method | Path | Body / query | Success |
@@ -957,7 +957,7 @@ decide takes effect at once and the managers of the branch are told, the rest be
 | `DELETE` | `/target-assignments/employee-plan/requests/{id}` | none | 204 (withdrawn) |
 
 - Adjustment: `months` (12) and `quarters` (4): `index`, `code`, `state` (`ENDED` / `CURRENT` / `UPCOMING`), `open`;
-  `employees`: `id`, `code`, `name`, `active`, `joinedMonth`; `kpis`: `kpiId`, `code`, `name`, `unit`, `aggregationType`,
+  `employees`: `id`, `code`, `name`, `active`, `joinedMonth`; `kpis`: `kpiId`, `code`, `name`, `unit`, `groupName`, `aggregationType`,
   `direction`, the department's `year` and `quarters`, `waiting` (periods with an unanswered request) and `people`:
   `employeeId`, `year`, `quarters` 4, `months` 12 (targets, null without one), `actuals` 12 and `quarterActuals` 4 (null
   until the period starts), `secondary` 4. People are those who hold the KPI and those who can take it.

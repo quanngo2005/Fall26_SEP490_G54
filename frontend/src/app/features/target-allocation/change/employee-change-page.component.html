@@ -69,38 +69,24 @@
         @if (message(); as m) {
           <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
         }
-        <div class="tools">
-          <label class="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="10.5" cy="10.5" r="6.5" />
-              <path d="M15.5 15.5 21 21" />
-            </svg>
-            <input
-              type="search"
-              [placeholder]="words.search"
-              [attr.aria-label]="words.search"
-              [value]="query()"
-              (input)="query.set($any($event.target).value)"
-            />
-          </label>
-          <div
-            class="segments"
-            role="radiogroup"
-            [attr.aria-label]="localization.targetPlan.filterAria"
-          >
-            @for (f of filters(); track f.id) {
-              <button
-                type="button"
-                role="radio"
-                [class.on]="filter() === f.id"
-                [attr.aria-checked]="filter() === f.id"
-                (click)="filter.set(f.id)"
-              >
-                {{words.filters[f.id]}}
-                <span class="n">{{f.kpis.length}}</span>
-              </button>
-            }
-          </div>
+        <div class="toolbar">
+          <app-plan-filters
+            [placeholder]="words.search"
+            [segments]="segments()"
+            [groups]="groups()"
+            [units]="units()"
+            [unitLabel]="t.col.employee"
+            [result]="{
+              n: shown().length,
+              total: store.kpis().length,
+              label: localization.targetPlan.filters.shown,
+            }"
+            [(query)]="query"
+            [status]="filter()"
+            (statusChange)="filter.set($any($event))"
+            [(group)]="group"
+            [(unit)]="unit"
+          />
           @if (quarters().length > 1) {
             <app-ui-select
               [prefix]="words.quarter"
@@ -154,18 +140,30 @@
           >
             <ng-template #actions let-row>
               @if (kpiOf(row.id); as kpi) {
-                <button type="button" class="act" (click)="store.suggest([kpi])">
-                  <app-action-icon name="suggest" />
-                  {{words.suggest}}
-                </button>
-                <button type="button" class="act" (click)="store.even(kpi)">
-                  <app-action-icon name="transfer" />
-                  {{words.even}}
-                </button>
-                <button type="button" class="act" (click)="store.reset(kpi)">
-                  <app-action-icon name="delete" />
-                  {{words.clear}}
-                </button>
+                @if (secondary) {
+                  <button type="button" class="act" (click)="store.suggest([kpi])">
+                    <app-action-icon name="suggest" />
+                    {{words.suggest}}
+                  </button>
+                  <button type="button" class="act" (click)="store.even(kpi)">
+                    <app-action-icon name="transfer" />
+                    {{words.even}}
+                  </button>
+                  <button type="button" class="act" (click)="store.reset(kpi)">
+                    <app-action-icon name="delete" />
+                    {{words.clear}}
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="act"
+                    [disabled]="!store.isChanged(kpi)"
+                    (click)="store.reset(kpi)"
+                  >
+                    <app-action-icon name="close" />
+                    {{words.reset}}
+                  </button>
+                }
               }
             </ng-template>
           </app-adjust-grid>

@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { PlanKpi, PlanMonthInput } from '../../../core/target-plan.models';
 import { ActionIconComponent } from '../../../shared/ui';
+import { AdjustSheetComponent } from '../adjust/adjust-sheet.component';
+import { SplitStateComponent } from '../adjust/split-state.component';
 import { PlanPeriodChartComponent } from './plan-charts.component';
 import {
   GridCell,
@@ -29,7 +31,13 @@ const thirds = (value: number) => {
 @Component({
   selector: 'app-plan-month',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlanGridComponent, PlanPeriodChartComponent, ActionIconComponent],
+  imports: [
+    AdjustSheetComponent,
+    PlanGridComponent,
+    PlanPeriodChartComponent,
+    ActionIconComponent,
+    SplitStateComponent,
+  ],
   templateUrl: './plan-period-step.html',
   styleUrls: ['./plan-cards.scss', './plan-period-step.scss', '../plan-buttons.scss'],
 })
@@ -228,8 +236,8 @@ export class PlanMonthComponent extends PlanPeriodStep {
           'QUARTER',
           q + 1,
         );
-      case 'left':
-        return this.leftCell(kpi, quarter === null ? null : quarter - sum(months));
+      case 'given':
+        return this.givenCell(row, quarter, months);
       case 'plan': {
         const m = Number(b);
         const month = q * 3 + m + 1;

@@ -42,15 +42,15 @@ describe('PlanPeriodChartComponent', () => {
   it('tells the target, the actual and the percent reached of a period', () => {
     const titles = texts(draw(quarters), 'circle title');
 
-    expect(titles).toContain('Q4/2026 · Mục tiêu 37 thẻ · Thực đạt 40 thẻ · đạt 108%');
-    expect(titles).toContain('Q3/2026 · Mục tiêu 30 thẻ');
+    expect(titles).toContain('Q4/2026 · Chỉ tiêu 37 thẻ · Thực đạt 40 thẻ · đạt 108%');
+    expect(titles).toContain('Q3/2026 · Chỉ tiêu 30 thẻ');
   });
 
   it('continues the actual line into the plan year', () => {
     const root = draw({ ...quarters, planActual: [27, null, null, null] });
 
     expect(texts(root, 'circle title')).toContain(
-      'Q1/2027 · Mục tiêu 30 thẻ · Thực đạt 27 thẻ · đạt 90%',
+      'Q1/2027 · Chỉ tiêu 30 thẻ · Thực đạt 27 thẻ · đạt 90%',
     );
   });
 
@@ -62,8 +62,8 @@ describe('PlanPeriodChartComponent', () => {
     });
     const titles = texts(root, 'circle title');
 
-    expect(titles).toContain('T12/2026 · Mục tiêu 10 thẻ · Thực đạt 11 thẻ · đạt 110%');
-    expect(titles).toContain('T1/2027 · Mục tiêu 12 thẻ');
+    expect(titles).toContain('T12/2026 · Chỉ tiêu 10 thẻ · Thực đạt 11 thẻ · đạt 110%');
+    expect(titles).toContain('T1/2027 · Chỉ tiêu 12 thẻ');
   });
 
   it('shows only the title line when there is no number', () => {

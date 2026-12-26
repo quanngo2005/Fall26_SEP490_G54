@@ -22,13 +22,23 @@
       }
       <tr>
         @for (c of columns(); track c.id) {
-          <th scope="col" [class.start]="c.start" [attr.data-tint]="c.tint">{{c.label}}</th>
+          <th scope="col" [class.start]="c.start" [attr.data-tint]="c.tint">
+            @if (c.split) {
+              <app-split-state [text]="c.label" />
+            } @else {
+              {{c.label}}
+            }
+          </th>
         }
       </tr>
     </thead>
     <tbody>
       @for (r of rows(); track r.id) {
-        @if (r.kind === 'actions') {
+        @if (r.kind === 'band') {
+          <tr class="band">
+            <td [attr.colspan]="columns().length">{{r.name}}</td>
+          </tr>
+        } @else if (r.kind === 'actions') {
           <tr class="actions">
             <td [attr.colspan]="columns().length">
               @if (actions(); as template) {
@@ -66,8 +76,6 @@
                 } @else {
                   @if (r.icon; as icon) {
                     <app-action-icon [name]="icon" />
-                  } @else {
-                    <app-person-avatar [name]="r.name" [seed]="r.code" />
                   }
                   <span>{{r.name}}</span
                   ><small>{{r.code}}</small>
@@ -104,10 +112,12 @@
                         <input
                           class="number"
                           inputmode="decimal"
+                          [attr.data-column]="c.id"
                           [attr.data-tone]="cell.tone"
                           [attr.aria-label]="cell.label"
                           [value]="cell.value"
                           (focus)="$any($event.target).select()"
+                          (keydown)="onKey($event, cell.value)"
                           (change)="
                             edit.emit({
                               row: r.id,
@@ -135,11 +145,8 @@
                           }
                         </span>
                       }
-                      @case ('check') {
-                        <span class="given" [class.ok]="cell.ok">{{cell.text}}</span>
-                        @if (cell.ok) {
-                          <app-action-icon name="check" />
-                        }
+                      @case ('split') {
+                        <app-split-state [text]="cell.text" [state]="cell.state" />
                       }
                       @case ('state') {
                         <span class="state" [attr.data-tone]="cell.tone">

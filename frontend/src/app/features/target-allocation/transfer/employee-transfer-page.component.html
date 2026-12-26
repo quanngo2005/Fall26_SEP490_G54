@@ -89,25 +89,43 @@
           @if (cards(); as c) {
             <app-transfer-people [from]="c.from" [to]="c.to" />
           }
-          <app-transfer-tools
-            [counts]="counts()"
-            [quarter]="quarter()"
-            [secondary]="store.hasSecondary() ? secondaryShown() : null"
-            [canUndo]="store.canUndo()"
-            [(query)]="query"
-            [(filter)]="filter"
-            [(scope)]="scope"
-            (suggest)="store.share('speed')"
-            (clear)="store.share('clear')"
-            (undo)="store.undo()"
-            (toggleSecondary)="secondaryShown.set(!secondaryShown())"
-          />
+          <div class="toolbar">
+            <app-plan-filters
+              [placeholder]="t.searchPlaceholder"
+              [segments]="segments()"
+              [groups]="groups()"
+              [units]="units()"
+              [unitLabel]="t.col.employee"
+              [result]="{
+                n: shownKpis().length,
+                total: store.kpis().length,
+                label: tp.filters.shown,
+              }"
+              [(query)]="query"
+              [(status)]="filter"
+              [(group)]="group"
+              [(unit)]="unit"
+            />
+            <app-transfer-tools
+              [quarter]="quarter()"
+              [picked]="store.picked().length > 0"
+              [secondary]="store.hasSecondary() ? secondaryShown() : null"
+              [canUndo]="store.canUndo()"
+              [(scope)]="scope"
+              (suggest)="store.share('speed')"
+              (clear)="store.share('clear')"
+              (undo)="store.undo()"
+              (toggleSecondary)="secondaryShown.set(!secondaryShown())"
+            />
+          </div>
           <app-adjust-sheet
             icon="kpi"
             [heading]="tp.progress.primary"
             [note]="
-              counts().picked
-                ? labels.primaryCount.replace('{n}', '' + counts().picked)
+              store.picked().length
+                ? labels.primaryCount
+                    .replace('{done}', '' + (store.picked().length - store.unfinished().length))
+                    .replace('{n}', '' + store.picked().length)
                 : labels.pickKpi
             "
             [legend]="legend()"

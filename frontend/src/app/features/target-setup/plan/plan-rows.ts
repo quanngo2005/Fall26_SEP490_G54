@@ -1,8 +1,12 @@
 import { Directive, output, signal } from '@angular/core';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { LegendItem } from '../adjust/adjust-sheet.component';
+import { rateOf } from '../adjust/outlook';
+import { SplitState } from '../adjust/split-state.component';
 import { CHART_COLORS } from './plan-charts.component';
 import { GridCell, GridColumn, GridNotice, GridRow } from './plan-grid.component';
-import { MoneyUnit, pctOf } from './plan-number';
+import { MoneyUnit, pctOf, percentText } from './plan-number';
+import { PlanDirection } from '../../../core/target-plan.models';
 
 /** How the tables read numbers: the stores of the branch and of the department plan. */
 interface NumberFormat {
@@ -14,7 +18,7 @@ interface NumberFormat {
 
 interface Measured {
   unit: string;
-  direction: string;
+  direction: PlanDirection;
 }
 
 /** A row the step draws itself; `ref` is the KPI, department or row it is about. */
@@ -123,24 +127,102 @@ export abstract class PlanRows extends LocalizedComponent {
         };
   }
 
+  /** Target and result of a year that is over; `suffix` tells the years apart. */
+  protected pastColumns(year: number, suffix = ''): GridColumn[] {
+    const t = this.localization.targetPlan;
+    const group = this.yearGroup(year);
+    const width = this.numberWidth(88);
+    return [
+      { key: `target${suffix}`, label: t.progress.target, group, width, numeric: true },
+      { key: `actual${suffix}`, label: t.progress.actual, group, width, numeric: true },
+    ];
+  }
+
+  /** How well last year's target was met. */
+  protected reachedColumn(year: number): GridColumn {
+    const label = this.localization.targetPlan.progress.percent;
+    return { key: 'reached', label, group: this.yearGroup(year), width: 80, numeric: true };
+  }
+
+  protected yearGroup(year: number): string {
+    return this.localization.targetPlan.col.yearGroup.replace('{year}', `${year}`);
+  }
+
+  protected rateCell(
+    kpi: Measured,
+    last: { target: number | null; actual: number | null } | null | undefined,
+  ): GridCell {
+    const { percent, level } = rateOf(kpi, last?.target ?? 0, last?.actual ?? null);
+    return percent === null
+      ? { text: '—', tone: 'na' }
+      : { text: percentText(Math.floor(percent * 10 + 1e-6) / 10), level };
+  }
+
   /** The change against last year's result: bars and "+10,0%" on wide screens, only the text on narrow ones. */
   protected changeColumn(year: number): GridColumn {
-    const t = this.localization.targetPlan.col;
-    const past = (label: string) => label.replace('{year}', `${year - 1}`);
+    const t = this.localization.targetPlan;
     return {
       key: 'change',
-      label: past(t.vsYear),
-      width: 84,
+      label: t.progress.gap,
+      group: t.col.vsYear.replace('{year}', `${year - 1}`),
+      width: 88,
       numeric: true,
       chart: {
-        width: 292,
-        legend: [
-          { label: past(t.actualFull), color: CHART_COLORS.actual },
-          { label: t.planFull.replace('{year}', `${year}`), color: CHART_COLORS.plan },
-          { label: past(t.targetFull), color: CHART_COLORS.target, mark: true },
-        ],
+        width: 300,
+        group: t.col.compareGroup.replace('{plan}', `${year}`).replace('{past}', `${year - 1}`),
+        colors: { past: CHART_COLORS.past, plan: CHART_COLORS.plan, mark: CHART_COLORS.target },
       },
     };
+  }
+
+  /** What the bars of `changeColumn` stand for. */
+  protected changeLegend(year: number): LegendItem[] {
+    const t = this.localization.targetPlan.col;
+    return [
+      { label: t.actualFull.replace('{year}', `${year - 1}`), mark: CHART_COLORS.past },
+      { label: t.targetFull.replace('{year}', `${year - 1}`), mark: 'mark' },
+      { label: t.planFull.replace('{year}', `${year}`), mark: CHART_COLORS.plan },
+    ];
+  }
+
+  // ---------------------------------------------------------------- what was given out
+
+  protected givenColumn(): GridColumn {
+    const label = this.localization.targetPlan.split.given;
+    return {
+      key: 'given',
+      label,
+      width: this.numberWidth(this.numberWidth(176)),
+      numeric: true,
+      split: true,
+    };
+  }
+
+  /**
+   * A tick once `done`; else what `left` still has to be given, or how many of the rows below have no number yet
+   * (`missing`).
+   */
+  protected splitState(kpi: Measured, left: number | null, done: boolean, missing = 0): SplitState {
+    const t = this.localization.targetPlan.split;
+    if (left !== null && Math.abs(left) > 1e-6) {
+      const by = this.store.format(Math.abs(left), kpi.unit);
+      return {
+        done: false,
+        note: (left > 0 ? t.missing : t.over).replace('{n}', by),
+        over: left < 0,
+      };
+    }
+    return { done, note: done || !missing ? '' : t.missing.replace('{n}', `${missing}`) };
+  }
+
+  /** "3/4 phòng" */
+  protected countText(label: string, done: number, total: number): string {
+    return label.replace('{done}', `${done}`).replace('{total}', `${total}`);
+  }
+
+  /** "18/22 KPI đã chia xong" next to the title of the table. */
+  protected splitSummary(done: number, total: number): string {
+    return this.countText(this.localization.targetPlan.split.summary, done, total);
   }
 
   /** "+10,0%" against last year's result, green when it goes the right way. */
@@ -193,10 +275,6 @@ export abstract class PlanRows extends LocalizedComponent {
               good: isGood(kpi, p),
             },
     };
-  }
-
-  protected percent(a: number | null | undefined, b: number | null | undefined): string {
-    return a == null || !b ? '—' : `${((a / b) * 100).toFixed(1).replace('.', ',')}%`;
   }
 
   /** Total of the selected cells, with its unit. */

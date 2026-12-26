@@ -16,7 +16,7 @@ export interface FilterResult {
   label: string;
 }
 
-/** Filters over a plan table: search, status in one click, KPI group, department or employee. */
+/** Filters over a target table: search, status in one click, KPI group (when there are several), department or employee. */
 @Component({
   selector: 'app-plan-filters',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -37,7 +37,7 @@ import {
   unitName,
 } from '../../target-setup/plan/plan-number';
 
-export type BalanceMethod = 'KEEP_OWN' | 'PROPORTIONAL' | 'PREV_ACTUAL';
+export type BalanceMethod = 'KEEP_OWN' | 'PROPORTIONAL' | 'PREV_ACTUAL' | 'EVEN';
 
 /** Quarter suggestion: the department's quarter shape (BM), the employee's last-year actual shape, or 4 equal parts. */
 export type EmployeeQuarterMethod = 'DEPT_SHAPE' | 'SEASON_PREV' | 'EVEN';
@@ -634,7 +634,8 @@ export class EmployeePlanStore {
   /**
    * Cells that bring a SUM KPI to exactly the department number, largest remainder on the money / unit step.
    * KEEP_OWN keeps the numbers the DM typed and splits the rest; PROPORTIONAL scales everyone by their current number;
-   * PREV_ACTUAL re-splits by last year's actual. Null when it cannot (the kept numbers alone exceed the department).
+   * PREV_ACTUAL re-splits by last year's actual; EVEN gives everyone who works on the KPI the same. Null when it cannot
+   * (the kept numbers alone exceed the department).
    */
   balanceChanges(kpi: EmployeePlanKpi, method: BalanceMethod): EmployeePlanCellInput[] | null {
     if (!this.isSum(kpi)) {
@@ -654,16 +655,24 @@ export class EmployeePlanStore {
     }
     const step = stepOf(kpi.unit, this.prefs().moneyStep);
     const current = free.map((e) => e.year.value ?? 0);
+    // the manager is on the list too, without a number this year or a result last year
+    const works = free.map((e, i) =>
+      current[i] > 0 || e.history.some((h) => h.year === this.prevYear() && (h.actual ?? 0) > 0)
+        ? 1
+        : 0,
+    );
     const parts =
-      method !== 'PREV_ACTUAL' && current.length && current.every((v) => v > 0)
-        ? distribute(left, current, step)
-        : splitDepartments(
-            left,
-            free.map((e) => ({ departmentId: e.employeeId, headcount: 1, history: e.history })),
-            method === 'PREV_ACTUAL' ? 'PREV_ACTUAL' : this.prefs().employeeMethod,
-            this.prevYear(),
-            step,
-          );
+      method === 'EVEN'
+        ? distribute(left, works.some((w) => w > 0) ? works : free.map(() => 1), step)
+        : method !== 'PREV_ACTUAL' && current.length && current.every((v) => v > 0)
+          ? distribute(left, current, step)
+          : splitDepartments(
+              left,
+              free.map((e) => ({ departmentId: e.employeeId, headcount: 1, history: e.history })),
+              method === 'PREV_ACTUAL' ? 'PREV_ACTUAL' : this.prefs().employeeMethod,
+              this.prevYear(),
+              step,
+            );
     // a floor method can land above the quota (each floor rounded up); scale back so the total is exact
     const sum = parts.reduce((t, v) => t + v, 0);
     const exact =

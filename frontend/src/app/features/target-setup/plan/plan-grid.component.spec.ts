@@ -344,15 +344,13 @@ describe('PlanGridComponent', () => {
       { ...columns[1], deltas: true },
       {
         key: 'change',
-        label: 'So với 2026',
+        label: 'Chênh lệch',
+        group: 'So với 2026',
         width: 84,
         chart: {
           width: 292,
-          legend: [
-            { label: 'Thực đạt', color: 'green' },
-            { label: 'Chỉ tiêu', color: 'blue' },
-            { label: 'Mục tiêu', color: 'gray', mark: true },
-          ],
+          group: 'Chỉ tiêu 2027 so với thực đạt 2026',
+          colors: { past: 'gray', plan: 'blue', mark: 'black' },
         },
       },
     ]);
@@ -362,7 +360,8 @@ describe('PlanGridComponent', () => {
         : { text: '10', delta: { text: '+12%', good: true } },
     );
     fixture.detectChanges();
-    expect(texts('thead th')).toEqual(['Tên', 'KH', 'So với 2026']);
+    expect(texts('thead tr:first-child th')).toEqual(['', '', 'So với 2026']);
+    expect(texts('thead tr:last-child th')).toEqual(['Tên', 'KH', 'Chênh lệch']);
     expect(texts('.delta, .compare')).toEqual([]);
     expect(fixture.nativeElement.textContent).toContain('+200%');
 
@@ -370,7 +369,7 @@ describe('PlanGridComponent', () => {
     window.dispatchEvent(new Event('resize'));
     fixture.detectChanges();
 
-    expect(texts('.key')).toEqual(['Thực đạt', 'Chỉ tiêu', 'Mục tiêu']);
+    expect(texts('th.grouped')).toEqual(['Chỉ tiêu 2027 so với thực đạt 2026']);
     expect(texts('.delta.up')).toEqual(['+12%', '+12%']);
     const place = (selector: string, side: 'width' | 'left') =>
       parseFloat(
@@ -380,6 +379,31 @@ describe('PlanGridComponent', () => {
     expect(place('.compare i:first-child', 'width')).toBe('66.7');
     expect(place('.compare i:nth-child(2)', 'width')).toBe('100.0');
     expect(place('.compare b', 'left')).toBe('50.0');
+  });
+
+  it('draws a rate as a box, and what was given out with a tick or what is missing', () => {
+    fixture.componentRef.setInput('columns', [
+      columns[0],
+      { key: 'rate', label: 'Tỷ lệ đạt', width: 80, numeric: true },
+      { key: 'given', label: 'Đã chia', width: 168, numeric: true, split: true },
+    ]);
+    fixture.componentRef.setInput('cell', (row: GridRow, col: GridColumn): GridCell => {
+      const done = row.id === 'a';
+      return col.key === 'rate'
+        ? { text: '68%', level: 'far' }
+        : col.key === 'given'
+          ? { text: done ? '412' : '309', split: { done, note: done ? '' : 'thiếu 103' } }
+          : { text: row.id };
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.pill').dataset.level).toBe('far');
+    expect(texts('td app-split-state')).toEqual(['412', '309thiếu 103']);
+    expect(fixture.nativeElement.querySelectorAll('[aria-label="Đã chia đủ"]').length).toBe(1);
+    // the heading stands over the numbers
+    const right = (selector: string) =>
+      Math.round(fixture.nativeElement.querySelector(selector).getBoundingClientRect().right);
+    expect(right('th .given')).toBe(right('td .given'));
   });
 
   it('removes a row with its button', () => {

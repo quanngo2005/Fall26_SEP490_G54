@@ -174,17 +174,31 @@ export abstract class PlanPeriodStep extends PlanStep {
   }
 
   protected lastColumns(): GridColumn[] {
-    const t = this.localization.targetPlan.col;
-    return [
-      { key: 'left', label: t.toSplit, width: this.numberWidth(94), numeric: true },
-      {
-        key: 'done',
-        label: this.view() === 'kpi' ? t.doneDepartments : t.kpi,
-        width: 58,
-        numeric: true,
-      },
-      { key: 'remove', label: '', width: 28 },
-    ];
+    return [this.givenColumn(), { key: 'remove', label: '', width: 28 }];
+  }
+
+  /** What the periods of a row add up to; for a KPI with departments, how many of them are complete. */
+  protected givenCell(
+    row: GridRow,
+    whole: number | null,
+    parts: readonly (number | null)[],
+  ): GridCell {
+    if (whole === null) {
+      return { text: '' };
+    }
+    const kpi = this.kpiOf(row);
+    const sum = parts.reduce<number>((s, v) => s + (v ?? 0), 0);
+    if (!this.isTotal(row)) {
+      const done = this.rowDone(kpi, this.scopeOf(row));
+      return { ...this.numberCell(sum, kpi), split: this.splitState(kpi, whole - sum, done) };
+    }
+    const scopes = this.store.quarterScopes(kpi);
+    const missing = scopes.filter((s) => !this.rowDone(kpi, s)).length;
+    const { departments } = this.localization.targetPlan.split;
+    return {
+      text: this.countText(departments, scopes.length - missing, scopes.length),
+      split: this.splitState(kpi, whole - sum, !missing, missing),
+    };
   }
 
   /** The columns that do not depend on the period. */
@@ -198,17 +212,6 @@ export abstract class PlanPeriodStep extends PlanStep {
           : { text: kpi.code, sub: kpi.name };
       case 'unit':
         return { text: this.view() === 'kpi' && department ? '' : this.store.unitLabel(kpi.unit) };
-      case 'done': {
-        const scopes = this.store.quarterScopes(kpi);
-        if (department || scopes[0] === null) {
-          return { text: '' };
-        }
-        const done = scopes.filter((s) => this.rowDone(kpi, s)).length;
-        return {
-          text: `${done}/${scopes.length}`,
-          tone: done === scopes.length ? 'ok' : 'ro',
-        };
-      }
       default:
         return this.removeCell(row);
     }

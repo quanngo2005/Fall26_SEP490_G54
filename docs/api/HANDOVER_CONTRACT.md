@@ -14,7 +14,7 @@ Có hai cách bàn giao, cùng dùng `POST /works/{workId}/handovers`:
 
 - **Người nhận không được chấp nhận hay từ chối.** Họ chỉ được báo khi công việc đã chuyển cho họ. Không có endpoint `accept` / `reject` của người nhận.
 - **Quản lý trực tiếp của người giao** xử lý một yêu cầu `PENDING`: **duyệt** (chuyển ngay), **đổi người nhận** rồi chuyển ngay, hoặc **từ chối**.
-- Khi công việc chuyển (duyệt, đổi người nhận hoặc quản lý chuyển ngay) thì công việc sang người nhận và sang `HANDED_OVER`, và **kỳ vọng KPI của công việc** (`Work.targetValue`) chuyển từ target tháng của người giao sang target tháng của người nhận, xem mục 3.1.
+- Khi công việc chuyển (duyệt, đổi người nhận hoặc quản lý chuyển ngay) thì công việc sang người nhận và sang `HANDED_OVER`, và **kỳ vọng KPI của công việc** (`Work.targetValue`) đi theo từ chỉ tiêu tháng của người giao sang người nhận: tháng đang chạy chờ Giám đốc chi nhánh duyệt, tháng sau đổi ngay, xem mục 3.1.
 - Chưa có endpoint hủy yêu cầu (người giao tự rút).
 - Màn `SCR-WRK-05` & `SCR-WRK-05-D1` dùng `GET /handovers` (phân trang, lọc theo chiều `INCOMING`/`OUTGOING`/`ALL`, trạng thái, người chuyển, trạng thái KPI, từ khóa) và `GET /handovers/{id}`.
 Envelope, quy ước route, enum, thời gian: xem `API_CONVENTIONS.md`.
@@ -61,14 +61,16 @@ Các quyền được seed bởi migration `SeedHandoverCreateAccess`, `SeedHand
 4. Công việc không được có yêu cầu bàn giao `PENDING` khác (kể cả khi quản lý muốn chuyển ngay: phải đợi yêu cầu đó được xử lý). Ràng buộc được bảo đảm cả ở DB bằng partial unique index `ux_task_handover_pending_work`, nên hai request đồng thời cũng chỉ một request thành công, request còn lại nhận 409.
 5. Khi tạo `PENDING`, **chỉ quản lý trực tiếp của người giao** được báo ("cần duyệt"); người nhận không được báo. Người giao không có quản lý thì không ai được báo và không ai duyệt được.
 
-### 3.1. Chuyển kỳ vọng KPI giữa hai target tháng
+### 3.1. Chỉ tiêu đi theo công việc (26/12/2026)
 
-Khi công việc chuyển (chuyển ngay, duyệt hoặc đổi người nhận), trong cùng lần lưu, với `X = Work.targetValue` (bỏ qua khi `null` hoặc `<= 0`) và mỗi KPI `SUM` đang có hiệu lực của loại công việc (`WorkTypeKpi`), ở **tháng hiện tại** (giờ UTC+7) và **tháng sau**:
+Khi công việc đã chuyển (chuyển ngay, duyệt hoặc đổi người nhận), với `X = Work.targetValue` (bỏ qua khi `null` hoặc `<= 0`) và mỗi KPI `SUM` đang có hiệu lực của loại công việc (`WorkTypeKpi`), hệ thống đổi chỉ tiêu ở **tháng hiện tại** và **tháng sau** theo đúng quy tắc của "adjust targets" (`TARGET_ALLOCATION_CONTRACT.md`):
 
-- target `ACTIVE` của người giao giảm `min(X, mức nhỏ nhất trong chuỗi target của họ)` (không xuống dưới 0), target của người nhận tăng đúng lượng đó;
-- **chuỗi target:** target tháng nằm dưới target quý (và năm ...) **của chính nhân viên đó**, và DB bắt buộc các target con cộng lại bằng target cha. Vì vậy mọi target cha cùng chủ (quý, năm) của người giao giảm, của người nhận tăng đúng lượng đó. Target của phòng ban bên trên không đổi vì tổng hai người giữ nguyên;
-- target tháng đang có hiệu lực (BR-15) được đóng đến hôm qua (`SUPERSEDED`) và thay bằng version mới có hiệu lực từ hôm nay; target tháng bắt đầu từ hôm nay trở đi (thường là tháng sau) và các target quý / năm được sửa tại chỗ (không tạo version). `changeReason` = `Bàn giao công việc <mã>`, `changedByEmployeeId` = quản lý;
-- **bỏ qua tháng/KPI đó, vẫn chuyển công việc** khi: không có `targetValue` hoặc loại công việc, KPI không có hiệu lực hoặc không phải `SUM`, người giao hoặc người nhận chưa có target, hai chuỗi khác hình dạng (khác kỳ hoặc `splitDimension` ở từng tầng) hoặc đỉnh chuỗi thuộc hai target phòng ban khác nhau, một target trong chuỗi không còn `ACTIVE`, target tháng có target con `ACTIVE`, một target cha có con chia theo kiểu khác chuỗi, kỳ đã khóa (`LOCKED` / `CLOSED`, hard-lock). Yêu cầu `reject` không đổi target nào.
+- người giao giảm `min(X, chỉ tiêu tháng đang có)`, người nhận tăng đúng lượng đó; quý, năm của hai người đổi theo, **chỉ tiêu phòng giữ nguyên**;
+- **tháng đang chạy**: tạo yêu cầu `MONTH` / `REASSIGN` chờ Giám đốc chi nhánh duyệt, lý do `Bàn giao công việc <mã>`; chưa duyệt thì chưa số nào đổi. Nếu chính Giám đốc chi nhánh là người bàn giao thì có hiệu lực ngay;
+- **tháng sau**: đổi ngay, ghi lịch sử, Giám đốc chi nhánh được báo, hai nhân viên xác nhận lại chỉ tiêu;
+- **KPI hoặc tháng không đổi được thì giữ nguyên, công việc vẫn chuyển**: người giao không còn chỉ tiêu, người nhận không phụ trách KPI hoặc ở phòng khác, KPI không phải `SUM`, KPI đang có yêu cầu chờ duyệt trong tháng đó, tháng đã khoá, năm chưa gửi nhân viên.
+
+Công việc được lưu trước, chỉ tiêu đổi ngay sau đó. `reject` không đổi chỉ tiêu nào. `HandoverDetailDto.targets` cho biết kết quả: `{ "applied": [mã KPI đổi ngay], "requested": [mã KPI chờ duyệt] }`, `null` khi công việc chưa chuyển.
 
 ## 4. Quản lý duyệt / đổi người nhận / từ chối — `POST /handovers/{id}/manager/approve|reassign|reject`
 

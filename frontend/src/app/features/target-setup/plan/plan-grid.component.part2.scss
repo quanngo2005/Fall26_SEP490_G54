@@ -65,8 +65,9 @@ tr.row-note td {
 td.level-1 {
   padding-left: 8px;
 }
+/* a step in from the names of the KPIs */
 td.level-2 {
-  padding-left: 27px;
+  padding-left: 40px;
 }
 .cell-line {
   display: flex;
@@ -194,6 +195,6 @@ td.level-1:not(:has(.arrow)) {
   padding-left: 27px;
 }
 /* right-aligned headings may use the padding on their left */
-thead th.num {
+thead th.num:not(:has(app-split-state)) {
   padding-left: 2px;
 }

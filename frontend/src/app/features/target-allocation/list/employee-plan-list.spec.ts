@@ -134,6 +134,9 @@ describe('EmployeePlanListPageComponent', () => {
     );
   });
 
+  // the language is kept in the browser, also for the next test
+  afterEach(() => TestBed.inject(I18nService).setLanguage('vi'));
+
   it('shows a waiting BM version and opens its re-split', () => {
     api.list.and.returnValue(
       of([

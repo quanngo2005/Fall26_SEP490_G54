@@ -116,6 +116,7 @@ public sealed class HandoverQueryServiceTests : IDisposable
         db,
         new StubPermissionService(),
         new NullNotifier(),
+        new RecordingWorkTargets(),
         Options.Create(new SystemParametersOptions()),
         NullLogger<HandoverService>.Instance,
         TimeProvider.System);

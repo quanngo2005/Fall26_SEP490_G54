@@ -13,6 +13,7 @@ type Cells = Record<string, AdjustCell | undefined>;
 export interface ChangeSheetText {
   readonly words: Localization['targetChange'];
   readonly progress: Localization['targetPlan']['progress'];
+  readonly split: Localization['targetPlan']['split'];
   readonly number: (value: number | null, unit: string) => string;
   readonly percent: (value: number | null) => string;
   readonly unit: (unit: string) => string;
@@ -42,8 +43,8 @@ export class ChangeSheet {
     const edit = this.mode === 'edit';
     const pick = (wide: number, narrow: number) => (edit ? wide : narrow);
     const name: AdjustColumn[] = [
-      { id: 'name', label: edit ? words.col.kpi : p.employee, width: pick(320, 200), start: true },
-      ...(edit ? [{ id: 'unit', label: words.col.unit, width: 104, start: true }] : []),
+      { id: 'name', label: edit ? words.col.kpi : p.employee, width: pick(300, 200), start: true },
+      ...(edit ? [{ id: 'unit', label: words.col.unit, width: 108, start: true }] : []),
     ];
     const month = p.month.replace('{n}', `${this.scope.index + 1}`);
     const quarter = p.quarter.replace('{n}', `${this.scope.index + 1}`);
@@ -72,10 +73,10 @@ export class ChangeSheet {
                 { id: 'yActual', label: p.actual, width: pick(80, 72), ...year },
                 { id: 'forecast', label: p.forecast, width: pick(78, 72), ...year },
                 { id: 'yTarget', label: p.target, width: pick(116, 104), ...year },
-                { id: 'bars', label: '', width: pick(180, 116), ...year },
+                { id: 'bars', label: '', width: pick(140, 116), ...year },
                 { id: 'yRate', label: p.percent, width: 136, ...year },
               ]),
-          ...(edit ? [{ id: 'given', label: words.col.given, width: 86 }] : []),
+          ...(edit ? [{ id: 'given', label: words.col.given, width: 176, split: true }] : []),
         ];
       }
       case 'SECONDARY': {
@@ -185,6 +186,8 @@ export class ChangeSheet {
     kpi: AdjustKpi,
     lines: readonly ChangeLine[],
     row: Partial<AdjustRow> & Pick<AdjustRow, 'id' | 'code' | 'name'>,
+    /** The branch manager has not answered an earlier request for the period. */
+    waiting = false,
   ): AdjustRow {
     const f = totalOf(this.scope, kpi, [...this.people(kpi, lines).values()]);
     // numbers moving between people leave the department where it is, also while they do not add up yet
@@ -194,12 +197,25 @@ export class ChangeSheet {
       cells['unit'] = text(this.t.unit(kpi.unit), 'muted');
     }
     delete cells['versus'];
-    if (this.scope.kind === 'MONTH' && lines.some((l) => l.from !== l.to)) {
-      const ok = Math.abs(f.from - f.to) < 1e-6;
+    if (this.scope.kind === 'MONTH') {
+      const left = f.from - f.to;
+      const done = Math.abs(left) < 1e-6;
+      const { split } = this.t;
       cells['given'] = {
-        kind: 'check',
-        ok,
-        text: ok ? this.num(kpi, f.to) : `${this.num(kpi, f.to)} / ${this.num(kpi, f.from)}`,
+        kind: 'split',
+        text: this.num(kpi, f.to),
+        state: waiting
+          ? { done: false, note: this.t.words.tags.waiting }
+          : {
+              done,
+              note: done
+                ? ''
+                : (left > 0 ? split.missing : split.over).replace(
+                    '{n}',
+                    this.num(kpi, Math.abs(left)),
+                  ),
+              over: !done && left < 0,
+            },
       };
     }
     return { kind: 'kpi', ...row, cells };

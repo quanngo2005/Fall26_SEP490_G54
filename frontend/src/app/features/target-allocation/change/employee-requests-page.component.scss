@@ -1,3 +1,19 @@
+/* The line of tools above the list. The search box comes from plan-filters, whose :host is undone. */
+:host {
+  display: block;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+}
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .card {
   border: 1px solid #d9e0e9;
   border-radius: 8px;

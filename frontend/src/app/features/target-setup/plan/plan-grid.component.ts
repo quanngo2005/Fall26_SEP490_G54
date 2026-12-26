@@ -16,6 +16,8 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { SplitState, SplitStateComponent } from '../adjust/split-state.component';
+import { Level } from './progress/plan-forecast';
 
 /** A column of the grid. `frozen` columns stay visible while scrolling sideways. */
 export interface GridColumn {
@@ -35,8 +37,10 @@ export interface GridColumn {
   deltas?: boolean;
   /** Tooltip of the heading. */
   hint?: string;
-  /** On wide screens the cells draw their `compare` bars before the text and the heading explains the colours. */
-  chart?: { width: number; legend: { label: string; color: string; mark?: boolean }[] };
+  /** On wide screens the cells draw their `compare` bars before the text, under a heading of their own. */
+  chart?: { width: number; group: string; colors: { past: string; plan: string; mark: string } };
+  /** Cells carry a `split`; the heading stands over their numbers. */
+  split?: boolean;
 }
 
 /**
@@ -80,6 +84,10 @@ export interface GridCell {
   title?: string;
   /** Bold number (totals the rows below add up to). */
   strong?: boolean;
+  /** The text is a rate, drawn as a box in the colour of its level. */
+  level?: Level | null;
+  /** The text is what was given out, followed by a tick or by what is missing. */
+  split?: SplitState;
   /** Bars in percent of last year's result (its own bar is always 100), in a column with a `chart`. */
   compare?: { plan: number | null; target: number | null };
   /** Label of a ✕ button that removes the row. */
@@ -132,8 +140,13 @@ const COMPARE_MAX = 150;
   selector: 'app-plan-grid',
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './plan-grid.component.html',
-  styleUrls: ['./plan-grid.component.scss', './plan-grid.component.part2.scss'],
-  imports: [NgTemplateOutlet, ActionIconComponent],
+  styleUrls: [
+    './progress/progress-levels.scss',
+    '../adjust/level-pill.scss',
+    './plan-grid.component.scss',
+    './plan-grid.component.part2.scss',
+  ],
+  imports: [NgTemplateOutlet, ActionIconComponent, SplitStateComponent],
   host: { '(window:resize)': 'onResize()' },
 })
 export class PlanGridComponent extends LocalizedComponent {
@@ -171,11 +184,12 @@ export class PlanGridComponent extends LocalizedComponent {
   private dragging = false;
   private readonly undoStack: GridChange[][] = [];
 
-  protected readonly wide = signal(window.innerWidth >= WIDE_SCREEN);
+  /** There is room for the charts. */
+  readonly wide = signal(window.innerWidth >= WIDE_SCREEN);
   protected readonly shown = computed(() =>
     this.columns().map((c) =>
       this.wide()
-        ? { ...c, width: c.chart?.width ?? c.width }
+        ? { ...c, width: c.chart?.width ?? c.width, group: c.chart?.group ?? c.group }
         : c.deltas
           ? { ...c, deltas: false, width: c.width - DELTA_WIDTH }
           : c,

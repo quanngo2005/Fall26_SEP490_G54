@@ -10,7 +10,7 @@ public sealed partial class EmployeePeriodService
     {
         private readonly Dictionary<(Guid Kpi, Guid Employee), TargetAssignment> empYears = [];
         private readonly Dictionary<(Guid Parent, Guid Period), TargetAssignment> byParentPeriod = [];
-        private readonly Dictionary<(Guid Kpi, Guid Owner, Guid Period), decimal> ownTargets = [];
+        private readonly Dictionary<(Guid Kpi, Guid Owner, Guid Period), TargetAssignment> ownRows = [];
         private readonly Dictionary<Guid, TargetAssignment> byId = [];
         private readonly ILookup<(Guid Kpi, Guid Employee), EmployeeDepartmentTimeline.ScopedActual> actuals;
         private readonly ILookup<Guid, EmployeeDepartmentTimeline.ScopedActual> departmentActuals;
@@ -79,7 +79,7 @@ public sealed partial class EmployeePeriodService
             byId[row.Id] = row;
             if (row.Status == TargetAssignmentStatus.Active && (row.EmployeeId ?? row.DepartmentId) is { } owner)
             {
-                ownTargets[(row.KpiDefinitionId, owner, row.EvaluationPeriodId)] = row.TargetValue;
+                ownRows[(row.KpiDefinitionId, owner, row.EvaluationPeriodId)] = row;
             }
 
             if (row.EmployeeId is { } employee && row.EvaluationPeriodId == YearPeriod.Id)
@@ -134,6 +134,10 @@ public sealed partial class EmployeePeriodService
         public TargetAssignment? EmpMonth(Guid kpiId, Guid employee, int month) =>
             EmpQuarter(kpiId, employee, month / 3) is { } quarter ? Child(quarter, Months[month]) : null;
 
+        /// <summary>The employee's sent quarters and months that are still open, whichever row they hang from.</summary>
+        public IEnumerable<TargetAssignment> OpenRows(Guid kpiId, Guid employee) =>
+            Quarters.Concat(Months).Where(IsOpen).Select(p => ownRows.GetValueOrDefault((kpiId, employee, p.Id))).OfType<TargetAssignment>();
+
         /// <summary>The employee's number for a period; a month without a row is its quarter split evenly (derived).</summary>
         public decimal? Target(KpiDefinition kpi, Guid employee, PeriodScope scope, out bool derived)
         {
@@ -164,8 +168,8 @@ public sealed partial class EmployeePeriodService
 
         /// <summary>The owner's sent number for the period even when it hangs from no year row; a threshold falls back to the year.</summary>
         public decimal? OwnTarget(KpiDefinition kpi, Guid owner, PeriodScope scope) =>
-            ownTargets.TryGetValue((kpi.Id, owner, PeriodOf(scope).Id), out var own) ? own
-            : kpi.AggregationType != KpiAggregationType.Sum && ownTargets.TryGetValue((kpi.Id, owner, YearPeriod.Id), out var year) ? year
+            ownRows.TryGetValue((kpi.Id, owner, PeriodOf(scope).Id), out var own) ? own.TargetValue
+            : kpi.AggregationType != KpiAggregationType.Sum && ownRows.TryGetValue((kpi.Id, owner, YearPeriod.Id), out var year) ? year.TargetValue
             : null;
 
         /// <summary>VALID actuals dated in the range up to today. A null employee reads the department's raw rows.</summary>

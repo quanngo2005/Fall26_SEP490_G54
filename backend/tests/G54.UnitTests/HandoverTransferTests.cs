@@ -13,8 +13,8 @@ using Microsoft.Extensions.Options;
 namespace G54.UnitTests;
 
 /// <summary>
-/// Only the assignee's direct manager hands a work over, and the work's expected result (<c>Work.TargetValue</c>) moves
-/// from the giver's monthly KPI target to the recipient's, in the handover month and the next one.
+/// Only the assignee's direct manager hands a work over, and the targets of the work's KPIs are asked to go with it by its
+/// expected result (<c>Work.TargetValue</c>), in the handover month and the next one (<see cref="WorkTargetMoveTests"/>).
 /// </summary>
 public sealed class HandoverTransferTests : IDisposable
 {
@@ -26,6 +26,7 @@ public sealed class HandoverTransferTests : IDisposable
         .Options);
 
     private readonly RecordingNotifier _notifier = new();
+    private readonly RecordingWorkTargets _targets = new();
     private readonly WorkType _workType;
     private Employee _manager = null!;
     private Employee _giver = null!;
@@ -67,7 +68,7 @@ public sealed class HandoverTransferTests : IDisposable
         return employee;
     }
 
-    private KpiDefinition AddKpi(KpiAggregationType aggregation = KpiAggregationType.Sum, bool mapped = true)
+    private KpiDefinition AddKpi(DateOnly? until = null)
     {
         var group = new KpiGroup { Id = Guid.NewGuid(), Code = "G", Name = "Group", Status = KpiStatus.Active, UpdatedAt = Now };
         var kpi = new KpiDefinition
@@ -77,86 +78,23 @@ public sealed class HandoverTransferTests : IDisposable
             Code = "KPI",
             Name = "KPI",
             Unit = "unit",
-            AggregationType = aggregation,
+            AggregationType = KpiAggregationType.Sum,
             Direction = KpiDirection.HigherBetter,
             Status = KpiStatus.Active,
             UpdatedAt = Now,
         };
         _db.KpiGroups.Add(group);
         _db.KpiDefinitions.Add(kpi);
-        if (mapped)
-        {
-            _db.WorkTypeKpis.Add(new WorkTypeKpi
-            {
-                Id = Guid.NewGuid(),
-                WorkTypeId = _workType.Id,
-                KpiDefinitionId = kpi.Id,
-                IsRequired = true,
-                EffectiveFrom = new DateOnly(2026, 1, 1),
-                UpdatedAt = Now,
-            });
-        }
-
-        return kpi;
-    }
-
-    private EvaluationPeriod AddMonth(int year, int month, PeriodStatus status = PeriodStatus.Open)
-    {
-        var start = new DateOnly(year, month, 1);
-        var period = new EvaluationPeriod
+        _db.WorkTypeKpis.Add(new WorkTypeKpi
         {
             Id = Guid.NewGuid(),
-            Code = $"{year}-{month:00}",
-            Name = $"{year}-{month:00}",
-            PeriodType = PeriodType.Month,
-            StartDate = start,
-            EndDate = start.AddMonths(1).AddDays(-1),
-            Status = status,
-            UpdatedAt = Now,
-        };
-        _db.EvaluationPeriods.Add(period);
-        return period;
-    }
-
-    private TargetAssignment AddTarget(
-        KpiDefinition kpi,
-        EvaluationPeriod period,
-        Employee owner,
-        decimal value = 100m,
-        TargetAssignmentStatus status = TargetAssignmentStatus.Active)
-    {
-        var target = new TargetAssignment
-        {
-            Id = Guid.NewGuid(),
+            WorkTypeId = _workType.Id,
             KpiDefinitionId = kpi.Id,
-            EmployeeId = owner.Id,
-            EvaluationPeriodId = period.Id,
-            Version = 1,
-            TargetValue = value,
-            Status = status,
-            CreatedAt = Now,
-            AssignedAt = Now,
-            ApprovedAt = Now,
+            IsRequired = true,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+            EffectiveTo = until,
             UpdatedAt = Now,
-            EffectiveFrom = period.StartDate,
-        };
-        _db.TargetAssignments.Add(target);
-        return target;
-    }
-
-    /// <summary>A KPI with a monthly target of <paramref name="value"/> for the giver and the recipient in October and November.</summary>
-    private async Task<KpiDefinition> ArrangeTargetsAsync(decimal value = 100m)
-    {
-        var kpi = AddKpi();
-        var october = AddMonth(2026, 10);
-        var november = AddMonth(2026, 11);
-        foreach (var month in new[] { october, november })
-        {
-            AddTarget(kpi, month, _giver, value);
-            AddTarget(kpi, month, _recipient, value);
-        }
-
-        await _db.SaveChangesAsync();
+        });
         return kpi;
     }
 
@@ -183,6 +121,7 @@ public sealed class HandoverTransferTests : IDisposable
         _db,
         new SetSharePermission(canSetShare),
         _notifier,
+        _targets,
         Options.Create(new SystemParametersOptions()),
         NullLogger<HandoverService>.Instance,
         new FixedTime(now));
@@ -193,21 +132,13 @@ public sealed class HandoverTransferTests : IDisposable
             callerId,
             new CreateHandoverRequestDto { ToEmployeeId = _recipient.Id, Reason = "Giu tien do KPI", Amount = 1_000m });
 
-    private Task<TargetAssignment> ActiveTargetAsync(KpiDefinition kpi, Employee owner, int month) =>
-        _db.TargetAssignments
-            .Include(t => t.EvaluationPeriod)
-            .SingleAsync(t => t.KpiDefinitionId == kpi.Id
-                && t.EmployeeId == owner.Id
-                && t.Status == TargetAssignmentStatus.Active
-                && t.EvaluationPeriod.StartDate.Month == month);
-
     // ----- Who may hand over ------------------------------------------------------------------
 
     [Fact]
     public async Task Create_ByTheAssignee_AsksForApproval_AndMovesNeitherTheWorkNorAnyTarget()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var work = await AddWorkAsync();
 
         var result = await HandOverAsync(work, _giver.Id, canSetShare: false);
@@ -215,8 +146,7 @@ public sealed class HandoverTransferTests : IDisposable
         Assert.Equal("PENDING", result.Status);
         Assert.Equal(_giver.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
         Assert.Equal(HandoverStatus.Pending, (await _db.TaskHandovers.SingleAsync()).Status);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
+        Assert.Empty(_targets.Moves);
     }
 
     [Fact]
@@ -257,67 +187,68 @@ public sealed class HandoverTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task ManagerApprove_MovesTheWorkAndTheExpectedResultBetweenTheTargets()
+    public async Task ManagerApprove_MovesTheWork_AndItsTargetsThisMonthAndTheNext()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        var kpi = AddKpi();
         var work = await AddWorkAsync(30m);
         var pending = await HandOverAsync(work, _giver.Id, canSetShare: false);
+        _targets.Answer = m => m.Month.Month == 10 ? new([], ["KPI"]) : new(["KPI"], []);
 
         var result = await ServiceAt(Now).ApproveByManagerAsync(pending.Id, _manager.Id);
 
         Assert.Equal("ACCEPTED", result.Status);
+        Assert.Equal((["KPI"], ["KPI"]), (result.Targets!.Applied, result.Targets.Requested), SameCodes);
         Assert.Equal(_recipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        foreach (var month in new[] { 10, 11 })
-        {
-            Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, month)).TargetValue);
-            Assert.Equal(130m, (await ActiveTargetAsync(kpi, _recipient, month)).TargetValue);
-        }
-
         Assert.Equal(_manager.Id, (await _db.TaskHandovers.SingleAsync()).ApprovedBy);
+        var account = (await _db.Accounts.SingleAsync(a => a.EmployeeId == _manager.Id)).Id;
+        Assert.Equal([new DateOnly(2026, 10, 27), new DateOnly(2026, 11, 1)], _targets.Moves.Select(m => m.Move.Month));
+        Assert.All(_targets.Moves, m =>
+        {
+            Assert.Equal((_giver.DepartmentId, _giver.Id, _recipient.Id, 30m, account), (m.Move.DepartmentId, m.Move.FromEmployeeId, m.Move.ToEmployeeId, m.Move.Amount, m.User));
+            Assert.Equal([kpi.Id], m.Move.KpiIds);
+            Assert.Contains($"Bàn giao công việc {work.Code}", m.Move.Reason, StringComparison.Ordinal);
+        });
     }
 
+    private static readonly IEqualityComparer<(IReadOnlyList<string>, IReadOnlyList<string>)> SameCodes =
+        EqualityComparer<(IReadOnlyList<string>, IReadOnlyList<string>)>.Create((a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item2.SequenceEqual(b.Item2));
+
     [Fact]
-    public async Task ManagerReassign_MovesTheExpectedResultToTheNewRecipient_NotTheRequestedOne()
+    public async Task ManagerReassign_MovesTheTargetsToTheNewRecipient_NotTheRequestedOne()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var newRecipient = AddEmployee("NEW", _manager.Id);
-        var october = await _db.EvaluationPeriods.SingleAsync(p => p.StartDate.Month == 10);
-        AddTarget(kpi, october, newRecipient, 50m);
-        await _db.SaveChangesAsync();
         var work = await AddWorkAsync(30m);
         var pending = await HandOverAsync(work, _giver.Id, canSetShare: false);
 
         await ServiceAt(Now).ReassignByManagerAsync(pending.Id, _manager.Id, new ReassignHandoverRequestDto { ToEmployeeId = newRecipient.Id });
 
         Assert.Equal(newRecipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(80m, (await ActiveTargetAsync(kpi, newRecipient, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
+        Assert.Equal([newRecipient.Id, newRecipient.Id], _targets.Moves.Select(m => m.Move.ToEmployeeId));
     }
 
     [Fact]
     public async Task ManagerReject_LeavesTheWorkAndEveryTargetAlone()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var work = await AddWorkAsync(30m);
         var pending = await HandOverAsync(work, _giver.Id, canSetShare: false);
 
         var result = await ServiceAt(Now).RejectByManagerAsync(pending.Id, _manager.Id);
 
-        Assert.Equal("REJECTED", result.Status);
+        Assert.Equal(("REJECTED", null), (result.Status, result.Targets));
         Assert.Equal(_giver.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(4, await _db.TargetAssignments.CountAsync());
+        Assert.Empty(_targets.Moves);
     }
 
     [Fact]
     public async Task ManagerApprove_WhenTheWorkMeanwhileCannotBeHandedOver_Conflicts_AndMovesNoTarget()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var work = await AddWorkAsync(30m);
         var pending = await HandOverAsync(work, _giver.Id, canSetShare: false);
         (await _db.Works.SingleAsync()).Status = WorkStatus.Cancelled;
@@ -327,7 +258,7 @@ public sealed class HandoverTransferTests : IDisposable
 
         Assert.Equal(ErrorCodes.WorkInvalidState, ex.ErrorCode);
         Assert.Equal(HandoverStatus.Pending, (await _db.TaskHandovers.SingleAsync()).Status);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
+        Assert.Empty(_targets.Moves);
     }
 
     [Fact]
@@ -362,506 +293,101 @@ public sealed class HandoverTransferTests : IDisposable
         Assert.DoesNotContain(await _db.TaskHandovers.ToListAsync(), h => h.Status == HandoverStatus.Pending);
     }
 
-    // ----- Expected result moves between the two employees' targets ---------------------------
+    // ----- What goes with the work ------------------------------------------------------------
 
     [Fact]
-    public async Task Create_MovesTheExpectedResultFromTheGiverToTheRecipient_InThisMonthAndTheNext()
+    public async Task Create_AsksForTheKpisInEffectInEachMonth_AlsoOverTheEndOfTheYear()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        foreach (var month in new[] { 10, 11 })
-        {
-            Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, month)).TargetValue);
-            Assert.Equal(130m, (await ActiveTargetAsync(kpi, _recipient, month)).TargetValue);
-        }
-    }
-
-    [Fact]
-    public async Task Create_KeepsTheOldVersionOfThisMonthsTargetUntilYesterday_ButChangesNextMonthInPlace()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        var octoberVersions = await _db.TargetAssignments
-            .Where(t => t.KpiDefinitionId == kpi.Id && t.EmployeeId == _giver.Id && t.EvaluationPeriod.StartDate.Month == 10)
-            .OrderBy(t => t.Version)
-            .ToListAsync();
-        Assert.Equal(2, octoberVersions.Count);
-        Assert.Equal(TargetAssignmentStatus.Superseded, octoberVersions[0].Status);
-        Assert.Equal(100m, octoberVersions[0].TargetValue);
-        Assert.Equal(new DateOnly(2026, 10, 26), octoberVersions[0].EffectiveTo);
-        Assert.Equal(new DateOnly(2026, 10, 27), octoberVersions[1].EffectiveFrom);
-        Assert.Equal(octoberVersions[0].Id, octoberVersions[1].PreviousVersionId);
-        Assert.Equal(_manager.Id, octoberVersions[1].ChangedByEmployeeId);
-        Assert.Contains("Bàn giao", octoberVersions[1].ChangeReason);
-
-        var novemberVersions = await _db.TargetAssignments
-            .Where(t => t.KpiDefinitionId == kpi.Id && t.EmployeeId == _giver.Id && t.EvaluationPeriod.StartDate.Month == 11)
-            .ToListAsync();
-        Assert.Single(novemberVersions);
-        Assert.Equal(1, novemberVersions[0].Version);
-    }
-
-    [Fact]
-    public async Task Create_NeverTakesMoreThanTheGiversTargetHas()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync(20m);
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(0m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(40m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_MovesEverySumKpiOfTheWorkType()
-    {
-        await ArrangeEmployeesAsync();
-        var first = await ArrangeTargetsAsync();
-        var second = AddKpi();
-        var october = await _db.EvaluationPeriods.SingleAsync(p => p.StartDate.Month == 10);
-        AddTarget(second, october, _giver, 50m);
-        AddTarget(second, october, _recipient, 50m);
-        await _db.SaveChangesAsync();
+        var kept = AddKpi();
+        var ending = AddKpi(until: new DateOnly(2026, 12, 31));
         var work = await AddWorkAsync(10m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(90m, (await ActiveTargetAsync(first, _giver, 10)).TargetValue);
-        Assert.Equal(40m, (await ActiveTargetAsync(second, _giver, 10)).TargetValue);
-        Assert.Equal(60m, (await ActiveTargetAsync(second, _recipient, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_AtTheEndOfTheYear_MovesTheNextMonthOfTheNextYear()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi();
-        foreach (var (year, month) in new[] { (2026, 12), (2027, 1) })
-        {
-            var period = AddMonth(year, month);
-            AddTarget(kpi, period, _giver);
-            AddTarget(kpi, period, _recipient);
-        }
-
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
 
         await HandOverAsync(work, _manager.Id, now: new DateTimeOffset(2026, 12, 20, 8, 0, 0, TimeSpan.Zero));
 
-        Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, 12)).TargetValue);
-        Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, 1)).TargetValue);
-        Assert.Equal(130m, (await ActiveTargetAsync(kpi, _recipient, 1)).TargetValue);
+        Assert.Equal([new DateOnly(2026, 12, 20), new DateOnly(2027, 1, 1)], _targets.Moves.Select(m => m.Move.Month));
+        Assert.Equal(new[] { kept.Id, ending.Id }.Order(), _targets.Moves[0].Move.KpiIds.Order());
+        Assert.Equal([kept.Id], _targets.Moves[1].Move.KpiIds);
     }
 
-    [Fact]
-    public async Task Create_LeavesOtherEmployeesAndDraftTargetsAlone()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Create_WorkWithoutAnExpectedResult_MovesTheWorkButNoTarget(int? expected)
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var bystander = AddEmployee("C", _manager.Id);
-        var october = await _db.EvaluationPeriods.SingleAsync(p => p.StartDate.Month == 10);
-        var bystanderTarget = AddTarget(kpi, october, bystander);
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await _db.TargetAssignments.SingleAsync(t => t.Id == bystanderTarget.Id)).TargetValue);
-    }
-
-    // ----- Nothing to move: the handover still goes through -----------------------------------
-
-    [Fact]
-    public async Task Create_WorkWithoutAnExpectedResult_MovesTheWorkButNoTarget()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var work = await AddWorkAsync(targetValue: null);
+        AddKpi();
+        var work = await AddWorkAsync(expected);
 
         var result = await HandOverAsync(work, _manager.Id);
 
         Assert.Equal("ACCEPTED", result.Status);
         Assert.Equal(_recipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 11)).TargetValue);
-        Assert.Equal(4, await _db.TargetAssignments.CountAsync());
+        Assert.Empty(_targets.Moves);
     }
 
-    [Fact]
-    public async Task Create_WorkWithAZeroExpectedResult_MovesNoTarget()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Create_WorkWithoutAKpi_MovesTheWorkButNoTarget(bool typed)
     {
         await ArrangeEmployeesAsync();
-        await ArrangeTargetsAsync();
-        var work = await AddWorkAsync(0m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(4, await _db.TargetAssignments.CountAsync());
-    }
-
-    [Fact]
-    public async Task Create_WorkTypeWithoutKpi_MovesTheWorkButNoTarget()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi(mapped: false);
-        var october = AddMonth(2026, 10);
-        AddTarget(kpi, october, _giver);
-        AddTarget(kpi, october, _recipient);
-        await _db.SaveChangesAsync();
         var work = await AddWorkAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(_recipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_WorkWithoutAWorkType_MovesTheWorkButNoTarget()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var work = await AddWorkAsync();
-        work.WorkTypeId = null;
-        await _db.SaveChangesAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(_recipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_NonSumKpi_IsNotMoved()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi(KpiAggregationType.Ratio);
-        var october = AddMonth(2026, 10);
-        AddTarget(kpi, october, _giver);
-        AddTarget(kpi, october, _recipient);
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_RecipientWithoutATargetInAMonth_LeavesThatMonthAloneAndMovesTheOther()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi();
-        var october = AddMonth(2026, 10);
-        var november = AddMonth(2026, 11);
-        AddTarget(kpi, october, _giver);
-        AddTarget(kpi, november, _giver);
-        AddTarget(kpi, november, _recipient);
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, 11)).TargetValue);
-        Assert.Equal(130m, (await ActiveTargetAsync(kpi, _recipient, 11)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_GiverWithoutATarget_LeavesTheRecipientsTargetAlone()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi();
-        var october = AddMonth(2026, 10);
-        AddTarget(kpi, october, _recipient);
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
-    }
-
-    [Fact]
-    public async Task Create_LockedMonth_IsLeftAloneWhileTheOpenMonthMoves()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = AddKpi();
-        var october = AddMonth(2026, 10, PeriodStatus.Locked);
-        var november = AddMonth(2026, 11);
-        foreach (var month in new[] { october, november })
+        if (!typed)
         {
-            AddTarget(kpi, month, _giver);
-            AddTarget(kpi, month, _recipient);
+            work.WorkTypeId = null;
+            await _db.SaveChangesAsync();
         }
 
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
         await HandOverAsync(work, _manager.Id);
 
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(70m, (await ActiveTargetAsync(kpi, _giver, 11)).TargetValue);
         Assert.Equal(_recipient.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
+        Assert.Empty(_targets.Moves);
     }
 
     [Fact]
-    public async Task Create_TargetsUnderDifferentParents_AreLeftAlone()
+    public async Task Create_WhenTheTargetsOfAMonthAreRefused_StillMovesTheWorkAndTheOtherMonth()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        var october = await _db.EvaluationPeriods.SingleAsync(p => p.StartDate.Month == 10);
-        var giverTarget = await ActiveTargetAsync(kpi, _giver, 10);
-        giverTarget.ParentAssignmentId = Guid.NewGuid();
-        await _db.SaveChangesAsync();
+        AddKpi();
         var work = await AddWorkAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
-        Assert.Equal(october.Id, (await ActiveTargetAsync(kpi, _recipient, 10)).EvaluationPeriodId);
-    }
-
-    [Fact]
-    public async Task Create_TargetsWithDifferentSplitDimensions_AreLeftAlone()
-    {
-        await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
-        (await ActiveTargetAsync(kpi, _giver, 10)).SplitDimension = TargetSplitDimension.Period;
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync();
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _recipient, 10)).TargetValue);
-    }
-
-    // ----- Quarter above the months (what the development seed holds) -------------------------
-
-    private readonly Guid _departmentQuarterId = Guid.NewGuid();
-
-    private EvaluationPeriod AddQuarter(int year, int firstMonth, PeriodStatus status = PeriodStatus.Open)
-    {
-        var start = new DateOnly(year, firstMonth, 1);
-        var period = new EvaluationPeriod
-        {
-            Id = Guid.NewGuid(),
-            Code = $"{year}-Q{(firstMonth - 1) / 3 + 1}",
-            Name = $"{year}-Q{(firstMonth - 1) / 3 + 1}",
-            PeriodType = PeriodType.Quarter,
-            StartDate = start,
-            EndDate = start.AddMonths(3).AddDays(-1),
-            Status = status,
-            UpdatedAt = Now,
-        };
-        _db.EvaluationPeriods.Add(period);
-        return period;
-    }
-
-    /// <summary>
-    /// Each employee holds a quarter target of 300 (a share of the department's quarter) split into the monthly targets
-    /// of October and November. Returns the quarter targets of the giver and the recipient.
-    /// </summary>
-    private async Task<(KpiDefinition Kpi, TargetAssignment GiverQuarter, TargetAssignment RecipientQuarter)> ArrangeQuarterTargetsAsync(
-        decimal monthly = 100m)
-    {
-        var kpi = AddKpi();
-        var quarter = AddQuarter(2026, 10);
-        var months = new[] { AddMonth(2026, 10), AddMonth(2026, 11) };
-        var quarters = new List<TargetAssignment>();
-        foreach (var employee in new[] { _giver, _recipient })
-        {
-            var employeeQuarter = AddTarget(kpi, quarter, employee, 300m);
-            employeeQuarter.ParentAssignmentId = _departmentQuarterId;
-            employeeQuarter.SplitDimension = TargetSplitDimension.Org;
-            quarters.Add(employeeQuarter);
-            foreach (var month in months)
-            {
-                var monthTarget = AddTarget(kpi, month, employee, monthly);
-                monthTarget.ParentAssignmentId = employeeQuarter.Id;
-                monthTarget.SplitDimension = TargetSplitDimension.Period;
-            }
-        }
-
-        await _db.SaveChangesAsync();
-        return (kpi, quarters[0], quarters[1]);
-    }
-
-    private async Task<decimal> ValueAsync(KpiDefinition kpi, Employee owner, PeriodType type, int? startMonth = null) =>
-        (await _db.TargetAssignments
-            .Include(t => t.EvaluationPeriod)
-            .SingleAsync(t => t.KpiDefinitionId == kpi.Id
-                && t.EmployeeId == owner.Id
-                && t.Status == TargetAssignmentStatus.Active
-                && t.EvaluationPeriod.PeriodType == type
-                && (startMonth == null || t.EvaluationPeriod.StartDate.Month == startMonth))).TargetValue;
-
-    [Fact]
-    public async Task Create_MovesTheQuarterAsWellAsTheMonths_SoTheMonthsStillAddUpToIt()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, _, _) = await ArrangeQuarterTargetsAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(70m, await ValueAsync(kpi, _giver, PeriodType.Month, 10));
-        Assert.Equal(70m, await ValueAsync(kpi, _giver, PeriodType.Month, 11));
-        Assert.Equal(240m, await ValueAsync(kpi, _giver, PeriodType.Quarter));
-        Assert.Equal(130m, await ValueAsync(kpi, _recipient, PeriodType.Month, 10));
-        Assert.Equal(130m, await ValueAsync(kpi, _recipient, PeriodType.Month, 11));
-        Assert.Equal(360m, await ValueAsync(kpi, _recipient, PeriodType.Quarter));
-    }
-
-    [Fact]
-    public async Task Create_KeepsWhatTheGiverAndTheRecipientTogetherHold()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, _, _) = await ArrangeQuarterTargetsAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        var quarters = await ValueAsync(kpi, _giver, PeriodType.Quarter) + await ValueAsync(kpi, _recipient, PeriodType.Quarter);
-        Assert.Equal(600m, quarters);
-        Assert.Equal(
-            200m,
-            await ValueAsync(kpi, _giver, PeriodType.Month, 10) + await ValueAsync(kpi, _recipient, PeriodType.Month, 10));
-    }
-
-    [Fact]
-    public async Task Create_ChangesTheQuarterInPlace_ButFreezesThisMonthsOldVersion()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, giverQuarter, _) = await ArrangeQuarterTargetsAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        var quarters = await _db.TargetAssignments
-            .Where(t => t.EmployeeId == _giver.Id && t.EvaluationPeriod.PeriodType == PeriodType.Quarter)
-            .ToListAsync();
-        Assert.Equal(giverQuarter.Id, Assert.Single(quarters).Id);
-        Assert.Equal(1, quarters[0].Version);
-        Assert.Contains("Bàn giao", quarters[0].ChangeReason);
-        Assert.Equal(_manager.Id, quarters[0].ChangedByEmployeeId);
-        var octoberVersions = await _db.TargetAssignments
-            .Where(t => t.EmployeeId == _giver.Id && t.KpiDefinitionId == kpi.Id && t.EvaluationPeriod.PeriodType == PeriodType.Month
-                && t.EvaluationPeriod.StartDate.Month == 10)
-            .ToListAsync();
-        Assert.Equal(2, octoberVersions.Count);
-    }
-
-    [Fact]
-    public async Task Create_QuartersUnderDifferentDepartmentTargets_AreLeftAlone()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, _, recipientQuarter) = await ArrangeQuarterTargetsAsync();
-        recipientQuarter.ParentAssignmentId = Guid.NewGuid();
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
+        _targets.Answer = m => m.Month.Month == 10 ? throw new ConflictException("Năm chưa gửi nhân viên.", ErrorCodes.TargetInvalidState) : new(["KPI"], []);
 
         var result = await HandOverAsync(work, _manager.Id);
 
-        Assert.Equal("ACCEPTED", result.Status);
-        Assert.Equal(100m, await ValueAsync(kpi, _giver, PeriodType.Month, 10));
-        Assert.Equal(300m, await ValueAsync(kpi, _giver, PeriodType.Quarter));
-        Assert.Equal(300m, await ValueAsync(kpi, _recipient, PeriodType.Quarter));
+        Assert.Equal(["KPI"], result.Targets!.Applied);
+        Assert.Equal(2, _targets.Moves.Count);
+        Assert.Equal(_recipient.Id, (await _db.Works.AsNoTracking().SingleAsync()).AssigneeEmployeeId);
+        Assert.Equal(HandoverStatus.Accepted, (await _db.TaskHandovers.AsNoTracking().SingleAsync()).Status);
     }
 
-    [Fact]
-    public async Task Create_WhenOnlyOneSideHasAQuarter_LeavesEveryTargetAlone()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, _, recipientQuarter) = await ArrangeQuarterTargetsAsync();
-        foreach (var month in await _db.TargetAssignments.Where(t => t.ParentAssignmentId == recipientQuarter.Id).ToListAsync())
-        {
-            month.ParentAssignmentId = null;
-            month.SplitDimension = null;
-        }
-
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, await ValueAsync(kpi, _giver, PeriodType.Month, 10));
-        Assert.Equal(300m, await ValueAsync(kpi, _giver, PeriodType.Quarter));
-        Assert.Equal(100m, await ValueAsync(kpi, _recipient, PeriodType.Month, 10));
-    }
-
-    [Fact]
-    public async Task Create_QuarterThatIsNotActive_LeavesTheMonthsAlone()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, giverQuarter, _) = await ArrangeQuarterTargetsAsync();
-        giverQuarter.Status = TargetAssignmentStatus.Superseded;
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.Equal(100m, await ValueAsync(kpi, _giver, PeriodType.Month, 10));
-        Assert.Equal(100m, await ValueAsync(kpi, _recipient, PeriodType.Month, 10));
-        Assert.Equal(300m, await ValueAsync(kpi, _recipient, PeriodType.Quarter));
-    }
-
-    [Fact]
-    public async Task Create_NeverTakesMoreThanTheSmallestTargetInTheGiversChain()
-    {
-        await ArrangeEmployeesAsync();
-        var (kpi, giverQuarter, _) = await ArrangeQuarterTargetsAsync();
-        giverQuarter.TargetValue = 20m;
-        await _db.SaveChangesAsync();
-        var work = await AddWorkAsync(30m);
-
-        await HandOverAsync(work, _manager.Id);
-
-        Assert.True(await ValueAsync(kpi, _giver, PeriodType.Quarter) >= 0m);
-        Assert.Equal(80m, await ValueAsync(kpi, _giver, PeriodType.Month, 10));
-        Assert.Equal(120m, await ValueAsync(kpi, _recipient, PeriodType.Month, 10));
-    }
     // ----- Rules that stay -------------------------------------------------------------------
 
     [Fact]
     public async Task Create_WorkThatCannotBeHandedOver_Conflicts_AndMovesNoTarget()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var work = await AddWorkAsync(status: WorkStatus.Done);
 
         var ex = await Assert.ThrowsAsync<ConflictException>(() => HandOverAsync(work, _manager.Id));
 
         Assert.Equal(ErrorCodes.WorkInvalidState, ex.ErrorCode);
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
-        Assert.Equal(4, await _db.TargetAssignments.CountAsync());
+        Assert.Empty(_targets.Moves);
     }
 
     [Fact]
     public async Task Create_ToAnInactiveRecipient_IsRejected_AndMovesNoTarget()
     {
         await ArrangeEmployeesAsync();
-        var kpi = await ArrangeTargetsAsync();
+        AddKpi();
         var work = await AddWorkAsync();
         _recipient.Status = EmployeeStatus.Inactive;
         await _db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<ValidationException>(() => HandOverAsync(work, _manager.Id));
 
-        Assert.Equal(100m, (await ActiveTargetAsync(kpi, _giver, 10)).TargetValue);
+        Assert.Empty(_targets.Moves);
         Assert.Equal(_giver.Id, (await _db.Works.SingleAsync()).AssigneeEmployeeId);
     }
 

@@ -32,7 +32,7 @@ public sealed partial class EmployeePeriodService
     public async Task<TargetChangeRequestDetailDto> GetRequestAsync(Guid requestId, Guid userId, CancellationToken cancellationToken)
     {
         var request = await LoadBranchRequestAsync(requestId, false, userId, cancellationToken);
-        var m = await LoadAsync(request.DepartmentId, request.Year, userId, false, cancellationToken, anyStatus: true, onlyKpi: request.KpiDefinitionId);
+        var m = await LoadAsync(request.DepartmentId, request.Year, userId, false, cancellationToken, anyStatus: true, onlyKpis: [request.KpiDefinitionId]);
         var dto = (await ListRequestsAsync(r => r.Id == requestId, cancellationToken)).Single();
         return new TargetChangeRequestDetailDto(dto, await BuildAdjustmentAsync(m, cancellationToken));
     }
@@ -80,7 +80,7 @@ public sealed partial class EmployeePeriodService
 
     private async Task ApproveAsync(TargetChangeRequest request, string? note, Guid userId, CancellationToken cancellationToken)
     {
-        var m = await LoadAsync(request.DepartmentId, request.Year, userId, true, cancellationToken, anyStatus: true, onlyKpi: request.KpiDefinitionId);
+        var m = await LoadAsync(request.DepartmentId, request.Year, userId, true, cancellationToken, anyStatus: true, onlyKpis: [request.KpiDefinitionId]);
         var secondary = await LoadSecondaryTargetsAsync(m, true, cancellationToken);
         var scope = request.Kind == TargetChangeKinds.Month
             ? PeriodScope.Month(m.Months.FindIndex(p => p.Id == request.EvaluationPeriodId))

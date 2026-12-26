@@ -20,6 +20,10 @@ import {
 } from '../../target-setup/adjust/adjust-grid.component';
 import { AdjustSheetComponent, LegendItem } from '../../target-setup/adjust/adjust-sheet.component';
 import { ReasonBarComponent, ReasonOption } from '../../target-setup/adjust/reason-bar.component';
+import {
+  FilterSegment,
+  PlanFiltersComponent,
+} from '../../target-setup/plan/plan-filters.component';
 import { fromInput } from '../../target-setup/plan/plan-number';
 import { CHART_COLORS } from '../../target-setup/plan/plan-charts.component';
 import { Scope } from '../../target-setup/plan/progress/plan-forecast';
@@ -28,7 +32,7 @@ import { EmployeeTransferStore } from './employee-transfer.store';
 import { TransferHistoryComponent } from './transfer-history.component';
 import { TransferPeopleComponent } from './transfer-people.component';
 import { TransferSheet } from './transfer-sheet';
-import { TransferFilter, TransferToolsComponent } from './transfer-tools.component';
+import { TransferToolsComponent } from './transfer-tools.component';
 
 const REASONS: readonly { id: EmployeeTransferReason; icon: ActionIconName }[] = [
   { id: 'LEAVING', icon: 'leave' },
@@ -51,6 +55,7 @@ const SIDE_BY_SIDE = 2;
     ActionIconComponent,
     AdjustGridComponent,
     AdjustSheetComponent,
+    PlanFiltersComponent,
     ReasonBarComponent,
     TransferHistoryComponent,
     TransferPeopleComponent,
@@ -90,7 +95,10 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
 
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
   protected readonly query = signal('');
-  protected readonly filter = signal<TransferFilter>('all');
+  /** `open`: a picked KPI that is not fully given out yet; `done`: one that is. */
+  protected readonly filter = signal('all');
+  protected readonly group = signal('');
+  protected readonly unit = signal('');
   protected readonly scope = signal<Scope>(0);
   protected readonly shownMonth = signal<string>('0');
   protected readonly shownQuarter = signal<string>('0');
@@ -151,11 +159,23 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
   protected readonly quarter = computed<Scope>(
     () => Math.ceil((this.store.data()?.fromMonth ?? 1) / 3) as Scope,
   );
-  protected readonly counts = computed<Record<TransferFilter, number>>(() => ({
-    picked: this.store.picked().length,
-    all: this.store.kpis().length,
-    open: this.store.unfinished().length,
-  }));
+  protected readonly segments = computed<FilterSegment[]>(() => {
+    const t = this.localization.employeePlan.filter;
+    return (['all', 'open', 'done'] as const).map((id) => ({
+      id,
+      label: t[id],
+      n: this.candidates().filter((k) => this.hasStatus(k, id)).length,
+    }));
+  });
+  protected readonly groups = computed(() => [
+    ...new Set(this.store.kpis().map((k) => k.groupName)),
+  ]);
+  protected readonly units = computed(() => {
+    const ids = new Set(this.store.kpis().flatMap((k) => k.people.map((p) => p.employeeId)));
+    return (this.store.data()?.employees ?? [])
+      .filter((e) => ids.has(e.id))
+      .map((e) => ({ value: e.id, label: e.name, sublabel: e.code }));
+  });
   private readonly sheet = computed(
     () =>
       new TransferSheet(
@@ -163,6 +183,7 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
         {
           text: this.labels,
           progress: this.text,
+          split: this.localization.targetPlan.split,
           number: (v, unit) => this.num(v, unit),
           percent: (v) => this.percent(v),
           unit: (unit) => this.unitOf({ unit }),
@@ -190,22 +211,31 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
     () => !this.saving() && this.store.ready() && this.reason().trim().length > 0,
   );
 
-  private readonly shownKpis = computed(() => {
+  /** KPIs left by the search, the group and the employee, who has them or can take them. */
+  private readonly candidates = computed(() => {
     const q = this.query().trim().toLowerCase();
     const has = (...parts: string[]) => parts.some((p) => p.toLowerCase().includes(q));
     return this.store
       .kpis()
       .filter(
         (k) =>
-          (this.filter() === 'all' ||
-            (this.filter() === 'picked' ? this.store.picked() : this.store.unfinished()).includes(
-              k,
-            )) &&
+          (!this.group() || k.groupName === this.group()) &&
+          (!this.unit() || k.people.some((p) => p.employeeId === this.unit())) &&
           (!q ||
             has(k.code, k.name) ||
             k.people.some((p) => has(this.store.person(p.employeeId)?.name ?? ''))),
       );
   });
+  protected readonly shownKpis = computed(() =>
+    this.candidates().filter((k) => this.hasStatus(k, this.filter())),
+  );
+
+  private hasStatus(kpi: EmployeeTransferKpi, status: string): boolean {
+    const open = this.store.unfinished().includes(kpi);
+    return (
+      status === 'all' || (status === 'open' ? open : !open && this.store.picked().includes(kpi))
+    );
+  }
 
   ngOnInit(): void {
     this.employeeApi

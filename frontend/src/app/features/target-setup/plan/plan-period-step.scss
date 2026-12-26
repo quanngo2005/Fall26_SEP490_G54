@@ -1,8 +1,7 @@
+/* "1 given": the line before the column; "given" alone would end after it */
 .scope > .actions {
-  grid-column: unit-end / left;
+  grid-column: unit-end / 1 given;
 }
 .scope-done {
-  grid-column: done;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+  grid-column: given;
 }

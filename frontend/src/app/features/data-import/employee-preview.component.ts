@@ -8,7 +8,6 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { AppDatePipe } from '../../shared/pipes';
 import { ActionIconComponent } from '../../shared/ui';
-import { PersonAvatarComponent } from '../target-setup/adjust/person-avatar.component';
 
 /** Why a row fails: the server's own words in Vietnamese, a translation by code otherwise. */
 export function employeeErrorText(i18n: I18nService, error: EmployeeImportError): string {
@@ -32,7 +31,7 @@ export const SHOWN_EMPLOYEES = 5;
  */
 @Component({
   selector: 'app-employee-preview',
-  imports: [ActionIconComponent, AppDatePipe, PersonAvatarComponent],
+  imports: [ActionIconComponent, AppDatePipe],
   templateUrl: './employee-preview.component.html',
   styleUrls: [
     '../../shared/ui/ui-controls.scss',

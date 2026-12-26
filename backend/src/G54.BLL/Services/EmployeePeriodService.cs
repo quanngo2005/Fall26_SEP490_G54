@@ -212,9 +212,9 @@ public sealed partial class EmployeePeriodService(
     /// departments and still hold a sent target of it.
     /// </summary>
     /// <param name="anyStatus">Also employees no longer ACTIVE (a leaver whose targets are transferred).</param>
-    /// <param name="onlyKpi">Just this KPI of the department.</param>
+    /// <param name="onlyKpis">Just these KPIs of the department.</param>
     private async Task<PeriodModel> LoadAsync(
-        Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct, bool anyStatus = false, Guid? onlyKpi = null)
+        Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct, bool anyStatus = false, IReadOnlyCollection<Guid>? onlyKpis = null)
     {
         var department = await uow.Departments.Query(false)
             .AsNoTracking()
@@ -246,7 +246,7 @@ public sealed partial class EmployeePeriodService(
                 && t.EmployeeId == null
                 && t.ParentAssignmentId != null
                 && t.Status != TargetAssignmentStatus.Superseded
-                && (onlyKpi == null || t.KpiDefinitionId == onlyKpi))
+                && (onlyKpis == null || onlyKpis.Contains(t.KpiDefinitionId)))
             .ToListAsync(ct))
             .OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code).ToList();
 

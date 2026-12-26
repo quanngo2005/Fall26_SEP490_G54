@@ -36,20 +36,15 @@
           @for (col of shown(); track col.key; let c = $index) {
             <th
               scope="col"
-              [class.num]="col.numeric && !(col.chart && wide())"
+              [class.num]="col.numeric"
               [class.fz]="col.frozen"
               [class.ed-h]="col.editable"
               [class.locked-col]="col.locked"
               [style.left.px]="col.frozen ? frozenLeft()[c] : null"
-              [attr.title]="col.hint ?? (col.chart ? col.label : null)"
+              [attr.title]="col.hint ?? null"
             >
-              @if (col.chart && wide()) {
-                @for (item of col.chart.legend; track item.label) {
-                  <span class="key"
-                    ><i [class.mark]="item.mark" [style.background]="item.color"></i
-                    >{{item.label}}</span
-                  >
-                }
+              @if (col.split) {
+                <app-split-state [text]="col.label" />
               } @else {
                 {{col.label}}
               }
@@ -129,24 +124,26 @@
                     >
                       <app-action-icon name="delete" />
                     </button>
+                  } @else if (x.split) {
+                    <app-split-state [text]="x.text" [state]="x.split" />
                   } @else {
                     <span class="cell-line">
                       @if (wide() && col.chart && x.compare; as bars) {
                         <span class="compare" aria-hidden="true">
                           <i
                             [style.width.%]="onTrack(100)"
-                            [style.background]="col.chart.legend[0].color"
+                            [style.background]="col.chart.colors.past"
                           ></i>
                           @if (bars.plan !== null) {
                             <i
                               [style.width.%]="onTrack(bars.plan)"
-                              [style.background]="col.chart.legend[1].color"
+                              [style.background]="col.chart.colors.plan"
                             ></i>
                           }
                           @if (bars.target !== null) {
                             <b
                               [style.left.%]="onTrack(bars.target)"
-                              [style.background]="col.chart.legend[2].color"
+                              [style.background]="col.chart.colors.mark"
                             ></b>
                           }
                         </span>
@@ -157,7 +154,13 @@
                       @if (x.locked) {
                         <span class="cell-lock"><app-action-icon name="lock" /></span>
                       }
-                      <span class="cell-text" [class.strong]="x.strong">{{x.text}}</span>
+                      <span
+                        class="cell-text"
+                        [class.strong]="x.strong"
+                        [class.pill]="x.level"
+                        [attr.data-level]="x.level ?? null"
+                        >{{x.text}}</span
+                      >
                       @if (x.tone === 'empty' && !x.text) {
                         <span class="enter">{{localization.targetPlan.enter}}</span>
                       }

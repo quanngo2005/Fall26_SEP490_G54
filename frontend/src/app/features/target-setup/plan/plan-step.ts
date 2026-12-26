@@ -1,5 +1,6 @@
 import { computed, Directive, inject, input } from '@angular/core';
 import { PlanKpi } from '../../../core/target-plan.models';
+import { LegendItem } from '../adjust/adjust-sheet.component';
 import { GridCell, GridChange, GridRow } from './plan-grid.component';
 import { PlanRows } from './plan-rows';
 import { Scope, TargetPlanStore } from './target-plan.store';
@@ -68,6 +69,16 @@ export abstract class PlanStep extends PlanRows {
     sug: this.withStatus('sug').length,
     shown: this.shownKpis().length,
   }));
+
+  protected readonly summary = computed(() => {
+    this.store.version();
+    const kpis = this.kpisOfStep();
+    return this.splitSummary(kpis.filter((k) => !this.isOpen(k)).length, kpis.length);
+  });
+  /** Colours of the table that need a word. */
+  protected legend(): LegendItem[] {
+    return [];
+  }
 
   private withStatus(status: PlanFilter): PlanKpi[] {
     const unit = this.unit() || undefined;

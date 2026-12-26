@@ -1,5 +1,9 @@
 # BPMS – Frontend Status (as of 26/12/2026)
 
+🟢 One look for every target table (2026-12-26): the plan steps of both managers (`plan-grid`) and the transfer, adjust and request tables (`adjust-grid`) share the title bar with the legend, the year headings, the rate boxes, the "Đã chia" column (`split-state`: the number, then a tick or what is missing) and the filters (`plan-filters`). Numbers are typed over the whole cell; Enter and the arrows move along the column. Last year's result is grey, the running year's green. No initials in tables. `Chia đều` also in the department's plan.
+
+🟢 After a handover the manager is told which targets changed and which wait for the branch manager (2026-12-26).
+
 🟢 Department changes (2026-12-26). The employee file preview (`employee-preview`) lists who changes departments, from which day, and the targets their manager hands over, apart from the other rows and the rows that fail. On `/target-allocation/:year/transfer` the reason "Chuyển phòng" works: the card names the new department and the day, the note is filled in, only the months from that day on are offered, and the forecast runs up to it.
 
 🟢 Employee plan with someone who left (2026-12-26, `employee-plan.store.ts`, `employee-plan-cards`). Their numbers are locked, every split and clear goes past them and only shares out the rest, and the year can be sent again.
