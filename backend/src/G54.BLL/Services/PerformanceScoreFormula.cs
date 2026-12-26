@@ -4,17 +4,18 @@ using G54.DAL.Entities;
 namespace G54.BLL.Services;
 
 /// <summary>
-/// KPI score = achievement percent of the actual against the target (capped by the KPI maximum).
+/// KPI score = standard points x applied percent, the achievement of the actual against the target floored at 0 and
+/// capped by the KPI maximum (100 when a KPI without an incentive has none).
 /// Group score = mean of its scored parts (KPI leaves and sub-groups) weighted by their weight among siblings,
-/// normalised over the parts that have a score. Total score = sum of root group scores weighted by the profile.
+/// normalised over the parts that are not N/A. Total score = sum of root group scores weighted by the profile, null while
+/// a part or a group is missing its score.
 /// </summary>
 public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
 {
     /// <summary>Largest percent the achievement columns can store (numeric(10,4)).</summary>
     private const decimal MaxStoredPercent = 999999.9999m;
 
-    /// <summary>Achievement of a lower-is-better KPI whose actual is zero and that has no maximum.</summary>
-    private const decimal ZeroActualPercent = 100m;
+    private const decimal FullPercent = 100m;
 
     private static readonly decimal DefaultStandardPoints = new SystemParametersOptions().EvalStandardKpiPoints;
 
@@ -31,61 +32,52 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
             return new KpiScoreResult(null, null, null);
         }
 
-        if (input.Direction != KpiDirection.LowerBetter && threshold.Value <= 0m)
+        // A target of 0 has no ratio: N/A, except "no more than 0 cases", which a lower-is-better KPI can meet (P5X-02).
+        if (threshold.Value < 0m || (threshold.Value == 0m && input.Direction != KpiDirection.LowerBetter))
         {
             return new KpiScoreResult(null, null, null);
         }
 
-        if (input.Direction == KpiDirection.LowerBetter && threshold.Value < 0m)
-        {
-            return new KpiScoreResult(null, null, null);
-        }
+        // Points only exist for summed KPIs; an average or ratio is a real value, so it scores like a quality KPI.
+        var scoresPoints = input.AllowIncentive && input.AggregationType == KpiAggregationType.Sum
+            && input.Direction == KpiDirection.HigherBetter;
+        var baselinePoints = scoresPoints ? threshold.Value * input.BaseMultiplier : (decimal?)null;
+        var achievement = baselinePoints is > 0m
+            ? input.ActualValue / baselinePoints.Value * FullPercent
+            : AchievementPercent(input.Direction, rawActual.Value, threshold.Value);
 
-        var achievement = AchievementPercent(
-            input.Direction, input.Unit, rawActual.Value, threshold.Value, input.MaxAchievementPercent);
-        var rawPercent = Math.Min(Math.Max(achievement, 0m), MaxStoredPercent);
-        var cappedPercent = input.MaxAchievementPercent is { } cap ? Math.Min(rawPercent, cap) : rawPercent;
+        // The raw percent keeps its sign (P5X-05); only the applied percent is floored at 0 and capped.
+        var rawPercent = Math.Clamp(achievement, -MaxStoredPercent, MaxStoredPercent);
+        var cap = input.MaxAchievementPercent ?? (input.AllowIncentive ? null : FullPercent);
+        var appliedPercent = Math.Max(0m, cap.HasValue ? Math.Min(rawPercent, cap.Value) : rawPercent);
         var isBaselineMet = input.Direction switch
         {
             KpiDirection.HigherBetter => rawActual.Value >= threshold.Value,
             KpiDirection.LowerBetter => rawActual.Value <= threshold.Value,
-            _ => rawPercent >= ZeroActualPercent,
+            _ => rawPercent >= FullPercent,
         };
-
         var standardPoints = input.StandardPoints ?? DefaultStandardPoints;
-        // Points only exist for summed KPIs; an average or ratio is a real value, so it scores like a quality KPI.
-        if (input.AllowIncentive && input.AggregationType == KpiAggregationType.Sum)
-        {
-            // Transactions are points (raw x multiplier): the baseline is the target in points, the cap a share above
-            // it. The score is the capped points scaled so that reaching the baseline earns the standard points.
-            var rawPoints = Math.Max(input.ActualValue, 0m);
-            var baselinePoints = threshold.Value * input.BaseMultiplier;
-            var capPoints = input.MaxAchievementPercent is { } maxPct
-                ? baselinePoints * maxPct / ZeroActualPercent
-                : (decimal?)null;
-            var scoredPoints = capPoints.HasValue ? Math.Min(rawPoints, capPoints.Value) : rawPoints;
-            var componentScore = baselinePoints > 0m ? scoredPoints / baselinePoints * standardPoints : 0m;
-            var isIncentiveEligible = isBaselineMet && capPoints.HasValue && rawPoints >= capPoints.Value;
-            return new KpiScoreResult(rawPercent, cappedPercent, componentScore, isBaselineMet, isIncentiveEligible, capPoints, baselinePoints);
-        }
 
-        var nonIncentiveScore = isBaselineMet
-            ? standardPoints
-            : Math.Min(standardPoints, Math.Max(0m, rawPercent / ZeroActualPercent * standardPoints));
-        return new KpiScoreResult(rawPercent, cappedPercent, nonIncentiveScore, isBaselineMet, false, standardPoints);
+        return new KpiScoreResult(
+            rawPercent,
+            appliedPercent,
+            standardPoints * appliedPercent / FullPercent,
+            isBaselineMet,
+            scoresPoints && isBaselineMet && cap.HasValue && rawPercent >= cap.Value,
+            (baselinePoints ?? standardPoints) * cap / FullPercent,
+            baselinePoints);
     }
 
     public decimal? CalculateGroup(GroupScoreInput input) =>
-        EvaluationProfileTree.WeightedMean(input.Parts.Select(p => (p.WeightPercent, p.Score)));
-
-    public decimal? CalculateTotal(IReadOnlyList<GroupScoreEntry> groups)
-    {
-        var scored = groups.Where(g => g.ComponentScore.HasValue).ToList();
-
-        return scored.Count == 0
+        input.Parts.Any(p => p.IsMissing && p.WeightPercent > 0m)
             ? null
-            : scored.Sum(g => g.ComponentScore!.Value * g.WeightPercent / 100m);
-    }
+            : EvaluationProfileTree.WeightedMean(input.Parts.Select(p => (p.WeightPercent, p.Score)));
+
+    public decimal? CalculateTotal(IReadOnlyList<GroupScoreEntry> groups) =>
+        // A group without a score holds the total: its weight never moves to the others and it is not 0 (P5D-04).
+        groups.Count == 0 || groups.Any(g => g.WeightPercent > 0m && !g.ComponentScore.HasValue)
+            ? null
+            : groups.Sum(g => (g.ComponentScore ?? 0m) * g.WeightPercent / 100m);
 
     /// <summary>The value compared with the target: a ratio KPI divides by its denominator, others use the sum or mean.</summary>
     public static decimal? ResolveActual(
@@ -113,31 +105,14 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
         return unit.Trim() == "%" ? ratio * 100m : ratio;
     }
 
-    private static decimal? ResolveActual(KpiScoreInput input) =>
-        ResolveActual(input.AggregationType, input.Unit, input.ActualValue, input.ActualDenominator);
+    /// <summary>The target, or the baseline of a KPI that has no target. A target set to 0 stays 0 (P5X-02).</summary>
+    private static decimal? ResolveThreshold(KpiScoreInput input) => input.TargetValue ?? input.BaselineValue;
 
-    private static decimal? ResolveThreshold(KpiScoreInput input) =>
-        input.TargetValue is > 0m ? input.TargetValue : input.BaselineValue;
-
-    internal static decimal AchievementPercent(
-        KpiDirection direction, string unit, decimal actual, decimal threshold, decimal? maxAchievementPercent = null)
+    internal static decimal AchievementPercent(KpiDirection direction, decimal actual, decimal threshold) => direction switch
     {
-        switch (direction)
-        {
-            case KpiDirection.HigherBetter:
-                return actual / threshold * 100m;
-            case KpiDirection.LowerBetter:
-                var ceiling = maxAchievementPercent ?? ZeroActualPercent;
-                if (actual <= threshold)
-                {
-                    return ceiling;
-                }
-
-                return threshold == 0m || unit.Trim() == "%"
-                    ? ceiling - (actual - threshold)
-                    : threshold / actual * 100m;
-            default:
-                return 100m - Math.Abs(actual - threshold) / Math.Abs(threshold) * 100m;
-        }
-    }
+        KpiDirection.HigherBetter => actual / threshold * FullPercent,
+        // Meeting the limit is 100 whatever the maximum is; beyond it the share of the limit, in every unit.
+        KpiDirection.LowerBetter => actual <= threshold ? FullPercent : threshold / actual * FullPercent,
+        _ => FullPercent - Math.Abs(actual - threshold) / Math.Abs(threshold) * FullPercent,
+    };
 }

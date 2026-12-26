@@ -114,6 +114,14 @@ const detail = (
 });
 const DISMISS_REASON = 'Đã đối chiếu lại, chứng từ khớp với báo cáo.';
 
+const account = (permissions: string[]): AuthenticatedUser => ({
+  id: 'qa',
+  email: 'qa@bank.test',
+  fullName: 'QA',
+  roles: [],
+  permissions,
+});
+
 describe('QaQueueDetailComponent', () => {
   let http: HttpTestingController;
   let routeState: FakeRouteState;
@@ -143,7 +151,7 @@ describe('QaQueueDetailComponent', () => {
   beforeEach(async () => {
     const state = provideRouteState();
     routeState = state.fake;
-    user = signal<AuthenticatedUser | null>(null);
+    user = signal<AuthenticatedUser | null>(account(['quality_flag:dismiss', 'qa_sample:decide']));
     await TestBed.configureTestingModule({
       imports: [QaQueueDetailComponent],
       providers: [
@@ -182,6 +190,38 @@ describe('QaQueueDetailComponent', () => {
     expect(body).toContain('IMP-1024.xlsx');
     expect(body).toContain('Số liệu không khớp chứng từ gốc.');
     expect(fixture.nativeElement.querySelector('#qaComment')).not.toBeNull();
+  });
+
+  for (const kind of ['FLAG', 'SAMPLE'] as const) {
+    it(`shows a pending ${kind} read-only to a user who may only view the queue`, () => {
+      user.set(account(['quality_flag:read', 'qa_sample:read']));
+      const body = detail();
+      const fixture = open(kind, 'f1', { ...body, item: { ...body.item, kind } });
+
+      expect(text(fixture)).toContain('QA-0331');
+      expect(fixture.nativeElement.querySelector('.decision-box')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.decision-footer')).toBeNull();
+    });
+  }
+
+  const metrics = '<!-- METRICS_JSON: [{"KpiDefinitionId":"k1","Value":1}] -->';
+
+  it('hides the KPI metrics stored inside the submission comments', () => {
+    const body = detail();
+    const versions = body.versions.map((v) => ({ ...v, comment: metrics }));
+    const written = open(
+      'FLAG',
+      'f1',
+      detail({ submissionComment: `Đã giao thẻ.\n\n${metrics}`, versions }),
+    );
+    expect(text(written)).toContain('Đã giao thẻ.');
+    expect(text(written)).not.toContain('METRICS_JSON');
+    expect(written.nativeElement.querySelector('.version-item .version-comment')).toBeNull();
+  });
+
+  it('drops the comment row when the submission holds nothing but KPI metrics', () => {
+    const empty = open('FLAG', 'f1', detail({ submissionComment: metrics }));
+    expect(text(empty)).not.toContain('Ghi chú của người nộp');
   });
 
   it('says so when the work has no transaction codes or evidence', () => {

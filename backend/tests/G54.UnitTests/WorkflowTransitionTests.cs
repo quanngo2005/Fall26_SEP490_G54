@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
@@ -491,7 +492,7 @@ public sealed class WorkflowTransitionTests
             NullLogger<WorkService>.Instance,
             new FixedTime(Now),
             new FakePermissionService(null, FakePermissionService.WorkCreate("All")),
-            new RecordingNotifier());
+            new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
         public ResultSubmissionService Submissions()
         {

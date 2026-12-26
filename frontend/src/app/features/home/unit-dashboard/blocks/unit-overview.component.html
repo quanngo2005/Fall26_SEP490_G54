@@ -1,0 +1,86 @@
+@if (state.data(); as data) {
+  @let overview = data.overview;
+  <section class="overview" [attr.aria-label]="localization.salesDashboard.overview">
+    <div class="panel metric">
+      @if (state.selectedKpi(); as kpi) {
+        <app-ui-select
+          size="sm"
+          [options]="kpiOptions()"
+          [value]="kpi.kpiId"
+          [ariaLabel]="localization.unitDashboard.chooseKpi"
+          (valueChange)="state.selectKpi($event)"
+        />
+        <div class="values">
+          <strong>{{headline(kpi)}}</strong>
+          <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+        </div>
+        @if (kpi.actual === null) {
+          <small>{{kpi.statusReason
+              ? localization.salesDashboard.statusReason[kpi.statusReason]
+              : localization.salesDashboard.status[kpi.status]}}</small>
+        } @else {
+          <small>{{amount(kpi.actual, kpi.unit)}} / {{targetText(kpi, kpi.target)}}</small>
+        }
+        <small>{{pace(data, kpi)}}</small>
+      } @else {
+        <span>{{localization.salesDashboard.emptyKpis}}</span>
+      }
+    </div>
+    <button class="panel metric" type="button" (click)="jumped.emit('RISK')">
+      <span>{{data.period.isEnded
+          ? localization.salesDashboard.riskCardEnded
+          : localization.salesDashboard.riskCard}}</span>
+      @if (overview.evaluatedKpiCount) {
+        <strong
+          >{{number(overview.atRiskKpiCount)}}
+          <small>{{message('ofKpis', { count: number(overview.evaluatedKpiCount) })}}</small></strong
+        >
+        @if (!data.period.isEnded) {
+          <small>{{overview.slowKpiCount
+              ? message('slowCount', { count: number(overview.slowKpiCount) })
+              : localization.salesDashboard.noSlow}}</small>
+        }
+      } @else {
+        <small>{{localization.salesDashboard.notEnoughData}}</small>
+      }
+      <small>{{message('kpiScope', {
+          noData: number(overview.noDataKpiCount),
+          unassigned: number(overview.noTargetKpiCount),
+          unclassified: number(overview.unclassifiedKpiCount),
+        })}}</small>
+    </button>
+    <button class="panel metric" type="button" (click)="jumped.emit('CHILDREN')">
+      <span>{{state.isBranch()
+          ? localization.unitDashboard.unitSupport
+          : localization.unitDashboard.peopleSupport}}</span>
+      <strong
+        >{{number(overview.childrenNeedingSupport)}}
+        <small>{{unitMessage(state.isBranch() ? 'ofUnits' : 'ofPeople', {
+            count: number(overview.childCount),
+          })}}</small></strong
+      >
+      <small>{{unitMessage('atLeastOne', { risk: riskWord(data) })}}</small>
+    </button>
+    <button
+      class="panel metric"
+      [class.alert]="overdueCount() > 0"
+      type="button"
+      (click)="jumped.emit('QUEUES')"
+    >
+      <span>{{state.isBranch()
+          ? localization.unitDashboard.branchQueues
+          : localization.unitDashboard.departmentQueues}}</span>
+      @if (waitingCount() === null) {
+        <small>{{queues().kind === 'error'
+            ? localization.unitDashboard.blockError
+            : localization.unitDashboard.blockLoading}}</small>
+      } @else {
+        <strong>{{number(waitingCount())}}</strong>
+        @if (overdueCount()) {
+          <small class="danger">{{unitMessage('overdueWorks', { count: number(overdueCount()) })}}</small>
+        }
+        <small>{{localization.unitDashboard.queueNow}}</small>
+      }
+    </button>
+  </section>
+}

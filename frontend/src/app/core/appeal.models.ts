@@ -122,6 +122,8 @@ export interface AppealListItem {
   dmNote: string | null;
   resolvedByEmployeeName: string | null;
   note: string | null;
+  /** Decided after the period locked; the locked score stays as it is (EVALUATION_LIFECYCLE_CONTRACT §6). */
+  isPostLockException?: boolean;
 }
 
 export interface AppealDetail {
@@ -165,6 +167,7 @@ export interface AppealDetail {
   canQaDecide: boolean;
   canBmAct: boolean;
   workKpis?: AppealWorkKpi[];
+  isPostLockException?: boolean;
 }
 
 export interface AppealFilter {

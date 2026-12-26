@@ -28,6 +28,8 @@ public sealed class CreateEmployeeDto
 
     public Guid? ManagerId { get; set; }
 
+    public DateOnly? HireDate { get; set; }
+
     /// <summary>Optional UPPER_SNAKE status (ACTIVE, INACTIVE, ON_LEAVE, TERMINATED); defaults to ACTIVE.</summary>
     public string? Status { get; set; }
 }

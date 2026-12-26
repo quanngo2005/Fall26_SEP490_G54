@@ -81,6 +81,11 @@
             <span>{{localization.myEvaluation.staticLockedBanner}}</span>
           </div>
         }
+        @if (evalData.isUnpublishedAtLock) {
+          <div class="alert-banner" role="status">
+            <span>{{localization.evaluations.lifecycle.unpublishedAtLockNotice}}</span>
+          </div>
+        }
         @if (appealToast(); as toast) {
           <div class="alert-banner success" role="status">
             <span>{{toast}}</span>

@@ -1,0 +1,31 @@
+<fieldset>
+  <legend>{{localization.dataImport.coverageTitle}}</legend>
+  <label>
+    <span>{{localization.dataImport.coverageThrough}}</span>
+    <input
+      type="date"
+      name="dataCompleteThrough"
+      [ngModel]="through()"
+      (ngModelChange)="through.set($event ?? ''); changed()"
+    />
+  </label>
+  <label>
+    <span>{{localization.dataImport.coverageUnit}}</span>
+    <select
+      name="coveredDepartmentId"
+      [ngModel]="departmentId()"
+      (ngModelChange)="departmentId.set($event); changed()"
+    >
+      <option value="">{{localization.dataImport.coverageNone}}</option>
+      @for (department of departments(); track department.id) {
+        <option [value]="department.id">{{department.code}} · {{department.name}}</option>
+      }
+    </select>
+  </label>
+  <p>{{localization.dataImport.coverageHint}}</p>
+  @if (failed()) {
+    <p class="field-error" role="alert">{{localization.dataImport.coverageUnitsFailed}}</p>
+  } @else if (incomplete()) {
+    <p class="field-error" role="alert">{{localization.dataImport.coverageIncomplete}}</p>
+  }
+</fieldset>

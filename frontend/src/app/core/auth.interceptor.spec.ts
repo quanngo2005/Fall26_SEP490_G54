@@ -59,6 +59,8 @@ describe('authInterceptor', () => {
 
   for (const path of [
     '/qa-queue',
+    '/unit-dashboards/me',
+    '/unit-dashboards/11111111-1111-1111-1111-111111111111/trend',
     '/qa-dashboard',
     '/qa-dashboard/filters',
     '/qa-queue/FLAG/f1',
@@ -77,6 +79,25 @@ describe('authInterceptor', () => {
         JSON.stringify({ ...refreshedSession, accessToken: 'live-access-token' }),
       );
       client.get(`${environment.apiUrl}${path}`).subscribe({ error: () => undefined });
+
+      const request = http.expectOne(`${environment.apiUrl}${path}`);
+      expect(request.request.headers.get('Authorization')).toBe('Bearer live-access-token');
+      request.flush({});
+    });
+  }
+
+  for (const path of [
+    '/customer-cif-events',
+    '/customer-cif-events/credits/c1/reversal',
+    '/verified-results',
+    '/verified-results/r1/adjustments',
+  ]) {
+    it(`sends the bearer token to the credit and ledger endpoint ${path}`, () => {
+      localStorage.setItem(
+        'g54.auth.session',
+        JSON.stringify({ ...refreshedSession, accessToken: 'live-access-token' }),
+      );
+      client.post(`${environment.apiUrl}${path}`, {}).subscribe({ error: () => undefined });
 
       const request = http.expectOne(`${environment.apiUrl}${path}`);
       expect(request.request.headers.get('Authorization')).toBe('Bearer live-access-token');

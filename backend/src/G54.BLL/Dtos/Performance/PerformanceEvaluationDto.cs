@@ -1,3 +1,5 @@
+using G54.BLL.Dtos.Evaluation;
+
 namespace G54.BLL.Dtos.Performance;
 
 /// <summary>
@@ -13,4 +15,5 @@ public sealed record PerformanceEvaluationDto(
     string Status,
     DateTimeOffset? CalculatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<PerformanceGroupContributionDto> Groups);
+    IReadOnlyList<PerformanceGroupContributionDto> Groups,
+    IReadOnlyList<ScoreBlockerDto> Blockers);

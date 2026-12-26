@@ -46,6 +46,9 @@
               <span class="status-badge" [class]="'status-' + a.status.toLowerCase()">
                 {{localization.appeals.status[a.status]}}
               </span>
+              @if (a.isPostLockException) {
+                <span class="status-badge">{{localization.evaluations.lifecycle.postLockException}}</span>
+              }
               <span class="sla-tag">{{a.evaluationPeriodName}}</span>
             </div>
             <div class="header-right-actions">

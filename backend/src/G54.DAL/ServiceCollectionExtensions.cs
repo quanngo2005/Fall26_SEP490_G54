@@ -59,6 +59,7 @@ public static class ServiceCollectionExtensions
             // ever hang off primary rows, so their required navigations are not cut by the filter.
             .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning))
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
+        services.TryAddSingleton(new SeedDataOptions());
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IWorkRepository, WorkRepository>();

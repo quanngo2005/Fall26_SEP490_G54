@@ -44,7 +44,9 @@ public sealed record DepartmentGroupKpiDto(
     decimal? AchievementPercent,
     decimal? PreviousAchievementPercent,
     decimal? AchievementChange,
-    decimal? CampaignActualValue);
+    decimal? CampaignActualValue,
+    int UnattributedActualCount = 0,
+    string? BalanceStatus = null);
 
 /// <summary>KPIs under one root node of the evaluation profiles; <c>Name</c> is null for KPIs under no root.</summary>
 public sealed record DepartmentKpiGroupDto(

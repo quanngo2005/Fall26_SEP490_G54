@@ -1,0 +1,12 @@
+@use '../unit-rows';
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}

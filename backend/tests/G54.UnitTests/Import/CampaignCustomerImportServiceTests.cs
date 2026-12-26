@@ -54,7 +54,8 @@ public sealed class CampaignCustomerImportServiceTests
             new UnitOfWork(db),
             db,
             new ClosedXmlSheetReader(),
-            Options.Create(new SystemParametersOptions()));
+            Options.Create(new SystemParametersOptions()),
+            CampaignTestAccess.All(db));
         return (db, service, campaign.Id);
     }
 
@@ -104,7 +105,7 @@ public sealed class CampaignCustomerImportServiceTests
             Workbook(
                 ("CIF-001", "Trần Văn An", "0901234567", "Khách VIP"),
                 ("CIF-002", "Nguyễn Thị Bình", "", "")),
-            CancellationToken.None);
+            Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(2, preview.Summary.TotalRows);
         Assert.Equal(2, preview.Summary.Valid);
@@ -146,7 +147,7 @@ public sealed class CampaignCustomerImportServiceTests
             Workbook(
                 ("", "Thiếu CIF", "", ""),
                 ("CIF-010", "", "", "")),
-            CancellationToken.None);
+            Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(2, preview.Summary.Invalid);
         Assert.Contains(preview.Rows[0].Errors, e => e.Column == "Customer CIF*" && e.Code == ErrorCodes.RequiredField);
@@ -162,7 +163,7 @@ public sealed class CampaignCustomerImportServiceTests
         var (_, service, campaignId) = Create();
 
         var preview = await service.PreviewAsync(
-            campaignId, "f.xlsx", Workbook(("CIF-020", "Khách hàng", phone, "")), CancellationToken.None);
+            campaignId, "f.xlsx", Workbook(("CIF-020", "Khách hàng", phone, "")), Guid.NewGuid(), CancellationToken.None);
 
         Assert.Contains(preview.Rows[0].Errors, e => e.Column == "Số điện thoại" && e.Code == ErrorCodes.DataImportInvalidValue);
     }
@@ -178,7 +179,7 @@ public sealed class CampaignCustomerImportServiceTests
             Workbook(
                 ("CIF-030", "Khách hàng A", "", ""),
                 ("cif-030", "Khách hàng B", "", "")),
-            CancellationToken.None);
+            Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(1, preview.Summary.Valid);
         Assert.Equal(1, preview.Summary.Invalid);
@@ -231,7 +232,7 @@ public sealed class CampaignCustomerImportServiceTests
         var (_, service, campaignId) = Create(status);
 
         var exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => service.PreviewAsync(campaignId, "f.xlsx", Workbook(("CIF-050", "Khách hàng", "", "")), CancellationToken.None));
+            () => service.PreviewAsync(campaignId, "f.xlsx", Workbook(("CIF-050", "Khách hàng", "", "")), Guid.NewGuid(), CancellationToken.None));
 
         Assert.Equal(ErrorCodes.CampaignNotRunning, exception.ErrorCode);
     }
@@ -242,7 +243,7 @@ public sealed class CampaignCustomerImportServiceTests
         var (_, service, _) = Create();
 
         await Assert.ThrowsAsync<NotFoundException>(
-            () => service.PreviewAsync(Guid.NewGuid(), "f.xlsx", Workbook(("CIF-060", "Khách hàng", "", "")), CancellationToken.None));
+            () => service.PreviewAsync(Guid.NewGuid(), "f.xlsx", Workbook(("CIF-060", "Khách hàng", "", "")), Guid.NewGuid(), CancellationToken.None));
     }
 
     [Fact]

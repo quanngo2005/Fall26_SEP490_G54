@@ -26,8 +26,9 @@ public sealed class PerformanceEvaluationServiceTests
         using var world = await World.CreateAsync();
         world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 40m, null, Day10);
+        world.ConfirmZero();
         await world.SaveAsync();
-        // SUM (share 50) scores 40; AVG and RATIO have no data and count as 0, so the group is 40 x 50% = 20 and the
+        // SUM (share 50) scores 40; AVG and RATIO are a confirmed 0, so the group is 40 x 50% = 20 and the
         // weighted score 20 x 70% = 14. The score comes only from the actual progress.
         Assert.Equal(14m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
         Assert.Equal(14m, (await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id)).TotalScore);
@@ -40,18 +41,19 @@ public sealed class PerformanceEvaluationServiceTests
         var target = world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 10m, null, Day10);
         var latest = world.AddProgress(world.KpiSum, 30m, null, Day11);
+        world.ConfirmZero();
         await world.SaveAsync();
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
-        // SUM scores 40 (share 50); AVG and RATIO have no data and count as 0: group 20, total 20 x 70% = 14.
+        // SUM scores 40 (share 50); AVG and RATIO are a confirmed 0: group 20, total 20 x 70% = 14.
         Assert.Equal(14m, dto.TotalScore);
         Assert.Equal("CALCULATED", dto.Status);
         Assert.Equal(Now, dto.CalculatedAt);
         var group = Assert.Single(dto.Groups);
         Assert.Equal(70m, group.WeightPercent);
         Assert.Equal(20m, group.ComponentScore);
-        var kpi = Assert.Single(group.Kpis);
+        var kpi = Assert.Single(group.Kpis, k => k.KpiCode == "SUM");
         Assert.Equal(world.KpiSum.Id, kpi.KpiDefinitionId);
         Assert.Equal(target.Id, kpi.TargetAssignmentId);
         Assert.Equal(100m, kpi.TargetValue);
@@ -62,7 +64,7 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Equal(40m, kpi.AchievementPercentCapped);
         Assert.Equal(40.0m, kpi.ComponentScore);
 
-        var row = await world.Db.PerformanceContributions.AsNoTracking().SingleAsync();
+        var row = await world.Db.PerformanceContributions.AsNoTracking().SingleAsync(c => c.Id == kpi.ContributionId);
         Assert.Equal(kpi.ContributionId, row.Id);
         Assert.Equal(latest.Id, row.ActualProgressId);
         Assert.Equal(50m, row.WeightSnapshot);
@@ -214,14 +216,15 @@ public sealed class PerformanceEvaluationServiceTests
         world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 10m, null, Day10);
         world.AddProgress(world.KpiSum, 20m, null, Day11);
+        world.ConfirmZero();
         await world.SaveAsync();
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
-        var kpi = Assert.Single(Assert.Single(dto.Groups).Kpis);
+        var kpi = Assert.Single(Assert.Single(dto.Groups).Kpis, k => k.KpiCode == "SUM");
         Assert.Equal(30m, kpi.ActualValue);
         Assert.Equal(30m, kpi.AchievementPercentRaw);
-        // SUM scores 30 (share 50); AVG and RATIO have no data and count as 0: group 15, times the root weight 70%.
+        // SUM scores 30 (share 50); AVG and RATIO are a confirmed 0: group 15, times the root weight 70%.
         Assert.Equal(10.5m, dto.TotalScore);
     }
 
@@ -241,8 +244,9 @@ public sealed class PerformanceEvaluationServiceTests
         var kpi = Assert.Single(Assert.Single(dto.Groups).Kpis);
         Assert.Equal(10m, kpi.ActualValue);
         Assert.Equal(valid.Value, kpi.WeightedActualValue);
-        Assert.Equal(100m, kpi.AchievementPercentRaw);
-        Assert.Equal(100m, kpi.ComponentScore);
+        // P5X-06: the plan is worth the approved base multiplier (1), so 15 points against 10 is 150%.
+        Assert.Equal(150m, kpi.AchievementPercentRaw);
+        Assert.Equal(150m, kpi.ComponentScore);
         Assert.Equal(15m, (await world.Db.PerformanceContributions.AsNoTracking().SingleAsync()).WeightedActualValue);
     }
 
@@ -282,13 +286,14 @@ public sealed class PerformanceEvaluationServiceTests
     [Fact]
     public async Task Calculate_WeightsTheKpisOfAGroupByTheirShare()
     {
-        // SUM (50) scores 50 and AVG (30) scores 100; RATIO (20) has no data and counts as 0 with its share kept:
+        // SUM (50) scores 50 and AVG (30) scores 100; RATIO (20) is a confirmed 0 and keeps its share:
         // (50 x 50 + 100 x 30 + 0 x 20) / 100 = 55 (the plain mean would be 50).
         using var world = await World.CreateAsync();
         world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddTarget(world.KpiAvg, 10m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 50m, null, Day10);
         world.AddProgress(world.KpiAvg, 10m, null, Day10);
+        world.ConfirmZero(world.KpiRatio);
         await world.SaveAsync();
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
@@ -299,9 +304,9 @@ public sealed class PerformanceEvaluationServiceTests
     }
 
     [Fact]
-    public async Task Calculate_AKpiWithoutATargetCountsAsZeroAndKeepsItsShare()
+    public async Task Calculate_AKpiWithoutATargetHoldsTheGroupInsteadOfCountingAsZero()
     {
-        // Only SUM (share 50) has a target and scores 50; AVG and RATIO count as 0, so SUM carries 50% of the group.
+        // Only SUM (share 50) has a target and scores 50; AVG and RATIO hold the group (P5D-04).
         using var world = await World.CreateAsync();
         world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 50m, null, Day10);
@@ -309,7 +314,9 @@ public sealed class PerformanceEvaluationServiceTests
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
-        Assert.Equal(25m, Assert.Single(dto.Groups).ComponentScore);
+        Assert.Null(Assert.Single(dto.Groups).ComponentScore);
+        Assert.Null(dto.TotalScore);
+        Assert.Equal(["AVG", "RATIO"], dto.Blockers!.Select(b => b.KpiCode).Order());
         Assert.Single(Assert.Single(dto.Groups).Kpis); // only the scored KPI has a detail row
     }
 
@@ -407,6 +414,7 @@ public sealed class PerformanceEvaluationServiceTests
         using var world = await World.CreateAsync();
         world.AddTarget(world.KpiSum, 100m, employeeLevel: false, version: 1);
         world.AddProgress(world.KpiSum, 10m, null, Day10);
+        world.ConfirmZero();
         await world.SaveAsync();
         var formula = new FakeScoreFormula(
             new KpiScoreResult(12.34565m, 12.34555m, 1.00005m),
@@ -420,7 +428,8 @@ public sealed class PerformanceEvaluationServiceTests
         Assert.Equal(Now, dto.CalculatedAt);
         var group = Assert.Single(dto.Groups);
         Assert.Equal(2.0002m, group.ComponentScore);
-        var kpi = Assert.Single(group.Kpis);
+        var kpi = Assert.Single(group.Kpis, k => k.KpiCode == "SUM");
+        Assert.Equal(70m, Assert.Single(Assert.Single(formula.TotalInputs)).WeightPercent);
         Assert.Equal(12.3456m, kpi.AchievementPercentRaw);
         Assert.Equal(12.3456m, kpi.AchievementPercentCapped);
         Assert.Equal(1.0000m, kpi.ComponentScore);
@@ -455,14 +464,13 @@ public sealed class PerformanceEvaluationServiceTests
         // The group holds SUM (50), AVG (30) and RATIO (20); only RATIO has a target and data, so only it has a score.
         Assert.Equal([50m, 30m, 20m], groupInput.Parts.Select(p => p.WeightPercent).ToArray());
         Assert.Single(groupInput.Parts, p => p.WeightPercent == 20m);
-        var total = Assert.Single(formula.TotalInputs);
-        Assert.Equal(70m, Assert.Single(total).WeightPercent);
+        Assert.Equal([true, true, false], groupInput.Parts.Select(p => p.IsMissing).ToArray());
+        Assert.Empty(formula.TotalInputs); // P5D-04: SUM and AVG are missing, so there is no total to ask for
     }
 
     [Fact]
     public async Task Calculate_WhenTotalIsNull_ClearsTheStaleScore()
     {
-        // The scoring rule never gives a null total for a profile with a root group, so a stub formula forces one.
         using var world = await World.CreateAsync();
         world.Evaluation.Status = PerformanceEvaluationStatus.Calculated;
         world.Evaluation.TotalScore = 50m;
@@ -478,15 +486,16 @@ public sealed class PerformanceEvaluationServiceTests
     }
 
     [Fact]
-    public async Task Calculate_WithNoDataStill_ScoresZeroInsteadOfClearingTheScore()
+    public async Task Calculate_WithNoData_StaysADraftWithoutAScore()
     {
         using var world = await World.CreateAsync();
 
         var dto = await world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
-        Assert.Equal(0m, dto.TotalScore);
-        Assert.Equal("CALCULATED", dto.Status);
-        Assert.Equal(0m, Assert.Single(dto.Groups).ComponentScore);
+        Assert.Null(dto.TotalScore);
+        Assert.Equal("DRAFT", dto.Status);
+        Assert.Null(Assert.Single(dto.Groups).ComponentScore);
+        Assert.Equal(3, dto.Blockers!.Count);
         Assert.Empty(Assert.Single(dto.Groups).Kpis);
     }
 
@@ -496,8 +505,9 @@ public sealed class PerformanceEvaluationServiceTests
         using var world = await World.CreateAsync();
         world.Evaluation.Status = PerformanceEvaluationStatus.Calculated;
         world.Evaluation.TotalScore = 50m;
+        world.ConfirmZero(world.KpiSum, world.KpiAvg, world.KpiRatio);
         await world.SaveAsync();
-        var formula = new FakeScoreFormula(new KpiScoreResult(null, null, null), null, 75m);
+        var formula = new FakeScoreFormula(new KpiScoreResult(null, null, null), 75m, 75m);
 
         var dto = await world.Service(formula).CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id);
 
@@ -549,7 +559,7 @@ public sealed class PerformanceEvaluationServiceTests
         var ex = await Assert.ThrowsAsync<ConflictException>(
             () => world.Service().CalculateAsync(world.ManagerAccount.Id, world.Evaluation.Id));
 
-        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, ex.ErrorCode);
+        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
     }
 
     [Theory]
@@ -743,6 +753,7 @@ public sealed class PerformanceEvaluationServiceTests
                 Version = 1,
                 EffectiveFrom = PeriodStart,
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
                 UpdatedAt = Now,
             };
             db.EvaluationProfiles.Add(profile);
@@ -910,6 +921,19 @@ public sealed class PerformanceEvaluationServiceTests
             };
             Db.ActualProgresses.Add(progress);
             return progress;
+        }
+
+        /// <summary>
+        /// Gives the KPIs (AVG and RATIO by default) a target and a recorded actual of 0: a real zero, not a gap (P5X-03).
+        /// </summary>
+        public void ConfirmZero(params KpiDefinition[] kpis)
+        {
+            KpiRatio.Direction = KpiDirection.HigherBetter; // 0 on a lower-is-better KPI would be the best result
+            foreach (var kpi in kpis.Length == 0 ? [KpiAvg, KpiRatio] : kpis)
+            {
+                AddTarget(kpi, 100m, employeeLevel: false, version: 1);
+                AddProgress(kpi, 0m, kpi == KpiRatio ? 10m : null, Day10);
+            }
         }
 
         /// <summary>Records a verified result that fed the progress row with its real amount and its multiplied value.</summary>

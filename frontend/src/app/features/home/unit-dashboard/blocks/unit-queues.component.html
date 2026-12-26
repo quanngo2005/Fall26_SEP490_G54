@@ -1,0 +1,28 @@
+<section class="panel" aria-labelledby="unit-queues-title">
+  <div class="panel-header">
+    <h2 id="unit-queues-title">
+      {{state.isBranch()
+          ? localization.unitDashboard.branchQueues
+          : localization.unitDashboard.departmentQueues}}
+    </h2>
+    <span class="muted">{{localization.salesDashboard.now}}</span>
+  </div>
+  <app-unit-block-status [load]="load()" (retry)="retry.emit()" />
+  @for (group of groups(); track $index) {
+    <h3>{{group.title}}</h3>
+    <ul>
+      @for (queue of group.queues; track queue.key) {
+        <li>
+          <div>
+            @if (queue.count) {
+              <a [routerLink]="links[queue.key].path" [queryParams]="links[queue.key].query">{{localization.unitDashboard.queue[queue.key]}}</a>
+            } @else {
+              {{localization.unitDashboard.queue[queue.key]}}
+            }
+          </div>
+          <span class="count" [class.danger]="queue.key === 'overdue' && queue.count > 0">{{number(queue.count)}}</span>
+        </li>
+      }
+    </ul>
+  }
+</section>

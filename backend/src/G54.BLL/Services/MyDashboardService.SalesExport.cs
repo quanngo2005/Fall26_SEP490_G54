@@ -10,13 +10,14 @@ public sealed partial class MyDashboardService
     [
         "Mã KPI", "KPI", "Đơn vị", "Chiều", "Chỉ tiêu", "Thực đạt", "Tỷ lệ đạt (%)", "Khoảng cách đến ngưỡng", "Cần đạt/ngày",
         "Số lượt", "Trạng thái", "Tạm tính", "Chờ duyệt (hồ sơ)", "Chờ duyệt (giá trị)", "Bị trả lại (hồ sơ)",
-        "Bị trả lại (giá trị)",
+        "Bị trả lại (giá trị)", "Thực đạt đến ngày chốt", "Kỳ vọng đến ngày chốt", "Bám kế hoạch (%)", "Lý do chưa phân loại",
+        "Ít mẫu", "Dự báo cuối kỳ", "Lý do chưa dự báo",
     ];
 
     private static readonly string?[] SalesKpiFormats =
     [
         null, null, null, null, "#,##0.##", "#,##0.##", "0.00", "#,##0.##", "#,##0.##", "#,##0", null, null, "#,##0",
-        "#,##0.##", "#,##0", "#,##0.##",
+        "#,##0.##", "#,##0", "#,##0.##", "#,##0.##", "#,##0.##", "0.00", null, null, "#,##0.##", null,
     ];
 
     public async Task<MySalesExportDto> ExportSalesAsync(
@@ -26,7 +27,7 @@ public sealed partial class MyDashboardService
         var dashboard = await GetSalesAsync(accountId, periodId, cancellationToken);
         var subtitle = string.Create(CultureInfo.InvariantCulture,
             $"{dashboard.Employee.FullName} · {dashboard.Employee.DepartmentName} · Kỳ {dashboard.Period.Code} · " +
-            $"Dữ liệu giao dịch đến {Format(dashboard.DataDate)} · Đánh giá dịch vụ đến {Format(dashboard.QualityDate)} · " +
+            $"Giao dịch đủ đến {Format(dashboard.DataDate)} · Đánh giá dịch vụ đủ đến {Format(dashboard.QualityDate)} · " +
             $"Xuất lúc {time.GetUtcNow():yyyy-MM-dd HH:mm} UTC");
 
         using var workbook = ExcelExportHelper.CreateWorkbook();
@@ -36,11 +37,12 @@ public sealed partial class MyDashboardService
             {
                 k.Code, k.Name, k.Unit, k.Direction, k.Target, k.Actual, k.AchievementRate, k.Gap, k.RequiredDailyPace,
                 k.SampleCount, k.Status, k.IsPartial ? "Có" : "Không", k.PendingCount, k.PendingValue, k.ReturnedCount,
-                k.ReturnedValue,
+                k.ReturnedValue, k.ClosedActual, k.Expected, k.AdherenceRate, k.StatusReason, k.IsLowSample ? "Có" : "Không",
+                k.Forecast?.Value, k.Forecast?.Reason,
             }).ToArray();
             var scopeSubtitle = string.Create(CultureInfo.InvariantCulture,
                 $"{subtitle} · {Format(scope.StartDate)} – {Format(scope.EndDate)} · " +
-                $"Ngày làm việc {scope.ElapsedWorkingDays}/{scope.TotalWorkingDays}, " +
+                $"Ngày làm việc đã chốt {scope.ElapsedWorkingDays}/{scope.TotalWorkingDays}, " +
                 $"kỳ vọng {(scope.ExpectedRate.HasValue ? scope.ExpectedRate.Value.ToString("0.##", CultureInfo.InvariantCulture) + "%" : "—")}");
             ExcelExportHelper.WriteTable(workbook.AddWorksheet(SalesScopeSheet(scope.Scope)),
                 $"KPI cá nhân · {SalesScopeSheet(scope.Scope)}", scopeSubtitle, SalesKpiHeader, rows, SalesKpiFormats);

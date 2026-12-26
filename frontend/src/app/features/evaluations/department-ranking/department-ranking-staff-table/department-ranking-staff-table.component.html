@@ -29,7 +29,9 @@
     <tbody>
       @for (item of rows(); track item.row.employeeId) {
         <tr>
-          <td class="stt-col font-mono">{{item.row.rank}}</td>
+          <td class="stt-col font-mono" [title]="item.row.rankExclusionReason ?? ''">
+            {{item.row.rank ?? emptyValue}}
+          </td>
           <td class="id-col font-mono">{{item.row.employeeCode}}</td>
           <td class="name-col">
             <button
@@ -69,6 +71,15 @@
               @default {
                 <app-status-badge tone="neutral">{{localization.evaluationForm.statusNotStarted}}</app-status-badge>
               }
+            }
+            @if (item.row.isStale) {
+              <app-status-badge tone="warning">{{localization.evaluations.lifecycle.flagStale}}</app-status-badge>
+            }
+            @if (item.row.isCalibrationOutdated) {
+              <app-status-badge tone="warning">{{localization.evaluations.lifecycle.flagCalibrationOutdated}}</app-status-badge>
+            }
+            @if (item.row.isUnpublishedAtLock) {
+              <app-status-badge tone="neutral">{{localization.evaluations.lifecycle.flagUnpublishedAtLock}}</app-status-badge>
             }
           </td>
           <td class="num-col target-col">
@@ -265,10 +276,11 @@
                   [attr.aria-label]="localization.evaluations.departmentRanking.colFinalTier"
                   (change)="onTierSelected(item.row, $event)"
                 >
-                  @for (tier of tierOptions; track tier) {
+                  @for (tier of tierOptionsFor(item); track tier) {
                     <option
                       [value]="tier"
                       [selected]="tier === item.finalTier"
+                      [disabled]="!isTierAllowed(item.row, tier)"
                       [title]="isTierLocked(item.row, tier) ? focusGateTooltip(item.row) : ''"
                     >
                       {{tier}}
@@ -283,7 +295,11 @@
                 item.row.evaluationStatus !== 'DRAFT' &&
                 item.row.evaluationStatus !== 'DISPUTED'
               ) {
-                <span class="tier-badge" [ngClass]="tierClass(item.row.finalTier)">
+                <span
+                  class="tier-badge"
+                  [ngClass]="tierClass(item.row.finalTier)"
+                  [title]="tierExplanation(item.row)"
+                >
                   {{item.row.finalTier}}
                 </span>
               } @else {

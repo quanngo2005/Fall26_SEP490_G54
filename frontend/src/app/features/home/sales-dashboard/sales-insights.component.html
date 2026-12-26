@@ -65,7 +65,11 @@
       >
       <span
         ><i class="current" aria-hidden="true"></i>{{localization.salesDashboard.currentMonth}} ·
-        {{message('cumulativeTo', { date: date(data.dataDate) })}}</span
+        {{message('cumulativeTo', {
+            date: date(
+              data.systemDate < data.period.endDate ? data.systemDate : data.period.endDate
+            ),
+          })}}</span
       >
       <span
         ><i class="reference-key" aria-hidden="true"></i

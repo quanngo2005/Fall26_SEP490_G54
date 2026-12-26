@@ -13,6 +13,9 @@ public static class RankingFormulaEvaluator
     public const int MaxFormulaLength = 500;
     public const int MaxAstDepth = 10;
 
+    /// <summary>The precision a score is stored with. Thresholds are compared at this precision, never after display rounding (P5D-02).</summary>
+    public const int ScoreDecimals = 4;
+
     private static readonly HashSet<string> AllowedVariables =
         new(RankingRuleCatalog.FormulaVariables, StringComparer.OrdinalIgnoreCase);
 
@@ -56,25 +59,25 @@ public static class RankingFormulaEvaluator
         if (string.IsNullOrWhiteSpace(formula)
             || string.Equals(formula.Trim(), "TotalScore", StringComparison.OrdinalIgnoreCase))
         {
-            return Math.Round(fallbackTotalScore, 2, MidpointRounding.AwayFromZero);
+            return Math.Round(fallbackTotalScore, ScoreDecimals, MidpointRounding.AwayFromZero);
         }
 
         var errors = new List<string>();
         var tokens = Tokenize(formula, errors);
         if (errors.Count > 0)
         {
-            return Math.Round(fallbackTotalScore, 2, MidpointRounding.AwayFromZero);
+            return Math.Round(fallbackTotalScore, ScoreDecimals, MidpointRounding.AwayFromZero);
         }
 
         var parser = new FormulaParser(tokens, errors);
         var root = parser.ParseRoot();
         if (errors.Count > 0 || root is null || root.IsBoolean)
         {
-            return Math.Round(fallbackTotalScore, 2, MidpointRounding.AwayFromZero);
+            return Math.Round(fallbackTotalScore, ScoreDecimals, MidpointRounding.AwayFromZero);
         }
 
         var result = root.EvalNumber(variables);
-        return Math.Clamp(Math.Round(result, 2, MidpointRounding.AwayFromZero), 0m, 1000m);
+        return Math.Clamp(Math.Round(result, ScoreDecimals, MidpointRounding.AwayFromZero), 0m, 1000m);
     }
 
     private enum TokenKind

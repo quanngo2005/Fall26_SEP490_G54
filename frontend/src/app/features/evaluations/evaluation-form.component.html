@@ -205,6 +205,17 @@
           </app-metric-card>
         </section>
 
+        @if (scoreBlockerLines().length > 0) {
+          <div class="alert-banner score-blocker-banner" role="status">
+            <strong>{{localization.evaluations.lifecycle.scoreBlockersTitle}}</strong>
+            <ul class="score-blocker-list">
+              @for (line of scoreBlockerLines(); track $index) {
+                <li>{{line}}</li>
+              }
+            </ul>
+          </div>
+        }
+
         <div class="main-grid">
           <section class="table-card">
             <div class="table-card-head">

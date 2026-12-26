@@ -47,13 +47,28 @@ public sealed class MyDashboardServiceTests
         Assert.True(result.CurrentRate >= 80m);
         Assert.Equal("ON_PACE", result.PacingStatus);
         Assert.Equal("Đạt nhịp", result.PacingStatusLabel);
-        Assert.Equal(29m, result.ExpectedRateToday); // 6 elapsed / 21 working days = 28.57% -> 29%
-        Assert.Equal("Kỳ vọng hôm nay 29%", result.ExpectedRateTodayText);
+        Assert.Equal(24m, result.ExpectedRateToday); // 5 closed / 21 working days = 23.8% -> 24%, today is not closed
+        Assert.Equal("Kỳ vọng hôm nay 24%", result.ExpectedRateTodayText);
         Assert.Null(result.PolicyNote);
         Assert.NotNull(result.PreviousPeriodComparison);
         Assert.Equal("MoM", result.PreviousPeriodComparison.ComparisonType);
         Assert.Equal("UP", result.PreviousPeriodComparison.Direction);
         Assert.Contains("so với T10", result.PreviousPeriodComparison.Text);
+    }
+
+    [Fact] // P3D-08: the card reads CSAT from the ratings, not from the ledger.
+    public async Task ARatingKpi_ReadsTheRatings()
+    {
+        using var world = await TestWorld.CreateAsync(TestDate);
+        world.KpiCsat.DataSource = KpiDataSource.ServiceRating;
+        world.AddTarget(world.Other, world.KpiCsat, world.NovMonth, targetValue: 5m);
+        world.AddActualProgress(world.Other, world.KpiCsat, world.NovMonth, new DateOnly(2026, 11, 6), value: 1m);
+        world.Db.ServiceRatings.AddRange(TestRatings.Of(world.Other.Id, new(2026, 11, 5), 5, 4));
+        await world.SaveAsync();
+
+        var result = await world.CreateService().GetMyProgressCardAsync(world.OtherAccount.Id, new MyProgressCardQueryDto("MONTH"));
+
+        Assert.Equal(90m, result.CurrentRate);
     }
 
     [Fact]
@@ -111,7 +126,7 @@ public sealed class MyDashboardServiceTests
         Assert.Equal(112m, result.CurrentRate);
         Assert.Equal("AHEAD", result.PacingStatus);
         Assert.Equal("Vượt", result.PacingStatusLabel);
-        Assert.Equal(42m, result.ExpectedRateToday); // 28 elapsed / 66 total working days ≈ 42.4% -> 42%
+        Assert.Equal(41m, result.ExpectedRateToday); // 27 closed / 66 working days = 40.9% -> 41%
         Assert.NotNull(result.PreviousPeriodComparison);
         Assert.Equal("QoQ", result.PreviousPeriodComparison.ComparisonType);
         Assert.Equal("UP", result.PreviousPeriodComparison.Direction);
@@ -196,7 +211,7 @@ public sealed class MyDashboardServiceTests
         Assert.Equal(10m, result.CurrentRate);
         Assert.Equal("BEHIND", result.PacingStatus);
         Assert.Equal("Chậm nhịp", result.PacingStatusLabel);
-        Assert.Equal(29m, result.ExpectedRateToday);
+        Assert.Equal(24m, result.ExpectedRateToday);
     }
 
     [Fact]
@@ -385,6 +400,7 @@ public sealed class MyDashboardServiceTests
                 Version = 1,
                 EffectiveFrom = new DateOnly(2026, 1, 1),
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
                 UpdatedAt = clock
             };
             db.EvaluationProfiles.Add(profileOther);

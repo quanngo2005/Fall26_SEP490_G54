@@ -64,6 +64,36 @@ public sealed class RankingPolicyEngineAndServiceTests : IDisposable
         Assert.NotEmpty(errors);
     }
 
+    // Review 5D M8 (P5Y-05): a rule that stops the others does not lift a later matching CAP_MAX_TIER.
+    [Fact]
+    public void RuleEngine_CapAfterAStoppingRule_StillHolds()
+    {
+        var policy = new RankingPolicyDefinitionDto(
+            ScoreFormula: "TotalScore",
+            Tiers: [new("A1", 1, 95m), new("A2", 2, 90m), new("B", 3, 70m), new("C", 4, 0m)],
+            TieBreakers: ["EFFECTIVE_SCORE_DESC", "EMPLOYEE_CODE_ASC"],
+            Rules:
+            [
+                new(Id: "stop", Name: "Gắn nhãn và dừng", Enabled: true, StopOnMatch: true,
+                    Conditions: new("AND", [new("CURRENT_TIER", "IN", Values: ["A1"])], []),
+                    Actions: [new("SET_WARNING_LABEL", Message: "Xem lại")]),
+                new(Id: "cap", Name: "Trần rủi ro", Enabled: true, StopOnMatch: false,
+                    Conditions: new("AND", [new("MAX_RISK_SEVERITY", "GTE", 4m)], []),
+                    Actions: [new("CAP_MAX_TIER", TierCode: "B", Message: "Trần B do rủi ro"), new("DEMOTE_STEPS", NumericValue: 1m)]),
+            ]);
+        var id = Guid.NewGuid();
+        var roster = new List<RankingSubjectInput>
+        {
+            new(id, "NV01", "SALES_OFFICER", 96m, BusinessScore: 96m, ServiceQualityScore: 96m, OperationsScore: 96m,
+                RiskEvents: [new RiskEvent { Severity = RiskEventSeverity.Critical, Status = RiskEventStatus.Confirmed }]),
+        };
+
+        var result = RankingRuleEngine.EvaluateRoster(roster, policy)[id];
+
+        // Capped at B; the other action of the capping rule is still stopped (B, not C).
+        Assert.Equal("B", result.ProposedTier);
+    }
+
     [Fact]
     public void GB910_12_RuleEngine_AppliesTieBreakersRiskCapQuotaCutAndProducesExplanationTrace()
     {
@@ -136,7 +166,7 @@ public sealed class RankingPolicyEngineAndServiceTests : IDisposable
 
         var results = RankingRuleEngine.EvaluateRoster(roster, policy);
 
-        // Rank order: emp3 (96) is #1, emp2 (92, Svc 96) is #2, emp1 (92, Svc 88) is #3, emp4 (75) is #4
+        // Position by score, which the quota rule reads: emp3 (96) is #1, emp2 (92, Svc 96) is #2, emp1 (92, Svc 88) is #3, emp4 (75) is #4
         // Top 25% of 4 employees = max 1 slot!
         // emp3 is Rank #1, capped at C by r1 (and stopOnMatch).
         // emp2 is Rank #2 -> exceeds max 1 slot of 25% quota -> demoted from A2 to B by r3!
@@ -147,8 +177,11 @@ public sealed class RankingPolicyEngineAndServiceTests : IDisposable
         Assert.Equal("Vi phạm CRITICAL", results[emp3].WarningLabel);
         Assert.Contains(results[emp3].Explanation, line => line.Contains("trần hạng C"));
 
-        Assert.Equal(2, results[emp2].Rank);
-        Assert.Equal(3, results[emp1].Rank);
+        // The official rank follows the final tier, then the score (P5A-03): B, B, then C (96) and C (75).
+        Assert.Equal(1, results[emp2].Rank);
+        Assert.Equal(2, results[emp1].Rank);
+        Assert.Equal(3, results[emp3].Rank);
+        Assert.Equal(4, results[emp4].Rank);
         Assert.Equal("B", results[emp2].ProposedTier);
         Assert.Equal("B", results[emp1].ProposedTier);
         Assert.Equal("C", results[emp4].ProposedTier);

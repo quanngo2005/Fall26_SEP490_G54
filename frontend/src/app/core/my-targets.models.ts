@@ -3,6 +3,7 @@
  * Contract: docs/api/TARGET_ALLOCATION_CONTRACT.md § "Employee side: my-targets".
  */
 import { KpiAggregationType } from './kpi-definition.models';
+import { SalesKpiStatus, SalesStatusReason } from './sales-dashboard.models';
 
 export type AckStatus = 'PENDING' | 'CONFIRMED' | 'RECONFIRM';
 
@@ -77,15 +78,21 @@ export interface MyTargetFeedback {
 
 export type ProgressPeriod = 'YEAR' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
-export type PaceStatus = 'ACHIEVED' | 'ON_PACE' | 'SLOW' | 'AT_RISK';
+/** The same statuses, set by the same API rules, as the sales dashboard. */
+export type PaceStatus = SalesKpiStatus;
 
 export interface MyTargetKpiProgress {
   readonly target: number;
-  readonly achieved: number;
+  /** Latest total; null without data. */
+  readonly achieved: number | null;
   readonly inReviewCount: number;
-  readonly achievedPercent: number;
-  readonly expectedPacePercent: number;
+  readonly achievedPercent: number | null;
+  /** Pace fields stop at the last closed working day. */
+  readonly expectedPacePercent: number | null;
+  readonly adherenceRate: number | null;
   readonly paceStatus: PaceStatus;
+  readonly statusReason: SalesStatusReason | null;
+  readonly sourceCompleteThrough: string | null;
 }
 
 export interface MyTargetProgressKpi {

@@ -10,6 +10,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { ImportBatchResult } from '../../core/import-history.models';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { DataImportComponent } from './data-import.component';
+import { ImportCoverageComponent } from './import-coverage.component';
 import { By } from '@angular/platform-browser';
 
 @Component({ selector: 'app-header', template: '' })
@@ -57,6 +58,8 @@ const batch = (over: Partial<ImportBatchResult> = {}): ImportBatchResult => ({
   ],
   importedAt: '2026-11-19T01:00:00Z',
   importedBy: 'u1',
+  dataCompleteThrough: null,
+  coveredDepartmentId: null,
   reconcile: { matched: 9, notMatched: 2, inReview: 1 },
   ...over,
 });
@@ -130,7 +133,13 @@ describe('DataImportComponent', () => {
     as(['TRANSACTION_IMPORT_MANAGE', 'SERVICE_RATING_IMPORT_MANAGE']);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http
+      .match((r) => r.url === `${importsUrl}/departments` || r.url === `${ratingsUrl}/departments`)
+      .filter((request) => !request.cancelled)
+      .forEach((request) => request.flush(envelope([])));
+    http.verify();
+  });
 
   it('shows employee import for DATA_IMPORT and previews before committing valid rows', () => {
     as(['TRANSACTION_IMPORT_MANAGE', 'DATA_IMPORT']);
@@ -326,6 +335,70 @@ describe('DataImportComponent', () => {
     expect(body).toContain('Tệp bị từ chối.');
     expect(body).toContain('Thiếu cột bắt buộc: Mã NV*');
     expect(uploadButton(fixture).disabled).toBeFalse();
+  });
+
+  it('sends the confirmed day and unit, keeps them after a rejected file and shows the saved mark', () => {
+    const coverage = { dataCompleteThrough: '2026-11-18', coveredDepartmentId: 'd1' };
+    const fixture = open();
+    choose(fixture, xlsx());
+    const form = () =>
+      fixture.debugElement.query(By.directive(ImportCoverageComponent))
+        .componentInstance as ImportCoverageComponent;
+
+    form().coverageChange.emit(undefined);
+    fixture.detectChanges();
+    expect(uploadButton(fixture).disabled).toBeTrue();
+
+    form().coverageChange.emit(coverage);
+    fixture.detectChanges();
+    uploadButton(fixture).click();
+    const sent = http.expectOne((r) => r.url === importsUrl && r.method === 'POST');
+    const body = sent.request.body as FormData;
+    expect(body.get('dataCompleteThrough')).toBe('2026-11-18');
+    expect(body.get('coveredDepartmentId')).toBe('d1');
+    sent.flush(null, { status: 400, statusText: 'Bad Request' });
+    fixture.detectChanges();
+    expect(form().initial()).toEqual(coverage);
+
+    uploadButton(fixture).click();
+    http
+      .expectOne((r) => r.url === importsUrl && r.method === 'POST')
+      .flush({ success: true, status: 201, data: batch(coverage) });
+    flushContext();
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('18/11/2026');
+  });
+
+  it('keeps the confirmed day and unit when the selected file type is clicked again', async () => {
+    const fixture = open();
+    http
+      .expectOne(`${importsUrl}/departments`)
+      .flush(envelope([{ id: 'd1', code: 'D1', name: 'PGD' }]));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const day = el<HTMLInputElement>(fixture, 'input[name="dataCompleteThrough"]')!;
+    day.value = '2026-11-18';
+    day.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    choose(fixture, xlsx());
+    const again = () => {
+      el<HTMLButtonElement>(fixture, '.type-chip.is-selected')!.click();
+      fixture.detectChanges();
+    };
+
+    again();
+    expect(uploadButton(fixture).disabled).withContext('half filled').toBeTrue();
+
+    const unit = el<HTMLSelectElement>(fixture, 'select[name="coveredDepartmentId"]')!;
+    unit.value = 'd1';
+    unit.dispatchEvent(new Event('change'));
+    again();
+    uploadButton(fixture).click();
+
+    const body = http.expectOne((r) => r.url === importsUrl && r.method === 'POST').request
+      .body as FormData;
+    expect(body.get('dataCompleteThrough')).toBe('2026-11-18');
+    expect(body.get('coveredDepartmentId')).toBe('d1');
   });
 
   it('downloads the template', () => {

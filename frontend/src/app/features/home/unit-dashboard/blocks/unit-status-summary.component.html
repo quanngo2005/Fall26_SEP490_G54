@@ -1,0 +1,23 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-summary-title">
+    <div class="panel-header">
+      <h2 id="unit-summary-title">{{localization.salesDashboard.statusSummary}}</h2>
+      <span class="muted">{{periodName(data.period)}}</span>
+    </div>
+    <ul>
+      @for (row of rows(); track row.status) {
+        <li>
+          <button
+            type="button"
+            [disabled]="row.count === 0"
+            [attr.aria-pressed]="state.view().filter === row.status"
+            (click)="picked.emit(row.status)"
+          >
+            <app-status-badge [tone]="statusTone[row.status]">{{localization.salesDashboard.status[row.status]}}</app-status-badge>
+            <strong>{{number(row.count)}}</strong>
+          </button>
+        </li>
+      }
+    </ul>
+  </section>
+}

@@ -161,9 +161,12 @@ public sealed partial class TargetPlanVersionService
     private async Task EnsureChangesOpenAsync(TargetPlanVersion version, PlanRows plan, CancellationToken ct)
     {
         var periods = (await LoadPeriodsAsync(plan.YearPeriod, ct)).ToDictionary(p => p.Period.Id);
-        var closed = ChangedLines(version, plan)
-            .Where(c => c.Row is not null && periods.TryGetValue(c.Line.EvaluationPeriodId, out var p) && !p.Open)
+        var changed = ChangedLines(version, plan)
+            .Where(c => c.Row is not null && periods.ContainsKey(c.Line.EvaluationPeriodId))
             .Select(c => periods[c.Line.EvaluationPeriodId])
+            .Distinct()
+            .ToList();
+        var closed = changed.Where(p => !p.Open)
             .OrderBy(p => p.Period.StartDate).ThenByDescending(p => p.Period.EndDate)
             .Select(p => p.Period.Code)
             .Distinct()
@@ -174,7 +177,23 @@ public sealed partial class TargetPlanVersionService
                 $"Kỳ {string.Join(", ", closed)} đã kết thúc hoặc bị khóa trong lúc chờ DM, phiên bản không thể áp dụng.",
                 ErrorCodes.PeriodLocked);
         }
+
+        var lockPeriods = await LoadVersionLocksAsync(plan.YearPeriod, ct);
+        foreach (var change in changed)
+        {
+            foreach (var period in lockPeriods.Where(p => p.StartDate <= change.Period.StartDate && p.EndDate >= change.Period.EndDate))
+            {
+                PeriodLockGuard.EnsureWritable(period);
+                PeriodLockGuard.EnsureMonthOpen(period, change.Period.EndDate);
+            }
+        }
     }
+
+    private Task<List<EvaluationPeriod>> LoadVersionLocksAsync(EvaluationPeriod year, CancellationToken ct) =>
+        db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.StartDate <= year.EndDate && p.EndDate >= year.StartDate
+                && (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed || p.HardLockedThrough != null))
+            .ToListAsync(ct);
 
     // ---------------------------------------------------------------- apply once everyone confirmed
 
@@ -481,6 +500,17 @@ public sealed partial class TargetPlanVersionService
         TargetPlanVersion version, PlanRows plan, Guid departmentId, bool tracked, CancellationToken ct)
     {
         var periods = (await LoadPeriodsAsync(plan.YearPeriod, ct)).ToDictionary(p => p.Period.Id);
+        var locks = await LoadVersionLocksAsync(plan.YearPeriod, ct);
+        foreach (var month in periods.Values.Where(p => p.Type == "MONTH" && p.Open).ToList())
+        {
+            var start = month.Period.StartDate;
+            var firstOfMonth = new DateOnly(start.Year, start.Month, 1);
+            if (locks.Any(p => p.StartDate <= start && p.EndDate >= month.Period.EndDate && p.HardLockedThrough >= firstOfMonth))
+            {
+                periods[month.Period.Id] = month with { Open = false };
+            }
+        }
+
         var changedLines = ChangedLines(version, plan)
             .Where(c => c.Row is not null && c.Line.DepartmentId == departmentId
                 && periods.TryGetValue(c.Line.EvaluationPeriodId, out var p) && p.Type != "MONTH")
@@ -572,6 +602,35 @@ public sealed partial class TargetPlanVersionService
         foreach (var kpi in kpis)
         {
             var employeeIds = kpi.Employees.Select(e => e.Year.EmployeeId!.Value).ToList();
+            if (KpiDistinctCustomerReader.Applies(kpi.Kpi) && kpi.Quarters.Count > 0)
+            {
+                // EX06B: one read for all quarters, then each employee's distinct customers per quarter.
+                var from = kpi.Quarters.Min(q => q.Period.Period.StartDate);
+                var to = kpi.Quarters.Max(q => q.Period.Period.EndDate);
+                var rows = await uow.ActualProgresses.Query(false).AsNoTracking()
+                    .Where(a => a.Status == ActualProgressStatus.Valid
+                        && a.TargetAssignment.KpiDefinitionId == kpi.Kpi.Id
+                        && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value)
+                        && a.ProgressDate >= from && a.ProgressDate <= to)
+                    .Select(a => new { Row = new DistinctProgressRow(a.Id, a.TargetAssignment.EmployeeId!.Value, a.Value), a.ProgressDate })
+                    .ToListAsync(ct);
+                var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), rows.Select(r => r.Row).ToList(), ct);
+                foreach (var (period, _, _) in kpi.Quarters)
+                {
+                    foreach (var group in rows.Where(r => r.ProgressDate >= period.Period.StartDate && r.ProgressDate <= period.Period.EndDate)
+                        .GroupBy(r => r.Row.EmployeeId))
+                    {
+                        if (KpiDistinctCustomerReader.Count(group.Select(r => r.Row).ToList(), cifs,
+                            period.Period.Status == PeriodStatus.Closed).Actual.Actual is { } customers)
+                        {
+                            result[(kpi.Kpi.Id, group.Key, period.Period.Id)] = customers;
+                        }
+                    }
+                }
+
+                continue;
+            }
+
             foreach (var (period, _, _) in kpi.Quarters)
             {
                 var totals = await uow.ActualProgresses.Query(false).AsNoTracking()
@@ -580,11 +639,18 @@ public sealed partial class TargetPlanVersionService
                         && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value)
                         && a.ProgressDate >= period.Period.StartDate && a.ProgressDate <= period.Period.EndDate)
                     .GroupBy(a => a.TargetAssignment.EmployeeId!.Value)
-                    .Select(g => new { EmployeeId = g.Key, Total = g.Sum(a => a.Value), Count = g.Count() })
+                    .Select(g => new
+                    {
+                        EmployeeId = g.Key,
+                        Actual = new PlanActual(g.Sum(a => a.Value), g.Count(), g.Sum(a => a.Denominator ?? 1m), g.Sum(a => a.Denominator ?? 0m)),
+                    })
                     .ToListAsync(ct);
                 foreach (var t in totals)
                 {
-                    result[(kpi.Kpi.Id, t.EmployeeId, period.Period.Id)] = kpi.Additive ? t.Total : Math.Round(t.Total / t.Count, 4);
+                    if (t.Actual.Actual(kpi.Kpi) is { } achieved)
+                    {
+                        result[(kpi.Kpi.Id, t.EmployeeId, period.Period.Id)] = achieved;
+                    }
                 }
             }
         }

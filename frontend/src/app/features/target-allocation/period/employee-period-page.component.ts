@@ -7,6 +7,7 @@ import { ActionIconComponent } from '../../../shared/ui';
 import { EmployeeService } from '../../../core/employee.service';
 import { EmployeePeriod, EmployeePeriodKpi } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
+import { SalesKpiStatus } from '../../../core/sales-dashboard.models';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { toShown, unitName } from '../../target-setup/plan/plan-number';
@@ -15,16 +16,16 @@ import { EmployeePeriodChartComponent, PeriodChartModel } from './employee-perio
 import {
   clockOf,
   onTrack,
-  PeriodStatus,
   periodRange,
   Progress,
   progressOf,
   stateOf,
   todayPosition,
-  tracked,
 } from './period-progress';
 
-type Filter = 'ALL' | PeriodStatus;
+const CONCLUDED = ['MET', 'ON_TRACK', 'SLOW', 'AT_RISK', 'NOT_MET'] as const;
+/** OTHER holds every KPI without a conclusion: no target, no data, not started or unclassified. */
+type Filter = 'ALL' | 'OTHER' | (typeof CONCLUDED)[number];
 interface KpiRow {
   readonly kpi: EmployeePeriodKpi;
   readonly progress: Progress;
@@ -97,7 +98,9 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
   private apply(data: EmployeePeriod): void {
     this.data.set(data);
     if (!data.kpis.some((k) => k.kpiId === this.openKpiId())) {
-      const first = data.kpis.find((k) => tracked(k) && (k.target ?? 0) > 0) ?? data.kpis[0];
+      const first =
+        data.kpis.find((k) => CONCLUDED.some((s) => s === k.status) && (k.target ?? 0) > 0) ??
+        data.kpis[0];
       this.openKpiId.set(first?.kpiId ?? null);
     }
     this.loading.set(false);
@@ -112,7 +115,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
 
   protected readonly clock = computed(() => {
     const d = this.data();
-    return d ? clockOf(d.period, d.today) : { day: 0, days: 1, standard: 0, left: 0 };
+    return d ? clockOf(d) : { day: 0, days: 1, standard: 0, left: 0 };
   });
 
   protected readonly ended = computed(() => this.data()?.period.state === 'ENDED');
@@ -192,11 +195,9 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
       return [];
     }
     return d.kpis.map((k) => {
-      const progress = progressOf(k.target, k.actual, this.clock(), d.period.state, tracked(k));
+      const progress = progressOf(k.target, k.actual, k);
       const people = k.employees.filter((c) => (c.target ?? 0) > 0);
-      const ok = people.filter((c) =>
-        onTrack(progressOf(c.target, c.actual, this.clock(), d.period.state, tracked(k)).status),
-      ).length;
+      const ok = people.filter((c) => onTrack(c.status)).length;
       return { kpi: k, progress, ok, people: people.length };
     });
   });
@@ -204,28 +205,30 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
   protected readonly counts = computed(() => {
     const counts: Record<Filter, number> = {
       ALL: 0,
-      DONE: 0,
+      MET: 0,
       ON_TRACK: 0,
       SLOW: 0,
       AT_RISK: 0,
-      MISSED: 0,
-      NONE: 0,
+      NOT_MET: 0,
+      OTHER: 0,
     };
     for (const r of this.rows()) {
       counts.ALL++;
-      counts[r.progress.status]++;
+      counts[filterOf(r.kpi.status)]++;
     }
     return counts;
   });
 
   protected readonly filters = computed<Filter[]>(() =>
-    this.ended() ? ['ALL', 'DONE', 'MISSED'] : ['ALL', 'DONE', 'ON_TRACK', 'SLOW', 'AT_RISK'],
+    this.ended()
+      ? ['ALL', 'MET', 'NOT_MET', 'OTHER']
+      : ['ALL', 'MET', 'ON_TRACK', 'SLOW', 'AT_RISK', 'OTHER'],
   );
 
   protected readonly groups = computed(() => {
     const groups: { name: string; rows: KpiRow[] }[] = [];
     for (const r of this.rows()) {
-      if (this.filter() !== 'ALL' && r.progress.status !== this.filter()) {
+      if (this.filter() !== 'ALL' && filterOf(r.kpi.status) !== this.filter()) {
         continue;
       }
       const last = groups.at(-1);
@@ -282,7 +285,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
         (c) => (c.target !== null && (c.target !== 0 || !zeroIsNone(k))) || (c.actual ?? 0) > 0,
       )
       .map((c) => {
-        const progress = progressOf(c.target, c.actual, this.clock(), d.period.state, tracked(k));
+        const progress = progressOf(c.target, c.actual, c);
         const children = this.childColumns().map((col) => {
           const points = col.months.map((i) => c.series[i]).filter((p) => p !== undefined);
           return {
@@ -303,9 +306,8 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
   });
 
   protected readonly openProgress = computed(() => {
-    const d = this.data();
     const k = this.openKpi();
-    return d && k ? progressOf(k.target, k.actual, this.clock(), d.period.state, tracked(k)) : null;
+    return k ? progressOf(k.target, k.actual, k) : null;
   });
 
   protected readonly chart = computed<PeriodChartModel | null>(() => {
@@ -330,15 +332,13 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
         const future = currentIndex >= 0 && i > currentIndex;
         const actual = future ? null : p.actual;
         const pct = p.target && actual !== null ? Math.round((actual / p.target) * 100) : null;
-        const pointState = i < currentIndex || currentIndex < 0 ? 'ENDED' : 'CURRENT';
-        const share = i === currentIndex && today !== null ? today - i : 1;
-        const status = progressOf(
-          p.target,
-          actual,
-          { day: 0, days: 1, standard: Math.round(share * 100), left: 0 },
-          pointState,
-          tracked(k),
-        ).status;
+        // Only a finished week or month is judged, and only against its own plan.
+        const finished = i < currentIndex || (currentIndex < 0 && this.ended());
+        const judged =
+          finished &&
+          pct !== null &&
+          k.aggregationType === 'SUM' &&
+          k.direction === 'HIGHER_BETTER';
         return {
           label: byWeek ? t.week.replace('{range}', p.label.replace('-', '–')) : p.label,
           target: p.target ?? 0,
@@ -346,7 +346,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
           targetText: this.show(p.target, k),
           actualText: this.show(actual, k),
           pctText: pct === null ? '—' : `${pct}%`,
-          tone: toneOf(status),
+          tone: !judged ? 'none' : (actual ?? 0) >= (p.target ?? 0) ? 'ok' : 'err',
           current: i === currentIndex,
           future,
         };
@@ -389,7 +389,7 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
     return Math.max(0, value);
   }
 
-  protected tone(status: PeriodStatus): string {
+  protected tone(status: SalesKpiStatus | Filter): string {
     return toneOf(status);
   }
 
@@ -404,12 +404,16 @@ function sumOf(values: (number | null)[]): number | null {
   return values.every((v) => v === null) ? null : values.reduce<number>((s, v) => s + (v ?? 0), 0);
 }
 
-function toneOf(status: PeriodStatus): 'ok' | 'warn' | 'err' | 'none' {
-  return status === 'DONE' || status === 'ON_TRACK'
+function filterOf(status: SalesKpiStatus): Filter {
+  return CONCLUDED.find((s) => s === status) ?? 'OTHER';
+}
+
+function toneOf(status: SalesKpiStatus | Filter): 'ok' | 'warn' | 'err' | 'none' {
+  return status === 'MET' || status === 'ON_TRACK'
     ? 'ok'
     : status === 'SLOW'
       ? 'warn'
-      : status === 'AT_RISK' || status === 'MISSED'
+      : status === 'AT_RISK' || status === 'NOT_MET'
         ? 'err'
         : 'none';
 }

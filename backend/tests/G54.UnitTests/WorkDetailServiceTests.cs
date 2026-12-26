@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Work;
@@ -7,6 +8,7 @@ using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace G54.UnitTests;
@@ -46,7 +48,7 @@ public sealed class WorkDetailServiceTests
             NullLogger<WorkService>.Instance,
             TimeProvider.System,
             new FakePermissionService(readScope, grants ?? []),
-            notifier);
+            notifier, Options.Create(new SystemParametersOptions()));
 
         var manager = NewEmployee("MGR");
         var assignee = NewEmployee("EMP", manager.Id);

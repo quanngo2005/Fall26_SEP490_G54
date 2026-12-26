@@ -121,16 +121,17 @@ The progress card visualizes current achievement against active target assignmen
    - Matches active targets for the employee in the resolved period (`period.Id`).
    - If a `MONTH` period is requested and no direct monthly target is found, active targets for the parent `QUARTER` period are prorated by working day ratio using `IWorkingDayCalendar`.
 2. **Actual Progress**:
-   - Aggregates `ActualProgress` records where `Status == Valid`, linked to the employee's target assignment and with `ProgressDate >= period.StartDate && ProgressDate <= period.EndDate`.
+   - Aggregates `ActualProgress` records where `Status == Valid`, linked to the employee's target assignment and with `ProgressDate >= period.StartDate && ProgressDate <= period.EndDate`. CSAT and the 1-star rate read the ratings, see `SERVICE_RATING_IMPORT_CONTRACT.md`.
 3. **Current Rate**:
    - For `TELLER`: Calculates weighted score across KPIs using `EvaluationProfileItem` weights and capped by `MaxAchievementPercent`.
    - For `SALES`: Calculates total sales volume achievement without capping (`KPI Sales không trần`), allowing values &gt; 100%.
 4. **Pacing & Working Days**:
-   - `expectedRateToday = Math.Round((decimal)elapsedWorkingDays / totalWorkingDays * 100m, 0)`.
+   - `expectedRateToday = Math.Round((decimal)elapsedWorkingDays / totalWorkingDays * 100m, 0)`; `elapsedWorkingDays` counts closed working days only, today is not one (Phase 6).
    - Status:
      - `currentRate >= 100m` -> `AHEAD` (`Vượt`).
      - `currentRate >= expectedRateToday` -> `ON_PACE` (`Đạt nhịp`).
      - `currentRate < expectedRateToday` -> `BEHIND` (`Chậm nhịp`).
+     - `currentRate = null` -> `UNKNOWN` (`Chưa đủ căn cứ`): the actual of an assigned KPI cannot be determined (for example a result without a traceable CIF); the comparison is then null too.
 5. **Comparison**:
    - Compares with the immediate previous period of the same type (`MONTH` -> MoM, `QUARTER` -> QoQ).
    - Formatted with `▲` (increase), `▼` (decrease), or `-` (flat).

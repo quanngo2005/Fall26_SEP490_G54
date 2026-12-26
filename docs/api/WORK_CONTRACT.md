@@ -215,6 +215,7 @@ Phòng ban nhân viên được tính theo phòng ban **hiện tại của ngư�
 | `campaignId` | `uuid` | Có giá trị: chỉ trả Works của chiến dịch này (bao gồm cả lead Work). Bỏ trống: ẩn mọi lead Work (Work được `campaign_customer.work_id` tham chiếu) khỏi danh sách mặc định. |
 | `priority` | `string` | `Low`, `Medium`, `High`, `Critical` (không phân biệt hoa/thường). |
 | `keyword` | `string` | Chứa trong mã hoặc tiêu đề (không phân biệt hoa/thường). |
+| `hideLongOverdue` | `bool` (mặc định `false`) | `true`: bỏ công việc trễ hạn quá số ngày của tham số `dashboardOverdueMaxDays` (mặc định 7). Việc không có hạn vẫn giữ. |
 | `page` | `int` (mặc định 1) | Trang, tối thiểu 1. |
 | `pageSize` | `int` (mặc định 20) | Kích thước trang, giới hạn 1..100. |
 

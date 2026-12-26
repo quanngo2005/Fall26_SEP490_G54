@@ -24,7 +24,7 @@ When `SEED_DEMO_PASSWORD` is set in `docker/.env` and `DbMigrator` has run, `Dat
 | `DEPT_MANAGER` | `nam.trinh@progest.local` | `NV015` (Trịnh Hoài Nam) | `PGD_DIRECTOR` | PGD department manager scenarios |
 | `VERIFIER` | `verifier@bpms.com` | `NV014` (Demo Verifier) | `QA` | QA queue, quality flags, 5% samples, risk events, reconciliations, AI review flags |
 | `EMPLOYEE` | `employee@bpms.com` | `NV012` (Demo Employee) | `SALES` | My work, submissions, my targets, my campaigns, appeals, personal evaluation |
-| `EMPLOYEE` | `so1@bpms.com` / `so2@bpms.com` | `NV046-SO` / `NV047-SO` (Acceptance SO1/SO2) | `SALES` | Sales dashboard acceptance data (`13_dashboard_acceptance.sql`) |
+| `EMPLOYEE` | `so1@bpms.com` / `so2@bpms.com` | `NV046-SO` / `NV047-SO` (Acceptance SO1/SO2) | `SALES` | Sales dashboard acceptance data (`Acceptance/01_dashboard.sql`) |
 
 *(Optional bootstrap admin: if `BOOTSTRAP_ADMIN_ENABLED=true`, email is `BOOTSTRAP_ADMIN_EMAIL` with `BOOTSTRAP_ADMIN_PASSWORD`.)*
 

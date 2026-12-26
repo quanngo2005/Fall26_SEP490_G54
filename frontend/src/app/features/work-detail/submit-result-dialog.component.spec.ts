@@ -103,6 +103,7 @@ describe('SubmitResultDialogComponent', () => {
 
   type Internals = {
     codesText: string;
+    evidenceDate: string;
     result: string;
     files: { set(files: File[]): void };
     setMetric(index: number, field: 'value' | 'denominator', text: string): void;
@@ -241,6 +242,13 @@ describe('SubmitResultDialogComponent', () => {
 
     internals().setMetric(1, 'denominator', '10');
     submit();
+    expect(api.createSubmission).not.toHaveBeenCalled();
+    expect(errors()).toEqual(['Bạn chọn ngày phát sinh kết quả.']);
+
+    const date = element.querySelector<HTMLInputElement>('#submit-evidence-date')!;
+    date.value = '2026-10-24';
+    date.dispatchEvent(new Event('input'));
+    submit();
     expect(api.createSubmission).toHaveBeenCalledTimes(1);
   });
 
@@ -250,6 +258,7 @@ describe('SubmitResultDialogComponent', () => {
     internals().setMetric(0, 'value', '5');
     internals().setMetric(1, 'value', '8');
     internals().setMetric(1, 'denominator', '10');
+    internals().evidenceDate = '2026-10-24';
     internals().files.set([pdf()]);
 
     submit();
@@ -258,6 +267,7 @@ describe('SubmitResultDialogComponent', () => {
     const [workId, form] = api.createSubmission.calls.mostRecent().args as [string, FormData];
     expect(workId).toBe('w1');
     expect(form.get('comment')).toBe('Đã đăng ký xong.');
+    expect(form.get('evidenceDate')).toBe('2026-10-24');
     expect(JSON.parse(form.get('metricItemsJson') as string)).toEqual([
       { kpiDefinitionId: 'k1', value: 5 },
       { kpiDefinitionId: 'k3', value: 8, denominator: 10 },

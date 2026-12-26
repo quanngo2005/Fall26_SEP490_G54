@@ -1,6 +1,8 @@
+using System.Globalization;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Services;
 using G54.DAL;
@@ -115,7 +117,7 @@ public sealed class MyTargetsServiceTests
         var uow = new UnitOfWork(db);
         var permissions = new AllocationPermissions(admin: true);
         var changeLog = new TargetChangeLogService(db, TimeProvider.System);
-        var service = new MyTargetsService(uow, permissions, changeLog, TimeProvider.System, Options.Create(new SystemParametersOptions()));
+        var service = new MyTargetsService(uow, permissions, changeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
 
         return new Fixture(db, service, employee.Id, manager.Id, department.Id, kpi.Id, year, yearRow.Id, employee.Id);
     }
@@ -235,7 +237,7 @@ public sealed class MyTargetsServiceTests
         var restrictedUow = new UnitOfWork(f.Db);
         var restrictedPermissions = new AllocationPermissions(admin: false);
         var restrictedChangeLog = new TargetChangeLogService(f.Db, TimeProvider.System);
-        var restrictedService = new MyTargetsService(restrictedUow, restrictedPermissions, restrictedChangeLog, TimeProvider.System, Options.Create(new SystemParametersOptions()));
+        var restrictedService = new MyTargetsService(restrictedUow, restrictedPermissions, restrictedChangeLog, TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
         var outsiderId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<ForbiddenException>(() => restrictedService.ReplyFeedbackAsync(
@@ -250,7 +252,7 @@ public sealed class MyTargetsServiceTests
             f.ManagerId, TargetChangeLogAction.Adjust, tier: 3, kpiId: f.KpiId, unit: "VND", period: "YEAR",
             oldValue: 100m, newValue: 120m, basis: "MANUAL", employeeId: f.EmployeeId, departmentId: f.DepartmentId, year: f.Year);
         var employeeService = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: false),
-            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, Options.Create(new SystemParametersOptions()));
+            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
 
         var result = await employeeService.GetChangeLogAsync(f.EmployeeId, f.Year, f.EmployeeId, null, CancellationToken.None);
 
@@ -262,7 +264,7 @@ public sealed class MyTargetsServiceTests
     {
         var f = await CreateAsync();
         var colleagueService = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: false),
-            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, Options.Create(new SystemParametersOptions()));
+            new TargetChangeLogService(f.Db, TimeProvider.System), TimeProvider.System, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
 
         await Assert.ThrowsAsync<ForbiddenException>(() => colleagueService.GetChangeLogAsync(
             f.ManagerId, f.Year, f.EmployeeId, null, CancellationToken.None));
@@ -305,4 +307,270 @@ public sealed class MyTargetsServiceTests
         Assert.Equal(100m, row.Progress.Target);
         Assert.Equal(0, row.Progress.InReviewCount);
     }
+
+    // Refactor 3.3: a period starts at 00:00 Vietnam time and ends before 00:00 of the day after it.
+    [Theory]
+    [InlineData("2027-01-01T00:00:00+07:00", true)]
+    [InlineData("2027-01-01T06:59:00+07:00", true)]
+    [InlineData("2027-01-01T07:00:00+07:00", true)]
+    [InlineData("2027-04-01T00:00:00+07:00", false)]
+    [InlineData("2027-04-01T06:59:00+07:00", false)]
+    [InlineData("2027-04-01T07:00:00+07:00", false)]
+    public async Task GetProgress_InReviewCount_UsesVietnameseDays(string createdAt, bool inPeriod)
+    {
+        var f = await CreateAsync();
+        var workType = new WorkType { Id = Guid.NewGuid(), Code = "WT", Name = "WT" };
+        var work = new Work { Id = Guid.NewGuid(), Code = "WK", Title = "WK", AssigneeEmployeeId = f.EmployeeId, WorkTypeId = workType.Id };
+        f.Db.AddRange(workType, work,
+            new WorkTypeKpi { Id = Guid.NewGuid(), WorkTypeId = workType.Id, KpiDefinitionId = f.KpiId },
+            new WorkTransaction
+            {
+                Id = Guid.NewGuid(),
+                WorkId = work.Id,
+                TransactionCode = "TX",
+                Status = WorkTransactionStatus.InReview,
+                CreatedAt = DateTimeOffset.Parse(createdAt, CultureInfo.InvariantCulture),
+            });
+        await f.Db.SaveChangesAsync();
+
+        var result = await f.Service.GetProgressAsync(f.EmployeeId, f.Year, "Q1", CancellationToken.None);
+
+        Assert.Equal(inPeriod ? 1 : 0, Assert.Single(result.Kpis).Progress.InReviewCount);
+    }
+
+    // Phase 6: pace of a quarter from the month plans, at the last closed working day (TC-X02, TC-D04).
+    [Fact]
+    public async Task Progress_ComparesClosedDaysWithTheMonthPlans()
+    {
+        var f = await CreateAsync();
+        var quarter = await f.Db.EvaluationPeriods.SingleAsync(p => p.Code == $"{f.Year}-Q1");
+        (await f.Db.TargetAssignments.SingleAsync(t => t.EvaluationPeriodId == quarter.Id)).TargetValue = 100m;
+        AddMonth(1, 30m);
+        AddMonth(3, 46m);
+        AddProgress(new DateOnly(f.Year, 1, 20), 60m);
+        // Wednesday 17 March 2027: 12 of 23 working days are closed.
+        var today = new DateOnly(f.Year, 3, 17);
+        AddProgress(today, 10m);
+        f.Db.Add(new ImportBatch
+        {
+            Id = Guid.NewGuid(),
+            FileType = ImportFileType.Transaction,
+            FileName = "q1.xlsx",
+            ImportedAt = DateTimeOffset.UtcNow,
+            DataCompleteThrough = new DateOnly(f.Year, 3, 31),
+            CoveredDepartmentId = f.DepartmentId,
+        });
+        await f.Db.SaveChangesAsync();
+
+        // February has no plan: the expected value is unknown, not smaller.
+        var row = await Row("Q1", today);
+        Assert.Equal(("UNCLASSIFIED", "NO_PLAN", null), (row.PaceStatus, row.StatusReason, row.ExpectedPacePercent));
+
+        AddMonth(2, 24m);
+        await f.Db.SaveChangesAsync();
+        // E = 30 + 24 + 46 x 12/23 = 78; closed 60 gives 76.92%. Today's 10 only shows in the total.
+        row = await Row("Q1", today);
+        Assert.Equal(("AT_RISK", 78m, 76.92m, 70m, 70m),
+            (row.PaceStatus, row.ExpectedPacePercent!.Value, row.AdherenceRate!.Value, row.Achieved!.Value, row.AchievedPercent!.Value));
+
+        Assert.Equal("NOT_MET", (await Row("Q1", new DateOnly(f.Year, 4, 1))).PaceStatus);
+        Assert.Equal("NOT_STARTED", (await Row("Q2", today)).PaceStatus);
+        // The core banking file for April has not been confirmed: nothing recorded is not a zero.
+        var empty = await Row("Q2", new DateOnly(f.Year, 4, 10));
+        Assert.Equal(("NO_DATA", null, null), (empty.PaceStatus, empty.Achieved, empty.AchievedPercent));
+
+        void AddMonth(int month, decimal target)
+        {
+            var period = new EvaluationPeriod
+            {
+                Id = Guid.NewGuid(),
+                Code = $"{f.Year}-{month:00}",
+                Name = "M",
+                PeriodType = PeriodType.Month,
+                ParentPeriodId = quarter.Id,
+                StartDate = new DateOnly(f.Year, month, 1),
+                EndDate = new DateOnly(f.Year, month, 1).AddMonths(1).AddDays(-1),
+            };
+            f.Db.AddRange(period, new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                KpiDefinitionId = f.KpiId,
+                EmployeeId = f.EmployeeId,
+                EvaluationPeriodId = period.Id,
+                TargetValue = target,
+                Status = TargetAssignmentStatus.Active,
+                EffectiveFrom = period.StartDate,
+            });
+        }
+
+        void AddProgress(DateOnly date, decimal value) => f.Db.ActualProgresses.Add(new ActualProgress
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = f.YearRowId,
+            ProgressDate = date,
+            Value = value,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+        Task<MyTargetsProgressQuarterDto> Row(string period, DateOnly date) => ProgressAsync(f, period, date);
+    }
+
+    // Phase 6: a balance is judged on its growth over the viewed period, on the path of the current month (INT-03).
+    [Fact]
+    public async Task Progress_OfABalance_UsesThePlanAtTheStartOfThePeriod()
+    {
+        var f = await CreateAsync(KpiAggregationType.Balance);
+        var quarter = await f.Db.EvaluationPeriods.SingleAsync(p => p.Code == $"{f.Year}-Q1");
+        (await f.Db.TargetAssignments.SingleAsync(t => t.EvaluationPeriodId == quarter.Id)).TargetValue = 858.9m;
+        // Monday 15 February 2027: 10 of 20 working days are closed.
+        var today = new DateOnly(f.Year, 2, 15);
+        foreach (var (start, target) in new[] { (new DateOnly(f.Year - 1, 12, 1), 840m), (new DateOnly(f.Year, 1, 1), 846m), (new DateOnly(f.Year, 2, 1), 849m) })
+        {
+            var period = new EvaluationPeriod
+            {
+                Id = Guid.NewGuid(),
+                Code = $"{start:yyyy-MM}",
+                Name = "M",
+                PeriodType = PeriodType.Month,
+                StartDate = start,
+                EndDate = start.AddMonths(1).AddDays(-1),
+            };
+            f.Db.AddRange(period, new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                KpiDefinitionId = f.KpiId,
+                EmployeeId = f.EmployeeId,
+                EvaluationPeriodId = period.Id,
+                TargetValue = target,
+                Status = TargetAssignmentStatus.Active,
+                EffectiveFrom = start,
+            });
+        }
+
+        f.Db.KpiBalanceSnapshots.Add(new KpiBalanceSnapshot
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = f.EmployeeId,
+            KpiDefinitionId = f.KpiId,
+            BusinessDate = today.AddDays(-1),
+            BalanceValue = 846m,
+            Revision = 1,
+            SourceReference = "test",
+        });
+        await f.Db.SaveChangesAsync();
+
+        var row = await ProgressAsync(f, "Q1", today);
+        Assert.Equal(("AT_RISK", 80m, 858.9m, 846m), (row.PaceStatus, row.AdherenceRate!.Value, row.Target, row.Achieved!.Value));
+        Assert.Null(row.ExpectedPacePercent);
+    }
+
+    private static async Task<MyTargetsProgressQuarterDto> ProgressAsync(Fixture f, string period, DateOnly today)
+    {
+        var clock = new BusinessClockTimeProvider(today);
+        var service = new MyTargetsService(new UnitOfWork(f.Db), new AllocationPermissions(admin: true),
+            new TargetChangeLogService(f.Db, clock), clock, new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()));
+        return Assert.Single((await service.GetProgressAsync(f.EmployeeId, f.Year, period, CancellationToken.None)).Kpis).Progress;
+    }
+
+    // KPI-CALC Phase 4D: My Targets shows the same Actual as the department and evaluation screens.
+    [Theory]
+    [InlineData(KpiAggregationType.Avg, 900, 10, 100, 2, 83.33)]
+    [InlineData(KpiAggregationType.Ratio, 30, 40, 18, 20, 80)]
+    [InlineData(KpiAggregationType.NoAggregation, 790, null, 800, null, 800)]
+    [InlineData(KpiAggregationType.Sum, -30, null, 50, null, 20)]
+    public async Task Actual_FollowsTheAggregationType_ThisYearAndLastYear(
+        KpiAggregationType type, int value1, int? count1, int value2, int? count2, double expected)
+    {
+        var f = await CreateAsync(type);
+        (await f.Db.KpiDefinitions.SingleAsync()).Unit = "%";
+        var last = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{f.Year - 1}",
+            Name = "Năm trước",
+            PeriodType = PeriodType.Year,
+            StartDate = new DateOnly(f.Year - 1, 1, 1),
+            EndDate = new DateOnly(f.Year - 1, 12, 31),
+            Status = PeriodStatus.Closed,
+        };
+        f.Db.EvaluationPeriods.Add(last);
+        foreach (var year in new[] { f.Year, f.Year - 1 })
+        {
+            f.Db.ActualProgresses.AddRange(Reading(year, 1, value1, count1), Reading(year, 2, value2, count2));
+        }
+
+        await f.Db.SaveChangesAsync();
+
+        var progress = await f.Service.GetProgressAsync(f.EmployeeId, f.Year, "Q1", CancellationToken.None);
+        Assert.Equal((decimal)expected, Assert.Single(progress.Kpis).Progress.Achieved);
+        var targets = await f.Service.GetMyTargetsAsync(f.EmployeeId, f.Year, CancellationToken.None);
+        Assert.Equal((decimal)expected, Assert.Single(targets.Kpis).PreviousYearActual);
+
+        ActualProgress Reading(int year, int month, int value, int? count) => new()
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = f.YearRowId,
+            ProgressDate = new DateOnly(year, month, 15),
+            Value = value,
+            Denominator = count,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+    }
+
+    // P3D-08: CSAT comes from the ratings; the ledger answers only for the days before the first rating.
+    [Fact]
+    public async Task RatingKpi_ReadsTheRatings_ThisYearAndLastYear()
+    {
+        var f = await CreateAsync(KpiAggregationType.Avg);
+        var kpi = await f.Db.KpiDefinitions.SingleAsync();
+        (kpi.Code, kpi.Unit, kpi.DataSource) = ("KPI_CSAT", "điểm", KpiDataSource.ServiceRating);
+        f.Db.EvaluationPeriods.Add(new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = $"{f.Year - 1}",
+            Name = "Năm trước",
+            PeriodType = PeriodType.Year,
+            StartDate = new DateOnly(f.Year - 1, 1, 1),
+            EndDate = new DateOnly(f.Year - 1, 12, 31),
+            Status = PeriodStatus.Closed,
+        });
+        f.Db.ServiceRatings.AddRange(TestRatings.Of(f.EmployeeId, new(f.Year - 1, 6, 1), 5, 4, 4)
+            .Concat(TestRatings.Of(f.EmployeeId, new(f.Year, 1, 10), 5, 4))
+            .Concat(TestRatings.Of(f.ManagerId, new(f.Year, 1, 10), 1)));
+        f.Db.ActualProgresses.AddRange(Ledger(new(f.Year - 1, 5, 31), 3m), Ledger(new(f.Year - 1, 6, 30), 1m), Ledger(new(f.Year, 1, 31), 1m));
+        await f.Db.SaveChangesAsync();
+
+        var progress = await f.Service.GetProgressAsync(f.EmployeeId, f.Year, "Q1", CancellationToken.None);
+        Assert.Equal(4.5m, Assert.Single(progress.Kpis).Progress.Achieved);
+        var targets = await f.Service.GetMyTargetsAsync(f.EmployeeId, f.Year, CancellationToken.None);
+        Assert.Equal(4m, Assert.Single(targets.Kpis).PreviousYearActual);
+
+        ActualProgress Ledger(DateOnly date, decimal value) => new()
+        {
+            Id = Guid.NewGuid(),
+            TargetAssignmentId = f.YearRowId,
+            ProgressDate = date,
+            Value = value,
+            Status = ActualProgressStatus.Valid,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+    }
+
+    // EX06B: My Targets counts distinct customers; the same CIF in January and February is one customer for the year.
+    [Fact]
+    public async Task Ex06_YearActual_IsDistinctCustomers_NotRecordedResults()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync()).Code = "KPI_EBANK_ACTIVE";
+        Ex06TestData.Record(f.Db, f.YearRowId, f.EmployeeId, "CIF-A", new DateOnly(f.Year, 1, 10));
+        Ex06TestData.Record(f.Db, f.YearRowId, f.EmployeeId, "CIF-A", new DateOnly(f.Year, 2, 10));
+        Ex06TestData.Record(f.Db, f.YearRowId, f.EmployeeId, "CIF-B", new DateOnly(f.Year, 2, 20));
+        await f.Db.SaveChangesAsync();
+
+        var progress = await f.Service.GetProgressAsync(f.EmployeeId, f.Year, "Q1", CancellationToken.None);
+        Assert.Equal(2m, Assert.Single(progress.Kpis).Progress.Achieved);
+    }
 }
+

@@ -971,7 +971,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         db.ChangeTracker.Clear();
 
         var notifier = new RecordingNotifier();
-        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier);
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier, new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         var before = await service.GetAsync(_deptA, y, "M2", _adminAccount, CancellationToken.None);
         Assert.True(before.Editable);
         Assert.Equal(200m, before.Kpis.Single().Target);
@@ -1164,7 +1164,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         db.ChangeTracker.Clear();
 
         var notifier = new RecordingNotifier();
-        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier);
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier, new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         var preview = await service.GetTransferAsync(_deptA, y, leaver.Id, null, null, _adminAccount, CancellationToken.None);
         var left = 13 - today.Month;
         Assert.Equal(today.Month, preview.FromMonth);

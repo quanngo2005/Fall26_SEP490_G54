@@ -109,12 +109,3 @@ export interface KpiGroupTableGroup {
 // ---------------------------------------------------------------------------
 
 export type PaceBarKind = 'NORMAL' | 'BALANCE' | 'RATIO';
-
-/** D16 pace status: on track (gap >= 0), slow (-10 <= gap < 0), at risk (gap < -10). */
-export type PaceStatus = 'ON_TRACK' | 'SLOW' | 'AT_RISK';
-
-export function paceStatusFor(gapPercent: number): PaceStatus {
-  if (gapPercent >= 0) return 'ON_TRACK';
-  if (gapPercent >= -10) return 'SLOW';
-  return 'AT_RISK';
-}

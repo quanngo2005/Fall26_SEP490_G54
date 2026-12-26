@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Services;
 using G54.DAL;
@@ -5,6 +6,7 @@ using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
@@ -94,7 +96,8 @@ public abstract class SentYearTests : IDisposable
     }
 
     private protected EmployeePeriodService NewService(bool admin) =>
-        new(new UnitOfWork(db), new AllocationPermissions(admin), new TargetChangeLogService(db, new FixedTime()), notifier, new FixedTime());
+        new(new UnitOfWork(db), new AllocationPermissions(admin), new TargetChangeLogService(db, new FixedTime()), notifier,
+            new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new FixedTime());
 
     private protected decimal Value(Employee employee, EvaluationPeriod period) => db.TargetAssignments.AsNoTracking()
         .Single(t => t.EmployeeId == employee.Id && t.KpiDefinitionId == customers.Id && t.EvaluationPeriodId == period.Id).TargetValue;

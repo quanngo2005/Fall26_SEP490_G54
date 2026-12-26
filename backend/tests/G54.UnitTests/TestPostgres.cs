@@ -1,3 +1,9 @@
+using G54.DAL;
+using G54.DAL.Auditing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -20,6 +26,37 @@ public static class TestPostgres
 
     public static string SkipReason =>
         $"Set {ConnectionVariable} to a Postgres admin connection string, or start Docker so Testcontainers can provide one.";
+
+    internal static IServiceCollection AddFixtureDataAccess(this IServiceCollection services, string connectionString, bool audit = true)
+    {
+        services.AddDataAccess(connectionString);
+        services.UseFixtureEfServices(audit);
+        return services;
+    }
+
+    /// <summary>
+    /// Replaces the DbContext options of <c>AddDataAccess</c> so the container owns its EF services: a data source per
+    /// database would otherwise add an entry to EF Core's process-wide provider cache, which fails every test after 20.
+    /// </summary>
+    internal static void UseFixtureEfServices(this IServiceCollection services, bool audit = true)
+    {
+        // Keep the mapped data source and EF services together for this fixture's database.
+        services.AddEntityFrameworkNpgsql();
+        services.RemoveAll<DbContextOptions<AppDbContext>>();
+        services.AddScoped(provider =>
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
+                .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning))
+                .UseInternalServiceProvider(provider);
+            if (audit)
+            {
+                options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>());
+            }
+
+            return options.Options;
+        });
+    }
 
     private static string? Resolve()
     {

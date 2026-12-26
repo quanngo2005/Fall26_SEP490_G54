@@ -193,7 +193,7 @@ Trên Windows, một lần chạy `./run.ps1` sẽ mở API và frontend trong h
 ./run-frontend.ps1
 ```
 
-API cũng có thể được chạy độc lập bằng `./run-api.ps1`.
+API cũng có thể được chạy độc lập bằng `./run-api.ps1`. Thêm `-Date 2027-01-25` vào `run.ps1` hoặc `run-api.ps1` để đổi ngày nghiệp vụ cho lần chạy đó.
 
 ## Authentication
 

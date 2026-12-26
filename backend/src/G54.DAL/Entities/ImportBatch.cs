@@ -24,6 +24,17 @@ public sealed class ImportBatch
     public Guid ImportedBy { get; set; }
     public DateTimeOffset ImportedAt { get; set; }
 
+    /// <summary>
+    /// The source confirmed that every row of <see cref="CoveredDepartmentId"/> up to and including this day has been imported
+    /// (P6Z-01, S2). Null when nobody confirmed it: never derived from the rows or from <see cref="ImportedAt"/>.
+    /// </summary>
+    public DateOnly? DataCompleteThrough { get; set; }
+
+    /// <summary>The unit, with everything below it, that <see cref="DataCompleteThrough"/> speaks for; set together with it.</summary>
+    public Guid? CoveredDepartmentId { get; set; }
+
+    public Department? CoveredDepartment { get; set; }
+
     public ICollection<ImportedTransaction> Transactions { get; set; } = new List<ImportedTransaction>();
     public ICollection<ServiceRating> ServiceRatings { get; set; } = new List<ServiceRating>();
     public ICollection<ImportBatchError> Errors { get; set; } = new List<ImportBatchError>();

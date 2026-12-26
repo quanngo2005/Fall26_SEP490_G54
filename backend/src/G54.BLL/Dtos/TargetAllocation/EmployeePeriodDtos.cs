@@ -16,7 +16,16 @@ public sealed record EmployeePeriodCellDto(
     decimal? Actual,
     decimal? Expected,
     bool Derived,
-    IReadOnlyList<EmployeePeriodPointDto> Series);
+    IReadOnlyList<EmployeePeriodPointDto> Series)
+{
+    /// <summary>The shared KPI status (docs/api/TARGET_ALLOCATION_CONTRACT.md).</summary>
+    public required string Status { get; init; }
+
+    public string? StatusReason { get; init; }
+
+    /// <summary>Actual through the closed cutoff, on the same day as <c>Expected</c>.</summary>
+    public decimal? ClosedActual { get; init; }
+}
 
 public sealed record EmployeePeriodKpiDto(
     Guid KpiId,
@@ -32,7 +41,15 @@ public sealed record EmployeePeriodKpiDto(
     decimal? DepartmentTarget,
     IReadOnlyList<EmployeePeriodPointDto> Children,
     IReadOnlyList<EmployeePeriodPointDto> Series,
-    IReadOnlyList<EmployeePeriodCellDto> Employees);
+    IReadOnlyList<EmployeePeriodCellDto> Employees)
+{
+    public required string Status { get; init; }
+
+    public string? StatusReason { get; init; }
+
+    /// <summary>Actual through the closed cutoff, on the same day as <c>Expected</c>.</summary>
+    public decimal? ClosedActual { get; init; }
+}
 
 public sealed record EmployeePeriodDto(
     Guid DepartmentId,
@@ -44,4 +61,12 @@ public sealed record EmployeePeriodDto(
     bool Editable,
     string? LockedReason,
     IReadOnlyList<EmployeePeriodEmployeeDto> Employees,
-    IReadOnlyList<EmployeePeriodKpiDto> Kpis);
+    IReadOnlyList<EmployeePeriodKpiDto> Kpis)
+{
+    /// <summary>Working days of the period that are over; today is never closed.</summary>
+    public int ClosedDays { get; init; }
+
+    public int WorkingDays { get; init; }
+
+    public DateOnly? ClosedThrough { get; init; }
+}

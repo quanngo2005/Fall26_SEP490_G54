@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -93,16 +94,29 @@ public sealed partial class TargetPlanVersionService
             line.TargetValue, weights, line.TargetValue == Math.Floor(line.TargetValue) ? 1m : 0m,
             SuggestionRoundingMode.Nearest, SuggestionRemainderMethod.LargestRemainder);
         var employeeIds = employeeRows.Select(r => r.EmployeeId!.Value).ToList();
-        var actuals = await uow.ActualProgresses.Query(false).AsNoTracking()
+        var rows = await uow.ActualProgresses.Query(false).AsNoTracking()
             .Where(a => a.Status == ActualProgressStatus.Valid
                 && a.TargetAssignment.KpiDefinitionId == kpi.Id
                 && a.TargetAssignment.EmployeeId != null && employeeIds.Contains(a.TargetAssignment.EmployeeId.Value)
                 && a.ProgressDate >= period.Period.StartDate && a.ProgressDate <= period.Period.EndDate)
-            .GroupBy(a => a.TargetAssignment.EmployeeId!.Value)
-            .Select(g => new { EmployeeId = g.Key, Total = g.Sum(a => a.Value) })
-            .ToDictionaryAsync(g => g.EmployeeId, g => g.Total, ct);
+            .Select(a => new DistinctProgressRow(a.Id, a.TargetAssignment.EmployeeId!.Value, a.Value))
+            .ToListAsync(ct);
+        // EX06B: an employee's distinct customers in the quarter; other KPIs keep the sum (this path serves SUM KPIs).
+        var cifs = KpiDistinctCustomerReader.Applies(kpi)
+            ? await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), rows, ct)
+            : null;
+        var achievedByEmployee = new Dictionary<Guid, decimal>();
+        foreach (var group in rows.GroupBy(a => a.EmployeeId))
+        {
+            var value = cifs is null ? group.Sum(a => a.Value)
+                : KpiDistinctCustomerReader.Count(group.ToList(), cifs, period.Period.Status == PeriodStatus.Closed).Actual.Actual;
+            if (value is { } v)
+            {
+                achievedByEmployee[group.Key] = v;
+            }
+        }
 
-        return employeeRows.Select((r, i) => Impact(r, newValues[i], actuals.GetValueOrDefault(r.EmployeeId!.Value), true))
+        return employeeRows.Select((r, i) => Impact(r, newValues[i], achievedByEmployee.GetValueOrDefault(r.EmployeeId!.Value), true))
             .Where(e => e.OldValue != e.NewValue).ToList();
     }
 
@@ -124,7 +138,7 @@ public sealed partial class TargetPlanVersionService
             throw new ValidationException($"Số văn bản tối đa {MaxDocumentNumberLength} ký tự.");
         }
 
-        if (request.DocumentDate > TimeProvider.System.GetBusinessToday())
+        if (request.DocumentDate > clock.GetBusinessToday())
         {
             throw new ValidationException("Ngày ban hành không được sau hôm nay.");
         }
@@ -142,6 +156,7 @@ public sealed partial class TargetPlanVersionService
             throw new ValidationException("Phiên bản chưa có thay đổi nào so với kế hoạch đang áp dụng.");
         }
 
+        await EnsureChangesOpenAsync(version, plan, cancellationToken);
         var kpiIds = changed.Select(c => c.Line.KpiDefinitionId).Distinct().ToList();
         var kpis = await uow.KpiDefinitions.Query(false).AsNoTracking().Where(k => kpiIds.Contains(k.Id)).ToListAsync(cancellationToken);
         var kind = KindOf(changed, kpis, plan.YearPeriod.Id)!;

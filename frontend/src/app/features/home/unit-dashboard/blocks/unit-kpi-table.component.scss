@@ -1,0 +1,67 @@
+@use '../unit-table';
+
+.panel {
+  padding-inline: 0;
+}
+
+.panel-header,
+.line {
+  padding-inline: 16px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-block: 8px 0;
+}
+
+tbody th {
+  min-width: 145px;
+}
+
+th .text-button {
+  font-weight: 700;
+}
+
+.progress {
+  position: relative;
+  height: 8px;
+  min-width: 82px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: #e2e8f0;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #475569;
+}
+
+.progress span[data-tone='danger'] {
+  background: #b91c1c;
+}
+
+.progress span[data-tone='warning'] {
+  background: #b45309;
+}
+
+.progress span[data-tone='success'] {
+  background: #047857;
+}
+
+.progress span[data-tone='info'] {
+  background: #0e7490;
+}
+
+.progress i {
+  position: absolute;
+  inset-block: -4px;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #0f172a;
+}

@@ -44,6 +44,8 @@ public sealed record GaussianDistributionDto(
 /// <summary>
 /// One employee of the calibration roster. The scores, the rank and the tiers are null when the score cannot be
 /// determined (no evaluation profile, or a profile without a root group): such an employee is not ranked and has no tier.
+/// Employees equal on tier, total and group scores share a rank (1-2-2-4). <c>ScoreTier</c> is the tier of the score alone,
+/// <c>TierCap</c> the strictest mandatory cap, <c>ProposedTier</c> the system tier after both.
 /// </summary>
 public sealed record CalibrationEmployeeRowDto(
     Guid EmployeeId,
@@ -72,7 +74,24 @@ public sealed record CalibrationEmployeeRowDto(
     decimal? RiskPenalty = null,
     bool IsOnPip = false,
     bool IsDepartmentManager = false,
-    DateTimeOffset? NumbersPublishedAt = null);
+    DateTimeOffset? NumbersPublishedAt = null,
+    string? ScoreTier = null,
+    string? TierCap = null,
+    string? RankExclusionReason = null,
+    bool IsCalibrationOutdated = false,
+    bool IsStale = false,
+    bool IsPublished = false,
+    bool IsUnpublishedAtLock = false);
+
+/// <summary>Why an employee blocks approval or publishing (EVALUATION_LIFECYCLE_CONTRACT section 4).</summary>
+public sealed record EvaluationBlockerDto(
+    Guid EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    Guid DepartmentId,
+    string DepartmentName,
+    string Code,
+    string Message);
 
 public sealed record CalibrationOverviewDto(
     CalibrationDepartmentDto Department,
@@ -157,7 +176,10 @@ public sealed record BranchApprovalOverviewDto(
     bool CanPublish = false,
     bool CanClosePeriod = false,
     IReadOnlyList<string>? PublishBlockers = null,
-    IReadOnlyList<string>? CloseBlockers = null);
+    IReadOnlyList<string>? CloseBlockers = null,
+    DateTimeOffset? AutoLockAt = null,
+    IReadOnlyList<EvaluationBlockerDto>? Blockers = null,
+    IReadOnlyList<string>? PublishWarnings = null);
 
 public sealed record RejectCalibrationRequestDto(
     Guid PeriodId,
@@ -168,21 +190,6 @@ public sealed record CalibrationDecisionResultDto(
     Guid PeriodId,
     string Status,
     string Message);
-
-public sealed record FinalizeEvaluationPeriodRequestDto(
-    Guid PeriodId,
-    string? SignatureToken = null,
-    string? ApprovalComments = null);
-
-public sealed record FinalizeResultDto(
-    Guid PeriodId,
-    string PeriodStatus,
-    DateTimeOffset FinalizedAt,
-    int TotalEvaluationsFinalized,
-    string Message,
-    int CarriedOverResults = 0,
-    Guid? CarriedOverToPeriodId = null,
-    int PendingWithoutTargetPeriod = 0);
 
 public sealed record AppealWindowDto(
     DateOnly? StartDate,
@@ -247,7 +254,9 @@ public sealed record PreCloseCheckOverviewDto(
     DateTimeOffset? PreCloseDeadline,
     bool CanPublish,
     int TotalUnresolvedCount,
-    List<PreCloseCheckItemDto> Items);
+    List<PreCloseCheckItemDto> Items,
+    DateTimeOffset? AutoLockAt = null,
+    IReadOnlyList<EvaluationBlockerDto>? Blockers = null);
 
 public sealed record PublishPeriodRequestDto(
     Guid PeriodId,

@@ -217,7 +217,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
 
         public byte[] GetTemplate() => Template;
 
-        public Task<ImportPreviewDto> PreviewAsync(Guid campaignId, string fileName, Stream file, CancellationToken cancellationToken)
+        public Task<ImportPreviewDto> PreviewAsync(Guid campaignId, string fileName, Stream file, Guid currentUserId, CancellationToken cancellationToken)
         {
             Called = true;
             LastPreview = (campaignId, fileName);

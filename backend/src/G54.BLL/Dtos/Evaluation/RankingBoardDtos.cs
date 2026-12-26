@@ -15,8 +15,13 @@ public sealed record RankingBoardDeltaDto(
     decimal? PreviousValue,
     decimal? Change);
 
+/// <summary>
+/// One employee of the board. <c>Rank</c> is the official rank (shared on a tie, null when not ranked) and does not follow
+/// the screen's sort. <c>ScoreTier</c> is the tier of the score alone, <c>TierCap</c> the strictest mandatory cap,
+/// <c>SystemTier</c> the tier after the caps, <c>FinalTier</c> the tier after calibration.
+/// </summary>
 public sealed record RankingBoardStaffRowDto(
-    int Rank,
+    int? Rank,
     Guid EmployeeId,
     string EmployeeCode,
     string FullName,
@@ -41,7 +46,15 @@ public sealed record RankingBoardStaffRowDto(
     int IncentiveKpiCount = 0,
     bool IsOnPip = false,
     bool IsDepartmentManager = false,
-    DateTimeOffset? NumbersPublishedAt = null);
+    DateTimeOffset? NumbersPublishedAt = null,
+    string? ScoreTier = null,
+    string? TierCap = null,
+    string? RankExclusionReason = null,
+    string? FocusPendingReason = null,
+    bool IsCalibrationOutdated = false,
+    bool IsStale = false,
+    bool IsPublished = false,
+    bool IsUnpublishedAtLock = false);
 
 /// <summary>One KPI of the criteria count: its target, its actual value and whether it reached the threshold.</summary>
 public sealed record RankingBoardCriterionDto(

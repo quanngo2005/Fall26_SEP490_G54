@@ -302,6 +302,7 @@ public sealed class PerformanceLedgerTraceabilityTests
                 Version = 1,
                 EffectiveFrom = new DateOnly(2026, 1, 1),
                 Status = EvaluationProfileStatus.Active,
+                ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
                 UpdatedAt = Now,
             };
             db.EvaluationProfiles.Add(profile);

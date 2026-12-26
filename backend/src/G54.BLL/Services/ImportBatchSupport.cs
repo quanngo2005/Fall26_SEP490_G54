@@ -3,6 +3,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
 using G54.BLL.Common.Import.Template;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.TransactionImport;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
@@ -28,6 +29,7 @@ internal static class ImportBatchSupport
         Stream excel,
         int maxRows,
         ImportTemplate<TRow> template,
+        ImportCoverageDto? coverage,
         Func<ExcelSheetResult, Dictionary<string, int>, TResult> map)
         where TRow : new()
     {
@@ -35,7 +37,8 @@ internal static class ImportBatchSupport
         {
             var sheet = reader.Read(excel, maxRows);
             var headerIndex = template.BuildHeaderIndex(sheet.Headers, ErrorCodes.ImportInvalidFile);
-            if (sheet.Rows.Count == 0)
+            // An empty file is a valid answer only when the source confirms there was nothing to report.
+            if (sheet.Rows.Count == 0 && coverage is null)
             {
                 throw new AppException("File không có dòng dữ liệu nào.", ErrorCodes.ImportInvalidFile, 400);
             }
@@ -54,6 +57,34 @@ internal static class ImportBatchSupport
                 400);
         }
     }
+
+    /// <summary>The confirmed day must be over and the unit must exist, otherwise the whole import is rejected before any row is read.</summary>
+    public static async Task EnsureCoverageValidAsync(
+        IUnitOfWork uow, ImportCoverageDto? coverage, DateOnly businessToday, CancellationToken ct)
+    {
+        if (coverage is null)
+        {
+            return;
+        }
+
+        if (coverage.DataCompleteThrough >= businessToday)
+        {
+            throw new ValidationException("Ngày dữ liệu đã đủ phải trước ngày nghiệp vụ hiện tại.");
+        }
+
+        if (!await uow.Departments.AnyAsync(d => d.Id == coverage.DepartmentId && d.Status == RecordStatus.Active, ct))
+        {
+            throw new ValidationException("Đơn vị xác nhận đủ dữ liệu không tồn tại hoặc đã ngừng hoạt động.");
+        }
+    }
+
+    /// <summary>The units a confirmed day can cover, for importers who may not browse the organization.</summary>
+    public static async Task<IReadOnlyList<DepartmentOptionDto>> ListDepartmentsAsync(IUnitOfWork uow, CancellationToken ct) =>
+        await uow.Departments.Query().AsNoTracking()
+            .Where(d => d.Status == RecordStatus.Active)
+            .OrderBy(d => d.Code)
+            .Select(d => new DepartmentOptionDto(d.Id, d.Code, d.Name, d.LevelType))
+            .ToListAsync(ct);
 
     public static async Task<Guid?> ResolveEmployeeIdAsync(IUnitOfWork uow, Guid userId, CancellationToken ct) =>
         await uow.Employees.Query().AsNoTracking()
@@ -85,9 +116,19 @@ internal static class ImportBatchSupport
     public static ImportRowErrorDto RowError(int row, string field, string code, string message) =>
         new(row, field.Length > MaxFieldLength ? field[..MaxFieldLength] : field, code, message);
 
-    /// <summary>Stores the row errors on the batch and sets its counters.</summary>
-    public static void Complete(ImportBatch batch, int importedRows, int duplicateRows, List<ImportRowErrorDto> errors)
+    /// <summary>
+    /// Stores the row errors on the batch and sets its counters. The confirmed coverage is kept only without row errors:
+    /// rejected rows are missing, so the data is not complete until the corrected file is imported.
+    /// </summary>
+    public static void Complete(
+        ImportBatch batch, int importedRows, int duplicateRows, List<ImportRowErrorDto> errors, ImportCoverageDto? coverage)
     {
+        if (errors.Count == 0)
+        {
+            batch.DataCompleteThrough = coverage?.DataCompleteThrough;
+            batch.CoveredDepartmentId = coverage?.DepartmentId;
+        }
+
         foreach (var e in errors)
         {
             batch.Errors.Add(new ImportBatchError
@@ -157,5 +198,9 @@ internal static class ImportBatchSupport
     }
 
     public static ImportBatchDto ToDto(ImportBatch b, List<ImportRowErrorDto>? errors) =>
-        new(b.Id, b.FileName, "COMPLETED", b.TotalRows, b.ImportedRows, b.DuplicateRows, b.ErrorRows, errors, b.ImportedAt, b.ImportedBy);
+        new(b.Id, b.FileName, "COMPLETED", b.TotalRows, b.ImportedRows, b.DuplicateRows, b.ErrorRows, errors, b.ImportedAt, b.ImportedBy)
+        {
+            DataCompleteThrough = b.DataCompleteThrough,
+            CoveredDepartmentId = b.CoveredDepartmentId,
+        };
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Submission;
@@ -297,6 +298,36 @@ public sealed class MySubmissionServiceTests
         Assert.Equal([inside.Id], result.Items.Select(i => i.SubmissionId));
         await Assert.ThrowsAsync<NotFoundException>(() =>
             service.GetMineAsync(s.Me.Account.Id, new MySubmissionFilterDto { PeriodId = Guid.NewGuid() }));
+    }
+
+    // Refactor 3.3: a period starts at 00:00 Vietnam time and ends before 00:00 of the day after it.
+    [Theory]
+    [InlineData("2026-10-01T00:00:00+07:00", true)]
+    [InlineData("2026-10-01T06:59:00+07:00", true)]
+    [InlineData("2026-10-01T07:00:00+07:00", true)]
+    [InlineData("2026-11-01T00:00:00+07:00", false)]
+    [InlineData("2026-11-01T06:59:00+07:00", false)]
+    [InlineData("2026-11-01T07:00:00+07:00", false)]
+    public async Task GetMine_PeriodFilter_UsesVietnameseDays(string sentAt, bool inPeriod)
+    {
+        using var context = CreateContext();
+        var s = await SeedAsync(context);
+        AddSubmission(s, AddWork(s, s.Me, "WK-EDGE"), s.Me, after: DateTimeOffset.Parse(sentAt, CultureInfo.InvariantCulture) - Now);
+        var period = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "2026-10",
+            Name = "Tháng 10/2026",
+            StartDate = new DateOnly(2026, 10, 1),
+            EndDate = new DateOnly(2026, 10, 31),
+            UpdatedAt = Now,
+        };
+        context.EvaluationPeriods.Add(period);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).GetMineAsync(s.Me.Account.Id, new MySubmissionFilterDto { PeriodId = period.Id });
+
+        Assert.Equal(inPeriod ? 1 : 0, result.TotalCount);
     }
 
     [Fact]

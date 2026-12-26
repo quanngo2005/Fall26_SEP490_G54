@@ -35,35 +35,43 @@ export class SalesInsightsComponent extends SalesDashboardDisplay {
     for (let tick = Math.ceil(min / 50) * 50; tick <= max; tick += 50) ticks.push(tick);
     return ticks;
   });
-  /** How many of the month's KPIs sit in each status, in the order the table reads them. */
+  /** The month's KPIs per status, in the order the table reads them; the rarer statuses only when they occur. */
   protected readonly statusCounts = computed(() => {
     const kpis = this.dashboard().scopes.find((scope) => scope.scope === 'MONTH')?.kpis ?? [];
     const statuses: SalesKpiStatus[] = [
       'AT_RISK',
+      'NOT_MET',
       'SLOW',
       'ON_TRACK',
       'MET',
       'NO_DATA',
       'NO_TARGET',
+      'NOT_STARTED',
+      'UNCLASSIFIED',
     ];
-    return statuses.map((status) => ({
-      status,
-      count: kpis.filter((kpi) => kpi.status === status).length,
-    }));
+    const rare: SalesKpiStatus[] = ['NOT_MET', 'NOT_STARTED', 'UNCLASSIFIED'];
+    return statuses
+      .map((status) => ({
+        status,
+        count: kpis.filter((kpi) => kpi.status === status).length,
+      }))
+      .filter((row) => row.count > 0 || !rare.includes(row.status));
   });
 
-  /** Closed months compare with 100% of target; the running month with today's expectation. */
+  /** Past months compare with 100% of target; the current one compares its closed days with the expectation. */
   protected monthTip(month: SalesTrendMonth): string {
-    const reference = month.isCurrent ? this.dashboard().overview.expectedRate : 100;
-    const difference =
-      month.businessRate === null || reference === null ? null : month.businessRate - reference;
+    const { overview, scopes } = this.dashboard();
+    const closedThrough = scopes.find((scope) => scope.scope === 'MONTH')?.closedThrough ?? null;
+    const rate = month.isCurrent ? overview.closedBusinessRate : month.businessRate;
+    const reference = month.isCurrent ? overview.expectedRate : 100;
+    const difference = rate === null || reference === null ? null : rate - reference;
     return this.message('trendTip', {
       month: this.monthNumber(month.startDate),
       basis: month.isCurrent
-        ? this.message('cumulativeTo', { date: this.date(this.dashboard().dataDate) })
+        ? this.message('cumulativeTo', { date: this.date(closedThrough) })
         : this.localization.salesDashboard.fullMonth,
       closing: this.closingLabel(month.isClosed),
-      rate: this.percent(month.businessRate),
+      rate: this.percent(rate),
       reference: this.percent(reference),
       difference:
         difference === null

@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
@@ -49,13 +50,10 @@ public sealed partial class PerformanceDashboardService
         var riskPenalty = 0m;
         if (kpiId is null)
         {
-            var periodStart = period.StartDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            var periodEnd = period.EndDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
             var risks = (await db.RiskEvents.AsNoTracking()
-                    .Where(r => r.EmployeeId == employeeId
-                        && r.OccurredAt >= periodStart
-                        && r.OccurredAt <= periodEnd
-                        && r.Status != RiskEventStatus.Dismissed)
+                    .Where(r => r.EmployeeId == employeeId)
+                    .Counted()
+                    .OccurredIn(period)
                     .ToListAsync(cancellationToken))
                 .Select(ToRiskEntry)
                 .ToList();
@@ -181,8 +179,8 @@ public sealed partial class PerformanceDashboardService
             return new EntryContext(result.Entry, result.EmployeeId, result.WorkTransactionId, result.VerificationId, null, null);
         }
 
-        var risk = await db.RiskEvents.AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == entryId && r.Status != RiskEventStatus.Dismissed, cancellationToken)
+        var risk = await db.RiskEvents.AsNoTracking().Counted()
+            .SingleOrDefaultAsync(r => r.Id == entryId, cancellationToken)
             ?? throw new NotFoundException("Dòng sổ cái", entryId);
         return new EntryContext(ToRiskEntry(risk), risk.EmployeeId, null, null, risk.Id, risk.RecordedBy);
     }
@@ -229,8 +227,8 @@ public sealed partial class PerformanceDashboardService
         }).ToList();
     }
 
-    private static LedgerEntryDto ToRiskEntry(RiskEvent risk) => new(
-        risk.Id, TypeRiskPenalty, risk.OccurredAt, -EvaluationService.RiskPenalty(risk),
+    private LedgerEntryDto ToRiskEntry(RiskEvent risk) => new(
+        risk.Id, TypeRiskPenalty, risk.OccurredAt, -EvaluationService.RiskPenalty(risk, parameters?.Value),
         null, null, null, null, null, null, risk.Description);
 
     private sealed record ResultRow(LedgerEntryDto Entry, Guid EmployeeId, Guid? WorkTransactionId, Guid? VerificationId);

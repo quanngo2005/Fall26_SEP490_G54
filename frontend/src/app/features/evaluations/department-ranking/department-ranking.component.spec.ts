@@ -221,6 +221,55 @@ describe('DepartmentRankingComponent', () => {
     expect(component.displayRows().length).toBe(1);
   });
 
+  it('keeps the API rank on ties, puts unranked and unscored rows last, and never re-numbers', () => {
+    const scored = (
+      id: string,
+      rank: number | null,
+      score: number | null,
+    ): RankingBoardStaffRow => ({
+      ...row,
+      employeeId: id,
+      rank,
+      quantitativeScore: { value: score, previousValue: null, change: null },
+    });
+    component.board.set({
+      ...board,
+      staffRows: [
+        scored('left', null, null),
+        scored('second-b', 2, 80),
+        scored('first', 1, 90),
+        scored('fourth', 4, 70),
+        scored('second-a', 2, 80),
+      ],
+    });
+
+    expect(component.displayRows().map((r) => [r.employeeId, r.rank])).toEqual([
+      ['first', 1],
+      ['second-b', 2],
+      ['second-a', 2],
+      ['fourth', 4],
+      ['left', null],
+    ]);
+
+    component.onScoreOrderSelected('asc');
+    expect(component.displayRows().map((r) => r.rank)).toEqual([4, 2, 2, 1, null]);
+  });
+
+  it('does not let a published row or a row without a system tier be calibrated', () => {
+    expect(component.canAdjustRow({ ...row, isPublished: true })).toBeFalse();
+    expect(component.canAdjustRow({ ...row, systemTier: null })).toBeFalse();
+  });
+
+  it('shows a refused calibration message as sent by the server', () => {
+    const message = 'NV001: loại C lệch quá một bậc so với loại hệ thống A1';
+    evaluationServiceSpy.saveRankingBoardDraft.and.returnValue(
+      throwError(() => ({ status: 422, error: { errorCode: 'CALIBRATION_NOT_ALLOWED', message } })),
+    );
+    component.saveDraft();
+    expect(component.toastType()).toBe('error');
+    expect(component.toastMessage()).toBe(message);
+  });
+
   it('should filter staff rows by evaluation status', () => {
     component.onStatusFilterSelected('DRAFT');
     expect(component.displayRows().length).toBe(0);
@@ -265,6 +314,20 @@ describe('DepartmentRankingComponent', () => {
       departmentId: 'd-1',
       periodId: 'p-1',
     });
+    expect(component.toastMessage()).toContain('5 ngày');
+
+    evaluationServiceSpy.publishDepartmentNumbers.and.returnValue(
+      of({
+        departmentId: 'd-1',
+        periodId: 'p-1',
+        publishedAt: '2026-10-06T00:00:00Z',
+        publishedCount: 0,
+        appealWindowDays: 5,
+        message: 'ok',
+      }),
+    );
+    component.publishNumbers();
+    expect(component.toastMessage()).toContain('Hạn khiếu nại giữ nguyên');
   });
 
   it('should hide edit buttons and keep export enabled when period is LOCKED', () => {

@@ -111,4 +111,69 @@ describe('DepartmentRankingStaffTableComponent', () => {
     expect(component.tierClass(null)).toBe('');
     expect(component.focusGateTooltip(sampleStaff)).toContain('1/2');
   });
+
+  it('limits the calibration select to one step from the system tier and below the cap', () => {
+    const row: RankingBoardStaffRow = {
+      ...sampleStaff,
+      systemTier: 'A3',
+      finalTier: 'A3',
+      tierCap: 'A3',
+    };
+    const item: StaffTableRow = { ...tableRows[0], row, finalTier: 'A3', isChanged: false };
+    expect(component.tierOptionsFor(item)).toEqual(['A3', 'B']);
+    expect(component.isTierAllowed(row, 'A2')).toBeFalse();
+
+    // A tier picked before the limits stays visible but cannot be picked again
+    const outdated: StaffTableRow = { ...item, finalTier: 'A1' };
+    expect(component.tierOptionsFor(outdated)).toEqual(['A1', 'A3', 'B']);
+    expect(component.isTierAllowed(row, 'A1')).toBeFalse();
+
+    fixture.componentRef.setInput('rows', [outdated]);
+    fixture.componentRef.setInput('adjusting', true);
+    fixture.detectChanges();
+    const options = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.tier-select-input option',
+      ) as NodeListOf<HTMLOptionElement>,
+    );
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      ['A1', true],
+      ['A3', false],
+      ['B', false],
+    ]);
+  });
+
+  it('shows a dash for an unranked row, lifecycle flags and the tier explanation', () => {
+    const row: RankingBoardStaffRow = {
+      ...sampleStaff,
+      rank: null,
+      rankExclusionReason: 'Đã nghỉ việc trước ngày cuối kỳ',
+      scoreTier: 'A1',
+      tierCap: 'A2',
+      focusPendingReason: 'Chưa đủ KPI trọng tâm',
+      isStale: true,
+      isCalibrationOutdated: true,
+      isUnpublishedAtLock: true,
+    };
+    fixture.componentRef.setInput('rows', [{ ...tableRows[0], row }]);
+    fixture.detectChanges();
+
+    const rankCell = fixture.nativeElement.querySelector('tbody .stt-col') as HTMLElement;
+    expect(rankCell.textContent?.trim()).toBe(component.emptyValue);
+    expect(rankCell.title).toBe('Đã nghỉ việc trước ngày cuối kỳ');
+
+    const text = fixture.nativeElement.textContent as string;
+    const lifecycle = component.localization.evaluations.lifecycle;
+    expect(text).toContain(lifecycle.flagStale);
+    expect(text).toContain(lifecycle.flagCalibrationOutdated);
+    expect(text).toContain(lifecycle.flagUnpublishedAtLock);
+
+    const explanation = component.tierExplanation(row);
+    expect(explanation).toContain('A1');
+    expect(explanation).toContain('A2');
+    expect(explanation).toContain('Chưa đủ KPI trọng tâm');
+
+    i18n.setLanguage('en');
+    expect(component.tierExplanation(row)).toContain('Score tier: A1');
+  });
 });

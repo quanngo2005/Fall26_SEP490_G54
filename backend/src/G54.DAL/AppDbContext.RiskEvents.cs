@@ -14,11 +14,21 @@ public partial class AppDbContext
         {
             entity.ToTable("risk_event", table =>
             {
+                table.HasCheckConstraint("ck_risk_event_confirmed_penalty", "confirmed_penalty IS NULL OR (penalty_source IS NOT NULL AND confirmed_penalty >= 0 AND confirmed_penalty <= 100)");
                 table.HasCheckConstraint("ck_risk_event_penalty_points", "penalty_points IS NULL OR (penalty_points > 0 AND penalty_points <= 100)");
                 table.HasCheckConstraint("ck_risk_event_reversal", "(reversed_at IS NULL) = (reversed_by IS NULL)");
             });
             entity.Property(e => e.CodeNo).HasColumnName("code_no").HasDefaultValueSql("nextval('risk_event_code_seq')").ValueGeneratedOnAdd();
             entity.Property(e => e.PenaltyPoints).HasPrecision(8, 2).HasColumnName("penalty_points");
+            entity.Property(e => e.ConfirmedAt).HasColumnName("confirmed_at");
+            entity.Property(e => e.ConfirmedBy).HasColumnName("confirmed_by");
+            entity.Property(e => e.ConfirmedPenalty).HasPrecision(8, 2).HasColumnName("confirmed_penalty");
+            entity.Property(e => e.PenaltySource).HasMaxLength(100).HasColumnName("penalty_source");
+            entity.HasIndex(e => e.ConfirmedBy, "ix_risk_event_confirmed_by");
+            entity.HasOne(e => e.ConfirmedByEmployee).WithMany()
+                .HasForeignKey(e => e.ConfirmedBy)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_risk_event_confirmed_by");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.RecordedAt).HasColumnName("recorded_at").HasDefaultValueSql("now()");
             entity.Property(e => e.ReversedAt).HasColumnName("reversed_at");

@@ -61,6 +61,16 @@ public sealed class ImportApiFixture : IAsyncLifetime
 
     public HttpClient Client { get; private set; } = null!;
 
+    /// <summary>The API's fixed business date: tests no longer depend on the day they run (N21, P3D-03).</summary>
+    public static readonly DateOnly BusinessDate = new(2026, 10, 31);
+
+    /// <summary>Seeded periods (01_master_data.sql) that are still inside their window on <see cref="BusinessDate"/>.</summary>
+    public static readonly Guid Year2026 = Guid.Parse("5eed0000-0000-0000-000f-000000000001");
+    public static readonly Guid Q3 = Guid.Parse("5eed0000-0000-0000-000f-00000000000a");
+    public static readonly Guid Q4 = Guid.Parse("5eed0000-0000-0000-000f-000000000003");
+    public static readonly Guid September = Guid.Parse("5eed0000-0000-0000-000f-000000000013");
+    public static readonly Guid October = Guid.Parse("5eed0000-0000-0000-000f-000000000004");
+
 
     public async Task InitializeAsync()
     {
@@ -91,9 +101,14 @@ public sealed class ImportApiFixture : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+            // N21: the seeded 2026 periods are written into on BusinessDate; 60 days (the catalog's maximum) keeps
+            // September, Q3, October, Q4 and the year inside their window. Months 1-8 lock, as they should.
+            db.SystemParameters.Add(new SystemParameter { Id = Guid.NewGuid(), Key = "preCloseDeadlineDays", Value = "60" });
+            await db.SaveChangesAsync();
         }
 
-        await StartApiAsync(connectionString, TestRedis.ConnectionString!);
+        // Own Redis database: other HTTP tests of the run cache their system parameters under the same key.
+        await StartApiAsync(connectionString, $"{TestRedis.ConnectionString},defaultDatabase=1");
     }
 
     public async Task DisposeAsync()
@@ -272,6 +287,8 @@ public sealed class ImportApiFixture : IAsyncLifetime
         start.Environment["ASPNETCORE_URLS"] = address.ToString();
         start.Environment["ConnectionStrings__Postgres"] = connectionString;
         start.Environment["ConnectionStrings__Redis"] = redis;
+        start.Environment["BusinessClock__Mode"] = "Fixed";
+        start.Environment["BusinessClock__BusinessDate"] = BusinessDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["Jwt__Key"] = _jwtKey;
         start.Environment["Jwt__Issuer"] = Issuer;
         start.Environment["Jwt__Audience"] = Issuer;

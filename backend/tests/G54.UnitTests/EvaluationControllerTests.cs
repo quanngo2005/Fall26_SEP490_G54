@@ -2,6 +2,7 @@ using System.Security.Claims;
 using G54.Api.Controllers;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Evaluation;
+using G54.BLL.Dtos.EvaluationPeriod;
 using G54.BLL.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,19 @@ namespace G54.UnitTests;
 public sealed class EvaluationControllerTests
 {
     private static readonly Guid UserId = Guid.NewGuid();
+
+    [Fact]
+    public async Task LockPeriod_ForwardsPeriodAndCaller()
+    {
+        var service = new RecordingEvaluationService();
+        var controller = new EvaluationPeriodsController(null!) { ControllerContext = ControllerFor(service).ControllerContext };
+        var periodId = Guid.NewGuid();
+
+        var ok = Assert.IsType<OkObjectResult>((await controller.LockPeriod(periodId, service, CancellationToken.None)).Result);
+
+        Assert.Equal("LOCKED", Assert.IsType<ApiResponse<LockPeriodResultDto>>(ok.Value).Data!.Status);
+        Assert.Equal((periodId, UserId), service.LastLockRequest);
+    }
 
     [Fact]
     public async Task GetEvaluationForm_ForwardsEmployeeAndPeriodWithTheCallerId()
@@ -125,21 +139,6 @@ public sealed class EvaluationControllerTests
         Assert.Equal(departmentId, service.LastRejectedDepartmentId);
         Assert.Same(request, service.LastRejection);
         Assert.Equal(UserId, service.LastRejectionUserId);
-    }
-
-    [Fact]
-    public async Task FinalizePeriod_ForwardsTheRequestWithTheCallerId()
-    {
-        var service = new RecordingEvaluationService();
-        var controller = ControllerFor(service);
-        var request = new FinalizeEvaluationPeriodRequestDto(Guid.NewGuid(), SignatureToken: "sig");
-
-        var result = await controller.FinalizePeriod(request, CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Same(request, service.LastFinalize);
-        Assert.Equal(UserId, service.LastFinalizeUserId);
-        Assert.Equal(service.FinalizeResult.TotalEvaluationsFinalized, Assert.IsType<ApiResponse<FinalizeResultDto>>(ok.Value).Data!.TotalEvaluationsFinalized);
     }
 
     [Fact]
@@ -318,7 +317,6 @@ public sealed class EvaluationControllerTests
     {
         public EvaluationResultDto SubmitResult { get; } = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 88m, "DRAFT", "A", DateTimeOffset.UtcNow, "ok");
 
-        public FinalizeResultDto FinalizeResult { get; } = new(Guid.NewGuid(), "LOCKED", DateTimeOffset.UtcNow, 12, "locked");
 
         public (Guid EmployeeId, Guid PeriodId, Guid UserId) LastFormRequest { get; private set; }
 
@@ -351,10 +349,6 @@ public sealed class EvaluationControllerTests
         public Guid LastApprovalUserId { get; private set; }
 
         public (Guid PeriodId, Guid UserId) LastPreCloseCheckRequest { get; private set; }
-
-        public FinalizeEvaluationPeriodRequestDto? LastFinalize { get; private set; }
-
-        public Guid LastFinalizeUserId { get; private set; }
 
         public Task<EvaluationFormDto> GetEvaluationFormAsync(Guid employeeId, Guid periodId, Guid currentUserId, Guid? comparePeriodId = null, CancellationToken cancellationToken = default)
         {
@@ -458,12 +452,19 @@ public sealed class EvaluationControllerTests
             return Task.FromResult(new PreCloseCheckOverviewDto(periodId, "TEST-Q3", "Q3", new DateOnly(2026, 7, 1), new DateOnly(2026, 9, 30), DateTimeOffset.UtcNow, true, 0, [item]));
         }
 
-        public Task<FinalizeResultDto> FinalizeAndLockPeriodAsync(FinalizeEvaluationPeriodRequestDto request, Guid currentUserId, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<Guid>> LockDuePeriodsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public (Guid PeriodId, Guid UserId) LastLockRequest { get; private set; }
+
+        public Task<LockPeriodResultDto> LockPeriodAsync(Guid periodId, Guid currentUserId, CancellationToken cancellationToken = default)
         {
-            LastFinalize = request;
-            LastFinalizeUserId = currentUserId;
-            return Task.FromResult(FinalizeResult);
+            LastLockRequest = (periodId, currentUserId);
+            return Task.FromResult(new LockPeriodResultDto(periodId, "LOCKED", DateTimeOffset.UtcNow, "BM"));
         }
+
+        public Task<IReadOnlyList<Guid>> SendPreCloseRemindersAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
 
         public (int? Year, string? PeriodType, string? Status, Guid UserId) LastBranchPeriodsRequest { get; private set; }
 

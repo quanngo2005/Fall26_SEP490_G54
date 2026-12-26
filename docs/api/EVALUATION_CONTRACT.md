@@ -49,7 +49,7 @@ The response is not paged. `departmentId` / `departmentName` of a row are the em
 | `evaluationStatus` | string | `NOT_STARTED` (no row) or `DRAFT / DISPUTED / CALCULATED / SUBMITTED / FINAL` |
 | `proposedTier` | string or null | tier of the stored total |
 | `calculatedAt` | timestamp or null | last calculation |
-| `quantitativeScore` | number or null | weighted mean of the scores of the root groups of the profile tree that own active KPIs, from the same calculation as the form and `POST /performance-evaluations/{id}/calculate` (a KPI without a target or progress is left out of its group); null when the employee has no profile or no scorable KPI |
+| `quantitativeScore` | number or null | weighted mean of the scores of the root groups of the profile tree that own active KPIs, from the same calculation as the form and `POST /performance-evaluations/{id}/calculate` ; null when the employee has no approved profile for the period or a KPI group has no score yet (see `PERFORMANCE_EVALUATION_CONTRACT.md`, "KPI status") |
 | `qualitativeScore` | number or null | the single qualitative score (`generalQualitativeScore`) saved on the evaluation; when none was entered, the mean of the per-group qualitative scores saved on it; null when there is neither |
 | `hasOpenDispute` | bool | evaluation is `DISPUTED` or an appeal on it is `OPEN`/`UNDER_REVIEW` |
 | `pendingSubmissionCount` | number | result submissions of the employee in `SUBMITTED`/`UNDER_REVIEW`, submitted inside the period |
@@ -96,10 +96,10 @@ Query: `employeeId`, `periodId` (GUID, required), `comparePeriodId` (GUID, optio
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `employee`, `period`, `profile` | object | identity of the evaluated employee, the period and the evaluation profile |
-| `criteriaGroups[]` | array | quantitative root groups of the profile tree (`!isQualitative`) in display order: `evaluationProfileItemId`, `groupCode`, `groupName`, `weightPercent` (re-normalised over quantitative groups to add up to 100), `groupScore`, `kpiItems[]`. Qualitative groups without active KPIs are excluded from the form and do not affect the KPI total |
-| `criteriaGroups[].kpiItems[]` | array | `kpiDefinitionId`, `kpiCode`, `kpiName`, `unit`, `weightPercent`, `targetValue`, `actualValue`, `achievementPercent`, `componentScore`. `weightPercent` is the KPI's share of its root group in percent, normalised over active KPIs |
+| `criteriaGroups[]` | array | quantitative root groups of the profile tree (`!isQualitative`) in display order: `evaluationProfileItemId`, `groupCode`, `groupName`, `weightPercent` (the approved weight, never re-normalised), `groupScore` (null while a KPI of the group is missing its target or source), `kpiItems[]`. Groups without active KPIs are not listed, but they block the total and appear in `summary.blockers` |
+| `criteriaGroups[].kpiItems[]` | array | `kpiDefinitionId`, `kpiCode`, `kpiName`, `unit`, `weightPercent`, `targetValue`, `actualValue`, `achievementPercent`, `componentScore`. `weightPercent` is the KPI's share of its root group in percent, normalised over active KPIs; `appliedWeightPercent` the share after leaving out N/A KPIs; `scoreStatus` see `PERFORMANCE_EVALUATION_CONTRACT.md`, "KPI status". A target of 0 is returned as 0 |
 | `riskEvents[]` | array | risk events of the period that were not dismissed, with `penaltyPoints` |
-| `summary` | object | `weightedScore` (quantitative KPI weighted mean before penalty), `totalRiskPenalty`, `totalScore` (`max(0, weightedScore - totalRiskPenalty)` for `DRAFT` / `CALCULATED`, or the stored score from `DISPUTED` / `SUBMITTED` / `FINAL` on), `proposedTier` (only the `CalibratedTier` assigned on the Ranking/Calibration screen; `null` until calibrated), `businessScore`, `serviceQualityScore`, `operationsScore` |
+| `summary` | object | `blockers[]` (why there is no total), `weightedScore` (all root groups by their approved weight, before penalty; null while `blockers` is not empty), `totalRiskPenalty`, `totalScore` (`max(0, weightedScore - totalRiskPenalty)` for `DRAFT` / `CALCULATED`, or the stored score from `DISPUTED` / `SUBMITTED` / `FINAL` on), `proposedTier` (only the `CalibratedTier` assigned on the Ranking/Calibration screen; `null` until calibrated), `businessScore`, `serviceQualityScore`, `operationsScore` |
 | `currentEvaluation` | object | stored state: `id`, `totalScore`, `status` (`DRAFT / DISPUTED / CALCULATED / SUBMITTED / FINAL`, `DRAFT` when nothing is stored), `comment`, `coachingPlan`, `coachingRequired` |
 | `canEdit` | bool | period is `OPEN`/`IN_REVIEW`, the evaluation is `DRAFT` or `CALCULATED`, the caller is not the employee, there is no open dispute, and the caller holds `evaluation:submit` covering the department |
 | `canComplete` | bool | `canEdit` and the period is locked for ranking (`rankingLockDay` reached, `IsRankingLocked`). Only then can the DM press "Hoàn tất" (`isDraft = false`); saving a draft is never blocked |
@@ -107,7 +107,7 @@ Query: `employeeId`, `periodId` (GUID, required), `comparePeriodId` (GUID, optio
 | `pendingSubmissionCount` | number | result submissions of the employee in `SUBMITTED`/`UNDER_REVIEW` inside the period |
 | `openAppealCount` | number | appeals on the stored evaluation in `OPEN`/`UNDER_REVIEW` |
 | `hasOpenDispute` | bool | evaluation is `DISPUTED` or `openAppealCount > 0` |
-| `previousPeriod` | object or null | the employee's score in the selected compare period (non-`DRAFT`, with a score): `periodCode`, `totalScore`, `tier`, `scoreDifference`; null = no compare period or no scored evaluation in it (N/A) |
+| `previousPeriod` | object or null | the employee's score in the selected compare period (non-`DRAFT`, with a score): `periodCode`, `totalScore`, `tier` (null until that period's result is published, never worked out in its place), `scoreDifference`; null = no compare period or no scored evaluation in it (N/A) |
 | `comparePeriod` | object or null | selected compare period (`EvaluationPeriodOption`), same rules as `/evaluations`: same `periodType` and starting before the period; defaults to the latest one when `comparePeriodId` is absent; null = none available |
 | `compareOptions[]` | array | every period that may be compared with `periodId` (`EvaluationPeriodOption[]`), newest first |
 | `criteriaSummary` | object | `achievedCount`, `nearCount`, `belowCount`, `totalCount`, `achievedRatePercent` classified against `evalKpiMetThresholdPercent` and `evalKpiNearThresholdPercent` from `system_parameters` |
@@ -154,6 +154,8 @@ Permission: any signed-in employee with a personal evaluation (own data only). Q
 | `kpiContribution` | number | value counted for the KPI |
 | `status` | string | work transaction status `MATCHED` / `IN_REVIEW` / `NOT_MATCHED`; `VALID` when there is no work transaction |
 | `workId`, `workCode`, `workTitle` | GUID / string / string, nullable | the work behind the entry: the work of the work transaction, else the work of the verified submission; null when neither exists |
+
+For a `SERVICE_RATING` `AVG` KPI (CSAT, 1-star rate) the entries are the caller's service ratings in the period: `id` is the rating id, `txCode` the rated transaction, `amount` is `score/5`, `kpiContribution` is the score (1-star rate: 1 for a 1-star rating, else 0), `status` is `VALID` and there is no work.
 
 The modal searches (transaction code, work code or title), filters by status and by date range in the browser on this array. A row with `workId` opens `/my-work?keyword=<workCode>&workId=<workId>`: the work board on the caller's own work, searched by the work code, with the detail drawer of that work open. Errors: 404 unknown period or employee.
 

@@ -5,7 +5,9 @@ public sealed record ImportSummaryDto(int TotalRows, int Valid, int Invalid, int
 public sealed record ImportErrorDto(string Column, string Code, string Message);
 
 /// <summary><c>Action</c> is <c>CREATE</c>, <c>UPDATE</c> or <c>INVALID</c>.</summary>
-public sealed record ImportPreviewRowDto(int RowNumber, string Action, Dictionary<string, string?> Data, IReadOnlyList<ImportErrorDto> Errors);
+public sealed record ImportPreviewRowDto(
+    int RowNumber, string Action, Dictionary<string, string?> Data, IReadOnlyList<ImportErrorDto> Errors,
+    IReadOnlyList<ImportErrorDto>? Warnings = null);
 
 public sealed record ImportPreviewDto(string FileName, ImportSummaryDto Summary, IReadOnlyList<ImportPreviewRowDto> Rows);
 
@@ -13,9 +15,13 @@ public sealed record ImportNewAccountDto(string EmployeeCode, string Username, s
 
 public sealed record ImportSkippedRowDto(int RowNumber, IReadOnlyList<ImportErrorDto> Errors);
 
+/// <summary>KPI-CALC CA-06: a written row that still needs attention.</summary>
+public sealed record ImportRowWarningsDto(int RowNumber, IReadOnlyList<ImportErrorDto> Warnings);
+
 public sealed record ImportCommitResultDto(
     int Created,
     int Updated,
     int Skipped,
     IReadOnlyList<ImportNewAccountDto> NewAccounts,
-    IReadOnlyList<ImportSkippedRowDto> Errors);
+    IReadOnlyList<ImportSkippedRowDto> Errors,
+    IReadOnlyList<ImportRowWarningsDto>? Warnings = null);

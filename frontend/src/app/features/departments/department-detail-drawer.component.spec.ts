@@ -261,8 +261,23 @@ describe('DepartmentDetailDrawerComponent', () => {
     expect(text(root().querySelector('.section-block:last-of-type .section-heading'))).toBe(
       'MỤC TIÊU KỲ Tháng 10/2026',
     );
-    expect(text(root().querySelector('.target-text'))).toContain('Đã giao 35% mục tiêu chi nhánh');
+    expect(text(root().querySelector('.target-text'))).toBe('Đạt bình quân 35% chỉ tiêu');
     expect(text(root().querySelector('.target-link'))).toBe('Xem phân bổ');
+  });
+
+  it('leaves KPIs without an actual out of the average and makes up no percentage or period', () => {
+    const partial = overview(2);
+    partial.performance.kpis[1].achievementPercent = null;
+    api.overview.and.returnValue(of(partial));
+    open(summary('D1'));
+    expect(text(root().querySelector('.target-text'))).toBe('Đạt bình quân 35% chỉ tiêu');
+
+    api.overview.and.returnValue(of(overview(0, null)));
+    open(summary('D2'));
+    expect(text(root().querySelector('.target-text'))).toBe('Chưa có số thực hiện');
+    expect(text(root().querySelector('.section-block:last-of-type .section-heading'))).toBe(
+      'MỤC TIÊU KỲ —',
+    );
   });
 
   it('emits closeDrawer from the close button, which has a localized accessible name', () => {
@@ -291,7 +306,7 @@ describe('DepartmentDetailDrawerComponent', () => {
     expect(text(root().querySelector('.section-block:last-of-type .section-heading'))).toBe(
       'PERIOD TARGET Tháng 10/2026',
     );
-    expect(text(root().querySelector('.target-text'))).toContain('Assigned 35% branch target');
+    expect(text(root().querySelector('.target-text'))).toBe('35% of target achieved on average');
     expect(text(root().querySelector('.target-link'))).toBe('View allocation');
   });
 });

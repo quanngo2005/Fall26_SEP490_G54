@@ -28,6 +28,7 @@ internal static class VerifiedResultRecorder
         Work work,
         Guid submitterEmployeeId,
         IReadOnlyList<SubmissionMetricInputDto> metrics,
+        ResultSubmission submission,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -41,7 +42,20 @@ internal static class VerifiedResultRecorder
             throw new BusinessRuleException(ErrorCodes.KpiAlreadyContributed, statusCode: StatusCodes.Status409Conflict);
         }
 
-        var progressDate = time.GetBusinessToday();
+        // KPI-CALC F2 (P3R-01): Actual belongs to the evidenced business date, never the approval date. Without it the
+        // approval cannot record KPI values; the submission goes back for the date instead.
+        var evidenceDate = submission.EvidenceDate;
+        if (metrics.Count > 0 && evidenceDate is null)
+        {
+            throw new BusinessRuleException(ErrorCodes.EvidenceDateRequired, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var progressDate = evidenceDate ?? time.GetBusinessToday();
+        if (progressDate > time.GetBusinessToday())
+        {
+            throw new BusinessRuleException(ErrorCodes.EvidenceDateInFuture, statusCode: StatusCodes.Status409Conflict);
+        }
+
         var lines = new List<ContributionLine>();
         if (metrics.Count > 0)
         {
@@ -54,13 +68,20 @@ internal static class VerifiedResultRecorder
             foreach (var metric in metrics.DistinctBy(m => m.KpiDefinitionId))
             {
                 var mapping = SelectInEffectMapping(work.WorkType, progressDate, metric.KpiDefinitionId);
-                var aggregation = mapping?.KpiDefinition.AggregationType;
-                if (mapping is null || aggregation == KpiAggregationType.NoAggregation)
+                // KPI-CALC P3D-06: CIF openings have their own evidence and ledger.
+                if (mapping is null || mapping.KpiDefinition.CreditedFromCifEvent)
                 {
                     continue;
                 }
 
-                var denominator = DenominatorOf(aggregation!.Value, metric);
+                EnsureActualSign(mapping.KpiDefinition, metric.Value);
+                var aggregation = mapping.KpiDefinition.AggregationType;
+                var denominator = DenominatorOf(aggregation, metric.Denominator);
+                if (aggregation == KpiAggregationType.NoAggregation)
+                {
+                    continue;
+                }
+
                 var processorId = submitterEmployeeId;
                 var processorValue = metric.Value;
                 if (handover is not null)
@@ -91,7 +112,7 @@ internal static class VerifiedResultRecorder
 
         if (lines.Count > 0)
         {
-            await PeriodLockGuard.EnsureDateWritableAsync(db, progressDate, cancellationToken);
+            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
         }
 
         var verifiedResult = new VerifiedWorkResult
@@ -102,11 +123,123 @@ internal static class VerifiedResultRecorder
             UpdatedAt = now,
             Status = VerifiedResultStatus.Valid,
         };
+
+        // KPI-CALC F4 (P3D-04/05): a manual result that names its source transaction shares the import code space. When the
+        // same event was already recorded the approval adds nothing; different data is kept for reconciliation.
+        if (lines.Count > 0 && submission.TransactionCode is { } code)
+        {
+            var claim = await ClaimTransactionAsync(
+                db, code, submission.TransactionAmount ?? 0m, progressDate, submitterEmployeeId, verifiedResult.Id,
+                TransactionChannel.Manual, submission.Id, null, now, cancellationToken);
+            if (claim != TransactionClaim.Recorded)
+            {
+                lines.Clear();
+            }
+        }
+
         db.VerifiedWorkResults.Add(verifiedResult);
 
         foreach (var line in lines)
         {
             await AddResultItemAsync(db, verifiedResult.Id, line, progressDate, now, cancellationToken);
+        }
+    }
+
+    internal enum TransactionClaim
+    {
+        Recorded,
+        AlreadyRecorded,
+        Conflict,
+    }
+
+    /// <summary>
+    /// KPI-CALC F4 (P3D-04/05): records <paramref name="code"/> once across channels. Holds a transaction-scoped lock on the
+    /// normalized code so a concurrent writer of the same code waits and then sees this record. Same amount and date →
+    /// <see cref="TransactionClaim.AlreadyRecorded"/>; other data → an OPEN <see cref="TransactionConflict"/> and
+    /// <see cref="TransactionClaim.Conflict"/>. The unique index on the code is the last line of defence.
+    /// </summary>
+    internal static async Task<TransactionClaim> ClaimTransactionAsync(
+        AppDbContext db,
+        string code,
+        decimal amount,
+        DateOnly date,
+        Guid employeeId,
+        Guid verifiedWorkResultId,
+        string channel,
+        Guid? resultSubmissionId,
+        Guid? importedTransactionId,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var normalized = WorkTransactionService.NormalizeCode(code);
+        await AdvisoryLockAsync(db, $"transaction_event:{normalized}", ct);
+        var recorded = db.TransactionEvents.Local.FirstOrDefault(e => e.TransactionCode == normalized)
+            ?? await db.TransactionEvents.AsNoTracking().FirstOrDefaultAsync(e => e.TransactionCode == normalized, ct);
+        if (recorded is null)
+        {
+            db.TransactionEvents.Add(new TransactionEvent
+            {
+                Id = Guid.NewGuid(),
+                TransactionCode = normalized,
+                Amount = amount,
+                TransactionDate = date,
+                EmployeeId = employeeId,
+                VerifiedWorkResultId = verifiedWorkResultId,
+                FirstChannel = channel,
+                CreatedAt = now,
+            });
+            return TransactionClaim.Recorded;
+        }
+
+        if (recorded.Amount == amount && recorded.TransactionDate == date)
+        {
+            return TransactionClaim.AlreadyRecorded;
+        }
+
+        db.TransactionConflicts.Add(new TransactionConflict
+        {
+            Id = Guid.NewGuid(),
+            TransactionCode = normalized,
+            Channel = channel,
+            IncomingAmount = amount,
+            IncomingDate = date,
+            RecordedAmount = recorded.Amount,
+            RecordedDate = recorded.TransactionDate,
+            ResultSubmissionId = resultSubmissionId,
+            ImportedTransactionId = importedTransactionId,
+            Status = TransactionConflictStatus.Open,
+            CreatedAt = now,
+        });
+        return TransactionClaim.Conflict;
+    }
+
+    /// <summary>
+    /// KPI-CALC F1 (P3D-01, AUDIT-D02): a tranche of a credit Work is credited only while its approval is in effect on the
+    /// transaction date and total disbursement stays within the approved limit. Locks the Work for the caller's
+    /// transaction so two concurrent tranches cannot both pass. Never trims the amount.
+    /// </summary>
+    internal static async Task EnsureCreditTrancheAllowedAsync(
+        AppDbContext db, Work work, ImportedTransaction imported, CancellationToken ct)
+    {
+        await AdvisoryLockAsync(db, $"credit_approval:{work.Id:N}", ct);
+        var approval = await db.CreditApprovals.AsNoTracking().FirstOrDefaultAsync(a => a.WorkId == work.Id, ct);
+        if (approval is null || approval.ApprovedOn > imported.TransactionDate)
+        {
+            throw new BusinessRuleException(ErrorCodes.CreditApprovalMissing, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (approval.Status == CreditApprovalStatus.Closed && approval.ClosedOn <= imported.TransactionDate)
+        {
+            throw new BusinessRuleException(ErrorCodes.CreditDossierClosed, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var disbursed = await db.WorkTransactions.AsNoTracking()
+            .Where(t => t.WorkId == work.Id && t.Status == WorkTransactionStatus.Matched && t.ImportedTransactionId != null
+                && t.ImportedTransactionId != imported.Id)
+            .SumAsync(t => (decimal?)t.ImportedTransaction!.Amount, ct) ?? 0m;
+        if (disbursed + imported.Amount > approval.ApprovedLimit)
+        {
+            throw new BusinessRuleException(ErrorCodes.CreditLimitExceeded, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -142,20 +275,21 @@ internal static class VerifiedResultRecorder
         EvaluationPeriod? carriedOverToPeriod,
         ImportedReferral? referral,
         DateTimeOffset now,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var progressDate = imported.TransactionDate;
 
-        // A result carried over to the next period (FinalizeAndLockPeriodAsync) when its own period locked while it
-        // was still SUBMITTED/UNDER_REVIEW now belongs to that next period; a late-arriving transaction dated before
-        // the next period started is attributed to the next period's start instead, so the lookup below (and the
-        // period-lock check on the resolved target) is against the period the result actually lives in now.
-        if (carriedOverToPeriod is not null && progressDate < carriedOverToPeriod.StartDate)
+        // Check the original business date before looking up targets for a carried-over submission.
+        var predatesCarryover = carriedOverToPeriod is not null && progressDate < carriedOverToPeriod.StartDate;
+        if (predatesCarryover)
         {
-            progressDate = carriedOverToPeriod.StartDate;
+            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
         }
 
         var inEffect = InEffectMappings(work.WorkType, progressDate)
+            // KPI-CALC P3D-06: exclude before the source check, including accepted appeals.
+            .Where(k => !k.KpiDefinition.CreditedFromCifEvent)
             .GroupBy(k => k.KpiDefinitionId)
             .Select(g => g.OrderByDescending(k => k.EffectiveFrom).ThenBy(k => k.Id).First())
             .ToList();
@@ -169,6 +303,11 @@ internal static class VerifiedResultRecorder
             throw new BusinessRuleException(ErrorCodes.MetricTypeMismatch, statusCode: StatusCodes.Status409Conflict);
         }
 
+        if (mappings.Any(m => m.KpiDefinition.RequiresCreditApproval))
+        {
+            await EnsureCreditTrancheAllowedAsync(db, work, imported, cancellationToken);
+        }
+
         var lines = new List<ContributionLine>();
         var referrerCredited = true;
         foreach (var mapping in mappings)
@@ -179,15 +318,9 @@ internal static class VerifiedResultRecorder
                 throw new BusinessRuleException(ErrorCodes.KpiAggregationNotSupported, statusCode: StatusCodes.Status409Conflict);
             }
 
+            EnsureActualSign(mapping.KpiDefinition, imported.Amount);
             var raw = mapping.KpiDefinition.ConversionBasis == KpiValueSource.Amount ? imported.Amount : 1m;
-            var denominator = aggregation switch
-            {
-                KpiAggregationType.Ratio => imported.Denominator is > 0m
-                    ? imported.Denominator
-                    : throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
-                KpiAggregationType.Avg => 1m,
-                _ => null,
-            };
+            var denominator = DenominatorOf(aggregation, imported.Denominator);
             var processorValue = raw;
             if (referral is not null)
             {
@@ -226,9 +359,9 @@ internal static class VerifiedResultRecorder
             throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
         }
 
-        if (lines.Count > 0)
+        if (!predatesCarryover)
         {
-            await PeriodLockGuard.EnsureDateWritableAsync(db, progressDate, cancellationToken);
+            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
         }
 
         var verifiedResult = new VerifiedWorkResult
@@ -239,6 +372,18 @@ internal static class VerifiedResultRecorder
             UpdatedAt = now,
             Status = VerifiedResultStatus.Valid,
         };
+
+        // KPI-CALC F4: the same business transaction counts once across manual and import, in either order.
+        var claim = await ClaimTransactionAsync(
+            db, imported.TransactionCode, imported.Amount, progressDate, work.AssigneeEmployeeId, verifiedResult.Id,
+            TransactionChannel.Import, null, imported.Id, now, cancellationToken);
+        if (claim != TransactionClaim.Recorded)
+        {
+            throw new BusinessRuleException(
+                claim == TransactionClaim.Conflict ? ErrorCodes.TransactionConflict : ErrorCodes.TransactionAlreadyRecorded,
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
         db.VerifiedWorkResults.Add(verifiedResult);
         foreach (var line in lines)
         {
@@ -246,6 +391,18 @@ internal static class VerifiedResultRecorder
         }
 
         return referrerCredited;
+    }
+
+    internal static async Task EnsureProgressDateWritableAsync(AppDbContext db, DateOnly date, DateTimeOffset businessNow, CancellationToken ct)
+    {
+        await PeriodLockGuard.EnsureDateWritableAsync(db, date, businessNow, ct);
+        var watermarkedPeriods = await db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.HardLockedThrough != null && p.StartDate <= date && p.EndDate >= date)
+            .ToListAsync(ct);
+        foreach (var period in watermarkedPeriods)
+        {
+            PeriodLockGuard.EnsureMonthOpen(period, date);
+        }
     }
 
     /// <summary>
@@ -274,14 +431,29 @@ internal static class VerifiedResultRecorder
         workType?.WorkTypeKpis.Where(k => k.EffectiveFrom <= date && (k.EffectiveTo == null || k.EffectiveTo >= date))
         ?? [];
 
-    // RATIO adds the submitted denominator, AVG counts one entry per contribution, SUM has none.
-    private static decimal? DenominatorOf(KpiAggregationType aggregation, SubmissionMetricInputDto metric) =>
+    internal static bool AllowsSignedActual(KpiDefinition kpi) =>
+        kpi.AggregationType == KpiAggregationType.Sum && kpi.AllowsNegativeActual
+            && kpi.ConversionBasis == KpiValueSource.Amount;
+
+    private static void EnsureActualSign(KpiDefinition kpi, decimal value)
+    {
+        if (value < 0m && !AllowsSignedActual(kpi))
+        {
+            throw new ValidationException($"Giá trị KPI '{kpi.Code}' không được là số âm (giá trị hiện tại: {value}).");
+        }
+    }
+
+    private static decimal? DenominatorOf(KpiAggregationType aggregation, decimal? denominator) =>
         aggregation switch
         {
-            KpiAggregationType.Ratio => metric.Denominator is > 0m
-                ? metric.Denominator
-                : throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
-            KpiAggregationType.Avg => 1m,
+            KpiAggregationType.Ratio when denominator is null or <= 0m =>
+                throw new ValidationException("KPI dạng tỷ lệ (RATIO) yêu cầu mẫu số (denominator) lớn hơn 0."),
+            KpiAggregationType.Avg when denominator is <= 0m =>
+                throw new ValidationException("Số quan sát của KPI dạng trung bình (AVG) phải lớn hơn 0."),
+            KpiAggregationType.Avg => denominator ?? 1m,
+            KpiAggregationType.Ratio => denominator,
+            _ when denominator.HasValue =>
+                throw new ValidationException("Chỉ KPI dạng tỷ lệ (RATIO) hoặc trung bình (AVG) được nhập mẫu số."),
             _ => null,
         };
 
@@ -290,7 +462,7 @@ internal static class VerifiedResultRecorder
     // to the version in effect on that date: the ACTIVE version if its EffectiveFrom is already past, otherwise the
     // SUPERSEDED version whose [EffectiveFrom, EffectiveTo] window contains the date. A SUPERSEDED row with
     // EffectiveTo == null was replaced before BR-15 existed and is never a candidate.
-    private static Task<TargetAssignment?> FindActiveTargetAsync(
+    internal static Task<TargetAssignment?> FindActiveTargetAsync(
         AppDbContext db,
         Guid kpiDefinitionId,
         Guid employeeId,
@@ -326,6 +498,21 @@ internal static class VerifiedResultRecorder
             StatusCodes.Status409Conflict);
     }
 
+    // KPI-CALC F5: replay the original observation with its historical multiplier and date.
+    internal static async Task AddAdjustmentItemAsync(AppDbContext db, Guid resultId, WorkResultItem item,
+        decimal value, Guid? recipient, DateTimeOffset now, CancellationToken ct)
+    {
+        var date = item.ActualProgress.ProgressDate;
+        var target = item.ActualProgress.TargetAssignment;
+        if (recipient is Guid employeeId)
+        {
+            target = await FindActiveTargetAsync(db, target.KpiDefinitionId, employeeId, date, ct)
+                ?? throw await TargetNotAssignedAsync(db, employeeId, ct);
+            PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
+        }
+        var line = new ContributionLine(target, recipient ?? item.EmployeeId, value, item.Denominator, item.MultiplierApplied);
+        await AddResultItemAsync(db, resultId, line, date, now, ct);
+    }
     private static async Task AddResultItemAsync(
         AppDbContext db,
         Guid verifiedWorkResultId,
@@ -353,7 +540,7 @@ internal static class VerifiedResultRecorder
         });
     }
 
-    private static async Task<ActualProgress> AddToProgressAsync(
+    internal static async Task<ActualProgress> AddToProgressAsync(
         AppDbContext db,
         TargetAssignment target,
         DateOnly progressDate,
@@ -363,10 +550,16 @@ internal static class VerifiedResultRecorder
         CancellationToken cancellationToken)
     {
         var progress = db.ActualProgresses.Local
-                .FirstOrDefault(p => p.TargetAssignmentId == target.Id && p.ProgressDate == progressDate)
-            ?? await db.ActualProgresses.FirstOrDefaultAsync(
+                .FirstOrDefault(p => p.TargetAssignmentId == target.Id && p.ProgressDate == progressDate);
+        if (progress is null)
+        {
+            await LockProgressRowAsync(db, target.Id, progressDate, cancellationToken);
+        }
+
+        progress ??= await db.ActualProgresses.FirstOrDefaultAsync(
                 p => p.TargetAssignmentId == target.Id && p.ProgressDate == progressDate,
                 cancellationToken);
+        var existingObservation = progress is { Status: ActualProgressStatus.Valid, Denominator: null };
         if (progress is null)
         {
             progress = new ActualProgress
@@ -393,11 +586,33 @@ internal static class VerifiedResultRecorder
         progress.Value += value;
         if (denominator.HasValue)
         {
-            progress.Denominator = (progress.Denominator ?? 0m) + denominator.Value;
+            // An existing undenominated row represents one legacy AVG observation.
+            progress.Denominator = (progress.Denominator ?? (existingObservation ? 1m : 0m)) + denominator.Value;
         }
 
         progress.UpdatedAt = now;
         return progress;
+    }
+
+    /// <summary>
+    /// KPI-CALC F7: serializes writers of one (target, day) ledger row until the caller's transaction ends, so a
+    /// concurrent writer reads the committed value instead of overwriting it. The row may not exist yet, so the lock is
+    /// an advisory lock on the key rather than a row lock. Without a transaction there is nothing to hold it.
+    /// </summary>
+    private static async Task LockProgressRowAsync(AppDbContext db, Guid targetId, DateOnly progressDate, CancellationToken ct)
+    {
+        await AdvisoryLockAsync(db, $"actual_progress:{targetId:N}:{progressDate.DayNumber}", ct);
+    }
+
+    // A PostgreSQL lock released when the caller's transaction ends; a no-op without a transaction or off PostgreSQL.
+    internal static async Task AdvisoryLockAsync(AppDbContext db, string key, CancellationToken ct)
+    {
+        if (db.Database.ProviderName != "Npgsql.EntityFrameworkCore.PostgreSQL" || db.Database.CurrentTransaction is null)
+        {
+            return;
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
     }
 
     /// <summary>Who referred the customer of an imported transaction and their share (percent) of every KPI value.</summary>

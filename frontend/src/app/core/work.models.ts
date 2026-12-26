@@ -139,6 +139,8 @@ export interface WorkFilter {
   includeChildDepartments?: boolean;
   workTypeId?: string;
   priority?: WorkPriority;
+  /** Leaves out works late by more than the `dashboardOverdueMaxDays` system parameter. */
+  hideLongOverdue?: boolean;
   page?: number;
   /** Server limit is 100. */
   pageSize?: number;

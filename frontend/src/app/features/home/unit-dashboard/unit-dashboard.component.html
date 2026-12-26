@@ -1,0 +1,126 @@
+<div class="dashboard">
+  @if (state.latest(); as page) {
+    <header class="titlebar">
+      <div>
+        <h1>
+          {{state.isBranch()
+              ? localization.unitDashboard.branchTitle
+              : localization.unitDashboard.departmentTitle}}
+        </h1>
+        <p>
+          {{page.unit.name}} ·
+          @if (state.isBranch()) {
+            {{unitMessage('unitCount', { count: number(page.overview.childCount) })}}
+          } @else {
+            {{page.unit.branchName}}
+          }
+          · {{unitMessage('staffCount', { count: number(page.unit.salesStaffCount) })}}
+        </p>
+      </div>
+      <div class="actions">
+        <app-ui-select
+          size="sm"
+          [options]="periodOptions()"
+          [value]="periodCode()"
+          [prefix]="localization.unitDashboard.periodLabel"
+          [ariaLabel]="localization.unitDashboard.periodLabel"
+          (valueChange)="state.selectPeriod($event)"
+        />
+        @if (state.data(); as data) {
+          <strong class="box">{{data.period.startDate > data.systemDate
+              ? localization.unitDashboard.periodNotStarted
+              : closingLabel(data.period.isFinal)}}</strong>
+          <button
+            class="control"
+            type="button"
+            [disabled]="exporting()"
+            (click)="exportReport(data)"
+          >
+            {{exporting()
+                ? localization.salesDashboard.exporting
+                : localization.salesDashboard.export}}
+          </button>
+        }
+      </div>
+      @if (exportFailed()) {
+        <p class="failed" role="alert">{{localization.salesDashboard.exportFailed}}</p>
+      }
+    </header>
+  }
+  @if (state.load().kind !== 'ready') {
+    <div class="panel">
+      <app-unit-block-status [load]="state.load()" (retry)="state.retry()" />
+    </div>
+  }
+  @if (state.data(); as data) {
+    <div class="box dates">
+      <span
+        >{{localization.salesDashboard.systemDate}} <b>{{date(data.systemDate)}}</b></span
+      >
+      @if (data.closedThrough) {
+        <span>{{unitMessage('closedDays', {
+            date: date(data.closedThrough),
+            closed: number(data.closedWorkingDays),
+            total: number(data.workingDays),
+          })}}</span>
+      } @else {
+        <span>{{localization.salesDashboard.noClosedDay}}</span>
+      }
+      @for (source of data.sources; track source.source) {
+        <span
+          >{{unitMessage('sourceThrough', {
+              source: localization.salesDashboard.source[source.source],
+            })}}
+          <b>{{sourceDate(data, source.source)}}</b></span
+        >
+      }
+      @for (source of data.sources; track source.source) {
+        @for (unit of source.lateUnits; track unit.unitId) {
+          <span>
+            <app-status-badge tone="warning">{{localization.salesDashboard.partial}}</app-status-badge>
+            {{unitMessage(unit.completeThrough ? 'lateUnit' : 'unknownUnit', {
+                unit: unit.name,
+                source: localization.salesDashboard.source[source.source],
+                date: date(unit.completeThrough),
+              })}}
+          </span>
+        }
+      }
+    </div>
+    <app-unit-overview
+      [queues]="queues.load()"
+      (jumped)="jump($event, { RISK: table, CHILDREN: matrix, QUEUES: work })"
+    />
+    <div class="pair top" [class.branch]="state.isBranch()">
+      <app-unit-priority />
+      @if (state.isBranch()) {
+        <app-unit-comparison />
+      } @else {
+        <app-unit-support />
+      }
+    </div>
+    <div #table class="target" tabindex="-1">
+      <app-unit-kpi-table />
+    </div>
+    <div #work class="pair target" tabindex="-1">
+      <app-unit-queues [load]="queues.load()" (retry)="queues.retry()" />
+      <app-unit-sources />
+    </div>
+    <div #matrix class="target" tabindex="-1">
+      <app-unit-matrix />
+    </div>
+    <div class="pair">
+      <app-unit-allocation />
+      <app-unit-trend />
+    </div>
+    <div class="pair">
+      <app-unit-status-summary (picked)="showStatus($event, table)" />
+      @if (state.isBranch()) {
+        <app-unit-milestones />
+      } @else {
+        <app-unit-ranking />
+      }
+    </div>
+  }
+</div>
+<app-unit-drawer />

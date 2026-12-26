@@ -1,6 +1,8 @@
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Dtos.TargetAssignment;
@@ -282,6 +284,7 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
             Comment = G54.BLL.Services.ResultSubmissionService.BuildStoredComment(null, [new G54.BLL.Dtos.Submission.SubmissionMetricInputDto(_kpiId, value, null)]),
             Status = SubmissionStatus.Submitted,
             SubmittedAt = now,
+            EvidenceDate = TimeProvider.System.GetBusinessToday(), // KPI-CALC F2 (P3R-01)
             UpdatedAt = now,
         };
         db.ResultSubmissions.Add(submission);
@@ -329,6 +332,35 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
         Assert.Equal(25m, (await verify.ServiceProvider.GetRequiredService<AppDbContext>().ActualProgresses.SingleAsync()).Value);
     }
 
+    // Refactor 1.4: a write refused because the period is overdue gives its row lock back at once, not when the context goes.
+    [PostgresFact]
+    public async Task EvaluationWrite_RefusedAsOverdue_ReleasesThePeriodRow()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var service = new EvaluationService(
+            db,
+            NullLogger<EvaluationService>.Instance,
+            scope.ServiceProvider.GetRequiredService<IPermissionService>(),
+            new PerformanceScoreCalculator(db, new PerformanceScoreFormula()),
+            new RecordingNotifier());
+
+        var refused = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(_monthPeriodId, null), _adminAccount));
+
+        Assert.Equal(ErrorCodes.PeriodLocked, refused.ErrorCode);
+        await using var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(TestPostgres.AdminConnectionString) { Database = _database, Pooling = false }.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var take = new NpgsqlCommand("SELECT 1 FROM evaluation_period WHERE id = $1 FOR UPDATE NOWAIT", connection, transaction)
+        {
+            Parameters = { new NpgsqlParameter { Value = _monthPeriodId } },
+        };
+        Assert.Equal(1, await take.ExecuteScalarAsync());
+        Assert.Null(db.Database.CurrentTransaction);
+    }
+
     [PostgresFact]
     public async Task Approve_IntoAnOpenOrInReviewPeriod_StillWritesProgress()
     {
@@ -339,6 +371,32 @@ public sealed class PeriodLockPostgresTests : IAsyncLifetime
 
         // Two different periods cover today; the one ending first wins, so both approvals land on the same open target row set.
         Assert.Equal(2, await CountAsync(db => db.WorkResultItems));
+    }
+
+    [Theory]
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, false)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Year, PeriodStatus.Open, true)]
+    public async Task Approve_BlockedByBusinessMonthOrParent_WritesNothing(
+        PeriodType type, PeriodStatus status, bool hardLocked)
+    {
+        var submissionId = await SeedSubmittedWorkAsync(PeriodStatus.Open);
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var period = await db.EvaluationPeriods.SingleAsync(p => p.PeriodType == type && p.Code.StartsWith("LK"));
+        period.Status = status;
+        period.HardLockedThrough = hardLocked ? new DateOnly(Today.Year, Today.Month, 1) : null;
+        await db.SaveChangesAsync();
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => ApproveAsync(submissionId, 10m));
+
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, error.ErrorCode);
+        Assert.Equal(0, await CountAsync(x => x.Verifications));
+        Assert.Equal(0, await CountAsync(x => x.VerifiedWorkResults));
+        Assert.Equal(0, await CountAsync(x => x.WorkResultItems));
+        Assert.Equal(0, await CountAsync(x => x.ActualProgresses));
+        Assert.Equal(SubmissionStatus.Submitted, await db.ResultSubmissions.Select(s => s.Status).SingleAsync());
     }
 
     // ----- carried_over_to_period_id: migration / FK sanity against the real schema ------------------------

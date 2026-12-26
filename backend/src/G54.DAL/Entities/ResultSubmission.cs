@@ -25,6 +25,17 @@ public partial class ResultSubmission
     /// open period of the same type that it was carried over to (BR carry-over); <c>null</c> when not carried over.</summary>
     public Guid? CarriedOverToPeriodId { get; set; }
 
+    /// <summary>KPI-CALC F2 (P3R-01): business date of the evidenced event. Required before an approval writes Actual;
+    /// the submission itself may be saved without it. Never replaced by the approval date.</summary>
+    public DateOnly? EvidenceDate { get; set; }
+
+    /// <summary>KPI-CALC F4 (P3D-04): source transaction code declared with a manual result, normalized
+    /// (trim + upper invariant) into the same code space as Core Banking imports.</summary>
+    public string? TransactionCode { get; set; }
+
+    /// <summary>KPI-CALC F4 (P3D-05): amount declared with <see cref="TransactionCode"/>, compared with the other channel.</summary>
+    public decimal? TransactionAmount { get; set; }
+
     public virtual EvaluationPeriod? CarriedOverToPeriod { get; set; }
 
     public virtual ICollection<Evidence> Evidences { get; set; } = new List<Evidence>();

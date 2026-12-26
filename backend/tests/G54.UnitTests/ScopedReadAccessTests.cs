@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Claims;
 using G54.Api.Authorization;
 using G54.Api.Controllers;
+using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.Permission;
@@ -160,7 +161,7 @@ public sealed class ScopedReadAccessTests
     // ---- work:read / work:create ------------------------------------------------------------------
 
     private static WorkService WorkServiceFor(AppDbContext db, FakePermissionService permissions) =>
-        new(new UnitOfWork(db), NullLogger<WorkService>.Instance, TimeProvider.System, permissions, new RecordingNotifier());
+        new(new UnitOfWork(db), NullLogger<WorkService>.Instance, TimeProvider.System, permissions, new RecordingNotifier(), Options.Create(new SystemParametersOptions()));
 
     private static Work NewWork(string code, Guid assigneeId) => new()
     {

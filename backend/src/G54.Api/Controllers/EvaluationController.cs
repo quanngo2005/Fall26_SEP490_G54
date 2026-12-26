@@ -556,24 +556,6 @@ public sealed class EvaluationController(IEvaluationService service) : Controlle
     }
 
     /// <summary>
-    /// Executive sign-off and hard-lock of evaluation period (SCR-EVL-03 - UC106, UC107).
-    /// </summary>
-    [HttpPost("approvals/finalize")]
-    [ProducesResponseType<ApiResponse<FinalizeResultDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
-    [HasPermission("evaluation", "finalize", "Branch")]
-    public async Task<ActionResult<ApiResponse<FinalizeResultDto>>> FinalizePeriod(
-        [FromBody] FinalizeEvaluationPeriodRequestDto request,
-        CancellationToken cancellationToken)
-    {
-        RequireIds(("periodId", request.PeriodId));
-        var result = await service.FinalizeAndLockPeriodAsync(request, User.GetRequiredUserId(), cancellationToken);
-        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
-    }
-
-    /// <summary>
     /// Gets the list of evaluation periods for Branch Manager with progress, quality ratio and appeal window status (SCR-EVL-03 List).
     /// </summary>
     [HttpGet("branch-periods")]

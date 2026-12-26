@@ -4,7 +4,7 @@
 
 - Backend: ASP.NET Core 8 MVC controllers, BLL/DAL layers, EF Core, PostgreSQL 16, Redis 7.
 - Frontend: Angular 22 standalone components with strict TypeScript 6.0, Signals, SignalR, Node 22 LTS.
-- Operations: Docker Compose, a one-shot DbMigrator (13 ordered SQL seeds), host-based nginx routing + runtime environment replacement.
+- Operations: Docker Compose, a one-shot DbMigrator (ordered SQL seeds; acceptance fixtures only with `SeedData__AcceptanceFixtures=true`), host-based nginx routing + runtime environment replacement.
 
 ## Commands
 

@@ -104,6 +104,8 @@ public sealed class ObjectiveKpiTargetFixture : IAsyncLifetime, IDisposable
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "G54.Api.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ASPNETCORE_URLS"] = address.ToString();
+        // The period auto-lock would lock fixture periods mid-test; tests lock explicitly.
+        start.Environment["PeriodAutoLock__Enabled"] = "false";
         start.Environment["ConnectionStrings__Postgres"] = connectionString;
         start.Environment["ConnectionStrings__Redis"] = redis;
         start.Environment["Jwt__Key"] = _jwtKey;

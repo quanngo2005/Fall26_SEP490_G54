@@ -19,6 +19,23 @@
       {{closingLabel(dashboard().period.isClosed)}}
     </app-status-badge>
     <app-status-badge [tone]="statusTone[metric.status]">{{localization.salesDashboard.status[metric.status]}}</app-status-badge>
+    @if (metric.isLowSample) {
+      <app-status-badge tone="neutral">{{localization.salesDashboard.lowSample}}</app-status-badge>
+    }
+    @if (metric.statusReason; as reason) {
+      <p class="muted">{{localization.salesDashboard.statusReason[reason]}}</p>
+    }
+    <p class="muted">
+      {{scope.closedThrough
+          ? message('closedNote', {
+              date: date(
+                metric.statusReason === 'SOURCE_LATE'
+                  ? metric.sourceCompleteThrough
+                  : scope.closedThrough
+              ),
+            })
+          : localization.salesDashboard.noClosedDay}}
+    </p>
     <p class="muted">
       {{date(scope.startDate)}} – {{date(scope.endDate)}} ·
       {{localization.salesDashboard.source[metric.source]}}
@@ -66,8 +83,30 @@
         <dd>{{amount(metric.requiredDailyPace, metric.unit)}}</dd>
       </div>
       <div>
-        <dt>{{localization.salesDashboard.expectedLabel}}</dt>
-        <dd>{{percent(scope.expectedRate)}}</dd>
+        <dt>{{localization.salesDashboard.currentPace}}</dt>
+        <dd>{{amount(metric.currentDailyPace, metric.unit)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.paceIncrease}}</dt>
+        <dd>{{percent(metric.paceIncreaseRate)}}</dd>
+      </div>
+    }
+    @if (metric.expected !== null) {
+      <div>
+        <dt>{{localization.salesDashboard.closedActual}}</dt>
+        <dd>{{amount(metric.closedActual, metric.unit)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.expectedValue}}</dt>
+        <dd>{{amount(metric.expected, metric.unit)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.adherence}}</dt>
+        <dd>{{percent(metric.adherenceRate)}}</dd>
+      </div>
+      <div>
+        <dt>{{localization.salesDashboard.paceGap}}</dt>
+        <dd>{{amount(metric.paceGap, metric.unit)}}</dd>
       </div>
     }
     <div>
@@ -92,6 +131,33 @@
     </div>
   </dl>
 
+  @if (metric.forecast; as forecast) {
+    <section class="forecast" aria-labelledby="sales-forecast">
+      <h3 id="sales-forecast">{{localization.salesDashboard.forecast}}</h3>
+      @if (forecast.reason; as reason) {
+        <p class="muted">{{localization.salesDashboard.forecastReason[reason]}}</p>
+      } @else {
+        <dl class="stats">
+          <div>
+            <dt>{{localization.salesDashboard.forecastValue}}</dt>
+            <dd>{{amount(forecast.value, metric.unit)}}</dd>
+          </div>
+          <div>
+            <dt>{{localization.salesDashboard.forecastRate}}</dt>
+            <dd>{{percent(forecast.rate)}}</dd>
+          </div>
+          <div>
+            <dt>{{localization.salesDashboard.forecastShortfall}}</dt>
+            <dd>{{amount(forecast.shortfall, metric.unit)}}</dd>
+          </div>
+        </dl>
+        @if (forecast.isHigh) {
+          <p role="note">{{localization.salesDashboard.forecastHigh}}</p>
+        }
+      }
+    </section>
+  }
+
   @if (isQuality && metric.ratingDistribution; as distribution) {
     <h3 id="sales-rating-distribution">{{localization.salesDashboard.ratingDistribution}}</h3>
     <ul class="ratings" aria-labelledby="sales-rating-distribution">
@@ -115,6 +181,7 @@
       <li>{{localization.salesDashboard.businessFormula}}</li>
       <li>{{localization.salesDashboard.paceFormula}}</li>
       <li>{{localization.salesDashboard.statusFormula}}</li>
+      <li>{{localization.salesDashboard.forecastFormula}}</li>
     </ul>
   </details>
 

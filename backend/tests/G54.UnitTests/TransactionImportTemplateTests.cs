@@ -161,7 +161,7 @@ public sealed class TransactionImportTemplateTests
         var service = new TransactionImportService(new UnitOfWork(db), TimeProvider.System, new G54.BLL.Common.Import.Reading.ClosedXmlSheetReader(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         using var stream = new MemoryStream(templateBytes);
 
-        var batch = await service.ImportAsync("transaction-import-template.xlsx", stream, Guid.NewGuid(), CancellationToken.None);
+        var batch = await service.ImportAsync("transaction-import-template.xlsx", stream, Guid.NewGuid(), ct: CancellationToken.None);
 
         Assert.Equal(1, batch.TotalRows);
         Assert.Equal(1, batch.ImportedRows);
@@ -311,7 +311,10 @@ public sealed class TransactionImportTemplateTests
 
     private sealed class FakeTransactionImportService : ITransactionImportService
     {
-        public Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<G54.BLL.Dtos.Employee.DepartmentOptionDto>> ListDepartmentsAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ImportBatchDto> ImportAsync(string fileName, Stream excel, Guid userId, G54.BLL.Dtos.TransactionImport.ImportCoverageDto? coverage = null, CancellationToken ct = default) =>
             throw new NotImplementedException();
 
         public Task<PagedResult<ImportBatchDto>> ListBatchesAsync(int page, int pageSize, CancellationToken ct = default) =>

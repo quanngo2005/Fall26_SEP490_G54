@@ -81,6 +81,8 @@ public sealed class QaDashboardHttpTests : IAsyncLifetime, IAsyncDisposable
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "G54.Api.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ASPNETCORE_URLS"] = address.ToString();
+        // The period auto-lock would lock fixture periods mid-test; tests lock explicitly.
+        start.Environment["PeriodAutoLock__Enabled"] = "false";
         start.Environment["ConnectionStrings__Postgres"] = connectionString;
         start.Environment["ConnectionStrings__Redis"] = redis;
         start.Environment["Jwt__Key"] = _jwtKey;
@@ -182,7 +184,7 @@ public sealed class QaDashboardHttpTests : IAsyncLifetime, IAsyncDisposable
         var risk = cards.GetProperty("riskEvents");
         Assert.Equal(2, risk.GetProperty("count").GetInt32());
         Assert.Equal(1, risk.GetProperty("openCount").GetInt32());
-        Assert.Equal(13m, risk.GetProperty("totalPenaltyPoints").GetDecimal());
+        Assert.Equal(10m, risk.GetProperty("totalPenaltyPoints").GetDecimal());
 
         var reasons = data.GetProperty("commonDiscrepancyReasons").EnumerateArray().ToList();
         Assert.Equal("EMPLOYEE_MISMATCH", reasons[0].GetProperty("reasonCode").GetString());

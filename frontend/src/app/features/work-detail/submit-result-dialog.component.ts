@@ -99,6 +99,8 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
   protected readonly errorText = signal<string | null>(null);
 
   protected codesText = '';
+  /** The business day of the result (YYYY-MM-DD); the KPI values are recorded on it, never on the approval day. */
+  protected evidenceDate = '';
   protected result = '';
 
   protected readonly allowedTypes = computed(() => this.context()?.allowedFileTypes ?? []);
@@ -129,6 +131,10 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
     return this.codes.some((code) => code.length > MAX_CODE_LENGTH);
   }
 
+  protected get evidenceDateMissing(): boolean {
+    return this.metrics().length > 0 && !this.evidenceDate;
+  }
+
   /** A work with neither a transaction code nor evidence leaves the manager nothing to check. */
   protected get nothingToCheck(): boolean {
     return this.codes.length === 0 && this.files().length === 0;
@@ -140,6 +146,7 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
       this.codesTooMany ||
       this.codeTooLong ||
       this.nothingToCheck ||
+      this.evidenceDateMissing ||
       this.metrics().some((m) => this.metricValueError(m) || this.metricDenominatorError(m))
     );
   }
@@ -298,7 +305,10 @@ export class SubmitResultDialogComponent extends LocalizedComponent implements O
       value: Number(m.value),
       ...(this.isRatio(m) ? { denominator: Number(m.denominator) } : {}),
     }));
-    if (metricItems.length > 0) form.append('metricItemsJson', JSON.stringify(metricItems));
+    if (metricItems.length > 0) {
+      form.append('evidenceDate', this.evidenceDate);
+      form.append('metricItemsJson', JSON.stringify(metricItems));
+    }
     for (const file of this.files()) form.append('files', file, file.name);
 
     const codes = this.codes;

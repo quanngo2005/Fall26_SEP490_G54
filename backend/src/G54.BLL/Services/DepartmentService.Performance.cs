@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Department;
 using G54.DAL.Entities;
@@ -72,7 +73,7 @@ public sealed partial class DepartmentService
         var positionProfiles = await LoadPositionProfilesAsync(
             employees.Select(e => e.JobPositionId).Distinct().ToList(), period, cancellationToken);
         var trees = await LoadProfileTreesAsync(
-            current.Values.Select(s => s.ProfileId).Concat(positionProfiles.Values), cancellationToken);
+            current.Values.Select(s => s.ProfileId).Concat(positionProfiles.Values), period.EndDate, cancellationToken);
         var groupScores = await LoadGroupScoresAsync(current.Values, trees, cancellationToken);
         var positionRoots = positionProfiles.ToDictionary(
             x => x.Key,
@@ -97,8 +98,7 @@ public sealed partial class DepartmentService
     }
 
     /// <summary>
-    /// The ACTIVE profile of each job position effective in the period (highest version wins). Positions without one
-    /// have no entry.
+    /// The approved profile of each job position that covers the whole period.
     /// </summary>
     private async Task<Dictionary<Guid, Guid>> LoadPositionProfilesAsync(
         List<Guid> positionIds,
@@ -106,20 +106,16 @@ public sealed partial class DepartmentService
         CancellationToken cancellationToken)
     {
         var profiles = await db.EvaluationProfiles.AsNoTracking()
-            .Where(p => positionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
-                && p.EffectiveFrom <= period.EndDate
-                && (p.EffectiveTo == null || p.EffectiveTo >= period.StartDate))
-            .Select(p => new { p.Id, p.JobPositionId, p.Version })
+            .Where(p => positionIds.Contains(p.JobPositionId))
+            .UsableFor(period)
             .ToListAsync(cancellationToken);
 
-        return profiles
-            .GroupBy(p => p.JobPositionId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Version).First().Id);
+        return profiles.LatestByPosition().ToDictionary(p => p.Key, p => p.Value.Id);
     }
 
     private async Task<Dictionary<Guid, IReadOnlyList<ProfileNode>>> LoadProfileTreesAsync(
         IEnumerable<Guid> profileIds,
+        DateOnly periodEnd,
         CancellationToken cancellationToken)
     {
         var ids = profileIds.Distinct().ToList();
@@ -135,7 +131,7 @@ public sealed partial class DepartmentService
 
         return items
             .GroupBy(i => i.EvaluationProfileId)
-            .ToDictionary(g => g.Key, g => EvaluationProfileTree.Build(g));
+            .ToDictionary(g => g.Key, g => EvaluationProfileTree.Build(g, periodEnd));
     }
 
     /// <summary>
@@ -261,7 +257,7 @@ public sealed partial class DepartmentService
     /// profiles with the same name are one group; a KPI under no root goes to a last group without a name.
     /// </summary>
     private static List<DepartmentKpiGroupDto> BuildKpiGroups(
-        List<KpiRow> rows,
+        List<KpiUnitRowReader.UnitKpiRow> rows,
         Dictionary<Guid, decimal?> previousAchievement,
         ScoreSnapshot snapshot)
     {

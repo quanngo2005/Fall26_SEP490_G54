@@ -92,7 +92,10 @@ function progressData(): MyTargetProgress {
           inReviewCount: 3,
           achievedPercent: 43,
           expectedPacePercent: 48,
+          adherenceRate: 89.6,
           paceStatus: 'SLOW',
+          statusReason: null,
+          sourceCompleteThrough: null,
         },
       },
       {
@@ -106,7 +109,10 @@ function progressData(): MyTargetProgress {
           inReviewCount: 0,
           achievedPercent: 100,
           expectedPacePercent: 48,
-          paceStatus: 'ACHIEVED',
+          adherenceRate: 208.3,
+          paceStatus: 'MET',
+          statusReason: null,
+          sourceCompleteThrough: null,
         },
       },
     ],
@@ -248,6 +254,24 @@ describe('MyTargetsComponent', () => {
     const countCells = Array.from(rows[1].querySelectorAll('.num-col'), (cell) => text(cell));
     expect(countCells).toContain('30');
     expect(countCells).toContain('—');
+  });
+
+  it('keeps the decimals of an average instead of rounding it to a whole number', async () => {
+    const data = yearData();
+    api.year.and.returnValue(
+      of({
+        ...data,
+        kpis: [{ ...data.kpis[0], unit: 'điểm', year: 4.6, previousYearActual: 4.816 }],
+      }),
+    );
+
+    const cells = Array.from(
+      root(await create()).querySelectorAll('.targets-table tbody tr:first-child .num-col'),
+      (cell) => text(cell),
+    );
+    expect(cells).toContain('4.6');
+    expect(cells).toContain('4.82');
+    expect(cells).toContain('1440');
   });
 
   it('opens the confirm dialog then confirms', async () => {

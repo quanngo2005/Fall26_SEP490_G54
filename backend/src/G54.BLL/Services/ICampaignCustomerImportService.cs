@@ -11,7 +11,7 @@ public interface ICampaignCustomerImportService
 {
     byte[] GetTemplate();
 
-    Task<ImportPreviewDto> PreviewAsync(Guid campaignId, string fileName, Stream file, CancellationToken cancellationToken);
+    Task<ImportPreviewDto> PreviewAsync(Guid campaignId, string fileName, Stream file, Guid currentUserId, CancellationToken cancellationToken);
 
     Task<ImportCommitResultDto> CommitAsync(Guid campaignId, Stream file, Guid currentUserId, CancellationToken cancellationToken);
 }

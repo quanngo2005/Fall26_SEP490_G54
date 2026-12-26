@@ -931,6 +931,9 @@ public sealed class VerifiedResultLedgerTests
                 Status = SubmissionStatus.Submitted,
                 SubmittedAt = Now,
                 UpdatedAt = Now,
+
+                // KPI-CALC F2 (P3R-01): the evidenced event happened on the business day these cases approve on.
+                EvidenceDate = BusinessToday,
             };
             return (work, submission);
         }
