@@ -141,9 +141,12 @@ public sealed partial class TargetPlanVersionService
     private async Task EnsureChangesOpenAsync(TargetPlanVersion version, PlanRows plan, CancellationToken ct)
     {
         var periods = (await LoadPeriodsAsync(plan.YearPeriod, ct)).ToDictionary(p => p.Period.Id);
-        var closed = ChangedLines(version, plan)
-            .Where(c => c.Row is not null && periods.TryGetValue(c.Line.EvaluationPeriodId, out var p) && !p.Open)
+        var changed = ChangedLines(version, plan)
+            .Where(c => c.Row is not null && periods.ContainsKey(c.Line.EvaluationPeriodId))
             .Select(c => periods[c.Line.EvaluationPeriodId])
+            .Distinct()
+            .ToList();
+        var closed = changed.Where(p => !p.Open)
             .OrderBy(p => p.Period.StartDate).ThenByDescending(p => p.Period.EndDate)
             .Select(p => p.Period.Code)
             .Distinct()
@@ -154,7 +157,23 @@ public sealed partial class TargetPlanVersionService
                 $"Kỳ {string.Join(", ", closed)} đã kết thúc hoặc bị khóa trong lúc chờ DM, phiên bản không thể áp dụng.",
                 ErrorCodes.PeriodLocked);
         }
+
+        var lockPeriods = await LoadVersionLocksAsync(plan.YearPeriod, ct);
+        foreach (var change in changed)
+        {
+            foreach (var period in lockPeriods.Where(p => p.StartDate <= change.Period.StartDate && p.EndDate >= change.Period.EndDate))
+            {
+                PeriodLockGuard.EnsureWritable(period);
+                PeriodLockGuard.EnsureMonthOpen(period, change.Period.EndDate);
+            }
+        }
     }
+
+    private Task<List<EvaluationPeriod>> LoadVersionLocksAsync(EvaluationPeriod year, CancellationToken ct) =>
+        db.EvaluationPeriods.AsNoTracking()
+            .Where(p => p.StartDate <= year.EndDate && p.EndDate >= year.StartDate
+                && (p.Status == PeriodStatus.Locked || p.Status == PeriodStatus.Closed || p.HardLockedThrough != null))
+            .ToListAsync(ct);
 
     // ---------------------------------------------------------------- apply once everyone confirmed
 
@@ -410,6 +429,17 @@ public sealed partial class TargetPlanVersionService
         TargetPlanVersion version, PlanRows plan, Guid departmentId, bool tracked, CancellationToken ct)
     {
         var periods = (await LoadPeriodsAsync(plan.YearPeriod, ct)).ToDictionary(p => p.Period.Id);
+        var locks = await LoadVersionLocksAsync(plan.YearPeriod, ct);
+        foreach (var month in periods.Values.Where(p => p.Type == "MONTH" && p.Open).ToList())
+        {
+            var start = month.Period.StartDate;
+            var firstOfMonth = new DateOnly(start.Year, start.Month, 1);
+            if (locks.Any(p => p.StartDate <= start && p.EndDate >= month.Period.EndDate && p.HardLockedThrough >= firstOfMonth))
+            {
+                periods[month.Period.Id] = month with { Open = false };
+            }
+        }
+
         var quarterLines = ChangedLines(version, plan)
             .Where(c => c.Row is not null && c.Line.DepartmentId == departmentId
                 && periods.TryGetValue(c.Line.EvaluationPeriodId, out var p) && p.Type == "QUARTER")

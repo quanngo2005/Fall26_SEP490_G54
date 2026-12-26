@@ -27,12 +27,40 @@ INSERT INTO evaluation_period (id, code, name, period_type, parent_period_id, st
  ('5eed0000-0000-0000-002f-000000000013', '2025-12', 'Tháng 12/2025',     'MONTH',     '5eed0000-0000-0000-002f-000000000007', '2025-12-01', '2025-12-31', 'CLOSED')
 ON CONFLICT DO NOTHING;
 
+-- D04 (Master Spec v1.3, Spec 01 §1.2): CN-HN branch years 2025/2026 in KPI units (VND or count).
+-- Spec 1.2 gives deposits, CASA, new customers and NFI. Stated assumption for the other SUM sales KPIs:
+-- the 2027 Spec 02 branch total scaled by the same growth as deposits and new customers
+-- (2025 = 2027 x 5/6, 2026 = 2027 x 25/28). Referral disbursement and active customers keep the S08 formula.
+-- CN-HL is unchanged. A database that already holds these years keeps them (NOT EXISTS below).
+CREATE TEMP TABLE seed_hn_plan (kpi_code text PRIMARY KEY, y2025 numeric, y2026 numeric) ON COMMIT DROP;
+INSERT INTO seed_hn_plan VALUES
+    ('KPI_TERM_DEP', 280000000000, 300000000000), ('KPI_CASA', 80000000000, 90000000000),
+    ('KPI_NEW_CUST', 2800, 3000), ('KPI_NFI', 4000000000, 4500000000),
+    ('KPI_ACC_OPEN', 3500, 3750), ('KPI_AUTO_SAVING', 1120, 1200), ('KPI_CARD_CREDIT', 560, 600),
+    ('KPI_CARD_DEBIT', 1960, 2100), ('KPI_EBANK_ACTIVE', 2520, 2700), ('KPI_QR', 420, 450),
+    ('KPI_INSURANCE_CNT', 140, 150), ('KPI_INSURANCE', 1120000000, 1200000000),
+    ('KPI_FX_FEE', 420000000, 450000000), ('KPI_FEE_CARD', 840000000, 900000000);
+
+-- D04 Actual anchors for CN-HN (Spec 01 §1.2 "A 2025 / A 2026" and the supplementary Actual list).
+-- 2025 and the NFI department readings are distributed exactly here; 2026 work volume is calibrated in File 09.
+CREATE TEMP TABLE seed_hn_actual (kpi_code text, year_no int, value numeric, step numeric, PRIMARY KEY (kpi_code, year_no)) ON COMMIT DROP;
+INSERT INTO seed_hn_actual
+SELECT v.kpi_code, y.year_no, CASE y.year_no WHEN 2025 THEN v.a2025 ELSE v.a2026 END, v.step
+FROM (VALUES ('KPI_TERM_DEP', 265000000000::numeric, 308000000000::numeric, 1000000::numeric),
+             ('KPI_CASA', 76000000000, 91000000000, 1000000), ('KPI_NEW_CUST', 2650, 3080, 1),
+             ('KPI_NFI', 3860000000, 4620000000, 1000000), ('KPI_ACC_OPEN', 3250, 3820, 1),
+             ('KPI_CARD_DEBIT', 1810, 2175, 1), ('KPI_CARD_CREDIT', 490, 598, 1),
+             ('KPI_EBANK_ACTIVE', 2320, 2760, 1), ('KPI_AUTO_SAVING', 940, 1185, 1),
+             ('KPI_INSURANCE_CNT', 125, 151, 1), ('KPI_QR', 365, 450, 1)) AS v(kpi_code, a2025, a2026, step)
+CROSS JOIN (VALUES (2025), (2026)) AS y(year_no);
+
 -- CN-HN target histories for 2025 and 2026, including employee months in every quarter.
 CREATE TEMP TABLE seed_sales_targets ON COMMIT DROP AS
 WITH branch_year AS (
     SELECT d.code AS branch_code, d.id AS branch_id, y.year_no, k.id AS kpi_id,
            k.code AS kpi_code, k.aggregation_type,
-           CASE WHEN k.aggregation_type = 'SUM' OR k.code = 'KPI_ACTIVE_CUST'
+           CASE WHEN h.kpi_code IS NOT NULL THEN CASE y.year_no WHEN 2025 THEN h.y2025 ELSE h.y2026 END
+                WHEN k.aggregation_type = 'SUM' OR k.code = 'KPI_ACTIVE_CUST'
                 THEN round(v.base_value * b.scale * y.scale)
                 ELSE v.base_value END AS target_value,
            CASE WHEN y.year_no = 2026 THEN o.id END AS objective_id
@@ -56,6 +84,7 @@ WITH branch_year AS (
     JOIN department d ON d.code = b.code
     JOIN business_objective o ON o.code = b.objective_code
     CROSS JOIN (VALUES (2025, 0.85), (2026, 1.0)) y(year_no, scale)
+    LEFT JOIN seed_hn_plan h ON b.code = 'CN-HN' AND h.kpi_code = k.code
     -- A branch-year target and its descendants are seeded in one transaction.
     -- Keep the existing snapshot when the roster or allocations later change.
     WHERE NOT EXISTS (
@@ -81,7 +110,7 @@ WITH branch_year AS (
            mod(b.target_value * s.weight, 100) AS remainder
     FROM branch_quarter b
     JOIN department d ON d.parent_department_id = b.branch_id
-    JOIN (VALUES ('CN-HN-TS', 100), ('CN-HL-TS', 100)) s(code, weight)
+    JOIN (VALUES ('CN-HN-TS', 35), ('CN-HN-PGD-CB', 25), ('CN-HN-PGD-CL', 20), ('CN-HN-PGD-HD', 20), ('CN-HL-TS', 60), ('CN-HL-PGD-ST', 40)) s(code, weight)
       ON s.code = d.code
 ), department_quarter AS (
     SELECT dept_id, dept_code, branch_code, year_no, kpi_id, kpi_code, aggregation_type, objective_id, n,
@@ -157,9 +186,7 @@ WITH branch_year AS (
     SELECT 6, NULL, employee_id, unit_code, unit_code, year_no,
            to_char(make_date(year_no, 3 * (n - 1) + m.month_no, 1), 'YYYY-MM'), year_no || '-Q' || n,
            'PERIOD', kpi_id, kpi_code, objective_id,
-           CASE WHEN year_no = 2026 AND n = 3
-                AND unit_code IN ('NV007', 'NV008', 'NV009', 'NV010', 'NV016', 'NV026', 'NV027', 'NV028', 'NV029')
-                THEN 'DRAFT' ELSE 'ACTIVE' END,
+           CASE WHEN year_no = 2026 AND n = 3 AND team_code LIKE '%-T2' THEN 'DRAFT' ELSE 'ACTIVE' END,
            CASE WHEN aggregation_type <> 'SUM' THEN target_value
                 ELSE div(target_value, 3) + (m.month_no <= mod(target_value, 3))::int END
     FROM unit_quarter
@@ -209,19 +236,43 @@ ON CONFLICT DO NOTHING;
 -- Suggestion history reads monthly actuals on employee years. The two
 -- branch-only SUM KPIs use department years as the lowest available tier, all of 2026
 -- included so it can shape the 2027 suggestion.
+-- Each month reads 85-125% of a third of its quarter target. D04: where CN-HN has an Actual anchor for the
+-- year, the readings are rescaled to it, largest remainder in its step, so the branch year is exact.
 INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, status)
-SELECT md5('seed-sales-actual:' || annual.id || ':' || m.code)::uuid, annual.id, m.end_date,
-       round(q.target_value * (85 + abs(hashtext(annual.id::text || m.code)::bigint) % 41) / 300),
-       'VALID'::actual_progress_status
-FROM seed_sales_targets q
-JOIN kpi_definition k ON k.id = q.kpi_id AND k.aggregation_type = 'SUM'
-JOIN target_assignment annual
-  ON annual.id = md5('seed-sales-target:' || q.unit_code || ':' || q.kpi_code || ':' || q.year_no)::uuid
-JOIN evaluation_period qp ON qp.code = q.period_code
-JOIN evaluation_period m ON m.parent_period_id = qp.id AND m.period_type = 'MONTH'
-WHERE q.row_no = 5
-  AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HL-TS')
-      AND q.kpi_code IN ('KPI_NFI', 'KPI_FEE_CARD')))
+WITH raw AS (
+    SELECT md5('seed-sales-actual:' || annual.id || ':' || m.code)::uuid AS id, annual.id AS target_id, m.end_date,
+           q.kpi_code, q.year_no, q.unit_code LIKE 'CN-HN%' OR owner.code LIKE 'CN-HN%' AS in_hn,
+           q.target_value * (85 + abs(hashtext(annual.id::text || m.code)::bigint) % 41) / 300
+               -- Signed CASA (KPI Phase 2, T05): about one CN-HN RM-month in eight is a net outflow of half the
+               -- usual movement; the anchor rescaling below still lands the year exactly.
+               * CASE WHEN q.kpi_code = 'KPI_CASA' AND (q.unit_code LIKE 'CN-HN%' OR owner.code LIKE 'CN-HN%')
+                       AND abs(hashtext('casa-sign:' || annual.id::text || m.code)::bigint) % 8 = 0
+                      THEN -0.5 ELSE 1 END AS value
+    FROM seed_sales_targets q
+    JOIN kpi_definition k ON k.id = q.kpi_id AND k.aggregation_type = 'SUM'
+    JOIN target_assignment annual
+      ON annual.id = md5('seed-sales-target:' || q.unit_code || ':' || q.kpi_code || ':' || q.year_no)::uuid
+    JOIN evaluation_period qp ON qp.code = q.period_code
+    JOIN evaluation_period m ON m.parent_period_id = qp.id AND m.period_type = 'MONTH'
+    LEFT JOIN employee e ON e.id = q.employee_id
+    LEFT JOIN department owner ON owner.id = e.department_id
+    WHERE q.row_no = 5
+      AND ((q.employee_id IS NOT NULL AND q.year_no = 2025) OR (q.unit_code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD', 'CN-HL-TS', 'CN-HL-PGD-ST')
+          AND q.kpi_code IN ('KPI_NFI', 'KPI_FEE_CARD')))
+), anchored AS (
+    SELECT r.*, a.step, a.value / a.step AS units,
+           r.value * (a.value / a.step) / sum(r.value) OVER g AS share
+    FROM raw r
+    JOIN seed_hn_actual a ON a.kpi_code = r.kpi_code AND a.year_no = r.year_no AND r.in_hn
+    WINDOW g AS (PARTITION BY r.kpi_code, r.year_no)
+), rounded AS (
+    SELECT id, (floor(share) + (row_number() OVER (PARTITION BY kpi_code, year_no ORDER BY share - floor(share) DESC, id)
+               <= units - sum(floor(share)) OVER (PARTITION BY kpi_code, year_no))::int) * step AS value
+    FROM anchored
+)
+SELECT r.id, r.target_id, r.end_date, COALESCE(x.value, round(r.value)), 'VALID'::actual_progress_status
+FROM raw r
+LEFT JOIN rounded x ON x.id = r.id
 ON CONFLICT DO NOTHING;
 
 -- The two department-only non-SUM KPIs get a monthly reading on each 2026 department year:
@@ -235,7 +286,7 @@ SELECT md5('seed-sales-actual:' || t.id || ':' || m.code)::uuid, t.id, m.end_dat
        'VALID'::actual_progress_status
 FROM target_assignment t
 JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code IN ('KPI_CHURN', 'KPI_ACTIVE_CUST')
-JOIN department d ON d.id = t.department_id AND d.code IN ('CN-HN-TS', 'CN-HL-TS')
+JOIN department d ON d.id = t.department_id AND d.code IN ('CN-HN-TS', 'CN-HN-PGD-CB', 'CN-HN-PGD-CL', 'CN-HN-PGD-HD', 'CN-HL-TS', 'CN-HL-PGD-ST')
 JOIN evaluation_period y ON y.id = t.evaluation_period_id AND y.code = '2026'
 JOIN evaluation_period m ON m.period_type = 'MONTH' AND m.start_date BETWEEN y.start_date AND y.end_date
 ON CONFLICT DO NOTHING;

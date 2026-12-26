@@ -70,6 +70,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<SystemParameterLoader>();
         services.AddSingleton<IPerformanceScoreFormula, PerformanceScoreFormula>();
         services.AddScoped<IPerformanceScoreCalculator, PerformanceScoreCalculator>();
+        services.AddScoped<IKpiBalanceSnapshotService, KpiBalanceSnapshotService>();
         services.AddScoped<IPerformanceEvaluationService, PerformanceEvaluationService>();
         services.AddScoped<IPerformanceDashboardService, PerformanceDashboardService>();
         services.AddScoped<IMyDashboardService, MyDashboardService>();
@@ -87,6 +88,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IServiceRatingImportTemplateProvider, ServiceRatingImportTemplateProvider>();
         services.AddScoped<IWorkTransactionService, WorkTransactionService>();
         services.AddHostedService<WorkOverdueBackgroundService>();
+        services.AddHostedService<EmployeeDepartmentSyncBackgroundService>();
         services.AddScoped<IHandoverEscalationService, HandoverEscalationService>();
         services.AddHostedService<HandoverEscalationBackgroundService>();
 

@@ -53,7 +53,7 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO business_campaign (id, business_objective_id, code, name, description, start_date, end_date, status, owner_department_id) VALUES
  ('5eed0000-0000-0000-0012-000000000001', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV', 'Chiến dịch huy động tiền gửi Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000002'),
- ('5eed0000-0000-0000-0012-000000000002', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV-CL', 'Chiến dịch huy động tiền gửi tại PGD Cổ Linh Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000002'),
+ ('5eed0000-0000-0000-0012-000000000002', '5eed0000-0000-0000-0010-000000000001', 'CMP-2026-Q4-HDV-CL', 'Chiến dịch huy động tiền gửi tại PGD Cổ Linh Q4/2026', 'Đẩy mạnh huy động và mở mới khách hàng cuối năm', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000008'),
  ('5eed0000-0000-0000-0012-000000000003', '5eed0000-0000-0000-0010-000000000009', 'CMP-2026-Q4-HL', 'Chiến dịch phát triển khách hàng CNC Hoà Lạc Q4/2026', 'Mở mới tài khoản và thẻ tín dụng tại khu Công nghệ cao Hoà Lạc', '2026-10-01', '2026-12-31', 'RUNNING', '5eed0000-0000-0000-0001-000000000021')
 ON CONFLICT DO NOTHING;
 

@@ -224,7 +224,7 @@ Query:
       {
         "kpiDefinitionId": "5eed0000-0000-0000-0005-000000000001",
         "code": "HDV", "name": "Huy động vốn", "unit": "tỷ VND", "direction": "HIGHER_BETTER",
-        "targetValue": 900, "actualValue": 450, "achievementPercent": 50
+        "targetValue": 900, "actualValue": 450, "achievementPercent": 50, "unattributedActualCount": 0
       }
     ],
     "trend": [
@@ -243,7 +243,8 @@ Query:
             "kpiDefinitionId": "5eed0000-0000-0000-0005-000000000001",
             "code": "HDV", "name": "Huy động vốn", "unit": "tỷ VND", "direction": "HIGHER_BETTER",
             "targetValue": 900, "actualValue": 450, "achievementPercent": 50,
-            "previousAchievementPercent": 55, "achievementChange": -5, "campaignActualValue": 120
+            "previousAchievementPercent": 55, "achievementChange": -5, "campaignActualValue": 120,
+            "unattributedActualCount": 0
           }
         ]
       }
@@ -304,14 +305,29 @@ Field definitions:
 - `performance.target` has **no data source yet** and is always `null`.
 - `performance.kpis` (kept for older clients): one row per KPI having an `ACTIVE` target assignment on this exact node
   and period (highest `version` wins). `targetValue` is the stored target. `actualValue` aggregates valid
-  `actual_progress` rows of subtree employees with `progressDate` inside the period:
-  `SUM` -> sum; `AVG` -> mean; `RATIO` -> sum(value)/sum(denominator), multiplied by 100 when the unit is `%`;
+  `actual_progress` rows with `progressDate` inside the period. For `SUM`, `AVG` and `RATIO`, each row belongs to the
+  department recorded for that date in `employee_department_history` (`effectiveFrom` inclusive, `effectiveTo` exclusive).
+  The selected department includes its subtree. Rows dated before the employee's `hireDate` are excluded.
+  `SUM` -> sum; `AVG` -> sum(value)/sum(observation count, defaulting to 1 per row);
+  `RATIO` -> sum(value)/sum(denominator), multiplied by 100 when the unit is `%`;
   `NO_AGGREGATION` -> `null`. `null` when there are no rows (or a zero ratio denominator).
   `achievementPercent` (nullable, never negative): `HIGHER_BETTER` -> actual/target*100;
   `LOWER_BETTER` -> the cap below (100 when none) once actual <= target, otherwise target/actual*100;
   `ON_TARGET` -> 100 - |actual-target|/target*100. Never below 0. Capped by the KPI's
   `maxAchievementPercent` when set (for `LOWER_BETTER` meeting the target with no maximum the value is 100).
   `null` if `targetValue` is 0 or `actualValue` is `null`.
+  `unattributedActualCount` is a non-negative integer for the selected period. It counts otherwise eligible `SUM`, `AVG`
+  and `RATIO` progress rows that lack a history interval on their business date. These rows are excluded from Actual at
+  every level. The count is visible in units whose subtree contains the employee's current department and conveys no Actual value.
+  The evaluation dashboards for departments and branches expose the same field in `performance.kpiGroups[].kpis[]`.
+  `balanceStatus` (nullable string, `null` for every KPI except `BALANCE`): for a `BALANCE` KPI, `actualValue` is the
+  sum of each employee's closing-date balance snapshot (latest revision only) at the KPI's closing date
+  (`KpiBalanceSnapshotReader.ClosingDate`: the period's `endDate` once it is in the past, otherwise business-today minus
+  one day). An employee counts toward the unit when their `employee_department_history` places them in the unit's
+  subtree on that exact closing date (not `employee.departmentId`). `balanceStatus` is `COMPLETE` when every attributed
+  employee has a snapshot, `PARTIAL` when only some do, and `NO_DATA` when none do or there is no attributed employee
+  (in which case `actualValue` is `null`). The evaluation dashboards for departments and branches expose the same field
+  in `performance.kpiGroups[].kpis[]`.
 - `performance.kpiGroups`: the same KPI rows, grouped by the **root node of the evaluation profile** (`evaluation_profile_item`
   without parent). Profiles considered: for each job position held by a non-`TERMINATED` subtree employee, its `ACTIVE`
   profile effective in the period (`effectiveFrom <= period.endDate` and `effectiveTo` null or `>= period.startDate`;

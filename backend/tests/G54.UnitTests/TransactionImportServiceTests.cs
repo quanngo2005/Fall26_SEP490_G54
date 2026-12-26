@@ -307,6 +307,33 @@ public sealed class TransactionImportServiceTests
         Assert.Equal("T2", (await db.ImportedTransactions.SingleAsync()).TransactionCode);
     }
 
+    [Theory]
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, false)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false)]
+    [InlineData(PeriodType.Year, PeriodStatus.Open, true)]
+    public async Task Import_MonthOrParentLock_RejectsOnlyTheAffectedRow(
+        PeriodType type, PeriodStatus status, bool hardLocked)
+    {
+        var (db, service) = Create();
+        var period = Period(status,
+            new DateOnly(2026, type == PeriodType.Year ? 1 : type == PeriodType.Quarter ? 10 : 11, 1),
+            type == PeriodType.Month ? new DateOnly(2026, 11, 30) : new DateOnly(2026, 12, 31));
+        period.PeriodType = type;
+        period.HardLockedThrough = hardLocked ? new DateOnly(2026, 11, 1) : null;
+        db.EvaluationPeriods.Add(period);
+        await db.SaveChangesAsync();
+        using var file = Workbook(Header,
+            ["BLOCKED", "E001", "CARD", new DateTime(2026, 11, 29), 10m, null, null],
+            ["OPEN", "E002", "CARD", hardLocked ? new DateTime(2026, 12, 1) : new DateTime(2027, 1, 1), 10m, null, null]);
+
+        var result = await service.ImportAsync("tx.xlsx", file, Guid.NewGuid());
+
+        Assert.Equal(1, result.ImportedRows);
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, Assert.Single(result.Errors!).Code);
+        Assert.Equal("OPEN", (await db.ImportedTransactions.SingleAsync()).TransactionCode);
+    }
+
     [Fact]
     public async Task Import_RetriesOnceWhenAConcurrentImportWinsTheUniqueIndex()
     {

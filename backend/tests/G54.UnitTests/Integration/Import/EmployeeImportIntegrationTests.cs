@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using G54.BLL.Common.Extensions;
 using G54.DAL.Entities;
 using G54.UnitTests.Import;
 using Microsoft.EntityFrameworkCore;
@@ -54,6 +55,37 @@ public sealed class EmployeeImportIntegrationTests(ImportApiFixture api) : IClas
     [ImportIntegrationFact]
     public async Task A2_CommitSample_Writes17RowsBuildsOrgTreeLinksManagersAndLocksOnlyTerminated()
     {
+        await api.WithDbAsync(async db =>
+        {
+            // KPI-CALC AD-04: updates to existing assignments start with an effective history interval.
+            // The seed may already give NV006 an interval at its old department; it is replaced below.
+            var terminating = await db.Employees.SingleAsync(e => e.EmployeeCode == "NV006");
+            db.EmployeeDepartmentHistories.RemoveRange(
+                await db.EmployeeDepartmentHistories.Where(h => h.EmployeeId == terminating.Id).ToListAsync());
+            var employees = await db.Employees
+                .Where(e => e.Id == terminating.Id || !db.EmployeeDepartmentHistories.Any(h => h.EmployeeId == e.Id)).ToListAsync();
+            // The terminating row changes status only. Its current department already matches the workbook.
+            var department = new Department
+            {
+                Id = Guid.NewGuid(),
+                Code = "PGD-T2",
+                Name = "Phòng Giao dịch T2",
+                LevelType = DepartmentLevelType.Department,
+                Status = RecordStatus.Active,
+            };
+            db.Departments.Add(department);
+            terminating.DepartmentId = department.Id;
+
+            var today = TimeProvider.System.GetBusinessToday();
+            db.EmployeeDepartmentHistories.AddRange(employees.Select(e => new EmployeeDepartmentHistory
+            {
+                EmployeeId = e.Id,
+                DepartmentId = e.DepartmentId,
+                EffectiveFrom = e.HireDate ?? today,
+            }));
+            await db.SaveChangesAsync();
+        });
+
         var result = await api.PostFileAsync(Commit, Sample, Admin, "02_Nhan_su_To_chuc.xlsx");
 
         api.AssertStatus(result, HttpStatusCode.OK);

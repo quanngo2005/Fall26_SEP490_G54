@@ -274,6 +274,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
         {
             // Back to the schema without the index, so the duplicates can exist as they did before.
             await fixture.MoveEmployeesToStaffPositionAsync();
+            await TestPostgres.ClearKpiPhase2DataForRollbackAsync(db);
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
@@ -310,6 +311,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
             // The database is at the latest migration here, so this runs the Down of the migration under test
             // (and of the ones after it).
             await fixture.MoveEmployeesToStaffPositionAsync();
+            await TestPostgres.ClearKpiPhase2DataForRollbackAsync(db);
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {

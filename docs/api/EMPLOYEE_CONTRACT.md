@@ -14,6 +14,18 @@ They need `employee:manage` (scope All) and follow the same account rules as the
   `Cache-Control: no-store`; no other endpoint returns it and it cannot be read again. A job position with no
   role mapping is rejected (400 `VALIDATION_ERROR`); a username that already exists is 409. An employee created
   as `TERMINATED` gets a locked account.
+- `POST /employees` accepts optional `hireDate` (`YYYY-MM-DD`). The employee's first department history row
+  starts on that date when supplied, or on the Vietnam business date of creation. The import uses the
+  business date for new employees. The history row is saved in the same transaction as the employee.
+- In `PUT /employees/{id}`, omit `departmentId` or send `null` to update the employee without requesting a
+  transfer. A destination UUID schedules the transfer for the first day of the next Vietnam business month.
+  The import schedules a transfer when an existing row supplies a different department. Its required
+  department column can still identify the current department during a routine update.
+- A request to transfer to the current department, a conflicting pending destination, an inactive or
+  terminated employee, missing department history, or a concurrent transfer conflict returns 409 `CONFLICT`.
+  Retrying the same scheduled destination keeps the original effective date. Employee and import writes
+  require their existing `All` permissions. The current department is synchronized from the effective
+  history at application startup and periodically after that.
 - Moving an employee to `TERMINATED` (`PUT /employees/{id}`, `PATCH /employees/{id}/status` or `DELETE`) **locks
   the account** (BR-22). Like the import, nothing ever unlocks it again, including a later change back to `ACTIVE`.
 - `DELETE /employees/{id}` never removes the row: it moves the employee to `TERMINATED` and locks the account
@@ -103,6 +115,9 @@ legacy link (see "Identifier hand-off").
   "departmentId": "5eed0000-0000-0000-0001-000000000004",
   "departmentCode": "CN-HN-KD1",
   "departmentName": "Nhóm Kinh doanh 1",
+  "pendingDepartmentId": null,
+  "pendingDepartmentName": null,
+  "pendingEffectiveFrom": null,
   "jobPositionId": "5eed0000-0000-0000-0006-000000000001",
   "jobPositionCode": "CV-KD",
   "jobPositionTitle": "Chuyên viên Kinh doanh",
@@ -118,6 +133,8 @@ legacy link (see "Identifier hand-off").
 
 `phone`, `managerId`, `managerCode`, `managerName` are nullable; the client renders `null` as N/A.
 `username` is nullable and means no linked account when null; it does not describe whether an account is locked.
+`pendingDepartmentId` (UUID), `pendingDepartmentName` (string) and `pendingEffectiveFrom` (`YYYY-MM-DD`)
+are nullable. They describe the next scheduled transfer when one exists, including in the PUT response.
 
 ## Enum API format
 
@@ -125,8 +142,7 @@ legacy link (see "Identifier hand-off").
 value is written only by the Data Import feature (`docs/api/DATA_IMPORT_CONTRACT.md`); this API accepts and
 returns it like any other status but assigns no extra behaviour to it.
 
-The Data Import feature also adds a nullable `employee.hire_date` (date) column. It is not yet exposed on
-`EmployeeDetailDto` or any endpoint below — follow-up work, tracked with the import feature's "ngoài phạm vi" list.
+`hireDate` is accepted on creation and is absent from `EmployeeDetailDto`.
 
 Responses are produced with `EnumApiFormat.ToEnumString()`. The `status` query filter, the optional `status`
 of `POST /employees` (defaults to `ACTIVE`), the required `status` of `PUT /employees/{id}` and the

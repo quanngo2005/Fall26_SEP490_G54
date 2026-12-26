@@ -508,7 +508,11 @@ public sealed class RankingPolicyService(
             .Include(ep => ep.EvaluationProfileItems)
                 .ThenInclude(epi => epi.KpiDefinition)
                     .ThenInclude(kd => kd!.KpiGroup)
-            .Where(ep => ids.Contains(ep.JobPositionId))
+            .Where(ep => ids.Contains(ep.JobPositionId)
+                && (ep.Status == EvaluationProfileStatus.Active
+                    || (ep.Status == EvaluationProfileStatus.Inactive && ep.ApprovedAt != null))
+                && ep.EffectiveFrom <= period.EndDate
+                && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
             .ToListAsync(ct);
 
         return profiles
@@ -516,9 +520,10 @@ public sealed class RankingPolicyService(
             .ToDictionary(
                 g => g.Key,
                 g => g
-                    .OrderByDescending(ep => ep.EffectiveFrom <= period.EndDate && (ep.EffectiveTo == null || ep.EffectiveTo >= period.StartDate))
-                    .ThenByDescending(ep => ep.Status == EvaluationProfileStatus.Active)
+                    .OrderByDescending(ep => ep.EffectiveFrom <= period.StartDate)
                     .ThenByDescending(ep => ep.EffectiveFrom)
+                    .ThenByDescending(ep => ep.Version)
+                    .ThenBy(ep => ep.Id)
                     .First());
     }
 

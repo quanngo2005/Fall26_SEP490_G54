@@ -91,6 +91,13 @@ public sealed class EvaluationScopeTests
         var staffA = Emp("STF-A", deptA.Id);
         var staffB = Emp("STF-B", deptB.Id);
         context.Employees.AddRange(managerA, staffA, staffB);
+        context.EmployeeDepartmentHistories.AddRange(new[] { managerA, staffA, staffB }.Select(employee => new EmployeeDepartmentHistory
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = employee.Id,
+            DepartmentId = employee.DepartmentId,
+            EffectiveFrom = new DateOnly(2026, 1, 1),
+        }));
 
         Account Acc(Employee e) => new()
         {

@@ -39,7 +39,7 @@ internal static class TransactionSampleWorkbook
         ("TXS0002", "11/10/2026", "KHS018", "NV001", "TRANSFER", 100000m, "LỖI: trùng mã giao dịch"),
         ("TXS9001", "15/09/2026", "KHS019", "NV003", "EBANKING", 0m, "LỖI: thuộc kỳ đã khóa"),
         ("TXS0019", "12/10/2026", "KHS020", "NV999", "DEPOSIT", 100000m, "LỖI: mã NV không tồn tại"),
-        ("TXS0020", "12/10/2026", "KHS021", "NV005", "DEPOSIT", -100000m, "LỖI: số tiền âm"),
+        ("TXS0020", "12/10/2026", "KHS021", "NV005", "TERM_DEPOSIT", -100000m, "LỖI: số tiền âm"), // KPI-CALC CP-D06: DEPOSIT feeds signed KPI_CASA, so a negative deposit is valid; TERM_DEPOSIT is unsigned
         ("TXS0021", "13/10/2026", "KHS022", "NV006", "LOAN", 100000m, "LỖI: NV đã nghỉ; sản phẩm không có trong danh mục"),
     ];
 

@@ -51,6 +51,7 @@ builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = ApiErrorResponses.InvalidModelState);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddBusinessClock(builder.Configuration, builder.Environment);
 builder.Services.AddBusinessLogic();
 builder.Services.Configure<G54.BLL.Common.SystemParametersOptions>(builder.Configuration.GetSection(G54.BLL.Common.SystemParametersOptions.SectionName));
 builder.Services.AddLiveSystemParameters();

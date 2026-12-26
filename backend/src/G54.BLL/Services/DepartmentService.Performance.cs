@@ -97,8 +97,7 @@ public sealed partial class DepartmentService
     }
 
     /// <summary>
-    /// The ACTIVE profile of each job position effective in the period (highest version wins). Positions without one
-    /// have no entry.
+    /// The approved profile (ACTIVE, or INACTIVE once superseded) of each job position, preferring the version effective at the start of the period.
     /// </summary>
     private async Task<Dictionary<Guid, Guid>> LoadPositionProfilesAsync(
         List<Guid> positionIds,
@@ -107,15 +106,21 @@ public sealed partial class DepartmentService
     {
         var profiles = await db.EvaluationProfiles.AsNoTracking()
             .Where(p => positionIds.Contains(p.JobPositionId)
-                && p.Status == EvaluationProfileStatus.Active
+                && (p.Status == EvaluationProfileStatus.Active
+                    || (p.Status == EvaluationProfileStatus.Inactive && p.ApprovedAt != null))
                 && p.EffectiveFrom <= period.EndDate
                 && (p.EffectiveTo == null || p.EffectiveTo >= period.StartDate))
-            .Select(p => new { p.Id, p.JobPositionId, p.Version })
+            .Select(p => new { p.Id, p.JobPositionId, p.EffectiveFrom, p.Version })
             .ToListAsync(cancellationToken);
 
         return profiles
             .GroupBy(p => p.JobPositionId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.Version).First().Id);
+            .ToDictionary(g => g.Key, g => g
+                .OrderByDescending(p => p.EffectiveFrom <= period.StartDate)
+                .ThenByDescending(p => p.EffectiveFrom)
+                .ThenByDescending(p => p.Version)
+                .ThenBy(p => p.Id)
+                .First().Id);
     }
 
     private async Task<Dictionary<Guid, IReadOnlyList<ProfileNode>>> LoadProfileTreesAsync(

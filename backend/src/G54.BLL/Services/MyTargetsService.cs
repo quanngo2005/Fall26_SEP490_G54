@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -67,7 +68,8 @@ public sealed class MyTargetsService(
                 .ToListAsync(cancellationToken);
             prevYearByKpi = prevRows.GroupBy(r => r.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First());
 
-            var kpiIds = yearRows.Select(r => r.KpiDefinitionId).ToList();
+            var kpiIds = yearRows.Where(r => r.KpiDefinition.AggregationType != KpiAggregationType.Balance)
+                .Select(r => r.KpiDefinitionId).ToList();
             var actuals = await uow.ActualProgresses.Query(false)
                 .AsNoTracking()
                 .Where(ap => ap.Status == ActualProgressStatus.Valid
@@ -79,6 +81,16 @@ public sealed class MyTargetsService(
                 .ToListAsync(cancellationToken);
             prevActualByKpi = actuals.GroupBy(a => a.KpiDefinitionId)
                 .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
+            var closingDate = KpiBalanceSnapshotReader.ClosingDate(previousYearPeriod.EndDate, time.GetBusinessToday());
+            var balanceIds = yearRows.Where(r => r.KpiDefinition.AggregationType == KpiAggregationType.Balance)
+                .Select(r => r.KpiDefinitionId).ToArray();
+            var balances = await KpiBalanceSnapshotReader.LatestRevisions(uow.Repository<KpiBalanceSnapshot>().Query(false)
+                    .Where(s => s.EmployeeId == employee.Id && s.BusinessDate == closingDate && balanceIds.Contains(s.KpiDefinitionId)))
+                .ToListAsync(cancellationToken);
+            foreach (var balance in balances)
+            {
+                prevActualByKpi.Add(balance.KpiDefinitionId, balance.BalanceValue);
+            }
         }
 
         var ack = await uow.EmployeeTargetAcks.Query(false).AsNoTracking()
@@ -300,7 +312,8 @@ public sealed class MyTargetsService(
             .ToListAsync(cancellationToken);
 
         var rows = new List<MyTargetsProgressRowDto>();
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = time.GetBusinessToday();
+        var closingDate = KpiBalanceSnapshotReader.ClosingDate(targetPeriod.EndDate, today);
         var totalDays = Math.Max(1, targetPeriod.EndDate.DayNumber - targetPeriod.StartDate.DayNumber + 1);
         var elapsedDays = Math.Clamp(today.DayNumber - targetPeriod.StartDate.DayNumber + 1, 0, totalDays);
         var expectedPace = Math.Round(100m * elapsedDays / totalDays, 0, MidpointRounding.AwayFromZero);
@@ -311,14 +324,19 @@ public sealed class MyTargetsService(
                 ? await ResolveQuarterTargetAsync(yr.Id, targetPeriod, cancellationToken)
                 : yr.TargetValue;
 
-            var achieved = await uow.ActualProgresses.Query(false)
+            var isBalance = yr.KpiDefinition.AggregationType == KpiAggregationType.Balance;
+            var actual = isBalance
+                ? (await KpiBalanceSnapshotReader.EmployeeBalanceAsync(uow.Repository<KpiBalanceSnapshot>().Query(false),
+                    employee.Id, yr.KpiDefinitionId, closingDate, cancellationToken)).Value
+                : await uow.ActualProgresses.Query(false)
                 .AsNoTracking()
                 .Where(ap => ap.Status == ActualProgressStatus.Valid
                     && ap.TargetAssignment.EmployeeId == employee.Id
                     && ap.TargetAssignment.KpiDefinitionId == yr.KpiDefinitionId
                     && ap.ProgressDate >= targetPeriod.StartDate
                     && ap.ProgressDate <= targetPeriod.EndDate)
-                .SumAsync(ap => (decimal?)ap.Value, cancellationToken) ?? 0m;
+                .SumAsync(ap => (decimal?)ap.Value, cancellationToken);
+            var achieved = actual ?? 0m;
 
             var periodStart = new DateTimeOffset(targetPeriod.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             var periodEnd = new DateTimeOffset(targetPeriod.EndDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
@@ -343,7 +361,12 @@ public sealed class MyTargetsService(
 
             rows.Add(new MyTargetsProgressRowDto(
                 yr.KpiDefinitionId, yr.KpiDefinition.Code, yr.KpiDefinition.Name, yr.KpiDefinition.Unit,
-                new MyTargetsProgressQuarterDto(targetValue, achieved, inReviewCount, achievedPercent, expectedPace, paceStatus)));
+                new MyTargetsProgressQuarterDto(targetValue, achieved, inReviewCount, achievedPercent, expectedPace, paceStatus)
+                {
+                    BalanceStatus = isBalance
+                        ? actual.HasValue ? KpiBalanceSnapshotReader.Complete : KpiBalanceSnapshotReader.NoData
+                        : null
+                }));
         }
 
         return new MyTargetsProgressDto(year, targetPeriod.Code, rows);
@@ -376,6 +399,15 @@ public sealed class MyTargetsService(
             return yearPeriod;
         }
 
+        if (DateOnly.TryParseExact(period.Trim() + "-01", "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var month)
+            && month >= yearPeriod.StartDate && month <= yearPeriod.EndDate)
+        {
+            var months = await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Month, month, month.AddMonths(1).AddDays(-1), ct);
+            return months.FirstOrDefault(p => p.StartDate == month)
+                ?? throw new NotFoundException("Không tìm thấy kỳ tháng tương ứng.");
+        }
+
         var quarters = (await uow.EvaluationPeriods.GetInRangeAsync(
                 PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, ct))
             .OrderBy(p => p.StartDate)
@@ -387,7 +419,7 @@ public sealed class MyTargetsService(
             "Q2" => 1,
             "Q3" => 2,
             "Q4" => 3,
-            _ => throw new ValidationException("period phải là YEAR, Q1, Q2, Q3 hoặc Q4.")
+            _ => throw new ValidationException("period phải là YEAR, Q1, Q2, Q3, Q4 hoặc mã tháng YYYY-MM.")
         };
 
         return index < quarters.Count

@@ -565,6 +565,16 @@ public sealed partial class DepartmentService(
             ? []
             : (await LoadKpiRowsAsync(departmentId, subtree, comparePeriod, includeCampaign: false, cancellationToken))
                 .ToDictionary(k => k.KpiDefinitionId, k => k.AchievementPercent);
+        var unattributed = kpis.ToDictionary(k => k.KpiDefinitionId, k => k.UnattributedActualCount);
+        var balanceStatus = kpis.ToDictionary(k => k.KpiDefinitionId, k => k.BalanceStatus);
+        var groups = BuildKpiGroups(kpis, previousAchievement, snapshot).Select(group => group with
+        {
+            Kpis = group.Kpis.Select(k => k with
+            {
+                UnattributedActualCount = unattributed[k.KpiDefinitionId],
+                BalanceStatus = balanceStatus[k.KpiDefinitionId],
+            }).ToList(),
+        }).ToList();
 
         return new DepartmentPerformanceDto(
             average,
@@ -580,9 +590,11 @@ public sealed partial class DepartmentService(
                 k.Direction.ToEnumString(),
                 k.TargetValue,
                 k.ActualValue,
-                k.AchievementPercent)).ToList(),
+                k.AchievementPercent,
+                k.UnattributedActualCount,
+                k.BalanceStatus)).ToList(),
             await BuildTrendAsync(period, periods, snapshot, cancellationToken),
-            BuildKpiGroups(kpis, previousAchievement, snapshot),
+            groups,
             BuildPositions(snapshot),
             await BuildYearlyTrendAsync(period, periods, snapshot, cancellationToken));
     }
@@ -671,31 +683,45 @@ public sealed partial class DepartmentService(
             return [];
         }
 
-        var kpiIds = latest.Select(a => a.KpiDefinitionId).ToList();
-        var progress = await db.ActualProgresses.AsNoTracking()
-            .Where(a => a.Status == ActualProgressStatus.Valid
-                && kpiIds.Contains(a.TargetAssignment.KpiDefinitionId)
-                && a.ProgressDate >= period.StartDate
-                && a.ProgressDate <= period.EndDate
-                && a.TargetAssignment.Employee != null
-                && a.TargetAssignment.Employee.Status != EmployeeStatus.Terminated
-                && subtree.Contains(a.TargetAssignment.Employee.DepartmentId))
-            .Select(a => new ProgressRow(a.TargetAssignment.KpiDefinitionId, a.Value, a.Denominator))
-            .ToListAsync(cancellationToken);
-
-        var byKpi = progress.ToLookup(p => p.KpiDefinitionId);
+        var progress = await EmployeeDepartmentTimeline.ReadActualsAsync(db.ActualProgresses, db.EmployeeDepartmentHistories,
+            latest.Select(a => a.KpiDefinitionId).ToList(),
+            latest.Where(a => EmployeeDepartmentTimeline.UsesHistory(a.AggregationType)).Select(a => a.KpiDefinitionId).ToList(),
+            subtree, period.StartDate, period.EndDate, cancellationToken);
+        var byKpi = progress.Where(p => !p.Unattributed).ToLookup(p => p.KpiDefinitionId);
+        var unattributed = progress.Where(p => p.Unattributed).ToLookup(p => p.KpiDefinitionId);
         var campaign = includeCampaign
             ? await LoadCampaignActualsAsync(
-                latest.Where(a => a.AggregationType == KpiAggregationType.Sum).Select(a => a.KpiDefinitionId).ToList(),
-                subtree,
-                period,
+                latest.Where(a => a.AggregationType == KpiAggregationType.Sum)
+                    .SelectMany(a => byKpi[a.KpiDefinitionId]).Select(p => p.Id).ToList(),
                 cancellationToken)
             : [];
+
+        var balances = await LoadBalanceActualsAsync(
+            latest.Where(a => a.AggregationType == KpiAggregationType.Balance).Select(a => a.KpiDefinitionId).ToList(),
+            subtree, period, cancellationToken);
 
         return latest
             .Select(a =>
             {
-                var actual = AggregateActual(a, byKpi[a.KpiDefinitionId].ToList());
+                if (a.AggregationType == KpiAggregationType.Balance)
+                {
+                    var (balanceValue, balanceStatus) = balances[a.KpiDefinitionId];
+                    return new KpiRow(
+                        a.KpiDefinitionId,
+                        a.Code,
+                        a.Name,
+                        a.Unit,
+                        a.Direction,
+                        a.TargetValue,
+                        balanceValue,
+                        Achievement(a.Direction, a.TargetValue, balanceValue, a.MaxAchievementPercent),
+                        null,
+                        0,
+                        balanceStatus);
+                }
+
+                var actual = AggregateActual(a, byKpi[a.KpiDefinitionId]
+                    .Select(p => new ProgressRow(p.Value, p.Denominator)).ToList());
                 decimal? campaignActual = includeCampaign && actual.HasValue && a.AggregationType == KpiAggregationType.Sum
                     ? Round(campaign.GetValueOrDefault(a.KpiDefinitionId))
                     : null;
@@ -708,9 +734,45 @@ public sealed partial class DepartmentService(
                     a.TargetValue,
                     actual,
                     Achievement(a.Direction, a.TargetValue, actual, a.MaxAchievementPercent),
-                    campaignActual);
+                    campaignActual,
+                    unattributed[a.KpiDefinitionId].Count());
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// BALANCE KPIs (B06/B08): a unit's Actual is the sum of each attributed employee's closing-date balance
+    /// snapshot, attribution decided by department HISTORY at the closing date (not Employee.DepartmentId).
+    /// </summary>
+    private async Task<Dictionary<Guid, (decimal? Value, string Status)>> LoadBalanceActualsAsync(
+        List<Guid> balanceKpiIds,
+        List<Guid> subtree,
+        EvaluationPeriod period,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, (decimal?, string)>();
+        if (balanceKpiIds.Count == 0)
+        {
+            return result;
+        }
+
+        var closingDate = KpiBalanceSnapshotReader.ClosingDate(period.EndDate, time.GetBusinessToday());
+        var candidateEmployeeIds = await db.EmployeeDepartmentHistories.AsNoTracking()
+            .Where(h => h.EffectiveFrom <= closingDate && (h.EffectiveTo == null || h.EffectiveTo > closingDate)
+                && subtree.Contains(h.DepartmentId))
+            .Select(h => h.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var timeline = await EmployeeDepartmentTimeline.LoadAsync(
+            db.EmployeeDepartmentHistories, candidateEmployeeIds, closingDate, closingDate, cancellationToken);
+
+        foreach (var kpiId in balanceKpiIds)
+        {
+            result[kpiId] = await KpiBalanceSnapshotReader.UnitBalanceAsync(
+                db, candidateEmployeeIds, subtree, kpiId, closingDate, timeline.DepartmentOn, cancellationToken);
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -719,12 +781,10 @@ public sealed partial class DepartmentService(
     /// verification's submission or through the matched transaction.
     /// </summary>
     private async Task<Dictionary<Guid, decimal>> LoadCampaignActualsAsync(
-        List<Guid> kpiIds,
-        List<Guid> subtree,
-        EvaluationPeriod period,
+        List<Guid> progressIds,
         CancellationToken cancellationToken)
     {
-        if (kpiIds.Count == 0)
+        if (progressIds.Count == 0)
         {
             return [];
         }
@@ -732,12 +792,7 @@ public sealed partial class DepartmentService(
         return await db.WorkResultItems.AsNoTracking()
             .Where(i => i.VerifiedWorkResult.Status == VerifiedResultStatus.Valid
                 && i.ActualProgress.Status == ActualProgressStatus.Valid
-                && kpiIds.Contains(i.ActualProgress.TargetAssignment.KpiDefinitionId)
-                && i.ActualProgress.ProgressDate >= period.StartDate
-                && i.ActualProgress.ProgressDate <= period.EndDate
-                && i.ActualProgress.TargetAssignment.Employee != null
-                && i.ActualProgress.TargetAssignment.Employee.Status != EmployeeStatus.Terminated
-                && subtree.Contains(i.ActualProgress.TargetAssignment.Employee.DepartmentId)
+                && progressIds.Contains(i.ActualProgressId)
                 && ((i.VerifiedWorkResult.Verification != null
                         && i.VerifiedWorkResult.Verification.ResultSubmission.Work.BusinessCampaignId != null)
                     || (i.VerifiedWorkResult.WorkTransaction != null
@@ -996,7 +1051,7 @@ public sealed partial class DepartmentService(
         KpiAggregationType AggregationType,
         decimal? MaxAchievementPercent);
 
-    private sealed record ProgressRow(Guid KpiDefinitionId, decimal Value, decimal? Denominator);
+    private sealed record ProgressRow(decimal Value, decimal? Denominator);
 
     private sealed record KpiRow(
         Guid KpiDefinitionId,
@@ -1007,7 +1062,9 @@ public sealed partial class DepartmentService(
         decimal TargetValue,
         decimal? ActualValue,
         decimal? AchievementPercent,
-        decimal? CampaignActualValue);
+        decimal? CampaignActualValue,
+        int UnattributedActualCount,
+        string? BalanceStatus = null);
 
     private sealed record MemberSelection(
         List<MemberRow> Rows,

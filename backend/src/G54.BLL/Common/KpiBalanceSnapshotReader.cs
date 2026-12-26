@@ -1,0 +1,53 @@
+using G54.DAL;
+using G54.DAL.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace G54.BLL.Common;
+
+public static class KpiBalanceSnapshotReader
+{
+    public const string Complete = "COMPLETE";
+    public const string Partial = "PARTIAL";
+    public const string NoData = "NO_DATA";
+
+    public static DateOnly ClosingDate(DateOnly periodEnd, DateOnly businessToday) =>
+        periodEnd < businessToday ? periodEnd : businessToday.AddDays(-1);
+
+    internal static IQueryable<KpiBalanceSnapshot> LatestRevisions(IQueryable<KpiBalanceSnapshot> snapshots) =>
+        snapshots.Where(s => !snapshots.Any(other => other.EmployeeId == s.EmployeeId
+            && other.KpiDefinitionId == s.KpiDefinitionId && other.BusinessDate == s.BusinessDate
+            && other.Revision > s.Revision));
+
+    public static async Task<(decimal? Value, decimal? ReferenceValue, DateOnly? ReferenceDate)> EmployeeBalanceAsync(
+        IQueryable<KpiBalanceSnapshot> snapshots, Guid employeeId, Guid kpiId, DateOnly closingDate,
+        CancellationToken cancellationToken = default)
+    {
+        var latest = await snapshots.AsNoTracking()
+            .Where(s => s.EmployeeId == employeeId && s.KpiDefinitionId == kpiId && s.BusinessDate <= closingDate)
+            .OrderByDescending(s => s.BusinessDate).ThenByDescending(s => s.Revision)
+            .Select(s => new { s.BusinessDate, s.BalanceValue })
+            .FirstOrDefaultAsync(cancellationToken);
+        return latest is null ? (null, null, null)
+            : latest.BusinessDate == closingDate ? (latest.BalanceValue, null, null)
+            : (null, latest.BalanceValue, latest.BusinessDate);
+    }
+
+    public static async Task<(decimal? Value, string Status)> UnitBalanceAsync(
+        AppDbContext db, IEnumerable<Guid> employees, IReadOnlyCollection<Guid> departments, Guid kpiId, DateOnly closingDate,
+        Func<Guid, DateOnly, Guid?> departmentAt, CancellationToken cancellationToken = default)
+    {
+        var expected = employees.Distinct()
+            .Where(id => departmentAt(id, closingDate) is { } dept && departments.Contains(dept))
+            .ToArray();
+        if (expected.Length == 0)
+        {
+            return (null, NoData);
+        }
+
+        var values = await LatestRevisions(db.KpiBalanceSnapshots.AsNoTracking()
+                .Where(s => s.BusinessDate == closingDate && s.KpiDefinitionId == kpiId && expected.Contains(s.EmployeeId)))
+            .Select(s => s.BalanceValue).ToListAsync(cancellationToken);
+        return values.Count == 0 ? (null, NoData)
+            : (values.Sum(), values.Count == expected.Length ? Complete : Partial);
+    }
+}

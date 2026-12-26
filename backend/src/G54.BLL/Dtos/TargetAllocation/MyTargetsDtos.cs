@@ -78,7 +78,10 @@ public sealed record MyTargetsProgressQuarterDto(
     int InReviewCount,
     decimal AchievedPercent,
     decimal ExpectedPacePercent,
-    string PaceStatus);
+    string PaceStatus)
+{
+    public string? BalanceStatus { get; init; }
+}
 
 public sealed record MyTargetsProgressRowDto(
     Guid KpiId,

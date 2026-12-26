@@ -64,6 +64,8 @@ public static class ErrorCodes
 
     // Evaluation profile management (docs/api/EVALUATION_PROFILE_CONTRACT.md)
     public const string EvaluationProfileInUse = "EVALUATION_PROFILE_IN_USE";
+    public const string EvaluationProfileImmutable = "EVALUATION_PROFILE_IMMUTABLE";
+    public const string EvaluationProfileOfficialResult = "EVALUATION_PROFILE_OFFICIAL_RESULT";
     public const string EvaluationProfileKpiNotForPosition = "EVALUATION_PROFILE_KPI_NOT_FOR_POSITION";
 
     // KPI catalog (docs/api/KPI_DEFINITION_CONTRACT.md)
@@ -203,6 +205,8 @@ public static class ErrorCodes
         [HandoverAlreadyPending] = ("Công việc này đã có yêu cầu bàn giao đang chờ xử lý.", "This work already has a pending handover request."),
         [HandoverNotPending] = ("Yêu cầu bàn giao không còn ở trạng thái chờ xử lý.", "The handover request is no longer pending."),
         [EvaluationProfileInUse] = ("Hồ sơ đánh giá đã được dùng để tính điểm nên không thể đổi cấu trúc. Vui lòng tạo phiên bản mới.", "The evaluation profile is already used by performance evaluations and its structure cannot change. Create a new version instead."),
+        [EvaluationProfileImmutable] = ("Hồ sơ đánh giá đã duyệt chỉ cho phép sửa tên hoặc mô tả. Vui lòng tạo phiên bản mới để đổi nội dung.", "An approved evaluation profile allows changes to its name or description only. Create a new version to change its content."),
+        [EvaluationProfileOfficialResult] = ("Không thể duyệt hồ sơ đánh giá vì khoảng hiệu lực bị ảnh hưởng đã có kết quả đánh giá chính thức.", "The evaluation profile cannot be approved because the affected effective range already has official evaluation results."),
         [EvaluationProfileKpiNotForPosition] = ("KPI chưa được liên kết với vị trí công việc của hồ sơ đánh giá.", "The KPI is not linked to the evaluation profile's job position."),
         [KpiPositionInUse] = ("Hồ sơ đánh giá của vị trí công việc đang sử dụng KPI này.", "An evaluation profile for this job position uses the KPI."),
         [BusinessObjectiveInUse] = ("Mục tiêu kinh doanh đã được dùng bởi chiến dịch, chỉ tiêu, KPI hoặc mục tiêu con nên không thể xóa.", "The business objective is used by campaigns, targets, KPIs or child objectives and cannot be deleted."),

@@ -74,7 +74,6 @@ public sealed class MySalesDashboardServiceTests
 
     [Theory]
     [InlineData(KpiAggregationType.Sum, false, 60)]
-    [InlineData(KpiAggregationType.Balance, true, 60)]
     [InlineData(KpiAggregationType.Avg, true, 20)]
     [InlineData(KpiAggregationType.Avg, false, 30)]
     [InlineData(KpiAggregationType.Ratio, true, 20)]
@@ -102,6 +101,45 @@ public sealed class MySalesDashboardServiceTests
             Assert.Null(result.Overview.BusinessRate);
             Assert.Equal(100m, Assert.Single(result.Scopes[2].Kpis).Target);
         }
+    }
+
+    [Fact]
+    public async Task BalanceIgnoresActualProgressOnAllTargetVersions()
+    {
+        // KPI-CALC CP-D05: a BALANCE row requires a confirmed snapshot at the closing date.
+        using var data = new SalesDashboardTestData();
+        var kpi = data.Kpi("A", KpiAggregationType.Balance);
+        var target = data.Target(kpi, data.Month, 100m);
+        var quarter = data.Target(kpi, data.Period(new(2026, 10, 1), new(2026, 12, 31), PeriodType.Quarter), 300m);
+        data.Actual(target, data.Today.AddDays(-1), 20m);
+        data.Actual(quarter, data.Today.AddDays(-1), 40m);
+        await data.SaveAsync();
+
+        var result = await data.Service.GetSalesAsync(data.Account.Id, null);
+        var metric = Assert.Single(result.Scopes[0].Kpis);
+        Assert.Null(metric.Actual);
+        Assert.Equal("NO_DATA", metric.Status);
+        Assert.Null(metric.SampleCount);
+        Assert.Null(metric.Gap);
+        Assert.Null(metric.RequiredDailyPace);
+        Assert.Null(result.Overview.BusinessRate);
+        Assert.Equal(100m, Assert.Single(result.Scopes[2].Kpis).Target);
+    }
+
+    [Fact]
+    public async Task AverageCountsEachRowWithoutADenominatorAsOneObservation()
+    {
+        using var data = new SalesDashboardTestData();
+        var kpi = data.Kpi("A", KpiAggregationType.Avg);
+        var target = data.Target(kpi, data.Month, 5m);
+        data.Actual(target, data.Today.AddDays(-1), 4m);
+        data.Actual(target, data.Today, 10m, denominator: 2m);
+        await data.SaveAsync();
+
+        var result = await data.Service.GetSalesAsync(data.Account.Id, null);
+        var metric = Assert.Single(result.Scopes[0].Kpis);
+        Assert.Equal(4.67m, metric.Actual);
+        Assert.Equal(3m, metric.SampleCount);
     }
 
     [Theory]
@@ -300,6 +338,95 @@ public sealed class MySalesDashboardServiceTests
         var overview = (await data.Service.GetSalesAsync(data.Account.Id, null)).Overview;
         Assert.Equal((0, 1, 1), (overview.EvaluatedKpiCount, overview.NoDataKpiCount, overview.NoTargetKpiCount));
         Assert.Empty(overview.PriorityKpiIds);
+    }
+
+    [Theory]
+    [InlineData(EvaluationProfileStatus.Draft)]
+    [InlineData(EvaluationProfileStatus.PendingApproval)]
+    [InlineData(EvaluationProfileStatus.Active)]
+    public async Task SalesWeightsUseApprovedProfileAtPeriodStart(EvaluationProfileStatus laterStatus)
+    {
+        using var data = new SalesDashboardTestData();
+        var deposit = data.Kpi("DEPOSIT");
+        var cards = data.Kpi("CARDS");
+        data.Actual(data.Target(deposit, data.Month, 100m), data.Today, 100m);
+        data.Actual(data.Target(cards, data.Month, 100m), data.Today, 0m);
+
+        foreach (var version in new[] { 1, 2 })
+        {
+            var profile = new EvaluationProfile
+            {
+                Id = Guid.NewGuid(),
+                JobPositionId = data.Employee.JobPositionId,
+                Code = "SALES",
+                Name = "Sales",
+                Version = version,
+                EffectiveFrom = version == 1 ? data.Month.StartDate : data.Today,
+                EffectiveTo = version == 1 ? data.Today.AddDays(-1) : null,
+                Status = version == 1 ? EvaluationProfileStatus.Active : laterStatus,
+            };
+            data.Db.Add(profile);
+            var depositWeight = version == 1 ? 80m : 20m;
+            data.Db.AddRange(
+                new EvaluationProfileItem
+                {
+                    Id = Guid.NewGuid(),
+                    EvaluationProfileId = profile.Id,
+                    KpiDefinitionId = deposit.Id,
+                    WeightPercent = depositWeight,
+                },
+                new EvaluationProfileItem
+                {
+                    Id = Guid.NewGuid(),
+                    EvaluationProfileId = profile.Id,
+                    KpiDefinitionId = cards.Id,
+                    WeightPercent = 100m - depositWeight,
+                });
+        }
+        var nextMonth = data.Period(data.Month.StartDate.AddMonths(1), data.Month.EndDate.AddMonths(1));
+        await data.SaveAsync();
+
+        var dashboard = await data.Service.GetSalesAsync(data.Account.Id, data.Month.Id);
+
+        Assert.Equal(80m, dashboard.Overview.BusinessRateParts.Single(p => p.KpiId == deposit.Id).WeightShare);
+        Assert.Equal(80m, dashboard.Overview.BusinessRate);
+
+        var nextDashboard = await data.Service.GetSalesAsync(data.Account.Id, nextMonth.Id);
+        Assert.Equal(80m, nextDashboard.Trend.Single(p => p.PeriodId == data.Month.Id).BusinessRate);
+    }
+
+    // KPI-CALC AD-02: a superseded INACTIVE profile still weights its own period only if it was approved (ApprovedAt).
+    [Theory]
+    [InlineData(true, 80)]
+    [InlineData(false, 0)]
+    public async Task SalesWeightsUseSupersededProfileOnlyWhenItWasApproved(bool approved, int expectedDepositShare)
+    {
+        using var data = new SalesDashboardTestData();
+        var deposit = data.Kpi("DEPOSIT");
+        var cards = data.Kpi("CARDS");
+        data.Actual(data.Target(deposit, data.Month, 100m), data.Today, 100m);
+        data.Actual(data.Target(cards, data.Month, 100m), data.Today, 0m);
+        var profile = new EvaluationProfile
+        {
+            Id = Guid.NewGuid(),
+            JobPositionId = data.Employee.JobPositionId,
+            Code = "SALES",
+            Name = "Sales",
+            Version = 1,
+            EffectiveFrom = data.Month.StartDate,
+            Status = EvaluationProfileStatus.Inactive,
+            ApprovedAt = approved ? DateTimeOffset.UtcNow.AddMonths(-2) : null,
+        };
+        data.Db.Add(profile);
+        data.Db.AddRange(
+            new EvaluationProfileItem { Id = Guid.NewGuid(), EvaluationProfileId = profile.Id, KpiDefinitionId = deposit.Id, WeightPercent = 80m },
+            new EvaluationProfileItem { Id = Guid.NewGuid(), EvaluationProfileId = profile.Id, KpiDefinitionId = cards.Id, WeightPercent = 20m });
+        await data.SaveAsync();
+
+        var dashboard = await data.Service.GetSalesAsync(data.Account.Id, data.Month.Id);
+
+        var share = dashboard.Overview.BusinessRateParts.Single(p => p.KpiId == deposit.Id).WeightShare;
+        Assert.Equal(approved ? expectedDepositShare : 50m, share);
     }
 
     [Fact]

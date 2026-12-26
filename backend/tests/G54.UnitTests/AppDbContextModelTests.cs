@@ -16,8 +16,11 @@ public sealed class AppDbContextModelTests
         using var context = new AppDbContext(options);
         var entityTypes = context.Model.GetEntityTypes();
 
-        Assert.Equal(67, entityTypes.Count());
-        Assert.Equal(63, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
+        // KPI-CALC AD-01: Phase 2 adds employee department history and KPI balance snapshots to the model.
+        Assert.Equal(69, entityTypes.Count());
+        Assert.Equal(65, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
+        Assert.Equal("employee_department_history", context.Model.FindEntityType(typeof(EmployeeDepartmentHistory))?.GetTableName());
+        Assert.Equal("kpi_balance_snapshot", context.Model.FindEntityType(typeof(KpiBalanceSnapshot))?.GetTableName());
         Assert.Equal("target_plan_version", context.Model.FindEntityType(typeof(TargetPlanVersion))?.GetTableName());
         Assert.Equal("target_plan_version_line", context.Model.FindEntityType(typeof(TargetPlanVersionLine))?.GetTableName());
         Assert.Equal("ranking_policy", context.Model.FindEntityType(typeof(RankingPolicy))?.GetTableName());

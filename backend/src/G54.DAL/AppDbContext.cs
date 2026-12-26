@@ -159,7 +159,8 @@ public partial class AppDbContext : DbContext
             .HasPostgresEnum<TargetAssignmentStatus>("public", "target_assignment_status")
             .HasPostgresEnum<TargetSplitDimension>("public", "target_split_dimension")
             .HasPostgresEnum<TargetAssignmentFeedbackType>("public", "target_assignment_feedback_type")
-            .HasPostgresExtension("pgcrypto");
+            .HasPostgresExtension("pgcrypto")
+            .HasPostgresExtension("btree_gist");
 
         modelBuilder.Entity<Account>(entity =>
         {
@@ -210,7 +211,6 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("actual_progress", table =>
             {
-                table.HasCheckConstraint("ck_actual_progress_value", "value >= 0");
                 table.HasCheckConstraint("ck_actual_progress_denominator", "denominator IS NULL OR denominator > 0");
             });
 
@@ -2488,9 +2488,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("work_result_item", table =>
             {
-                table.HasCheckConstraint("ck_work_result_item_value", "value >= 0");
                 table.HasCheckConstraint("ck_work_result_item_denominator", "denominator IS NULL OR denominator > 0");
-                table.HasCheckConstraint("ck_work_result_item_raw_value", "raw_value >= 0");
                 table.HasCheckConstraint("ck_work_result_item_multiplier_applied", "multiplier_applied > 0");
             });
 
@@ -2619,6 +2617,7 @@ public partial class AppDbContext : DbContext
         ConfigureNotifications(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
+        ConfigureKpiCalculationHistory(modelBuilder);
         ConfigureWorkTypeMultiplierRequests(modelBuilder);
         ConfigureQualityAssurance(modelBuilder);
         ConfigureRiskEventScreens(modelBuilder);

@@ -78,17 +78,23 @@ public sealed class WorkSubmissionValidator(IUnitOfWork unitOfWork, TimeProvider
                     continue;
                 }
 
-                if (metric.Value < 0)
+                if (metric.Value < 0 && !VerifiedResultRecorder.AllowsSignedActual(wtk.KpiDefinition))
                 {
                     errors.Add($"Giá trị KPI '{wtk.KpiDefinition.Code}' không được là số âm (giá trị hiện tại: {metric.Value}).");
                 }
 
-                if (wtk.KpiDefinition.AggregationType == KpiAggregationType.Ratio)
+                var aggregation = wtk.KpiDefinition.AggregationType;
+                if (aggregation == KpiAggregationType.Ratio && metric.Denominator is (null or <= 0m))
                 {
-                    if (!metric.Denominator.HasValue || metric.Denominator.Value <= 0)
-                    {
-                        errors.Add($"KPI dạng tỷ lệ (RATIO) '{wtk.KpiDefinition.Code}' yêu cầu mẫu số (denominator) lớn hơn 0.");
-                    }
+                    errors.Add($"KPI dạng tỷ lệ (RATIO) '{wtk.KpiDefinition.Code}' yêu cầu mẫu số (denominator) lớn hơn 0.");
+                }
+                else if (aggregation == KpiAggregationType.Avg && metric.Denominator is <= 0m)
+                {
+                    errors.Add("Số quan sát của KPI dạng trung bình (AVG) phải lớn hơn 0.");
+                }
+                else if (aggregation is not (KpiAggregationType.Ratio or KpiAggregationType.Avg) && metric.Denominator.HasValue)
+                {
+                    errors.Add("Chỉ KPI dạng tỷ lệ (RATIO) hoặc trung bình (AVG) được nhập mẫu số.");
                 }
             }
         }
