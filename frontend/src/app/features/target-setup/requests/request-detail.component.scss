@@ -1,0 +1,175 @@
+/* What, how much, why, who, and the answer. The tones of the rates are in progress-levels. */
+:host {
+  --ink: #0f172a;
+  --faint: #64748b;
+  --high: #6d28d9;
+  --high-soft: #efe9fd;
+  --met: #047857;
+  --met-soft: #e0f3ec;
+  --short: #b45309;
+  --short-soft: #fdeee2;
+  --far: #cf3341;
+  display: block;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid #d9e0e9;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf0f4;
+}
+.what {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+h2 {
+  margin: 0 0 2px;
+  font-size: 17px;
+  font-weight: 700;
+}
+em {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #e6eefd;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 21px;
+  vertical-align: 2px;
+  &[data-kind='RATIO'] {
+    background: #fdeee2;
+    color: #b45309;
+  }
+  &[data-kind='SECONDARY'] {
+    background: #efe9fd;
+    color: #6d28d9;
+  }
+}
+p {
+  margin: 0;
+  font-size: 13px;
+}
+.what p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: #475569;
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+}
+.who {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+small {
+  color: var(--faint);
+  font-size: 12px;
+}
+.who small {
+  display: block;
+}
+dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 0;
+  margin: 14px 0;
+  > div {
+    min-width: 0;
+    padding: 0 16px;
+    border-left: 1px solid #edf0f4;
+  }
+}
+dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  font-size: 12.5px;
+}
+dl > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  margin: 2px 0;
+  color: var(--c, var(--ink));
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  s {
+    color: var(--faint);
+    text-decoration: none;
+  }
+  small {
+    font-size: 13px;
+  }
+}
+.extra {
+  color: var(--high);
+}
+.pill {
+  font-size: 12.5px;
+}
+.reason,
+.closed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+.answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  p {
+    flex-basis: 100%;
+    color: #b42318;
+  }
+}
+label {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #d3dae4;
+  border-radius: 6px;
+  &:focus-within {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
+  }
+  &.missing {
+    border-color: #cf3341;
+  }
+}
+input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}

@@ -1,0 +1,402 @@
+using G54.BLL.Common;
+using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Dtos.TargetAllocation;
+using G54.DAL.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace G54.BLL.Services;
+
+/// <summary>
+/// Changes of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan: adjust targets"). The manager decides
+/// the months ahead and the branch manager is told; what would make the running period easier, or gives more secondary
+/// target, becomes a request the branch manager answers. The department's own numbers never change here.
+/// </summary>
+public sealed partial class EmployeePeriodService
+{
+    private const string ChangeAudit = "EmployeePlanPeriod";
+
+    /// <summary>One KPI in one period: the numbers of everyone who holds it, changed or not.</summary>
+    private sealed record KpiChange(string Kind, TargetAssignment DeptYear, PeriodScope Scope, List<ChangeLine> Lines)
+    {
+        public KpiDefinition Kpi => DeptYear.KpiDefinition;
+
+        public IEnumerable<ChangeLine> Changed => Lines.Where(l => l.From != l.To);
+    }
+
+    private sealed record ChangeLine(Guid Employee, decimal From, decimal To);
+
+    public async Task<EmployeeAdjustmentDto> GetAdjustmentAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken)
+    {
+        var m = await LoadAsync(departmentId, year, userId, false, cancellationToken, anyStatus: true);
+        EnsureSent(m);
+        return await BuildAdjustmentAsync(m, cancellationToken);
+    }
+
+    public async Task<EmployeeChangesResultDto> ChangeAsync(SaveEmployeeChangesRequest request, Guid userId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (scope, reasonType, reason) = CheckRequest(request);
+        var m = await LoadAsync(request.DepartmentId, request.Year, userId, true, cancellationToken, anyStatus: true);
+        EnsureSent(m);
+        var period = m.PeriodOf(scope);
+        if (!m.IsOpen(period))
+        {
+            throw new ConflictException($"{m.Range(scope).Name} đã kết thúc hoặc đã khoá, không điều chỉnh được.", ErrorCodes.PeriodLocked);
+        }
+
+        if (request.Kind == TargetChangeKinds.Ratio && scope.Index != m.Quarters.FindIndex(m.IsOpen))
+        {
+            throw new ValidationException("KPI tỷ lệ chỉ đổi từ quý đang chạy.");
+        }
+
+        var secondary = await LoadSecondaryTargetsAsync(m, true, cancellationToken);
+        var changes = request.Cells.GroupBy(c => c.KpiId)
+            .Select(g => PlanChange(m, secondary, request.Kind, scope, g.Key, [.. g]))
+            .Where(c => c.Changed.Any())
+            .ToList();
+        if (changes.Count == 0)
+        {
+            throw new ValidationException("Chưa có số nào thay đổi.");
+        }
+
+        var kpiIds = changes.Select(c => c.Kpi.Id).ToList();
+        var waiting = await uow.Repository<TargetChangeRequest>().Query(false).AsNoTracking()
+            .Where(r => r.DepartmentId == request.DepartmentId && r.EvaluationPeriodId == period.Id
+                && r.Status == TargetChangeStatuses.Pending && kpiIds.Contains(r.KpiDefinitionId))
+            .Select(r => r.KpiDefinition.Name)
+            .ToListAsync(cancellationToken);
+        if (waiting.Count > 0)
+        {
+            throw new ConflictException(
+                $"{string.Join(", ", waiting)}: đang có yêu cầu chờ duyệt cho {PeriodText(m, scope)}.", ErrorCodes.TargetInvalidState);
+        }
+
+        var asked = changes.Where(c => NeedsApproval(m, c)).ToList();
+        var decided = changes.Except(asked).ToList();
+        var now = clock.GetUtcNow();
+        var employees = await uow.ExecuteInTransactionAsync(async ct =>
+        {
+            var numbers = new List<NumberChange>();
+            foreach (var change in decided)
+            {
+                numbers.AddRange(await ApplyChangeAsync(m, secondary, change, reason, now, ct));
+            }
+
+            foreach (var change in asked)
+            {
+                await uow.Repository<TargetChangeRequest>().AddAsync(NewRequest(m, change, reasonType, reason, userId, now), ct);
+            }
+
+            var whose = numbers.Count == 0 ? [] : await RecordChangesAsync(m, scope, reason, numbers, userId, now, ct);
+            await uow.SaveChangesAsync(ct);
+            return whose;
+        }, cancellationToken);
+
+        // told once it is saved
+        await TellEmployeesAsync(employees, PeriodText(m, scope), reason, cancellationToken);
+        if (decided.Count > 0)
+        {
+            await TellBranchAsync(
+                m, NotificationType.TargetRevised, NotificationSeverity.Normal, $"{m.Department.Name} đã điều chỉnh chỉ tiêu",
+                $"{Names(decided)}, {PeriodText(m, scope)} ({reason}). Chỉ tiêu phòng giữ nguyên.", cancellationToken);
+        }
+
+        if (asked.Count > 0)
+        {
+            await TellBranchAsync(
+                m, NotificationType.TargetChangeRequested, NotificationSeverity.Important, $"{m.Department.Name} gửi yêu cầu chờ duyệt",
+                $"{KindText(request.Kind)}: {Names(asked)}, {PeriodText(m, scope)} ({reason}).", cancellationToken);
+        }
+
+        return new EmployeeChangesResultDto(decided.Select(c => c.Kpi.Code).ToList(), asked.Select(c => c.Kpi.Code).ToList());
+    }
+
+    // ---------------------------------------------------------------- rules
+
+    private static void EnsureSent(PeriodModel m)
+    {
+        if (!m.Sent)
+        {
+            throw new ConflictException("Năm chưa gửi nhân viên: sửa ở trang giao chỉ tiêu.", ErrorCodes.TargetInvalidState);
+        }
+    }
+
+    private static (PeriodScope Scope, string ReasonType, string Reason) CheckRequest(SaveEmployeeChangesRequest request)
+    {
+        var reasons = TargetChangeReasons.Of(request.Kind);
+        if (reasons.Count == 0)
+        {
+            throw new ValidationException("kind là MONTH, RATIO hoặc SECONDARY.");
+        }
+
+        var scope = PeriodScope.Parse(request.Period);
+        if (scope.Kind != (request.Kind == TargetChangeKinds.Month ? PeriodKind.Month : PeriodKind.Quarter))
+        {
+            throw new ValidationException("Kỳ là một tháng, hoặc một quý với KPI tỷ lệ và chỉ tiêu phụ.");
+        }
+
+        if (request.ReasonType is not { } type || !reasons.Contains(type))
+        {
+            throw new ValidationException("Cần chọn lý do điều chỉnh.");
+        }
+
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length > MaxReasonLength)
+        {
+            throw new ValidationException($"Lý do điều chỉnh là bắt buộc, tối đa {MaxReasonLength} ký tự.");
+        }
+
+        if (request.Cells is not { Count: > 0 })
+        {
+            throw new ValidationException("Chưa có số nào thay đổi.");
+        }
+
+        if (request.Cells.GroupBy(c => (c.KpiId, c.EmployeeId)).Any(g => g.Count() > 1) || request.Cells.Any(c => c.To < 0))
+        {
+            throw new ValidationException("Mỗi nhân viên có một số >= 0 cho mỗi KPI.");
+        }
+
+        return (scope, type, reason);
+    }
+
+    /// <summary>The number in effect a change starts from; 0 for someone who has none.</summary>
+    private static decimal CurrentOf(PeriodModel m, SecondaryTargets secondary, string kind, TargetAssignment deptYear, PeriodScope scope, Guid employee) =>
+        kind == TargetChangeKinds.Secondary
+            ? secondary.QuarterValue(deptYear.Id, employee, m.Quarters[scope.Index].Id)
+            : m.HeldUnder(deptYear, employee) is null ? 0m : m.Target(deptYear.KpiDefinition, employee, scope, out _) ?? 0m;
+
+    /// <summary>One KPI of the request against the numbers in effect.</summary>
+    private static KpiChange PlanChange(
+        PeriodModel m, SecondaryTargets secondary, string kind, PeriodScope scope, Guid kpiId, IReadOnlyList<EmployeeChangeCellInput> cells)
+    {
+        var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == kpiId)
+            ?? throw new NotFoundException($"KPI {kpiId} không có chỉ tiêu phòng năm {m.Year}.");
+        var kpi = deptYear.KpiDefinition;
+        if (kpi.AggregationType == KpiAggregationType.Sum == (kind == TargetChangeKinds.Ratio))
+        {
+            throw new ValidationException(kind == TargetChangeKinds.Ratio
+                ? $"KPI {kpi.Code} cộng dồn: đổi theo tháng giữa các nhân viên."
+                : $"KPI {kpi.Code} không cộng dồn: không chuyển giữa nhân viên và không có chỉ tiêu phụ.");
+        }
+
+        var holders = m.EmployeesOf(kpiId)
+            .Where(e => m.HeldUnder(deptYear, e) is { Status: TargetAssignmentStatus.Active }
+                || secondary.YearOf(deptYear.Id, e) is not null)
+            .ToList();
+        var takers = kind == TargetChangeKinds.Ratio ? [] : ReceiversOf(m, deptYear, Guid.Empty);
+        foreach (var cell in cells)
+        {
+            if (!holders.Contains(cell.EmployeeId) && !takers.Contains(cell.EmployeeId))
+            {
+                throw new BusinessRuleException(ErrorCodes.TargetEmployeeNotEligible, $"Nhân viên {cell.EmployeeId} không phụ trách KPI {kpi.Code}.", 422);
+            }
+
+            TargetValueRules.EnsureValid(kpi, cell.To);
+            if (CurrentOf(m, secondary, kind, deptYear, scope, cell.EmployeeId) != cell.From)
+            {
+                throw new ConflictException($"KPI {kpi.Code}: chỉ tiêu vừa thay đổi ở nơi khác. Tải lại trang rồi làm lại.", ErrorCodes.TargetInvalidState);
+            }
+        }
+
+        var typed = cells.ToDictionary(c => c.EmployeeId, c => c.To);
+        var lines = holders.Union(typed.Keys).Select(e =>
+        {
+            var from = CurrentOf(m, secondary, kind, deptYear, scope, e);
+            return new ChangeLine(e, from, typed.GetValueOrDefault(e, from));
+        }).ToList();
+        CheckLines(m, kind, kpi, scope, lines);
+        return new KpiChange(kind, deptYear, scope, lines);
+    }
+
+    private static void CheckLines(PeriodModel m, string kind, KpiDefinition kpi, PeriodScope scope, List<ChangeLine> lines)
+    {
+        if (kind == TargetChangeKinds.Secondary && lines.Any(l => l.To < l.From))
+        {
+            throw new ValidationException($"KPI {kpi.Code}: chỉ giao thêm chỉ tiêu phụ, không giảm.");
+        }
+
+        var last = kind == TargetChangeKinds.Month ? scope.Index + 1 : (scope.Index + 1) * 3;
+        foreach (var line in lines.Where(l => kind != TargetChangeKinds.Ratio && l.To > l.From))
+        {
+            var employee = m.Employees.First(e => e.Id == line.Employee);
+            if (employee.Status != EmployeeStatus.Active)
+            {
+                throw new ConflictException($"{employee.FullName} đã nghỉ hoặc đang chờ nghỉ việc: không nhận thêm chỉ tiêu.", ErrorCodes.TargetInvalidState);
+            }
+
+            if (JoinedMonth(m, employee) is { } joined && joined > last)
+            {
+                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào làm (tháng {joined}).");
+            }
+        }
+
+        var net = lines.Sum(l => l.To - l.From);
+        if (kind == TargetChangeKinds.Month && net != 0)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.TargetEmployeeAllocationSumMismatch, null, 422,
+                [$"{kpi.Code}: tổng nhân viên {m.Range(scope).Name} phải giữ nguyên (đang {(net > 0 ? "vượt" : "thiếu")} {Math.Abs(net):0.####})."]);
+        }
+    }
+
+    /// <summary>
+    /// The branch manager decides what changes the result of a month that has begun, any secondary target given during
+    /// the year, and a ratio made easier than what the department itself has to reach.
+    /// </summary>
+    private static bool NeedsApproval(PeriodModel m, KpiChange change) => change.Kind switch
+    {
+        TargetChangeKinds.Month => m.Months[change.Scope.Index].StartDate <= m.Today,
+        TargetChangeKinds.Ratio => change.Changed.Any(l =>
+            TargetValueRules.IsEasier(change.Kpi.Direction, l.To, m.DepartmentTarget(change.DeptYear, change.Scope) ?? change.DeptYear.TargetValue)
+            && TargetValueRules.IsEasier(change.Kpi.Direction, l.To, l.From)),
+        _ => true,
+    };
+
+    // ---------------------------------------------------------------- writing
+
+    private async Task<List<NumberChange>> ApplyChangeAsync(
+        PeriodModel m, SecondaryTargets secondary, KpiChange change, string reason, DateTimeOffset now, CancellationToken ct)
+    {
+        var numbers = new List<NumberChange>();
+        var edit = new Edit(m, change.DeptYear, reason, now);
+        // who gives first, so a shared team gives before it takes
+        foreach (var line in change.Changed.OrderBy(l => l.To - l.From))
+        {
+            switch (change.Kind)
+            {
+                case TargetChangeKinds.Month:
+                    if (m.HeldUnder(change.DeptYear, line.Employee) is null)
+                    {
+                        await CreateReceiverAsync(edit, change.Kpi, line.Employee, change.Scope.Index / 3, ct);
+                    }
+
+                    await ApplyAsync(edit, change.Kpi, line.Employee, change.Scope.Index, line.To - line.From, ct);
+                    numbers.Add(new NumberChange(change.Kpi, line.Employee, change.Scope.Code, line.From, line.To));
+                    break;
+                case TargetChangeKinds.Ratio:
+                    SetAverage(edit, change.Kpi, line.Employee, line.To);
+                    numbers.Add(new NumberChange(change.Kpi, line.Employee, "YEAR", line.From, line.To));
+                    break;
+                default:
+                    await AddSecondaryAsync(m, secondary, change.DeptYear, line.Employee, change.Scope.Index, line.To - line.From, numbers, now, ct);
+                    break;
+            }
+        }
+
+        return numbers;
+    }
+
+    /// <summary>Change log, reconfirmation and audit of changed numbers; the employees they belong to.</summary>
+    private async Task<List<Guid>> RecordChangesAsync(
+        PeriodModel m, PeriodScope scope, string reason, List<NumberChange> numbers, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        var employees = await LogAsync(m, numbers, "REALLOCATE", null, userId, now, ct);
+        await uow.AuditLogs.AddAsync(new AuditLog
+        {
+            Id = Guid.NewGuid(),
+            EntityName = ChangeAudit,
+            EntityId = $"{m.Department.Id}:{m.Year}:{scope.Code}",
+            Action = "Adjust",
+            NewValues = AuditJson(new { reason, cells = numbers.Select(c => new { kpi = c.Kpi.Code, employee = c.Employee, period = c.Period, from = c.Old, to = c.New }) }),
+            ActorId = userId,
+            OccurredAt = now,
+        }, ct);
+        return employees;
+    }
+
+    // ---------------------------------------------------------------- telling
+
+    private async Task TellEmployeesAsync(IReadOnlyList<Guid> employees, string period, string reason, CancellationToken ct) =>
+        await notifier.TryPublishAsync(
+            employees.Select(e => new NotificationDraft(
+                e, NotificationType.TargetRevised, "Chỉ tiêu đã được điều chỉnh",
+                $"Chỉ tiêu {period} của bạn đã được điều chỉnh ({reason}). Vui lòng xác nhận lại.",
+                NotificationSeverity.Important, NotificationRelatedType.Target, null)).ToList(),
+            ct);
+
+    private async Task TellBranchAsync(
+        PeriodModel m, NotificationType type, NotificationSeverity severity, string title, string body, CancellationToken ct)
+    {
+        if (m.Department.ParentDepartmentId is not { } branchId)
+        {
+            return;
+        }
+
+        var managers = await NotificationRecipients.ManagersOfBranchAsync(uow.Employees.Query(false), branchId, ct);
+        await notifier.TryPublishAsync(
+            managers.Select(id => new NotificationDraft(id, type, title, body, severity, NotificationRelatedType.Target, branchId)).ToList(), ct);
+    }
+
+    private static string Names(IEnumerable<KpiChange> changes) => string.Join(", ", changes.Select(c => c.Kpi.Name));
+
+    private static string PeriodText(PeriodModel m, PeriodScope scope) => PeriodText(m.Range(scope).Name);
+
+    /// <summary>"Tháng 11/2026" within a sentence.</summary>
+    private static string PeriodText(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static string KindText(string kind) => kind switch
+    {
+        TargetChangeKinds.Month => "Đổi chỉ tiêu giữa nhân viên",
+        TargetChangeKinds.Ratio => "Đổi chỉ tiêu KPI tỷ lệ",
+        _ => "Giao thêm chỉ tiêu phụ",
+    };
+
+    // ---------------------------------------------------------------- reading
+
+    /// <summary>The numbers of the loaded KPIs with the periods waiting for the branch manager.</summary>
+    private async Task<EmployeeAdjustmentDto> BuildAdjustmentAsync(PeriodModel m, CancellationToken ct)
+    {
+        var secondary = await LoadSecondaryTargetsAsync(m, false, ct);
+        var pending = await uow.Repository<TargetChangeRequest>().Query(false).AsNoTracking()
+            .Where(r => r.DepartmentId == m.Department.Id && r.Year == m.Year && r.Status == TargetChangeStatuses.Pending)
+            .Select(r => new { r.KpiDefinitionId, r.EvaluationPeriodId })
+            .ToListAsync(ct);
+        var codes = m.Months.Select((p, i) => (p.Id, PeriodScope.Month(i).Code)).Concat(m.Quarters.Select((p, i) => (p.Id, PeriodScope.Quarter(i).Code)))
+            .ToDictionary(x => x.Id, x => x.Code);
+
+        var kpis = m.DeptYears.Select(deptYear =>
+        {
+            var kpi = deptYear.KpiDefinition;
+            var takers = ReceiversOf(m, deptYear, Guid.Empty).ToHashSet();
+            return new EmployeeAdjustKpiDto(
+                kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
+                deptYear.TargetValue,
+                Enumerable.Range(0, 4).Select(q => m.DepartmentTarget(deptYear, PeriodScope.Quarter(q))).ToList(),
+                pending.Where(p => p.KpiDefinitionId == kpi.Id).Select(p => codes[p.EvaluationPeriodId]).ToList(),
+                m.EmployeesOf(kpi.Id)
+                    .Where(e => m.HeldUnder(deptYear, e) is not null || secondary.YearOf(deptYear.Id, e) is not null || takers.Contains(e))
+                    .Select(e => NumbersOf(m, secondary, deptYear, e)).ToList());
+        }).ToList();
+
+        var people = kpis.SelectMany(k => k.People).Select(p => p.EmployeeId).ToHashSet();
+        return new EmployeeAdjustmentDto(
+            m.Department.Id, m.Year,
+            m.Months.Select((_, i) => PeriodDto(m, PeriodScope.Month(i))).ToList(),
+            m.Quarters.Select((_, i) => PeriodDto(m, PeriodScope.Quarter(i))).ToList(),
+            m.Employees.Where(e => people.Contains(e.Id)).Select(e => new EmployeeAdjustPersonDto(
+                e.Id, e.EmployeeCode, e.FullName, e.Status == EmployeeStatus.Active, JoinedMonth(m, e))).ToList(),
+            kpis);
+    }
+
+    private static EmployeeAdjustPeriodDto PeriodDto(PeriodModel m, PeriodScope scope)
+    {
+        var period = m.PeriodOf(scope);
+        return new EmployeeAdjustPeriodDto(scope.Index + 1, scope.Code, StateOf(period.StartDate, period.EndDate, m.Today), m.IsOpen(period));
+    }
+
+    private static EmployeeAdjustNumbersDto NumbersOf(PeriodModel m, SecondaryTargets secondary, TargetAssignment deptYear, Guid employee)
+    {
+        var kpi = deptYear.KpiDefinition;
+        var held = m.HeldUnder(deptYear, employee) is not null;
+        decimal? Target(PeriodScope scope) => held ? m.Target(kpi, employee, scope, out _) : null;
+        return new EmployeeAdjustNumbersDto(
+            employee, Target(new PeriodScope(PeriodKind.Year, 0)),
+            Enumerable.Range(0, 4).Select(q => Target(PeriodScope.Quarter(q))).ToList(),
+            Enumerable.Range(0, 12).Select(j => Target(PeriodScope.Month(j))).ToList(),
+            m.Months.Select(p => m.Actual(kpi, employee, p.StartDate, p.EndDate)).ToList(),
+            m.Quarters.Select(p => m.Actual(kpi, employee, p.StartDate, p.EndDate)).ToList(),
+            m.Quarters.Select(p => secondary.QuarterValue(deptYear.Id, employee, p.Id)).ToList());
+    }
+}

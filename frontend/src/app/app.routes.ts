@@ -100,6 +100,15 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'target-setup/requests',
+    canActivate: [authGuard, targetManageGuard],
+    title: 'Yêu cầu chờ duyệt',
+    loadComponent: () =>
+      import('./features/target-setup/requests/target-requests-page.component').then(
+        (m) => m.TargetRequestsPageComponent,
+      ),
+  },
+  {
     path: 'target-setup/:year',
     canActivate: [authGuard, targetManageGuard],
     title: 'Phân bổ mục tiêu',
@@ -125,6 +134,34 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/target-allocation/transfer/employee-transfer-page.component').then(
         (m) => m.EmployeeTransferPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/adjust',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Điều chỉnh chỉ tiêu',
+    loadComponent: () =>
+      import('./features/target-allocation/change/employee-change-page.component').then(
+        (m) => m.EmployeeChangePageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/secondary',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Giao thêm chỉ tiêu phụ',
+    data: { kind: 'SECONDARY' },
+    loadComponent: () =>
+      import('./features/target-allocation/change/employee-change-page.component').then(
+        (m) => m.EmployeeChangePageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/requests',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Yêu cầu đã gửi',
+    loadComponent: () =>
+      import('./features/target-allocation/change/employee-requests-page.component').then(
+        (m) => m.EmployeeRequestsPageComponent,
       ),
   },
   {

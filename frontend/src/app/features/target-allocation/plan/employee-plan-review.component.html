@@ -21,6 +21,10 @@
           )}}</b>
       } @else if (o.none) {
         <b>{{r.noneAssigned}}</b>
+      } @else if (o.easier) {
+        <b>{{r.easier
+            .replace('{n}', '' + o.easier)
+            .replace('{value}', store.format(o.kpi.department.year, o.kpi.unit))}}</b>
       } @else {
         <b>{{r.quarterOff}}</b>
       }

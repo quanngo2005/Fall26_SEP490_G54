@@ -39,6 +39,8 @@ public enum NotificationType
     [PgName("EVALUATION_PROFILE_DECIDED")] EvaluationProfileDecided,
     [PgName("CAMPAIGN_END_REMINDER")] CampaignEndReminder,
     [PgName("SYSTEM_ALERT")] SystemAlert,
+    [PgName("TARGET_CHANGE_REQUESTED")] TargetChangeRequested,
+    [PgName("TARGET_CHANGE_DECIDED")] TargetChangeDecided,
 }
 
 public enum NotificationSeverity

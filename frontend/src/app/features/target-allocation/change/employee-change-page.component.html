@@ -1,0 +1,179 @@
+@let data = store.data();
+@let t = localization.employeePlan;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+          <button type="button" class="crumb" (click)="go([])">{{t.list.title}}</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" class="crumb" (click)="go([year])">{{year}}</button>
+          <span aria-hidden="true">/</span>
+          <h1 aria-current="page">{{secondary ? words.addSecondary : words.adjust}}</h1>
+          <span>{{department()?.name}}</span>
+        </nav>
+        <div class="heading-row">
+          @if (secondary) {
+            <app-secondary-tabs current="add" [year]="year" [count]="sent()" />
+          } @else {
+            <button type="button" class="tb" (click)="go([year, 'requests'])">
+              <app-action-icon name="history" />
+              {{words.sent}}
+            </button>
+          }
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="!canSave()"
+            (click)="save()"
+          >
+            <app-action-icon [name]="store.needsApproval() ? 'send' : 'save'" />
+            {{saving() ? words.saving : store.needsApproval() ? words.send : words.save}}
+          </button>
+        </div>
+      </div>
+
+      @if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{failure() ?? words.loadFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.targetPlan.retry}}
+          </button>
+        </div>
+      } @else if (!data) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{words.loading}}</p>
+        </div>
+      } @else if (!quarters().length) {
+        <p class="state-card">{{words.nothingOpen.replace('{year}', '' + year)}}</p>
+      } @else {
+        @if (!secondary) {
+          <app-change-periods
+            [cards]="cards()"
+            [picked]="store.period()?.code ?? ''"
+            (pick)="pick($event)"
+          />
+        }
+        <app-reason-bar
+          [label]="words.reasonAria"
+          [reasons]="reasons()"
+          [noteLabel]="words.note"
+          [notePlaceholder]="words.notePlaceholder"
+          [picked]="reason()"
+          [(note)]="note"
+          (pickedChange)="picked.set($any($event))"
+        />
+        @if (message(); as m) {
+          <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+        <div class="tools">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="M15.5 15.5 21 21" />
+            </svg>
+            <input
+              type="search"
+              [placeholder]="words.search"
+              [attr.aria-label]="words.search"
+              [value]="query()"
+              (input)="query.set($any($event.target).value)"
+            />
+          </label>
+          <div
+            class="segments"
+            role="radiogroup"
+            [attr.aria-label]="localization.targetPlan.filterAria"
+          >
+            @for (f of filters(); track f.id) {
+              <button
+                type="button"
+                role="radio"
+                [class.on]="filter() === f.id"
+                [attr.aria-checked]="filter() === f.id"
+                (click)="filter.set(f.id)"
+              >
+                {{words.filters[f.id]}}
+                <span class="n">{{f.kpis.length}}</span>
+              </button>
+            }
+          </div>
+          @if (quarters().length > 1) {
+            <app-ui-select
+              [prefix]="words.quarter"
+              [ariaLabel]="words.quarter"
+              [options]="quarters()"
+              [value]="'' + quarter()"
+              (valueChange)="setQuarter(+$event)"
+            />
+          }
+          <span class="end">
+            @if (secondary) {
+              <button type="button" class="tb" (click)="suggestAll()">
+                <app-action-icon name="suggest" />
+                {{words.suggest}}
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="tb"
+                [disabled]="!store.changed().length"
+                (click)="store.reset()"
+              >
+                <app-action-icon name="close" />
+                {{words.reset}}
+              </button>
+            }
+            <button
+              type="button"
+              class="tb is-icon"
+              [disabled]="!store.canUndo()"
+              [attr.aria-label]="localization.targetPlan.undo"
+              [attr.title]="localization.targetPlan.undo"
+              (click)="store.undo()"
+            >
+              <app-action-icon name="undo" />
+            </button>
+          </span>
+        </div>
+        <app-adjust-sheet
+          [icon]="secondary ? 'layers' : store.kind() === 'RATIO' ? 'percent' : 'kpi'"
+          [heading]="heading()"
+          [note]="summary()"
+          [legend]="sheet().legend()"
+        >
+          <app-adjust-grid
+            [caption]="heading()"
+            [columns]="sheet().columns()"
+            [rows]="rows()"
+            (toggleRow)="toggle($event)"
+            (edit)="edit($event)"
+          >
+            <ng-template #actions let-row>
+              @if (kpiOf(row.id); as kpi) {
+                <button type="button" class="act" (click)="store.suggest([kpi])">
+                  <app-action-icon name="suggest" />
+                  {{words.suggest}}
+                </button>
+                <button type="button" class="act" (click)="store.even(kpi)">
+                  <app-action-icon name="transfer" />
+                  {{words.even}}
+                </button>
+                <button type="button" class="act" (click)="store.reset(kpi)">
+                  <app-action-icon name="delete" />
+                  {{words.clear}}
+                </button>
+              }
+            </ng-template>
+          </app-adjust-grid>
+          @if (!rows().length) {
+            <p class="none">{{words.empty}}</p>
+          }
+        </app-adjust-sheet>
+      }
+    </main>
+  </div>
+</div>

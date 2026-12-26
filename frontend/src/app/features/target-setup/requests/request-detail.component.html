@@ -1,0 +1,99 @@
+@let r = request();
+@let d = words.detail;
+<header>
+  <app-request-icon [kind]="r.kind" />
+  <div class="what">
+    <h2>
+      {{r.kpiName}} <em [attr.data-kind]="r.kind">{{kindText(r)}}</em>
+    </h2>
+    <p>
+      <span><app-action-icon name="department" />{{r.departmentName}}</span>
+      <span><app-action-icon name="calendar" />{{when()}}</span>
+    </p>
+  </div>
+  @if (r.requestedBy; as name) {
+    <div class="who">
+      <app-person-avatar [name]="name" [seed]="name" />
+      <span
+        ><b>{{name}}</b
+        ><small>{{d.sentAt.replace('{at}', dateTime(r.requestedAt))}}</small></span
+      >
+    </div>
+  }
+</header>
+
+<dl>
+  @for (s of summary(); track s.label) {
+    <div>
+      <dt><app-action-icon [name]="s.icon" />{{s.label}}</dt>
+      <dd [attr.data-level]="s.rate ? null : s.level">
+        @if (s.before !== undefined && s.before !== s.value) {
+          <s>{{s.before}} →</s>
+        }
+        <b [class.extra]="s.extra">{{s.value}}</b>
+        @if (s.of !== undefined) {
+          <small>/ {{s.of}}</small>
+        }
+        @if (s.rate) {
+          <span [attr.data-level]="s.level"
+            ><span class="pill" [attr.data-level]="s.level">{{s.rate}}</span></span
+          >
+        }
+      </dd>
+      @if (s.note) {
+        <small>{{s.note}}</small>
+      }
+    </div>
+  }
+</dl>
+
+<p class="reason">
+  <app-action-icon [name]="reasonIcons[r.reasonType]" />
+  <b>{{words.reasons[r.reasonType]}}</b>
+  <span>{{r.reason}}</span>
+</p>
+
+<app-adjust-sheet [heading]="d.table" [legend]="sheet().legend()">
+  <app-adjust-grid [caption]="d.table" [columns]="sheet().columns()" [rows]="rows()" />
+</app-adjust-sheet>
+
+@if (r.status === 'PENDING') {
+  <div class="answer">
+    <label [class.missing]="noteMissing()">
+      <app-action-icon name="edit" />
+      <input
+        type="text"
+        maxlength="500"
+        [placeholder]="d.answer"
+        [attr.aria-label]="d.answer"
+        [attr.aria-invalid]="noteMissing() || null"
+        [value]="note()"
+        (input)="note.set($any($event.target).value); noteMissing.set(false)"
+      />
+    </label>
+    <button type="button" class="tb" [disabled]="busy()" (click)="answer(false)">
+      <app-action-icon name="close" />
+      {{d.reject}}
+    </button>
+    <button type="button" class="button button-primary" [disabled]="busy()" (click)="answer(true)">
+      <app-action-icon name="check" />
+      {{d.approve}}
+    </button>
+    @if (noteMissing()) {
+      <p role="alert">{{d.noteNeeded}}</p>
+    }
+  </div>
+} @else {
+  <p class="closed">
+    <app-request-status [status]="r.status" />
+    @if (r.decidedBy) {
+      <b>{{r.decidedBy}}</b>
+    }
+    @if (r.decidedAt) {
+      <small>{{dateTime(r.decidedAt)}}</small>
+    }
+    @if (r.decisionNote) {
+      <span>{{r.decisionNote}}</span>
+    }
+  </p>
+}

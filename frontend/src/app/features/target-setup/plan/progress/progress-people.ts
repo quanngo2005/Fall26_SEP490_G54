@@ -56,7 +56,11 @@ const total = (values: readonly (number | null)[]): number =>
   values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
 
 /** An employee's numbers in the form of a plan row; one of the `begun` months without a result counts as 0. */
-function rowOf(employee: PlanEmployee, year: number, begun: number): Row {
+export function rowOf(
+  employee: Pick<PlanEmployee, 'target' | 'targetQuarters' | 'targetMonths' | 'actualMonths'>,
+  year: number,
+  begun: number,
+): Row {
   const actualMonths = employee.actualMonths.map((v, i) => v ?? (i < begun ? 0 : null));
   const value = (v: number | null) => ({ value: v, source: null });
   return {

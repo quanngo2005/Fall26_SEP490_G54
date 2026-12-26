@@ -934,19 +934,18 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier());
+        var notifier = new RecordingNotifier();
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier);
         var before = await service.GetAsync(_deptA, y, "M2", _adminAccount, CancellationToken.None);
         Assert.True(before.Editable);
         Assert.Equal(200m, before.Kpis.Single().Target);
 
-        var unbalanced = await Assert.ThrowsAsync<BusinessRuleException>(() => service.SaveAsync(
-            new SaveEmployeePeriodRequest(_deptA, y, "M2", "x", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 90m)]), _adminAccount, CancellationToken.None));
-        Assert.Equal(ErrorCodes.TargetEmployeeAllocationSumMismatch, unbalanced.ErrorCode);
-
-        var after = await service.SaveAsync(
-            new SaveEmployeePeriodRequest(_deptA, y, "M2", "Chuyển khách", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 70m), new EmployeePeriodCellInput(_kpiId, member.Id, 130m)]),
+        // a month ahead: in effect at once
+        var changed = await service.ChangeAsync(
+            new SaveEmployeeChangesRequest(_deptA, y, TargetChangeKinds.Month, "M2", TargetChangeReasons.Customers, "Chuyển khách",
+                [new EmployeeChangeCellInput(_kpiId, teamMember.Id, 100m, 70m), new EmployeeChangeCellInput(_kpiId, member.Id, 100m, 130m)]),
             _adminAccount, CancellationToken.None);
-        Assert.Equal(200m, after.Kpis.Single().Target);
+        Assert.Single(changed.Applied);
 
         db.ChangeTracker.Clear();
         decimal Value(Guid? department, Guid? employee, EvaluationPeriod period) => db.TargetAssignments.AsNoTracking()
@@ -959,13 +958,43 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Equal(2400m, Value(_deptA, null, year));
         Assert.Equal(600m, Value(_deptA, null, quarters[0]));
 
-        // a year change is spread over the open quarters and months of the person
-        var yearly = await service.SaveAsync(
-            new SaveEmployeePeriodRequest(_deptA, y, "YEAR", "Cân lại năm", [new EmployeePeriodCellInput(_kpiId, teamMember.Id, 1200m), new EmployeePeriodCellInput(_kpiId, member.Id, 1200m)]),
-            _adminAccount, CancellationToken.None);
-        Assert.Equal(2400m, yearly.Kpis.Single().Target);
+        // secondary targets wait for the branch manager: one pending request per KPI and period, also for the database
+        var extra = new SaveEmployeeChangesRequest(_deptA, y, TargetChangeKinds.Secondary, "Q1", TargetChangeReasons.NewCustomers, "Thêm khách trả lương",
+            [new EmployeeChangeCellInput(_kpiId, teamMember.Id, 0m, 25m)]);
+        Assert.Single((await service.ChangeAsync(extra, _adminAccount, CancellationToken.None)).Requested);
         db.ChangeTracker.Clear();
-        Assert.Equal(1200m, Value(_teamId, null, year));
+        await Assert.ThrowsAsync<ConflictException>(() => service.ChangeAsync(extra, _adminAccount, CancellationToken.None));
+        var request = await db.TargetChangeRequests.AsNoTracking().Include(r => r.Lines).SingleAsync(r => r.DepartmentId == _deptA && r.Year == y);
+        Assert.Equal((2, _branchId, 25m), (request.Lines.Count, request.BranchId, request.Lines.Sum(l => l.NewValue)));
+        db.TargetChangeRequests.Add(new TargetChangeRequest
+        {
+            BranchId = _branchId,
+            DepartmentId = _deptA,
+            Year = y,
+            Kind = request.Kind,
+            KpiDefinitionId = _kpiId,
+            EvaluationPeriodId = request.EvaluationPeriodId,
+            ReasonType = request.ReasonType,
+            Reason = "Lần hai",
+        });
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        db.ChangeTracker.Clear();
+
+        // two answers at once: the second finds the request answered
+        var decider = Guid.NewGuid();
+        await using var other = _provider.CreateAsyncScope();
+        var otherDb = other.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stale = await otherDb.TargetChangeRequests.SingleAsync(r => r.Id == request.Id);
+        var approved = await service.DecideRequestAsync(request.Id, true, null, decider, CancellationToken.None);
+        Assert.Equal(TargetChangeStatuses.Approved, approved.Status);
+        stale.Status = TargetChangeStatuses.Rejected;
+        stale.DecisionNote = "Trùng";
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => otherDb.SaveChangesAsync());
+        db.ChangeTracker.Clear();
+        Assert.Equal(25m, await db.TargetAssignments.IgnoreQueryFilters()
+            .Where(t => t.EmployeeId == teamMember.Id && t.TargetKind == TargetKinds.Secondary && t.EvaluationPeriodId == year.Id).Select(t => t.TargetValue).SingleAsync());
+        Assert.Equal(1170m, Value(null, teamMember.Id, year));
+        Assert.Contains(notifier.Drafts, d => d.RecipientEmployeeId == teamMember.Id && d.Type == NotificationType.TargetRevised);
     }
 
     [PostgresFact]
@@ -1023,7 +1052,12 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
 
         var member = await db.Employees.SingleAsync(e => e.Id == _memberId);
         var leaver = Employee("PG-LEAVE", _teamId, member.JobPositionId, now);
-        db.Employees.Add(leaver);
+        // hired this month, in the team, without any target yet
+        var joiner = Employee("PG-NEW", _teamId, member.JobPositionId, now);
+        joiner.HireDate = today;
+        var position = await db.JobPositions.Include(j => j.KpiDefinitions).SingleAsync(j => j.Id == member.JobPositionId);
+        position.KpiDefinitions.Add(await db.KpiDefinitions.SingleAsync(k => k.Id == _kpiId));
+        db.Employees.AddRange(leaver, joiner);
         await db.SaveChangesAsync();
 
         TargetAssignment Row(Guid? departmentId, Guid? employeeId, EvaluationPeriod period, decimal value, Guid? parentId, TargetSplitDimension? split) => new()
@@ -1095,38 +1129,43 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
 
         var notifier = new RecordingNotifier();
         var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier);
-        var preview = await service.GetTransferAsync(_deptA, y, leaver.Id, null, _adminAccount, CancellationToken.None);
+        var preview = await service.GetTransferAsync(_deptA, y, leaver.Id, null, null, _adminAccount, CancellationToken.None);
         var left = 13 - today.Month;
         Assert.Equal(today.Month, preview.FromMonth);
         Assert.Equal(left, preview.Months.Count);
         var kpi = Assert.Single(preview.Kpis);
         Assert.Equal((100m, 30m, 30m, 70m), (kpi.Current[0], kpi.Achieved[0], kpi.Keeps[0], kpi.Transfer[0]));
         Assert.All(kpi.Transfer.Skip(1), v => Assert.Equal(100m, v));
-        Assert.Equal(member.Id, Assert.Single(kpi.Receivers).EmployeeId);
+        Assert.Equal(new[] { member.Id, joiner.Id }.Order(), kpi.Receivers.Select(x => x.EmployeeId).Order());
+        Assert.Equal(EmployeeTransferReasons.Leaving, preview.ReasonType);
+        Assert.Equal(today.Month, preview.Employees.Single(e => e.Id == joiner.Id).JoinedMonth);
         Assert.False(preview.Employees.Single(e => e.Id == leaver.Id).Active);
         Assert.Equal([10m], kpi.Secondary!.TakeLast(1));
 
         var moved = kpi.Transfer.ToList();
         await Assert.ThrowsAsync<NotFoundException>(() => service.SaveTransferAsync(new SaveEmployeeTransferRequest(
-            _deptA, y, Guid.NewGuid(), today.Month, "Nghỉ việc", null,
+            _deptA, y, Guid.NewGuid(), today.Month, EmployeeTransferReasons.Leaving, "Nghỉ việc", null,
             [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(member.Id, moved)], null)]), _adminAccount, CancellationToken.None));
         // a preview older than the numbers is refused instead of mis-splitting
         var stale = await Assert.ThrowsAsync<ConflictException>(() => service.SaveTransferAsync(new SaveEmployeeTransferRequest(
-            _deptA, y, leaver.Id, today.Month, "Nghỉ việc", null,
+            _deptA, y, leaver.Id, today.Month, EmployeeTransferReasons.Leaving, "Nghỉ việc", null,
             [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(member.Id, moved.Select(v => v + 1).ToList())], null, moved.Select(v => v + 1).ToList())]),
             _adminAccount, CancellationToken.None));
         Assert.Equal(ErrorCodes.TargetInvalidState, stale.ErrorCode);
         Assert.Empty(notifier.Drafts);
         await Assert.ThrowsAsync<ValidationException>(() => service.SaveTransferAsync(new SaveEmployeeTransferRequest(
-            _deptA, y, leaver.Id, today.Month, "Nghỉ việc", null,
+            _deptA, y, leaver.Id, today.Month, EmployeeTransferReasons.Leaving, "Nghỉ việc", null,
             [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(member.Id, moved.Select(v => v - 1).ToList())], null)]), _adminAccount, CancellationToken.None));
 
         var saved = await service.SaveTransferAsync(new SaveEmployeeTransferRequest(
-            _deptA, y, leaver.Id, today.Month, "Nghỉ việc", "MOVE",
-            [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(member.Id, moved)], [new EmployeeTransferValuesInput(member.Id, kpi.Secondary!.ToList())])]),
+            _deptA, y, leaver.Id, today.Month, EmployeeTransferReasons.Leaving, "Nghỉ việc", "MOVE",
+            [new EmployeeTransferKpiInput(
+                _kpiId,
+                [new EmployeeTransferValuesInput(member.Id, moved.Select(v => v - 10).ToList()), new EmployeeTransferValuesInput(joiner.Id, moved.Select(_ => 10m).ToList())],
+                [new EmployeeTransferValuesInput(member.Id, kpi.SecondaryMoves!.ToList())])]),
             _adminAccount, CancellationToken.None);
         Assert.All(saved.Kpis.Single().Transfer, v => Assert.Equal(0m, v));
-        Assert.Equal(new[] { leaver.Id, member.Id }.Order(), notifier.Drafts.Select(d => d.RecipientEmployeeId).Order());
+        Assert.Equal(new[] { leaver.Id, member.Id, joiner.Id }.Order(), notifier.Drafts.Select(d => d.RecipientEmployeeId).Order());
 
         db.ChangeTracker.Clear();
         decimal Value(Guid? department, Guid? employee, EvaluationPeriod period) => db.TargetAssignments.AsNoTracking()
@@ -1134,17 +1173,28 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         var runningMonth = months[today.Month - 1];
         var total = moved.Sum();
         Assert.Equal(30m, Value(null, leaver.Id, runningMonth));
-        Assert.Equal(170m, Value(null, member.Id, runningMonth));
+        Assert.Equal(160m, Value(null, member.Id, runningMonth));
+        // the new employee has the year, the running quarter and its months; the months before they came are 0
+        Assert.Equal(10m, Value(null, joiner.Id, runningMonth));
+        Assert.Equal(10m * moved.Count, Value(null, joiner.Id, year));
+        Assert.Equal(0m, db.TargetAssignments.AsNoTracking().Where(t => t.EmployeeId == joiner.Id && t.EvaluationPeriod.PeriodType == PeriodType.Month
+            && t.EvaluationPeriod.StartDate < runningMonth.StartDate).Sum(t => t.TargetValue));
+        Assert.Equal(EmployeeTargetAckStatus.Pending, (await db.EmployeeTargetAcks.AsNoTracking().SingleAsync(a => a.EmployeeId == joiner.Id && a.Year == y)).Status);
         Assert.Equal(1200m - total, Value(null, leaver.Id, year));
-        Assert.Equal(1200m + total, Value(null, member.Id, year));
-        Assert.Equal(1200m - total, Value(_teamId, null, year));
+        Assert.Equal(1200m + total - (10m * moved.Count), Value(null, member.Id, year));
+        Assert.Equal(1200m - total + (10m * moved.Count), Value(_teamId, null, year));
         Assert.Equal(2400m, Value(_deptA, null, year));
         var secondary = await db.TargetAssignments.IgnoreQueryFilters().AsNoTracking()
             .Where(t => t.TargetKind == TargetKinds.Secondary && t.SplitDimension == TargetSplitDimension.Org && t.KpiDefinitionId == _kpiId && t.EvaluationPeriodId == year.Id)
             .ToDictionaryAsync(t => t.EmployeeId!.Value, t => t.TargetValue);
-        var movedSecondary = kpi.Secondary!.Sum();
+        var movedSecondary = kpi.SecondaryMoves!.Sum();
         Assert.Equal(movedSecondary, secondary[member.Id]);
         Assert.Equal(40m - movedSecondary, secondary.GetValueOrDefault(leaver.Id));
+
+        var history = Assert.Single(await service.GetTransferHistoryAsync(_deptA, y, _adminAccount, CancellationToken.None));
+        Assert.Equal((leaver.Id, EmployeeTransferReasons.Leaving, "Nghỉ việc"), (history.FromEmployeeId, history.ReasonType, history.Reason));
+        Assert.False(string.IsNullOrEmpty(history.By));
+        Assert.Contains(history.Cells, c => c.EmployeeId == joiner.Id && c.Period == $"M{today.Month}" && (c.From, c.To) == (0m, 10m));
     }
 
     /// <summary>

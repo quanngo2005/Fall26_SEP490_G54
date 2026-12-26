@@ -57,7 +57,7 @@ public sealed class GlobalExceptionHandler(
     private static bool IsTargetRace(Exception exception)
         => (exception as DbException ?? exception.InnerException as DbException) is { } error
             && (error.SqlState == "P0001" && error.Message.Contains("must sum to parent target", StringComparison.Ordinal)
-                || error.SqlState == "23505" && error.Message.Contains("target_assignment", StringComparison.Ordinal));
+                || error.SqlState == "23505" && (error.Message.Contains("target_assignment", StringComparison.Ordinal) || error.Message.Contains("target_change_request", StringComparison.Ordinal)));
 
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {

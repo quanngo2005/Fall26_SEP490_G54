@@ -1877,6 +1877,13 @@ public sealed partial class TargetSetupService(
                 continue;
             }
 
+            if (!additive && employeeYearRows.Any(r => r.Status == TargetAssignmentStatus.Draft
+                && TargetValueRules.IsEasier(row.KpiDefinition.Direction, r.TargetValue, row.TargetValue)))
+            {
+                blockers.Add($"{row.KpiDefinition.Name}: có nhân viên được giao dễ hơn chỉ tiêu phòng ({row.TargetValue:0.####}). Gửi theo mức của phòng, sau đó xin Giám đốc chi nhánh duyệt ở Điều chỉnh chỉ tiêu.");
+                continue;
+            }
+
             var employeeYearIds = employeeYearRows.Select(r => r.Id).ToHashSet();
             var employeeQuarterRows = await uow.TargetAssignments.Query(false)
                 .Where(t => t.SplitDimension == TargetSplitDimension.Period
@@ -2169,7 +2176,7 @@ public sealed partial class TargetSetupService(
             }
         }
 
-        if (requestedYearTotal != deptYear.TargetValue)
+        if (IsPeriodAdditive(aggregation) && requestedYearTotal != deptYear.TargetValue)
         {
             throw new BusinessRuleException(
                 ErrorCodes.TargetEmployeeAllocationSumMismatch, null, 422,
@@ -2179,6 +2186,15 @@ public sealed partial class TargetSetupService(
         if (quarterMismatches.Count > 0)
         {
             throw new BusinessRuleException(ErrorCodes.TargetEmployeeQuarterSumMismatch, null, 422, quarterMismatches);
+        }
+
+        // each person against the department: an easier level than now needs the branch manager
+        if (!IsPeriodAdditive(aggregation) && request.Employees.Any(e =>
+            TargetValueRules.IsEasier(deptYear.KpiDefinition.Direction, e.Year, deptYear.TargetValue)
+            && TargetValueRules.IsEasier(deptYear.KpiDefinition.Direction, e.Year, employeeYearByEmployeeId[e.EmployeeId].TargetValue)))
+        {
+            throw new ConflictException(
+                $"{deptYear.KpiDefinition.Name}: dễ hơn chỉ tiêu phòng phải được Giám đốc chi nhánh duyệt, hãy gửi ở Điều chỉnh chỉ tiêu.", ErrorCodes.TargetInvalidState);
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -2208,6 +2224,20 @@ public sealed partial class TargetSetupService(
                         throw new ConflictException($"Quý {i + 1} đã khóa, không thể điều chỉnh.", ErrorCodes.PeriodLocked);
                     }
                 }
+            }
+        }
+
+        // numbers only moving between employees in the running quarter need the branch manager
+        var running = quarterPeriods.ToList().FindIndex(q => q.StartDate <= today && q.EndDate >= today);
+        if (running >= 0 && IsPeriodAdditive(aggregation))
+        {
+            var moved = request.Employees.Select(e =>
+                new[] { e.Q1, e.Q2, e.Q3, e.Q4 }[running]
+                - (employeeQuarterByEmployeeAndPeriod.GetValueOrDefault((employeeYearByEmployeeId[e.EmployeeId].Id, quarterPeriods[running].Id))?.TargetValue ?? 0m)).ToList();
+            if (moved.Any(v => v != 0) && moved.Sum() == 0)
+            {
+                throw new ConflictException(
+                    $"{deptYear.KpiDefinition.Name}: đổi giữa nhân viên trong quý {running + 1} đang chạy làm ở Điều chỉnh chỉ tiêu.", ErrorCodes.TargetInvalidState);
             }
         }
 

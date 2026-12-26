@@ -3299,45 +3299,88 @@
         "transfer": {
           "left": "(đã nghỉ)",
           "open": "Chuyển chỉ tiêu…",
-          "breadcrumb": "Chia chỉ tiêu nhân viên / {year}",
-          "title": "Chuyển chỉ tiêu · {year}",
-          "subtitle": "Chuyển chỉ tiêu của một nhân viên cho đồng nghiệp từ tháng đã chọn. Tháng đang chạy: người chuyển đi giữ đúng số đã đạt. Tổng chỉ tiêu của phòng không đổi.",
-          "back": "Quay lại",
+          "title": "Chuyển chỉ tiêu",
           "loading": "Đang tải…",
           "loadFailed": "Không tải được dữ liệu chuyển chỉ tiêu.",
-          "pickTitle": "Chọn",
+          "reasonAria": "Lý do chuyển",
+          "reasons": {
+            "LEAVING": "Nghỉ việc",
+            "DEPARTMENT_CHANGE": "Chuyển phòng",
+            "REASSIGN": "Phân công lại công việc"
+          },
+          "reasonOff": {
+            "LEAVING": "Hồ sơ nhân sự chưa ghi nhân viên này nghỉ việc",
+            "DEPARTMENT_CHANGE": "Hồ sơ nhân sự chưa ghi nhân viên này chuyển phòng",
+            "REASSIGN": "Nhân viên đã nghỉ việc"
+          },
           "from": "Người chuyển đi",
           "fromPlaceholder": "Chọn nhân viên",
-          "fromMonth": "Chuyển từ tháng",
-          "month": "Tháng {n}/{year}",
-          "kpis": "KPI chuyển",
-          "nothing": "Nhân viên này không còn chỉ tiêu cộng dồn nào để chuyển từ tháng đã chọn.",
-          "notMoved": "Không chuyển (KPI trung bình / tỷ lệ): {kpis}",
-          "receivers": "Người nhận",
-          "noReceivers": "Không có đồng nghiệp nào phụ trách các KPI đã chọn.",
-          "secondary": "Chỉ tiêu phụ của người chuyển đi",
-          "secondaryMove": "Chuyển theo",
-          "secondaryDrop": "Xoá",
-          "secondaryTitle": "Chỉ tiêu phụ (theo quý)",
-          "unit": "Đơn vị: {unit}",
-          "byShare": "Chia theo tỷ lệ",
+          "fromMonth": "Chuyển từ",
+          "month": "Tháng {n}",
+          "running": "Tháng {n} đang chạy",
+          "showMonth": "Xem",
+          "note": "Nội dung",
+          "notePlaceholder": "Nội dung chuyển, bắt buộc",
+          "pickFirst": "Chọn người chuyển đi để xem chỉ tiêu.",
+          "noMonths": "Năm {year} không còn tháng nào chưa bắt đầu để phân công lại công việc.",
+          "nothing": "Nhân viên này không còn chỉ tiêu cộng dồn nào để chuyển.",
+          "noMatch": "Không có KPI nào khớp bộ lọc.",
+          "cards": {
+            "out": "Chuyển đi",
+            "leaving": "Nghỉ việc",
+            "receives": "Nhận {n} KPI",
+            "joined": "vào tháng {n}",
+            "met": "KPI dự báo đạt",
+            "noResult": "Chưa có kết quả",
+            "nobody": "Không có đồng nghiệp nào phụ trách các KPI này."
+          },
+          "search": "Tìm KPI, nhân viên",
+          "filters": {
+            "picked": "KPI chuyển",
+            "all": "Tất cả",
+            "open": "Chưa chia đủ"
+          },
+          "suggest": "Gợi ý chia",
           "even": "Chia đều",
-          "colMonth": "Tháng",
-          "colQuarter": "Quý",
-          "colFrom": "Người chuyển đi: hiện tại → mới",
-          "colMoves": "Phần chuyển",
-          "colTotal": "Tổng nhận",
-          "running": "đang chạy",
-          "achieved": "đã đạt {value}",
-          "reason": "Lý do chuyển",
-          "reasonRequired": "Cần nhập lý do.",
-          "blocked": "{n} dòng chưa khớp",
+          "clear": "Xoá số đã chia",
+          "pickKpi": "Chọn KPI cần chuyển",
+          "primaryCount": "{n} KPI chuyển, chỉ tiêu phòng giữ nguyên",
+          "col": {
+            "kpi": "KPI / nhân viên",
+            "unit": "Đơn vị",
+            "speed": "Tốc độ/tháng",
+            "moves": "Chuyển",
+            "next": "Mới",
+            "given": "Đã chia",
+            "both": "Chính và phụ quý {n}"
+          },
+          "marks": {
+            "before": "Chỉ tiêu hiện tại",
+            "after": "Chỉ tiêu mới"
+          },
+          "tags": {
+            "out": "chuyển đi",
+            "joined": "mới vào",
+            "nobody": "chưa có người nhận"
+          },
+          "secondaryMove": "Chuyển cho người nhận",
+          "secondaryDrop": "Bỏ",
+          "moveLabel": "{name} chuyển đi, {period}",
+          "takeLabel": "{name} nhận, {period}",
           "save": "Xác nhận chuyển",
           "saving": "Đang lưu…",
-          "confirm": "Chuyển {n} KPI từ {from} sang {to} từ tháng {month}. Những người bị đổi số sẽ phải xác nhận lại chỉ tiêu.",
+          "confirm": "Chuyển {n} KPI của {from} cho {to} từ tháng {month}. Những người bị đổi số sẽ phải xác nhận lại chỉ tiêu.",
           "done": "Đã chuyển chỉ tiêu của {name}.",
           "saveFailed": "Không lưu được: {message}",
-          "invalid": "Số không hợp lệ."
+          "invalid": "Số không hợp lệ.",
+          "tooMuch": "Chỉ chuyển được tối đa {value}.",
+          "history": {
+            "button": "Lịch sử chuyển",
+            "title": "Lịch sử chuyển chỉ tiêu",
+            "empty": "Chưa có lần chuyển nào trong năm.",
+            "failed": "Không tải được lịch sử chuyển.",
+            "by": "Người thực hiện: {name}"
+          }
         },
         "revision": {
           "banner": "Phiên bản #{number} \"{name}\": {reason}",
@@ -3491,7 +3534,8 @@
           "total": "Tổng {n} nhân viên",
           "blockedShort": "Chưa gửi được: {n} KPI cần xử lý",
           "publishTo": "Gửi cho {n} nhân viên",
-          "noneAssigned": "Chưa giao cho nhân viên nào"
+          "noneAssigned": "Chưa giao cho nhân viên nào",
+          "easier": "{n} nhân viên được giao dễ hơn chỉ tiêu phòng {value}"
         },
         "list": {
           "colStatus": "Trạng thái",
@@ -3552,14 +3596,12 @@
           },
           "title": {
             "view": "Theo dõi chỉ tiêu {period} · {dept}",
-            "edit": "Điều chỉnh giao chỉ tiêu {period} · {dept}",
             "ended": "Kết quả chỉ tiêu {period} · {dept}"
           },
           "sub": {
             "CURRENT": "{from} – {to} · ngày {day}/{days} · còn {left} ngày",
             "ENDED": "{from} – {to} · đã kết thúc, số liệu chốt, chỉ xem",
-            "UPCOMING": "{from} – {to} · chưa đến kỳ",
-            "edit": "Tổng giao mỗi KPI phải bằng chỉ tiêu {period} của phòng"
+            "UPCOMING": "{from} – {to} · chưa đến kỳ"
           },
           "state": {
             "ENDED": "Đã kết thúc",
@@ -3570,15 +3612,11 @@
           "strip": {
             "title": "Trạng thái KPI {period}",
             "endedTitle": "Kết quả KPI {period}",
-            "editTitle": "Điều chỉnh",
             "all": "Tất cả",
             "standard": "Tiến độ chuẩn {period}",
             "standardValue": "{pct}% · ngày {day}/{days}",
             "ended": "Kỳ đã kết thúc",
-            "endedValue": "{date} · không điều chỉnh",
-            "changed": "KPI đã thay đổi",
-            "balanced": "KPI cân đối",
-            "people": "Nhân viên thay đổi chỉ tiêu"
+            "endedValue": "{date} · không điều chỉnh"
           },
           "status": {
             "DONE": "Hoàn thành",
@@ -3633,30 +3671,6 @@
             "result": {
               "term": "Kết quả",
               "def": "Hoàn thành: Tỷ lệ đạt ≥ 100% · Không hoàn thành: Tỷ lệ đạt dưới 100%"
-            },
-            "now": {
-              "term": "Chỉ tiêu hiện tại",
-              "def": "Chỉ tiêu {period} đang giao"
-            },
-            "next": {
-              "term": "Chỉ tiêu mới",
-              "def": "số sau điều chỉnh, ô sửa được"
-            },
-            "delta": {
-              "term": "Tăng/giảm",
-              "def": "= Chỉ tiêu mới − Chỉ tiêu hiện tại"
-            },
-            "balance": {
-              "term": "Cân đối",
-              "def": "tổng chỉ tiêu mới = chỉ tiêu {period} của phòng"
-            },
-            "pctNext": {
-              "term": "Tỷ lệ đạt mới",
-              "def": "= Thực đạt ÷ Chỉ tiêu mới"
-            },
-            "scope": {
-              "term": "Phạm vi",
-              "def": "cập nhật chỉ tiêu kỳ này và chỉ tiêu quý, năm của nhân viên"
             }
           },
           "col": {
@@ -3673,11 +3687,6 @@
             "result": "Kết quả",
             "left": "Còn phải đạt",
             "missing": "Còn thiếu",
-            "now": "Chỉ tiêu hiện tại",
-            "next": "Chỉ tiêu mới",
-            "delta": "Tăng/giảm",
-            "pctNext": "Tỷ lệ đạt mới",
-            "statusNext": "Trạng thái mới",
             "employee": "Nhân viên"
           },
           "expandAria": "Mở chi tiết {kpi}",
@@ -3700,33 +3709,17 @@
             "children": "Cột {kind} ghi thực đạt / chỉ tiêu; bấm tên cột để mở kỳ đó.",
             "quarters": "Q1–Q4",
             "months": "tháng",
-            "edit": "Sửa ở cột chỉ tiêu mới. Tổng chỉ tiêu mới {sum} / chỉ tiêu phòng {total}.",
             "ended": "Số liệu chốt ngày {date}.",
             "notTracked": "KPI không cộng dồn: chỉ xem chỉ tiêu và thực đạt, không xét tiến độ."
           },
           "total": "Cả phòng ({n} nhân viên)",
-          "totalEdit": "Tổng / chỉ tiêu phòng",
           "foot": {
             "CURRENT": "{period} · ngày {day}/{days} · còn {left} ngày",
             "ENDED": "{period} · số liệu chốt {date} · chỉ xem",
-            "UPCOMING": "{period} · chưa đến kỳ",
-            "editing": "Đang điều chỉnh",
-            "balanced": "Cân đối {ok}/{n} KPI"
+            "UPCOMING": "{period} · chưa đến kỳ"
           },
           "adjust": "Điều chỉnh giao chỉ tiêu",
-          "openCurrent": "Mở kỳ đang thực hiện",
-          "cancel": "Huỷ",
-          "save": "Lưu điều chỉnh",
-          "saving": "Đang lưu…",
-          "reason": "Lý do điều chỉnh",
-          "reasonPlaceholder": "Ví dụ: nhân viên nghỉ phép, chuyển chỉ tiêu sang người khác",
-          "reasonRequired": "Nhập lý do điều chỉnh.",
-          "mustMatch": "{kpi}: tổng chỉ tiêu mới phải bằng {total}.",
-          "invalidNumber": "Có ô chưa phải số hợp lệ.",
-          "nothingChanged": "Chưa có ô nào thay đổi.",
-          "cellAria": "Chỉ tiêu mới của {name}, {kpi}",
-          "saved": "Đã lưu điều chỉnh {n} ô; nhân viên liên quan cần xác nhận lại.",
-          "saveFailed": "Không lưu được điều chỉnh."
+          "openCurrent": "Mở kỳ đang thực hiện"
         },
         "balance": {
           "title": "Chia lại cho đủ",
@@ -6301,7 +6294,9 @@
           "CALIBRATION_DECIDED": "Quyết định hiệu chuẩn",
           "CAMPAIGN_DECIDED": "Quyết định chiến dịch",
           "EVALUATION_PROFILE_DECIDED": "Quyết định hồ sơ đánh giá",
-          "SYSTEM_ALERT": "Cảnh báo hệ thống"
+          "SYSTEM_ALERT": "Cảnh báo hệ thống",
+          "TARGET_CHANGE_REQUESTED": "Yêu cầu đổi chỉ tiêu",
+          "TARGET_CHANGE_DECIDED": "Kết quả duyệt chỉ tiêu"
         },
         "severities": {
           "NORMAL": "Bình thường",
@@ -6896,6 +6891,157 @@
         "noManager": "Chưa xác định",
         "empty": "Chưa có phòng nào nhận chỉ tiêu.",
         "blockersTitle": "Chỉ tiêu chưa chia đủ:"
+      },
+      "targetChange": {
+        "adjust": "Điều chỉnh chỉ tiêu",
+        "adjustOpen": "Điều chỉnh chỉ tiêu…",
+        "addSecondary": "Giao thêm chỉ tiêu phụ",
+        "addShort": "Giao thêm",
+        "sent": "Yêu cầu đã gửi",
+        "waiting": "Yêu cầu chờ duyệt",
+        "plan": "Kế hoạch",
+        "tabsAria": "Chọn màn",
+        "loading": "Đang tải…",
+        "loadFailed": "Không tải được dữ liệu điều chỉnh.",
+        "requestsFailed": "Không tải được danh sách yêu cầu.",
+        "running": "{period} đang chạy",
+        "periodAria": "Chọn kỳ điều chỉnh",
+        "quarter": "Quý",
+        "state": {
+          "ENDED": "Đã kết thúc",
+          "CURRENT": "Đang chạy, ngày {day}/{days}",
+          "UPCOMING": "Sắp tới",
+          "LOCKED": "Đã khoá"
+        },
+        "effect": {
+          "closed": "Không sửa được",
+          "approval": "BM duyệt",
+          "now": "Có hiệu lực ngay"
+        },
+        "ratio": "KPI tỷ lệ",
+        "ratioFrom": "Từ quý {n}",
+        "ratioEffect": "Thấp hơn phòng: BM duyệt",
+        "reasonAria": "Lý do điều chỉnh",
+        "reasons": {
+          "REASSIGN": "Phân công lại công việc",
+          "CUSTOMERS": "Đổi khách hàng phụ trách",
+          "CORRECTION": "Sửa sai sót",
+          "HANDOVER": "Nhận bàn giao",
+          "NEW_CUSTOMERS": "Thêm nguồn khách hàng",
+          "NEW_STAFF": "Thêm nhân sự",
+          "AHEAD": "Vượt chỉ tiêu sớm",
+          "OTHER": "Khác"
+        },
+        "note": "Nội dung",
+        "notePlaceholder": "Nội dung, bắt buộc",
+        "search": "Tìm KPI, nhân viên",
+        "filters": {
+          "all": "Tất cả",
+          "changed": "Đã đổi",
+          "waiting": "Chờ BM duyệt",
+          "given": "Có chỉ tiêu phụ",
+          "ahead": "Dự báo vượt"
+        },
+        "reset": "Trả về số hiện tại",
+        "suggest": "Gợi ý chia",
+        "even": "Chia đều",
+        "clear": "Xoá số giao thêm",
+        "changedCount": "{n} KPI đổi, chỉ tiêu phòng giữ nguyên",
+        "addedCount": "{n} KPI giao thêm, chỉ tiêu phòng giữ nguyên",
+        "send": "Gửi BM duyệt",
+        "save": "Lưu điều chỉnh",
+        "saving": "Đang lưu…",
+        "confirm": "Lưu {n} KPI của {period}. Những nhân viên bị đổi số sẽ phải xác nhận lại chỉ tiêu.",
+        "savedNow": "Đã điều chỉnh {n} KPI.",
+        "savedSent": "Đã gửi {n} yêu cầu chờ giám đốc chi nhánh duyệt.",
+        "saveFailed": "Không lưu được: {message}",
+        "invalid": "Số không hợp lệ.",
+        "empty": "Không có KPI nào khớp bộ lọc.",
+        "nothingOpen": "Năm {year} không còn kỳ nào để điều chỉnh.",
+        "nowMark": "Chỉ tiêu hiện tại",
+        "col": {
+          "kpi": "KPI / nhân viên",
+          "unit": "Đơn vị",
+          "now": "Hiện tại",
+          "next": "Chỉ tiêu mới",
+          "diff": "Thay đổi",
+          "given": "Đã chia",
+          "add": "Giao thêm",
+          "after": "Mới",
+          "must": "Phải đạt",
+          "versus": "So với phòng"
+        },
+        "nextLabel": "{name}, {kpi}: chỉ tiêu mới",
+        "addLabel": "{name}, {kpi}: giao thêm",
+        "versus": {
+          "same": "Bằng phòng",
+          "lower": "Thấp hơn {n}",
+          "higher": "Cao hơn {n}"
+        },
+        "points": "{n} điểm",
+        "tags": {
+          "joined": "mới vào",
+          "waiting": "Chờ BM duyệt"
+        },
+        "kinds": {
+          "MONTH": "Đổi chỉ tiêu giữa nhân viên",
+          "RATIO": "KPI tỷ lệ thấp hơn chỉ tiêu phòng",
+          "SECONDARY": "Giao thêm chỉ tiêu phụ"
+        },
+        "ratioHigher": "KPI tỷ lệ cao hơn chỉ tiêu phòng",
+        "kind": "Loại",
+        "department": "Phòng",
+        "all": "Tất cả",
+        "statusAria": "Lọc theo trạng thái",
+        "status": {
+          "PENDING": "Chờ duyệt",
+          "APPROVED": "Đã duyệt",
+          "REJECTED": "Từ chối",
+          "WITHDRAWN": "Đã rút",
+          "EXPIRED": "Hết hiệu lực"
+        },
+        "list": {
+          "request": "Yêu cầu",
+          "period": "Kỳ",
+          "change": "Thay đổi",
+          "at": "Ngày gửi",
+          "status": "Trạng thái",
+          "note": "Ý kiến của giám đốc chi nhánh",
+          "search": "Tìm KPI",
+          "empty": "Không có yêu cầu nào."
+        },
+        "withdraw": "Rút lại",
+        "withdrawConfirm": "Rút lại yêu cầu {kpi}, {period}?",
+        "withdrawn": "Đã rút lại yêu cầu {kpi}.",
+        "detail": {
+          "sentAt": "gửi {at}",
+          "day": "ngày {day}/{days}",
+          "department": "Chỉ tiêu phòng {period}",
+          "kept": "Giữ nguyên",
+          "actual": "Thực đạt {period}",
+          "met": "Nhân viên đạt {period}",
+          "same": "Không đổi",
+          "rateOf": "Tỷ lệ đạt của {name}",
+          "up": "Tăng {n} điểm",
+          "forecast": "Dự báo {period}",
+          "done": "Thực đạt {value}",
+          "secondary": "Chỉ tiêu phụ của phòng",
+          "added": "Giao thêm {value}",
+          "covered": "Dự báo chỉ tiêu phụ",
+          "lower": "Nhân viên thấp hơn phòng",
+          "higher": "Nhân viên cao hơn phòng",
+          "table": "Chỉ tiêu và thực đạt",
+          "total": "Cả phòng",
+          "answer": "Ý kiến, bắt buộc khi từ chối",
+          "approve": "Duyệt",
+          "reject": "Từ chối",
+          "noteNeeded": "Nhập ý kiến trước khi từ chối.",
+          "approved": "Đã duyệt yêu cầu {kpi}.",
+          "rejected": "Đã từ chối yêu cầu {kpi}.",
+          "failed": "Không thực hiện được: {message}",
+          "retry": "Thử lại"
+        },
+        "leaving": "{name} đã nghỉ hoặc đang chờ nghỉ việc, không nhận thêm chỉ tiêu."
       },
       "targetPlan": {
         "completion": {
@@ -10090,47 +10236,90 @@
       },
       "employeePlan": {
         "transfer": {
-          "left": "(has left)",
+          "left": "(left)",
           "open": "Transfer targets…",
-          "breadcrumb": "Employee targets / {year}",
-          "title": "Transfer targets · {year}",
-          "subtitle": "Move one employee's targets to colleagues from the chosen month. In the running month the leaver keeps exactly what was achieved. The department totals do not change.",
-          "back": "Back",
+          "title": "Transfer targets",
           "loading": "Loading…",
-          "loadFailed": "Could not load the transfer.",
-          "pickTitle": "Choose",
-          "from": "Leaving employee",
+          "loadFailed": "Could not load the transfer data.",
+          "reasonAria": "Reason for the transfer",
+          "reasons": {
+            "LEAVING": "Leaving",
+            "DEPARTMENT_CHANGE": "Department change",
+            "REASSIGN": "Work reassignment"
+          },
+          "reasonOff": {
+            "LEAVING": "HR has not recorded that this employee is leaving",
+            "DEPARTMENT_CHANGE": "HR has not recorded a department change for this employee",
+            "REASSIGN": "This employee has left"
+          },
+          "from": "From",
           "fromPlaceholder": "Choose an employee",
-          "fromMonth": "Transfer from month",
-          "month": "Month {n}/{year}",
-          "kpis": "KPIs to move",
-          "nothing": "This employee has no cumulative target left to move from the chosen month.",
-          "notMoved": "Not moved (average / ratio KPIs): {kpis}",
-          "receivers": "Receivers",
-          "noReceivers": "No colleague is responsible for the chosen KPIs.",
-          "secondary": "Secondary targets of the leaver",
-          "secondaryMove": "Move along",
-          "secondaryDrop": "Delete",
-          "secondaryTitle": "Secondary targets (by quarter)",
-          "unit": "Unit: {unit}",
-          "byShare": "Split by share",
+          "fromMonth": "Starting",
+          "month": "Month {n}",
+          "running": "Month {n} in progress",
+          "showMonth": "Show",
+          "note": "Details",
+          "notePlaceholder": "Details of the transfer, required",
+          "pickFirst": "Choose who hands over to see their targets.",
+          "noMonths": "No month of {year} is still to start, so work cannot be reassigned.",
+          "nothing": "This employee has no additive target left to transfer.",
+          "noMatch": "No KPI matches the filters.",
+          "cards": {
+            "out": "Hands over",
+            "leaving": "Leaving",
+            "receives": "KPIs taken: {n}",
+            "joined": "since month {n}",
+            "met": "KPIs forecast to be met",
+            "noResult": "No results yet",
+            "nobody": "No colleague is responsible for these KPIs."
+          },
+          "search": "Search KPI, employee",
+          "filters": {
+            "picked": "Transferred",
+            "all": "All",
+            "open": "Not fully split"
+          },
+          "suggest": "Suggest a split",
           "even": "Split evenly",
-          "colMonth": "Month",
-          "colQuarter": "Quarter",
-          "colFrom": "Leaver: current → new",
-          "colMoves": "Moves",
-          "colTotal": "Received",
-          "running": "running",
-          "achieved": "achieved {value}",
-          "reason": "Reason",
-          "reasonRequired": "A reason is required.",
-          "blocked": "{n} rows do not match",
+          "clear": "Clear the split",
+          "pickKpi": "Choose the KPIs to transfer",
+          "primaryCount": "KPIs transferred: {n}, department targets unchanged",
+          "col": {
+            "kpi": "KPI / employee",
+            "unit": "Unit",
+            "speed": "Pace/month",
+            "moves": "Transfer",
+            "next": "New",
+            "given": "Split",
+            "both": "Primary and secondary Q{n}"
+          },
+          "marks": {
+            "before": "Current target",
+            "after": "New target"
+          },
+          "tags": {
+            "out": "hands over",
+            "joined": "new",
+            "nobody": "nobody to take it"
+          },
+          "secondaryMove": "Move to the receivers",
+          "secondaryDrop": "Drop",
+          "moveLabel": "{name} hands over, {period}",
+          "takeLabel": "{name} takes, {period}",
           "save": "Confirm transfer",
           "saving": "Saving…",
-          "confirm": "Move {n} KPIs from {from} to {to} from month {month}. Everyone whose numbers change will have to confirm their targets again.",
-          "done": "Moved the targets of {name}.",
+          "confirm": "Transfer {n} KPIs from {from} to {to} starting month {month}. Everyone whose numbers change has to confirm their targets again.",
+          "done": "Transferred the targets of {name}.",
           "saveFailed": "Could not save: {message}",
-          "invalid": "Invalid number."
+          "invalid": "Invalid number.",
+          "tooMuch": "At most {value} can be transferred.",
+          "history": {
+            "button": "Transfer history",
+            "title": "Transfer history",
+            "empty": "No transfer this year.",
+            "failed": "Could not load the transfer history.",
+            "by": "By {name}"
+          }
         },
         "revision": {
           "banner": "Version #{number} \"{name}\": {reason}",
@@ -10284,7 +10473,8 @@
           "total": "Total {n} employees",
           "blockedShort": "Cannot send yet: {n} KPIs to fix",
           "publishTo": "Send to {n} employees",
-          "noneAssigned": "Not assigned to any employee"
+          "noneAssigned": "Not assigned to any employee",
+          "easier": "{n} employees have it easier than the department target {value}"
         },
         "list": {
           "colStatus": "Status",
@@ -10345,14 +10535,12 @@
           },
           "title": {
             "view": "Target tracking {period} · {dept}",
-            "edit": "Reassign targets {period} · {dept}",
             "ended": "Target results {period} · {dept}"
           },
           "sub": {
             "CURRENT": "{from} – {to} · day {day}/{days} · {left} days left",
             "ENDED": "{from} – {to} · ended, figures closed, view only",
-            "UPCOMING": "{from} – {to} · not started",
-            "edit": "Each KPI must still add up to the department target for {period}"
+            "UPCOMING": "{from} – {to} · not started"
           },
           "state": {
             "ENDED": "Ended",
@@ -10363,15 +10551,11 @@
           "strip": {
             "title": "KPI status {period}",
             "endedTitle": "KPI results {period}",
-            "editTitle": "Reassignment",
             "all": "All",
             "standard": "Standard progress {period}",
             "standardValue": "{pct}% · day {day}/{days}",
             "ended": "Period ended",
-            "endedValue": "{date} · no changes",
-            "changed": "KPIs changed",
-            "balanced": "KPIs balanced",
-            "people": "Employees with a new plan"
+            "endedValue": "{date} · no changes"
           },
           "status": {
             "DONE": "Achieved",
@@ -10426,30 +10610,6 @@
             "result": {
               "term": "Result",
               "def": "Achieved: Achievement rate ≥ 100% · Not achieved: achievement rate below 100%"
-            },
-            "now": {
-              "term": "Current plan",
-              "def": "plan assigned for {period}"
-            },
-            "next": {
-              "term": "New plan",
-              "def": "the number after the change, editable"
-            },
-            "delta": {
-              "term": "Change",
-              "def": "= new plan − current plan"
-            },
-            "balance": {
-              "term": "Balanced",
-              "def": "new plans add up to the department plan for {period}"
-            },
-            "pctNext": {
-              "term": "New achievement rate",
-              "def": "= actual to date ÷ new plan"
-            },
-            "scope": {
-              "term": "Scope",
-              "def": "updates this period and the employee quarter and year plans"
             }
           },
           "col": {
@@ -10466,11 +10626,6 @@
             "result": "Result",
             "left": "Still to do",
             "missing": "Shortfall",
-            "now": "Current plan",
-            "next": "New plan",
-            "delta": "Change",
-            "pctNext": "New achievement rate",
-            "statusNext": "New status",
             "employee": "Employee"
           },
           "expandAria": "Open the details of {kpi}",
@@ -10493,33 +10648,17 @@
             "children": "The {kind} columns show actual / plan; click a column name to open that period.",
             "quarters": "Q1–Q4",
             "months": "month",
-            "edit": "Edit the new plan column. New total {sum} / department plan {total}.",
             "ended": "Figures closed on {date}.",
             "notTracked": "Non-additive KPI: plan and actual only, no progress status."
           },
           "total": "Department ({n} employees)",
-          "totalEdit": "Total / department plan",
           "foot": {
             "CURRENT": "{period} · day {day}/{days} · {left} days left",
             "ENDED": "{period} · figures closed {date} · view only",
-            "UPCOMING": "{period} · not started",
-            "editing": "Reassigning",
-            "balanced": "Balanced {ok}/{n} KPIs"
+            "UPCOMING": "{period} · not started"
           },
           "adjust": "Reassign targets",
-          "openCurrent": "Open the running period",
-          "cancel": "Cancel",
-          "save": "Save changes",
-          "saving": "Saving…",
-          "reason": "Reason for the change",
-          "reasonPlaceholder": "For example: employee on leave, targets moved to colleagues",
-          "reasonRequired": "Enter the reason for the change.",
-          "mustMatch": "{kpi}: the new plans must add up to {total}.",
-          "invalidNumber": "Some cells are not valid numbers.",
-          "nothingChanged": "No cell has changed yet.",
-          "cellAria": "New plan of {name}, {kpi}",
-          "saved": "Saved {n} cells; the employees concerned must confirm again.",
-          "saveFailed": "Could not save the changes."
+          "openCurrent": "Open the running period"
         },
         "balance": {
           "title": "Split again to match",
@@ -13585,7 +13724,9 @@
           "CALIBRATION_DECIDED": "Calibration decision",
           "CAMPAIGN_DECIDED": "Campaign decision",
           "EVALUATION_PROFILE_DECIDED": "Evaluation profile decision",
-          "SYSTEM_ALERT": "System alert"
+          "SYSTEM_ALERT": "System alert",
+          "TARGET_CHANGE_REQUESTED": "Target change requested",
+          "TARGET_CHANGE_DECIDED": "Target change decided"
         },
         "severities": {
           "NORMAL": "Normal",
@@ -14180,6 +14321,157 @@
         "noManager": "Not set",
         "empty": "No department receives a target yet.",
         "blockersTitle": "Targets not fully split:"
+      },
+      "targetChange": {
+        "adjust": "Adjust targets",
+        "adjustOpen": "Adjust targets…",
+        "addSecondary": "Add secondary targets",
+        "addShort": "Add",
+        "sent": "Sent requests",
+        "waiting": "Requests to approve",
+        "plan": "Plan",
+        "tabsAria": "Pick a page",
+        "loading": "Loading…",
+        "loadFailed": "The numbers to adjust could not be loaded.",
+        "requestsFailed": "The requests could not be loaded.",
+        "running": "{period} in progress",
+        "periodAria": "Pick the period to adjust",
+        "quarter": "Quarter",
+        "state": {
+          "ENDED": "Ended",
+          "CURRENT": "In progress, day {day}/{days}",
+          "UPCOMING": "Upcoming",
+          "LOCKED": "Locked"
+        },
+        "effect": {
+          "closed": "Cannot change",
+          "approval": "BM approves",
+          "now": "Takes effect at once"
+        },
+        "ratio": "Ratio KPIs",
+        "ratioFrom": "From quarter {n}",
+        "ratioEffect": "Below the department: BM approves",
+        "reasonAria": "Reason for the change",
+        "reasons": {
+          "REASSIGN": "Work reassigned",
+          "CUSTOMERS": "Customers reassigned",
+          "CORRECTION": "Correct a mistake",
+          "HANDOVER": "Work handed over",
+          "NEW_CUSTOMERS": "New source of customers",
+          "NEW_STAFF": "New staff",
+          "AHEAD": "Ahead of target",
+          "OTHER": "Other"
+        },
+        "note": "Details",
+        "notePlaceholder": "Details, required",
+        "search": "Find a KPI or employee",
+        "filters": {
+          "all": "All",
+          "changed": "Changed",
+          "waiting": "Waiting for BM",
+          "given": "With secondary target",
+          "ahead": "Forecast above target"
+        },
+        "reset": "Back to current numbers",
+        "suggest": "Suggest a split",
+        "even": "Split evenly",
+        "clear": "Clear added numbers",
+        "changedCount": "{n} KPIs changed, department target unchanged",
+        "addedCount": "{n} KPIs added, department target unchanged",
+        "send": "Send to BM",
+        "save": "Save changes",
+        "saving": "Saving…",
+        "confirm": "Save {n} KPIs for {period}. Employees whose numbers change will have to confirm their targets again.",
+        "savedNow": "{n} KPIs adjusted.",
+        "savedSent": "{n} requests sent to the branch manager for approval.",
+        "saveFailed": "Could not save: {message}",
+        "invalid": "Invalid number.",
+        "empty": "No KPI matches the filter.",
+        "nothingOpen": "{year} has no period left to adjust.",
+        "nowMark": "Current target",
+        "col": {
+          "kpi": "KPI / employee",
+          "unit": "Unit",
+          "now": "Current",
+          "next": "New target",
+          "diff": "Change",
+          "given": "Assigned",
+          "add": "Added",
+          "after": "New",
+          "must": "To reach",
+          "versus": "Against department"
+        },
+        "nextLabel": "{name}, {kpi}: new target",
+        "addLabel": "{name}, {kpi}: added",
+        "versus": {
+          "same": "Same",
+          "lower": "{n} lower",
+          "higher": "{n} higher"
+        },
+        "points": "{n} points",
+        "tags": {
+          "joined": "new",
+          "waiting": "Waiting for BM"
+        },
+        "kinds": {
+          "MONTH": "Move targets between employees",
+          "RATIO": "Ratio KPI below the department target",
+          "SECONDARY": "Add secondary targets"
+        },
+        "ratioHigher": "Ratio KPI above the department target",
+        "kind": "Type",
+        "department": "Department",
+        "all": "All",
+        "statusAria": "Filter by status",
+        "status": {
+          "PENDING": "Waiting",
+          "APPROVED": "Approved",
+          "REJECTED": "Rejected",
+          "WITHDRAWN": "Withdrawn",
+          "EXPIRED": "Expired"
+        },
+        "list": {
+          "request": "Request",
+          "period": "Period",
+          "change": "Change",
+          "at": "Sent",
+          "status": "Status",
+          "note": "Branch manager's comment",
+          "search": "Find a KPI",
+          "empty": "No requests."
+        },
+        "withdraw": "Withdraw",
+        "withdrawConfirm": "Withdraw the request for {kpi}, {period}?",
+        "withdrawn": "Request for {kpi} withdrawn.",
+        "detail": {
+          "sentAt": "sent {at}",
+          "day": "day {day}/{days}",
+          "department": "Department target, {period}",
+          "kept": "Unchanged",
+          "actual": "Actual, {period}",
+          "met": "Employees on target, {period}",
+          "same": "No change",
+          "rateOf": "Achievement of {name}",
+          "up": "Up {n} points",
+          "forecast": "Forecast, {period}",
+          "done": "Actual {value}",
+          "secondary": "Department secondary target",
+          "added": "{value} added",
+          "covered": "Secondary target forecast",
+          "lower": "Employees below the department",
+          "higher": "Employees above the department",
+          "table": "Targets and actuals",
+          "total": "Department",
+          "answer": "Comment, required to reject",
+          "approve": "Approve",
+          "reject": "Reject",
+          "noteNeeded": "Enter a comment before rejecting.",
+          "approved": "Request for {kpi} approved.",
+          "rejected": "Request for {kpi} rejected.",
+          "failed": "Could not complete: {message}",
+          "retry": "Try again"
+        },
+        "leaving": "{name} has left or is about to leave and takes no more targets."
       },
       "targetPlan": {
         "completion": {

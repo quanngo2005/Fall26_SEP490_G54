@@ -1744,6 +1744,85 @@ public sealed partial class TargetSetupServiceTests
         Assert.Equal(EmployeeTargetAckStatus.Reconfirm, ack.Status);
         Assert.Null(ack.ConfirmedAt);
     }
+
+    /// <summary>An employee of the department with the KPI: the year and its 4 quarters.</summary>
+    private static async Task<Employee> GiveAsync(
+        Fixture f, TargetAssignment deptYear, TargetAssignmentStatus status, decimal year, params decimal[] quarters)
+    {
+        var before = await f.Db.Employees.Where(e => e.DepartmentId == deptYear.DepartmentId).Select(e => e.Id).ToListAsync();
+        await AddEligibleEmployeeAsync(f.Db, deptYear.DepartmentId!.Value, deptYear.KpiDefinitionId);
+        var employee = await f.Db.Employees.SingleAsync(e => e.DepartmentId == deptYear.DepartmentId && !before.Contains(e.Id));
+        TargetAssignment Row(Guid parent, Guid period, decimal value, TargetSplitDimension split) => new()
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = parent,
+            EmployeeId = employee.Id,
+            KpiDefinitionId = deptYear.KpiDefinitionId,
+            EvaluationPeriodId = period,
+            TargetValue = value,
+            SplitDimension = split,
+            Status = status,
+            Version = 1,
+            CreatedAt = DateTimeOffset.UtcNow,
+            EffectiveFrom = new DateOnly(f.Year, 1, 1),
+        };
+        var own = Row(deptYear.Id, f.YearPeriodId, year, TargetSplitDimension.Org);
+        f.Db.Add(own);
+        f.Db.AddRange(quarters.Select((v, i) => Row(own.Id, f.QuarterPeriodIds[i], v, TargetSplitDimension.Period)));
+        await f.Db.SaveChangesAsync();
+        return employee;
+    }
+
+    [Fact]
+    public async Task ARatioEasierThanTheDepartment_IsNeitherSentNorSentAgain()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.NonRatioKpiId)).AggregationType = KpiAggregationType.Ratio;
+        var dept = await CreateDepartmentAsync(f, "DEPT-RATIO");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 98m, 98m, 98m, 98m, 98m);
+        var first = await GiveAsync(f, deptYear, TargetAssignmentStatus.Draft, 98m, 98m, 98m, 98m, 98m);
+        var second = await GiveAsync(f, deptYear, TargetAssignmentStatus.Draft, 95m, 95m, 95m, 95m, 95m);
+
+        var blocked = await Assert.ThrowsAsync<BusinessRuleException>(() => f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None));
+        Assert.Contains("dễ hơn chỉ tiêu phòng (98)", Assert.Single(blocked.Errors!), StringComparison.Ordinal);
+
+        await f.Db.TargetAssignments.Where(t => t.EmployeeId == second.Id).ForEachAsync(t => t.TargetValue = 99m);
+        await f.Db.SaveChangesAsync();
+        await f.Service.PublishEmployeesAsync(deptYear.Id, f.UserId, CancellationToken.None);
+
+        AdjustEmployeeAllocationRequest Again(decimal value) => new(
+            [new SaveEmployeeAllocationEmployeeRequest(first.Id, 98m, 98m, 98m, 98m, 98m), new SaveEmployeeAllocationEmployeeRequest(second.Id, value, value, value, value, value)],
+            "Đổi mức");
+        await Assert.ThrowsAsync<ConflictException>(() => f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, Again(95m), f.UserId, CancellationToken.None));
+        // each person against the department, not the sum of percentages
+        var sent = await f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, Again(98m), f.UserId, CancellationToken.None);
+        Assert.All(sent.Employees, e => Assert.Equal(98m, e.Year));
+    }
+
+    [Fact]
+    public async Task MovingNumbersInTheRunningQuarter_IsNotSentAgain()
+    {
+        var f = await CreateAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var running = await f.Db.EvaluationPeriods.SingleAsync(p => p.Id == f.QuarterPeriodIds[0]);
+        running.StartDate = today;
+        (await f.Db.EvaluationPeriods.SingleAsync(p => p.Id == f.YearPeriodId)).StartDate = today;
+        var dept = await CreateDepartmentAsync(f, "DEPT-RUN");
+        var deptYear = await CreateActiveDeptYearAsync(f, dept.Id, 80m, 20m, 20m, 20m, 20m);
+        var first = await GiveAsync(f, deptYear, TargetAssignmentStatus.Active, 40m, 10m, 10m, 10m, 10m);
+        var second = await GiveAsync(f, deptYear, TargetAssignmentStatus.Active, 40m, 10m, 10m, 10m, 10m);
+        AdjustEmployeeAllocationRequest Move(decimal q1, decimal q2) => new(
+            [
+                new SaveEmployeeAllocationEmployeeRequest(first.Id, 40m - q1 - q2, 10m - q1, 10m - q2, 10m, 10m),
+                new SaveEmployeeAllocationEmployeeRequest(second.Id, 40m + q1 + q2, 10m + q1, 10m + q2, 10m, 10m),
+            ],
+            "Chuyển khách");
+
+        var refused = await Assert.ThrowsAsync<ConflictException>(() => f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, Move(4m, 0m), f.UserId, CancellationToken.None));
+        Assert.Contains("Điều chỉnh chỉ tiêu", refused.Message, StringComparison.Ordinal);
+        var moved = await f.Service.AdjustEmployeeAllocationAsync(deptYear.Id, Move(0m, 4m), f.UserId, CancellationToken.None);
+        Assert.Equal([36m, 44m], moved.Employees.Select(e => e.Year).Order());
+    }
 }
 
 /// <summary>
@@ -1791,6 +1870,8 @@ public sealed class NoOpTargetChangeLogService : ITargetChangeLogService
         decimal? oldValue, decimal? newValue, string? basis = null, Guid? employeeId = null,
         Guid? departmentId = null, int? year = null, decimal? roundingStep = null,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task LogAllAsync(Guid actorId, IReadOnlyList<TargetChangeLog> entries, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     public Task<IReadOnlyList<TargetChangeLog>> GetByEmployeeYearAsync(
         Guid employeeId, int year, CancellationToken cancellationToken = default) =>

@@ -65,15 +65,6 @@ thead th {
     white-space: normal;
   }
 }
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #0ca30c;
-  &[data-tone='err'] {
-    background: #e5302a;
-  }
-}
 .bar {
   display: inline-block;
   width: 48px;
@@ -118,44 +109,18 @@ thead th {
     background: #f8fafc;
     font-weight: 700;
   }
-  .editable {
-    background: #eef8f1;
-    color: #1b7a3e;
-  }
-  .changed {
-    background: #f5f8ff;
-  }
   .running {
     color: #2563eb;
     font-weight: 700;
   }
 }
 .message {
-  position: sticky;
-  top: 64px;
-  z-index: 5;
   margin: 0 0 12px;
   padding: 8px 12px;
   border-radius: 6px;
-  background: #e3f5e8;
-  color: #047857;
+  background: #fde7e6;
+  color: #b42318;
   font-size: 13px;
-  &[data-kind='error'] {
-    background: #fde7e6;
-    color: #b42318;
-  }
-}
-.cell[aria-invalid] {
-  border-color: #dc2626;
-  background: #fef2f2;
-}
-.cell {
-  width: 90px;
-  padding: 4px 6px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font: inherit;
-  text-align: right;
 }
 .link {
   padding: 0;
@@ -171,13 +136,6 @@ thead th {
   align-items: center;
   gap: 8px;
   margin-top: 10px;
-  .reason {
-    flex: 1 1 260px;
-    min-width: 0;
-  }
-  .sum {
-    font-weight: 700;
-  }
 }
 @media (max-width: 768px) {
   .standard {

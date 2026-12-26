@@ -140,7 +140,8 @@ function levelOf(kpi: KpiKind, gap: number, percent: number | null): Level {
   if (met) {
     return percent !== null && percent >= HIGH_PERCENT ? 'high' : 'met';
   }
-  return percent !== null && percent < NEAR_PERCENT ? 'far' : 'short';
+  // 90% on the dot may come out a hair below it
+  return percent !== null && percent < NEAR_PERCENT - 1e-6 ? 'far' : 'short';
 }
 
 /** A month against its own target, as it is or as it is forecast. */

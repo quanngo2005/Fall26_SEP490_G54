@@ -1,0 +1,53 @@
+:host {
+  display: block;
+  margin-bottom: 12px;
+  border: 1px solid #d9e0e9;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border-bottom: 1px solid #edf0f4;
+  color: #475569;
+  font-size: 12.5px;
+}
+h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 700;
+}
+ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  &.ahead {
+    background: #b9e2d7;
+  }
+  &.mark {
+    width: 2px;
+    height: 12px;
+    border-radius: 0;
+    background: #64748b;
+  }
+}

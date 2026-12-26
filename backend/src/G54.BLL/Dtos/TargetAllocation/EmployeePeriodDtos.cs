@@ -1,7 +1,6 @@
 namespace G54.BLL.Dtos.TargetAllocation;
 
-// Period detail and mid-year reallocation of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Period detail and
-// mid-year reallocation").
+// Period detail of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Period detail").
 
 /// <summary>A year, quarter or month: <c>Code</c> is YEAR, Q1..Q4 or M1..M12; <c>State</c> ENDED / CURRENT / UPCOMING.</summary>
 public sealed record EmployeePeriodInfoDto(string Code, string Name, DateOnly StartDate, DateOnly EndDate, string State);
@@ -27,7 +26,6 @@ public sealed record EmployeePeriodKpiDto(
     string AggregationType,
     string Direction,
     string GroupName,
-    bool Editable,
     decimal? Target,
     decimal? Actual,
     decimal? Expected,
@@ -47,13 +45,3 @@ public sealed record EmployeePeriodDto(
     string? LockedReason,
     IReadOnlyList<EmployeePeriodEmployeeDto> Employees,
     IReadOnlyList<EmployeePeriodKpiDto> Kpis);
-
-public sealed record EmployeePeriodCellInput(Guid KpiId, Guid EmployeeId, decimal Value);
-
-/// <summary><c>PUT /target-assignments/employee-plan/period</c>: moves numbers between employees of an open period.</summary>
-public sealed record SaveEmployeePeriodRequest(
-    Guid DepartmentId,
-    int Year,
-    string Period,
-    string? Reason,
-    IReadOnlyList<EmployeePeriodCellInput> Cells);

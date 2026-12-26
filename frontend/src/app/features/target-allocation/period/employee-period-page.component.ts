@@ -4,17 +4,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { ActionIconComponent } from '../../../shared/ui';
-import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
-import {
-  EmployeePeriod,
-  EmployeePeriodCellInput,
-  EmployeePeriodKpi,
-} from '../../../core/employee-plan.models';
+import { EmployeePeriod, EmployeePeriodKpi } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
-import { fromInput, toInput, toShown, unitName } from '../../target-setup/plan/plan-number';
+import { toShown, unitName } from '../../target-setup/plan/plan-number';
 import { zeroIsNone } from '../plan/employee-plan.store';
 import { EmployeePeriodChartComponent, PeriodChartModel } from './employee-period-chart.component';
 import {
@@ -41,8 +36,7 @@ type Level = 'YEAR' | 'Q' | 'M';
 /**
  * Tracking page of a sent year (`/target-allocation/:year/:period`, period YEAR, Q1..Q4 or M1..M12): the status of every
  * KPI against the standard progress of the period, and for the opened KPI a plan / actual chart and the employees. A
- * period that has not ended can be reassigned: "Reassign targets" opens the new-plan cells; every changed KPI must still
- * add up to the department plan and a reason is required.
+ * period that has not ended links to where its targets are adjusted.
  */
 @Component({
   selector: 'app-employee-period-page',
@@ -72,13 +66,6 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
   protected readonly noAccess = signal(false);
   protected readonly openKpiId = signal<string | null>(null);
   protected readonly filter = signal<Filter>('ALL');
-  protected readonly editing = signal(false);
-  /** New-plan texts by KPI, then by employee. */
-  protected readonly drafts = signal<Record<string, Record<string, string>>>({});
-  protected readonly reason = signal('');
-  protected readonly error = signal<string | null>(null);
-  protected readonly notice = signal<string | null>(null);
-  protected readonly saving = signal(false);
 
   ngOnInit(): void {
     this.route.paramMap
@@ -86,8 +73,6 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
         switchMap((params) => {
           this.loading.set(true);
           this.failed.set(false);
-          this.editing.set(false);
-          this.notice.set(null);
           this.filter.set('ALL');
           const year = Number(params.get('year'));
           const period = (params.get('period') ?? 'YEAR').toUpperCase();
@@ -291,18 +276,13 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
       return [];
     }
     const names = new Map(d.employees.map((e) => [e.id, e]));
-    const drafts = this.drafts()[k.kpiId] ?? {};
     const rows = k.employees
       // not assigned (no target, or 0 on a SUM KPI) and nothing done: not listed
       .filter(
         (c) => (c.target !== null && (c.target !== 0 || !zeroIsNone(k))) || (c.actual ?? 0) > 0,
       )
       .map((c) => {
-        const text = drafts[c.employeeId];
-        const typed = text === undefined ? c.target : fromInput(text, k.unit, 'trieu');
-        const next = typed ?? null;
         const progress = progressOf(c.target, c.actual, this.clock(), d.period.state, tracked(k));
-        const nextProgress = progressOf(next, c.actual, this.clock(), d.period.state, tracked(k));
         const children = this.childColumns().map((col) => {
           const points = col.months.map((i) => c.series[i]).filter((p) => p !== undefined);
           return {
@@ -316,10 +296,6 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
           cell: c,
           person: names.get(c.employeeId),
           progress,
-          next,
-          nextProgress,
-          invalid: typed === undefined,
-          changed: next !== c.target,
           children,
         };
       });
@@ -378,165 +354,19 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
     };
   });
 
-  // ---------------------------------------------------------------- reassigning
-
-  protected startEdit(): void {
-    this.drafts.set({});
-    this.reason.set('');
-    this.error.set(null);
-    this.notice.set(null);
-    this.editing.set(true);
-  }
-
-  protected cancelEdit(): void {
-    this.editing.set(false);
-    this.drafts.set({});
-    this.error.set(null);
-  }
-
-  protected setDraft(kpi: EmployeePeriodKpi, employeeId: string, text: string): void {
-    this.drafts.update((d) => ({
-      ...d,
-      [kpi.kpiId]: { ...(d[kpi.kpiId] ?? {}), [employeeId]: text },
-    }));
-    this.error.set(null);
-  }
-
-  protected draftText(kpi: EmployeePeriodKpi, employeeId: string, target: number | null): string {
-    return this.drafts()[kpi.kpiId]?.[employeeId] ?? this.input(target, kpi);
-  }
-
-  /** Per KPI with edits: the new total and whether it still matches the department plan. */
-  protected readonly balance = computed(() => {
-    const d = this.data();
-    const result = new Map<string, { total: number | null; ok: boolean; changed: number }>();
-    for (const [kpiId, texts] of Object.entries(this.drafts())) {
-      const k = d?.kpis.find((x) => x.kpiId === kpiId);
-      if (!k) {
-        continue;
-      }
-      let total: number | null = 0;
-      let changed = 0;
-      for (const c of k.employees) {
-        const text = texts[c.employeeId];
-        const value = text === undefined ? c.target : fromInput(text, k.unit, 'trieu');
-        if (value === undefined) {
-          total = null;
-          break;
-        }
-        if (value !== c.target) {
-          changed++;
-        }
-        total = (total ?? 0) + (value ?? 0);
-      }
-      const ok =
-        total !== null && (k.aggregationType !== 'SUM' || Math.abs(total - (k.target ?? 0)) < 1e-6);
-      result.set(kpiId, { total, ok, changed });
-    }
-    return result;
-  });
-
-  protected readonly editSummary = computed(() => {
-    const changed = [...this.balance().values()].filter((b) => b.changed > 0);
-    const people = new Set<string>();
-    for (const [kpiId, texts] of Object.entries(this.drafts())) {
-      const k = this.data()?.kpis.find((x) => x.kpiId === kpiId);
-      for (const c of k?.employees ?? []) {
-        const text = texts[c.employeeId];
-        if (text !== undefined && fromInput(text, k!.unit, 'trieu') !== c.target) {
-          people.add(c.employeeId);
-        }
-      }
-    }
-    const editable = this.data()?.kpis.filter((k) => k.editable).length ?? 0;
-    const unbalanced = [...this.balance().values()].filter((b) => !b.ok).length;
-    return {
-      changed: changed.length,
-      people: people.size,
-      editable,
-      balanced: editable - unbalanced,
-    };
-  });
-
-  protected save(): void {
-    const d = this.data();
-    const t = this.localization.employeePlan.period;
-    if (!d) {
-      return;
-    }
-    const cells: EmployeePeriodCellInput[] = [];
-    for (const [kpiId, texts] of Object.entries(this.drafts())) {
-      const k = d.kpis.find((x) => x.kpiId === kpiId)!;
-      for (const c of k.employees) {
-        const text = texts[c.employeeId];
-        if (text === undefined) {
-          continue;
-        }
-        const value = fromInput(text, k.unit, 'trieu');
-        if (value === undefined || (value === null && c.target !== null)) {
-          this.error.set(t.invalidNumber);
-          return;
-        }
-        if (value !== null && value !== c.target) {
-          cells.push({ kpiId, employeeId: c.employeeId, value });
-        }
-      }
-      if (!this.balance().get(kpiId)?.ok) {
-        this.error.set(
-          t.mustMatch.replace('{kpi}', k.code).replace('{total}', this.exact(k.target, k)),
-        );
-        return;
-      }
-    }
-    if (!cells.length) {
-      this.error.set(t.nothingChanged);
-      return;
-    }
-    if (!this.reason().trim()) {
-      this.error.set(t.reasonRequired);
-      return;
-    }
-    this.saving.set(true);
-    this.api
-      .savePeriod(d.departmentId, d.year, d.period.code, this.reason().trim(), cells)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          this.saving.set(false);
-          this.editing.set(false);
-          this.drafts.set({});
-          this.apply(result);
-          this.notice.set(t.saved.replace('{n}', `${cells.length}`));
-        },
-        error: (error: HttpErrorResponse) => {
-          this.saving.set(false);
-          const body = error.error as ApiResponse<unknown> | undefined;
-          this.error.set([body?.message ?? t.saveFailed, ...(body?.errors ?? [])].join(' '));
-        },
-      });
+  /** Changes are made month by month on their own page, beginning with this period. */
+  protected adjust(): void {
+    const { year, period } = this.data()!;
+    const month = Number(period.startDate.slice(5, 7));
+    void this.router.navigate(['/target-allocation', year, 'adjust'], {
+      queryParams: { month },
+    });
   }
 
   // ---------------------------------------------------------------- display
 
-  /** Totals that have to match: the full number, rounded only once they do. */
-  protected exact(value: number | null, kpi: EmployeePeriodKpi): string {
-    return this.balance().get(kpi.kpiId)?.ok === false
-      ? toInput(value, kpi.unit, 'trieu')
-      : this.show(value, kpi);
-  }
-
   protected show(value: number | null | undefined, kpi: EmployeePeriodKpi): string {
     return value === null || value === undefined ? '—' : toShown(value, kpi.unit, 'trieu');
-  }
-
-  /** The new total of the KPI; no number while a cell cannot be read. */
-  protected newTotal(kpi: EmployeePeriodKpi): string {
-    const balance = this.balance().get(kpi.kpiId);
-    return balance?.total === null ? '—' : this.exact(balance?.total ?? kpi.target, kpi);
-  }
-
-  protected input(value: number | null, kpi: EmployeePeriodKpi): string {
-    return value === null ? '' : toInput(value, kpi.unit, 'trieu');
   }
 
   protected unitLabel(kpi: EmployeePeriodKpi): string {
@@ -553,11 +383,6 @@ export class EmployeePeriodPageComponent extends LocalizedComponent implements O
     }
     const sign = gap > 0 ? '+' : gap < 0 ? '−' : '';
     return `${sign}${Math.abs(gap)}%`;
-  }
-
-  protected delta(next: number | null, now: number | null, kpi: EmployeePeriodKpi): string {
-    const d = (next ?? 0) - (now ?? 0);
-    return d === 0 ? '0' : `${d > 0 ? '+' : '−'}${this.show(Math.abs(d), kpi)}`;
   }
 
   protected max0(value: number): number {

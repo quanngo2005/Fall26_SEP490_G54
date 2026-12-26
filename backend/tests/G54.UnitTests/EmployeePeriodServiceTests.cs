@@ -9,10 +9,12 @@ using Xunit;
 
 namespace G54.UnitTests;
 
-/// <summary>Period detail and reallocation rules that need no database (the Postgres test covers the writes).</summary>
+/// <summary>Period detail, change and transfer rules that need no database (the Postgres tests cover the writes).</summary>
 public sealed class EmployeePeriodServiceTests
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private const string Leaving = EmployeeTransferReasons.Leaving;
 
     private static EmployeePeriodService Service()
     {
@@ -53,15 +55,32 @@ public sealed class EmployeePeriodServiceTests
         await Assert.ThrowsAsync<NotFoundException>(() => Service().GetAsync(Guid.NewGuid(), 2026, "q4", Guid.NewGuid(), Ct));
     }
 
-    [Theory]
-    [InlineData(null, 1)]
-    [InlineData("  ", 1)]
-    [InlineData("Chuyển khách", -1)]
-    public async Task Save_WithoutReasonOrWithANegativeNumber_IsRejected(string? reason, int value)
+    public static TheoryData<SaveEmployeeChangesRequest> InvalidChanges()
     {
-        var request = new SaveEmployeePeriodRequest(Guid.NewGuid(), 2026, "M12", reason, [new EmployeePeriodCellInput(Guid.NewGuid(), Guid.NewGuid(), value)]);
+        var cell = new EmployeeChangeCellInput(Guid.NewGuid(), Guid.NewGuid(), 8m, 6m);
+        SaveEmployeeChangesRequest Request(string kind, string period, string? type, string? reason, params EmployeeChangeCellInput[] cells) =>
+            new(Guid.NewGuid(), 2026, kind, period, type, reason, cells);
+        return new TheoryData<SaveEmployeeChangesRequest>
+        {
+            Request("YEAR", "M12", "REASSIGN", "Chuyển khách", cell),
+            Request("MONTH", "Q4", "REASSIGN", "Chuyển khách", cell),
+            Request("SECONDARY", "M12", "AHEAD", "Vượt sớm", cell),
+            Request("RATIO", "YEAR", "HANDOVER", "Nhận bàn giao", cell),
+            Request("MONTH", "M12", null, "Chuyển khách", cell),
+            Request("MONTH", "M12", "NEW_STAFF", "Chuyển khách", cell),
+            Request("MONTH", "M12", "REASSIGN", "  ", cell),
+            Request("MONTH", "M12", "REASSIGN", new string('x', 501), cell),
+            Request("MONTH", "M12", "REASSIGN", "Chuyển khách"),
+            Request("MONTH", "M12", "REASSIGN", "Chuyển khách", cell, cell),
+            Request("MONTH", "M12", "REASSIGN", "Chuyển khách", cell with { To = -1m }),
+        };
+    }
 
-        await Assert.ThrowsAsync<ValidationException>(() => Service().SaveAsync(request, Guid.NewGuid(), Ct));
+    [Theory]
+    [MemberData(nameof(InvalidChanges))]
+    public async Task Change_InvalidRequests_AreRejectedBeforeLoading(SaveEmployeeChangesRequest request)
+    {
+        await Assert.ThrowsAsync<ValidationException>(() => Service().ChangeAsync(request, Guid.NewGuid(), Ct));
     }
 
     public static TheoryData<SaveEmployeeTransferRequest> InvalidTransfers()
@@ -70,12 +89,14 @@ public sealed class EmployeePeriodServiceTests
         var kpi = new EmployeeTransferKpiInput(Guid.NewGuid(), [new EmployeeTransferValuesInput(Guid.NewGuid(), [1m])], null);
         return new TheoryData<SaveEmployeeTransferRequest>
         {
-            new(department, 2026, Guid.NewGuid(), 12, null, null, [kpi]),
-            new(department, 2026, Guid.NewGuid(), 12, new string('x', 501), null, [kpi]),
-            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, []),
-            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, [new EmployeeTransferKpiInput(Guid.NewGuid(), null!, null)]),
-            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", "KEEP", [kpi]),
-            new(department, 2026, Guid.NewGuid(), 12, "Nghỉ việc", null, [kpi, kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, null, null, [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, new string('x', 501), null, [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, "Nghỉ việc", null, []),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, "Nghỉ việc", null, [new EmployeeTransferKpiInput(Guid.NewGuid(), null!, null)]),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, "Nghỉ việc", "KEEP", [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, Leaving, "Nghỉ việc", null, [kpi, kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, null, "Nghỉ việc", null, [kpi]),
+            new(department, 2026, Guid.NewGuid(), 12, "HOLIDAY", "Nghỉ phép", null, [kpi]),
         };
     }
 
@@ -89,14 +110,6 @@ public sealed class EmployeePeriodServiceTests
     [Fact]
     public async Task GetTransfer_UnknownDepartment_IsNotFound()
     {
-        await Assert.ThrowsAsync<NotFoundException>(() => Service().GetTransferAsync(Guid.NewGuid(), 2026, null, null, Guid.NewGuid(), Ct));
-    }
-
-    [Fact]
-    public async Task Save_ATooLongReason_IsRejected()
-    {
-        var request = new SaveEmployeePeriodRequest(Guid.NewGuid(), 2026, "M12", new string('x', 501), []);
-
-        await Assert.ThrowsAsync<ValidationException>(() => Service().SaveAsync(request, Guid.NewGuid(), Ct));
+        await Assert.ThrowsAsync<NotFoundException>(() => Service().GetTransferAsync(Guid.NewGuid(), 2026, null, null, null, Guid.NewGuid(), Ct));
     }
 }

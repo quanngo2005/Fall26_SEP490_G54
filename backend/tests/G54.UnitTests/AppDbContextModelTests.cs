@@ -16,9 +16,11 @@ public sealed class AppDbContextModelTests
         using var context = new AppDbContext(options);
         var entityTypes = context.Model.GetEntityTypes();
 
-        Assert.Equal(67, entityTypes.Count());
-        Assert.Equal(63, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
+        Assert.Equal(69, entityTypes.Count());
+        Assert.Equal(65, entityTypes.Count(entity => entity.GetTableName() is not "auth_audit_log" and not "sidebar_configurations" and not "audit_logs" and not "system_parameters"));
         Assert.Equal("target_plan_version", context.Model.FindEntityType(typeof(TargetPlanVersion))?.GetTableName());
+        Assert.Equal("target_change_request", context.Model.FindEntityType(typeof(TargetChangeRequest))?.GetTableName());
+        Assert.Equal("target_change_request_line", context.Model.FindEntityType(typeof(TargetChangeRequestLine))?.GetTableName());
         Assert.Equal("target_plan_version_line", context.Model.FindEntityType(typeof(TargetPlanVersionLine))?.GetTableName());
         Assert.Equal("ranking_policy", context.Model.FindEntityType(typeof(RankingPolicy))?.GetTableName());
         Assert.Equal("work_type_multiplier_request", context.Model.FindEntityType(typeof(WorkTypeMultiplierRequest))?.GetTableName());

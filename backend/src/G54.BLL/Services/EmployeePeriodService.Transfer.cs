@@ -1,5 +1,9 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -8,14 +12,17 @@ namespace G54.BLL.Services;
 
 /// <summary>
 /// Transfer of one employee's targets to colleagues (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan: transfer
-/// targets"), month by month from <c>fromMonth</c>: ended or locked months stay; in the running month the employee keeps
-/// what was achieved and the rest moves; later months move whole. The receivers' parts of each month must add up to what
-/// moves, so the department totals never change. Secondary targets (by quarter) move along or are dropped.
+/// targets"), month by month from <c>fromMonth</c>: ended or locked months stay. Someone who leaves keeps what was
+/// achieved in the running month and hands over all the rest; someone who stays keeps the running month whole and hands
+/// over what the manager types for later months. The receivers' parts of each month must add up to what moves, so the
+/// department totals never change. Secondary targets (by quarter) move along or are dropped.
 /// </summary>
 public sealed partial class EmployeePeriodService
 {
     private const string SecondaryMove = "MOVE";
     private const string SecondaryDrop = "DROP";
+    private const string TransferAudit = "EmployeePlanTransfer";
+    private const int HistoryLimit = 100;
 
     /// <summary>What leaves the employee in one KPI: per open month the current number, the achieved, what stays and what moves.</summary>
     private sealed record TransferPlan(
@@ -34,47 +41,64 @@ public sealed partial class EmployeePeriodService
     }
 
     public async Task<EmployeeTransferDto> GetTransferAsync(
-        Guid departmentId, int year, Guid? fromEmployeeId, int? fromMonth, Guid userId, CancellationToken cancellationToken)
+        Guid departmentId, int year, Guid? fromEmployeeId, int? fromMonth, string? reasonType, Guid userId, CancellationToken cancellationToken)
     {
+        CheckReasonType(reasonType);
         var m = await LoadAsync(departmentId, year, userId, false, cancellationToken, anyStatus: true);
-        var openMonths = Enumerable.Range(0, 12).Where(j => m.IsOpen(m.Months[j])).ToList();
-        var from = fromMonth ?? (openMonths.Count > 0 ? openMonths[0] + 1 : 12);
-        var months = TransferMonths(m, from);
-        var holders = m.Employees.Where(e => m.DeptYears.Any(d => m.EmpYear(d.KpiDefinitionId, e.Id) is not null)).ToList();
-        var kpis = new List<EmployeeTransferKpiDto>();
-        if (fromEmployeeId is { } employee)
-        {
-            if (holders.All(e => e.Id != employee))
-            {
-                throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
-            }
+        var holders = m.Employees.Where(e => HoldsTargets(m, e.Id)).ToList();
+        var leaver = fromEmployeeId is null ? null : holders.FirstOrDefault(e => e.Id == fromEmployeeId)
+            ?? throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
 
+        // another employee may not allow the reason picked before: theirs is used then
+        var reasons = leaver is null ? [EmployeeTransferReasons.Reassign] : ReasonsOf(leaver);
+        var reason = reasonType is not null && reasons.Contains(reasonType) ? reasonType : reasons[0];
+        var openMonths = TransferMonths(m, 1, reason);
+        var from = openMonths.Where(j => j + 1 >= (fromMonth ?? 1)).Select(j => j + 1).DefaultIfEmpty(12).First();
+        var months = TransferMonths(m, from, reason);
+        var quarters = TransferQuarters(m, from);
+        var kpis = new List<EmployeeTransferKpiDto>();
+        if (leaver is not null)
+        {
             var secondary = await LoadSecondaryTargetsAsync(m, false, cancellationToken);
-            var quarters = TransferQuarters(m, from);
-            foreach (var deptYear in m.DeptYears.Where(d => m.EmpYear(d.KpiDefinitionId, employee) is not null))
+            foreach (var deptYear in m.DeptYears.Where(d => m.HeldUnder(d, leaver.Id) is not null))
             {
-                var plan = PlanTransfer(m, deptYear, employee, months);
-                var receivers = ReceiversOf(m, deptYear.KpiDefinitionId, employee);
-                var own = quarters.Select(q => secondary.QuarterValue(deptYear.Id, employee, m.Quarters[q].Id)).ToList();
-                kpis.Add(new EmployeeTransferKpiDto(
-                    plan.Kpi.Id, plan.Kpi.Code, plan.Kpi.Name, plan.Kpi.Unit, plan.Kpi.AggregationType == KpiAggregationType.Sum,
-                    plan.Current, plan.Achieved, plan.Keeps, plan.Transfer,
-                    receivers.Select(r => new EmployeeTransferReceiverDto(
-                        r, months.Select(j => m.Target(plan.Kpi, r, PeriodScope.Month(j), out _) ?? 0m).ToList())).ToList(),
-                    own.Any(v => v != 0) ? own : null,
-                    receivers.Select(r => new EmployeeTransferReceiverDto(
-                        r, quarters.Select(q => secondary.QuarterValue(deptYear.Id, r, m.Quarters[q].Id)).ToList())).ToList()));
+                kpis.Add(TransferKpi(m, deptYear, leaver.Id, months, quarters, secondary, reason));
             }
         }
 
+        var people = holders.Select(e => e.Id).Concat(kpis.SelectMany(k => k.Receivers).Select(r => r.EmployeeId)).ToHashSet();
         return new EmployeeTransferDto(
             departmentId, year, from,
-            holders.Select(e => new EmployeeTransferPersonDto(e.Id, e.EmployeeCode, e.FullName, e.Status == EmployeeStatus.Active)).ToList(),
-            fromEmployeeId,
+            m.Employees.Where(e => people.Contains(e.Id)).Select(e => new EmployeeTransferPersonDto(
+                e.Id, e.EmployeeCode, e.FullName, e.Status == EmployeeStatus.Active, HoldsTargets(m, e.Id), JoinedMonth(m, e), ReasonsOf(e))).ToList(),
+            fromEmployeeId, reason,
             openMonths.Select(j => MonthDto(m, j)).ToList(),
             months.Select(j => MonthDto(m, j)).ToList(),
-            TransferQuarters(m, from).Select(q => new EmployeeTransferQuarterDto(q + 1, $"Q{q + 1}")).ToList(),
+            quarters.Select(q => new EmployeeTransferQuarterDto(q + 1, $"Q{q + 1}")).ToList(),
             kpis);
+    }
+
+    private static EmployeeTransferKpiDto TransferKpi(
+        PeriodModel m, TargetAssignment deptYear, Guid leaver, List<int> months, List<int> quarters, SecondaryTargets secondary, string reason)
+    {
+        var plan = PlanTransfer(m, deptYear, leaver, months, reason, null);
+        var kpi = plan.Kpi;
+        var receivers = ReceiversOf(m, deptYear, leaver);
+        var own = quarters.Select(q => secondary.QuarterValue(deptYear.Id, leaver, m.Quarters[q].Id)).ToList();
+        var hasSecondary = own.Any(v => v != 0);
+        var people = m.EmployeesOf(kpi.Id)
+            .Where(e => m.HeldUnder(deptYear, e) is not null || receivers.Contains(e))
+            .Select(e => NumbersOf(m, secondary, deptYear, e)).ToList();
+        return new EmployeeTransferKpiDto(
+            kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType == KpiAggregationType.Sum, kpi.Direction.ToEnumString(),
+            plan.Current, plan.Achieved, plan.Keeps, plan.Transfer,
+            receivers.Select(r => new EmployeeTransferReceiverDto(
+                r, months.Select(j => m.Target(kpi, r, PeriodScope.Month(j), out _) ?? 0m).ToList())).ToList(),
+            hasSecondary ? own : null,
+            hasSecondary ? SecondaryMoves(m, deptYear, leaver, quarters, secondary) : null,
+            receivers.Select(r => new EmployeeTransferReceiverDto(
+                r, quarters.Select(q => secondary.QuarterValue(deptYear.Id, r, m.Quarters[q].Id)).ToList())).ToList(),
+            people);
     }
 
     public async Task<EmployeeTransferDto> SaveTransferAsync(SaveEmployeeTransferRequest request, Guid userId, CancellationToken cancellationToken)
@@ -86,6 +110,7 @@ public sealed partial class EmployeePeriodService
             throw new ValidationException($"Lý do chuyển là bắt buộc, tối đa {MaxReasonLength} ký tự.");
         }
 
+        CheckReasonType(request.ReasonType ?? throw new ValidationException("Cần chọn lý do chuyển."));
         if (request.Kpis is null || request.Kpis.Count == 0 || request.Kpis.Any(k => k?.Receivers is null || k.Receivers.Any(r => r?.Values is null)))
         {
             throw new ValidationException("Cần chọn ít nhất một KPI và người nhận.");
@@ -107,92 +132,77 @@ public sealed partial class EmployeePeriodService
             throw new ConflictException("Năm chưa gửi nhân viên: sửa ở trang giao chỉ tiêu.", ErrorCodes.TargetInvalidState);
         }
 
-        if (request.FromMonth is < 1 or > 12 || !m.IsOpen(m.Months[request.FromMonth - 1]))
-        {
-            throw new ConflictException("Tháng bắt đầu chuyển đã kết thúc hoặc đã khoá.", ErrorCodes.PeriodLocked);
-        }
-
         var from = request.FromEmployeeId;
-        if (m.Employees.All(e => e.Id != from) || m.DeptYears.All(d => m.EmpYear(d.KpiDefinitionId, from) is null))
+        var leaver = m.Employees.FirstOrDefault(e => e.Id == from && HoldsTargets(m, e.Id))
+            ?? throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
+        if (!ReasonsOf(leaver).Contains(request.ReasonType))
         {
-            throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
+            throw new ConflictException(
+                request.ReasonType == EmployeeTransferReasons.Reassign
+                    ? "Nhân viên đã nghỉ hoặc đang chờ nghỉ việc: chọn lý do Nghỉ việc."
+                    : "Hồ sơ nhân sự chưa ghi nhân viên này nghỉ việc hoặc chuyển phòng.",
+                ErrorCodes.TargetInvalidState);
         }
 
-        var months = TransferMonths(m, request.FromMonth);
+        var months = TransferMonths(m, request.FromMonth, request.ReasonType);
+        if (months.Count == 0 || months[0] != request.FromMonth - 1)
+        {
+            throw new ConflictException(
+                request.ReasonType == EmployeeTransferReasons.Reassign
+                    ? "Phân công lại công việc chỉ chuyển từ tháng chưa bắt đầu."
+                    : "Tháng bắt đầu chuyển đã kết thúc hoặc đã khoá.",
+                ErrorCodes.PeriodLocked);
+        }
+
         var quarters = TransferQuarters(m, request.FromMonth);
         var secondary = await LoadSecondaryTargetsAsync(m, true, cancellationToken);
-        var work = new List<(TransferPlan Plan, EmployeeTransferKpiInput Input)>();
+        var work = new List<(TransferPlan Plan, EmployeeTransferKpiInput Input, decimal[] Secondary)>();
         foreach (var input in request.Kpis)
         {
-            var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == input.KpiId)
-                ?? throw new NotFoundException($"KPI {input.KpiId} không có chỉ tiêu phòng năm {request.Year}.");
-            var kpi = deptYear.KpiDefinition;
-            if (kpi.AggregationType != KpiAggregationType.Sum)
-            {
-                throw new ValidationException($"KPI {kpi.Code} không cộng dồn: không chuyển được.");
-            }
-
-            if (m.EmpYear(kpi.Id, from) is not { Status: TargetAssignmentStatus.Active })
-            {
-                throw new ConflictException($"Nhân viên chưa được gửi chỉ tiêu KPI {kpi.Code}.", ErrorCodes.TargetInvalidState);
-            }
-
-            var receivers = ReceiversOf(m, kpi.Id, from).ToHashSet();
-            var plan = PlanTransfer(m, deptYear, from, months);
-            if (input.Moves is { } seen && !seen.SequenceEqual(plan.Transfer))
-            {
-                // achieved or targets changed since the preview: the split no longer fits what moves
-                throw new ConflictException(
-                    $"KPI {kpi.Code}: số đã đạt hoặc chỉ tiêu vừa thay đổi, phần chuyển đã được tính lại. Hãy xem lại phần chia.",
-                    ErrorCodes.TargetInvalidState);
-            }
-
-            CheckSplit(kpi.Code, input.Receivers, receivers, plan.Transfer, months.Select(j => m.Months[j].Code).ToList(), "");
-            if (request.SecondaryMode == SecondaryMove)
-            {
-                var own = quarters.Select(q => secondary.QuarterValue(deptYear.Id, from, m.Quarters[q].Id)).ToArray();
-                if (own.Any(v => v != 0))
-                {
-                    CheckSplit(kpi.Code, input.Secondary ?? [], receivers, own, quarters.Select(q => m.Quarters[q].Code).ToList(), " (chỉ tiêu phụ)");
-                }
-            }
-
-            work.Add((plan, input));
+            work.Add(CheckKpi(m, request, input, months, quarters, secondary));
         }
 
-        var now = DateTimeOffset.UtcNow;
+        CheckNothingLeft(m, request, months, quarters, secondary);
+
+        var now = clock.GetUtcNow();
         var changed = await uow.ExecuteInTransactionAsync(async ct =>
         {
-            var changes = new List<(KpiDefinition Kpi, Guid Employee, string Period, decimal Old, decimal New)>();
-            foreach (var (plan, input) in work)
+            var changes = new List<NumberChange>();
+            foreach (var (plan, input, secondaryMoves) in work)
             {
                 var edit = new Edit(m, plan.DeptYear, reason, now);
+                foreach (var receiver in input.Receivers.Where(r => r.Values.Any(v => v != 0) && m.HeldUnder(plan.DeptYear, r.EmployeeId) is null))
+                {
+                    await CreateReceiverAsync(edit, plan.Kpi, receiver.EmployeeId, months[0] / 3, ct);
+                }
+
                 for (var k = 0; k < months.Count; k++)
                 {
                     var scope = PeriodScope.Month(months[k]);
                     if (plan.Transfer[k] != 0)
                     {
                         // the leaver first, so a shared team gives before it takes
-                        await ApplyAsync(edit, plan.Kpi, from, scope, -plan.Transfer[k], ct);
-                        changes.Add((plan.Kpi, from, scope.Code, plan.Current[k], plan.Keeps[k]));
+                        await ApplyAsync(edit, plan.Kpi, from, months[k], -plan.Transfer[k], ct);
+                        changes.Add(new NumberChange(plan.Kpi, from, scope.Code, plan.Current[k], plan.Keeps[k]));
                     }
 
                     foreach (var receiver in input.Receivers.Where(r => r.Values[k] != 0))
                     {
                         var old = m.Target(plan.Kpi, receiver.EmployeeId, scope, out _) ?? 0m;
-                        await ApplyAsync(edit, plan.Kpi, receiver.EmployeeId, scope, receiver.Values[k], ct);
-                        changes.Add((plan.Kpi, receiver.EmployeeId, scope.Code, old, old + receiver.Values[k]));
+                        await ApplyAsync(edit, plan.Kpi, receiver.EmployeeId, months[k], receiver.Values[k], ct);
+                        changes.Add(new NumberChange(plan.Kpi, receiver.EmployeeId, scope.Code, old, old + receiver.Values[k]));
                     }
                 }
 
                 if (request.SecondaryMode is not null)
                 {
-                    await MoveSecondaryAsync(m, secondary, plan, from, request.SecondaryMode == SecondaryMove ? input.Secondary ?? [] : [], quarters, changes, now, ct);
+                    await MoveSecondaryAsync(
+                        m, secondary, plan, from, secondaryMoves, request.SecondaryMode == SecondaryMove ? input.Secondary ?? [] : [], quarters, changes, now, ct);
                 }
             }
 
             await uow.SaveChangesAsync(ct);
-            return await RecordTransferAsync(m, from, reason, changes, userId, now, ct);
+            return await RecordTransferAsync(m, request, reason, changes, userId, now, ct);
         }, cancellationToken);
 
         // told once the transfer is committed
@@ -202,15 +212,50 @@ public sealed partial class EmployeePeriodService
                 $"Chỉ tiêu năm {m.Year} của bạn đã thay đổi do chuyển chỉ tiêu ({reason}). Vui lòng xác nhận lại.",
                 NotificationSeverity.Important, NotificationRelatedType.Target, null)).ToList(),
             cancellationToken);
+        // the managers of the branch are told; they do not approve a transfer inside the department
+        await TellBranchAsync(
+            m, NotificationType.TargetRevised, NotificationSeverity.Normal, $"{m.Department.Name} đã chuyển chỉ tiêu",
+            $"{leaver.FullName} chuyển {request.Kpis.Count} KPI cho {changed.Count - 1} nhân viên từ tháng {request.FromMonth}/{m.Year} ({reason}). Chỉ tiêu phòng giữ nguyên.",
+            cancellationToken);
 
-        return await GetTransferAsync(request.DepartmentId, request.Year, from, request.FromMonth, userId, cancellationToken);
+        return await GetTransferAsync(request.DepartmentId, request.Year, from, request.FromMonth, request.ReasonType, userId, cancellationToken);
     }
 
     // ---------------------------------------------------------------- planning
 
-    /// <summary>The open months from <paramref name="fromMonth"/> (1-12) to the end of the year, as 0-based indexes.</summary>
-    private static List<int> TransferMonths(PeriodModel m, int fromMonth) =>
-        Enumerable.Range(Math.Clamp(fromMonth, 1, 12) - 1, 13 - Math.Clamp(fromMonth, 1, 12)).Where(j => m.IsOpen(m.Months[j])).ToList();
+    private static void CheckReasonType(string? reasonType)
+    {
+        if (reasonType is not null && !EmployeeTransferReasons.All.Contains(reasonType))
+        {
+            throw new ValidationException("reasonType là LEAVING, DEPARTMENT_CHANGE hoặc REASSIGN.");
+        }
+    }
+
+    /// <summary>
+    /// The reasons HR's record allows, the usual one first. Leaving hands over the running month at what was achieved
+    /// (100%), so the manager cannot pick it for someone who stays.
+    /// </summary>
+    private static List<string> ReasonsOf(Employee employee) => employee.Status switch
+    {
+        EmployeeStatus.Terminated or EmployeeStatus.Inactive => [EmployeeTransferReasons.Leaving],
+        EmployeeStatus.PendingResignation => [EmployeeTransferReasons.Leaving, EmployeeTransferReasons.Reassign],
+        _ => [EmployeeTransferReasons.Reassign],
+    };
+
+    private static bool HoldsTargets(PeriodModel m, Guid employee) => m.DeptYears.Any(d => m.HeldUnder(d, employee) is not null);
+
+    /// <summary>1-12 when hired within the plan year; null when already there before it (or not recorded).</summary>
+    private static int? JoinedMonth(PeriodModel m, Employee employee) =>
+        employee.HireDate is { } hired && hired >= m.YearPeriod.StartDate && hired <= m.YearPeriod.EndDate ? hired.Month : null;
+
+    /// <summary>
+    /// The open months from <paramref name="fromMonth"/> (1-12) to the end of the year, as 0-based indexes. Someone who
+    /// stays keeps the running month whole: only months that have not started move.
+    /// </summary>
+    private static List<int> TransferMonths(PeriodModel m, int fromMonth, string reason) =>
+        Enumerable.Range(Math.Clamp(fromMonth, 1, 12) - 1, 13 - Math.Clamp(fromMonth, 1, 12))
+            .Where(j => m.IsOpen(m.Months[j]) && (reason != EmployeeTransferReasons.Reassign || m.Months[j].StartDate > m.Today))
+            .ToList();
 
     /// <summary>The open quarters from the one holding <paramref name="fromMonth"/>, as 0-based indexes.</summary>
     private static List<int> TransferQuarters(PeriodModel m, int fromMonth) =>
@@ -219,23 +264,130 @@ public sealed partial class EmployeePeriodService
     private static EmployeeTransferMonthDto MonthDto(PeriodModel m, int j) =>
         new(j + 1, $"M{j + 1}", StateOf(m.Months[j].StartDate, m.Months[j].EndDate, m.Today));
 
-    /// <summary>In the running month the employee keeps what was achieved (never more than the target); later months move whole.</summary>
-    private static TransferPlan PlanTransfer(PeriodModel m, TargetAssignment deptYear, Guid employee, List<int> months)
+    /// <summary>
+    /// Leaving: the running month keeps what was achieved (never more than the target), later months move whole. Staying:
+    /// what the manager typed moves (<paramref name="typed"/>, nothing before that).
+    /// </summary>
+    private static TransferPlan PlanTransfer(
+        PeriodModel m, TargetAssignment deptYear, Guid employee, List<int> months, string reason, IReadOnlyList<decimal>? typed)
     {
         var kpi = deptYear.KpiDefinition;
         var current = months.Select(j => m.Target(kpi, employee, PeriodScope.Month(j), out _) ?? 0m).ToArray();
         var achieved = months.Select(j => m.Actual(kpi, employee, m.Months[j].StartDate, m.Months[j].EndDate) ?? 0m).ToArray();
         var keeps = months.Select((j, k) => kpi.AggregationType != KpiAggregationType.Sum
             ? current[k]
-            : m.Months[j].StartDate <= m.Today ? Math.Min(current[k], achieved[k]) : 0m).ToArray();
+            : reason == EmployeeTransferReasons.Reassign
+                ? current[k] - (typed?[k] ?? 0m)
+                : m.Months[j].StartDate <= m.Today ? Math.Min(current[k], achieved[k]) : 0m).ToArray();
         return new TransferPlan(kpi, deptYear, months, current, achieved, keeps, current.Select((c, k) => c - keeps[k]).ToArray());
     }
 
-    /// <summary>ACTIVE colleagues responsible for the KPI whose year was sent, the leaver excluded.</summary>
-    private static List<Guid> ReceiversOf(PeriodModel m, Guid kpiId, Guid leaver) =>
-        m.EmployeesOf(kpiId)
-            .Where(e => e != leaver && m.Employees.Any(x => x.Id == e && x.Status == EmployeeStatus.Active)
-                && m.EmpYear(kpiId, e) is { Status: TargetAssignmentStatus.Active })
+    /// <summary>One KPI of the request against the numbers in effect: what moves, and its secondary part per quarter.</summary>
+    private static (TransferPlan Plan, EmployeeTransferKpiInput Input, decimal[] Secondary) CheckKpi(
+        PeriodModel m, SaveEmployeeTransferRequest request, EmployeeTransferKpiInput input, List<int> months, List<int> quarters, SecondaryTargets secondary)
+    {
+        var from = request.FromEmployeeId;
+        var deptYear = m.DeptYears.FirstOrDefault(d => d.KpiDefinitionId == input.KpiId)
+            ?? throw new NotFoundException($"KPI {input.KpiId} không có chỉ tiêu phòng năm {request.Year}.");
+        var kpi = deptYear.KpiDefinition;
+        if (kpi.AggregationType != KpiAggregationType.Sum)
+        {
+            throw new ValidationException($"KPI {kpi.Code} không cộng dồn: không chuyển được.");
+        }
+
+        if (m.HeldUnder(deptYear, from) is not { Status: TargetAssignmentStatus.Active })
+        {
+            throw new ConflictException($"Nhân viên chưa được gửi chỉ tiêu KPI {kpi.Code}.", ErrorCodes.TargetInvalidState);
+        }
+
+        var stays = request.ReasonType == EmployeeTransferReasons.Reassign;
+        if (stays && (input.Moves is null || input.Moves.Count != months.Count || input.Moves.Any(v => v < 0)))
+        {
+            throw new ValidationException($"KPI {kpi.Code}: cần phần chuyển >= 0 cho mỗi tháng.");
+        }
+
+        var plan = PlanTransfer(m, deptYear, from, months, request.ReasonType!, stays ? input.Moves : null);
+        if (stays ? plan.Keeps.Any(v => v < 0) : input.Moves is { } seen && !seen.SequenceEqual(plan.Transfer))
+        {
+            // achieved or targets changed since the preview: the split no longer fits what moves
+            throw new ConflictException(
+                $"KPI {kpi.Code}: số đã đạt hoặc chỉ tiêu vừa thay đổi, phần chuyển đã được tính lại. Hãy xem lại phần chia.",
+                ErrorCodes.TargetInvalidState);
+        }
+
+        var receivers = ReceiversOf(m, deptYear, from).ToHashSet();
+        CheckSplit(kpi.Code, input.Receivers, receivers, plan.Transfer, months.Select(j => m.Months[j].Code).ToList(), "");
+        foreach (var receiver in input.Receivers)
+        {
+            var joined = JoinedMonth(m, m.Employees.First(e => e.Id == receiver.EmployeeId));
+            if (months.Where((j, k) => j + 1 < joined && receiver.Values[k] != 0).Any())
+            {
+                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào làm (tháng {joined}).");
+            }
+        }
+
+        var secondaryMoves = SecondaryMoves(m, deptYear, from, quarters, secondary);
+        if (request.SecondaryMode is null && secondaryMoves.Any(v => v != 0))
+        {
+            throw new ValidationException($"KPI {kpi.Code}: người chuyển đi còn chỉ tiêu phụ, cần chuyển cho người nhận hoặc bỏ.");
+        }
+
+        if (request.SecondaryMode == SecondaryMove && secondaryMoves.Any(v => v != 0))
+        {
+            CheckSplit(kpi.Code, input.Secondary ?? [], receivers, secondaryMoves, quarters.Select(q => m.Quarters[q].Code).ToList(), " (chỉ tiêu phụ)");
+        }
+
+        return (plan, input, secondaryMoves);
+    }
+
+    /// <summary>Someone who leaves hands over every KPI that adds up, as long as a colleague can take it.</summary>
+    private static void CheckNothingLeft(
+        PeriodModel m, SaveEmployeeTransferRequest request, List<int> months, List<int> quarters, SecondaryTargets secondary)
+    {
+        if (request.ReasonType == EmployeeTransferReasons.Reassign)
+        {
+            return;
+        }
+
+        var given = request.Kpis.Select(k => k.KpiId).ToHashSet();
+        var left = m.DeptYears
+            .Where(d => d.KpiDefinition.AggregationType == KpiAggregationType.Sum
+                && !given.Contains(d.KpiDefinitionId)
+                && m.HeldUnder(d, request.FromEmployeeId) is { Status: TargetAssignmentStatus.Active }
+                && ReceiversOf(m, d, request.FromEmployeeId).Count > 0
+                && (PlanTransfer(m, d, request.FromEmployeeId, months, request.ReasonType!, null).Transfer.Any(v => v != 0)
+                    || SecondaryMoves(m, d, request.FromEmployeeId, quarters, secondary).Any(v => v != 0)))
+            .Select(d => d.KpiDefinition.Code)
+            .ToList();
+        if (left.Count > 0)
+        {
+            throw new ValidationException($"Nhân viên rời phòng phải chuyển hết chỉ tiêu: còn {string.Join(", ", left)}.");
+        }
+    }
+
+    /// <summary>
+    /// What leaves the employee's secondary targets per quarter: all of it, except what a quarter that has started
+    /// already brought over the primary target.
+    /// </summary>
+    private static decimal[] SecondaryMoves(PeriodModel m, TargetAssignment deptYear, Guid employee, List<int> quarters, SecondaryTargets secondary) =>
+        quarters.Select(q =>
+        {
+            var target = secondary.QuarterValue(deptYear.Id, employee, m.Quarters[q].Id);
+            var primary = m.Target(deptYear.KpiDefinition, employee, PeriodScope.Quarter(q), out _) ?? 0m;
+            var over = (m.Actual(deptYear.KpiDefinition, employee, m.Quarters[q].StartDate, m.Quarters[q].EndDate) ?? 0m) - primary;
+            return target - Math.Clamp(over, 0m, target);
+        }).ToArray();
+
+    /// <summary>
+    /// ACTIVE colleagues responsible for the KPI, the leaver excluded: with a sent year under this department, or without
+    /// any number of the KPI yet (someone new, from the month they joined).
+    /// </summary>
+    private static List<Guid> ReceiversOf(PeriodModel m, TargetAssignment deptYear, Guid leaver) =>
+        m.EmployeesOf(deptYear.KpiDefinitionId)
+            .Where(id => id != leaver
+                && m.Employees.Any(e => e.Id == id && e.Status == EmployeeStatus.Active && !(e.HireDate > m.YearPeriod.EndDate))
+                && (m.EmpYear(deptYear.KpiDefinitionId, id) is null
+                    || m.HeldUnder(deptYear, id) is { Status: TargetAssignmentStatus.Active }))
             .ToList();
 
     /// <summary>Known receivers, no duplicates, values >= 0, and each column adding up to what moves.</summary>
@@ -280,10 +432,10 @@ public sealed partial class EmployeePeriodService
         return new SecondaryTargets(years, quarters);
     }
 
-    /// <summary>The leaver's secondary quarters drop to 0 (removed when nothing is left); the split is added to the receivers'.</summary>
+    /// <summary>What moves leaves the leaver's secondary quarters (removed when nothing is left); the split is added to the receivers'.</summary>
     private async Task MoveSecondaryAsync(
-        PeriodModel m, SecondaryTargets secondary, TransferPlan plan, Guid from, IReadOnlyList<EmployeeTransferValuesInput> split, List<int> quarters,
-        List<(KpiDefinition Kpi, Guid Employee, string Period, decimal Old, decimal New)> changes, DateTimeOffset now, CancellationToken ct)
+        PeriodModel m, SecondaryTargets secondary, TransferPlan plan, Guid from, decimal[] moves, IReadOnlyList<EmployeeTransferValuesInput> split, List<int> quarters,
+        List<NumberChange> changes, DateTimeOffset now, CancellationToken ct)
     {
         if (secondary.YearOf(plan.DeptYear.Id, from) is not { } leaverYear)
         {
@@ -294,24 +446,18 @@ public sealed partial class EmployeePeriodService
         {
             var period = m.Quarters[q];
             var row = secondary.Quarters.FirstOrDefault(r => r.ParentAssignmentId == leaverYear.Id && r.EvaluationPeriodId == period.Id);
-            if (row is null || row.TargetValue == 0)
+            if (row is null || moves[k] == 0)
             {
                 continue;
             }
 
-            changes.Add((plan.Kpi, from, $"Q{q + 1}*", row.TargetValue, 0m));
-            leaverYear.TargetValue -= row.TargetValue;
-            row.TargetValue = 0m;
+            changes.Add(new NumberChange(plan.Kpi, from, $"Q{q + 1}*", row.TargetValue, row.TargetValue - moves[k]));
+            leaverYear.TargetValue -= moves[k];
+            row.TargetValue -= moves[k];
             row.UpdatedAt = now;
             foreach (var receiver in split.Where(r => r.Values[k] != 0))
             {
-                var year = secondary.YearOf(plan.DeptYear.Id, receiver.EmployeeId) ?? await NewSecondaryYearAsync(m, secondary, plan, receiver.EmployeeId, now, ct);
-                var quarter = secondary.Quarters.First(r => r.ParentAssignmentId == year.Id && r.EvaluationPeriodId == period.Id);
-                changes.Add((plan.Kpi, receiver.EmployeeId, $"Q{q + 1}*", quarter.TargetValue, quarter.TargetValue + receiver.Values[k]));
-                quarter.TargetValue += receiver.Values[k];
-                quarter.UpdatedAt = now;
-                year.TargetValue += receiver.Values[k];
-                year.UpdatedAt = now;
+                await AddSecondaryAsync(m, secondary, plan.DeptYear, receiver.EmployeeId, q, receiver.Values[k], changes, now, ct);
             }
         }
 
@@ -323,16 +469,30 @@ public sealed partial class EmployeePeriodService
         }
     }
 
+    /// <summary>Adds to an employee's secondary quarter (0-3) and year.</summary>
+    private async Task AddSecondaryAsync(
+        PeriodModel m, SecondaryTargets secondary, TargetAssignment deptYear, Guid employee, int quarter, decimal amount,
+        List<NumberChange> changes, DateTimeOffset now, CancellationToken ct)
+    {
+        var year = secondary.YearOf(deptYear.Id, employee) ?? await NewSecondaryYearAsync(m, secondary, deptYear, employee, now, ct);
+        var row = secondary.Quarters.First(r => r.ParentAssignmentId == year.Id && r.EvaluationPeriodId == m.Quarters[quarter].Id);
+        changes.Add(new NumberChange(deptYear.KpiDefinition, employee, $"Q{quarter + 1}*", row.TargetValue, row.TargetValue + amount));
+        row.TargetValue += amount;
+        row.UpdatedAt = now;
+        year.TargetValue += amount;
+        year.UpdatedAt = now;
+    }
+
     /// <summary>An ACTIVE secondary year of 0 with its 4 quarters, for a receiver who had none.</summary>
     private async Task<TargetAssignment> NewSecondaryYearAsync(
-        PeriodModel m, SecondaryTargets secondary, TransferPlan plan, Guid employee, DateTimeOffset now, CancellationToken ct)
+        PeriodModel m, SecondaryTargets secondary, TargetAssignment deptYear, Guid employee, DateTimeOffset now, CancellationToken ct)
     {
         TargetAssignment Row(Guid? parent, EvaluationPeriod period, TargetSplitDimension split) => new()
         {
             Id = Guid.NewGuid(),
             ParentAssignmentId = parent,
             EmployeeId = employee,
-            KpiDefinitionId = plan.Kpi.Id,
+            KpiDefinitionId = deptYear.KpiDefinitionId,
             EvaluationPeriodId = period.Id,
             SplitDimension = split,
             TargetKind = TargetKinds.Secondary,
@@ -345,7 +505,7 @@ public sealed partial class EmployeePeriodService
             ApprovedAt = now,
             EffectiveFrom = period.StartDate,
         };
-        var year = Row(plan.DeptYear.Id, m.YearPeriod, TargetSplitDimension.Org);
+        var year = Row(deptYear.Id, m.YearPeriod, TargetSplitDimension.Org);
         await uow.TargetAssignments.AddAsync(year, ct);
         secondary.Years.Add(year);
         foreach (var quarter in m.Quarters.Select(q => Row(year.Id, q, TargetSplitDimension.Period)))
@@ -361,40 +521,117 @@ public sealed partial class EmployeePeriodService
 
     /// <summary>Change log (period M1-M12, or Qn* for secondary), reconfirmation and audit of a transfer; the employees changed.</summary>
     private async Task<List<Guid>> RecordTransferAsync(
-        PeriodModel m, Guid from, string reason, List<(KpiDefinition Kpi, Guid Employee, string Period, decimal Old, decimal New)> changes,
+        PeriodModel m, SaveEmployeeTransferRequest request, string reason, List<NumberChange> changes,
         Guid userId, DateTimeOffset now, CancellationToken ct)
     {
-        foreach (var c in changes)
-        {
-            await changeLog.LogAsync(
-                userId, TargetChangeLogAction.Adjust, tier: 3, kpiId: c.Kpi.Id, unit: c.Kpi.Unit, period: c.Period,
-                oldValue: c.Old, newValue: c.New, basis: "TRANSFER", employeeId: c.Employee,
-                departmentId: m.Department.Id, year: m.Year, cancellationToken: ct);
-        }
-
-        var employees = changes.Select(c => c.Employee).Distinct().ToList();
-        var acks = await uow.EmployeeTargetAcks.Query(false)
-            .Where(a => a.Year == m.Year && employees.Contains(a.EmployeeId)
-                && (a.Status == EmployeeTargetAckStatus.Confirmed || a.Status == EmployeeTargetAckStatus.Pending))
-            .ToListAsync(ct);
-        foreach (var ack in acks)
-        {
-            ack.Status = EmployeeTargetAckStatus.Reconfirm;
-            ack.ConfirmedAt = null;
-            ack.UpdatedAt = now;
-        }
-
+        var employees = await LogAsync(m, changes, "TRANSFER", request.FromEmployeeId, userId, now, ct);
         await uow.AuditLogs.AddAsync(new AuditLog
         {
             Id = Guid.NewGuid(),
-            EntityName = "EmployeePlanTransfer",
-            EntityId = $"{m.Department.Id}:{m.Year}:{from}",
+            EntityName = TransferAudit,
+            EntityId = $"{m.Department.Id}:{m.Year}:{request.FromEmployeeId}",
             Action = "Transfer",
-            NewValues = AuditJson(new { reason, cells = changes.Select(c => new { kpi = c.Kpi.Code, employee = c.Employee, period = c.Period, from = c.Old, to = c.New }) }),
+            NewValues = AuditJson(new TransferRecord(
+                request.ReasonType, reason, changes.Select(c => new TransferCell(c.Kpi.Code, c.Employee, c.Period, c.Old, c.New)).ToList())),
             ActorId = userId,
             OccurredAt = now,
         }, ct);
         await uow.SaveChangesAsync(ct);
         return employees;
+    }
+
+    // ---------------------------------------------------------------- history
+
+    /// <summary>What the audit row of a transfer holds (<c>reasonType</c> is missing in rows before 25/12/2026).</summary>
+    private sealed record TransferRecord(
+        [property: JsonPropertyName("reasonType")] string? ReasonType,
+        [property: JsonPropertyName("reason")] string Reason,
+        [property: JsonPropertyName("cells")] IReadOnlyList<TransferCell> Cells);
+
+    private sealed record TransferCell(
+        [property: JsonPropertyName("kpi")] string Kpi,
+        [property: JsonPropertyName("employee")] Guid Employee,
+        [property: JsonPropertyName("period")] string Period,
+        [property: JsonPropertyName("from")] decimal From,
+        [property: JsonPropertyName("to")] decimal To);
+
+    public async Task<IReadOnlyList<EmployeeTransferHistoryDto>> GetTransferHistoryAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken)
+    {
+        await DepartmentAccessGuard.EnsureDepartmentAccessAsync(uow, permissions, userId, departmentId, cancellationToken);
+        var prefix = $"{departmentId}:{year}:";
+        var rows = await uow.AuditLogs.Query(false).AsNoTracking()
+            .Where(a => a.EntityName == TransferAudit && a.EntityId.StartsWith(prefix) && a.NewValues != null)
+            .OrderByDescending(a => a.OccurredAt)
+            .Take(HistoryLimit)
+            .ToListAsync(cancellationToken);
+        var records = rows.Select(a => (Row: a, Data: JsonSerializer.Deserialize<TransferRecord>(a.NewValues!)!)).ToList();
+        var codes = records.SelectMany(r => r.Data.Cells).Select(c => c.Kpi).Distinct().ToList();
+        var ids = records.SelectMany(r => r.Data.Cells).Select(c => c.Employee).Distinct().ToList();
+        var kpis = await uow.KpiDefinitions.Query(false).AsNoTracking()
+            .Where(k => codes.Contains(k.Code)).ToDictionaryAsync(k => k.Code, k => (k.Name, k.Unit), cancellationToken);
+        var names = await uow.Employees.Query(false).AsNoTracking()
+            .Where(e => ids.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => (e.EmployeeCode, e.FullName), cancellationToken);
+        var actors = rows.Select(a => a.ActorId).Distinct().ToList();
+        var by = await uow.Repository<Account>().Query(false).AsNoTracking()
+            .Where(a => actors.Contains(a.Id)).Select(a => new { a.Id, a.Employee.FullName }).ToDictionaryAsync(a => a.Id, a => a.FullName, cancellationToken);
+        return records.Select(r => new EmployeeTransferHistoryDto(
+            r.Row.OccurredAt,
+            r.Row.ActorId is { } actor ? by.GetValueOrDefault(actor) : null,
+            Guid.Parse(r.Row.EntityId[prefix.Length..]),
+            r.Data.ReasonType,
+            r.Data.Reason,
+            r.Data.Cells.Where(c => names.ContainsKey(c.Employee)).Select(c => new EmployeeTransferHistoryCellDto(
+                c.Kpi, kpis.GetValueOrDefault(c.Kpi).Name ?? c.Kpi, kpis.GetValueOrDefault(c.Kpi).Unit ?? string.Empty,
+                c.Employee, names[c.Employee].EmployeeCode, names[c.Employee].FullName, c.Period, c.From, c.To)).ToList())).ToList();
+    }
+
+    // ---------------------------------------------------------------- a receiver without the KPI
+
+    /// <summary>
+    /// Rows of 0 for someone who receives a KPI for the first time: the year (under their team when it has one), the
+    /// quarters from the first month that moves and their months. Quarters before that stay without a target.
+    /// </summary>
+    private async Task CreateReceiverAsync(Edit e, KpiDefinition kpi, Guid employeeId, int fromQuarter, CancellationToken ct)
+    {
+        var m = e.Model;
+        var version = 1 + (await uow.TargetAssignments.Query(false)
+            .Where(t => t.EmployeeId == employeeId && t.KpiDefinitionId == kpi.Id)
+            .MaxAsync(t => (int?)t.Version, ct) ?? 0);
+
+        async Task<TargetAssignment> AddAsync(TargetAssignment parent, EvaluationPeriod period, TargetSplitDimension split)
+        {
+            var row = new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                ParentAssignmentId = parent.Id,
+                EmployeeId = employeeId,
+                KpiDefinitionId = kpi.Id,
+                EvaluationPeriodId = period.Id,
+                SplitDimension = split,
+                TargetValue = 0m,
+                Status = TargetAssignmentStatus.Active,
+                Version = version,
+                CreatedAt = e.Now,
+                UpdatedAt = e.Now,
+                AssignedAt = e.Now,
+                ApprovedAt = e.Now,
+                EffectiveFrom = period.StartDate,
+                ChangeReason = e.Reason,
+            };
+            await uow.TargetAssignments.AddAsync(row, ct);
+            m.Remember(row);
+            return row;
+        }
+
+        var team = m.TeamYear(e.DeptYear, m.Employees.First(x => x.Id == employeeId).DepartmentId);
+        var year = await AddAsync(team ?? e.DeptYear, m.YearPeriod, TargetSplitDimension.Org);
+        foreach (var q in Enumerable.Range(fromQuarter, 4 - fromQuarter))
+        {
+            var quarter = await AddAsync(year, m.Quarters[q], TargetSplitDimension.Period);
+            foreach (var month in m.Months.Skip(q * 3).Take(3))
+            {
+                await AddAsync(quarter, month, TargetSplitDimension.Period);
+            }
+        }
     }
 }

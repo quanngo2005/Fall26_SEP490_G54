@@ -1,3 +1,4 @@
+import { isEasier } from '../../target-setup/adjust/outlook';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { concat, last, Observable, of, switchMap, tap } from 'rxjs';
@@ -247,21 +248,34 @@ export class EmployeePlanStore {
     return !this.isSum(kpi) || total === null ? null : total - kpi.department.year;
   }
 
+  /** Employees asked for less than the department on an average or ratio: the branch manager approves that, once sent. */
+  easier(kpi: EmployeePlanKpi): EmployeePlanCell[] {
+    return this.isSum(kpi)
+      ? []
+      : this.assigned(kpi).filter((e) =>
+          isEasier(kpi.direction, e.year.value ?? 0, kpi.department.year),
+        );
+  }
+
   /** Year step done: someone is assigned and, for a SUM KPI, the assigned numbers add up to the department. */
   yearDone(kpi: EmployeePlanKpi): boolean {
     const n = this.assigned(kpi).length;
     if (!this.isSum(kpi)) {
-      return n > 0;
+      return n > 0 && (this.isSent() || !this.easier(kpi).length);
     }
     return (this.gap(kpi) ?? -kpi.department.year) === 0 && (n > 0 || kpi.department.year === 0);
   }
 
-  /** An employee's 4 quarters match their year (SUM adds up, others equal it). */
+  /**
+   * An employee's 4 quarters match their year (SUM adds up, others equal it). Once sent, someone who received the KPI
+   * during the year has no number for the quarters before.
+   */
   quarterRowDone(kpi: EmployeePlanKpi, employeeId: string): boolean {
     const c = this.cell(kpi, employeeId);
     const year = c?.year.value ?? null;
     const q = c?.quarters.map((v) => v.value) ?? [];
-    if (year === null || q.length !== 4 || q.some((v) => v === null)) {
+    const empty = q.filter((v) => v === null).length;
+    if (year === null || q.length !== 4 || empty === 4 || (empty > 0 && !this.isSent())) {
       return false;
     }
     return this.isSum(kpi) ? sumOf(q) === year : q.every((v) => v === year);

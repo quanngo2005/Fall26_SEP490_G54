@@ -6,7 +6,6 @@ import { ApiResponse } from './api-response.model';
 import {
   EmployeeAdjustRow,
   EmployeePeriod,
-  EmployeePeriodCellInput,
   EmployeePlan,
   EmployeePlanCellInput,
   EmployeePlanDraft,
@@ -17,6 +16,8 @@ import {
   EmployeeRevision,
   EmployeeRevisionRowInput,
   EmployeeTransfer,
+  EmployeeTransferHistory,
+  EmployeeTransferReason,
   SaveEmployeeTransferRequest,
 } from './employee-plan.models';
 
@@ -122,6 +123,7 @@ export class EmployeePlanService {
     year: number,
     fromEmployeeId: string | null,
     fromMonth: number | null,
+    reasonType: EmployeeTransferReason | null = null,
   ): Observable<EmployeeTransfer> {
     let params = new HttpParams().set('departmentId', departmentId).set('year', year);
     if (fromEmployeeId) {
@@ -129,6 +131,9 @@ export class EmployeePlanService {
     }
     if (fromMonth) {
       params = params.set('fromMonth', fromMonth);
+    }
+    if (reasonType) {
+      params = params.set('reasonType', reasonType);
     }
     return this.http
       .get<ApiResponse<EmployeeTransfer>>(`${this.url}/employee-plan/transfer`, { params })
@@ -139,6 +144,15 @@ export class EmployeePlanService {
   saveTransfer(request: SaveEmployeeTransferRequest): Observable<EmployeeTransfer> {
     return this.http
       .put<ApiResponse<EmployeeTransfer>>(`${this.url}/employee-plan/transfer`, request)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** The saved transfers of the year, latest first. */
+  transfers(departmentId: string, year: number): Observable<EmployeeTransferHistory[]> {
+    return this.http
+      .get<ApiResponse<EmployeeTransferHistory[]>>(`${this.url}/employee-plan/transfers`, {
+        params: this.scope(departmentId, year),
+      })
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -172,25 +186,6 @@ export class EmployeePlanService {
     return this.http
       .get<ApiResponse<EmployeePeriod>>(`${this.url}/employee-plan/period`, {
         params: this.scope(departmentId, year).set('period', period),
-      })
-      .pipe(map((response) => this.unwrap(response)));
-  }
-
-  /** Moves numbers between employees of an open period; the department total stays the same. */
-  savePeriod(
-    departmentId: string,
-    year: number,
-    period: string,
-    reason: string,
-    cells: EmployeePeriodCellInput[],
-  ): Observable<EmployeePeriod> {
-    return this.http
-      .put<ApiResponse<EmployeePeriod>>(`${this.url}/employee-plan/period`, {
-        departmentId,
-        year,
-        period,
-        reason,
-        cells,
       })
       .pipe(map((response) => this.unwrap(response)));
   }

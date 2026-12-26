@@ -20,6 +20,7 @@ import {
   YearPlan,
   YearPlanSummary,
 } from '../../../core/target-plan.models';
+import { TargetChangeService } from '../../../core/target-change.service';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
@@ -175,6 +176,10 @@ describe('TargetPlanListPageComponent', () => {
       providers: [
         { provide: NotificationService, useValue: { targetChanges } },
         { provide: TargetPlanService, useValue: api },
+        {
+          provide: TargetChangeService,
+          useValue: { received: () => of([{ status: 'PENDING' }, { status: 'APPROVED' }]) },
+        },
         { provide: DepartmentService, useValue: departments },
         {
           provide: EvaluationService,

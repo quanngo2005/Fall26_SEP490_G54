@@ -12,13 +12,15 @@ using Microsoft.EntityFrameworkCore;
 namespace G54.BLL.Services;
 
 /// <summary>
-/// Period detail and mid-year reallocation of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Period detail and
-/// mid-year reallocation"): the DM views the year, a quarter or a month with the employees' targets and actuals, and
-/// moves numbers between employees of a period that has not ended. Department totals and ended periods never change.
+/// The employee targets of a sent year (docs/api/TARGET_ALLOCATION_CONTRACT.md): the DM views the year, a quarter or a
+/// month with targets and actuals, transfers them, changes them, and the BM answers the changes the DM cannot decide.
+/// Department totals and ended periods never change.
 /// </summary>
 public sealed partial class EmployeePeriodService(
-    IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier) : IEmployeePeriodService
+    IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog, INotifier notifier, TimeProvider? time = null) : IEmployeePeriodService
 {
+    private readonly TimeProvider clock = time ?? TimeProvider.System;
+
     private const int MaxReasonLength = 500;
 
     public async Task<EmployeePeriodDto> GetAsync(Guid departmentId, int year, string period, Guid userId, CancellationToken cancellationToken)
@@ -55,9 +57,6 @@ public sealed partial class EmployeePeriodService(
                 return new EmployeePeriodCellDto(
                     e, target, actual, Expected(target, additive, start, end, m.Today), derived, Series(m, kpi, e, scope));
             }).ToList();
-            var sent = employeeIds.Select(e => m.EmpYear(kpi.Id, e)).Where(r => r is not null).ToList();
-            var kpiEditable = editable && sent.Count > 0 && sent.All(r => r!.Status == TargetAssignmentStatus.Active)
-                && (additive || scope.Kind == PeriodKind.Year);
             var deptSeries = Combine(cells.Select(c => c.Series).ToList(), additive);
             var deptChildren = scope.Kind switch
             {
@@ -67,7 +66,7 @@ public sealed partial class EmployeePeriodService(
             };
             kpis.Add(new EmployeePeriodKpiDto(
                 kpi.Id, kpi.Code, kpi.Name, kpi.Unit, kpi.AggregationType.ToEnumString(), kpi.Direction.ToEnumString(),
-                kpi.KpiGroup.Name, kpiEditable,
+                kpi.KpiGroup.Name,
                 Aggregate(cells.Select(c => c.Target), additive),
                 Aggregate(cells.Select(c => c.Actual), additive),
                 Aggregate(cells.Select(c => c.Expected), additive),
@@ -201,7 +200,9 @@ public sealed partial class EmployeePeriodService(
     // ---------------------------------------------------------------- loading
 
     /// <param name="anyStatus">Also employees no longer ACTIVE (a leaver whose targets are transferred).</param>
-    private async Task<PeriodModel> LoadAsync(Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct, bool anyStatus = false)
+    /// <param name="onlyKpi">Just this KPI of the department.</param>
+    private async Task<PeriodModel> LoadAsync(
+        Guid departmentId, int year, Guid userId, bool tracked, CancellationToken ct, bool anyStatus = false, Guid? onlyKpi = null)
     {
         var department = await uow.Departments.Query(false)
             .AsNoTracking()
@@ -232,7 +233,8 @@ public sealed partial class EmployeePeriodService(
                 && t.SplitDimension == TargetSplitDimension.Org
                 && t.EmployeeId == null
                 && t.ParentAssignmentId != null
-                && t.Status != TargetAssignmentStatus.Superseded)
+                && t.Status != TargetAssignmentStatus.Superseded
+                && (onlyKpi == null || t.KpiDefinitionId == onlyKpi))
             .ToListAsync(ct))
             .OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code).ToList();
 
@@ -262,7 +264,7 @@ public sealed partial class EmployeePeriodService(
             eligible[kpiId] = list.Select(e => e.Id).ToHashSet();
         }
 
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var actualFrom = yearPeriod.StartDate;
         var actualTo = today < yearPeriod.EndDate ? today : yearPeriod.EndDate;
         var actuals = await uow.ActualProgresses.Query(false)

@@ -25,4 +25,15 @@ public static class TargetValueRules
             throw new ValidationException($"KPI {kpi.Code} tính theo %: chỉ tiêu tối đa 100.");
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> asks less of an employee than <paramref name="than"/>: lower where more is better,
+    /// higher where less is better. A KPI to be kept on target has no easier side.
+    /// </summary>
+    public static bool IsEasier(KpiDirection direction, decimal value, decimal than) => direction switch
+    {
+        KpiDirection.HigherBetter => value < than,
+        KpiDirection.LowerBetter => value > than,
+        _ => false,
+    };
 }

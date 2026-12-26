@@ -25,7 +25,6 @@ const acc: EmployeePeriodKpi = {
   aggregationType: 'SUM',
   direction: 'HIGHER_BETTER',
   groupName: 'Kinh doanh',
-  editable: true,
   target: 12,
   actual: 3,
   expected: 3.5,
@@ -78,11 +77,6 @@ describe('EmployeePeriodPageComponent', () => {
     Array.from(page.querySelectorAll('button')).find((b) =>
       b.textContent?.includes(text),
     ) as HTMLButtonElement;
-  const type = (input: HTMLInputElement, value: string): void => {
-    input.value = value;
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-  };
 
   function create(data: EmployeePeriod = period()): void {
     api.getPeriod.and.returnValue(of(data));
@@ -107,10 +101,7 @@ describe('EmployeePeriodPageComponent', () => {
   }
 
   beforeEach(() => {
-    api = jasmine.createSpyObj<EmployeePlanService>('EmployeePlanService', [
-      'getPeriod',
-      'savePeriod',
-    ]);
+    api = jasmine.createSpyObj<EmployeePlanService>('EmployeePlanService', ['getPeriod']);
     params = new BehaviorSubject(convertToParamMap({ year: '2026', period: 'm12' }));
   });
 
@@ -142,54 +133,15 @@ describe('EmployeePeriodPageComponent', () => {
     expect(page.querySelector('.kpi')).not.toBeNull();
   });
 
-  it('reassigns: totals must match, a reason is required, then saves', () => {
-    create();
-    api.savePeriod.and.returnValue(of(period()));
-    button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
-    type(cells[0], '3');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain(
-      'tổng chỉ tiêu mới phải bằng 12',
-    );
-
-    type(cells[1], '9');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('Nhập lý do');
-
-    type(page.querySelector<HTMLInputElement>('input.reason')!, 'Bình nghỉ phép');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(api.savePeriod).toHaveBeenCalledWith('d1', 2026, 'M12', 'Bình nghỉ phép', [
-      { kpiId: 'k1', employeeId: 'e1', value: 3 },
-      { kpiId: 'k1', employeeId: 'e2', value: 9 },
-    ]);
-    expect(page.querySelector('.message')?.textContent).toContain('Đã lưu điều chỉnh 2 ô');
-  });
-
-  it('marks a cell that is not a number and shows no total until it is right', () => {
+  it('adjusts a period that has not ended on its own page, from its first month', () => {
     create();
     button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
-
-    type(cells[0], 'abc');
-    fixture.detectChanges();
-    expect(cells[0].getAttribute('aria-invalid')).toBe('true');
-    expect(cells[1].getAttribute('aria-invalid')).toBeNull();
-    expect(page.querySelector('.people')?.textContent).toContain('— / 12');
-
-    type(cells[0], '3');
-    type(cells[1], '9');
-    fixture.detectChanges();
-    expect(cells[0].getAttribute('aria-invalid')).toBeNull();
-    expect(page.querySelector('.people')?.textContent).toContain('12 / 12');
+    expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'adjust'], {
+      queryParams: { month: 12 },
+    });
   });
 
-  it('shows rounded money with its unit in words and keeps the full number to edit', () => {
+  it('shows rounded money with its unit in words', () => {
     create(
       period({
         kpis: [
@@ -205,29 +157,6 @@ describe('EmployeePeriodPageComponent', () => {
     );
     expect(page.querySelector('.kpi')?.textContent).toContain('12.346');
     expect(page.querySelector('.kpi')?.textContent).toContain('triệu đồng');
-
-    button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    expect(page.querySelector<HTMLInputElement>('input.cell')?.value).toBe('12.345,6');
-  });
-
-  it('shows the API error when saving fails', () => {
-    create();
-    api.savePeriod.and.returnValue(
-      throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Kỳ đã khoá.' } })),
-    );
-    button('Điều chỉnh giao chỉ tiêu').click();
-    fixture.detectChanges();
-    const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
-    type(cells[0], '5');
-    type(cells[1], '7');
-    type(page.querySelector<HTMLInputElement>('input.reason')!, 'Lý do');
-    button('Lưu điều chỉnh').click();
-    fixture.detectChanges();
-    expect(page.querySelector('.field-error')?.textContent).toContain('Kỳ đã khoá.');
-    button('Huỷ').click();
-    fixture.detectChanges();
-    expect(page.querySelector('input.cell')).toBeNull();
   });
 
   it('shows an ended period as results only', () => {

@@ -1,0 +1,11 @@
+.tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 820px) {
+  .tools {
+    margin-left: 0;
+  }
+}

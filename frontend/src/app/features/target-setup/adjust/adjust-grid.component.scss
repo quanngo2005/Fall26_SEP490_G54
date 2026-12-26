@@ -1,0 +1,152 @@
+/* Same table as the plan steps: 30px rows, tinted columns where numbers are typed, one line of groups. */
+:host {
+  display: block;
+  min-width: 0;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-bottom: 1px solid #edf0f4;
+  background: #fff;
+  text-align: right;
+  white-space: nowrap;
+}
+.start {
+  text-align: left;
+}
+thead th {
+  height: 26px;
+  border-bottom-color: #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  &:is([data-tint='edit'], [data-tint='near']) {
+    background: #eaf0fd;
+    color: #1e3a8a;
+  }
+  &[data-tint='extra'] {
+    background: #efe9fd;
+    color: #6d28d9;
+  }
+}
+.groups th {
+  height: 24px;
+  border-bottom-color: transparent;
+  &.named {
+    border-bottom-color: #cbd5e1;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: center;
+  }
+}
+tbody th {
+  font-weight: 400;
+}
+/* the name stays in sight when the table scrolls */
+tr > .start:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.kpi {
+  > td[data-tint='edit'] {
+    background: #f1f4f8;
+  }
+  > td[data-tint='extra'] {
+    background: #f8f5ff;
+  }
+}
+.is-open > th {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+.out > * {
+  background: #fffaf5;
+}
+.actions td {
+  height: 36px;
+  padding-left: 34px;
+  text-align: left;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  > * {
+    flex: none;
+  }
+  > b {
+    font-weight: 400;
+    .is-open & {
+      font-weight: 700;
+    }
+  }
+  > small {
+    flex: 0 1 auto;
+    overflow: hidden;
+    color: #64748b;
+    font-size: 11.5px;
+    text-overflow: ellipsis;
+  }
+}
+tr:not(.kpi) .name {
+  padding-left: 26px;
+}
+.flat {
+  .kpi :is(td, b) {
+    font-weight: 700;
+  }
+  tr:not(.kpi) .name {
+    padding-left: 0;
+  }
+}
+.toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  i {
+    width: 6px;
+    height: 6px;
+    border: solid #64748b;
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(-45deg);
+    &.down {
+      transform: translateY(-2px) rotate(45deg);
+    }
+  }
+}
+input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #2563eb;
+}
+:is(.toggle, input):focus-visible {
+  outline: 2px solid #2563eb;
+}
+@media (max-width: 768px) {
+  tr > .start:first-child {
+    position: static;
+  }
+}

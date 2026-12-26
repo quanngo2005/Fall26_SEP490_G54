@@ -1,294 +1,205 @@
-@let text = localization.employeePlan.transfer;
+@let t = localization.employeePlan;
+@let tp = localization.targetPlan;
+@let data = store.data();
 <div class="workspace-layout">
   <app-sidebar />
   <div class="workspace-main">
     <app-header />
     <main class="workspace-content">
       <div class="page-toolbar">
-        <div class="page-heading">
-          <p class="breadcrumb">{{text.breadcrumb.replace('{year}', '' + year)}}</p>
-          <h1>{{text.title.replace('{year}', '' + year)}}</h1>
-          <p class="subtitle">{{text.subtitle}}</p>
+        <nav class="breadcrumb" [attr.aria-label]="tp.list.breadcrumbAria">
+          <button type="button" class="crumb" (click)="backToList()">{{t.list.title}}</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" class="crumb" (click)="back()">{{year}}</button>
+          <span aria-hidden="true">/</span>
+          <h1 aria-current="page">{{labels.title}}</h1>
+          <span>{{department()?.name}}</span>
+        </nav>
+        <div class="heading-row">
+          <button type="button" class="tb" (click)="openHistory()">
+            <app-action-icon name="history" />
+            {{labels.history.button}}
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            [disabled]="!canSave()"
+            (click)="save()"
+          >
+            <app-action-icon name="transfer" />
+            {{saving() ? labels.saving : labels.save}}
+          </button>
         </div>
-        <button type="button" class="button button-secondary" (click)="back()">
-          {{text.back}}
-        </button>
       </div>
-
-      @if (message(); as m) {
-        <p class="message" role="alert">{{m}}</p>
-      }
 
       @if (failed()) {
         <div class="state-card state-error" role="alert">
-          <p>{{failure() ?? text.loadFailed}}</p>
-          <button
-            type="button"
-            class="button button-secondary"
-            (click)="load(data()?.fromEmployeeId ?? null, data()?.fromMonth ?? null)"
-          >
-            {{localization.targetPlan.retry}}
+          <p>{{failure() ?? labels.loadFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="reload({})">
+            {{tp.retry}}
           </button>
         </div>
-      } @else if (data(); as d) {
-        <section class="card">
-          <h2>{{text.pickTitle}}</h2>
-          <div class="pickers">
-            <label>
-              {{text.from}}
-              <select
-                class="input"
-                [disabled]="loading()"
-                (change)="pickEmployee($any($event.target).value)"
-              >
-                <option value="" [selected]="!d.fromEmployeeId">{{text.fromPlaceholder}}</option>
-                @for (e of d.employees; track e.id) {
-                  <option [value]="e.id" [selected]="e.id === d.fromEmployeeId">
-                    {{employeeName(e.id)}}
-                  </option>
-                }
-              </select>
-            </label>
-            <label>
-              {{text.fromMonth}}
-              <select
-                class="input"
-                [disabled]="loading()"
-                (change)="pickMonth($any($event.target).value)"
-              >
-                @for (m of d.openMonths; track m.index) {
-                  <option [value]="m.index" [selected]="m.index === d.fromMonth">
-                    {{text.month.replace('{n}', '' + m.index).replace('{year}', '' + year)}}
-                  </option>
-                }
-              </select>
-            </label>
-          </div>
-
-          @if (d.fromEmployeeId) {
-            <fieldset>
-              <legend>{{text.kpis}}</legend>
-              @for (k of movable(); track k.kpiId) {
-                <label class="check">
-                  <input
-                    type="checkbox"
-                    [checked]="kpiIds().has(k.kpiId)"
-                    (change)="toggleKpi(k.kpiId)"
-                  />
-                  {{k.code}} · {{k.name}}
-                </label>
-              } @empty {
-                <p class="muted">{{text.nothing}}</p>
-              }
-              @if (notMoved(); as codes) {
-                <p class="muted">{{text.notMoved.replace('{kpis}', codes)}}</p>
-              }
-            </fieldset>
-            @if (chosen().length) {
-              <fieldset>
-                <legend>{{text.receivers}}</legend>
-                @for (e of candidates(); track e.id) {
-                  <label class="check">
-                    <input
-                      type="checkbox"
-                      [checked]="isReceiver(e.id)"
-                      (change)="toggleReceiver(e.id)"
-                    />
-                    {{e.code}} · {{e.name}}
-                  </label>
-                } @empty {
-                  <p class="muted">{{text.noReceivers}}</p>
-                }
-              </fieldset>
-            }
-            @if (hasSecondary()) {
-              <fieldset>
-                <legend>{{text.secondary}}</legend>
-                <label class="check">
-                  <input
-                    type="radio"
-                    name="secondary"
-                    [checked]="secondaryMode() === 'MOVE'"
-                    (change)="secondaryMode.set('MOVE')"
-                  />
-                  {{text.secondaryMove}}
-                </label>
-                <label class="check">
-                  <input
-                    type="radio"
-                    name="secondary"
-                    [checked]="secondaryMode() === 'DROP'"
-                    (change)="secondaryMode.set('DROP')"
-                  />
-                  {{text.secondaryDrop}}
-                </label>
-              </fieldset>
-            }
+      } @else if (data) {
+        <app-reason-bar
+          [label]="labels.reasonAria"
+          [reasons]="reasons()"
+          [noteLabel]="labels.note"
+          [notePlaceholder]="labels.notePlaceholder"
+          [picked]="data.reasonType"
+          [(note)]="reason"
+          [attr.aria-busy]="loading()"
+          (pickedChange)="reload({ reason: $any($event) })"
+        >
+          <app-ui-select
+            class="person"
+            [prefix]="labels.from"
+            [ariaLabel]="labels.from"
+            [placeholder]="labels.fromPlaceholder"
+            [options]="people()"
+            [value]="data.fromEmployeeId ?? ''"
+            (valueChange)="reload({ employee: $event })"
+          />
+          @if (monthOptions().length) {
+            <app-ui-select
+              [prefix]="labels.fromMonth"
+              [ariaLabel]="labels.fromMonth"
+              [options]="monthOptions()"
+              [value]="'' + data.fromMonth"
+              (valueChange)="reload({ month: $event })"
+            />
           }
-        </section>
+        </app-reason-bar>
 
-        @if (receiverIds().length) {
-          @for (k of chosen(); track k.kpiId) {
-            @let kt = totals()[k.kpiId];
-            @let people = takers(k.receivers);
-            <section class="card">
-              <div class="card-head">
-                <h2>{{k.code}} · {{k.name}}</h2>
-                <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
-                <button type="button" class="button button-secondary" (click)="suggest(k)">
-                  <app-action-icon name="suggest" />
-                  {{text.byShare}}
-                </button>
-                <button type="button" class="button button-secondary" (click)="suggest(k, 'even')">
-                  <app-action-icon name="suggest" />
-                  {{text.even}}
-                </button>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{{text.colMonth}}</th>
-                      <th scope="col" class="num">{{text.colFrom}}</th>
-                      <th scope="col" class="num">{{text.colMoves}}</th>
-                      @for (r of people; track r.employeeId) {
-                        <th scope="col" class="num">{{employeeName(r.employeeId)}}</th>
-                      }
-                      <th scope="col" class="num">{{text.colTotal}}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (m of d.months; track m.index; let i = $index) {
-                      <tr [attr.data-ok]="kt[i].ok">
-                        <th scope="row">
-                          {{text.month.replace('{n}', '' + m.index).replace('{year}', '' + year)}}
-                          @if (m.state === 'CURRENT') {
-                            <small class="muted">{{text.running}}</small>
-                          }
-                        </th>
-                        <td class="num">
-                          {{format(k.current[i], k.unit)}} →
-                          <b>{{format(k.keeps[i], k.unit)}}</b>
-                          @if (m.state === 'CURRENT') {
-                            <small class="muted">
-                              {{text.achieved.replace('{value}', format(k.achieved[i], k.unit))}}
-                            </small>
-                          }
-                        </td>
-                        <td class="num">{{format(k.transfer[i], k.unit)}}</td>
-                        @for (r of people; track r.employeeId) {
-                          @let v = value(k.kpiId, r.employeeId, i);
-                          <td class="num">
-                            <input
-                              class="input"
-                              inputmode="decimal"
-                              [value]="raw(v, k.unit)"
-                              [attr.aria-label]="employeeName(r.employeeId) + ' ' + m.code"
-                              (change)="setValue(k, r.employeeId, i, $any($event.target))"
-                            />
-                            <small class="muted">
-                              {{format(r.current[i], k.unit)}} →
-                              {{format(r.current[i] + v, k.unit)}}
-                            </small>
-                          </td>
-                        }
-                        <td class="num total">
-                          {{kt[i].ok
-                              ? '✓ ' + format(kt[i].sum, k.unit)
-                              : '✗ ' + raw(kt[i].sum, k.unit) + ' / ' + raw(k.transfer[i], k.unit)}}
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-
-              @if (k.secondary && secondaryMode() === 'MOVE') {
-                @let st = totals()[k.kpiId + '*'];
-                @let sp = takers(k.secondaryReceivers);
-                <h3>{{text.secondaryTitle}}</h3>
-                <div class="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">{{text.colQuarter}}</th>
-                        <th scope="col" class="num">{{text.colMoves}}</th>
-                        @for (r of sp; track r.employeeId) {
-                          <th scope="col" class="num">{{employeeName(r.employeeId)}}</th>
-                        }
-                        <th scope="col" class="num">{{text.colTotal}}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (q of d.quarters; track q.index; let i = $index) {
-                        <tr [attr.data-ok]="st[i].ok">
-                          <th scope="row">{{quarterName(q.index)}}</th>
-                          <td class="num">{{format(k.secondary[i], k.unit)}}</td>
-                          @for (r of sp; track r.employeeId) {
-                            <td class="num">
-                              <input
-                                class="input"
-                                inputmode="decimal"
-                                [value]="raw(value(k.kpiId, r.employeeId, i, true), k.unit)"
-                                [attr.aria-label]="
-                                  employeeName(r.employeeId) + ' ' + quarterName(q.index)
-                                "
-                                (change)="setValue(k, r.employeeId, i, $any($event.target), true)"
-                              />
-                            </td>
-                          }
-                          <td class="num total">
-                            {{st[i].ok
-                                ? '✓ ' + format(st[i].sum, k.unit)
-                                : '✗ ' +
-                                  raw(st[i].sum, k.unit) +
-                                  ' / ' +
-                                  raw(k.secondary[i], k.unit)}}
-                          </td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              }
-            </section>
-          }
-
-          <section class="card">
-            <label class="reason">
-              {{text.reason}}
-              <textarea
-                class="input"
-                rows="2"
-                maxlength="500"
-                [value]="reason()"
-                (input)="reason.set($any($event.target).value)"
-              ></textarea>
-            </label>
-            <div class="actions">
-              @if (blockers()) {
-                <span class="muted">{{text.blocked.replace('{n}', '' + blockers())}}</span>
-              } @else if (!reason().trim()) {
-                <span class="muted">{{text.reasonRequired}}</span>
-              }
-              <button
-                type="button"
-                class="button button-primary"
-                [disabled]="!canSave()"
-                (click)="save()"
-              >
-                <app-action-icon name="transfer" />
-                {{saving() ? text.saving : text.save}}
-              </button>
-            </div>
-          </section>
+        @if (message(); as m) {
+          <p class="message" role="alert">{{m}}</p>
         }
-      } @else if (loading()) {
+
+        @if (!data.fromEmployeeId) {
+          <p class="state-card">{{labels.pickFirst}}</p>
+        } @else if (!data.months.length) {
+          <p class="state-card">{{labels.noMonths.replace('{year}', '' + year)}}</p>
+        } @else if (!store.kpis().length) {
+          <p class="state-card">{{labels.nothing}}</p>
+        } @else {
+          @if (cards(); as c) {
+            <app-transfer-people [from]="c.from" [to]="c.to" />
+          }
+          <app-transfer-tools
+            [counts]="counts()"
+            [quarter]="quarter()"
+            [secondary]="store.hasSecondary() ? secondaryShown() : null"
+            [canUndo]="store.canUndo()"
+            [(query)]="query"
+            [(filter)]="filter"
+            [(scope)]="scope"
+            (suggest)="store.share('speed')"
+            (clear)="store.share('clear')"
+            (undo)="store.undo()"
+            (toggleSecondary)="secondaryShown.set(!secondaryShown())"
+          />
+          <app-adjust-sheet
+            icon="kpi"
+            [heading]="tp.progress.primary"
+            [note]="
+              counts().picked
+                ? labels.primaryCount.replace('{n}', '' + counts().picked)
+                : labels.pickKpi
+            "
+            [legend]="legend()"
+          >
+            @if (shownMonths().length > columns().length) {
+              <app-ui-select
+                tools
+                [prefix]="labels.showMonth"
+                [ariaLabel]="labels.showMonth"
+                [options]="shownMonths()"
+                [value]="shownMonth()"
+                (valueChange)="shownMonth.set($event)"
+              />
+            }
+            <app-adjust-grid
+              [caption]="tp.progress.primary"
+              [columns]="primaryColumns()"
+              [rows]="primaryRows()"
+              (toggleRow)="toggleRow($event)"
+              (checkRow)="toggleKpi($event)"
+              (edit)="edit($event)"
+            >
+              <ng-template #actions let-row>
+                @if (kpiOf(row); as kpi) {
+                  <button type="button" class="act" (click)="store.share('speed', kpi)">
+                    <app-action-icon name="suggest" />
+                    {{labels.suggest}}
+                  </button>
+                  <button type="button" class="act" (click)="store.share('even', kpi)">
+                    <app-action-icon name="transfer" />
+                    {{labels.even}}
+                  </button>
+                  <button type="button" class="act" (click)="store.share('clear', kpi)">
+                    <app-action-icon name="delete" />
+                    {{labels.clear}}
+                  </button>
+                }
+              </ng-template>
+            </app-adjust-grid>
+            @if (!primaryRows().length) {
+              <p class="none">{{labels.noMatch}}</p>
+            }
+          </app-adjust-sheet>
+          @if (store.hasSecondary() && secondaryShown()) {
+            <app-adjust-sheet
+              icon="layers"
+              [heading]="tp.progress.secondary"
+              [note]="quarters().length > 1 ? '' : (quarters()[0]?.label ?? '')"
+            >
+              <ng-container tools>
+                @if (quarters().length > 1) {
+                  <app-ui-select
+                    [ariaLabel]="tp.progress.scopeAria"
+                    [options]="quarters()"
+                    [value]="'' + secondaryQuarter()"
+                    (valueChange)="shownQuarter.set($event)"
+                  />
+                }
+                <div class="segments" role="radiogroup" [attr.aria-label]="tp.progress.secondary">
+                  @for (m of $any(['MOVE', 'DROP']); track m) {
+                    <button
+                      type="button"
+                      role="radio"
+                      [class.on]="store.secondaryMode() === m"
+                      [attr.aria-checked]="store.secondaryMode() === m"
+                      (click)="store.secondaryMode.set(m)"
+                    >
+                      <app-action-icon [name]="m === 'MOVE' ? 'transfer' : 'delete'" />
+                      {{m === 'MOVE' ? labels.secondaryMove : labels.secondaryDrop}}
+                    </button>
+                  }
+                </div>
+              </ng-container>
+              <app-adjust-grid
+                [caption]="tp.progress.secondary"
+                [columns]="secondaryColumns()"
+                [rows]="secondaryRows()"
+                (edit)="edit($event, secondaryQuarter())"
+              />
+            </app-adjust-sheet>
+          }
+        }
+      } @else {
         <div class="state-card" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          <p>{{text.loading}}</p>
+          <p>{{labels.loading}}</p>
         </div>
       }
     </main>
   </div>
 </div>
+@if (historyOpen()) {
+  <app-transfer-history
+    [year]="year"
+    [entries]="history()"
+    [failed]="historyFailed()"
+    (closed)="historyOpen.set(false)"
+    (retry)="openHistory()"
+  />
+}

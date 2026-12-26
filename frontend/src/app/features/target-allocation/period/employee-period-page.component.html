@@ -40,19 +40,17 @@
               }
             </nav>
             <h1>
-              {{(editing() ? t.title.edit : ended() ? t.title.ended : t.title.view)
+              {{(ended() ? t.title.ended : t.title.view)
                   .replace('{period}', pname)
                   .replace('{dept}', d.departmentName)}}
             </h1>
             <p class="sub">
-              {{editing()
-                  ? t.sub.edit.replace('{period}', pname)
-                  : t.sub[d.period.state]
-                      .replace('{from}', date(d.period.startDate))
-                      .replace('{to}', date(d.period.endDate))
-                      .replace('{day}', '' + c.day)
-                      .replace('{days}', '' + c.days)
-                      .replace('{left}', '' + c.left)}}
+              {{t.sub[d.period.state]
+                  .replace('{from}', date(d.period.startDate))
+                  .replace('{to}', date(d.period.endDate))
+                  .replace('{day}', '' + c.day)
+                  .replace('{days}', '' + c.days)
+                  .replace('{left}', '' + c.left)}}
             </p>
           </div>
         </div>
@@ -68,7 +66,6 @@
               [class.is-current]="p.current"
               [attr.data-state]="p.state"
               [attr.aria-current]="p.current ? 'page' : null"
-              [disabled]="editing()"
               (click)="go(p.code)"
             >
               <i aria-hidden="true">{{p.state === 'ENDED' ? '✓' : ''}}</i>
@@ -81,32 +78,18 @@
         </nav>
 
         <section class="strip">
-          @if (editing()) {
-            @let s = editSummary();
-            <b>{{t.strip.editTitle}}</b>
-            <span class="chip" data-tone="warn"
-              >{{t.strip.changed}} <b>{{s.changed}}</b></span
+          <b>{{(ended() ? t.strip.endedTitle : t.strip.title).replace('{period}', pname)}}</b>
+          @for (f of filters(); track f) {
+            <button
+              type="button"
+              class="chip"
+              [attr.data-tone]="f === 'ALL' ? null : tone(f)"
+              [class.is-on]="filter() === f"
+              [attr.aria-pressed]="filter() === f"
+              (click)="filter.set(f)"
             >
-            <span class="chip" [attr.data-tone]="s.balanced === s.editable ? 'ok' : 'err'"
-              >{{t.strip.balanced}} <b>{{s.balanced}}/{{s.editable}}</b></span
-            >
-            <span class="chip" data-tone="info"
-              >{{t.strip.people}} <b>{{s.people}}</b></span
-            >
-          } @else {
-            <b>{{(ended() ? t.strip.endedTitle : t.strip.title).replace('{period}', pname)}}</b>
-            @for (f of filters(); track f) {
-              <button
-                type="button"
-                class="chip"
-                [attr.data-tone]="f === 'ALL' ? null : tone(f)"
-                [class.is-on]="filter() === f"
-                [attr.aria-pressed]="filter() === f"
-                (click)="filter.set(f)"
-              >
-                {{f === 'ALL' ? t.strip.all : t.status[f]}} <b>{{counts()[f]}}</b>
-              </button>
-            }
+              {{f === 'ALL' ? t.strip.all : t.status[f]}} <b>{{counts()[f]}}</b>
+            </button>
           }
           <span class="grow"></span>
           <span class="standard">
@@ -124,24 +107,7 @@
         </section>
 
         <dl class="glossary" [attr.aria-label]="t.glossaryAria">
-          @if (editing()) {
-            @for (
-              g of [
-                t.terms.now,
-                t.terms.next,
-                t.terms.delta,
-                t.terms.balance,
-                t.terms.pctNext,
-                t.terms.scope,
-              ];
-              track g.term
-            ) {
-              <div>
-                <dt>{{g.term}}</dt>
-                <dd>{{g.def.replace('{period}', pname)}}</dd>
-              </div>
-            }
-          } @else if (ended()) {
+          @if (ended()) {
             @for (
               g of [t.terms.target, t.terms.actualEnded, t.terms.pctEnded, t.terms.missing];
               track g.term
@@ -195,9 +161,6 @@
         @if (d.lockedReason && !ended()) {
           <p class="message" data-kind="error">{{d.lockedReason}}</p>
         }
-        @if (notice(); as n) {
-          <p class="message" role="status">{{n}}</p>
-        }
 
         <div class="table-wrap kpi-table">
           <table>
@@ -237,9 +200,6 @@
                         <i class="arrow" [class.down]="open" aria-hidden="true"></i>
                         <code>{{k.code}}</code>
                         <span>{{k.name}}</span>
-                        @if (editing() && balance().get(k.kpiId); as b) {
-                          <span class="dot" [attr.data-tone]="b.ok ? 'ok' : 'err'"></span>
-                        }
                       </button>
                     </th>
                     <td>{{unitLabel(k)}}</td>
@@ -274,17 +234,8 @@
                         @if (chart(); as ch) {
                           <app-employee-period-chart [model]="ch" />
                         }
-                        <p
-                          class="note"
-                          [attr.data-tone]="
-                            editing() ? (balance().get(k.kpiId)?.ok === false ? 'err' : 'ok') : null
-                          "
-                        >
-                          @if (editing()) {
-                            {{t.note.edit
-                                .replace('{sum}', newTotal(k))
-                                .replace('{total}', exact(k.target, k))}}
-                          } @else if (ended()) {
+                        <p class="note">
+                          @if (ended()) {
                             {{t.note.ended.replace('{date}', date(d.period.endDate))}}
                             {{t.note.sort}}
                           } @else {
@@ -300,53 +251,42 @@
                             {{t.note.notTracked}}
                           }
                         </p>
-                        @let edit = editing() && k.editable;
                         <div class="table-wrap">
                           <table class="people">
                             <thead>
                               <tr>
                                 <th scope="col">{{t.col.employee}}</th>
-                                @if (edit) {
-                                  <th scope="col" class="nr">{{t.col.now}}</th>
-                                  <th scope="col" class="nr editable">{{t.col.next}}</th>
-                                  <th scope="col" class="nr">{{t.col.delta}}</th>
-                                } @else {
-                                  <th scope="col" class="nr">
-                                    {{t.col.target.replace('{period}', shortName(d.period.code))}}
-                                  </th>
-                                }
+                                <th scope="col" class="nr">
+                                  {{t.col.target.replace('{period}', shortName(d.period.code))}}
+                                </th>
                                 <th scope="col" class="nr">
                                   {{ended() ? t.col.actualEnded : t.col.actual}}
                                 </th>
-                                <th scope="col" class="nr">
-                                  {{edit ? t.col.pctNext : t.col.pct}}
-                                </th>
+                                <th scope="col" class="nr">{{t.col.pct}}</th>
                                 @if (ended()) {
                                   <th scope="col" class="nr">{{t.col.missing}}</th>
                                 } @else {
                                   <th scope="col" class="nr">{{t.col.gap}}</th>
                                 }
-                                @if (!edit) {
-                                  @for (col of childColumns(); track col.code) {
-                                    <th scope="col" class="nr">
-                                      <button type="button" class="link" (click)="go(col.code)">
-                                        {{shortName(col.code)}}
-                                      </button>
-                                    </th>
-                                  }
-                                  @if (level() === 'M' && !ended()) {
-                                    <th scope="col" class="nr">{{t.col.left}}</th>
-                                  }
+                                @for (col of childColumns(); track col.code) {
+                                  <th scope="col" class="nr">
+                                    <button type="button" class="link" (click)="go(col.code)">
+                                      {{shortName(col.code)}}
+                                    </button>
+                                  </th>
+                                }
+                                @if (level() === 'M' && !ended()) {
+                                  <th scope="col" class="nr">{{t.col.left}}</th>
                                 }
                                 <th scope="col" class="nr">
-                                  {{edit ? t.col.statusNext : ended() ? t.col.result : t.col.status}}
+                                  {{ended() ? t.col.result : t.col.status}}
                                 </th>
                               </tr>
                             </thead>
                             <tbody>
                               @for (p of people(); track p.cell.employeeId) {
-                                @let pr = edit ? p.nextProgress : p.progress;
-                                <tr [class.changed]="edit && p.changed">
+                                @let pr = p.progress;
+                                <tr>
                                   <th scope="row">
                                     <b>{{p.person?.name ?? p.cell.employeeId}}</b>
                                     <small
@@ -354,39 +294,7 @@
                                       {{p.person?.teamName ?? p.person?.jobPositionName ?? ''}}</small
                                     >
                                   </th>
-                                  @if (edit) {
-                                    <td class="nr">{{show(p.cell.target, k)}}</td>
-                                    <td class="nr editable">
-                                      <input
-                                        class="cell"
-                                        [attr.aria-invalid]="p.invalid || null"
-                                        inputmode="decimal"
-                                        [value]="draftText(k, p.cell.employeeId, p.cell.target)"
-                                        [attr.aria-label]="
-                                          t.cellAria
-                                            .replace('{name}', p.person?.name ?? '')
-                                            .replace('{kpi}', k.code)
-                                        "
-                                        (input)="
-                                          setDraft(k, p.cell.employeeId, $any($event.target).value)
-                                        "
-                                      />
-                                    </td>
-                                    <td
-                                      class="nr"
-                                      [attr.data-tone]="
-                                        p.changed
-                                          ? (p.next ?? 0) > (p.cell.target ?? 0)
-                                            ? 'ok'
-                                            : 'err'
-                                          : null
-                                      "
-                                    >
-                                      {{delta(p.next, p.cell.target, k)}}
-                                    </td>
-                                  } @else {
-                                    <td class="nr">{{show(p.cell.target, k)}}</td>
-                                  }
+                                  <td class="nr">{{show(p.cell.target, k)}}</td>
                                   <td class="nr">{{show(p.cell.actual, k)}}</td>
                                   <td class="nr strong" [attr.data-tone]="tone(pr.status)">
                                     {{pct(pr.pct)}}
@@ -404,17 +312,15 @@
                                       {{gapText(pr.gap)}}
                                     </td>
                                   }
-                                  @if (!edit) {
-                                    @for (ch of p.children; track ch.code) {
-                                      <td class="nr" [class.running]="ch.running">
-                                        {{show(ch.actual, k)}}/{{show(ch.target, k)}}
-                                      </td>
-                                    }
-                                    @if (level() === 'M' && !ended()) {
-                                      <td class="nr">
-                                        {{show(max0((p.cell.target ?? 0) - (p.cell.actual ?? 0)), k)}}
-                                      </td>
-                                    }
+                                  @for (ch of p.children; track ch.code) {
+                                    <td class="nr" [class.running]="ch.running">
+                                      {{show(ch.actual, k)}}/{{show(ch.target, k)}}
+                                    </td>
+                                  }
+                                  @if (level() === 'M' && !ended()) {
+                                    <td class="nr">
+                                      {{show(max0((p.cell.target ?? 0) - (p.cell.actual ?? 0)), k)}}
+                                    </td>
                                   }
                                   <td class="nr">
                                     <span class="badge" [attr.data-tone]="tone(pr.status)">{{t.status[pr.status]}}</span>
@@ -426,20 +332,9 @@
                               @let op = openProgress();
                               <tr>
                                 <th scope="row">
-                                  {{edit
-                                      ? t.totalEdit
-                                      : t.total.replace('{n}', '' + people().length)}}
+                                  {{t.total.replace('{n}', '' + people().length)}}
                                 </th>
-                                @if (edit) {
-                                  @let b = balance().get(k.kpiId);
-                                  <td class="nr">{{show(k.target, k)}}</td>
-                                  <td class="nr" [attr.data-tone]="b?.ok === false ? 'err' : 'ok'">
-                                    {{newTotal(k)}} / {{exact(k.target, k)}}
-                                  </td>
-                                  <td class="nr"></td>
-                                } @else {
-                                  <td class="nr">{{show(k.target, k)}}</td>
-                                }
+                                <td class="nr">{{show(k.target, k)}}</td>
                                 <td class="nr">{{show(k.actual, k)}}</td>
                                 <td class="nr">{{pct(op?.pct ?? null)}}</td>
                                 <td class="nr">
@@ -447,18 +342,16 @@
                                       ? show(max0((k.target ?? 0) - (k.actual ?? 0)), k)
                                       : gapText(op?.gap ?? null)}}
                                 </td>
-                                @if (!edit) {
-                                  @for (col of childColumns(); track col.code; let i = $index) {
-                                    @let point = k.children[i];
-                                    <td class="nr">
-                                      {{show(point?.actual ?? null, k)}}/{{show(point?.target ?? null, k)}}
-                                    </td>
-                                  }
-                                  @if (level() === 'M' && !ended()) {
-                                    <td class="nr">
-                                      {{show(max0((k.target ?? 0) - (k.actual ?? 0)), k)}}
-                                    </td>
-                                  }
+                                @for (col of childColumns(); track col.code; let i = $index) {
+                                  @let point = k.children[i];
+                                  <td class="nr">
+                                    {{show(point?.actual ?? null, k)}}/{{show(point?.target ?? null, k)}}
+                                  </td>
+                                }
+                                @if (level() === 'M' && !ended()) {
+                                  <td class="nr">
+                                    {{show(max0((k.target ?? 0) - (k.actual ?? 0)), k)}}
+                                  </td>
                                 }
                                 <td></td>
                               </tr>
@@ -475,63 +368,26 @@
         </div>
 
         <footer class="plan-foot">
-          @if (editing()) {
-            @let s = editSummary();
-            <span class="draft" data-tone="info">{{t.foot.editing}}</span>
-            <span class="sum" [attr.data-tone]="s.balanced === s.editable ? 'ok' : 'err'">
-              {{t.foot.balanced.replace('{ok}', '' + s.balanced).replace('{n}', '' + s.editable)}}
-            </span>
-            <input
-              class="input reason"
-              [value]="reason()"
-              [placeholder]="t.reasonPlaceholder"
-              [attr.aria-label]="t.reason"
-              maxlength="500"
-              (input)="reason.set($any($event.target).value); error.set(null)"
-            />
-            @if (error(); as e) {
-              <span class="field-error" role="alert">{{e}}</span>
-            }
-            <span class="grow"></span>
-            <button
-              type="button"
-              class="button button-secondary"
-              [disabled]="saving()"
-              (click)="cancelEdit()"
-            >
-              {{t.cancel}}
+          <span class="draft" [attr.data-state]="d.period.state">{{t.state[d.period.state]}}</span>
+          <span class="muted">
+            {{t.foot[d.period.state]
+                .replace('{period}', shortName(d.period.code))
+                .replace('{day}', '' + c.day)
+                .replace('{days}', '' + c.days)
+                .replace('{left}', '' + c.left)
+                .replace('{date}', date(d.period.endDate))}}
+          </span>
+          <span class="grow"></span>
+          @if (d.editable) {
+            <button type="button" class="button button-primary" (click)="adjust()">
+              <app-action-icon name="edit" />
+              {{t.adjust}}
             </button>
-            <button
-              type="button"
-              class="button button-primary"
-              [disabled]="saving()"
-              (click)="save()"
-            >
-              <app-action-icon name="save" />
-              {{saving() ? t.saving : t.save}}
+          } @else if (ended() && runningCode(); as code) {
+            <button type="button" class="button button-secondary" (click)="go(code)">
+              <app-action-icon name="view" />
+              {{t.openCurrent}}
             </button>
-          } @else {
-            <span class="draft" [attr.data-state]="d.period.state">{{t.state[d.period.state]}}</span>
-            <span class="muted">
-              {{t.foot[d.period.state]
-                  .replace('{period}', shortName(d.period.code))
-                  .replace('{day}', '' + c.day)
-                  .replace('{days}', '' + c.days)
-                  .replace('{left}', '' + c.left)
-                  .replace('{date}', date(d.period.endDate))}}
-            </span>
-            <span class="grow"></span>
-            @if (d.editable) {
-              <button type="button" class="button button-primary" (click)="startEdit()">
-                <app-action-icon name="edit" />
-                {{t.adjust}}
-              </button>
-            } @else if (ended() && runningCode(); as code) {
-              <button type="button" class="button button-secondary" (click)="go(code)">
-                <app-action-icon name="view" />
-                {{t.openCurrent}}
-              </button>
-            }
           }
         </footer>
       }

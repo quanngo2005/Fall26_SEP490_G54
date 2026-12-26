@@ -1,0 +1,55 @@
+@let t = localization.employeePlan.transfer;
+<app-right-drawer
+  [open]="true"
+  [titleText]="t.history.title"
+  [subtitleText]="'' + year()"
+  (closed)="closed.emit()"
+>
+  @if (failed()) {
+    <p role="alert">{{t.history.failed}}</p>
+    <button type="button" class="tb" (click)="retry.emit()">
+      {{localization.targetPlan.retry}}
+    </button>
+  } @else if (entries() === null) {
+    <p role="status">{{t.loading}}</p>
+  } @else {
+    @for (e of list(); track e.at) {
+      <article>
+        <header>
+          <app-person-avatar
+            [name]="e.from?.employeeName ?? ''"
+            [seed]="e.from?.employeeCode ?? ''"
+          />
+          <h3>{{e.from?.employeeName}}</h3>
+          <time [attr.datetime]="e.at">{{e.at | date: 'HH:mm dd/MM/yyyy'}}</time>
+        </header>
+        <p class="why">
+          @if (e.reasonType; as type) {
+            <b>{{t.reasons[type]}}</b>
+          }
+          {{e.reason}}
+          @if (e.by) {
+            <small>{{t.history.by.replace('{name}', e.by)}}</small>
+          }
+        </p>
+        <ul>
+          @for (line of e.lines; track line.label) {
+            <li>
+              <span><app-action-icon name="kpi" />{{line.label}}</span>
+              @for (c of line.cells; track c.employeeId) {
+                <span class="who">
+                  {{c.employeeName}}
+                  <span
+                    >{{num(c.from, c.unit)}} → <b>{{num(c.to, c.unit)}}</b></span
+                  >
+                </span>
+              }
+            </li>
+          }
+        </ul>
+      </article>
+    } @empty {
+      <p>{{t.history.empty}}</p>
+    }
+  }
+</app-right-drawer>

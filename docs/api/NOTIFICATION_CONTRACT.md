@@ -124,6 +124,9 @@ Các sự kiện **đã có** thông báo (người nhận → `type`). Người
 | Điều chỉnh chỉ tiêu giữa kỳ | Nhân viên bị ảnh hưởng (`IMPORTANT`) | `TARGET_REVISED` |
 | Phát hành chỉ tiêu phòng; phiên bản mới cần chia lại, có hiệu lực hoặc bị huỷ | Trưởng phòng (`IMPORTANT`), `relatedId` = id phòng | `TARGET_REVISED` |
 | Phòng xác nhận phiên bản; phòng gửi chỉ tiêu cho nhân viên | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_REVISED` |
+| Phòng tự điều chỉnh hoặc chuyển chỉ tiêu | Giám đốc của chi nhánh đó (`NORMAL`), `relatedId` = id chi nhánh | `TARGET_REVISED` |
+| Phòng gửi yêu cầu điều chỉnh chờ duyệt | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_CHANGE_REQUESTED` |
+| Yêu cầu điều chỉnh được duyệt hoặc bị từ chối | Trưởng phòng đã gửi (`IMPORTANT`), `relatedId` = id phòng | `TARGET_CHANGE_DECIDED` |
 | **Ngoại lệ**: lỗi chưa xử lý (HTTP 500) | Mọi Admin đang hoạt động (`IMPORTANT`), kèm `traceId` | `SYSTEM_ALERT` |
 | **Ngoại lệ**: tài khoản bị khóa vì đăng nhập / đổi mật khẩu sai quá số lần | Mọi Admin đang hoạt động (`IMPORTANT`), kèm mã nhân viên, IP | `SYSTEM_ALERT` |
 

@@ -47,6 +47,10 @@
               </div>
             }
             @if (store.isSent()) {
+              <button type="button" class="tb" (click)="openChange('adjust')">
+                <app-action-icon name="edit" />
+                {{localization.targetChange.adjustOpen}}
+              </button>
               <button type="button" class="tb" (click)="openTransfer()">
                 <app-action-icon name="transfer" />
                 {{t.transfer.open}}
@@ -218,12 +222,14 @@
                   <span>{{tp.clearSuggested}}</span>
                 </button>
               }
-              @if (!store.isSent()) {
-                <button type="button" class="tb" (click)="secondaryOpen.set(true)">
-                  <app-action-icon name="layers" />
-                  {{localization.employeePlan.secondary.open}}
-                </button>
-              }
+              <button
+                type="button"
+                class="tb"
+                (click)="store.isSent() ? openChange('secondary') : secondaryOpen.set(true)"
+              >
+                <app-action-icon name="layers" />
+                {{localization.employeePlan.secondary.open}}
+              </button>
               <button
                 type="button"
                 class="tb is-icon"

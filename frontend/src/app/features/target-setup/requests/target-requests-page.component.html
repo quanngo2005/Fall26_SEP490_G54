@@ -1,0 +1,119 @@
+@let list = localization.targetPlan.list;
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <h1>{{list.title}}</h1>
+        <app-plan-tabs current="requests" [waiting]="counts().PENDING" />
+      </div>
+
+      @if (message(); as m) {
+        <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+      }
+      @if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{noAccess() ? localization.targetPlan.noAccess : words.requestsFailed}}</p>
+          @if (!noAccess()) {
+            <button type="button" class="button button-secondary" (click)="start()">
+              {{localization.targetPlan.retry}}
+            </button>
+          }
+        </div>
+      } @else if (requests() === null) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{words.loading}}</p>
+        </div>
+      } @else {
+        <div class="tools">
+          <div class="segments" role="radiogroup" [attr.aria-label]="words.statusAria">
+            @for (s of statuses(); track s) {
+              <button
+                type="button"
+                role="radio"
+                [class.on]="status() === s"
+                [attr.aria-checked]="status() === s"
+                [attr.data-status]="s"
+                (click)="setStatus(s)"
+              >
+                <app-action-icon [name]="statusIcons[s]" />
+                {{words.status[s]}}
+                <span class="n">{{counts()[s]}}</span>
+              </button>
+            }
+          </div>
+          <app-ui-select
+            [prefix]="words.department"
+            [ariaLabel]="words.department"
+            [options]="departments()"
+            [value]="department()"
+            (valueChange)="department.set($event)"
+          />
+          <app-ui-select
+            [prefix]="words.kind"
+            [ariaLabel]="words.kind"
+            [options]="kinds()"
+            [value]="kind()"
+            (valueChange)="kind.set($event)"
+          />
+        </div>
+        @if (!shown().length) {
+          <p class="state-card">{{words.list.empty}}</p>
+        } @else {
+          <div class="split">
+            <ul [attr.aria-label]="words.waiting">
+              @for (r of shown(); track r.id) {
+                <li>
+                  <button
+                    type="button"
+                    [class.on]="r.id === current()?.id"
+                    [attr.aria-current]="r.id === current()?.id ? 'true' : null"
+                    (click)="open(r.id)"
+                  >
+                    <app-request-icon [kind]="r.kind" />
+                    <span class="what">
+                      <span class="kind" [attr.data-kind]="r.kind">{{kindText(r)}}</span>
+                      <b>{{r.kpiName}}</b>
+                      <span class="where">
+                        <span><app-action-icon name="department" />{{r.departmentName}}</span>
+                        <span
+                          ><app-action-icon name="calendar" />{{periodText(r.period, r.year)}}</span
+                        >
+                      </span>
+                      <small>{{r.requestedBy}}</small>
+                    </span>
+                    <time [attr.datetime]="r.requestedAt">{{dateTime(r.requestedAt)}}</time>
+                  </button>
+                </li>
+              }
+            </ul>
+            @if (detail(); as d) {
+              <app-request-detail
+                [detail]="d"
+                [busy]="busy()"
+                (answered)="answer(d.request, $event)"
+              />
+            } @else {
+              <div class="state-card" role="status">
+                @if (detailFailed()) {
+                  <p>{{words.requestsFailed}}</p>
+                  <button
+                    type="button"
+                    class="button button-secondary"
+                    (click)="open(current()!.id)"
+                  >
+                    {{words.detail.retry}}
+                  </button>
+                } @else {
+                  <span class="spinner" aria-hidden="true"></span>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </main>
+  </div>
+</div>

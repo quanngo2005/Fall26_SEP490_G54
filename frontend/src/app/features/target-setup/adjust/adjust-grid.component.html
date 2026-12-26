@@ -1,0 +1,148 @@
+<div class="scroll">
+  <table [class.flat]="flat()" [style.min-width.px]="width()" [attr.aria-label]="caption()">
+    <colgroup>
+      @for (c of columns(); track c.id; let first = $first) {
+        <col [style.width]="first ? 'auto' : c.width + 'px'" />
+      }
+    </colgroup>
+    <thead>
+      @if (groups(); as spans) {
+        <tr class="groups">
+          @for (g of spans; track $index) {
+            <th
+              [attr.colspan]="g.span"
+              [attr.data-tint]="g.tint"
+              [class.named]="g.label"
+              [attr.scope]="g.label ? 'colgroup' : null"
+            >
+              {{g.label}}
+            </th>
+          }
+        </tr>
+      }
+      <tr>
+        @for (c of columns(); track c.id) {
+          <th scope="col" [class.start]="c.start" [attr.data-tint]="c.tint">{{c.label}}</th>
+        }
+      </tr>
+    </thead>
+    <tbody>
+      @for (r of rows(); track r.id) {
+        @if (r.kind === 'actions') {
+          <tr class="actions">
+            <td [attr.colspan]="columns().length">
+              @if (actions(); as template) {
+                <ng-container *ngTemplateOutlet="template; context: { $implicit: r }" />
+              }
+            </td>
+          </tr>
+        } @else {
+          <tr [class.kpi]="r.kind === 'kpi'" [class.is-open]="r.open" [class.out]="r.out">
+            <th scope="row" class="start">
+              <span class="name">
+                @if (r.open !== null && r.open !== undefined) {
+                  <button
+                    type="button"
+                    class="toggle"
+                    [attr.aria-expanded]="r.open"
+                    [attr.aria-label]="r.code"
+                    (click)="toggleRow.emit(r.id)"
+                  >
+                    <i [class.down]="r.open" aria-hidden="true"></i>
+                  </button>
+                }
+                @if (r.checked !== null && r.checked !== undefined) {
+                  <input
+                    type="checkbox"
+                    [checked]="r.checked"
+                    [disabled]="r.locked"
+                    [attr.aria-label]="r.code"
+                    (change)="checkRow.emit(r.id)"
+                  />
+                }
+                @if (r.kind === 'kpi') {
+                  <b>{{r.code}}</b
+                  ><small [attr.title]="r.name">{{r.name}}</small>
+                } @else {
+                  <app-person-avatar [name]="r.name" [seed]="r.code" />
+                  <span>{{r.name}}</span
+                  ><small>{{r.code}}</small>
+                }
+                @for (tag of r.tags; track tag.text) {
+                  <em [attr.data-tone]="tag.tone">{{tag.text}}</em>
+                }
+              </span>
+            </th>
+            @for (c of columns(); track c.id; let first = $first) {
+              @if (!first) {
+                <td [class.start]="c.start" [attr.data-tint]="c.tint">
+                  @if (r.cells[c.id]; as cell) {
+                    @switch (cell.kind) {
+                      @case ('text') {
+                        <span [attr.data-tone]="cell.tone">{{cell.text}}</span>
+                      }
+                      @case ('change') {
+                        @if (cell.from === cell.to) {
+                          {{cell.to}}
+                        } @else {
+                          <s>{{cell.from}}</s> → <strong>{{cell.to}}</strong>
+                        }
+                      }
+                      @case ('rate') {
+                        @if (cell.from !== cell.to && cell.from) {
+                          <s>{{cell.from}}</s> →
+                        }
+                        <span class="pill" [attr.data-level]="cell.level">{{cell.to}}</span>
+                      }
+                      @case ('input') {
+                        <input
+                          class="number"
+                          inputmode="decimal"
+                          [attr.data-tone]="cell.tone"
+                          [attr.aria-label]="cell.label"
+                          [value]="cell.value"
+                          (focus)="$any($event.target).select()"
+                          (change)="
+                            edit.emit({
+                              row: r.id,
+                              column: c.id,
+                              input: $any($event.target),
+                              before: cell.value,
+                            })
+                          "
+                        />
+                      }
+                      @case ('bars') {
+                        <span class="bars" aria-hidden="true">
+                          <i class="ahead" [style.width.%]="cell.forecast"></i>
+                          <i class="done" [style.width.%]="cell.actual"></i>
+                          <i class="plan" [style.width.%]="cell.target"></i>
+                          @if (cell.extra) {
+                            <i
+                              class="extra"
+                              [style.left.%]="cell.target"
+                              [style.width.%]="cell.extra"
+                            ></i>
+                          }
+                          @if (cell.before !== null) {
+                            <b [style.left.%]="cell.before"></b>
+                          }
+                        </span>
+                      }
+                      @case ('check') {
+                        <span class="given" [class.ok]="cell.ok">{{cell.text}}</span>
+                        @if (cell.ok) {
+                          <app-action-icon name="check" />
+                        }
+                      }
+                    }
+                  }
+                </td>
+              }
+            }
+          </tr>
+        }
+      }
+    </tbody>
+  </table>
+</div>

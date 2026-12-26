@@ -65,7 +65,18 @@ const SHAPES = {
     line: 'M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M12 12h.01',
   },
   layers: { tone: VIOLET, soft: 'M12 3l9 5-9 5-9-5z', line: 'M3 12.5l9 5 9-5M3 17l9 5 9-5' },
+  leave: { tone: '#c2570f', soft: 'M4 4h9v16H4z', line: 'M10 12h11M17.5 8.5L21 12l-3.5 3.5' },
   lock: { tone: SLATE, soft: 'M5 11h14v10H5z', line: 'M8 11V7a4 4 0 0 1 8 0v4' },
+  more: {
+    tone: SLATE,
+    soft: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    line: 'M8 12h.01M12 12h.01M16 12h.01',
+  },
+  percent: {
+    tone: AMBER,
+    soft: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    line: 'M9 15l6-6M9.2 9.2h.01M14.8 14.8h.01',
+  },
   person: {
     tone: TEAL,
     soft: 'M12 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
@@ -80,6 +91,7 @@ const SHAPES = {
     line: 'M10 21h4',
   },
   transfer: { tone: BLUE, line: 'M4 8h15l-4-4M20 16H5l4 4' },
+  trend: { tone: GREEN, line: 'M3.5 16.5l5.5-5.5 4 4 7.5-8M15.5 7h5v5' },
   undo: { tone: SLATE, line: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3' },
   view: {
     tone: BLUE,

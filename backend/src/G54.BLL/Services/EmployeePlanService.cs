@@ -94,25 +94,31 @@ public sealed partial class EmployeePlanService(
 
     /// <summary>
     /// Employees with a number are the ones assigned the KPI (empty, or 0 on a SUM KPI, means not assigned). The year is
-    /// done when someone is assigned and, for a SUM KPI, the assigned numbers add up to the department year.
+    /// done when someone is assigned and, for a SUM KPI, the assigned numbers add up to the department year; for another
+    /// KPI, nobody has it easier than the department before the branch manager approved that.
     /// </summary>
     internal static bool YearDone(EmployeePlanKpiDto kpi)
     {
         var assigned = Assigned(kpi).ToList();
         if (kpi.AggregationType != KpiAggregationType.Sum.ToEnumString())
         {
-            return assigned.Count > 0;
+            return assigned.Count > 0
+                && (kpi.Status == "ACTIVE" || !assigned.Any(e => TargetValueRules.IsEasier(
+                    EnumApiFormat.ParseRequiredEnum<KpiDirection>(kpi.Direction, nameof(kpi.Direction)), e.Year.Value!.Value, kpi.Department.Year)));
         }
 
         return assigned.Sum(e => e.Year.Value ?? 0m) == kpi.Department.Year
             && (assigned.Count > 0 || kpi.Department.Year == 0);
     }
 
-    /// <summary>The year is done and every assigned employee's 4 quarters match their year (the rule publishing checks).</summary>
+    /// <summary>
+    /// The year is done and every assigned employee's 4 quarters match their year (the rule publishing checks). Once sent,
+    /// someone who received the KPI during the year has no number for the quarters before.
+    /// </summary>
     internal static bool QuarterDone(EmployeePlanKpiDto kpi)
     {
         var assigned = Assigned(kpi).ToList();
-        if (!YearDone(kpi) || assigned.Any(e => e.Quarters.Any(q => q.Value is null)))
+        if (!YearDone(kpi) || (kpi.Status != "ACTIVE" && assigned.Any(e => e.Quarters.Any(q => q.Value is null))))
         {
             return false;
         }
@@ -173,7 +179,7 @@ public sealed partial class EmployeePlanService(
                 .Select(q => additive ? data.QuarterOf(deptYear.Id, q.Id)?.TargetValue ?? 0m : deptYear.TargetValue)
                 .ToList();
             var empYears = data.EmployeeYearsOf(deptYear.Id);
-            var cells = data.Eligible[kpi.Id].Select(employee =>
+            var cells = data.Holders(deptYear).Select(employee =>
             {
                 var empYear = empYears.FirstOrDefault(r => r.EmployeeId == employee.Id);
                 var quarters = data.QuarterPeriods.Select(q =>

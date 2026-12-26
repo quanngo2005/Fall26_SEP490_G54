@@ -2,6 +2,7 @@
  * DM employee plan (docs/api/TARGET_ALLOCATION_CONTRACT.md, "Employee plan"): year numbers and quarters per employee,
  * saved as flexible drafts; publishing and post-publish adjustments use the Phase 3 / mid-term adjustment routes.
  */
+import { EmployeeNumbers } from './target-change.models';
 import { PlanAggregation, PlanDirection, PlanHistory, PlanValue } from './target-plan.models';
 
 export type EmployeePlanStatus = 'NONE' | 'DRAFT' | 'SENT';
@@ -246,7 +247,6 @@ export interface EmployeePeriodKpi {
   readonly aggregationType: PlanAggregation;
   readonly direction: PlanDirection;
   readonly groupName: string;
-  readonly editable: boolean;
   readonly target: number | null;
   readonly actual: number | null;
   readonly expected: number | null;
@@ -278,12 +278,6 @@ export interface EmployeePeriod {
   readonly kpis: EmployeePeriodKpi[];
 }
 
-export interface EmployeePeriodCellInput {
-  kpiId: string;
-  employeeId: string;
-  value: number;
-}
-
 /** A month of the transfer (1-12); `state` is CURRENT or UPCOMING. */
 export interface EmployeeTransferMonth {
   readonly index: number;
@@ -296,12 +290,21 @@ export interface EmployeeTransferQuarter {
   readonly code: string;
 }
 
+/** Why targets move: it decides what the running month keeps. */
+export type EmployeeTransferReason = 'LEAVING' | 'DEPARTMENT_CHANGE' | 'REASSIGN';
+
 export interface EmployeeTransferPerson {
   readonly id: string;
   readonly code: string;
   readonly name: string;
-  /** False for an employee who has left (only a leaver, never a receiver). */
+  /** False for an employee who has left or is about to (never a receiver). */
   readonly active: boolean;
+  /** Holds targets of the year: only those can hand over. */
+  readonly holds: boolean;
+  /** 1-12 when hired within the year: receives from that month on. */
+  readonly joinedMonth: number | null;
+  /** The reasons HR's record allows, the usual one first. */
+  readonly reasons: EmployeeTransferReason[];
 }
 
 /** A colleague who can take the KPI, with the targets in effect (per month, or per quarter for secondary). */
@@ -317,13 +320,18 @@ export interface EmployeeTransferKpi {
   readonly name: string;
   readonly unit: string;
   readonly additive: boolean;
+  readonly direction: PlanDirection;
   readonly current: number[];
   readonly achieved: number[];
   readonly keeps: number[];
   readonly transfer: number[];
   readonly receivers: EmployeeTransferReceiver[];
   readonly secondary: number[] | null;
+  /** What leaves `secondary`: a quarter that has started keeps what it brought over the primary target. */
+  readonly secondaryMoves: number[] | null;
   readonly secondaryReceivers: EmployeeTransferReceiver[];
+  /** Everyone with the KPI in the department, and the receivers. */
+  readonly people: EmployeeNumbers[];
 }
 
 /** `GET /target-assignments/employee-plan/transfer`. */
@@ -333,6 +341,8 @@ export interface EmployeeTransfer {
   readonly fromMonth: number;
   readonly employees: EmployeeTransferPerson[];
   readonly fromEmployeeId: string | null;
+  /** The reason in effect: the one asked for when the employee allows it. */
+  readonly reasonType: EmployeeTransferReason;
   readonly openMonths: EmployeeTransferMonth[];
   readonly months: EmployeeTransferMonth[];
   readonly quarters: EmployeeTransferQuarter[];
@@ -346,7 +356,7 @@ export interface EmployeeTransferValuesInput {
 
 export interface EmployeeTransferKpiInput {
   kpiId: string;
-  /** What moved in the preview; the server refuses the save (409) when it changed since. */
+  /** What moves: typed for REASSIGN, else as previewed; refused (409) when it no longer fits the numbers. */
   moves: number[];
   receivers: EmployeeTransferValuesInput[];
   secondary: EmployeeTransferValuesInput[] | null;
@@ -360,7 +370,32 @@ export interface SaveEmployeeTransferRequest {
   year: number;
   fromEmployeeId: string;
   fromMonth: number;
+  reasonType: EmployeeTransferReason;
   reason: string;
   secondaryMode: EmployeeTransferSecondaryMode | null;
   kpis: EmployeeTransferKpiInput[];
+}
+
+/** A changed number of a saved transfer; `period` is `M1`..`M12`, or `Q1*`..`Q4*` for a secondary target. */
+export interface EmployeeTransferHistoryCell {
+  readonly kpiCode: string;
+  readonly kpiName: string;
+  readonly unit: string;
+  readonly employeeId: string;
+  readonly employeeCode: string;
+  readonly employeeName: string;
+  readonly period: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** `GET /target-assignments/employee-plan/transfers`: one saved transfer. */
+export interface EmployeeTransferHistory {
+  readonly at: string;
+  readonly by: string | null;
+  readonly fromEmployeeId: string;
+  /** Null for a transfer saved before reasons had a type. */
+  readonly reasonType: EmployeeTransferReason | null;
+  readonly reason: string;
+  readonly cells: EmployeeTransferHistoryCell[];
 }

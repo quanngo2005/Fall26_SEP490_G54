@@ -209,6 +209,11 @@ export class EmployeePlanPageComponent extends LocalizedComponent implements OnI
     });
   }
 
+  /** Changes of a sent year: numbers of a month or a ratio, or more secondary target. */
+  protected openChange(page: 'adjust' | 'secondary'): void {
+    void this.router.navigate(['/target-allocation', this.year(), page]);
+  }
+
   protected goTo(step: EmployeePlanPageStep): void {
     this.step.set(step);
     this.store.notify('clear', this.refused);

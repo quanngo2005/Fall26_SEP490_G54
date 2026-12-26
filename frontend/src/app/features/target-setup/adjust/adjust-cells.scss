@@ -1,0 +1,140 @@
+/* What stands in a cell: old and new number, rate, bars, box to type in. The tones of the rates are in progress-levels. */
+:host {
+  --ink: #0f172a;
+  --muted: #475569;
+  --faint: #64748b;
+  --high: #6d28d9;
+  --high-soft: #efe9fd;
+  --met: #047857;
+  --met-soft: #e0f3ec;
+  --short: #b45309;
+  --short-soft: #fdeee2;
+  --far: #cf3341;
+}
+s {
+  color: #64748b;
+  font-size: 12px;
+  text-decoration: none;
+}
+strong {
+  font-weight: 700;
+}
+span[data-tone='muted'] {
+  color: #64748b;
+}
+span[data-tone='strong'] {
+  font-weight: 700;
+}
+span[data-tone='out'] {
+  color: #b45309;
+  font-weight: 700;
+}
+span[data-tone='more'] {
+  color: #047857;
+  font-weight: 700;
+}
+span[data-tone='extra'] {
+  color: #6d28d9;
+  font-weight: 700;
+}
+em {
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #fdeee2;
+  color: #b45309;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 19px;
+  &[data-tone='teal'] {
+    background: #e6f5f3;
+    color: #0f766e;
+  }
+}
+.pill {
+  min-width: 54px;
+  &[data-level='far'] {
+    color: #fff;
+  }
+}
+.number {
+  width: 100%;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid #93b4f5;
+  border-radius: 5px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 700;
+  text-align: right;
+  &:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgb(37 99 235 / 15%);
+    outline: none;
+  }
+  &[data-tone='suggested'] {
+    border-color: #a7dcc4;
+    background: #ecfdf5;
+    color: #047857;
+    font-style: italic;
+  }
+  &[data-tone='out'] {
+    border-color: #f0b88a;
+    background: #fff6ee;
+    color: #b45309;
+  }
+  &[data-tone='extra'] {
+    border-color: #b79df5;
+    color: #6d28d9;
+  }
+}
+.bars {
+  position: relative;
+  display: block;
+  height: 16px;
+  margin-right: 6px;
+  i {
+    position: absolute;
+    left: 0;
+    height: 7px;
+    border-radius: 3px;
+  }
+  .ahead {
+    background: #b9e2d7;
+  }
+  .done {
+    background: #34a58a;
+  }
+  .plan,
+  .extra {
+    bottom: 0;
+    background: #3d5f9f;
+  }
+  .extra {
+    margin-left: 1px;
+    background: #8b5cf6;
+  }
+  b {
+    position: absolute;
+    top: -2px;
+    width: 2px;
+    height: 20px;
+    margin-left: -1px;
+    background: #64748b;
+  }
+}
+.given {
+  color: #b45309;
+  font-weight: 700;
+  &.ok {
+    color: #047857;
+  }
+}
+td app-action-icon {
+  --action-tone: #047857;
+  --action-size: 15px;
+  margin-left: 5px;
+  vertical-align: -3px;
+}

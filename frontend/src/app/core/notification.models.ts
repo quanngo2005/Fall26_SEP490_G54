@@ -31,6 +31,8 @@ export const NOTIFICATION_TYPES = [
   'CAMPAIGN_DECIDED',
   'EVALUATION_PROFILE_DECIDED',
   'SYSTEM_ALERT',
+  'TARGET_CHANGE_REQUESTED',
+  'TARGET_CHANGE_DECIDED',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -107,7 +109,8 @@ export interface NotificationLink {
  * because the same record is shown differently to its audience (an appeal is reviewed by a manager and read by the filer).
  */
 export function notificationLink(
-  item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'>,
+  item: Pick<NotificationItem, 'type' | 'relatedType' | 'relatedId'> &
+    Partial<Pick<NotificationItem, 'createdAt'>>,
   roles?: readonly string[] | null,
 ): NotificationLink | null {
   const id = item.relatedId;
@@ -139,6 +142,13 @@ export function notificationLink(
       return { commands: ['/evaluations'] };
     case 'RESULT_PUBLISHED':
       return { commands: ['/my-evaluation'] };
+    case 'TARGET_CHANGE_REQUESTED':
+      return { commands: ['/target-setup/requests'] };
+    case 'TARGET_CHANGE_DECIDED': {
+      // the page lists the requests of every year; the year is only where it goes back to
+      const year = new Date(item.createdAt ?? Date.now()).getFullYear();
+      return { commands: ['/target-allocation', `${year}`, 'requests'] };
+    }
     default:
       break;
   }

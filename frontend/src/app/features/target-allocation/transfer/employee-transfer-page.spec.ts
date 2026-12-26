@@ -5,70 +5,134 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { EmployeeDetail } from '../../../core/employee.models';
 import { EmployeeService } from '../../../core/employee.service';
-import { EmployeeTransfer } from '../../../core/employee-plan.models';
+import {
+  EmployeeTransfer,
+  EmployeeTransferKpi,
+  EmployeeTransferPerson,
+} from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
+import { EmployeeNumbers } from '../../../core/target-change.models';
 import { I18nService } from '../../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { EmployeeTransferPageComponent } from './employee-transfer-page.component';
+import { TransferHistoryComponent } from './transfer-history.component';
+import { TransferPeopleComponent } from './transfer-people.component';
+import { TransferToolsComponent } from './transfer-tools.component';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
 @Component({ selector: 'app-sidebar', template: '' })
 class SidebarStub {}
 
-const people = [
-  { id: 'a', code: 'NV1', name: 'An', active: true },
-  { id: 'b', code: 'NV2', name: 'Bình', active: true },
-  { id: 'c', code: 'NV3', name: 'Chi', active: true },
-];
+const person = (
+  id: string,
+  code: string,
+  name: string,
+  more: Partial<EmployeeTransferPerson> = {},
+): EmployeeTransferPerson => ({
+  id,
+  code,
+  name,
+  active: true,
+  holds: true,
+  joinedMonth: null,
+  reasons: ['REASSIGN'],
+  ...more,
+});
 
-const transfer = (overrides: Partial<EmployeeTransfer> = {}): EmployeeTransfer => ({
+/** 8 a month in the year; `done` in each finished month and `now` in November. */
+const numbers = (employeeId: string, done: number, now: number): EmployeeNumbers => ({
+  employeeId,
+  year: 96,
+  quarters: [24, 24, 24, 24],
+  months: Array.from({ length: 12 }, () => 8),
+  actuals: Array.from({ length: 12 }, (_, i) => (i < 10 ? done : i === 10 ? now : null)),
+  quarterActuals: [done * 3, done * 3, done * 3, done + now],
+  secondary: [0, 0, 0, 0],
+});
+const newcomer: EmployeeNumbers = {
+  employeeId: 'n',
+  year: null,
+  quarters: [null, null, null, null],
+  months: Array.from({ length: 12 }, () => null),
+  actuals: Array.from({ length: 12 }, (_, i) => (i < 11 ? 0 : null)),
+  quarterActuals: [0, 0, 0, 0],
+  secondary: [0, 0, 0, 0],
+};
+
+const kpi = (more: Partial<EmployeeTransferKpi> = {}): EmployeeTransferKpi => ({
+  kpiId: 'k1',
+  code: 'KPI_NEW_CUST',
+  name: 'Khách hàng mới',
+  unit: 'KH',
+  additive: true,
+  direction: 'HIGHER_BETTER',
+  current: [8],
+  achieved: [0],
+  keeps: [8],
+  transfer: [0],
+  receivers: ['b', 'c', 'n', 'm'].map((employeeId) => ({
+    employeeId,
+    current: [employeeId === 'n' || employeeId === 'm' ? 0 : 8],
+  })),
+  secondary: null,
+  secondaryMoves: null,
+  secondaryReceivers: ['b', 'c', 'n', 'm'].map((employeeId) => ({ employeeId, current: [0] })),
+  people: [numbers('a', 6, 5), numbers('b', 9, 9), numbers('c', 9, 8), newcomer],
+  ...more,
+});
+
+const transfer = (more: Partial<EmployeeTransfer> = {}): EmployeeTransfer => ({
   departmentId: 'd1',
   year: 2026,
   fromMonth: 12,
-  employees: people,
+  employees: [
+    person('a', 'NV1', 'An'),
+    person('b', 'NV2', 'Bình'),
+    person('c', 'NV3', 'Chi'),
+    person('n', 'NV4', 'Yến', { holds: false, joinedMonth: 11 }),
+    person('m', 'NV5', 'Minh', { holds: false }),
+  ],
   fromEmployeeId: 'a',
-  openMonths: [{ index: 12, code: 'M12', state: 'CURRENT' }],
-  months: [{ index: 12, code: 'M12', state: 'CURRENT' }],
+  reasonType: 'REASSIGN',
+  openMonths: [{ index: 12, code: 'M12', state: 'UPCOMING' }],
+  months: [{ index: 12, code: 'M12', state: 'UPCOMING' }],
   quarters: [{ index: 4, code: 'Q4' }],
   kpis: [
-    {
-      kpiId: 'k1',
-      code: 'KPI_ACC',
-      name: 'Mở tài khoản',
-      unit: 'TK',
-      additive: true,
-      current: [25],
-      achieved: [12],
-      keeps: [12],
-      transfer: [13],
-      receivers: [
-        { employeeId: 'b', current: [20] },
-        { employeeId: 'c', current: [15] },
-      ],
-      secondary: [4],
-      secondaryReceivers: [
-        { employeeId: 'b', current: [0] },
-        { employeeId: 'c', current: [0] },
-      ],
-    },
-    {
-      kpiId: 'k2',
-      code: 'KPI_CSAT',
-      name: 'Hài lòng',
-      unit: 'điểm',
-      additive: false,
-      current: [4.5],
-      achieved: [4.4],
-      keeps: [4.5],
-      transfer: [0],
-      receivers: [],
-      secondary: null,
-      secondaryReceivers: [],
-    },
+    kpi(),
+    kpi({ kpiId: 'k2', code: 'KPI_CSAT', name: 'Hài lòng', unit: '%', additive: false }),
   ],
-  ...overrides,
+  ...more,
 });
+
+const leaving = (): EmployeeTransfer =>
+  transfer({
+    fromMonth: 11,
+    reasonType: 'LEAVING',
+    employees: transfer().employees.map((e) =>
+      e.id === 'a' ? { ...e, active: false, reasons: ['LEAVING'] } : e,
+    ),
+    openMonths: [
+      { index: 11, code: 'M11', state: 'CURRENT' },
+      { index: 12, code: 'M12', state: 'UPCOMING' },
+    ],
+    months: [
+      { index: 11, code: 'M11', state: 'CURRENT' },
+      { index: 12, code: 'M12', state: 'UPCOMING' },
+    ],
+    kpis: [
+      kpi({ current: [8, 8], achieved: [5, 0], keeps: [5, 0], transfer: [3, 8] }),
+      kpi({
+        kpiId: 'k3',
+        code: 'KPI_FEE',
+        current: [8, 8],
+        achieved: [5, 0],
+        keeps: [5, 0],
+        transfer: [3, 8],
+        receivers: [],
+      }),
+    ],
+  });
 
 describe('EmployeeTransferPageComponent', () => {
   let api: jasmine.SpyObj<EmployeePlanService>;
@@ -76,29 +140,46 @@ describe('EmployeeTransferPageComponent', () => {
   let fixture: ComponentFixture<EmployeeTransferPageComponent>;
   let page: HTMLElement;
 
-  const buttonWith = (text: string): HTMLButtonElement =>
+  const button = (text: string): HTMLButtonElement =>
     Array.from(page.querySelectorAll('button')).find((b) =>
       b.textContent?.includes(text),
     ) as HTMLButtonElement;
-  const checkWith = (text: string): HTMLInputElement =>
-    Array.from(page.querySelectorAll('label.check'))
-      .find((l) => l.textContent?.includes(text))!
-      .querySelector('input') as HTMLInputElement;
-  const click = (input: HTMLInputElement): void => {
-    input.click();
+  const field = (label: string): HTMLInputElement =>
+    page.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
+  const press = (element: HTMLElement): void => {
+    element.click();
     fixture.detectChanges();
   };
+  const type = (label: string, value: string): void => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  };
+  const note = (value: string): void => {
+    const input = page.querySelector('.note input') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  const row = (code: string): string =>
+    Array.from(page.querySelectorAll('tbody tr'))
+      .find((r) => r.textContent?.includes(code))
+      ?.textContent?.replace(/\s+/g, ' ') ?? '';
 
   function create(initial: EmployeeTransfer | Error, from: string | null = 'a'): void {
     api = jasmine.createSpyObj<EmployeePlanService>('EmployeePlanService', [
       'getTransfer',
       'saveTransfer',
+      'transfers',
     ]);
     api.getTransfer.and.returnValue(
       initial instanceof Error ? throwError(() => initial) : of(initial),
     );
     const employees = jasmine.createSpyObj<EmployeeService>('EmployeeService', ['me']);
-    employees.me.and.returnValue(of({ departmentId: 'd1' } as EmployeeDetail));
+    employees.me.and.returnValue(
+      of({ departmentId: 'd1', departmentName: 'PGD Hàng Đậu' } as EmployeeDetail),
+    );
     TestBed.configureTestingModule({
       providers: [
         { provide: EmployeePlanService, useValue: api },
@@ -117,207 +198,281 @@ describe('EmployeeTransferPageComponent', () => {
       remove: { imports: [HeaderComponent, SidebarComponent] },
       add: { imports: [HeaderStub, SidebarStub] },
     });
-    TestBed.inject(I18nService).setLanguage('vi');
     navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(EmployeeTransferPageComponent);
-    fixture.detectChanges();
     page = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
   }
 
-  it('loads the picked employee, splits by share and saves with a reason', () => {
+  beforeEach(() => {
+    jasmine.clock().install();
+    jasmine.clock().mockDate(new Date(2026, 10, 20, 10));
+  });
+  afterEach(() => jasmine.clock().uninstall());
+
+  it('moves what is typed for someone who stays, and shows everybody before and after', () => {
     create(transfer());
-    expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, 'a', null);
-    expect(checkWith('KPI_ACC').checked).toBeTrue();
-    expect(page.textContent).toContain('Không chuyển (KPI trung bình / tỷ lệ): KPI_CSAT');
+    expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, 'a', null, null);
+    expect(page.textContent).toContain('PGD Hàng Đậu');
+    expect(row('KPI_CSAT')).toBe('');
+    expect(button('Nghỉ việc').disabled).toBeTrue();
 
-    click(checkWith('NV2 · Bình'));
-    click(checkWith('NV3 · Chi'));
-    const inputs = page.querySelectorAll<HTMLInputElement>('td input');
-    expect(Array.from(inputs).map((i) => i.value)).toEqual(['7', '6', '2', '2']);
-    expect(page.textContent).toContain('đã đạt 12');
-    expect(buttonWith('Xác nhận chuyển').disabled).toBeTrue();
-    expect(page.textContent).toContain('Cần nhập lý do');
+    press(field('KPI_NEW_CUST'));
+    type('An chuyển đi, Tháng 12', '-4');
 
-    inputs[0].value = '10';
-    inputs[0].dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    expect(page.textContent).toContain('1 dòng chưa khớp');
-    buttonWith('Chia đều').click();
-    fixture.detectChanges();
+    // by speed: 9 a month each, and someone new like the slowest; the manager only by hand
+    expect(['Bình', 'Chi', 'Yến', 'Minh'].map((n) => field(`${n} nhận, Tháng 12`).value)).toEqual([
+      '2',
+      '1',
+      '1',
+      '0',
+    ]);
+    expect(row('NV1')).toContain('8 → 4');
+    expect(row('NV1')).toContain('96 → 92');
+    expect(row('NV4')).toContain('—');
+    const cards = fixture.debugElement.query(
+      (d) => d.componentInstance instanceof TransferPeopleComponent,
+    );
+    const people = cards.nativeElement as HTMLElement;
+    expect(people.textContent).toContain('Chuyển đi');
+    expect(people.textContent).toContain('vào tháng 11');
+    expect(people.textContent).not.toContain('Minh');
 
-    const reason = page.querySelector('textarea') as HTMLTextAreaElement;
-    reason.value = 'Nghỉ việc';
-    reason.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+    expect(button('Xác nhận chuyển').disabled).toBeTrue();
+    note('Nhận thêm việc');
     spyOn(window, 'confirm').and.returnValue(true);
     api.saveTransfer.and.returnValue(of(transfer()));
-    buttonWith('Xác nhận chuyển').click();
+    press(button('Xác nhận chuyển'));
 
-    expect(api.saveTransfer).toHaveBeenCalledWith({
+    expect(api.saveTransfer).toHaveBeenCalledOnceWith({
       departmentId: 'd1',
       year: 2026,
       fromEmployeeId: 'a',
       fromMonth: 12,
-      reason: 'Nghỉ việc',
-      secondaryMode: 'MOVE',
+      reasonType: 'REASSIGN',
+      reason: 'Nhận thêm việc',
+      secondaryMode: null,
       kpis: [
         {
           kpiId: 'k1',
-          moves: [13],
+          moves: [4],
           receivers: [
-            { employeeId: 'b', values: [7] },
-            { employeeId: 'c', values: [6] },
-          ],
-          secondary: [
             { employeeId: 'b', values: [2] },
-            { employeeId: 'c', values: [2] },
+            { employeeId: 'c', values: [1] },
+            { employeeId: 'n', values: [1] },
           ],
+          secondary: null,
         },
       ],
     });
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026], {
-      state: { notice: 'Đã chuyển chỉ tiêu của NV1 · An.' },
+      state: { notice: 'Đã chuyển chỉ tiêu của An.' },
     });
   });
 
-  it('keeps typed numbers of other KPIs, rounds decimals and splits money by the money step', () => {
-    const money = {
-      ...transfer().kpis[0],
-      kpiId: 'k3',
-      code: 'KPI_CASA',
-      unit: 'VND',
-      transfer: [30_000_000],
-      secondary: null,
-    };
-    const decimals = {
-      ...transfer().kpis[0],
-      kpiId: 'k4',
-      code: 'KPI_DEC',
-      transfer: [2.5],
-      secondary: null,
-    };
-    create(transfer({ kpis: [money, decimals] }));
-    click(checkWith('KPI_DEC'));
-    click(checkWith('NV2 · Bình'));
-    click(checkWith('NV3 · Chi'));
-    const inputs = () => Array.from(page.querySelectorAll<HTMLInputElement>('td input'));
-    // money: whole 10 triệu steps (20 : 15 share), shown in triệu
-    expect(inputs().map((i) => i.value)).toEqual(['20', '10']);
+  it('refuses more than there is, puts the old number back and waits until every number is given', () => {
+    create(transfer());
+    press(field('KPI_NEW_CUST'));
+    type('An chuyển đi, Tháng 12', '9');
+    expect(page.querySelector('.message')?.textContent).toContain('tối đa 8');
+    expect(field('An chuyển đi, Tháng 12').value).toBe('0');
+    type('An chuyển đi, Tháng 12', '4');
+    type('Bình nhận, Tháng 12', 'abc');
+    expect(page.querySelector('.message')?.textContent).toContain('Số không hợp lệ');
+    expect(field('Bình nhận, Tháng 12').value).toBe('2');
 
-    inputs()[0].value = '15';
-    inputs()[0].dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    click(checkWith('KPI_DEC'));
-    expect(inputs()[0].value).toBe('15');
-    // decimals: exact to 4 places in what is sent, adding up to 2.5
-    const reason = page.querySelector('textarea') as HTMLTextAreaElement;
-    reason.value = 'Nghỉ việc';
-    reason.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+    note('Nhận thêm việc');
+    type('Bình nhận, Tháng 12', '0');
+    expect(row('KPI_NEW_CUST')).toContain('2 / 4');
+    expect(button('Xác nhận chuyển').disabled).toBeTrue();
+    press(button('Chưa chia đủ'));
+    expect(row('KPI_NEW_CUST')).not.toBe('');
+    press(button('Tất cả'));
+
+    press(page.querySelector('.is-icon') as HTMLElement);
+    expect(field('Bình nhận, Tháng 12').value).toBe('2');
+    press(button('Xoá số đã chia'));
+    expect(field('Bình nhận, Tháng 12').value).toBe('0');
+    press(button('Chia đều'));
+    expect(field('Bình nhận, Tháng 12').value).toBe('2');
+    expect(button('Xác nhận chuyển').disabled).toBeFalse();
+  });
+
+  it('hands over everything of someone who leaves, and says what nobody can take', () => {
+    create(leaving());
+    expect(button('Phân công lại công việc').disabled).toBeTrue();
+    expect(field('KPI_NEW_CUST').disabled).toBeTrue();
+    expect(field('KPI_NEW_CUST').checked).toBeTrue();
+    expect(field('KPI_FEE').checked).toBeFalse();
+    expect(row('KPI_FEE')).toContain('chưa có người nhận');
+    expect(row('NV1')).toContain('8 → 5');
+    expect(row('NV1')).toContain('−3');
+    expect(field('An chuyển đi, Tháng 11')).toBeNull();
+    // the forecast of whoever leaves stops at what is done: 65 of 85
+    expect(row('NV1')).toContain('76,4%');
+    expect(field('Yến nhận, Tháng 11')).not.toBeNull();
+    expect(page.querySelector('app-transfer-people')?.textContent).toContain('Nghỉ việc');
+
+    press(button('Quý 4'));
+    expect(row('NV1')).toContain('24 → 13');
+  });
+
+  it('gives the secondary target away with the KPI, or drops it', () => {
+    create(transfer({ kpis: [kpi({ secondary: [2], secondaryMoves: [2] })] }));
+    press(field('KPI_NEW_CUST'));
+    type('An chuyển đi, Tháng 12', '4');
+    note('Nhận thêm việc');
+    const secondary = (): HTMLElement => page.querySelectorAll<HTMLElement>('app-adjust-sheet')[1];
+    expect(secondary().textContent).toContain('Chỉ tiêu phụ');
+    expect(secondary().textContent?.replace(/\s+/g, ' ')).toContain('26 → 20');
+    type('Bình nhận, Chỉ tiêu phụ', '0');
+    expect(button('Xác nhận chuyển').disabled).toBeTrue();
+
+    press(button('Bỏ'));
+    expect(button('Xác nhận chuyển').disabled).toBeFalse();
     spyOn(window, 'confirm').and.returnValue(true);
     api.saveTransfer.and.returnValue(of(transfer()));
-    inputs()[0].value = '20';
-    inputs()[0].dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    buttonWith('Xác nhận chuyển').click();
-    const sent = api.saveTransfer.calls.mostRecent().args[0].kpis.find((k) => k.kpiId === 'k4')!;
-    expect(sent.receivers.map((r) => r.values[0])).toEqual([1.4286, 1.0714]);
-  });
+    press(button('Xác nhận chuyển'));
+    const request = api.saveTransfer.calls.mostRecent().args[0];
+    expect([request.secondaryMode, request.kpis[0].secondary]).toEqual(['DROP', null]);
 
-  it('puts the old number back for a text, and forgets the error once a number is typed', () => {
-    create(transfer());
-    click(checkWith('NV2 · Bình'));
-    const input = page.querySelector<HTMLInputElement>('td input')!;
-    const before = input.value;
-    const typeIn = (text: string) => {
-      input.value = text;
-      input.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-    };
-
-    typeIn('abc');
-    expect(input.value).toBe(before);
-    expect(page.querySelector('.message')?.textContent).toContain('Số không hợp lệ.');
-    typeIn('1');
-    expect(page.querySelector('.message')).toBeNull();
-  });
-
-  it('shows rounded money and keeps the full number to edit', () => {
-    const money = { ...transfer().kpis[0], unit: 'VND', secondary: null };
-    create(
-      transfer({
-        kpis: [{ ...money, current: [40_600_000], transfer: [30_600_000], achieved: [10_000_000] }],
-      }),
+    const tools = fixture.debugElement.query(
+      (d) => d.componentInstance instanceof TransferToolsComponent,
     );
-    click(checkWith('NV2 · Bình'));
-    expect(page.textContent).toContain('Đơn vị: triệu đồng');
-    expect(page.textContent).toContain('41');
-    expect(page.textContent).not.toContain('40,6');
-    expect(page.querySelector<HTMLInputElement>('td input')?.value).toBe('30,6');
+    press((tools.nativeElement as HTMLElement).querySelector('[aria-pressed]') as HTMLElement);
+    expect(page.querySelectorAll('app-adjust-sheet').length).toBe(1);
   });
 
-  it('marks a leaver who has left, and reloads keeping the picks when the numbers changed', () => {
-    create(transfer({ employees: [{ ...people[0], active: false }, people[1], people[2]] }));
-    expect(page.querySelector('select')?.textContent).toContain('NV1 · An (đã nghỉ)');
-    click(checkWith('NV2 · Bình'));
-    const reason = page.querySelector('textarea') as HTMLTextAreaElement;
-    reason.value = 'Nghỉ việc';
-    reason.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
+  it('keeps the picks when the numbers changed since, and says why', () => {
+    create(leaving());
+    note('Nghỉ việc');
     spyOn(window, 'confirm').and.returnValue(true);
     api.saveTransfer.and.returnValue(
       throwError(
-        () => new HttpErrorResponse({ status: 409, error: { message: 'Số đã đạt vừa thay đổi' } }),
+        () => new HttpErrorResponse({ status: 409, error: { message: 'số đã đạt vừa thay đổi' } }),
       ),
     );
-    const fresh = transfer();
-    api.getTransfer.and.returnValue(of({ ...fresh, kpis: [{ ...fresh.kpis[0], transfer: [12] }] }));
-    buttonWith('Xác nhận chuyển').click();
-    fixture.detectChanges();
-    expect(page.textContent).toContain('Số đã đạt vừa thay đổi');
-    expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, 'a', 12);
-    expect(checkWith('NV2 · Bình').checked).toBeTrue();
-    expect(page.querySelector<HTMLInputElement>('td input')?.value).toBe('12');
+    press(button('Xác nhận chuyển'));
+
+    expect(page.querySelector('.message')?.textContent).toContain('số đã đạt vừa thay đổi');
+    expect(api.getTransfer).toHaveBeenCalledTimes(2);
+    expect(api.getTransfer.calls.mostRecent().args).toEqual(['d1', 2026, 'a', 11, 'LEAVING']);
+    expect(field('KPI_NEW_CUST').checked).toBeTrue();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('drops the secondary, reloads on a new employee and shows server errors', () => {
-    create(transfer());
-    click(checkWith('NV2 · Bình'));
-    click(checkWith('Xoá'));
-    expect(page.textContent).not.toContain('Chỉ tiêu phụ (theo quý)');
-    const reason = page.querySelector('textarea') as HTMLTextAreaElement;
-    reason.value = 'Đổi vị trí';
-    reason.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    spyOn(window, 'confirm').and.returnValue(true);
-    api.saveTransfer.and.returnValue(
-      throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Tháng đã khoá' } })),
+  it('shows one month at a time when many are left, and finds a KPI by a person', () => {
+    const months = [10, 11, 12].map((index) => ({ index, code: `M${index}`, state: 'UPCOMING' }));
+    create(
+      transfer({
+        fromMonth: 10,
+        months,
+        openMonths: months,
+        kpis: [kpi({ current: [8, 8, 8], keeps: [8, 8, 8], transfer: [0, 0, 0] })],
+      }),
     );
-    buttonWith('Xác nhận chuyển').click();
-    fixture.detectChanges();
-    expect(api.saveTransfer.calls.mostRecent().args[0].secondaryMode).toBe('DROP');
-    expect(api.saveTransfer.calls.mostRecent().args[0].kpis[0].secondary).toBeNull();
-    expect(page.textContent).toContain('Không lưu được: Tháng đã khoá');
+    expect(page.querySelector('thead')?.textContent).toContain('Tháng 10');
+    expect(page.querySelector('thead')?.textContent).not.toContain('Tháng 11');
 
-    api.getTransfer.and.returnValue(of(transfer({ fromEmployeeId: 'b', kpis: [] })));
-    const select = page.querySelector('select') as HTMLSelectElement;
-    select.value = 'b';
-    select.dispatchEvent(new Event('change'));
+    const search = page.querySelector('input[type=search]') as HTMLInputElement;
+    search.value = 'bình';
+    search.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, 'b', 12);
-    expect(page.textContent).toContain('không còn chỉ tiêu cộng dồn');
-
-    buttonWith('Quay lại').click();
-    expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026]);
+    expect(row('KPI_NEW_CUST')).not.toBe('');
+    search.value = 'zzz';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Không có KPI nào khớp bộ lọc.');
   });
 
-  it('offers a retry when loading fails and starts without an employee', () => {
-    create(new Error('down'), null);
-    expect(page.textContent).toContain('Không tải được dữ liệu chuyển chỉ tiêu.');
-    api.getTransfer.and.returnValue(of(transfer({ fromEmployeeId: null, kpis: [] })));
-    buttonWith('Thử lại').click();
+  it('says what is missing: nobody picked, no month left, nothing to give, or no answer', () => {
+    create(transfer({ fromEmployeeId: null, kpis: [] }), null);
+    expect(page.textContent).toContain('Chọn người chuyển đi');
+
+    for (const [data, text] of [
+      [transfer({ months: [], openMonths: [] }), 'không còn tháng nào chưa bắt đầu'],
+      [transfer({ kpis: [kpi({ current: [0] })] }), 'không còn chỉ tiêu cộng dồn nào'],
+    ] as const) {
+      TestBed.resetTestingModule();
+      create(data);
+      expect(page.textContent).toContain(text);
+    }
+
+    TestBed.resetTestingModule();
+    create(new Error('offline'));
+    expect(page.querySelector('[role=alert]')).not.toBeNull();
+    api.getTransfer.and.returnValue(of(transfer()));
+    press(button('Thử lại'));
+    expect(row('KPI_NEW_CUST')).not.toBe('');
+  });
+
+  it('lists the saved transfers of the year, in the language in use', () => {
+    create(transfer());
+    api.transfers.and.returnValue(
+      of([
+        {
+          at: '2026-11-20T03:00:00Z',
+          by: 'Minh',
+          fromEmployeeId: 'a',
+          reasonType: 'REASSIGN' as const,
+          reason: 'Nhận thêm việc',
+          cells: [
+            {
+              kpiCode: 'K',
+              kpiName: 'Khách hàng mới',
+              unit: 'KH',
+              employeeId: 'a',
+              employeeCode: 'NV1',
+              employeeName: 'An',
+              period: 'M12',
+              from: 8,
+              to: 4,
+            },
+            {
+              kpiCode: 'K',
+              kpiName: 'Khách hàng mới',
+              unit: 'KH',
+              employeeId: 'b',
+              employeeCode: 'NV2',
+              employeeName: 'Bình',
+              period: 'M12',
+              from: 8,
+              to: 12,
+            },
+            {
+              kpiCode: 'K',
+              kpiName: 'Khách hàng mới',
+              unit: 'KH',
+              employeeId: 'a',
+              employeeCode: 'NV1',
+              employeeName: 'An',
+              period: 'Q4*',
+              from: 2,
+              to: 0,
+            },
+          ],
+        },
+      ]),
+    );
+    press(button('Lịch sử chuyển'));
+    const drawer = fixture.debugElement.query(
+      (d) => d.componentInstance instanceof TransferHistoryComponent,
+    ).nativeElement as HTMLElement;
+    expect(api.transfers).toHaveBeenCalledOnceWith('d1', 2026);
+    expect(drawer.querySelectorAll('li').length).toBe(2);
+    expect(drawer.textContent).toContain('Khách hàng mới · Tháng 12');
+    expect(drawer.textContent).toContain('Chỉ tiêu phụ, quý 4');
+    expect(drawer.textContent).toContain('Người thực hiện: Minh');
+
+    TestBed.inject(I18nService).setLanguage('en');
     fixture.detectChanges();
-    expect(api.getTransfer).toHaveBeenCalledWith('d1', 2026, null, null);
-    expect(page.querySelector('fieldset')).toBeNull();
+    expect(drawer.textContent).toContain('Work reassignment');
+    expect(button('Confirm transfer')).toBeDefined();
+    TestBed.inject(I18nService).setLanguage('vi');
+    fixture.detectChanges();
+
+    api.transfers.and.returnValue(throwError(() => new Error('x')));
+    press(button('Lịch sử chuyển'));
+    expect(page.textContent).toContain('Không tải được lịch sử chuyển.');
   });
 });

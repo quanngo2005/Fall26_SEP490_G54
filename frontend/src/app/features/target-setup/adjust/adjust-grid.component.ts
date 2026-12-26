@@ -1,0 +1,112 @@
+import { Component, computed, contentChild, input, output, TemplateRef } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { ActionIconComponent } from '../../../shared/ui';
+import { Level } from '../plan/progress/plan-forecast';
+import { PersonAvatarComponent } from './person-avatar.component';
+
+export type AdjustCell =
+  | {
+      readonly kind: 'text';
+      readonly text: string;
+      readonly tone?: 'muted' | 'strong' | 'out' | 'more' | 'extra';
+    }
+  /** A number and what it becomes; once when they are the same. */
+  | { readonly kind: 'change'; readonly from: string; readonly to: string }
+  | {
+      readonly kind: 'rate';
+      readonly from: string;
+      readonly to: string;
+      readonly level: Level | null;
+    }
+  | {
+      readonly kind: 'input';
+      readonly value: string;
+      readonly label: string;
+      readonly tone: 'typed' | 'suggested' | 'out' | 'extra';
+    }
+  /** Widths in % of the track: what is done and forecast over the target, `before` marks the target in effect. */
+  | {
+      readonly kind: 'bars';
+      readonly actual: number;
+      readonly forecast: number;
+      readonly target: number;
+      readonly before: number | null;
+      /** The secondary target behind `target`. */
+      readonly extra?: number;
+    }
+  | { readonly kind: 'check'; readonly text: string; readonly ok: boolean };
+
+export interface AdjustColumn {
+  readonly id: string;
+  readonly label: string;
+  /** Pixels; the first column takes what is left. */
+  readonly width: number;
+  readonly group?: string;
+  readonly start?: boolean;
+  /** `edit` where numbers are typed, `near` for its neighbours, `extra` for secondary targets. */
+  readonly tint?: 'edit' | 'near' | 'extra';
+}
+
+export interface AdjustRow {
+  readonly id: string;
+  readonly kind: 'kpi' | 'person' | 'actions';
+  readonly code: string;
+  readonly name: string;
+  /** Null for a row that does not open. */
+  readonly open?: boolean | null;
+  /** Null for a row without a box. */
+  readonly checked?: boolean | null;
+  readonly locked?: boolean;
+  readonly tags?: readonly { readonly text: string; readonly tone: 'amber' | 'teal' }[];
+  readonly out?: boolean;
+  readonly cells: Readonly<Record<string, AdjustCell | undefined>>;
+}
+
+export interface AdjustEdit {
+  readonly row: string;
+  readonly column: string;
+  readonly input: HTMLInputElement;
+  /** The number before the change, to put back when the new one is refused. */
+  readonly before: string;
+}
+
+/** KPIs that open to the people (or departments) behind them, with the numbers before and after a change. */
+@Component({
+  selector: 'app-adjust-grid',
+  imports: [NgTemplateOutlet, ActionIconComponent, PersonAvatarComponent],
+  templateUrl: './adjust-grid.component.html',
+  styleUrls: [
+    './adjust-grid.component.scss',
+    './adjust-cells.scss',
+    '../plan/progress/progress-levels.scss',
+  ],
+})
+export class AdjustGridComponent extends LocalizedComponent {
+  readonly caption = input.required<string>();
+  readonly columns = input.required<readonly AdjustColumn[]>();
+  readonly rows = input.required<readonly AdjustRow[]>();
+
+  readonly toggleRow = output<string>();
+  readonly checkRow = output<string>();
+  readonly edit = output<AdjustEdit>();
+
+  /** The buttons of an `actions` row; gets the row. */
+  protected readonly actions = contentChild<TemplateRef<{ $implicit: AdjustRow }>>('actions');
+  /** The people of one KPI only: nothing opens, the last row adds them up. */
+  protected readonly flat = computed(() => this.rows().every((r) => r.open === undefined));
+  protected readonly width = computed(() => this.columns().reduce((sum, c) => sum + c.width, 0));
+  /** Neighbouring columns of one group, for the first line of the heading; null when nothing is grouped. */
+  protected readonly groups = computed(() => {
+    const spans: { label: string; span: number; tint: AdjustColumn['tint'] }[] = [];
+    for (const c of this.columns()) {
+      const last = spans.at(-1);
+      if (last && c.group && last.label === c.group) {
+        last.span++;
+      } else {
+        spans.push({ label: c.group ?? '', span: 1, tint: c.tint });
+      }
+    }
+    return spans.some((s) => s.label) ? spans : null;
+  });
+}

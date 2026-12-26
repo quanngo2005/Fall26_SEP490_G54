@@ -11,6 +11,20 @@ describe('notificationLink', () => {
     ]);
   });
 
+  it('opens the requests where they are answered, and where the answer is read', () => {
+    const request = { relatedType: 'TARGET', relatedId: 'unit' } as const;
+    expect(notificationLink({ ...request, type: 'TARGET_CHANGE_REQUESTED' })?.commands).toEqual([
+      '/target-setup/requests',
+    ]);
+    expect(
+      notificationLink({
+        ...request,
+        type: 'TARGET_CHANGE_DECIDED',
+        createdAt: '2026-11-20T03:00:00Z',
+      })?.commands,
+    ).toEqual(['/target-allocation', '2026', 'requests']);
+  });
+
   const link = (
     type: NotificationItem['type'],
     relatedType: NotificationItem['relatedType'],

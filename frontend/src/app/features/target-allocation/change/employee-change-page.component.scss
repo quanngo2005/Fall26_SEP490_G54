@@ -1,0 +1,42 @@
+/* The line of tools above the table. The search box comes from plan-filters, whose :host is undone. */
+:host {
+  display: block;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+}
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.none {
+  margin: 0;
+  padding: 14px;
+  color: #64748b;
+  text-align: center;
+}
+[data-status='PENDING'] {
+  --action-tone: #b45309;
+}
+[data-status='APPROVED'] {
+  --action-tone: #047857;
+}
+[data-status='REJECTED'] {
+  --action-tone: #cf3341;
+}
+@media (max-width: 820px) {
+  .end {
+    margin-left: 0;
+  }
+}

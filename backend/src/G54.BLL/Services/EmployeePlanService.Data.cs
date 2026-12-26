@@ -49,23 +49,33 @@ public sealed partial class EmployeePlanService
             eligible[kpiId] = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod.StartDate, ct)).Eligible;
         }
 
-        return new PlanData(deptYears, quarterPeriods, eligible, children.Concat(employeeQuarters));
+        // someone who left (or is about to) keeps the numbers of the months they worked: they still count
+        var known = eligible.Values.SelectMany(e => e).Select(e => e.Id).ToHashSet();
+        var leftIds = children
+            .Where(r => r.SplitDimension == TargetSplitDimension.Org && r.EmployeeId is { } id && !known.Contains(id) && r.Status == TargetAssignmentStatus.Active)
+            .Select(r => r.EmployeeId!.Value).Distinct().ToList();
+        var left = leftIds.Count == 0
+            ? []
+            : await uow.Employees.Query(false).AsNoTracking().Include(e => e.JobPosition).Where(e => leftIds.Contains(e.Id)).ToListAsync(ct);
+        return new PlanData(deptYears, quarterPeriods, eligible, left, children.Concat(employeeQuarters));
     }
 
     /// <summary>The plan's rows: department-years by KPI, and the rows under them indexed by parent.</summary>
     private sealed class PlanData
     {
         private readonly List<TargetAssignment> rows;
+        private readonly List<Employee> left;
 
         public PlanData(
             List<TargetAssignment> deptYears, List<EvaluationPeriod> quarterPeriods,
-            Dictionary<Guid, List<Employee>> eligible, IEnumerable<TargetAssignment> rows)
+            Dictionary<Guid, List<Employee>> eligible, List<Employee> left, IEnumerable<TargetAssignment> rows)
         {
             DeptYears = deptYears;
             QuarterPeriods = quarterPeriods;
             Eligible = eligible;
             this.rows = rows.ToList();
-            Employees = eligible.Values.SelectMany(e => e).DistinctBy(e => e.Id).OrderBy(e => e.EmployeeCode).ToList();
+            this.left = left;
+            Employees = eligible.Values.SelectMany(e => e).Concat(left).DistinctBy(e => e.Id).OrderBy(e => e.EmployeeCode).ToList();
             AllEmployeeIds = Employees.Select(e => e.Id).ToList();
         }
 
@@ -74,6 +84,13 @@ public sealed partial class EmployeePlanService
         public List<EvaluationPeriod> QuarterPeriods { get; }
 
         public Dictionary<Guid, List<Employee>> Eligible { get; }
+
+        /// <summary>The employees responsible for the KPI, and those who left while they hold a number of it.</summary>
+        public List<Employee> Holders(TargetAssignment deptYear)
+        {
+            var years = EmployeeYearsOf(deptYear.Id).Select(r => r.EmployeeId).ToHashSet();
+            return Eligible[deptYear.KpiDefinitionId].Concat(left.Where(e => years.Contains(e.Id))).DistinctBy(e => e.Id).OrderBy(e => e.EmployeeCode).ToList();
+        }
 
         public List<Employee> Employees { get; }
 

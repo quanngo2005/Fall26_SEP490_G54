@@ -318,6 +318,16 @@ describe('EmployeePlanStore', () => {
     expect(store.splitChanges(k)).toEqual([]);
   });
 
+  it('needs no number for the quarters before somebody received the KPI, once the year is sent', () => {
+    const kpis = [
+      sumKpi([cell('e1', 90, 40, [20, 25, 25, 20]), cell('e2', 10, 0, [null, null, null, 10])]),
+    ];
+    store.setPlan(plan(kpis));
+    expect(store.quarterDone(store.kpis()[0])).toBeFalse();
+    store.setPlan(plan(kpis, { status: 'SENT' }));
+    expect(store.quarterDone(store.kpis()[0])).toBeTrue();
+  });
+
   it('keeps 0 as a real target on a lower-is-better KPI', () => {
     store.setPlan(
       plan([
@@ -736,6 +746,16 @@ describe('EmployeePlanPageComponent', () => {
       expect(page.textContent).toContain('Chưa gửi được');
       expect(buttonWith('Gửi cho').disabled).toBeTrue();
       expect(api.publish).not.toHaveBeenCalled();
+    });
+
+    it('blocks an average easier than the department until the year is sent', () => {
+      const kpis = [avgKpi([cell('e1', 3.5, null, [3.5, 3.5, 3.5, 3.5])])];
+      create(plan(kpis), 'review');
+      expect(page.textContent).toContain('1 nhân viên được giao dễ hơn chỉ tiêu phòng 4');
+      expect(buttonWith('Gửi cho').disabled).toBeTrue();
+      const store = fixture.debugElement.injector.get(EmployeePlanStore);
+      store.plan.set(plan(kpis, { status: 'SENT' }));
+      expect(store.yearDone(store.kpis()[0])).toBeTrue();
     });
 
     it('publishes after the confirm when everything matches', () => {

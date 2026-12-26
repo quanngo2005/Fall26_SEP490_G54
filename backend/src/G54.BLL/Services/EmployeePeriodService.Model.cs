@@ -84,6 +84,26 @@ public sealed partial class EmployeePeriodService
 
         public TargetAssignment? EmpYear(Guid kpiId, Guid employee) => empYears.GetValueOrDefault((kpiId, employee));
 
+        /// <summary>The employee's year of this department's KPI; null when they have none, or one of another department.</summary>
+        public TargetAssignment? HeldUnder(TargetAssignment deptYear, Guid employee)
+        {
+            var year = EmpYear(deptYear.KpiDefinitionId, employee);
+            for (var row = year; row is not null; row = Parent(row))
+            {
+                if (row.Id == deptYear.Id)
+                {
+                    return year;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The year row of a team under the department's KPI, when the department split it by team.</summary>
+        public TargetAssignment? TeamYear(TargetAssignment deptYear, Guid departmentId) =>
+            byId.Values.FirstOrDefault(r => r.EmployeeId is null && r.DepartmentId == departmentId
+                && r.EvaluationPeriodId == YearPeriod.Id && r.ParentAssignmentId == deptYear.Id);
+
         public TargetAssignment? EmpQuarter(Guid kpiId, Guid employee, int quarter) =>
             EmpYear(kpiId, employee) is { } year ? Child(year, Quarters[quarter]) : null;
 

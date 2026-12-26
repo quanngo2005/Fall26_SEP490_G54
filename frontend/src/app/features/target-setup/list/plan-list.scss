@@ -155,3 +155,8 @@
     outline: 2px solid #bfdbfe;
   }
 }
+.heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

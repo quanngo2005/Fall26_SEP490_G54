@@ -61,6 +61,7 @@ export class EmployeePlanReviewComponent extends LocalizedComponent {
         kpi: k,
         gap,
         none: this.store.assigned(k).length === 0,
+        easier: this.store.easier(k).length,
         step: (yearOk ? 'quarter' : 'year') as Step,
         canBalance: !!gap && (this.store.balanceChanges(k, 'KEEP_OWN')?.length ?? 0) > 0,
       });

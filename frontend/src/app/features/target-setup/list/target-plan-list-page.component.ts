@@ -13,6 +13,7 @@ import {
 } from '../../../core/target-plan.models';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { NotificationService } from '../../../core/notification.service';
+import { TargetChangeService } from '../../../core/target-change.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { ActionIconComponent } from '../../../shared/ui';
 import { fetchAllPages } from '../../../core/period.utils';
@@ -20,6 +21,7 @@ import { defaultPlanYear } from '../plan/plan-engine';
 import { PlanCompletionComponent } from './plan-completion.component';
 import { hasResults, isYearInEffect, planSections } from './plan-list.utils';
 import { PlanCreateDialogComponent, YearOption } from './plan-create-dialog.component';
+import { PlanTabsComponent } from '../requests/plan-tabs.component';
 
 const NO_BRANCH = 'NO_BRANCH';
 /** The create dialog offers the years with a plan plus this year and the next ones. */
@@ -38,6 +40,7 @@ const YEARS_AHEAD = 3;
     SidebarComponent,
     PlanCompletionComponent,
     PlanCreateDialogComponent,
+    PlanTabsComponent,
     ActionIconComponent,
   ],
   templateUrl: './target-plan-list-page.component.html',
@@ -50,6 +53,7 @@ const YEARS_AHEAD = 3;
 })
 export class TargetPlanListPageComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(TargetPlanService);
+  private readonly changes = inject(TargetChangeService);
   private readonly departmentApi = inject(DepartmentService);
   private readonly router = inject(Router);
   private readonly notifications = inject(NotificationService);
@@ -61,6 +65,8 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
   protected readonly branchId = signal<string | null>(null);
   protected readonly plans = signal<YearPlanSummary[]>([]);
   protected readonly sections = computed(() => planSections(this.plans()));
+  /** Requests of the departments nobody answered yet. */
+  protected readonly waiting = signal<number | null>(null);
   protected readonly versionTone: Record<PlanVersion['status'], string | null> = {
     DRAFT: 'draft',
     PENDING_DM: 'draft',
@@ -118,6 +124,7 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
         next: (plans) => {
           this.plans.set(plans);
           this.loading.set(false);
+          this.countRequests();
         },
         error: (error: unknown) => {
           this.noAccess.set(
@@ -142,6 +149,18 @@ export class TargetPlanListPageComponent extends LocalizedComponent implements O
       .subscribe({
         next: (plans) => this.plans.set(plans),
         error: (error: HttpErrorResponse) => this.fail(error),
+      });
+    this.countRequests();
+  }
+
+  /** The count next to the tab; the page works without it. */
+  private countRequests(): void {
+    this.changes
+      .received(this.branchId()!)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (requests) => this.waiting.set(requests.filter((r) => r.status === 'PENDING').length),
+        error: () => this.waiting.set(null),
       });
   }
 

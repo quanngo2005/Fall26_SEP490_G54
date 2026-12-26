@@ -111,12 +111,14 @@ describe('EmployeePlanService', () => {
     const pickers = http.expectOne((r) => r.url === `${base}/employee-plan/transfer`);
     expect(pickers.request.params.has('fromEmployeeId')).toBeFalse();
     expect(pickers.request.params.has('fromMonth')).toBeFalse();
+    expect(pickers.request.params.has('reasonType')).toBeFalse();
     pickers.flush(ok({ kpis: [] }));
 
-    service.getTransfer('d1', 2026, 'e1', 12).subscribe();
+    service.getTransfer('d1', 2026, 'e1', 12, 'LEAVING').subscribe();
     const get = http.expectOne((r) => r.url === `${base}/employee-plan/transfer`);
     expect(get.request.params.get('fromEmployeeId')).toBe('e1');
     expect(get.request.params.get('fromMonth')).toBe('12');
+    expect(get.request.params.get('reasonType')).toBe('LEAVING');
     get.flush(ok({ kpis: [] }));
 
     const request = {
@@ -124,6 +126,7 @@ describe('EmployeePlanService', () => {
       year: 2026,
       fromEmployeeId: 'e1',
       fromMonth: 12,
+      reasonType: 'LEAVING' as const,
       reason: 'Nghỉ việc',
       secondaryMode: null,
       kpis: [
@@ -139,6 +142,14 @@ describe('EmployeePlanService', () => {
     const put = http.expectOne({ method: 'PUT', url: `${base}/employee-plan/transfer` });
     expect(put.request.body).toEqual(request);
     put.flush(ok({ kpis: [] }));
+
+    let count = -1;
+    service.transfers('d1', 2026).subscribe((list) => (count = list.length));
+    const history = http.expectOne((r) => r.url === `${base}/employee-plan/transfers`);
+    expect(history.request.params.get('departmentId')).toBe('d1');
+    expect(history.request.params.get('year')).toBe('2026');
+    history.flush(ok([]));
+    expect(count).toBe(0);
   });
 
   it('deletes the year draft, publishes and adjusts with a reason', () => {
@@ -193,18 +204,5 @@ describe('EmployeePlanService', () => {
     expect(get.request.params.get('period')).toBe('M12');
     expect(get.request.params.get('year')).toBe('2026');
     get.flush(ok({ period: { code: 'M12' } }));
-
-    service
-      .savePeriod('d1', 2026, 'M12', 'Chuyển khách', [{ kpiId: 'k1', employeeId: 'e1', value: 7 }])
-      .subscribe();
-    const put = http.expectOne({ method: 'PUT', url: `${base}/employee-plan/period` });
-    expect(put.request.body).toEqual({
-      departmentId: 'd1',
-      year: 2026,
-      period: 'M12',
-      reason: 'Chuyển khách',
-      cells: [{ kpiId: 'k1', employeeId: 'e1', value: 7 }],
-    });
-    put.flush(ok({ period: { code: 'M12' } }));
   });
 });

@@ -1,0 +1,40 @@
+@let text = localization.employeePlan.transfer.cards;
+<ng-template #card let-p let-out="out">
+  <article [class.out]="out">
+    <app-person-avatar [name]="p.name" [seed]="p.code" />
+    <h3>{{p.name}}</h3>
+    <p class="code">
+      {{p.code}}
+      @if (p.note) {
+        <span>{{p.note}}</span>
+      }
+    </p>
+    @if (p.tag) {
+      <span class="tag">{{p.tag}}</span>
+    }
+    <p class="met">
+      @if (p.count) {
+        <app-action-icon name="kpi" />
+        {{text.met}}
+        <span class="count">
+          @if (p.before !== p.after) {
+            <s>{{p.before}}</s> →
+          }
+          <b [class.up]="p.after > p.before" [class.down]="p.after < p.before">{{p.after}}</b
+          >/{{p.count}}
+        </span>
+      } @else {
+        {{text.noResult}}
+      }
+    </p>
+  </article>
+</ng-template>
+<ng-container *ngTemplateOutlet="card; context: { $implicit: from(), out: true }" />
+<span class="between" aria-hidden="true"><app-action-icon name="transfer" /></span>
+<div class="to">
+  @for (p of to(); track p.id) {
+    <ng-container *ngTemplateOutlet="card; context: { $implicit: p, out: false }" />
+  } @empty {
+    <p class="nobody">{{text.nobody}}</p>
+  }
+</div>

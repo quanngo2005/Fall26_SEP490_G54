@@ -11,10 +11,13 @@
           <p class="ui-page-subtitle">{{text.subtitle}}</p>
         </div>
         @if (!loading() && !failed()) {
-          <button type="button" class="button button-primary" (click)="showCreate.set(true)">
-            <app-action-icon name="file" />
-            {{text.create}}
-          </button>
+          <div class="heading-actions">
+            <app-plan-tabs current="plan" [waiting]="waiting()" />
+            <button type="button" class="button button-primary" (click)="showCreate.set(true)">
+              <app-action-icon name="file" />
+              {{text.create}}
+            </button>
+          </div>
         }
       </div>
 
