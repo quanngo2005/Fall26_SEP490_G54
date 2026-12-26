@@ -135,4 +135,71 @@ describe('KpiDefinitionService real API behavior', () => {
     expect(req.request.body).toEqual({ ids: ['k1', 'k2'] });
     req.flush({ success: true, data: response });
   });
+
+  it('deactivates a batch of KPI ids with a required reason', () => {
+    const response = {
+      succeededCount: 1,
+      failedCount: 1,
+      succeededIds: ['k1'],
+      failed: [{ id: 'k2', code: 'COST', message: 'Has active targets in 2027-Q2' }],
+    };
+    service
+      .deactivateBatch(['k1', 'k2'], 'Stop next quarter')
+      .subscribe((res) => expect(res).toEqual(response));
+
+    const req = http.expectOne(`${url}/deactivate-batch`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ ids: ['k1', 'k2'], reason: 'Stop next quarter' });
+    req.flush({ success: true, data: response });
+  });
+
+  it('calls the Branch Manager direct and bulk-approve endpoints', () => {
+    const batch = { succeededCount: 1, failedCount: 0, succeededIds: ['k1'], failed: [] };
+
+    service.approveBatch(['k1']).subscribe((res) => expect(res).toEqual(batch));
+    const approveReq = http.expectOne(`${url}/approve-batch`);
+    expect(approveReq.request.method).toBe('POST');
+    expect(approveReq.request.body).toEqual({ ids: ['k1'] });
+    approveReq.flush({ success: true, data: batch });
+
+    service.deactivateBatchDirect(['k1'], 'Stop').subscribe((res) => expect(res).toEqual(batch));
+    const deactivateReq = http.expectOne(`${url}/direct/deactivate-batch`);
+    expect(deactivateReq.request.method).toBe('POST');
+    expect(deactivateReq.request.body).toEqual({ ids: ['k1'], reason: 'Stop' });
+    deactivateReq.flush({ success: true, data: batch });
+
+    service.createDirect(payload).subscribe((created) => expect(created.id).toBe('k1'));
+    const createReq = http.expectOne(`${url}/direct`);
+    expect(createReq.request.method).toBe('POST');
+    createReq.flush({ success: true, data: raw });
+
+    service.updateDirect('k1', payload).subscribe((updated) => expect(updated.id).toBe('k1'));
+    const updateReq = http.expectOne(`${url}/k1/direct`);
+    expect(updateReq.request.method).toBe('PUT');
+    updateReq.flush({ success: true, data: raw });
+
+    service.changeStatusDirect('k1', 'INACTIVE').subscribe();
+    const statusReq = http.expectOne(`${url}/k1/direct-status`);
+    expect(statusReq.request.method).toBe('PATCH');
+    expect(statusReq.request.body).toEqual({ status: 'INACTIVE' });
+    statusReq.flush({ success: true, data: null });
+
+    service.rejectBatch(['k1'], 'Missing formula').subscribe((res) => expect(res).toEqual(batch));
+    const rejectReq = http.expectOne(`${url}/reject-batch`);
+    expect(rejectReq.request.method).toBe('POST');
+    expect(rejectReq.request.body).toEqual({ ids: ['k1'], reason: 'Missing formula' });
+    rejectReq.flush({ success: true, data: batch });
+
+    service.reactivateBatch(['k1'], 'q1').subscribe((res) => expect(res).toEqual(batch));
+    const reactivateReq = http.expectOne(`${url}/reactivate-batch`);
+    expect(reactivateReq.request.method).toBe('POST');
+    expect(reactivateReq.request.body).toEqual({ ids: ['k1'], effectiveToPeriodId: 'q1' });
+    reactivateReq.flush({ success: true, data: batch });
+
+    service.reactivateBatchDirect(['k1'], null).subscribe((res) => expect(res).toEqual(batch));
+    const reactivateDirectReq = http.expectOne(`${url}/direct/reactivate-batch`);
+    expect(reactivateDirectReq.request.method).toBe('POST');
+    expect(reactivateDirectReq.request.body).toEqual({ ids: ['k1'], effectiveToPeriodId: null });
+    reactivateDirectReq.flush({ success: true, data: batch });
+  });
 });

@@ -11,7 +11,7 @@ const summary = (
   id: string,
   username: string,
   status: UserAccountSummary['status'],
-  branchName = 'Chi nhánh Phố Cổ',
+  branchName = 'Phố Cổ',
 ) => ({
   id,
   username,
@@ -67,7 +67,7 @@ describe('UserAccountListComponent', () => {
         {
           id: 'b1',
           code: 'CN-HN',
-          name: 'Chi nhánh Phố Cổ',
+          name: 'Phố Cổ',
           levelType: 'BRANCH',
           status: 'ACTIVE',
           parentDepartmentId: null,
@@ -75,7 +75,7 @@ describe('UserAccountListComponent', () => {
         {
           id: 'b2',
           code: 'CN-HL',
-          name: 'Chi nhánh Hoà Lạc',
+          name: 'Hoà Lạc',
           levelType: 'BRANCH',
           status: 'ACTIVE',
           parentDepartmentId: null,
@@ -112,7 +112,7 @@ describe('UserAccountListComponent', () => {
     const rows = el.querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('nva.sales');
-    expect(rows[0].textContent).toContain('Chi nhánh Phố Cổ');
+    expect(rows[0].textContent).toContain('Phố Cổ');
     expect(rows[0].querySelectorAll('button').length).toBe(0);
     expect(el.querySelector('.quick-card strong')?.textContent).toContain('41');
 
@@ -121,7 +121,7 @@ describe('UserAccountListComponent', () => {
     (branchSelect.querySelector('.ui-select-trigger') as HTMLButtonElement).click();
     fixture.detectChanges();
     const hoaLacOption = Array.from(branchSelect.querySelectorAll('.ui-select-option')).find((li) =>
-      li.textContent?.includes('Chi nhánh Hoà Lạc'),
+      li.textContent?.includes('Hoà Lạc'),
     ) as HTMLElement;
     hoaLacOption.click();
     const filteredReq = http.expectOne(
@@ -131,14 +131,14 @@ describe('UserAccountListComponent', () => {
       success: true,
       status: 200,
       data: {
-        items: [summary('a3', 'bm.hola@bpms.com', 'ACTIVE', 'Chi nhánh Hoà Lạc')],
+        items: [summary('a3', 'bm.hola@bpms.com', 'ACTIVE', 'Hoà Lạc')],
         totalCount: 1,
         page: 1,
         pageSize: 20,
       },
     });
     fixture.detectChanges();
-    expect(el.querySelector('tbody tr')?.textContent).toContain('Chi nhánh Hoà Lạc');
+    expect(el.querySelector('tbody tr')?.textContent).toContain('Hoà Lạc');
   });
 
   it('opens the detail drawer on row click and closes it on a second click', () => {

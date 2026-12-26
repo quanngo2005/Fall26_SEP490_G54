@@ -27,12 +27,7 @@ import type { FocusKpiSummary } from '../../core/evaluation.models';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppNumberPipe } from '../../shared/pipes';
-import {
-  MetricCardComponent,
-  RiskSummaryCardComponent,
-  StatusBadgeComponent,
-  UiSelectComponent,
-} from '../../shared/ui';
+import { MetricCardComponent, StatusBadgeComponent, UiSelectComponent } from '../../shared/ui';
 import { RankingFocusKpiCardComponent } from '../evaluations/department-ranking/ranking-focus-kpi-card/ranking-focus-kpi-card.component';
 import type { SelectOption, StatusBadgeTone } from '../../shared/ui';
 import {
@@ -112,7 +107,6 @@ function periodMonth(period: EvaluationPeriodOption): number {
     UiSelectComponent,
     MetricCardComponent,
     RankingFocusKpiCardComponent,
-    RiskSummaryCardComponent,
   ],
   templateUrl: './my-evaluation.component.html',
   styleUrls: [
@@ -123,6 +117,7 @@ function periodMonth(period: EvaluationPeriodOption): number {
     '../../shared/ui/metric-cards.scss',
     '../../shared/ui/side-cards.scss',
     './my-evaluation.component.scss',
+    './my-evaluation.part2.scss',
     './my-evaluation.dialogs.scss',
     './my-evaluation.appeal-modal.scss',
     './my-evaluation.appeal-evidence.scss',
@@ -329,34 +324,56 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     }
   }
 
-  /** The appeal button stays visible on every calculated evaluation; it is only disabled outside the appeal window. */
-  readonly showAppealButton = computed(
-    () => !!this.evaluation()?.evaluationId && this.isCalculatedOrAbove(),
-  );
+  readonly discrepantWorks = computed(() => this.eligibleWorks().filter((w) => w.hasDiscrepancy));
+
+  /** The appeal button stays visible on every active evaluation (including early draft review) until locked. */
+  readonly showAppealButton = computed(() => {
+    const evalData = this.evaluation();
+    if (!evalData || evalData.isStaticSnapshot) return false;
+    return evalData.periodStatus !== 'LOCKED' && evalData.periodStatus !== 'CLOSED';
+  });
 
   readonly canSubmitEvaluationAppeal = computed(() => {
     const evalData = this.evaluation();
     if (!evalData || evalData.isStaticSnapshot) return false;
-    return (
-      evalData.canAppeal &&
-      !!evalData.evaluationId &&
-      evalData.periodStatus !== 'LOCKED' &&
-      evalData.periodStatus !== 'CLOSED'
-    );
+    if (evalData.periodStatus === 'LOCKED' || evalData.periodStatus === 'CLOSED') return false;
+    return !!evalData.evaluationId && (evalData.canAppeal || evalData.status === 'DRAFT');
   });
 
+  openWorkAppealModal(workId: string): void {
+    const evaluationId = this.evaluation()?.evaluationId;
+    if (!evaluationId) return;
+    void this.router.navigate(['/appeals/mine'], {
+      state: { openAppeal: true, evaluationId, appealType: 'WORK', workId, riskEventId: null },
+    });
+  }
+
+  openRiskAppealModal(riskEventId: string): void {
+    const evaluationId = this.evaluation()?.evaluationId;
+    if (!evaluationId) return;
+    void this.router.navigate(['/appeals/mine'], {
+      state: {
+        openAppeal: true,
+        evaluationId,
+        appealType: 'RISK_EVENT',
+        workId: null,
+        riskEventId,
+      },
+    });
+  }
+
   openAppealModal(): void {
-    this.appealType.set('WORK');
-    this.appealWorkSearch.set('');
-    this.appealRiskSearch.set('');
-    this.selectedWorkId.set(null);
-    this.selectedRiskEventId.set(null);
-    this.appealReason.set('');
-    this.appealFiles.set([]);
-    this.appealError.set(null);
-    this.appealModalOpen.set(true);
-    this.loadEligibleWorks();
-    this.loadEligibleRiskEvents();
+    const evaluationId = this.evaluation()?.evaluationId;
+    if (!evaluationId) return;
+    void this.router.navigate(['/appeals/mine'], {
+      state: {
+        openAppeal: true,
+        evaluationId,
+        appealType: 'WORK',
+        workId: null,
+        riskEventId: null,
+      },
+    });
   }
 
   closeAppealModal(): void {
@@ -663,6 +680,13 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
         next: (evalData) => {
           this.evaluation.set(evalData);
           this.loadFocusKpis(evalData);
+          if (evalData.evaluationId) {
+            this.loadEligibleWorks();
+            this.loadEligibleRiskEvents();
+          } else {
+            this.eligibleWorks.set([]);
+            this.eligibleRiskEvents.set([]);
+          }
           const currentPeriod = this.periods().find((p) => p.id === evalData.periodId);
           if (currentPeriod && this.selectedPeriod()?.id !== evalData.periodId) {
             this.applyPeriod(currentPeriod);

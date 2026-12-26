@@ -16,5 +16,14 @@ public interface IMyDashboardService
         Guid accountId,
         MyProgressCardQueryDto query,
         CancellationToken cancellationToken = default);
+
+    Task<MySalesDashboardDto> GetSalesAsync(
+        Guid accountId, Guid? periodId, CancellationToken cancellationToken = default);
+
+    Task<MySalesExportDto> ExportSalesAsync(
+        Guid accountId, Guid? periodId, CancellationToken cancellationToken = default);
+
+    Task<MySalesKpiDetailDto> GetSalesKpiAsync(
+        Guid accountId, Guid? periodId, Guid kpiId, CancellationToken cancellationToken = default);
 }
 

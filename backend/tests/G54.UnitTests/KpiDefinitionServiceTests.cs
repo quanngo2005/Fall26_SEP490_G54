@@ -707,4 +707,401 @@ public sealed class KpiDefinitionServiceTests
         await Assert.ThrowsAsync<ValidationException>(
             () => service.SubmitBatchAsync(Guid.NewGuid(), new SubmitBatchRequestDto { Ids = tooMany }));
     }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task DeactivateBatchAsync_SetsCurrentQuarterForEligibleKpis_BlocksFutureActiveSameYear_AndNotifiesBm()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM", FullName = "Manager", Email = "bm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminAcc = new Account { Id = Guid.NewGuid(), EmployeeId = adminEmp.Id, Username = "adm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var bmRole = new Role { Id = Guid.NewGuid(), Code = "BRANCH_MANAGER", Name = "BM", UpdatedAt = DateTimeOffset.UtcNow };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP", Name = "Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+        var q1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2027-Q1", Name = "Q1/2027", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2027, 1, 1), EndDate = new DateOnly(2027, 3, 31), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+        var q2 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2027-Q2", Name = "Q2/2027", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2027, 4, 1), EndDate = new DateOnly(2027, 6, 30), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+        var nextYearQ1 = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2028-Q1", Name = "Q1/2028", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2028, 1, 1), EndDate = new DateOnly(2028, 3, 31), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+
+        KpiDefinition MakeKpi(string code, KpiStatus status = KpiStatus.Active, Guid? effectiveTo = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = code,
+            Name = code,
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = status,
+            EffectiveToPeriodId = effectiveTo,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        var eligibleDraftAndNextYear = MakeKpi("KPI-OK");
+        var blockedFutureActive = MakeKpi("KPI-BLK");
+        var alreadyStopping = MakeKpi("KPI-STOP", effectiveTo: q1.Id);
+        var draftKpi = MakeKpi("KPI-DRF", KpiStatus.Draft);
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddRangeAsync(adminEmp, bmEmp);
+        await context.Accounts.AddRangeAsync(adminAcc, bmAcc);
+        await context.Roles.AddAsync(bmRole);
+        await context.UserRoles.AddAsync(new UserRole { AccountId = bmAcc.Id, RoleId = bmRole.Id, UpdatedAt = DateTimeOffset.UtcNow });
+        await context.KpiGroups.AddAsync(group);
+        await context.EvaluationPeriods.AddRangeAsync(q1, q2, nextYearQ1);
+        await context.KpiDefinitions.AddRangeAsync(eligibleDraftAndNextYear, blockedFutureActive, alreadyStopping, draftKpi);
+        await context.TargetAssignments.AddRangeAsync(
+            new TargetAssignment { Id = Guid.NewGuid(), KpiDefinitionId = eligibleDraftAndNextYear.Id, EvaluationPeriodId = q2.Id, TargetValue = 10, Status = TargetAssignmentStatus.Draft, Version = 1, TargetKind = TargetKinds.Primary, UpdatedAt = DateTimeOffset.UtcNow },
+            new TargetAssignment { Id = Guid.NewGuid(), KpiDefinitionId = eligibleDraftAndNextYear.Id, EvaluationPeriodId = nextYearQ1.Id, TargetValue = 10, Status = TargetAssignmentStatus.Active, Version = 1, TargetKind = TargetKinds.Primary, UpdatedAt = DateTimeOffset.UtcNow },
+            new TargetAssignment { Id = Guid.NewGuid(), KpiDefinitionId = blockedFutureActive.Id, EvaluationPeriodId = q2.Id, TargetValue = 10, Status = TargetAssignmentStatus.Active, Version = 1, TargetKind = TargetKinds.Primary, UpdatedAt = DateTimeOffset.UtcNow });
+        await context.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new KpiDefinitionService(context, new FixedTime(new DateTimeOffset(2027, 2, 15, 0, 0, 0, TimeSpan.Zero)), notifier);
+
+        var page = await service.GetKpisAsync(new KpiFilterDto { Page = 1, PageSize = 20 });
+        var okDto = Assert.Single(page.Items, x => x.Code == "KPI-OK");
+        var blkDto = Assert.Single(page.Items, x => x.Code == "KPI-BLK");
+        var stopDto = Assert.Single(page.Items, x => x.Code == "KPI-STOP");
+        Assert.True(okDto.CanDeactivateFromNextPeriod);
+        Assert.Equal("2027-Q1", okDto.CurrentQuarterCode);
+        Assert.False(blkDto.CanDeactivateFromNextPeriod);
+        Assert.Equal(["2027-Q2"], blkDto.FutureActiveTargetPeriods);
+        Assert.False(stopDto.CanDeactivateFromNextPeriod);
+
+        var result = await service.DeactivateBatchAsync(
+            adminAcc.Id,
+            new DeactivateKpiBatchRequestDto
+            {
+                Ids = [eligibleDraftAndNextYear.Id, blockedFutureActive.Id, alreadyStopping.Id, draftKpi.Id],
+                Reason = "Ngừng theo định hướng quý tới",
+            });
+
+        Assert.Equal(1, result.SucceededCount);
+        Assert.Equal(3, result.FailedCount);
+        Assert.Equal([eligibleDraftAndNextYear.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Code == "KPI-BLK" && f.Message.Contains("2027-Q2"));
+        Assert.Contains(result.Failed, f => f.Code == "KPI-STOP");
+        Assert.Contains(result.Failed, f => f.Code == "KPI-DRF");
+
+        var reloadedOk = await context.KpiDefinitions.FindAsync(eligibleDraftAndNextYear.Id);
+        Assert.Equal(KpiStatus.Active, reloadedOk!.Status);
+        Assert.Equal(q1.Id, reloadedOk.EffectiveToPeriodId);
+
+        var note = Assert.Single(notifier.Drafts);
+        Assert.Equal(bmEmp.Id, note.RecipientEmployeeId);
+        Assert.Contains("2027-Q1", note.Title);
+        Assert.Contains("Ngừng theo định hướng quý tới", note.Body);
+    }
+
+    [Fact]
+    public async Task DeactivateBatchAsync_MissingReason_OrNoCurrentQuarter_ThrowsExpectedException()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminAcc = new Account { Id = Guid.NewGuid(), EmployeeId = adminEmp.Id, Username = "adm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddAsync(adminEmp);
+        await context.Accounts.AddAsync(adminAcc);
+        await context.SaveChangesAsync();
+
+        var service = new KpiDefinitionService(context, new FixedTime(new DateTimeOffset(2027, 2, 15, 0, 0, 0, TimeSpan.Zero)));
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.DeactivateBatchAsync(adminAcc.Id, new DeactivateKpiBatchRequestDto { Ids = [Guid.NewGuid()], Reason = "   " }));
+
+        await Assert.ThrowsAsync<ConflictException>(
+            () => service.DeactivateBatchAsync(adminAcc.Id, new DeactivateKpiBatchRequestDto { Ids = [Guid.NewGuid()], Reason = "Stop" }));
+    }
+
+    [Fact]
+    public async Task DirectCreateAndUpdate_CreatesActive_AutoApprovesPending_BlocksArchived_AndPreservesInactive()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM", FullName = "Manager", Email = "bm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP", Name = "Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var archived = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-ARC",
+            Name = "Archived",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Archived,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var inactive = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-INACT",
+            Name = "Inactive",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Inactive,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var pending = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-PEND",
+            Name = "Pending",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.PendingApproval,
+            SubmittedBy = adminEmp.Id,
+            RejectReason = "Old note",
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddRangeAsync(adminEmp, bmEmp);
+        await context.Accounts.AddAsync(bmAcc);
+        await context.KpiGroups.AddAsync(group);
+        await context.KpiDefinitions.AddRangeAsync(archived, inactive, pending);
+        await context.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new KpiDefinitionService(context, notifier: notifier);
+
+        KpiDefinitionSaveDto MakeSave(string code, string name) => new()
+        {
+            KpiGroupId = group.Id,
+            Code = code,
+            Name = name,
+            Unit = "VND",
+            AggregationType = "SUM",
+            Direction = "HIGHER_BETTER",
+            JobPositionIds = [pos.Id],
+        };
+
+        var created = await service.CreateDirectAsync(bmAcc.Id, MakeSave("KPI-BM-NEW", "Direct KPI"));
+        Assert.Equal("ACTIVE", created.Status);
+
+        var updatedPending = await service.UpdateDirectAsync(bmAcc.Id, pending.Id, MakeSave("KPI-PEND", "Pending Updated"));
+        Assert.Equal("ACTIVE", updatedPending.Status);
+        Assert.Null(updatedPending.RejectReason);
+        Assert.Single(notifier.Drafts, n => n.RecipientEmployeeId == adminEmp.Id && n.Type == NotificationType.KpiApproved);
+
+        var updatedInactive = await service.UpdateDirectAsync(bmAcc.Id, inactive.Id, MakeSave("KPI-INACT", "Inactive Updated"));
+        Assert.Equal("INACTIVE", updatedInactive.Status);
+
+        await Assert.ThrowsAsync<ConflictException>(
+            () => service.UpdateDirectAsync(bmAcc.Id, archived.Id, MakeSave("KPI-ARC", "Archived Updated")));
+    }
+
+    [Fact]
+    public async Task ApproveBatchAsync_ApprovesDraftRejectedAndPending_BlocksSelfSubmittedAndActive_AndNotifiesMaker()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM", FullName = "Manager", Email = "bm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP", Name = "Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+        KpiDefinition MakeKpi(string code, KpiStatus status, Guid? submittedBy = null, string? reason = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = code,
+            Name = code,
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = status,
+            SubmittedBy = submittedBy,
+            RejectReason = reason,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        var draft = MakeKpi("KPI-DRF", KpiStatus.Draft);
+        var rejected = MakeKpi("KPI-REJ", KpiStatus.Rejected, adminEmp.Id, "Fix formula");
+        var pendingOther = MakeKpi("KPI-PEND", KpiStatus.PendingApproval, adminEmp.Id);
+        var pendingSelf = MakeKpi("KPI-SELF", KpiStatus.PendingApproval, bmEmp.Id);
+        var active = MakeKpi("KPI-ACT", KpiStatus.Active);
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddRangeAsync(adminEmp, bmEmp);
+        await context.Accounts.AddAsync(bmAcc);
+        await context.KpiGroups.AddAsync(group);
+        await context.KpiDefinitions.AddRangeAsync(draft, rejected, pendingOther, pendingSelf, active);
+        await context.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new KpiDefinitionService(context, notifier: notifier);
+
+        var result = await service.ApproveBatchAsync(
+            bmAcc.Id,
+            new SubmitBatchRequestDto { Ids = [draft.Id, rejected.Id, pendingOther.Id, pendingSelf.Id, active.Id] });
+
+        Assert.Equal(3, result.SucceededCount);
+        Assert.Equal(2, result.FailedCount);
+        Assert.Equal([draft.Id, rejected.Id, pendingOther.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Code == "KPI-SELF");
+        Assert.Contains(result.Failed, f => f.Code == "KPI-ACT");
+
+        Assert.Equal(KpiStatus.Active, (await context.KpiDefinitions.FindAsync(draft.Id))!.Status);
+        Assert.Equal(KpiStatus.Active, (await context.KpiDefinitions.FindAsync(rejected.Id))!.Status);
+        Assert.Null((await context.KpiDefinitions.FindAsync(rejected.Id))!.RejectReason);
+        Assert.Equal(KpiStatus.Active, (await context.KpiDefinitions.FindAsync(pendingOther.Id))!.Status);
+        Assert.Equal(KpiStatus.PendingApproval, (await context.KpiDefinitions.FindAsync(pendingSelf.Id))!.Status);
+
+        Assert.Equal(2, notifier.Drafts.Count(n => n.RecipientEmployeeId == adminEmp.Id && n.Type == NotificationType.KpiApproved));
+    }
+
+    [Fact]
+    public async Task RejectBatchAsync_RejectsPendingOnly_BlocksSelfAndMissingReason_AndNotifiesMaker()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var adminEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmEmp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "BM", FullName = "Manager", Email = "bm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var bmAcc = new Account { Id = Guid.NewGuid(), EmployeeId = bmEmp.Id, Username = "bm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP", Name = "Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+        KpiDefinition MakeKpi(string code, KpiStatus status, Guid? submittedBy = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = code,
+            Name = code,
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = status,
+            SubmittedBy = submittedBy,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        var pending = MakeKpi("KPI-P1", KpiStatus.PendingApproval, adminEmp.Id);
+        var pendingSelf = MakeKpi("KPI-SELF", KpiStatus.PendingApproval, bmEmp.Id);
+        var draft = MakeKpi("KPI-DRF", KpiStatus.Draft);
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddRangeAsync(adminEmp, bmEmp);
+        await context.Accounts.AddAsync(bmAcc);
+        await context.KpiGroups.AddAsync(group);
+        await context.KpiDefinitions.AddRangeAsync(pending, pendingSelf, draft);
+        await context.SaveChangesAsync();
+
+        var notifier = new RecordingNotifier();
+        var service = new KpiDefinitionService(context, notifier: notifier);
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.RejectBatchAsync(bmAcc.Id, new RejectKpiBatchRequestDto { Ids = [pending.Id], Reason = "   " }));
+
+        var result = await service.RejectBatchAsync(
+            bmAcc.Id,
+            new RejectKpiBatchRequestDto { Ids = [pending.Id, pendingSelf.Id, draft.Id], Reason = "Thiếu công thức" });
+
+        Assert.Equal(1, result.SucceededCount);
+        Assert.Equal(2, result.FailedCount);
+        Assert.Equal([pending.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Code == "KPI-SELF");
+        Assert.Contains(result.Failed, f => f.Code == "KPI-DRF");
+
+        var reloaded = await context.KpiDefinitions.FindAsync(pending.Id);
+        Assert.Equal(KpiStatus.Rejected, reloaded!.Status);
+        Assert.Equal("Thiếu công thức", reloaded.RejectReason);
+        Assert.Single(notifier.Drafts, n => n.RecipientEmployeeId == adminEmp.Id && n.Type == NotificationType.KpiRejected);
+    }
+
+    [Fact]
+    public async Task ReactivateBatchAsync_SetsCurrentQuarterAndOptionalEndPeriod_AndValidatesPeriod()
+    {
+        using var context = CreateInMemoryDbContext();
+        var dept = new Department { Id = Guid.NewGuid(), Code = "OPS", Name = "Ops", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var pos = new JobPosition { Id = Guid.NewGuid(), Code = "TL", Title = "Teller", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var emp = new Employee { Id = Guid.NewGuid(), EmployeeCode = "ADM", FullName = "Admin", Email = "adm@g54.test", DepartmentId = dept.Id, JobPositionId = pos.Id, Status = EmployeeStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        var acc = new Account { Id = Guid.NewGuid(), EmployeeId = emp.Id, Username = "adm", PasswordHash = "hash", UpdatedAt = DateTimeOffset.UtcNow };
+        var group = new KpiGroup { Id = Guid.NewGuid(), Code = "GRP", Name = "Group", Status = KpiStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+
+        var pastQ = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026-Q4", Name = "Q4/2026", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2026, 10, 1), EndDate = new DateOnly(2026, 12, 31), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+        var currQ = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2027-Q1", Name = "Q1/2027", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2027, 1, 1), EndDate = new DateOnly(2027, 3, 31), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+        var nextQ = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2027-Q2", Name = "Q2/2027", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2027, 4, 1), EndDate = new DateOnly(2027, 6, 30), Status = PeriodStatus.Open, UpdatedAt = DateTimeOffset.UtcNow };
+        var lockedQ = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2027-Q3", Name = "Q3/2027", PeriodType = PeriodType.Quarter, StartDate = new DateOnly(2027, 7, 1), EndDate = new DateOnly(2027, 9, 30), Status = PeriodStatus.Locked, UpdatedAt = DateTimeOffset.UtcNow };
+
+        var inactiveKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-INACT",
+            Name = "Inactive",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Inactive,
+            EffectiveFromPeriodId = pastQ.Id,
+            EffectiveToPeriodId = pastQ.Id,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var activeKpi = new KpiDefinition
+        {
+            Id = Guid.NewGuid(),
+            KpiGroupId = group.Id,
+            Code = "KPI-ACT",
+            Name = "Active",
+            Unit = "VND",
+            AggregationType = KpiAggregationType.Sum,
+            Direction = KpiDirection.HigherBetter,
+            Status = KpiStatus.Active,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+
+        await context.Departments.AddAsync(dept);
+        await context.JobPositions.AddAsync(pos);
+        await context.Employees.AddAsync(emp);
+        await context.Accounts.AddAsync(acc);
+        await context.KpiGroups.AddAsync(group);
+        await context.EvaluationPeriods.AddRangeAsync(pastQ, currQ, nextQ, lockedQ);
+        await context.KpiDefinitions.AddRangeAsync(inactiveKpi, activeKpi);
+        await context.SaveChangesAsync();
+
+        var service = new KpiDefinitionService(context, new FixedTime(new DateTimeOffset(2027, 2, 15, 0, 0, 0, TimeSpan.Zero)));
+
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.ReactivateBatchAsync(acc.Id, new ReactivateKpiBatchRequestDto { Ids = [inactiveKpi.Id], EffectiveToPeriodId = pastQ.Id }));
+        await Assert.ThrowsAsync<ValidationException>(
+            () => service.ReactivateBatchAsync(acc.Id, new ReactivateKpiBatchRequestDto { Ids = [inactiveKpi.Id], EffectiveToPeriodId = lockedQ.Id }));
+
+        var result = await service.ReactivateBatchAsync(
+            acc.Id,
+            new ReactivateKpiBatchRequestDto { Ids = [inactiveKpi.Id, activeKpi.Id], EffectiveToPeriodId = nextQ.Id });
+
+        Assert.Equal(1, result.SucceededCount);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal([inactiveKpi.Id], result.SucceededIds);
+        Assert.Contains(result.Failed, f => f.Code == "KPI-ACT");
+
+        var reloaded = await context.KpiDefinitions.FindAsync(inactiveKpi.Id);
+        Assert.Equal(KpiStatus.Active, reloaded!.Status);
+        Assert.Equal(currQ.Id, reloaded.EffectiveFromPeriodId);
+        Assert.Equal(nextQ.Id, reloaded.EffectiveToPeriodId);
+    }
 }

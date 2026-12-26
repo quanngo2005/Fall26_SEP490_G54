@@ -142,15 +142,15 @@ describe('WorkTypeService', () => {
     service.assignPosition('p1', 'w1').subscribe((detail) => {
       expect(detail).toEqual(positionDetail);
     });
-    const postReq = http.expectOne(`${jobPositionsUrl}/p1/work-types`);
+    const postReq = http.expectOne(`${url}/w1/positions/p1`);
     expect(postReq.request.method).toBe('POST');
-    expect(postReq.request.body).toEqual({ workTypeId: 'w1' });
+    expect(postReq.request.body).toBeNull();
     postReq.flush({ success: true, status: 201, data: positionDetail });
 
     service.unassignPosition('p1', 'w 1').subscribe((detail) => {
       expect(detail).toEqual(positionDetail);
     });
-    const deleteReq = http.expectOne(`${jobPositionsUrl}/p1/work-types/w%201`);
+    const deleteReq = http.expectOne(`${url}/w%201/positions/p1`);
     expect(deleteReq.request.method).toBe('DELETE');
     deleteReq.flush({ success: true, status: 200, data: positionDetail });
   });
@@ -180,5 +180,75 @@ describe('WorkTypeService', () => {
 
     expect(receivedError?.status).toBe(409);
     expect(receivedError?.error?.errorCode).toBe('CONFLICT');
+  });
+
+  it('sends server-side filter, sort, and unassigned query params on list()', () => {
+    service
+      .list({
+        keyword: 'TD',
+        status: 'ACTIVE',
+        kpiDefinitionId: 'k1',
+        unassignedOnly: true,
+        sortBy: 'openWorksCount',
+        sortDir: 'desc',
+        page: 2,
+        pageSize: 20,
+      })
+      .subscribe((page) => {
+        expect(page.totalCount).toBe(0);
+      });
+
+    const request = http.expectOne((r) => r.url === url);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('keyword')).toBe('TD');
+    expect(request.request.params.get('status')).toBe('ACTIVE');
+    expect(request.request.params.get('kpiDefinitionId')).toBe('k1');
+    expect(request.request.params.get('unassignedOnly')).toBe('true');
+    expect(request.request.params.get('sortBy')).toBe('openWorksCount');
+    expect(request.request.params.get('sortDir')).toBe('desc');
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('pageSize')).toBe('20');
+    request.flush({
+      success: true,
+      status: 200,
+      data: { items: [], totalCount: 0, page: 2, pageSize: 20 },
+    });
+  });
+
+  it('loads work type summary with optional status parameter', () => {
+    service.summary('ACTIVE').subscribe((summary) => {
+      expect(summary.totalCount).toBe(21);
+      expect(summary.filteredUnassignedCount).toBe(4);
+    });
+    const withStatus = http.expectOne((r) => r.url === `${url}/summary`);
+    expect(withStatus.request.params.get('status')).toBe('ACTIVE');
+    withStatus.flush({
+      success: true,
+      status: 200,
+      data: {
+        totalCount: 21,
+        activeCount: 21,
+        unassignedCount: 4,
+        filteredTotalCount: 21,
+        filteredUnassignedCount: 4,
+      },
+    });
+
+    service.summary('').subscribe((summary) => {
+      expect(summary.activeCount).toBe(21);
+    });
+    const noStatus = http.expectOne((r) => r.url === `${url}/summary`);
+    expect(noStatus.request.params.has('status')).toBeFalse();
+    noStatus.flush({
+      success: true,
+      status: 200,
+      data: {
+        totalCount: 21,
+        activeCount: 21,
+        unassignedCount: 4,
+        filteredTotalCount: 21,
+        filteredUnassignedCount: 4,
+      },
+    });
   });
 });

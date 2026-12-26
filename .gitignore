@@ -104,3 +104,9 @@ backend/tests/G54.UnitTests/TestData/*.xlsx
 /docs/notes
 /docs/danh-muc-cong-thuc-nghiep-vu
 /docs/audit
+/.agents/skills/swimlane
+/.claude/skills/swimlane
+/.opencode/skills/swimlane
+/.agents/skills/read-env
+/.claude/skills/db-migration
+/.claude/skills/db-migration

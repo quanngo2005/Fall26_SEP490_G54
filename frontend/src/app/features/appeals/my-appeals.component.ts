@@ -1,7 +1,7 @@
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize, forkJoin, of, Subject, switchMap, tap } from 'rxjs';
 import { AppealDetail, AppealListItem, AppealStatus, AppealType } from '../../core/appeal.models';
 import { AppealService } from '../../core/appeal.service';
@@ -18,6 +18,7 @@ import {
   TablePaginationComponent,
   UiSelectComponent,
 } from '../../shared/ui';
+import { AppealCreateModalComponent } from './appeal-create-modal.component';
 import {
   APPEAL_STATUS_TONE,
   APPEAL_TYPE_TONE,
@@ -42,7 +43,6 @@ const TAB_STATUSES: Readonly<Record<MineTab, readonly AppealStatus[]>> = {
   selector: 'app-my-appeals',
   imports: [
     FormsModule,
-    RouterLink,
     SidebarComponent,
     HeaderComponent,
     LayoutIconComponent,
@@ -50,6 +50,7 @@ const TAB_STATUSES: Readonly<Record<MineTab, readonly AppealStatus[]>> = {
     TablePaginationComponent,
     UiSelectComponent,
     AppDatePipe,
+    AppealCreateModalComponent,
   ],
   templateUrl: './my-appeals.component.html',
   styleUrls: [
@@ -88,6 +89,12 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
   protected readonly detailFailed = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly errorKey = signal<string | null>(null);
+
+  protected readonly createModalOpen = signal(false);
+  protected readonly createEvalId = signal<string | null>(null);
+  protected readonly createType = signal<AppealType>('WORK');
+  protected readonly createWorkId = signal<string | null>(null);
+  protected readonly createRiskEventId = signal<string | null>(null);
 
   protected readonly selectedAppeal = computed<AppealListItem | null>(() => {
     const id = this.selectedId();
@@ -221,6 +228,64 @@ export class MyAppealsComponent extends LocalizedComponent implements OnInit {
       this.selectedId.set(linked);
       this.loadDetail.next(linked);
     }
+
+    const navState = (history.state ?? {}) as {
+      openAppeal?: boolean;
+      evaluationId?: string;
+      appealType?: AppealType;
+      workId?: string | null;
+      riskEventId?: string | null;
+    };
+    if (navState.openAppeal && navState.evaluationId) {
+      this.createEvalId.set(navState.evaluationId);
+      this.createType.set(navState.appealType ?? 'WORK');
+      this.createWorkId.set(navState.workId ?? null);
+      this.createRiskEventId.set(navState.riskEventId ?? null);
+      this.createModalOpen.set(true);
+    }
+  }
+
+  protected onAppealCreated(): void {
+    this.createModalOpen.set(false);
+    this.notice.set(this.localization.myEvaluation.appealSuccess);
+    this.reload.next();
+  }
+
+  protected openCreateModal(): void {
+    this.errorKey.set(null);
+    const existing = this.createEvalId();
+    if (existing) {
+      this.createType.set('WORK');
+      this.createWorkId.set(null);
+      this.createRiskEventId.set(null);
+      this.createModalOpen.set(true);
+      return;
+    }
+
+    const periodId =
+      this.periodFilter() !== 'ALL' ? this.periodFilter() : (this.periods()[0]?.id ?? null);
+    if (!periodId) {
+      this.errorKey.set('appeals.errors.validation');
+      return;
+    }
+
+    this.evaluations
+      .getPersonalEvaluation(periodId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (evalData) => {
+          if (!evalData.evaluationId) {
+            this.errorKey.set('appeals.errors.invalidState');
+            return;
+          }
+          this.createEvalId.set(evalData.evaluationId);
+          this.createType.set('WORK');
+          this.createWorkId.set(null);
+          this.createRiskEventId.set(null);
+          this.createModalOpen.set(true);
+        },
+        error: () => this.errorKey.set('appeals.errors.generic'),
+      });
   }
 
   protected retry(): void {

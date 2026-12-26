@@ -1,8 +1,11 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AuthService } from '../../core/auth.service';
 import { AuthenticatedUser } from '../../core/auth.models';
 import { I18nService } from '../../core/i18n/i18n.service';
+import { environment } from '../../../environments/environment';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AdminDashboardComponent } from './admin-dashboard/admin-dashboard.component';
 import { HomePageComponent } from './home-page.component';
@@ -28,7 +31,11 @@ describe('HomePageComponent', () => {
     user.set(null);
     TestBed.configureTestingModule({
       imports: [HomePageComponent],
-      providers: [{ provide: AuthService, useValue: { currentUser: user.asReadonly() } }],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { currentUser: user.asReadonly() } },
+      ],
     });
     TestBed.overrideComponent(HomePageComponent, {
       remove: {
@@ -100,5 +107,36 @@ describe('HomePageComponent', () => {
     signIn(['work:read', 'kpi:read']);
     expect(dashboard()).toBeNull();
     expect(heading()).toContain('QA');
+  });
+
+  it('requests the employee dashboard and restores the existing welcome card on HTTP 403', () => {
+    user.set({
+      id: 'employee',
+      email: 'user@example.test',
+      fullName: 'Teller',
+      roles: ['EMPLOYEE'],
+      permissions: [],
+    });
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    const request = http.expectOne(`${environment.apiUrl}/my-dashboard/sales`);
+    expect(heading()).toBe('');
+    request.flush({}, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(heading()).toContain('Teller');
+    http.verify();
+  });
+
+  it('preserves the QA dashboard for a user who also has the employee role', () => {
+    user.set({
+      id: 'qa',
+      email: 'user@example.test',
+      fullName: 'QA',
+      roles: ['EMPLOYEE'],
+      permissions: ['quality_flag:read'],
+    });
+    fixture.detectChanges();
+    expect(dashboard()).not.toBeNull();
+    TestBed.inject(HttpTestingController).expectNone(`${environment.apiUrl}/my-dashboard/sales`);
   });
 });

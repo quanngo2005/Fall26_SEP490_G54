@@ -780,6 +780,38 @@ internal static class AutomaticNotifications
             .ToList();
     }
 
+    /// <summary>One summary notification to Branch Managers when an Admin schedules active KPIs to end after the current quarter.</summary>
+    public static List<NotificationDraft> KpisBatchDeactivated(
+        IReadOnlyList<KpiDefinition> deactivated,
+        EvaluationPeriod effectiveToQuarter,
+        string reason,
+        Guid senderEmployeeId,
+        IEnumerable<Guid> branchManagerEmployeeIds)
+    {
+        var count = deactivated.Count;
+        var title = count == 1
+            ? $"KPI {deactivated[0].Code} ngừng hiệu lực sau kỳ {effectiveToQuarter.Code}"
+            : $"{count} KPI ngừng hiệu lực sau kỳ {effectiveToQuarter.Code}";
+        var body = count == 1
+            ? $"KPI {deactivated[0].Code} - {deactivated[0].Name} sẽ ngừng áp dụng từ kỳ sau (kết thúc sau {effectiveToQuarter.Code}). Lý do: {reason}"
+            : $"Các KPI ({FormatCodePreview(deactivated.Select(k => k.Code))}) sẽ ngừng áp dụng từ kỳ sau (kết thúc sau {effectiveToQuarter.Code}). Lý do: {reason}";
+        var relatedId = count == 1 ? deactivated[0].Id : (Guid?)null;
+
+        return branchManagerEmployeeIds
+            .Where(id => id != senderEmployeeId)
+            .Distinct()
+            .Select(id => new NotificationDraft(
+                id,
+                NotificationType.Announcement,
+                ClampTitle(title),
+                ClampBody(body),
+                NotificationSeverity.Important,
+                NotificationRelatedType.Kpi,
+                relatedId,
+                senderEmployeeId))
+            .ToList();
+    }
+
     /// <summary>One summary notification to Branch Managers when an Admin batch-submits Evaluation Profiles.</summary>
     public static List<NotificationDraft> EvaluationProfilesBatchSubmitted(
         IReadOnlyList<EvaluationProfile> submitted,

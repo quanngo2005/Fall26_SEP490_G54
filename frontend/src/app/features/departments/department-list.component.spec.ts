@@ -2,6 +2,9 @@ import { Component, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
+import { signal } from '@angular/core';
+import { AuthService } from '../../core/auth.service';
+import { AuthenticatedUser } from '../../core/auth.models';
 import { DepartmentSummary } from '../../core/department.models';
 import { DepartmentService } from '../../core/department.service';
 import { I18nService } from '../../core/i18n/i18n.service';
@@ -43,6 +46,7 @@ function dept(
 
 describe('DepartmentListComponent', () => {
   const api = { list: jasmine.createSpy('list') };
+  const currentUser = signal<AuthenticatedUser | null>(null);
   const items = [
     dept('B', null),
     dept('B-D1', 'B'),
@@ -74,6 +78,7 @@ describe('DepartmentListComponent', () => {
 
   beforeEach(async () => {
     query = {};
+    currentUser.set(null);
     api.list.calls.reset();
     api.list.and.callFake(() => page(items));
     await TestBed.configureTestingModule({
@@ -81,6 +86,7 @@ describe('DepartmentListComponent', () => {
       providers: [
         provideRouter([]),
         { provide: DepartmentService, useValue: api },
+        { provide: AuthService, useValue: { currentUser: currentUser.asReadonly() } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -152,7 +158,7 @@ describe('DepartmentListComponent', () => {
     api.list.and.callFake(() => page([]));
     const fixture = await create();
     expect(text((fixture.nativeElement as HTMLElement).querySelector('.empty-cell'))).toBe(
-      'Chưa có phòng ban trong phạm vi truy cập.',
+      'Chưa có chi nhánh trong phạm vi truy cập.',
     );
 
     const component = fixture.componentInstance as unknown as { keyword: string; refresh(): void };
@@ -160,7 +166,7 @@ describe('DepartmentListComponent', () => {
     component.refresh();
     fixture.detectChanges();
     expect(text((fixture.nativeElement as HTMLElement).querySelector('.empty-cell'))).toBe(
-      'Không tìm thấy phòng ban phù hợp với bộ lọc.',
+      'Không tìm thấy chi nhánh phù hợp với bộ lọc.',
     );
   });
 
@@ -203,6 +209,41 @@ describe('DepartmentListComponent', () => {
     });
   });
 
+  it('requests BRANCH rows only for SYSTEM_ADMIN and BRANCH_MANAGER, not DEPT_MANAGER', async () => {
+    currentUser.set({
+      id: 'u1',
+      email: 'admin@bpms.com',
+      fullName: 'Admin',
+      roles: ['SYSTEM_ADMIN'],
+      permissions: ['ORGANIZATION_READ'],
+    } as AuthenticatedUser);
+    const adminFixture = await create();
+    expect(api.list.calls.mostRecent().args[0].levelType).toBe('BRANCH');
+    adminFixture.destroy();
+
+    currentUser.set({
+      id: 'u2',
+      email: 'bm@bpms.com',
+      fullName: 'BM',
+      roles: ['BRANCH_MANAGER'],
+      permissions: ['ORGANIZATION_READ'],
+    } as AuthenticatedUser);
+    const bmFixture = await create();
+    expect(api.list.calls.mostRecent().args[0].levelType).toBe('BRANCH');
+    bmFixture.destroy();
+
+    currentUser.set({
+      id: 'u3',
+      email: 'dm@bpms.com',
+      fullName: 'DM',
+      roles: ['DEPT_MANAGER'],
+      permissions: ['ORGANIZATION_READ'],
+    } as AuthenticatedUser);
+    const dmFixture = await create();
+    expect(api.list.calls.mostRecent().args[0].levelType).toBeUndefined();
+    dmFixture.destroy();
+  });
+
   it('pages through the result and renders page number buttons', async () => {
     api.list.and.callFake((filter: { page: number }) => page(items, 45, filter.page));
     const fixture = await create();
@@ -213,7 +254,7 @@ describe('DepartmentListComponent', () => {
 
     // Prev + pages 1, 2, 3 + Next = 5 buttons
     expect(pageButtons.length).toBe(5);
-    expect(text(root.querySelector('.ui-pagination-range'))).toBe('1–20 / 45 phòng');
+    expect(text(root.querySelector('.ui-pagination-range'))).toBe('1–20 / 45 chi nhánh');
 
     pageButtons[2].click();
     fixture.detectChanges();
@@ -337,19 +378,23 @@ describe('DepartmentListComponent', () => {
     const fixture = await create();
     const root = fixture.nativeElement as HTMLElement;
 
-    expect(text(root.querySelector('h1'))).toBe('Phòng ban');
-    expect(root.querySelector('input')?.getAttribute('aria-label')).toBe('Tìm mã hoặc tên phòng');
+    expect(text(root.querySelector('h1'))).toBe('Chi nhánh');
+    expect(root.querySelector('input')?.getAttribute('aria-label')).toBe(
+      'Tìm mã hoặc tên chi nhánh',
+    );
     expect(text(root.querySelector('.sync-banner'))).toContain('đồng bộ');
+    expect(text(root.querySelectorAll('thead th')[1])).toBe('TÊN CHI NHÁNH');
 
     i18n.setLanguage('en');
     fixture.detectChanges();
 
-    expect(text(root.querySelector('h1'))).toBe('Departments');
+    expect(text(root.querySelector('h1'))).toBe('Branches');
     expect(root.querySelector('input')?.getAttribute('aria-label')).toBe(
-      'Search code or department name',
+      'Search code or branch name',
     );
     expect(text(root.querySelector('.sync-banner'))).toContain('synced');
+    expect(text(root.querySelectorAll('thead th')[1])).toBe('BRANCH NAME');
     expect(text(root.querySelector('th.col-manager'))).toBe('MANAGER');
-    expect(text(root.querySelector('.ui-pagination-range'))).toBe('1–3 / 3 departments');
+    expect(text(root.querySelector('.ui-pagination-range'))).toBe('1–3 / 3 branches');
   });
 });

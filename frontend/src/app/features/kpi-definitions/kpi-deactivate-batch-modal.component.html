@@ -1,0 +1,84 @@
+@let t = localization.kpiCatalog;
+<div
+  animate.leave="g54-leave-fade"
+  class="dialog-backdrop"
+  (click)="close()"
+  aria-hidden="true"
+></div>
+<form
+  class="dialog"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="kpi-deactivate-batch-title"
+  novalidate
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (ngSubmit)="submit()"
+>
+  <header class="dialog-head">
+    <div>
+      <h2 id="kpi-deactivate-batch-title">
+        {{i18n.translate('kpiCatalog.deactivateModalTitle', { count: items().length })}}
+      </h2>
+      <p>{{i18n.translate('kpiCatalog.deactivateModalLead', { quarter: quarterLabel() })}}</p>
+    </div>
+    <button
+      type="button"
+      class="dialog-close"
+      [attr.aria-label]="localization.common.close"
+      [disabled]="busy()"
+      (click)="close()"
+    >
+      ×
+    </button>
+  </header>
+
+  <div class="dialog-body">
+    <ul class="bulk-preview-list">
+      @for (item of items(); track item.id) {
+        <li>
+          <span class="col-mono">{{item.code}}</span>
+          <span class="bulk-preview-name">{{item.name}}</span>
+        </li>
+      }
+    </ul>
+
+    <div class="field">
+      <label class="label" for="kpi-deactivate-reason"
+        >{{t.deactivateReasonLabel}} <span class="required">*</span></label
+      >
+      <textarea
+        id="kpi-deactivate-reason"
+        name="reason"
+        class="input textarea"
+        rows="3"
+        [maxlength]="maxReason"
+        [class.is-invalid]="submitted() && reasonMissing"
+        [placeholder]="t.deactivateReasonPlaceholder"
+        [(ngModel)]="reason"
+      ></textarea>
+      @if (submitted() && reasonMissing) {
+        <span class="field-error" role="alert">{{t.deactivateReasonError}}</span>
+      }
+    </div>
+  </div>
+
+  <footer class="dialog-foot">
+    <span class="hint">{{t.escHint}}</span>
+    <div class="actions">
+      <button type="button" class="button button-secondary" [disabled]="busy()" (click)="close()">
+        {{t.cancel}}
+      </button>
+      <button
+        type="submit"
+        id="kpi-deactivate-confirm"
+        class="button button-danger-solid"
+        [disabled]="busy()"
+      >
+        {{busy()
+            ? t.deactivateSubmitting
+            : i18n.translate('kpiCatalog.deactivateConfirm', { count: items().length })}}
+      </button>
+    </div>
+  </footer>
+</form>

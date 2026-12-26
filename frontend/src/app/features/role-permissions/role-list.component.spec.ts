@@ -117,7 +117,9 @@ describe('RoleListComponent', () => {
     const permRows = el.querySelectorAll('.drawer .perm-row:not(.perm-head)');
     expect(permRows.length).toBe(1);
     expect(permRows[0].textContent).toContain('Xem công việc');
-    expect(permRows[0].textContent).toContain('Phòng');
+    expect(permRows[0].textContent).toContain('Trong phòng');
+    const permChip = permRows[0].querySelector<HTMLElement>('.scope-chip')!;
+    expect(permChip.getAttribute('title')).toBe('Dữ liệu thuộc phòng ban của tài khoản');
 
     const tabs = Array.from(el.querySelectorAll<HTMLButtonElement>('.drawer [role="tab"]'));
     tabs[2].click();
@@ -171,5 +173,13 @@ describe('RoleListComponent', () => {
     fixture.detectChanges();
     expect(el.textContent).toContain('Roles & permissions');
     expect(el.textContent).toContain('View work');
+    expect(el.textContent).toContain('Own department');
+
+    tabs[1].click();
+    fixture.detectChanges();
+    expect(el.querySelector('.drawer')?.textContent).toContain('Data scope');
+    expect(el.querySelector('.drawer .scope-chip')?.getAttribute('title')).toBe(
+      "Records within the user's department",
+    );
   });
 });

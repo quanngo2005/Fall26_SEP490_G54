@@ -239,6 +239,92 @@ public sealed partial class KpiDefinitionService
         }
     }
 
+    private async Task<EvaluationPeriod?> ResolveCurrentQuarterAsync(CancellationToken cancellationToken)
+    {
+        var today = time.GetBusinessToday();
+        return await db.EvaluationPeriods.AsNoTracking()
+            .Where(period => period.PeriodType == PeriodType.Quarter
+                && period.StartDate <= today
+                && period.EndDate >= today)
+            .OrderBy(period => period.StartDate)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private async Task<Dictionary<Guid, IReadOnlyList<string>>> LoadFutureActiveTargetPeriodCodesAsync(
+        List<Guid> kpiIds,
+        EvaluationPeriod currentQuarter,
+        CancellationToken cancellationToken)
+    {
+        if (kpiIds.Count == 0)
+        {
+            return [];
+        }
+
+        var currentYear = currentQuarter.StartDate.Year;
+        var rows = await db.TargetAssignments.AsNoTracking()
+            .Where(target => kpiIds.Contains(target.KpiDefinitionId)
+                && target.Status == TargetAssignmentStatus.Active
+                && target.EvaluationPeriod.StartDate > currentQuarter.EndDate
+                && target.EvaluationPeriod.StartDate.Year == currentYear)
+            .Select(target => new { target.KpiDefinitionId, target.EvaluationPeriod.Code })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(row => row.KpiDefinitionId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)group.Select(x => x.Code).OrderBy(code => code).ToList());
+    }
+
+    private async Task<List<KpiDefinitionDto>> EnrichDeactivationStateAsync(
+        List<KpiDefinitionDto> items,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var currentQuarter = await ResolveCurrentQuarterAsync(cancellationToken);
+        if (currentQuarter is null)
+        {
+            return items
+                .Select(item => item with
+                {
+                    FutureActiveTargetPeriods = [],
+                    CanDeactivateFromNextPeriod = false,
+                    CurrentQuarterCode = null,
+                })
+                .ToList();
+        }
+
+        var activeIds = items
+            .Where(item => item.Status == KpiStatus.Active.ToEnumString())
+            .Select(item => item.Id)
+            .Distinct()
+            .ToList();
+        var futureTargets = await LoadFutureActiveTargetPeriodCodesAsync(activeIds, currentQuarter, cancellationToken);
+
+        return items
+            .Select(item =>
+            {
+                var periods = futureTargets.TryGetValue(item.Id, out var list) ? list : [];
+                var isAlreadyStopping = item.EffectiveTo is not null
+                    && item.EffectiveTo.EndDate <= currentQuarter.EndDate;
+                var canDeactivate = item.Status == KpiStatus.Active.ToEnumString()
+                    && !isAlreadyStopping
+                    && periods.Count == 0;
+                return item with
+                {
+                    FutureActiveTargetPeriods = periods,
+                    CanDeactivateFromNextPeriod = canDeactivate,
+                    CurrentQuarterCode = currentQuarter.Code,
+                };
+            })
+            .ToList();
+    }
+
     /// <summary>Keeps the KPIs in force in a period; a KPI with no first or last period is in force on that side.</summary>
     private async Task<IQueryable<KpiDefinition>> FilterInForceAsync(
         IQueryable<KpiDefinition> query,

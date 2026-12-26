@@ -68,7 +68,10 @@ public sealed partial class KpiDefinitionService(
         kpi.StandardPoints,
         kpi.PointsPerUnit,
         kpi.ConversionBasis,
-        kpi.UnitSize);
+        kpi.UnitSize,
+        null,
+        false,
+        null);
 
     public async Task<PagedResult<KpiDefinitionDto>> GetKpisAsync(
         KpiFilterDto filter,
@@ -137,16 +140,24 @@ public sealed partial class KpiDefinitionService(
             .Select(ToDto)
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<KpiDefinitionDto>(items, totalCount, page, pageSize);
+        var enriched = await EnrichDeactivationStateAsync(items, cancellationToken);
+        return new PagedResult<KpiDefinitionDto>(enriched, totalCount, page, pageSize);
     }
 
     public async Task<KpiDefinitionDto?> GetKpiByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return await db.KpiDefinitions
+        var dto = await db.KpiDefinitions
             .AsNoTracking()
             .Where(kpi => kpi.Id == id)
             .Select(ToDto)
             .SingleOrDefaultAsync(cancellationToken);
+        if (dto is null)
+        {
+            return null;
+        }
+
+        var enriched = await EnrichDeactivationStateAsync([dto], cancellationToken);
+        return enriched[0];
     }
 
     public Task<List<KpiGroupOptionDto>> GetGroupOptionsAsync(CancellationToken cancellationToken = default)
@@ -163,6 +174,15 @@ public sealed partial class KpiDefinitionService(
         KpiDefinitionSaveDto dto,
         CancellationToken cancellationToken = default) =>
         CreateDraftAsync(dto, null, null, cancellationToken);
+
+    public async Task<KpiDefinitionDto> CreateDirectAsync(
+        Guid accountId,
+        KpiDefinitionSaveDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        return await CreateCoreAsync(dto, null, null, KpiStatus.Active, cancellationToken);
+    }
 
     public async Task<KpiDefinitionDto> RequestKpiAsync(
         Guid accountId,
@@ -181,16 +201,41 @@ public sealed partial class KpiDefinitionService(
         return await CreateDraftAsync(dto.Kpi, requesterId, note, cancellationToken);
     }
 
-    public async Task<KpiDefinitionDto> UpdateKpiAsync(
+    public Task<KpiDefinitionDto> UpdateKpiAsync(
         Guid id,
         KpiDefinitionSaveDto dto,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        UpdateCoreAsync(id, dto, approverAccountId: null, cancellationToken);
+
+    public Task<KpiDefinitionDto> UpdateDirectAsync(
+        Guid accountId,
+        Guid id,
+        KpiDefinitionSaveDto dto,
+        CancellationToken cancellationToken = default) =>
+        UpdateCoreAsync(id, dto, approverAccountId: accountId, cancellationToken);
+
+    private async Task<KpiDefinitionDto> UpdateCoreAsync(
+        Guid id,
+        KpiDefinitionSaveDto dto,
+        Guid? approverAccountId,
+        CancellationToken cancellationToken)
     {
+        Guid? approverId = approverAccountId.HasValue
+            ? await ResolveEmployeeIdAsync(approverAccountId.Value, cancellationToken)
+            : null;
+        var autoApprove = approverId.HasValue;
         var (aggregationType, direction) = Validate(dto);
         var kpi = await db.KpiDefinitions.Include(item => item.JobPositions).SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new NotFoundException("KPI Definition", id);
 
-        if (kpi.Status == KpiStatus.PendingApproval)
+        if (autoApprove)
+        {
+            if (kpi.Status == KpiStatus.Archived)
+            {
+                throw new ConflictException("KPI đã lưu trữ nên không thể chỉnh sửa.");
+            }
+        }
+        else if (kpi.Status == KpiStatus.PendingApproval)
         {
             // The approver must see what was submitted.
             throw new ConflictException("KPI đang chờ duyệt (Pending approval) nên không thể chỉnh sửa.");
@@ -251,9 +296,20 @@ public sealed partial class KpiDefinitionService(
         kpi.ConversionBasis = conversionBasis;
         kpi.UnitSize = unitSize;
         ApplyCatalog(kpi, dto, catalog);
+        var notifyApproved = false;
+        if (autoApprove && kpi.Status is KpiStatus.Draft or KpiStatus.PendingApproval or KpiStatus.Rejected)
+        {
+            notifyApproved = kpi.SubmittedBy.HasValue || kpi.RequestedBy.HasValue;
+            kpi.Status = KpiStatus.Active;
+            kpi.RejectReason = null;
+        }
         kpi.UpdatedAt = time.GetUtcNow();
 
         await SaveAsync(code, cancellationToken);
+        if (notifyApproved && approverId.HasValue)
+        {
+            await TellMakerAsync(kpi, approverId.Value, approved: true, cancellationToken);
+        }
         return await GetRequiredKpiAsync(id, cancellationToken);
     }
 
@@ -356,6 +412,332 @@ public sealed partial class KpiDefinitionService(
         return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
     }
 
+    public async Task<BatchSubmitResultDto> ApproveBatchAsync(
+        Guid accountId,
+        SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto?.Ids, "duyệt");
+        var approverId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var kpis = await db.KpiDefinitions
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status is not (KpiStatus.Draft or KpiStatus.Rejected or KpiStatus.PendingApproval))
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Không thể duyệt KPI từ trạng thái {kpi.Status.ToEnumString()}."));
+                continue;
+            }
+
+            if (kpi.Status == KpiStatus.PendingApproval && kpi.SubmittedBy == approverId)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    "Bạn đã gửi KPI này nên không thể tự duyệt."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.Status = KpiStatus.Active;
+                kpi.RejectReason = null;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            foreach (var kpi in valid)
+            {
+                await TellMakerAsync(kpi, approverId, approved: true, cancellationToken);
+            }
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
+    }
+
+    public async Task<BatchSubmitResultDto> RejectBatchAsync(
+        Guid accountId,
+        RejectKpiBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto?.Ids, "từ chối");
+        var maxReason = MaxLength(nameof(KpiDefinition.RejectReason));
+        var reason = dto?.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0 || reason.Length > maxReason)
+        {
+            throw new ValidationException($"Lý do từ chối là bắt buộc và tối đa {maxReason} ký tự.");
+        }
+
+        var approverId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var kpis = await db.KpiDefinitions
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status != KpiStatus.PendingApproval)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Chỉ KPI đang chờ duyệt mới có thể từ chối (hiện tại {kpi.Status.ToEnumString()})."));
+                continue;
+            }
+
+            if (kpi.SubmittedBy == approverId)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    "Bạn đã gửi KPI này nên không thể tự từ chối."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.Status = KpiStatus.Rejected;
+                kpi.RejectReason = reason;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            foreach (var kpi in valid)
+            {
+                await TellMakerAsync(kpi, approverId, approved: false, cancellationToken);
+            }
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
+    }
+
+    public async Task<BatchSubmitResultDto> ReactivateBatchAsync(
+        Guid accountId,
+        ReactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto?.Ids, "kích hoạt lại");
+        _ = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var currentQuarter = await ResolveCurrentQuarterAsync(cancellationToken)
+            ?? throw new ConflictException("Không xác định được quý hiện tại để kích hoạt lại KPI.");
+
+        if (dto?.EffectiveToPeriodId is { } toPeriodId)
+        {
+            var toPeriod = await db.EvaluationPeriods.AsNoTracking()
+                .SingleOrDefaultAsync(period => period.Id == toPeriodId, cancellationToken)
+                ?? throw new ValidationException("Kỳ kết thúc áp dụng không tồn tại.");
+
+            if (toPeriod.PeriodType != PeriodType.Quarter)
+            {
+                throw new ValidationException("Kỳ kết thúc áp dụng phải là kỳ quý.");
+            }
+
+            if (toPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            {
+                throw new ValidationException("Không chọn kỳ đã khóa (MSG27).");
+            }
+
+            if (toPeriod.StartDate < currentQuarter.StartDate)
+            {
+                throw new ValidationException("Đến kỳ phải lớn hơn hoặc bằng quý hiện tại (MSG27).");
+            }
+        }
+
+        var kpis = await db.KpiDefinitions
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status != KpiStatus.Inactive)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Chỉ KPI đang ngừng hoạt động mới có thể kích hoạt lại (hiện tại {kpi.Status.ToEnumString()})."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.Status = KpiStatus.Active;
+                kpi.EffectiveFromPeriodId = currentQuarter.Id;
+                kpi.EffectiveToPeriodId = dto?.EffectiveToPeriodId;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
+    }
+
+    public async Task<BatchSubmitResultDto> DeactivateBatchAsync(
+        Guid accountId,
+        DeactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = BatchSubmitHelper.NormalizeAndValidateIds(dto?.Ids, "ngừng hiệu lực");
+        var maxReason = MaxLength(nameof(KpiDefinition.RejectReason));
+        var reason = dto?.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0 || reason.Length > maxReason)
+        {
+            throw new ValidationException($"Lý do ngừng hoạt động là bắt buộc và tối đa {maxReason} ký tự.");
+        }
+
+        var makerEmployeeId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
+        var currentQuarter = await ResolveCurrentQuarterAsync(cancellationToken)
+            ?? throw new ConflictException("Không xác định được quý hiện tại để ngừng hiệu lực KPI.");
+
+        var kpis = await db.KpiDefinitions
+            .Include(item => item.EffectiveToPeriod)
+            .Where(item => ids.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var futureTargets = await LoadFutureActiveTargetPeriodCodesAsync(ids, currentQuarter, cancellationToken);
+
+        var valid = new List<KpiDefinition>();
+        var failed = new List<BatchSubmitFailureDto>();
+
+        foreach (var id in ids)
+        {
+            if (!kpis.TryGetValue(id, out var kpi))
+            {
+                failed.Add(new BatchSubmitFailureDto(id, null, "Không tìm thấy KPI."));
+                continue;
+            }
+
+            if (kpi.Status != KpiStatus.Active)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"Chỉ KPI đang hoạt động mới có thể ngừng từ kỳ tới (hiện tại {kpi.Status.ToEnumString()})."));
+                continue;
+            }
+
+            if (kpi.EffectiveToPeriod is not null && kpi.EffectiveToPeriod.EndDate <= currentQuarter.EndDate)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"KPI đã được đặt kết thúc tại kỳ {kpi.EffectiveToPeriod.Code}."));
+                continue;
+            }
+
+            if (futureTargets.TryGetValue(id, out var periodCodes) && periodCodes.Count > 0)
+            {
+                failed.Add(new BatchSubmitFailureDto(
+                    id,
+                    kpi.Code,
+                    $"KPI còn chỉ tiêu đang hiệu lực ở các kỳ tiếp theo trong năm: {string.Join(", ", periodCodes)}."));
+                continue;
+            }
+
+            valid.Add(kpi);
+        }
+
+        if (valid.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await using var transaction = await BatchSubmitHelper.BeginTransactionAsync(db, cancellationToken);
+            foreach (var kpi in valid)
+            {
+                kpi.EffectiveToPeriodId = currentQuarter.Id;
+                kpi.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            await BatchSubmitHelper.NotifyBranchManagersAsync(
+                db,
+                notifier,
+                makerEmployeeId,
+                recipients => AutomaticNotifications.KpisBatchDeactivated(
+                    valid,
+                    currentQuarter,
+                    reason,
+                    makerEmployeeId,
+                    recipients),
+                cancellationToken);
+        }
+
+        var succeededIds = valid.Select(kpi => kpi.Id).ToList();
+        return new BatchSubmitResultDto(succeededIds.Count, failed.Count, succeededIds, failed);
+    }
+
     public async Task ApproveKpiAsync(Guid accountId, Guid id, CancellationToken cancellationToken = default)
     {
         var approverId = await ResolveEmployeeIdAsync(accountId, cancellationToken);
@@ -393,10 +775,18 @@ public sealed partial class KpiDefinitionService(
         await TellMakerAsync(kpi, approverId, approved: false, cancellationToken);
     }
 
-    private async Task<KpiDefinitionDto> CreateDraftAsync(
+    private Task<KpiDefinitionDto> CreateDraftAsync(
         KpiDefinitionSaveDto dto,
         Guid? requestedBy,
         string? requestNote,
+        CancellationToken cancellationToken) =>
+        CreateCoreAsync(dto, requestedBy, requestNote, KpiStatus.Draft, cancellationToken);
+
+    private async Task<KpiDefinitionDto> CreateCoreAsync(
+        KpiDefinitionSaveDto dto,
+        Guid? requestedBy,
+        string? requestNote,
+        KpiStatus initialStatus,
         CancellationToken cancellationToken)
     {
         var (aggregationType, direction) = Validate(dto, requireCode: false);
@@ -424,7 +814,7 @@ public sealed partial class KpiDefinitionService(
             PointsPerUnit = dto.PointsPerUnit ?? 1m,
             ConversionBasis = ParseConversionBasis(dto.ConversionBasis) ?? KpiValueSource.Count,
             UnitSize = dto.UnitSize ?? 1m,
-            Status = KpiStatus.Draft,
+            Status = initialStatus,
             RequestedBy = requestedBy,
             RequestNote = requestNote,
             UpdatedAt = time.GetUtcNow(),

@@ -61,7 +61,12 @@ export class PlanYearComponent extends PlanStep {
   protected override isOpen(kpi: PlanKpi, department?: string): boolean {
     return department === undefined
       ? !this.store.yearDone(kpi)
-      : this.yearValue(kpi, department) === null;
+      : this.yearValue(kpi, department) === null || this.unbalanced(kpi);
+  }
+
+  /** Every department has its number, but together they miss the branch number. */
+  private unbalanced(kpi: PlanKpi): boolean {
+    return !this.store.missingDepts(kpi).length && !!this.store.deptGap(kpi);
   }
 
   protected override hasSuggested(kpi: PlanKpi, department?: string): boolean {

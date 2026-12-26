@@ -10,14 +10,16 @@ using G54.BLL.Dtos.Dashboard;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
-public sealed class MyDashboardService(
+public sealed partial class MyDashboardService(
     AppDbContext db,
     IWorkingDayCalendar workingCalendar,
     IPerformanceScoreFormula formula,
-    TimeProvider time) : IMyDashboardService
+    TimeProvider time,
+    IOptions<SystemParametersOptions> parameters) : IMyDashboardService
 {
     private const string ActionUrl = "/my-targets";
 

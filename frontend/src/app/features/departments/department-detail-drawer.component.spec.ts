@@ -278,13 +278,13 @@ describe('DepartmentDetailDrawerComponent', () => {
 
   it('switches text, aria labels and formatted values language live', () => {
     open(summary('D1'));
-    expect(root().querySelector('aside')?.getAttribute('aria-label')).toBe('Chi tiết phòng ban');
+    expect(root().querySelector('aside')?.getAttribute('aria-label')).toBe('Chi tiết chi nhánh');
     expect(text(root().querySelector('.drawer-subtitle'))).toBe('5 nhân viên');
 
     i18n.setLanguage('en');
     fixture.detectChanges();
 
-    expect(root().querySelector('aside')?.getAttribute('aria-label')).toBe('Department details');
+    expect(root().querySelector('aside')?.getAttribute('aria-label')).toBe('Branch details');
     expect(root().querySelector('.close-btn')?.getAttribute('aria-label')).toBe('Close');
     expect(text(root().querySelector('.drawer-subtitle'))).toBe('5 employees');
     expect(text(root().querySelector('.status-badge'))).toBe('Active');

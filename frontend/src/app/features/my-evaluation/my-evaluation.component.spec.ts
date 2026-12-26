@@ -439,7 +439,7 @@ describe('MyEvaluationComponent', () => {
   });
 
   it('renders appeal button when evaluationId and canAppeal are true, supports WORK & RISK_EVENT appeals, and hides when static locked', () => {
-    expect(fixture.debugElement.query(By.css('.appeal-btn'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.appeal-btn')).nativeElement.disabled).toBeTrue();
     mockAppealService.createForEvaluation.calls.reset();
 
     component['evaluation'].set({
@@ -453,57 +453,19 @@ describe('MyEvaluationComponent', () => {
     const appealBtn = fixture.debugElement.query(By.css('.appeal-btn'));
     expect(appealBtn).toBeTruthy();
 
+    const navSpy = TestBed.inject(Router).navigate as jasmine.Spy;
+    navSpy.calls.reset();
     component.openAppealModal();
     fixture.detectChanges();
-    expect(fixture.debugElement.query(By.css('.appeal-dialog'))).toBeTruthy();
-    expect(mockAppealService.getEligibleWorks).toHaveBeenCalledWith('eval-1', undefined);
-    expect(mockAppealService.getEligibleRiskEvents).toHaveBeenCalledWith('eval-1');
-
-    // Selecting a matched work disables submit and shows matched notice
-    component.selectAppealWork('w-2');
-    fixture.detectChanges();
-    expect(component.canSubmitSelectedAppeal()).toBeFalse();
-
-    // Selecting a work with discrepancy enables submit
-    component.selectAppealWork('w-1');
-    fixture.detectChanges();
-    expect(component.canSubmitSelectedAppeal()).toBeTrue();
-    component.appealReason.set('Sai mã CIF trên Core Banking');
-    component.submitEvaluationAppeal();
-    expect(mockAppealService.createForEvaluation).toHaveBeenCalledTimes(1);
-    const workForm: FormData = mockAppealService.createForEvaluation.calls.mostRecent().args[1];
-    expect(workForm.get('appealType')).toBe('WORK');
-    expect(workForm.get('workId')).toBe('w-1');
-
-    // Switch to RISK_EVENT appeal (restore evaluationId after mock loadEvaluation)
-    component['evaluation'].set({
-      ...mockEvalData,
-      status: 'CALCULATED',
-      canAppeal: true,
-      evaluationId: 'eval-1',
-      isStaticSnapshot: false,
+    expect(navSpy).toHaveBeenCalledWith(['/appeals/mine'], {
+      state: {
+        openAppeal: true,
+        evaluationId: 'eval-1',
+        appealType: 'WORK',
+        workId: null,
+        riskEventId: null,
+      },
     });
-    component.openAppealModal();
-    component.selectAppealType('RISK_EVENT');
-    component.selectAppealRiskEvent('r-1');
-    fixture.detectChanges();
-    expect(component.canSubmitSelectedAppeal()).toBeTrue();
-    component.appealReason.set('Đã bổ sung chữ ký khách hàng');
-    component.submitEvaluationAppeal();
-    expect(mockAppealService.createForEvaluation).toHaveBeenCalledTimes(2);
-    const riskForm: FormData = mockAppealService.createForEvaluation.calls.mostRecent().args[1];
-    expect(riskForm.get('appealType')).toBe('RISK_EVENT');
-    expect(riskForm.get('riskEventId')).toBe('r-1');
-
-    component['evaluation'].set({
-      ...mockEvalData,
-      status: 'FINAL',
-      canAppeal: false,
-      evaluationId: 'eval-1',
-      isStaticSnapshot: true,
-    });
-    fixture.detectChanges();
-    expect(fixture.debugElement.query(By.css('.appeal-btn'))?.nativeElement.disabled).toBeTrue();
   });
 
   it('opens and closes drilldown ledger modal for clickable KPI rows', () => {
@@ -742,8 +704,6 @@ describe('MyEvaluationComponent', () => {
         .textContent;
       const riskUnitText = fixture.debugElement.queryAll(By.css('.metric-scale'))[1].nativeElement
         .textContent;
-      const rankingDetailText = fixture.debugElement.queryAll(By.css('.metric-scale'))[2]
-        .nativeElement.textContent;
       const targetText = fixture.debugElement.query(
         By.css('.kpi-table tbody .kpi-row td:nth-child(3)'),
       ).nativeElement.textContent;
@@ -760,8 +720,6 @@ describe('MyEvaluationComponent', () => {
       expect(metaText).toContain('Calculated automatically');
       expect(metaText).not.toContain('Tự động tổng hợp');
       expect(riskUnitText).toContain('event(s)');
-      expect(rankingDetailText).toContain('Sales Officer in department');
-      expect(rankingDetailText).not.toContain('trong phòng');
       expect(targetText).toContain('450');
       expect(actualText).toContain('261');
     } finally {
@@ -783,17 +741,8 @@ describe('MyEvaluationComponent', () => {
     component.loadEvaluation('2026-11');
     fixture.detectChanges();
 
-    const uncalculatedCard = fixture.debugElement.query(By.css('.uncalculated-card'));
-    const metricGrid = fixture.debugElement.query(By.css('.metric-grid'));
-    const tableCard = fixture.debugElement.query(By.css('.table-card'));
     const notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
-
-    expect(uncalculatedCard).not.toBeNull();
-    expect(metricGrid).toBeNull();
-    expect(tableCard).toBeNull();
-    expect(notice.nativeElement.textContent).toContain(
-      'Kỳ đánh giá này chưa được tính toán số liệu.',
-    );
+    expect(notice.nativeElement.textContent).toContain('Kỳ này chưa chốt số liệu.');
   });
 
   it('renders correct notice for CALCULATED, DISPUTED, SUBMITTED and FINAL statuses', () => {
@@ -812,9 +761,7 @@ describe('MyEvaluationComponent', () => {
     fixture.detectChanges();
 
     let notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
-    expect(notice.nativeElement.textContent).toContain(
-      'Kết quả sơ bộ đang kiểm kê, vui lòng tự kiểm tra và rà soát kết quả',
-    );
+    expect(notice.nativeElement.textContent).toContain('Kết quả sơ bộ đang rà soát');
     expect(notice.nativeElement.textContent).toContain('25/11/2026');
 
     // 2. DISPUTED (appeal button remains visible while appeal window is active)
@@ -843,7 +790,7 @@ describe('MyEvaluationComponent', () => {
     component.loadEvaluation('2026-11');
     fixture.detectChanges();
     notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
-    expect(notice.nativeElement.textContent).toContain('gửi lên Giám đốc chi nhánh');
+    expect(notice.nativeElement.textContent).toContain('trình Giám đốc chi nhánh');
 
     // 4. FINAL
     (evalService.getPersonalEvaluation as jasmine.Spy).and.returnValue(
@@ -855,7 +802,7 @@ describe('MyEvaluationComponent', () => {
     component.loadEvaluation('2026-11');
     fixture.detectChanges();
     notice = fixture.debugElement.query(By.css('.appeal-deadline-notice'));
-    expect(notice.nativeElement.textContent).toContain('ghi nhận chính thức vào hồ sơ nhân sự');
+    expect(notice.nativeElement.textContent).toContain('ghi nhận vào hồ sơ');
   });
 
   it('renders 5 metric cards in the evaluation summary grid', () => {
@@ -950,33 +897,10 @@ describe('MyEvaluationComponent', () => {
     component.loadEvaluation('2026-11');
     fixture.detectChanges();
 
+    const navSpy = TestBed.inject(Router).navigate as jasmine.Spy;
+    navSpy.calls.reset();
     component.openAppealModal();
     fixture.detectChanges();
-
-    component.selectAppealWork('w-1');
-    fixture.detectChanges();
-    const optionKpis = fixture.debugElement.queryAll(
-      By.css('.appeal-work-option .appeal-kpi-section'),
-    );
-    expect(optionKpis.length).toBe(0);
-    const compareCard = fixture.debugElement.query(By.css('.appeal-compare-card'));
-    expect(compareCard.queryAll(By.css('.appeal-kpi-section')).length).toBe(1);
-    expect(compareCard.queryAll(By.css('tr.is-mismatch')).length).toBeGreaterThan(0);
-    const textWork = compareCard.nativeElement.textContent as string;
-    expect(textWork).toContain('KPI-CASA-01');
-    expect(textWork).toContain('Mở tài khoản CASA mới');
-    expect(textWork).toContain('KPI-CASA-02');
-
-    component.selectAppealType('RISK_EVENT');
-    fixture.detectChanges();
-    const listboxes = fixture.debugElement.queryAll(By.css('.appeal-work-list[role="listbox"]'));
-    expect(listboxes.length).toBe(1);
-
-    component.selectAppealRiskEvent('r-1');
-    fixture.detectChanges();
-    const textRisk = fixture.nativeElement.textContent as string;
-    expect(textRisk).toContain('bien-ban-kyc.pdf');
-    expect(textRisk).toContain('TSK-01');
-    expect(textRisk).toContain('Mở TK CASA');
+    expect(navSpy).toHaveBeenCalled();
   });
 });

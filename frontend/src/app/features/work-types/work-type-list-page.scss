@@ -1,21 +1,211 @@
 /* Shared header, tabs, banner, filter bar, table, pager and state styles come from ../../shared/ui. */
 
 .list-toolbar {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
-.position-badge {
-  white-space: nowrap;
+.wt-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-unassigned-link {
+  padding: 1px 8px;
+  border: 1px solid #fcd34d;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #b45309;
+  font:
+    600 12.5px/18px 'Nunito Sans',
+    sans-serif;
+  cursor: pointer;
+
+  &:hover,
+  &.is-active {
+    background: #fef3c7;
+    border-color: #f59e0b;
+    color: #92400e;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 2px;
+  }
+}
+
+.wt-banner {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+}
+
+.wt-banner-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wt-banner-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #fff;
+  font:
+    700 11px/1 'Nunito Sans',
+    sans-serif;
+}
+
+.wt-banner-copy {
+  margin: 0;
+  color: #0c4a6e;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.wt-banner-close {
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #0369a1;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgb(2 132 199 / 12%);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #002b49;
+    outline-offset: 1px;
+  }
+}
+
+.ui-tab-count.is-warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.wt-filter-bar {
+  min-width: 0;
+}
+
+.wt-position-select,
+.kpi-select {
+  min-width: 190px;
 }
 
 .col-kpi {
-  min-width: 180px;
+  min-width: 150px;
+  max-width: 210px;
 }
 
-.kpi-more {
-  margin-left: 6px;
-  min-height: 20px;
+.wt-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wt-kpi-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wt-kpi-code {
+  display: inline-flex;
+  align-items: center;
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  font:
+    600 11px/15px 'Nunito Sans',
+    Consolas,
+    monospace;
+  white-space: nowrap;
+}
+
+.wt-kpi-mult {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  font:
+    600 11px/15px 'Nunito Sans',
+    sans-serif;
+  white-space: nowrap;
+
+  &.is-boosted {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+}
+
+.col-positions {
+  min-width: 205px;
+  max-width: 300px;
+}
+
+.wt-pos-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 4px;
+}
+
+.position-badge {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11.5px;
+  line-height: 20px;
+  min-height: 20px;
+  padding: 0 6px;
+}
+
+.wt-pos-more {
+  min-height: 20px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.unassigned-chip {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #92400e;
+  white-space: nowrap;
+  font-size: 11.5px;
+  min-height: 20px;
   padding: 0 6px;
 }
 
@@ -23,133 +213,29 @@
   color: #94a3b8;
 }
 
-.work-type-row.is-inactive td {
+.col-num.is-zero,
+.wt-card-open.is-zero {
   color: #94a3b8;
 }
 
-.kpi-select {
-  min-width: 200px;
-}
-
-.empty-cell {
+.work-type-row.is-inactive td,
+.work-type-row.is-inactive .wt-name,
+.work-type-row.is-inactive .wt-code,
+.work-type-row.is-inactive .wt-reconcile-code {
   color: #94a3b8;
-}
-
-.unassigned-chip {
-  background: #fef3c7;
-  color: #92400e;
-  white-space: nowrap;
-}
-
-.link-clear {
-  margin-left: 8px;
-  border: 0;
-  background: none;
-  color: #2563eb;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.trace-line {
-  margin: 0;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.wt-mobile-cards {
-  display: none;
-}
-
-@media (max-width: 720px) {
-  .ui-table-wrap {
-    display: none;
-  }
-
-  .wt-mobile-cards {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .wt-mobile-card {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    width: 100%;
-    padding: 12px;
-    border: 1px solid #e2e8f0;
-    border-radius: 8px;
-    background: #fff;
-    text-align: left;
-    cursor: pointer;
-
-    &.is-highlighted {
-      background: #eff6ff;
-      border-color: #93c5fd;
-    }
-
-    &.is-inactive {
-      opacity: 0.72;
-    }
-  }
-
-  .wt-card-top,
-  .wt-card-bottom,
-  .wt-card-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 12px;
-    color: #475569;
-  }
-
-  .wt-card-name {
-    font-size: 14px;
-    color: #0f172a;
-  }
-
-  .wt-mobile-empty {
-    padding: 24px 12px;
-    text-align: center;
-    color: #64748b;
-  }
 }
 
 .work-type-row.is-highlighted td {
   background: #eff6ff;
 }
 
-.work-type-toast {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 1100;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: #0f172a;
-  color: #fff;
-  font:
-    600 13px 'Nunito Sans',
-    sans-serif;
-  box-shadow: 0 10px 25px rgb(15 23 42 / 25%);
+.wt-quick-action.is-assign {
+  color: #b45309;
+  border-color: #fde68a;
+  background: #fffbeb;
 
-  &.is-error {
-    background: #be123c;
+  &:hover:not(:disabled) {
+    background: #fef3c7;
+    color: #92400e;
   }
-}
-
-.toast-close {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 2px 4px;
 }

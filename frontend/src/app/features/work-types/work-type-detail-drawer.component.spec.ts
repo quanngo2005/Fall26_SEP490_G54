@@ -79,7 +79,16 @@ describe('WorkTypeDetailDrawerComponent', () => {
     expect(text).toContain('KPI-T01');
     expect(text).toContain('×1.25');
     expect(text).toContain('7');
-    expect(text).toContain('Không đối soát theo sản phẩm');
+    expect(root().querySelector('.summary-tile dd .muted-val')?.textContent?.trim()).toBe(
+      'Không đối soát theo sản phẩm',
+    );
+    expect(root().querySelector('.summary-tile dd')?.getAttribute('title')).toContain(
+      'mã sản phẩm Core Banking',
+    );
+    expect(text).toContain('KPI & Hệ số (1)');
+    expect(text).toContain('Cập nhật lần cuối:');
+    expect(root().querySelector('.hint-badge')).toBeNull();
+    expect(root().querySelector('.kpi-mult-pill.is-boosted')).not.toBeNull();
   });
 
   it('shows assigned position chips or unassigned warning tag', () => {
@@ -87,6 +96,7 @@ describe('WorkTypeDetailDrawerComponent', () => {
     flushUsage(1, 1);
     expect(root().querySelectorAll('.position-chip').length).toBe(2);
     expect(root().querySelector('.unassigned-tag')).toBeNull();
+    expect(root().textContent).toContain('Vị trí áp dụng (2)');
 
     TestBed.resetTestingModule();
     setup(workType, { assignedPositions: [] });
@@ -216,5 +226,100 @@ describe('WorkTypeDetailDrawerComponent', () => {
     expect(en.usageOpen).not.toBe(vi.usageOpen);
     expect(root().querySelector('.info-grid')?.textContent).toContain(en.usageOpen);
     expect(root().querySelector('.drawer')?.getAttribute('aria-label')).toBe(en.drawerTitle);
+  });
+
+  it('uses provided openWorksCount immediately without querying /works', () => {
+    setup({ ...workType, openWorksCount: 19 }, { canManage: true });
+    const reqs = http.match((r) => r.url === worksUrl);
+    expect(reqs.length).toBe(1);
+    expect(reqs[0].request.params.get('pageSize')).toBe('5');
+    const editBtn = root().querySelector<HTMLButtonElement>('.drawer-footer .button-primary');
+    expect(editBtn?.disabled).toBeFalse();
+    expect(root().querySelector('.info-grid')?.textContent).toContain('19');
+  });
+
+  it('emits prev/next navigation from header buttons and arrow keys', () => {
+    setup({ ...workType, openWorksCount: 5 }, { canManage: true });
+    fixture.componentRef.setInput('hasPrev', true);
+    fixture.componentRef.setInput('hasNext', true);
+    fixture.detectChanges();
+    let prev = 0;
+    let next = 0;
+    fixture.componentInstance.prevRequested.subscribe(() => prev++);
+    fixture.componentInstance.nextRequested.subscribe(() => next++);
+
+    const navBtns = root().querySelectorAll<HTMLButtonElement>('.nav-group .icon-btn');
+    navBtns[0].click();
+    navBtns[1].click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(prev).toBe(2);
+    expect(next).toBe(2);
+  });
+
+  it('offers an assign-now shortcut when unassigned and canManage is true', () => {
+    setup({ ...workType, openWorksCount: 2 }, { canManage: true, assignedPositions: [] });
+    const emitted: { workType: WorkTypeDetail; openWorksCount: number }[] = [];
+    fixture.componentInstance.editRequested.subscribe((val) => emitted.push(val));
+
+    const assignBtn = root().querySelector<HTMLButtonElement>('.unassigned-row .link-action');
+    expect(assignBtn?.textContent?.trim()).toBe('Gán ngay');
+    assignBtn?.click();
+    expect(emitted.length).toBe(1);
+    expect(emitted[0].openWorksCount).toBe(2);
+  });
+
+  it('shows expired KPI tag, hides hint badge, renders nav counter, copies code, and closes multiplier panel on switch', () => {
+    setup(
+      {
+        ...workType,
+        productCode: 'LOAN_REFERRAL',
+        openWorksCount: 3,
+        kpis: [
+          { ...workType.kpis[0], multiplier: 1, effectiveTo: '2020-01-01' },
+          {
+            kpiDefinitionId: 'k2',
+            kpiCode: 'KPI-T02',
+            kpiName: 'Giải ngân',
+            isRequired: false,
+            multiplier: 1.5,
+            effectiveFrom: '2026-01-01',
+            effectiveTo: null,
+          },
+        ],
+      },
+      { canManage: true },
+    );
+    fixture.componentRef.setInput('hasPrev', true);
+    fixture.componentRef.setInput('hasNext', true);
+    fixture.componentRef.setInput('currentIndex', 2);
+    fixture.componentRef.setInput('totalItems', 21);
+    fixture.detectChanges();
+
+    expect(root().querySelector('.expired-tag')?.textContent?.trim()).toBe('Hết hiệu lực');
+    expect(root().querySelector('.hint-badge')).toBeNull();
+    expect(root().querySelector('.nav-counter')?.textContent?.trim()).toBe('2/21');
+
+    root().querySelector<HTMLButtonElement>('.drawer-code.copy-btn')?.click();
+    fixture.detectChanges();
+    expect(root().querySelector('.copied-tag')?.textContent?.trim()).toBe('✓');
+
+    const proposeBtn = root().querySelector<HTMLButtonElement>('.section-head .link-action');
+    expect(proposeBtn?.textContent?.trim()).toBe('Đề xuất hệ số');
+    proposeBtn?.click();
+    fixture.detectChanges();
+    http.expectNone((r) => r.url.includes('/multiplier-requests'));
+    expect(root().querySelector('app-work-type-multiplier-panel')).not.toBeNull();
+
+    fixture.componentRef.setInput('workType', {
+      ...workType,
+      id: 'w2',
+      code: 'WT-T-002',
+      openWorksCount: 0,
+      kpis: [],
+    });
+    fixture.detectChanges();
+    expect(root().querySelector('app-work-type-multiplier-panel')).toBeNull();
+    expect(root().querySelector('.section-head .link-action')).toBeNull();
   });
 });

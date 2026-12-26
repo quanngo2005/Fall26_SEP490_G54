@@ -5,14 +5,7 @@
   align-items: start;
 }
 .card {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
-  min-width: 0;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #fff;
-  padding: 16px;
 }
 .card header {
   display: flex;
@@ -21,23 +14,16 @@
   gap: 8px;
   min-height: 22px;
 }
-.card h2 {
-  margin: 0;
-  color: #0f172a;
-  font:
-    600 15px/22px 'Nunito Sans',
-    sans-serif;
-}
 .meta {
-  color: #475569;
+  color: #64748b;
   font:
     400 12px/18px 'Nunito Sans',
     sans-serif;
 }
 .tag {
-  border: 1px solid #cbd5e1;
+  border: 1px solid #e2e8f0;
   border-radius: 4px;
-  background: #f1f5f9;
+  background: #f8fafc;
   color: #475569;
   font:
     600 12px/18px 'Nunito Sans',
@@ -45,16 +31,22 @@
   padding: 0 6px;
 }
 .search {
-  min-height: 32px;
+  min-height: 36px;
   box-sizing: border-box;
-  border: 1px solid #8494a9;
-  border-radius: 6px;
-  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
   color: #0f172a;
   font:
     400 13px/20px 'Nunito Sans',
     sans-serif;
   padding: 0 10px;
+}
+.search:focus-visible {
+  outline: none;
+  border-color: #002b49;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(0 43 73 / 12%);
 }
 .catalog {
   display: flex;
@@ -80,14 +72,14 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: #2563eb;
+  accent-color: #002b49;
 }
 .catalog-item span {
   flex: 1;
   min-width: 0;
 }
 .link {
-  color: #2563eb;
+  color: #002b49;
   font:
     500 12px/18px 'Nunito Sans',
     sans-serif;
@@ -112,13 +104,13 @@
   gap: 8px;
   min-height: 56px;
   box-sizing: border-box;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #e2e8f0;
   border-radius: 6px;
   background: #fff;
   padding: 8px 10px;
 }
 .order-list li.is-changed {
-  border-color: #a5f3fc;
+  border-color: #93c5fd;
 }
 .order-main,
 .order-controls {
@@ -150,8 +142,8 @@
   height: 20px;
   flex-shrink: 0;
   border-radius: 4px;
-  background: #eef2f6;
-  color: #334155;
+  background: #f1f5f9;
+  color: #475569;
   font:
     600 12px/20px 'Nunito Sans',
     sans-serif;
@@ -171,7 +163,7 @@
 .badge.is-new {
   border-color: #bfdbfe;
   background: #eff6ff;
-  color: #2563eb;
+  color: #1d4ed8;
 }
 .route-select {
   width: 160px;
@@ -189,8 +181,8 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
   background: #fff;
   color: #475569;
   cursor: pointer;
@@ -212,7 +204,7 @@
   color: #b91c1c;
 }
 .cdk-drag-preview {
-  border: 2px solid #2563eb;
+  border: 2px solid #002b49;
   border-radius: 6px;
   background: #fff;
   box-shadow: 0 8px 10px rgb(15 23 42 / 20%);

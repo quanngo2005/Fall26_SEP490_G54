@@ -14,6 +14,23 @@ export interface WorkTypeKpiDetail {
   effectiveTo: string | null;
 }
 
+export interface WorkTypePosition {
+  id: string;
+  code: string;
+  title: string;
+}
+
+export interface WorkTypeSummary {
+  totalCount: number;
+  activeCount: number;
+  unassignedCount: number;
+  filteredTotalCount: number;
+  filteredUnassignedCount: number;
+}
+
+export type WorkTypeSortField = 'code' | 'name' | 'openWorksCount' | 'status';
+export type SortDirection = 'asc' | 'desc';
+
 export interface WorkTypeDetail {
   id: string;
   code: string;
@@ -25,6 +42,8 @@ export interface WorkTypeDetail {
   createdAt: string;
   updatedAt?: string;
   kpis: WorkTypeKpiDetail[];
+  openWorksCount?: number;
+  positions?: WorkTypePosition[];
 }
 
 export interface KpiOption {
@@ -37,6 +56,11 @@ export interface KpiOption {
 export interface WorkTypeFilter {
   keyword?: string;
   status?: WorkTypeStatus;
+  kpiDefinitionId?: string;
+  jobPositionId?: string;
+  unassignedOnly?: boolean;
+  sortBy?: WorkTypeSortField;
+  sortDir?: SortDirection;
   page?: number;
   pageSize?: number;
 }

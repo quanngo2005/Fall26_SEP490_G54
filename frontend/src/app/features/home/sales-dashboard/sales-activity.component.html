@@ -1,0 +1,127 @@
+<div class="activity-grid">
+  <section class="panel">
+    <div class="panel-header">
+      <h2>{{localization.salesDashboard.todayWorks}}</h2>
+      <span class="muted">{{localization.salesDashboard.now}}</span>
+    </div>
+    @if (timing(); as active) {
+      <div class="active-filter" aria-live="polite">
+        <app-status-badge tone="info">{{localization.salesDashboard.timingLabels[active]}}</app-status-badge>
+        <button class="text-button" type="button" (click)="filterCleared.emit()">
+          {{localization.salesDashboard.clearFilter}}
+        </button>
+      </div>
+    }
+    <ul>
+      @for (work of works(); track work.workId; let index = $index) {
+        @if (index === 0 || works()[index - 1].timing !== work.timing) {
+          <li class="group">
+            <h3>
+              {{message(work.timing === 'OVERDUE' ? 'groupOverdue' : 'groupToday', {
+                  count: number(
+                    work.timing === 'OVERDUE'
+                      ? dashboard().overview.overdueWorkCount
+                      : dashboard().overview.dueTodayWorkCount
+                  ),
+                })}}
+            </h3>
+          </li>
+        }
+        <li>
+          <div>
+            <a routerLink="/my-work">{{work.title}}</a>
+            <div class="muted">
+              {{work.code}}
+              @if (work.customerName) {
+                · {{work.customerName}}
+              }
+              @if (work.customerCif) {
+                · {{localization.salesDashboard.cif}} {{work.customerCif}}
+              }
+            </div>
+            <div class="muted">
+              {{work.kpiName}}
+              @if (work.targetValue !== null) {
+                {{message('workValue', {
+                    value: amount(work.targetValue, workKpi(work.kpiId)?.unit ?? ''),
+                  })}}
+              }
+            </div>
+          </div>
+          <div class="due">
+            <span class="muted">{{date(work.plannedEndDate)}}</span>
+            <app-status-badge [tone]="work.timing === 'OVERDUE' ? 'danger' : 'warning'">
+              {{work.timing === 'OVERDUE'
+                  ? message('overdueDays', {
+                      count: number(overdueDays(work.plannedEndDate, dashboard().systemDate)),
+                    })
+                  : localization.salesDashboard.timingLabels[work.timing]}}
+            </app-status-badge>
+          </div>
+        </li>
+      } @empty {
+        <li class="muted">
+          {{timing()
+              ? localization.salesDashboard.emptyFilteredWorks
+              : localization.salesDashboard.emptyWorks}}
+        </li>
+      }
+    </ul>
+    <a routerLink="/my-work">{{message('allWorks', { count: number(workCount()) })}}</a>
+  </section>
+
+  <section #requests class="panel requests" tabindex="-1">
+    <div class="panel-header">
+      <h2>{{localization.salesDashboard.requests}}</h2>
+      <span class="muted">{{localization.salesDashboard.now}}</span>
+    </div>
+    <h3>
+      {{message('ownActions', { count: number(dashboard().overview.actionRequiredCount) })}}
+    </h3>
+    <ul>
+      @for (item of dashboard().actionItems; track $index) {
+        <li>
+          <div>
+            @if (item.type === 'TARGET_CONFIRMATION') {
+              <a routerLink="/my-targets" [queryParams]="{ year: item.year }">
+                {{message('targetConfirmation', { year: item.year })}}
+              </a>
+            } @else {
+              <a routerLink="/submissions">{{localization.salesDashboard.action[item.type]}}</a>
+              <div class="muted">
+                {{item.workCode}}
+                @if (item.kpiName) {
+                  · {{item.kpiName}}
+                }
+                @if (item.customerCif) {
+                  · {{localization.salesDashboard.cif}} {{item.customerCif}}
+                }
+              </div>
+            }
+            @if (item.reason) {
+              <div class="muted">{{item.reason}}</div>
+            }
+          </div>
+          @if (item.dueDate) {
+            <span class="muted">{{date(item.dueDate)}}</span>
+          }
+        </li>
+      } @empty {
+        <li class="muted">{{localization.salesDashboard.emptyActions}}</li>
+      }
+    </ul>
+    <details>
+      <summary>
+        {{message('waiting', { count: number(dashboard().overview.waitingCount) })}}
+      </summary>
+      <ul>
+        <li>
+          <a routerLink="/submissions">{{message('inReview', { count: number(dashboard().waiting.inReviewCount) })}}</a>
+        </li>
+        <li>
+          <a routerLink="/appeals/mine">{{message('appeals', { count: number(dashboard().waiting.openAppealCount) })}}</a>
+        </li>
+      </ul>
+    </details>
+  </section>
+</div>

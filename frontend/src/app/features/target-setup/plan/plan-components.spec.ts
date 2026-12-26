@@ -426,6 +426,18 @@ describe('PlanYearComponent', () => {
     expect(page.querySelector('.empty')?.textContent).toContain('Không có mục nào khớp bộ lọc.');
   });
 
+  it('lists the departments of a KPI whose numbers miss the branch number as not done', () => {
+    const { fixture, page } = yearStep(samplePlan({ d1: 700, d2: 200 }), {
+      view: 'dept',
+      filter: 'open',
+    });
+    expect(page.querySelectorAll('.scope').length).toBe(2);
+
+    fixture.componentInstance.expandAll();
+    fixture.detectChanges();
+    expect(rowIds(page).filter((id) => id.startsWith('k1|'))).toEqual(['k1|d1', 'k1|d2']);
+  });
+
   it('clears the numbers of the picked department only, until its name is clicked again', () => {
     const { fixture, page, api } = yearStep(samplePlan({ d1: 700, d2: 300 }));
     press(fixture, 'k1');

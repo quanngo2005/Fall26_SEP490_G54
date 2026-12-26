@@ -1,0 +1,248 @@
+@let view = state();
+@switch (view.kind) {
+  @case ('loading') {
+    <div class="panel state" role="status" aria-busy="true">
+      {{localization.salesDashboard.loading}}
+    </div>
+  }
+  @case ('error') {
+    <div class="panel state" role="alert">
+      <p>{{localization.salesDashboard.loadError}}</p>
+      @if (view.trace) {
+        <p>{{message('trace', { id: view.trace })}}</p>
+      }
+      <button class="control" type="button" (click)="retry()">
+        {{localization.salesDashboard.retry}}
+      </button>
+    </div>
+  }
+  @case ('forbidden') {
+    <ng-content />
+  }
+  @case ('ready') {
+    @let data = view.data;
+    @let difference = rateDifference();
+    <div class="dashboard">
+      <header class="titlebar">
+        <div>
+          <h1>{{localization.salesDashboard.title}}</h1>
+          <p>
+            {{data.employee.fullName}} · {{data.employee.departmentName}}
+            @if (data.employee.branchName) {
+              · {{data.employee.branchName}}
+            }
+          </p>
+        </div>
+        <div class="title-actions">
+          <div class="period">
+            {{message('period', { month: monthNumber(data.period.startDate) })}} ·
+            <strong>{{closingLabel(data.period.isClosed)}}</strong>
+          </div>
+          <button
+            class="control"
+            type="button"
+            [disabled]="exporting()"
+            (click)="exportReport(data.period.id, data.period.code)"
+          >
+            {{exporting()
+                ? localization.salesDashboard.exporting
+                : localization.salesDashboard.export}}
+          </button>
+        </div>
+        @if (exportFailed()) {
+          <p class="export-error" role="alert">{{localization.salesDashboard.exportFailed}}</p>
+        }
+      </header>
+      <div class="dates">
+        <span
+          >{{localization.salesDashboard.systemDate}} <b>{{date(data.systemDate)}}</b></span
+        >
+        <span
+          >{{localization.salesDashboard.dataDate}}
+          <b>{{data.dataDate ? date(data.dataDate) : localization.salesDashboard.unavailable}}</b></span
+        >
+        <span
+          >{{localization.salesDashboard.qualityDate}}
+          <b>{{data.qualityDate ? date(data.qualityDate) : localization.salesDashboard.unavailable}}</b>
+        </span>
+      </div>
+      <section class="overview" [attr.aria-label]="localization.salesDashboard.overview">
+        <div class="panel metric">
+          <span>{{localization.salesDashboard.businessRate}}</span>
+          <div class="metric-values">
+            <strong>{{percent(data.overview.businessRate)}}</strong>
+            @if (data.overview.isPartial) {
+              <span
+                class="partial-indicator"
+                tabindex="0"
+                aria-describedby="sales-business-partial"
+              >
+                <app-status-badge tone="warning">{{localization.salesDashboard.partial}}</app-status-badge>
+                <span id="sales-business-partial" role="tooltip">
+                  @for (source of lateBusinessSources(); track source) {
+                    @let sourceDate =
+                      source === 'SERVICE_RATING' ? data.qualityDate : data.dataDate;
+                    <span>{{message('lateSource', {
+                        source: localization.salesDashboard.source[source],
+                        date: sourceDate
+                          ? date(sourceDate)
+                          : localization.salesDashboard.unavailable,
+                      })}}</span>
+                  }
+                </span>
+              </span>
+            }
+            @if (difference !== null) {
+              <app-status-badge [tone]="difference < 0 ? 'warning' : 'success'">
+                {{message('difference', {
+                    value: (difference > 0 ? '+' : '') + decimal(difference),
+                  })}}
+              </app-status-badge>
+            }
+          </div>
+          <small
+            >{{monthLabel(data.period.startDate)}} ·
+            {{message('expected', { rate: percent(data.overview.expectedRate) })}}</small
+          >
+          @if (data.overview.businessRateParts.length) {
+            <button class="text-button formula-trigger" type="button" popovertarget="sales-formula">
+              {{localization.salesDashboard.formula}}
+            </button>
+            <div
+              id="sales-formula"
+              class="formula"
+              popover
+              role="dialog"
+              aria-labelledby="sales-formula-title"
+            >
+              <h2 id="sales-formula-title">{{localization.salesDashboard.formula}}</h2>
+              <p>{{localization.salesDashboard.formulaNote}}</p>
+              <ul>
+                @for (part of data.overview.businessRateParts; track part.kpiId) {
+                  <li>
+                    <span>{{part.name}}</span>
+                    @if (part.excludedReason === null) {
+                      <span>{{message('formulaPart', {
+                          weight: percent(part.weightShare),
+                          rate: percent(part.achievementRate),
+                        })}}</span>
+                    } @else {
+                      <span class="muted">{{localization.salesDashboard.excluded[part.excludedReason]}}</span>
+                    }
+                  </li>
+                }
+              </ul>
+              <button
+                class="control"
+                type="button"
+                popovertarget="sales-formula"
+                popovertargetaction="hide"
+              >
+                {{localization.salesDashboard.close}}
+              </button>
+            </div>
+          }
+        </div>
+        <button class="panel metric" type="button" (click)="jumpTo(kpis)">
+          <span>{{localization.salesDashboard.riskCard}}</span>
+          @if (data.overview.evaluatedKpiCount > 0) {
+            <strong
+              >{{number(data.overview.atRiskKpiCount)}}
+              <small>{{message('ofKpis', {
+                  count: number(data.overview.evaluatedKpiCount),
+                })}}</small></strong
+            >
+            <small>{{data.overview.slowKpiCount
+                ? message('slowCount', { count: number(data.overview.slowKpiCount) })
+                : localization.salesDashboard.noSlow}}</small>
+          } @else {
+            <small class="no-evaluation">{{localization.salesDashboard.notEnoughData}}</small>
+          }
+          <small class="scope-note">{{message('kpiScope', {
+              noData: number(data.overview.noDataKpiCount),
+              unassigned: number(data.overview.noTargetKpiCount),
+            })}}</small>
+        </button>
+        <div class="panel metric" [class.alert]="data.overview.overdueWorkCount > 0">
+          <button
+            class="text-button metric-trigger"
+            type="button"
+            aria-controls="sales-today-works"
+            [attr.aria-pressed]="workTiming() === 'OVERDUE'"
+            (click)="toggleWorkTiming('OVERDUE', works)"
+          >
+            <span>{{localization.salesDashboard.overdueCard}}</span>
+            <strong>
+              @if (data.overview.overdueWorkCount > 0) {
+                <i class="alert-icon" aria-hidden="true">!</i>
+              }
+              {{number(data.overview.overdueWorkCount)}}
+            </strong>
+          </button>
+          <button
+            class="text-button due-trigger"
+            type="button"
+            aria-controls="sales-today-works"
+            [attr.aria-pressed]="workTiming() === 'TODAY'"
+            (click)="toggleWorkTiming('TODAY', works)"
+          >
+            {{message('dueCount', { count: number(data.overview.dueTodayWorkCount) })}}
+          </button>
+        </div>
+        <button class="panel metric" type="button" (click)="jumpTo(activity.requestsSection())">
+          <span>{{localization.salesDashboard.requests}}</span>
+          <strong>{{number(data.overview.actionRequiredCount)}}</strong>
+          <small>{{localization.salesDashboard.requiresAction}}</small>
+          @if (data.overview.waitingCount) {
+            <small>{{message('waitingReply', { count: number(data.overview.waitingCount) })}}</small>
+          }
+        </button>
+      </section>
+      <div class="action-row">
+        <div #works id="sales-today-works" class="jump-target" tabindex="-1">
+          <app-sales-activity
+            #activity
+            [dashboard]="data"
+            [month]="month()"
+            [timing]="workTiming()"
+            (filterCleared)="workTiming.set(null)"
+          />
+        </div>
+        <app-sales-priority
+          [month]="month()"
+          [priorityIds]="data.overview.priorityKpiIds"
+          (kpiOpened)="openKpi($event)"
+        />
+      </div>
+      <div #kpis class="jump-target" tabindex="-1">
+        @if (currentScope(); as selected) {
+          <app-sales-kpi-table
+            [dashboard]="data"
+            [view]="selected"
+            [filter]="kpiFilter()"
+            (scopeChanged)="scope.set($event)"
+            (filterChanged)="kpiFilter.set($event)"
+            (kpiOpened)="openKpi($event)"
+          />
+        }
+      </div>
+      <app-sales-insights
+        [dashboard]="data"
+        [activeStatus]="kpiFilter()"
+        (statusSelected)="filterByStatus($event, kpis)"
+      />
+    </div>
+    @if (selectedKpi(); as kpi) {
+      @if (currentScope(); as selected) {
+        @for (id of [kpi.kpiId]; track id) {
+          <app-sales-kpi-drawer
+            [kpi]="kpi"
+            [view]="selected"
+            [dashboard]="data"
+            (closed)="closeKpi()"
+          />
+        }
+      }
+    }
+  }
+}

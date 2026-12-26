@@ -77,8 +77,13 @@ public sealed class RemoveHalfYearPeriodLevel : Migration
         FROM half_year_map m WHERE t.evaluation_period_id = m.half_id;
         UPDATE ranking_policy t SET evaluation_period_id = m.year_id
         FROM half_year_map m WHERE t.evaluation_period_id = m.half_id;
-        UPDATE ranking_slot_quota t SET evaluation_period_id = m.year_id
-        FROM half_year_map m WHERE t.evaluation_period_id = m.half_id;
+        DO $$
+        BEGIN
+            IF to_regclass('public.ranking_slot_quota') IS NOT NULL THEN
+                UPDATE ranking_slot_quota t SET evaluation_period_id = m.year_id
+                FROM half_year_map m WHERE t.evaluation_period_id = m.half_id;
+            END IF;
+        END $$;
         UPDATE kpi_definition t SET effective_from_period_id = m.year_id
         FROM half_year_map m WHERE t.effective_from_period_id = m.half_id;
         UPDATE kpi_definition t SET effective_to_period_id = m.year_id

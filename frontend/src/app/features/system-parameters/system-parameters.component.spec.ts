@@ -190,6 +190,41 @@ describe('SystemParametersComponent', () => {
   });
   afterEach(() => localStorage.clear());
 
+  it('renders labels for the individual KPI thresholds in both languages', () => {
+    const thresholds = [
+      { key: 'personalOnTrackPercent', value: 95, valueType: 'PERCENT' },
+      { key: 'personalSlowPercent', value: 85, valueType: 'PERCENT' },
+      { key: 'personalQualityTolerance', value: 0.2, valueType: 'DECIMAL' },
+    ] as const;
+    list.and.returnValue(
+      of([
+        ...parameters,
+        ...thresholds.map((item) => ({
+          ...item,
+          group: 'DASHBOARD_SECURITY',
+          locked: false,
+          min: 0,
+          max: 100,
+          updatedAt: null,
+          updatedBy: null,
+        })),
+      ]),
+    );
+    const fixture = create();
+    const root: HTMLElement = fixture.nativeElement;
+    const i18n = TestBed.inject(I18nService);
+    for (const locale of ['vi', 'en'] as const) {
+      i18n.setLanguage(locale);
+      fixture.detectChanges();
+      for (const { key } of thresholds) {
+        expect(root.querySelector<HTMLInputElement>('#param-' + key)?.readOnly).toBeFalse();
+        expect(root.querySelector('label[for="param-' + key + '"]')?.textContent).toContain(
+          i18n.localization.systemParameters.params[key].label,
+        );
+      }
+    }
+  });
+
   it('GB910_FE06 loads all 6 parameter groups, editable time/decimal/boolean controls, and locked importFormats', () => {
     const fixture = create();
     const t = TestBed.inject(I18nService).localization.systemParameters;

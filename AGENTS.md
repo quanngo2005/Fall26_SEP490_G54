@@ -4,7 +4,7 @@
 
 - Backend: ASP.NET Core 8 MVC controllers, BLL/DAL layers, EF Core, PostgreSQL 16, Redis 7.
 - Frontend: Angular 22 standalone components with strict TypeScript 6.0, Signals, SignalR, Node 22 LTS.
-- Operations: Docker Compose, a one-shot DbMigrator (12 ordered SQL seeds), host-based nginx routing + runtime environment replacement.
+- Operations: Docker Compose, a one-shot DbMigrator (13 ordered SQL seeds), host-based nginx routing + runtime environment replacement.
 
 ## Commands
 
@@ -28,6 +28,7 @@ Canonical workspace skills live in `.agents/skills/<name>/SKILL.md` and are sync
 | Security review, Critical/High/Medium/Low findings | `security-review` |
 | Docker, run scripts, host-based nginx, deployment | `deploy` |
 | Local `.env` lookup, demo accounts by role, `/auth/login` token shape | `read-env` |
+| Business swimlane diagrams (.drawio + PNG, actors as lanes) | `swimlane` |
 
 ## Rules
 
@@ -67,7 +68,7 @@ If a script cannot run in your environment (missing PowerShell, execution policy
 **Correctness**
 - **The manual test (step 3a) is not optional and "API was not running" is not a reason to skip it.** Start what is missing (`docker start docker-postgres-1 docker-redis-1`, then the API) and run it before reporting. If the seed data cannot show the feature (e.g. only a DRAFT year offers it and that year has no history), say so in the plan and add the seed as part of the task.
 - **For a UI change, agree the flow click by click before coding**: what the user clicks, where they land, what is already filled, what is saved. "Add a button" is not a spec.
-- **Money and split maths**: distribute remainders by largest remainder, never dump them on the last quarter; display VND in triệu / trăm triệu / tỷ.
+- **Money and split maths**: distribute remainders by largest remainder, never dump them on the last quarter; display VND in triệu / trăm triệu / tỷ (exception: the Sales officer dashboard keeps the shared GB-1058 formatter, VND under 1 tỷ in full, decision of 18/12/2026).
 - Build only what was asked. Do not add related concepts to a design (e.g. working-day logic) on your own initiative.
 
 **Tool use**

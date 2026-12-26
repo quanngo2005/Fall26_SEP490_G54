@@ -157,6 +157,124 @@ public sealed class KpiDefinitionController(IKpiDefinitionService service) : Con
         return Ok(ApiResponse.Ok(result, "Xử lý gửi duyệt hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
     }
 
+    [HttpPost("deactivate-batch")]
+    [HasPermission("kpi", "manage", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> DeactivateBatch(
+        [FromBody] DeactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.DeactivateBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý ngừng hiệu lực KPI từ kỳ tới hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("approve-batch")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> ApproveBatch(
+        [FromBody] SubmitBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.ApproveBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý duyệt hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("reject-batch")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> RejectBatch(
+        [FromBody] RejectKpiBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.RejectBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý từ chối hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("reactivate-batch")]
+    [HasPermission("kpi", "manage", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> ReactivateBatch(
+        [FromBody] ReactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.ReactivateBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý kích hoạt lại hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("direct/reactivate-batch")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> ReactivateDirectBatch(
+        [FromBody] ReactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.ReactivateBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý kích hoạt lại hàng loạt KPI hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("direct")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<KpiDefinitionDto>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<KpiDefinitionDto>>> CreateDirectKpi(
+        [FromBody] KpiDefinitionSaveDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.CreateDirectAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        var response = ApiResponse.Ok(result, "Tạo và duyệt KPI Definition thành công.", HttpContext.TraceIdentifier);
+        return CreatedAtAction(nameof(GetKpiById), new { id = result.Id }, response);
+    }
+
+    [HttpPut("{id:guid}/direct")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<KpiDefinitionDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<KpiDefinitionDto>>> UpdateDirectKpi(
+        Guid id,
+        [FromBody] KpiDefinitionSaveDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.UpdateDirectAsync(User.GetRequiredUserId(), id, dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Cập nhật và duyệt KPI Definition thành công.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPatch("{id:guid}/direct-status")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse>> ChangeDirectKpiStatus(
+        Guid id,
+        [FromBody] KpiStatusDto dto,
+        CancellationToken cancellationToken)
+    {
+        await service.ChangeStatusAsync(User.GetRequiredUserId(), id, dto, cancellationToken);
+        return Ok(ApiResponse.Ok("Cập nhật trạng thái KPI thành công.", HttpContext.TraceIdentifier));
+    }
+
+    [HttpPost("direct/deactivate-batch")]
+    [HasPermission("kpi", "approve", "All")]
+    [ProducesResponseType<ApiResponse<BatchSubmitResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<BatchSubmitResultDto>>> DeactivateDirectBatch(
+        [FromBody] DeactivateKpiBatchRequestDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.DeactivateBatchAsync(User.GetRequiredUserId(), dto, cancellationToken);
+        return Ok(ApiResponse.Ok(result, "Xử lý ngừng hiệu lực KPI từ kỳ tới hoàn tất.", HttpContext.TraceIdentifier));
+    }
+
     [HttpPost("{id:guid}/approve")]
     [HasPermission("kpi", "approve", "All")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status200OK)]

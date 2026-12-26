@@ -39,4 +39,7 @@ public sealed record KpiDefinitionDto(
     decimal? StandardPoints = null,
     decimal PointsPerUnit = 1m,
     string ConversionBasis = "COUNT",
-    decimal UnitSize = 1m);
+    decimal UnitSize = 1m,
+    IReadOnlyList<string>? FutureActiveTargetPeriods = null,
+    bool CanDeactivateFromNextPeriod = false,
+    string? CurrentQuarterCode = null);

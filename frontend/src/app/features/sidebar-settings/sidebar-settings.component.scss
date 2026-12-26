@@ -1,113 +1,12 @@
-.workspace-layout {
-  display: flex;
-  min-height: 100dvh;
-  background: #e6eaf0;
-}
-.workspace-main {
-  flex: 1;
-  min-width: 0;
-}
-[hidden] {
-  display: none !important;
-}
-main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 16px 24px;
-  color: #1e293b;
-  font-family: 'Nunito Sans', sans-serif;
-}
-.breadcrumb {
-  margin: 0;
-  color: #475569;
-  font-size: 12px;
-  line-height: 18px;
-}
-.title-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-h1 {
-  margin: 0;
-  color: #0f172a;
-  font:
-    600 20px/28px 'Nunito Sans',
-    sans-serif;
-}
-.description {
-  margin: 0;
-  color: #475569;
-  font-size: 12px;
-  line-height: 18px;
-}
-.title-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.btn {
-  min-height: 36px;
-  border: 1px solid #8494a9;
-  border-radius: 6px;
-  background: #fff;
-  color: #334155;
-  cursor: pointer;
-  font:
-    500 13px/20px 'Nunito Sans',
-    sans-serif;
-  padding: 0 14px;
-}
-.btn:hover:not(:disabled) {
-  background: #f1f5f9;
-}
-.btn.primary {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: #fff;
-  font-weight: 600;
-}
-.btn.primary:hover:not(:disabled) {
-  background: #1d4ed8;
-}
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid #cbd5e1;
-}
-.tabs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 38px;
-  border-bottom: 2px solid transparent;
-  color: #475569;
-  font:
-    500 13px/20px 'Nunito Sans',
-    sans-serif;
-  padding: 0 12px;
-  text-decoration: none;
-}
-.tabs a.is-active {
-  border-bottom-color: #2563eb;
-  color: #2563eb;
-  font-weight: 600;
-}
 .btn:focus-visible,
-.tabs button:focus-visible,
+.tabs a:focus-visible,
 .icon-btn:focus-visible,
 .drag-handle:focus-visible,
 .link:focus-visible,
 .role-select:focus-visible,
 .search:focus-visible,
 .catalog-item input:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #002b49;
   outline-offset: 2px;
 }
 .state-error {
@@ -132,7 +31,7 @@ h1 {
   gap: 8px;
 }
 .role-pick label {
-  color: #334155;
+  color: #475569;
   font:
     600 12px/18px 'Nunito Sans',
     sans-serif;
@@ -140,10 +39,10 @@ h1 {
 .role-select {
   appearance: none;
   width: 220px;
-  min-height: 36px;
+  min-height: 38px;
   box-sizing: border-box;
-  border: 1px solid #8494a9;
-  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
   background: #fff
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
     right 10px center / 14px no-repeat;
@@ -154,51 +53,29 @@ h1 {
     sans-serif;
   padding: 0 32px 0 12px;
 }
+.role-select:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+.role-select:focus-visible {
+  outline: none;
+  border-color: #002b49;
+  box-shadow: 0 0 0 3px rgb(0 43 73 / 12%);
+}
 .role-select:disabled {
   cursor: default;
   opacity: 0.6;
 }
-.banner {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 16px;
-  border: 1px solid #a5f3fc;
-  border-radius: 8px;
-  background: #ecfeff;
-  color: #0e7490;
-  font:
-    400 12px/18px 'Nunito Sans',
-    sans-serif;
-  padding: 10px 12px;
-}
 .banner strong {
   font-weight: 600;
-}
-.banner-success {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
-}
-.banner-error {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
 }
 .banner-error .btn {
   align-self: flex-start;
   margin-top: 4px;
 }
 @media (max-width: 767px) {
-  main {
-    padding: 16px;
-  }
   .role-select {
     flex: 1;
     width: auto;
     min-width: 0;
-  }
-  .title-actions {
-    flex-wrap: wrap;
   }
 }

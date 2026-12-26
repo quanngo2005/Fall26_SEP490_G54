@@ -13,9 +13,9 @@ authorization.
 | --- | --- |
 | `GET /`, `/groups`, `/{id}` | `[Authorize]` only (unchanged) |
 | `GET /code-suggestion`, `/summary`, `/{id}/usage`, `/{id}/history` | permission `kpi:read`, scope `All` (granted to every role) |
-| `POST`, `PUT`, `PATCH /{id}/status`, `POST /submit-batch` | permission `kpi:manage`, scope `All` (unchanged) |
+| `POST`, `PUT`, `PATCH /{id}/status`, `POST /submit-batch`, `POST /deactivate-batch`, `POST /reactivate-batch` | permission `kpi:manage`, scope `All` (unchanged) |
 | `POST /requests` | permission `kpi:request`, scope `All` |
-| `POST /{id}/approve`, `POST /{id}/reject` | permission `kpi:approve`, scope `All` |
+| `POST /{id}/approve`, `POST /{id}/reject`, `POST /approve-batch`, `POST /reject-batch`, `POST /direct`, `PUT /{id}/direct`, `PATCH /{id}/direct-status`, `POST /direct/deactivate-batch`, `POST /direct/reactivate-batch` | permission `kpi:approve`, scope `All` |
 
 `kpi:request` and `kpi:approve` are granted to BRANCH_MANAGER (migration `AddObjectiveWeightAndKpiRequestApproval`);
 No role skips the permission check; SYSTEM_ADMIN holds `kpi:manage` explicitly.
@@ -36,7 +36,16 @@ No role skips the permission check; SYSTEM_ADMIN holds `kpi:manage` explicitly.
 | POST | `/kpi-definitions/requests` | `KpiRequest` | 201 `KpiDefinition`, `Location` header (400, 409) |
 | PATCH | `/kpi-definitions/{id}/status` | `{ "status": ... }` | 200 (404, 409; not used by the page) |
 | POST | `/kpi-definitions/submit-batch` | `{ "ids": ["..."] }` (1..100 unique GUIDs) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }` (400 if empty / > 100) |
+| POST | `/kpi-definitions/deactivate-batch` | `{ "ids": ["..."], "reason": "..." }` (1..100 unique GUIDs, required reason ≤ 500) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }` (400 invalid input, 409 no active current quarter). Sets `effectiveToPeriodId` to the current quarter (keeping `status = ACTIVE` until period end) only when the KPI has no `ACTIVE` `TargetAssignment` in later periods of the same year; notifies Branch Managers |
 | POST | `/kpi-definitions/{id}/approve` | — | 200 (404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
+| POST | `/kpi-definitions/approve-batch` | `{ "ids": ["..."] }` (1..100 unique GUIDs) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }`; approves `DRAFT`, `REJECTED`, and `PENDING_APPROVAL` KPIs to `ACTIVE` (maker-checker still blocks self-submitted `PENDING_APPROVAL`) |
+| POST | `/kpi-definitions/reject-batch` | `{ "ids": ["..."], "reason": "..." }` (1..100 unique GUIDs, required reason ≤ 500) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }`; rejects `PENDING_APPROVAL` KPIs to `REJECTED` with shared reason (maker-checker blocks self-submitted KPIs); notifies maker/requester |
+| POST | `/kpi-definitions/reactivate-batch` | `{ "ids": ["..."], "effectiveToPeriodId": null }` (1..100 unique GUIDs, optional open quarter ≥ current quarter) | 200 `{ succeededCount, failedCount, succeededIds, failed: [{ id, code, message }] }` (400 invalid input, 409 no active current quarter). Sets `status = ACTIVE`, `effectiveFromPeriodId = currentQuarter.Id`, and `effectiveToPeriodId` to the chosen quarter (or `null` for open-ended) |
+| POST | `/kpi-definitions/direct/reactivate-batch` | `{ "ids": ["..."], "effectiveToPeriodId": null }` | Same rules as `POST /kpi-definitions/reactivate-batch`, gated by `kpi:approve` |
+| POST | `/kpi-definitions/direct` | `KpiDefinitionSave` | 201 `KpiDefinition` created directly as `ACTIVE` (auto-approved by approver) |
+| PUT | `/kpi-definitions/{id}/direct` | `KpiDefinitionSave` | 200 `KpiDefinition`; allows editing any non-`ARCHIVED` KPI (including `PENDING_APPROVAL`) and auto-approves `DRAFT`/`PENDING_APPROVAL`/`REJECTED` to `ACTIVE` |
+| PATCH | `/kpi-definitions/{id}/direct-status` | `{ "status": ... }` | 200 (404, 409); direct status change for approver |
+| POST | `/kpi-definitions/direct/deactivate-batch` | `{ "ids": ["..."], "reason": "..." }` | Same rules as `POST /kpi-definitions/deactivate-batch`, gated by `kpi:approve` |
 | POST | `/kpi-definitions/{id}/reject` | `{ "reason": ... }` | 200 (400, 404, 409, 422 `MAKER_CANNOT_BE_CHECKER`) |
 
 `page` default 1; `pageSize` default 20, clamped 1..100. `keyword` matches code/name/description, case-insensitively.

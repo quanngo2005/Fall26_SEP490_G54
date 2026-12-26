@@ -11,22 +11,25 @@ internal static class BatchSubmitHelper
 {
     public const int MaxBatchSize = 100;
 
-    public static List<Guid> NormalizeAndValidateIds(SubmitBatchRequestDto? request)
+    public static List<Guid> NormalizeAndValidateIds(SubmitBatchRequestDto? request) =>
+        NormalizeAndValidateIds(request?.Ids, "gửi duyệt");
+
+    public static List<Guid> NormalizeAndValidateIds(IReadOnlyList<Guid>? ids, string actionLabel)
     {
-        if (request?.Ids is null || request.Ids.Count == 0)
+        if (ids is null || ids.Count == 0)
         {
-            throw new ValidationException("Vui lòng chọn ít nhất một mục để gửi duyệt.");
+            throw new ValidationException($"Vui lòng chọn ít nhất một mục để {actionLabel}.");
         }
 
-        if (request.Ids.Any(id => id == Guid.Empty))
+        if (ids.Any(id => id == Guid.Empty))
         {
-            throw new ValidationException("Danh sách gửi duyệt chứa mã định danh không hợp lệ.");
+            throw new ValidationException($"Danh sách {actionLabel} chứa mã định danh không hợp lệ.");
         }
 
-        var uniqueIds = request.Ids.Distinct().ToList();
+        var uniqueIds = ids.Distinct().ToList();
         if (uniqueIds.Count > MaxBatchSize)
         {
-            throw new ValidationException($"Chỉ có thể gửi duyệt tối đa {MaxBatchSize} mục mỗi lần.");
+            throw new ValidationException($"Chỉ có thể {actionLabel} tối đa {MaxBatchSize} mục mỗi lần.");
         }
 
         return uniqueIds;

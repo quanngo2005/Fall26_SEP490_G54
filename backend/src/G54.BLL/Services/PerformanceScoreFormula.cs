@@ -41,7 +41,9 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
             return new KpiScoreResult(null, null, null);
         }
 
-        var rawPercent = Math.Min(Math.Max(AchievementPercent(input, rawActual.Value, threshold.Value), 0m), MaxStoredPercent);
+        var achievement = AchievementPercent(
+            input.Direction, input.Unit, rawActual.Value, threshold.Value, input.MaxAchievementPercent);
+        var rawPercent = Math.Min(Math.Max(achievement, 0m), MaxStoredPercent);
         var cappedPercent = input.MaxAchievementPercent is { } cap ? Math.Min(rawPercent, cap) : rawPercent;
         var isBaselineMet = input.Direction switch
         {
@@ -117,20 +119,21 @@ public sealed class PerformanceScoreFormula : IPerformanceScoreFormula
     private static decimal? ResolveThreshold(KpiScoreInput input) =>
         input.TargetValue is > 0m ? input.TargetValue : input.BaselineValue;
 
-    private static decimal AchievementPercent(KpiScoreInput input, decimal actual, decimal threshold)
+    internal static decimal AchievementPercent(
+        KpiDirection direction, string unit, decimal actual, decimal threshold, decimal? maxAchievementPercent = null)
     {
-        switch (input.Direction)
+        switch (direction)
         {
             case KpiDirection.HigherBetter:
                 return actual / threshold * 100m;
             case KpiDirection.LowerBetter:
-                var ceiling = input.MaxAchievementPercent ?? ZeroActualPercent;
+                var ceiling = maxAchievementPercent ?? ZeroActualPercent;
                 if (actual <= threshold)
                 {
                     return ceiling;
                 }
 
-                return threshold == 0m || input.Unit.Trim() == "%"
+                return threshold == 0m || unit.Trim() == "%"
                     ? ceiling - (actual - threshold)
                     : threshold / actual * 100m;
             default:
