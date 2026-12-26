@@ -30,7 +30,8 @@ Frontend screens using this contract:
 | Endpoint | Permission |
 |---|---|
 | `GET /work-types`, `GET /work-types/{id}`, `GET /work-types/kpis` (also `GET /kpis`) | `[Authorize]` only (any authenticated account) |
-| `POST /work-types`, `PUT /work-types/{id}`, `PATCH /work-types/{id}/status`, `DELETE /work-types/{id}` | `work-type:manage`, scope `All` |
+| `GET /work-types/summary` | `organization:read`, scope `Dept` or higher |
+| `POST /work-types`, `PUT /work-types/{id}`, `PATCH /work-types/{id}/status`, `DELETE /work-types/{id}`, `POST /work-types/{id}/positions/{jobPositionId}`, `DELETE /work-types/{id}/positions/{jobPositionId}` | `work-type:manage`, scope `All` |
 | `GET /job-positions/{id}/work-types` | `organization:read`, scope `Dept` or higher |
 | `POST /job-positions/{id}/work-types`, `DELETE /job-positions/{id}/work-types/{workTypeId}` | `organization:read` + `job-position:manage`, scope `Dept` or higher |
 
@@ -40,9 +41,31 @@ Frontend screens using this contract:
 
 ### `GET /work-types`
 
-Query: `keyword`, `status`, `workflowDefinitionId`, `page` (default 1), `pageSize` (default 20,
-clamped 1..100). `data`: `PagedResult<WorkTypeDetail>`. The list screens load up to 100 items and filter,
-search and page in the browser.
+Query: `keyword` (matches `code`, `name`, `description`, or `productCode` via PostgreSQL `ILike`),
+`status` (`ACTIVE | INACTIVE | ARCHIVED`), `kpiDefinitionId` (`Guid?`), `jobPositionId` (`Guid?`,
+matches active non-`DEV_ADMIN` positions), `unassignedOnly` (`bool?`, mutually exclusive with
+`jobPositionId` — combining both returns `400 VALIDATION_ERROR`), `sortBy` (`code` [default] |
+`name` | `openWorksCount` | `status`; unknown → `400 VALIDATION_ERROR`), `sortDir` (`asc` [default] |
+`desc`; unknown → `400 VALIDATION_ERROR`), `page` (default 1), `pageSize` (default 20, clamped
+1..100). `data`: `PagedResult<WorkTypeDetail>`.
+
+### `GET /work-types/summary`
+
+Requires `organization:read` (`Dept` or higher). Optional query: `status`
+(`ACTIVE | INACTIVE | ARCHIVED`; unknown → `400 VALIDATION_ERROR`). Returns `ApiResponse<WorkTypeSummary>`:
+
+```json
+{
+  "totalCount": 21,
+  "activeCount": 21,
+  "unassignedCount": 4,
+  "filteredTotalCount": 21,
+  "filteredUnassignedCount": 4
+}
+```
+
+`unassignedCount` and `filteredUnassignedCount` count work types that have no active, non-`DEV_ADMIN`
+job position mapped via `job_position_work_type`.
 
 ### `GET /work-types/kpis`
 
@@ -63,6 +86,14 @@ search and page in the browser.
   "workflowName": "Quy trình huy động",
   "status": "ACTIVE",
   "createdAt": "2026-01-01T00:00:00+00:00",
+  "openWorksCount": 0,
+  "positions": [
+    {
+      "id": "5eed0000-0000-0000-000a-000000000001",
+      "code": "SALES",
+      "title": "RM Khách hàng cá nhân"
+    }
+  ],
   "kpis": [
     {
       "kpiDefinitionId": "5eed0000-0000-0000-0005-000000000001",
@@ -146,6 +177,16 @@ Body `{ "status": "ACTIVE" | "INACTIVE" | "ARCHIVED" }`. 200 `ApiResponse` (the 
 `success`). 403 without `work-type:manage`, 404 `NOT_FOUND` for unknown `id`, 400 `VALIDATION_ERROR` for a
 blank or unknown value (see "Enum API format").
 
+### Work-Type Position Assignments (`WorkTypeController`, for `SYSTEM_ADMIN`)
+
+- `POST /work-types/{id}/positions/{jobPositionId}`: requires `work-type:manage` (`All`). Delegates to
+  `IJobPositionService.AssignWorkTypeAsync` with the same validation/conflict rules. Returns `201 Created`
+  with `ApiResponse<JobPositionDetailDto>` (`status: 201`), `400 VALIDATION_ERROR`, `403 FORBIDDEN`,
+  `404 NOT_FOUND`, or `409 CONFLICT`.
+- `DELETE /work-types/{id}/positions/{jobPositionId}`: requires `work-type:manage` (`All`). Delegates to
+  `IJobPositionService.RemoveWorkTypeAsync`. Returns `200 OK` with `ApiResponse<JobPositionDetailDto>`,
+  `403 FORBIDDEN`, or `404 NOT_FOUND`.
+
 ### Job Position Assignments (`JobPositionsController`)
 
 See `JOB_POSITION_CONTRACT.md` for full payload shapes and role grants (`job-position:manage` is granted to
@@ -189,16 +230,17 @@ adapter.
 
 ## Derived and not available values
 
-The screens show these values without a work type field:
+The screens show these values without a separate per-row lookup where returned by `/work-types`:
 
-- **Job position:** from `GET /job-positions/{id}/work-types`; "N/A" when no active position maps the work
-  type. It is never guessed from the work type code.
+- **Job positions (`positions`):** included on `GET /work-types` and `GET /work-types/{id}` as active,
+  non-`DEV_ADMIN` positions mapped via `job_position_work_type`, ordered by `title`, then `code`.
+- **Open works (`openWorksCount`):** included on `GET /work-types` and `GET /work-types/{id}`, counting
+  works whose status is in `WorkStatusGroups.Open`.
 - **Result unit:** the `unit` of the work type's first KPI in `GET /work-types/kpis`.
 - **Transaction / CIF code:** "Required" when the work type has a `productCode` or a required KPI, otherwise
   "None". This is a display rule, not a backend field.
-- **Open / completed works:** `totalCount` of `GET /works?workTypeId=&status=` (the work status groups mirror
-  `WorkStatusGroups.Open` / `Completed`). It is limited by the caller's `work:read` scope, so a caller whose
-  scope is below `All` sees counts for the works they can read only. "N/A" when the request fails.
+- **Completed works:** `totalCount` of `GET /works?workTypeId=&status=` when the drawer falls back to
+  fetching usage separately (when `openWorksCount` is omitted).
 - **Created by / last modified:** no endpoint or field. The list shows `createdAt` only (labelled "Created"),
   and the drawer history shows the creation time only.
 - A "certified/ready" configuration status has no endpoint or field and is not rendered.
