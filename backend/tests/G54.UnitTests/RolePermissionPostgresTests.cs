@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
+[Trait("CiPart", "Seed")]
 public sealed class RolePermissionPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     [PostgresFact]

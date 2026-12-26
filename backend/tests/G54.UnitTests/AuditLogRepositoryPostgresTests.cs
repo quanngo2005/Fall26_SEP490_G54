@@ -10,6 +10,7 @@ namespace G54.UnitTests;
 /// Runs <see cref="AuditLogRepository"/> on migrated PostgreSQL: <c>EF.Functions.ILike</c> only works there.
 /// Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class AuditLogRepositoryPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 28, 3, 0, 0, TimeSpan.Zero);

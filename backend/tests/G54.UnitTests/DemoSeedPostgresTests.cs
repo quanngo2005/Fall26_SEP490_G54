@@ -288,6 +288,7 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
 /// checks what the demo accounts end up with: exactly one role each, and every role usable on its own, so a role can be
 /// tried by signing in as one account. Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private static readonly string[] StandardScopes = ["Own", "Dept", "Branch", "All"];

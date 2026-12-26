@@ -17,6 +17,7 @@ namespace G54.UnitTests;
 /// and the 2027 period tree, on the real migrations and the full development seed. These check seeded rows only, not
 /// what the KPI engine computes from them.
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture fixture) : IClassFixture<OperationalSeedDatabaseFixture>
 {
     // Spec 04: the 28 RM of CN-HN, selected by list.
@@ -1398,6 +1399,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
 /// month that contains CURRENT_DATE. Simulates the move from 12/2026 to 01/2027 by running DatabaseSeeder's cleanup and the
 /// fixture with CURRENT_DATE fixed to 18/01/2027, in a transaction that is rolled back.
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class AcceptanceFixtureSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private const string CleanupScript = "G54.DAL.Scripts.Acceptance.00_remove_acceptance_fixtures.sql";

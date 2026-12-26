@@ -22,6 +22,7 @@ namespace G54.UnitTests;
 /// <see cref="IPerformanceScoreCalculator"/>, reads only and stores nothing, and writes the table to the file named by
 /// <c>G54_SEED_MEASURE_OUT</c>. Does nothing when that variable is not set.
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class SeedScoreMeasurementPostgresTests(OperationalSeedDatabaseFixture fixture) : IClassFixture<OperationalSeedDatabaseFixture>
 {
     private static readonly string[] WatchedCodes = ["NV046-SO", "NV047-SO"];

@@ -5,6 +5,7 @@ using Npgsql;
 namespace G54.UnitTests;
 
 /// <summary>P6Z-05: the January 2027 readings the DbMigrator adds after the SQL seed, on the MAIN date 18/01/2027.</summary>
+[Trait("CiPart", "Seed")]
 public sealed class DemoMonthSeedPostgresTests(OperationalSeedDatabaseFixture fixture) : IClassFixture<OperationalSeedDatabaseFixture>
 {
     [PostgresFact]

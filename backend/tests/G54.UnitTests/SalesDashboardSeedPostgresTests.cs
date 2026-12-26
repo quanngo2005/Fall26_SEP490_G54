@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
+[Trait("CiPart", "Seed")]
 public sealed class SalesDashboardSeedPostgresTests(DemoSeedDatabaseFixture fixture)
     : IClassFixture<DemoSeedDatabaseFixture>
 {
