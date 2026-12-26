@@ -123,6 +123,8 @@ export interface EmployeePlanCell {
   readonly history: PlanHistory[];
   /** The DM stretch target on top of the primary one (SUM KPIs); null when none. */
   readonly secondary?: EmployeePlanSecondary | null;
+  /** False for someone who left or no longer works on the KPI: their numbers stay as they are. */
+  readonly responsible: boolean;
 }
 
 /** A secondary (stretch) target: the year and its 4 quarters. */

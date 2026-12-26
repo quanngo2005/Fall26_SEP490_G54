@@ -1865,7 +1865,9 @@ public sealed partial class TargetSetupService(
             // An employee without a number (or with 0 on an additive KPI) is not assigned this KPI: no target row is
             // published for them. Only the assigned employees must add up to the department number.
             var additive = row.KpiDefinition.AggregationType == KpiAggregationType.Sum;
-            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)).ToList();
+            // A draft left by someone who is no longer responsible (gone before the year was sent) is dropped the same way.
+            var zeroRows = employeeYearRows.Where(r => IsUnassigned(r, row.KpiDefinition)
+                || (r.Status == TargetAssignmentStatus.Draft && !eligibleIds.Contains(r.EmployeeId!.Value))).ToList();
             employeeYearRows = employeeYearRows.Except(zeroRows).ToList();
             var sum = employeeYearRows.Sum(r => r.TargetValue);
 
@@ -2042,7 +2044,9 @@ public sealed partial class TargetSetupService(
             await notifier.TryPublishAsync(publishDrafts, cancellationToken);
         }
 
-        await NotifyBranchOfSplitAsync(departmentId, year, cancellationToken);
+        await NotifyBranchAsync(
+            departmentId, NotificationSeverity.Important, "đã giao chỉ tiêu cho nhân viên",
+            $"Chỉ tiêu năm {year} của phòng đã được chia đủ và gửi cho nhân viên xác nhận.", cancellationToken);
 
         return new PublishEmployeesResultDto(
             PublishedAt: DateTimeOffset.UtcNow,
@@ -2052,8 +2056,9 @@ public sealed partial class TargetSetupService(
             EmployeeQuarterCount: allEmployeeQuarterRows.Count);
     }
 
-    /// <summary>Tells the branch managers that a department gave its targets to its employees.</summary>
-    private async Task NotifyBranchOfSplitAsync(Guid departmentId, int year, CancellationToken cancellationToken)
+    /// <summary>Tells the branch managers what a department did with its employees' targets ("&lt;department&gt; &lt;what&gt;").</summary>
+    private async Task NotifyBranchAsync(
+        Guid departmentId, NotificationSeverity severity, string what, string body, CancellationToken cancellationToken)
     {
         var department = await uow.Departments.Query(false).AsNoTracking()
             .Where(d => d.Id == departmentId)
@@ -2069,9 +2074,9 @@ public sealed partial class TargetSetupService(
             managers.Select(id => new NotificationDraft(
                 id,
                 NotificationType.TargetRevised,
-                $"{department.Name} đã giao chỉ tiêu cho nhân viên",
-                $"Chỉ tiêu năm {year} của phòng đã được chia đủ và gửi cho nhân viên xác nhận.",
-                NotificationSeverity.Important,
+                $"{department.Name} {what}",
+                body,
+                severity,
                 NotificationRelatedType.Target,
                 branchId)).ToList(),
             cancellationToken);
@@ -2152,14 +2157,6 @@ public sealed partial class TargetSetupService(
             }
 
             TargetValueRules.EnsureValid(deptYear.KpiDefinition, empReq.Year);
-
-            if (!eligibleEmployeeIds.Contains(empReq.EmployeeId))
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.TargetEmployeeNotEligible,
-                    $"Employee {empReq.EmployeeId} does not hold a responsible position for this KPI.",
-                    422);
-            }
         }
 
         decimal requestedYearTotal = 0m;
@@ -2207,22 +2204,35 @@ public sealed partial class TargetSetupService(
         var employeeQuarterByEmployeeAndPeriod = existingEmployeeQuarterRows
             .GroupBy(r => (r.ParentAssignmentId!.Value, r.EvaluationPeriodId))
             .ToDictionary(g => g.Key, g => g.First());
+        TargetAssignment? StoredQuarter(Guid employeeId, int i) =>
+            employeeQuarterByEmployeeAndPeriod.GetValueOrDefault((employeeYearByEmployeeId[employeeId].Id, quarterPeriods[i].Id));
 
-        foreach (var empReq in request.Employees)
+        var changedRequests = request.Employees
+            .Where(e => employeeYearByEmployeeId[e.EmployeeId].TargetValue != e.Year
+                || QuarterValues(e).Where((v, i) => (StoredQuarter(e.EmployeeId, i)?.TargetValue ?? 0m) != v).Any())
+            .ToList();
+
+        // someone who left or changed departments keeps their numbers; only the others can get new ones
+        if (changedRequests.Find(e => !eligibleEmployeeIds.Contains(e.EmployeeId)) is { } gone)
         {
-            var empYearRow = employeeYearByEmployeeId[empReq.EmployeeId];
-            var quarterValues = new[] { empReq.Q1, empReq.Q2, empReq.Q3, empReq.Q4 };
+            var code = await uow.Employees.Query(false).AsNoTracking()
+                .Where(e => e.Id == gone.EmployeeId).Select(e => e.EmployeeCode).FirstOrDefaultAsync(cancellationToken);
+            throw new BusinessRuleException(
+                ErrorCodes.TargetEmployeeNotEligible,
+                $"Nhân viên {code} không còn phụ trách KPI này: giữ nguyên số của họ, phần còn lại chuyển ở Chuyển chỉ tiêu.",
+                422);
+        }
+
+        foreach (var empReq in changedRequests)
+        {
+            var quarterValues = QuarterValues(empReq);
             for (var i = 0; i < 4; i++)
             {
                 var quarter = quarterPeriods[i];
                 var isLocked = quarter.Status != PeriodStatus.Open || quarter.EndDate < today;
-                if (isLocked)
+                if (isLocked && (StoredQuarter(empReq.EmployeeId, i)?.TargetValue ?? 0m) != quarterValues[i])
                 {
-                    var stored = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var ex) ? ex.TargetValue : 0m;
-                    if (stored != quarterValues[i])
-                    {
-                        throw new ConflictException($"Quý {i + 1} đã khóa, không thể điều chỉnh.", ErrorCodes.PeriodLocked);
-                    }
+                    throw new ConflictException($"Quý {i + 1} đã khóa, không thể điều chỉnh.", ErrorCodes.PeriodLocked);
                 }
             }
         }
@@ -2231,9 +2241,7 @@ public sealed partial class TargetSetupService(
         var running = quarterPeriods.ToList().FindIndex(q => q.StartDate <= today && q.EndDate >= today);
         if (running >= 0 && IsPeriodAdditive(aggregation))
         {
-            var moved = request.Employees.Select(e =>
-                new[] { e.Q1, e.Q2, e.Q3, e.Q4 }[running]
-                - (employeeQuarterByEmployeeAndPeriod.GetValueOrDefault((employeeYearByEmployeeId[e.EmployeeId].Id, quarterPeriods[running].Id))?.TargetValue ?? 0m)).ToList();
+            var moved = request.Employees.Select(e => QuarterValues(e)[running] - (StoredQuarter(e.EmployeeId, running)?.TargetValue ?? 0m)).ToList();
             if (moved.Any(v => v != 0) && moved.Sum() == 0)
             {
                 throw new ConflictException(
@@ -2241,62 +2249,66 @@ public sealed partial class TargetSetupService(
             }
         }
 
+        var monthsByQuarter = await LoadMonthsAsync(existingEmployeeQuarterRows.Select(r => r.Id).ToList(), cancellationToken);
+        var newMonths = new Dictionary<Guid, decimal[]>();
+        foreach (var empReq in changedRequests)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                if (StoredQuarter(empReq.EmployeeId, i) is { } stored && monthsByQuarter[stored.Id].ToList() is { Count: > 0 } months)
+                {
+                    newMonths[stored.Id] = MonthsAfter(deptYear.KpiDefinition, i + 1, months, QuarterValues(empReq)[i] - stored.TargetValue, today);
+                }
+            }
+        }
+
         var changedByEmployee = await ResolveChangedByEmployeeAsync(userId, cancellationToken);
-        var reconfirmEmployeeIds = new List<Guid>();
+        var reconfirmEmployeeIds = changedRequests.Select(e => e.EmployeeId).ToList();
 
         await uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTimeOffset.UtcNow;
-            foreach (var empReq in request.Employees)
+
+            // the next version of a row (or its first one) under a new parent; the old one is superseded
+            async Task<TargetAssignment> ReplaceAsync(TargetAssignment? old, Guid employeeId, Guid parentId, Guid periodId, TargetSplitDimension split, decimal value)
             {
-                var empYearRow = employeeYearByEmployeeId[empReq.EmployeeId];
-                var quarterValues = new[] { empReq.Q1, empReq.Q2, empReq.Q3, empReq.Q4 };
-                var oldYear = empYearRow.TargetValue;
-
-                var quarterChanged = false;
-                for (var i = 0; i < 4; i++)
+                if (old is not null)
                 {
-                    var quarter = quarterPeriods[i];
-                    var stored = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var ex) ? ex.TargetValue : 0m;
-                    if (stored != quarterValues[i])
-                    {
-                        quarterChanged = true;
-                        break;
-                    }
+                    old.Status = TargetAssignmentStatus.Superseded;
+                    old.EffectiveTo = today < old.EffectiveFrom ? old.EffectiveFrom : today;
+                    old.UpdatedAt = now;
                 }
 
-                if (oldYear == empReq.Year && !quarterChanged)
-                {
-                    continue;
-                }
-
-                reconfirmEmployeeIds.Add(empReq.EmployeeId);
-
-                empYearRow.Status = TargetAssignmentStatus.Superseded;
-                empYearRow.EffectiveTo = today < empYearRow.EffectiveFrom ? empYearRow.EffectiveFrom : today;
-                empYearRow.UpdatedAt = now;
-
-                var newEmpYearRow = new TargetAssignment
+                var row = new TargetAssignment
                 {
                     Id = Guid.NewGuid(),
-                    ParentAssignmentId = deptYear.Id,
-                    EmployeeId = empReq.EmployeeId,
+                    ParentAssignmentId = parentId,
+                    EmployeeId = employeeId,
                     KpiDefinitionId = kpiId,
-                    EvaluationPeriodId = yearPeriodId,
-                    TargetValue = empReq.Year,
-                    SplitDimension = TargetSplitDimension.Org,
+                    EvaluationPeriodId = periodId,
+                    TargetValue = value,
+                    SplitDimension = split,
                     Status = TargetAssignmentStatus.Active,
-                    Version = empYearRow.Version + 1,
+                    Version = (old?.Version ?? 0) + 1,
                     AssignedAt = now,
                     ApprovedAt = now,
                     ChangeReason = request.ChangeReason,
                     CreatedAt = now,
                     UpdatedAt = now,
-                    EffectiveFrom = today < empYearRow.EffectiveFrom ? empYearRow.EffectiveFrom : today,
-                    PreviousVersionId = empYearRow.Id,
+                    EffectiveFrom = old is not null && today < old.EffectiveFrom ? old.EffectiveFrom : today,
+                    PreviousVersionId = old?.Id,
                     ChangedByEmployeeId = changedByEmployee?.Id
                 };
-                await uow.TargetAssignments.AddAsync(newEmpYearRow, ct);
+                await uow.TargetAssignments.AddAsync(row, ct);
+                return row;
+            }
+
+            foreach (var empReq in changedRequests)
+            {
+                var empYearRow = employeeYearByEmployeeId[empReq.EmployeeId];
+                var quarterValues = QuarterValues(empReq);
+                var oldYear = empYearRow.TargetValue;
+                var newEmpYearRow = await ReplaceAsync(empYearRow, empReq.EmployeeId, deptYear.Id, yearPeriodId, TargetSplitDimension.Org, empReq.Year);
 
                 if (oldYear != empReq.Year)
                 {
@@ -2309,38 +2321,17 @@ public sealed partial class TargetSetupService(
 
                 for (var i = 0; i < 4; i++)
                 {
-                    var quarter = quarterPeriods[i];
-                    var existingQuarter = employeeQuarterByEmployeeAndPeriod.TryGetValue((empYearRow.Id, quarter.Id), out var exq) ? exq : null;
+                    var existingQuarter = StoredQuarter(empReq.EmployeeId, i);
                     var oldQuarterValue = existingQuarter?.TargetValue ?? 0m;
-
-                    if (existingQuarter is not null)
+                    var newQuarter = await ReplaceAsync(
+                        existingQuarter, empReq.EmployeeId, newEmpYearRow.Id, quarterPeriods[i].Id, TargetSplitDimension.Period, quarterValues[i]);
+                    if (existingQuarter is not null && newMonths.TryGetValue(existingQuarter.Id, out var monthValues))
                     {
-                        existingQuarter.Status = TargetAssignmentStatus.Superseded;
-                        existingQuarter.EffectiveTo = today < existingQuarter.EffectiveFrom ? existingQuarter.EffectiveFrom : today;
-                        existingQuarter.UpdatedAt = now;
+                        foreach (var (month, value) in monthsByQuarter[existingQuarter.Id].Zip(monthValues))
+                        {
+                            await ReplaceAsync(month, empReq.EmployeeId, newQuarter.Id, month.EvaluationPeriodId, TargetSplitDimension.Period, value);
+                        }
                     }
-
-                    var newQuarter = new TargetAssignment
-                    {
-                        Id = Guid.NewGuid(),
-                        ParentAssignmentId = newEmpYearRow.Id,
-                        EmployeeId = empReq.EmployeeId,
-                        KpiDefinitionId = kpiId,
-                        EvaluationPeriodId = quarter.Id,
-                        TargetValue = quarterValues[i],
-                        SplitDimension = TargetSplitDimension.Period,
-                        Status = TargetAssignmentStatus.Active,
-                        Version = (existingQuarter?.Version ?? 0) + 1,
-                        AssignedAt = now,
-                        ApprovedAt = now,
-                        ChangeReason = request.ChangeReason,
-                        CreatedAt = now,
-                        UpdatedAt = now,
-                        EffectiveFrom = existingQuarter is not null && today < existingQuarter.EffectiveFrom ? existingQuarter.EffectiveFrom : today,
-                        PreviousVersionId = existingQuarter?.Id,
-                        ChangedByEmployeeId = changedByEmployee?.Id
-                    };
-                    await uow.TargetAssignments.AddAsync(newQuarter, ct);
 
                     if (oldQuarterValue != quarterValues[i])
                     {
@@ -2392,7 +2383,7 @@ public sealed partial class TargetSetupService(
         // D12/D13: tell each reconfirm-flipped employee their targets changed.
         if (reconfirmEmployeeIds.Count > 0)
         {
-            var drafts = reconfirmEmployeeIds.Distinct()
+            var drafts = reconfirmEmployeeIds
                 .Select(employeeId => new NotificationDraft(
                     employeeId,
                     NotificationType.TargetRevised,
@@ -2403,9 +2394,59 @@ public sealed partial class TargetSetupService(
                     null))
                 .ToList();
             await notifier.TryPublishAsync(drafts, cancellationToken);
+            await NotifyBranchAsync(
+                departmentId, NotificationSeverity.Normal, "đã điều chỉnh chỉ tiêu nhân viên",
+                $"KPI {deptYear.KpiDefinition.Name} năm {year}: {reconfirmEmployeeIds.Count} nhân viên có số mới ({request.ChangeReason.Trim()}). Chỉ tiêu phòng giữ nguyên.",
+                cancellationToken);
         }
 
         return await GetEmployeeAllocationAsync(deptYearId, userId, cancellationToken);
+    }
+
+    private static decimal[] QuarterValues(SaveEmployeeAllocationEmployeeRequest e) => [e.Q1, e.Q2, e.Q3, e.Q4];
+
+    /// <summary>The month rows in effect of the quarters, in month order.</summary>
+    private async Task<ILookup<Guid, TargetAssignment>> LoadMonthsAsync(List<Guid> quarterIds, CancellationToken cancellationToken) =>
+        (await uow.TargetAssignments.Query(false)
+            .Include(t => t.EvaluationPeriod)
+            .Where(t => t.ParentAssignmentId != null && quarterIds.Contains(t.ParentAssignmentId.Value)
+                && t.SplitDimension == TargetSplitDimension.Period && t.Status != TargetAssignmentStatus.Superseded)
+            .OrderBy(t => t.EvaluationPeriod.StartDate)
+            .ToListAsync(cancellationToken))
+        .ToLookup(t => t.ParentAssignmentId!.Value);
+
+    /// <summary>
+    /// The months of a quarter that changed by <paramref name="delta"/>: ended or locked ones stay, the open ones share the
+    /// difference in proportion to their numbers; for an average or ratio they take the new level.
+    /// </summary>
+    private static decimal[] MonthsAfter(KpiDefinition kpi, int quarter, List<TargetAssignment> months, decimal delta, DateOnly today)
+    {
+        var values = months.Select(m => m.TargetValue).ToArray();
+        if (delta == 0)
+        {
+            return values;
+        }
+
+        var open = Enumerable.Range(0, months.Count)
+            .Where(i => months[i].EvaluationPeriod.Status == PeriodStatus.Open && months[i].EvaluationPeriod.EndDate >= today).ToList();
+        if (!IsPeriodAdditive(kpi.AggregationType))
+        {
+            open.ForEach(i => values[i] += delta);
+            return values;
+        }
+
+        if (open.Count == 0 || open.Sum(i => values[i]) + delta < 0)
+        {
+            throw new ConflictException($"{kpi.Name}: các tháng đã qua hoặc đã khoá của quý {quarter} không cho đổi số này.", ErrorCodes.PeriodLocked);
+        }
+
+        var parts = EmployeePeriodService.Split(delta, open.Select(i => values[i]).ToList());
+        for (var k = 0; k < open.Count; k++)
+        {
+            values[open[k]] += parts[k];
+        }
+
+        return values;
     }
 
     public async Task<RemindDepartmentManagerResultDto> RemindDepartmentManagerAsync(Guid branchYearId, Guid departmentId, Guid userId, CancellationToken cancellationToken)

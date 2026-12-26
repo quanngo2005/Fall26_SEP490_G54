@@ -3738,7 +3738,8 @@
           "cannot": "Không cân được: riêng số tự nhập đã vượt số phòng. Chọn cách khác hoặc sửa tay.",
           "applied": "Chia lại cho đủ"
         },
-        "removeAllEmployees": "Bỏ {kpi} khỏi mọi nhân viên"
+        "removeAllEmployees": "Bỏ {kpi} khỏi mọi nhân viên",
+        "keepsNumbers": "Không còn phụ trách KPI này, số giữ nguyên"
       },
       "kpiCatalog": {
         "fieldAllowIncentive": "Thưởng chỉ tiêu",
@@ -10712,7 +10713,8 @@
           "cannot": "Cannot balance: the typed numbers alone exceed the department number. Pick another way or edit by hand.",
           "applied": "Split again to match"
         },
-        "removeAllEmployees": "Remove {kpi} from every employee"
+        "removeAllEmployees": "Remove {kpi} from every employee",
+        "keepsNumbers": "No longer works on this KPI, the numbers stay"
       },
       "kpiCatalog": {
         "fieldAllowIncentive": "Allow incentive",

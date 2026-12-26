@@ -187,6 +187,7 @@ public sealed partial class EmployeePlanService(
                 return new EmployeePlanCellDto(employee.Id, Value(empYear), quarters, history.For(kpi, employee.Id, historyYears))
                 {
                     Secondary = SecondaryOf(secondary, deptYear.Id, employee.Id, data.QuarterPeriods),
+                    Responsible = data.Eligible[kpi.Id].Any(e => e.Id == employee.Id),
                 };
             }).ToList();
             var status = empYears.Any(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : empYears.Count > 0 ? "DRAFT" : "NONE";

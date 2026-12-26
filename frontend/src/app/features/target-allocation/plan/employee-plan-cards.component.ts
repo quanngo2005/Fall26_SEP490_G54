@@ -323,7 +323,7 @@ export class EmployeePlanCardsComponent extends PlanRows {
 
   private clearOf(match: CellMatch, label: string): RowsClear {
     const count = this.stepKpis()
-      .flatMap((k) => k.employees.filter((e) => match(k, e.employeeId)))
+      .flatMap((k) => k.employees.filter((e) => e.responsible && match(k, e.employeeId)))
       .filter((e) =>
         this.step() === 'year' ? e.year.value !== null : e.quarters.some((q) => q.value !== null),
       ).length;
@@ -597,6 +597,18 @@ export class EmployeePlanCardsComponent extends PlanRows {
       : { text: '' };
   }
 
+  /** False for the row of someone who left or no longer works on the KPI. */
+  private changeable(kpi: EmployeePlanKpi, employee: string | undefined): boolean {
+    return !employee || this.store.cell(kpi, employee)?.responsible !== false;
+  }
+
+  /** The lock on the numbers of a row that is not changeable. */
+  private keptMark(kpi: EmployeePlanKpi, employee: string): Partial<GridCell> {
+    return this.changeable(kpi, employee)
+      ? {}
+      : { locked: true, title: this.localization.employeePlan.keepsNumbers };
+  }
+
   private countCell(kpi: EmployeePlanKpi): GridCell {
     const assigned = this.store.assigned(kpi);
     const done =
@@ -617,11 +629,12 @@ export class EmployeePlanCardsComponent extends PlanRows {
     if (!employee) {
       return { ...this.numberCell(year, kpi), strong: true, tone: 'imp' };
     }
-    const edit = this.store.editable();
+    const edit = this.store.editable() && this.changeable(kpi, employee);
     return year === null
       ? { text: '', value: null, edit, tone: edit ? 'empty' : 'na' }
       : {
           ...this.numberCell(year, kpi),
+          ...this.keptMark(kpi, employee),
           edit,
           tone: edit ? sourceTone(this.store.cell(kpi, employee)?.year.source) : 'ro',
         };
@@ -637,9 +650,13 @@ export class EmployeePlanCardsComponent extends PlanRows {
     if (!employee) {
       return { ...this.periodCell(kpi, value, base ?? null, false), strong: true, tone: 'imp' };
     }
-    const edit = this.store.editable() && this.store.yearOf(kpi, employee) !== null;
+    const edit =
+      this.store.editable() &&
+      this.changeable(kpi, employee) &&
+      this.store.yearOf(kpi, employee) !== null;
     return {
       ...this.periodCell(kpi, value, base ?? null, edit),
+      ...this.keptMark(kpi, employee),
       ...(edit && value !== null
         ? { tone: sourceTone(this.store.cell(kpi, employee)?.quarters[i]?.source) }
         : {}),
@@ -660,13 +677,14 @@ export class EmployeePlanCardsComponent extends PlanRows {
     const t = this.localization;
     return {
       text: '',
-      remove: !this.store.editable()
-        ? null
-        : employee
-          ? t.targetPlan.removeDepartmentKpi
-              .replace('{kpi}', kpi.code)
-              .replace('{name}', this.store.employeeName(employee))
-          : t.employeePlan.removeAllEmployees.replace('{kpi}', kpi.code),
+      remove:
+        !this.store.editable() || !this.changeable(kpi, employee)
+          ? null
+          : employee
+            ? t.targetPlan.removeDepartmentKpi
+                .replace('{kpi}', kpi.code)
+                .replace('{name}', this.store.employeeName(employee))
+            : t.employeePlan.removeAllEmployees.replace('{kpi}', kpi.code),
     };
   }
 

@@ -93,10 +93,12 @@
                         }
                       }
                       @case ('rate') {
-                        @if (cell.from !== cell.to && cell.from) {
-                          <s>{{cell.from}}</s> →
-                        }
-                        <span class="pill" [attr.data-level]="cell.level">{{cell.to}}</span>
+                        <span class="rate">
+                          @if (cell.from !== cell.to && cell.from) {
+                            <s>{{cell.from}}</s> →
+                          }
+                          <span class="pill" [attr.data-level]="cell.level">{{cell.to}}</span>
+                        </span>
                       }
                       @case ('input') {
                         <input

@@ -105,8 +105,8 @@ export class TransferSheet {
       { id: 'forecast', label: p.forecast, width: 72, group: year },
       { id: 'target', label: p.target, width: 116, group: year },
       { id: 'bars', label: '', width: columns.length > 1 ? 130 : 190, group: year },
-      { id: 'rate', label: p.percent, width: 128, group: year },
-      { id: 'given', label: col.given, width: 80 },
+      { id: 'rate', label: p.percent, width: 138, group: year },
+      { id: 'given', label: col.given, width: 90 },
     ];
   }
 

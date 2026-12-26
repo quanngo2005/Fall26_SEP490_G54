@@ -143,6 +143,27 @@ public sealed class EmployeePlanServiceTests
         Assert.All(sum.Employees, e => Assert.Null(e.Year.Value));
     }
 
+    /// <summary>Someone who moved to other work keeps a sent number: listed, not responsible any more. A draft is not.</summary>
+    [Theory]
+    [InlineData(TargetAssignmentStatus.Active, true)]
+    [InlineData(TargetAssignmentStatus.Draft, false)]
+    public async Task Get_ListsWhoeverStillHoldsASentNumber(TargetAssignmentStatus status, bool listed)
+    {
+        var f = await CreateAsync();
+        await f.Service.SaveCellsAsync(
+            Cells(f, new EmployeePlanCellInput(f.SumKpi, f.EmpA, 300m, null), new EmployeePlanCellInput(f.SumKpi, f.EmpB, 100m, null)), UserId, Ct);
+        await f.Db.TargetAssignments.Where(t => t.EmployeeId != null).ForEachAsync(t => t.Status = status);
+        var other = await f.Db.JobPositions.SingleAsync(j => j.Code == "EP-OTHER");
+        (await f.Db.Employees.SingleAsync(e => e.Id == f.EmpB)).JobPositionId = other.Id;
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear();
+
+        var sum = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.SumKpi);
+
+        Assert.True(sum.Employees.Single(e => e.EmployeeId == f.EmpA).Responsible);
+        Assert.Equal(listed ? false : null, sum.Employees.SingleOrDefault(e => e.EmployeeId == f.EmpB)?.Responsible);
+    }
+
     [Fact]
     public async Task Get_UnknownOrBranchDepartment_IsNotFound()
     {

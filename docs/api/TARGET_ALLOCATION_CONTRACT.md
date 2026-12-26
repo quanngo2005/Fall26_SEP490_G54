@@ -827,7 +827,9 @@ children of the parent's kind, and the model's query filter returns primary rows
   `PERIOD_LOCKED`). Without quarters the year is split over the open quarters like the employee's primary quarters
   (evenly when none), in steps of the KPI unit, largest remainder. A primary target is not required. `year: null` or
   `0` removes it. No cap on the total.
-- `GET /employee-plan` cells add `"secondary": { "year", "quarters": [4] } or null`.
+- `GET /employee-plan` cells add `"secondary": { "year", "quarters": [4] } or null`, and `"responsible"`: false for someone
+  who left or no longer works on the KPI and still holds a sent number, which stays as it is. A draft of such a person is not
+  listed, and `publish-employees` drops it.
 - `PUT .../cells` and `.../quarters` keep any draft total (numbers can be moved between employees one cell at a time);
   `publish-employees` blocks a SUM KPI whose primary total is not the department number, and an excess is reported as
   "chuyển sang chỉ tiêu phụ".
@@ -1047,7 +1049,11 @@ plan: new version, edit, impact, apply"), not here.
 
 `PUT …/employee-allocation/adjust` (the DM's "send again") since 25/12/2026: numbers that only move between employees in the
 running quarter, and an average / ratio level that gets easier than the department's, are 409 `TARGET_INVALID_STATE` (they go
-through "adjust targets"); an average / ratio KPI is compared person by person, not summed.
+through "adjust targets"); an average / ratio KPI is compared person by person, not summed. Since 26/12/2026 someone who is
+no longer responsible for the KPI (left, other work) stays in the request with the numbers they have: only a changed number
+of theirs is 422 `TARGET_EMPLOYEE_NOT_ELIGIBLE`. The months of a quarter follow it: ended or locked ones stay, the open ones
+share the difference in proportion to their numbers (409 `PERIOD_LOCKED` when they cannot), and an average / ratio takes the
+new level. The branch managers get a `TARGET_REVISED` notification (`NORMAL`) per KPI sent again.
 
 ### `PUT /{deptYearId}/employee-allocation/adjust` (DM, tier 3)
 

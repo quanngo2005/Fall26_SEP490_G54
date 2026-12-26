@@ -36,6 +36,9 @@ public sealed record EmployeePlanCellDto(
 {
     /// <summary>The DM stretch target on top of the primary one (SUM KPIs), null when none.</summary>
     public EmployeePlanSecondaryDto? Secondary { get; init; }
+
+    /// <summary>False for someone who left or no longer works on the KPI: their numbers stay as they are.</summary>
+    public bool Responsible { get; init; } = true;
 }
 
 /// <summary>A secondary (stretch) target of one employee: the year and its 4 quarters.</summary>

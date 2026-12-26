@@ -172,6 +172,7 @@ export class EmployeePlanStore {
         { value: null, source: null },
       ],
       history: this.historyCache.get(this.historyKey(kpiId, employeeId)) ?? [],
+      responsible: true,
     });
     this.version.update((v) => v + 1);
   }
@@ -199,13 +200,14 @@ export class EmployeePlanStore {
   /** Remove all employee rows from a KPI (clears every assigned value on that KPI). */
   removeAllEmployeesFromKpi(kpiId: string): void {
     const kpi = this.kpis().find((k) => k.kpiId === kpiId);
-    if (!kpi || kpi.employees.length === 0) {
+    const removed = kpi?.employees.filter((e) => e.responsible) ?? [];
+    if (!kpi || removed.length === 0) {
       return;
     }
-    for (const e of kpi.employees) {
+    for (const e of removed) {
       this.cacheHistory(kpiId, e.employeeId, e.history);
     }
-    const toClear = kpi.employees
+    const toClear = removed
       .filter((e) => e.year.value !== null)
       .map((e) => ({
         kpiId,
@@ -213,7 +215,7 @@ export class EmployeePlanStore {
         value: null as number | null,
         source: null,
       }));
-    kpi.employees.splice(0, kpi.employees.length);
+    kpi.employees.splice(0, kpi.employees.length, ...kpi.employees.filter((e) => !e.responsible));
     if (toClear.length) {
       this.saveCells(toClear);
     } else {
@@ -419,7 +421,8 @@ export class EmployeePlanStore {
   }
 
   /** Saves year numbers; `label` makes a bulk write undoable from the toolbar. */
-  saveCells(cells: EmployeePlanCellInput[], label?: string): void {
+  saveCells(changes: EmployeePlanCellInput[], label?: string): void {
+    const cells = this.changeable(changes);
     if (!cells.length) {
       return;
     }
@@ -433,7 +436,8 @@ export class EmployeePlanStore {
     this.run(this.api.saveCells(this.departmentId()!, this.year(), cells));
   }
 
-  saveQuarters(rows: EmployeePlanQuarterInput[], label?: string): void {
+  saveQuarters(changes: EmployeePlanQuarterInput[], label?: string): void {
+    const rows = this.changeable(changes);
     if (!rows.length) {
       return;
     }
@@ -445,6 +449,15 @@ export class EmployeePlanStore {
       return;
     }
     this.run(this.api.saveQuarters(this.departmentId()!, this.year(), rows));
+  }
+
+  /** Without the people who keep their numbers (they left or no longer work on the KPI). */
+  private changeable<T extends { kpiId: string; employeeId: string }>(changes: T[]): T[] {
+    const kpis = new Map(this.kpis().map((k) => [k.kpiId, k]));
+    return changes.filter((c) => {
+      const kpi = kpis.get(c.kpiId);
+      return !kpi || this.cell(kpi, c.employeeId)?.responsible !== false;
+    });
   }
 
   /** Secondary (stretch) targets on top of the primary split; editable until the year is sent. */
@@ -629,10 +642,11 @@ export class EmployeePlanStore {
     }
     // only the employees already assigned take part; with nobody assigned yet, every eligible employee does
     const pool = this.assigned(kpi).length ? this.assigned(kpi) : kpi.employees;
-    const fixed =
-      method === 'KEEP_OWN'
-        ? pool.filter((e) => e.year.source !== 'SUGGESTED' && e.year.value !== null)
-        : [];
+    const fixed = pool.filter(
+      (e) =>
+        !e.responsible ||
+        (method === 'KEEP_OWN' && e.year.source !== 'SUGGESTED' && e.year.value !== null),
+    );
     const free = pool.filter((e) => !fixed.includes(e));
     const left = kpi.department.year - fixed.reduce((s, e) => s + (e.year.value ?? 0), 0);
     if (left < 0 || (!free.length && left !== 0)) {
@@ -725,12 +739,13 @@ export class EmployeePlanStore {
 
   /** The BM changed the department number: re-split it over the employees in their current proportions. */
   splitDifference(kpi: EmployeePlanKpi): number {
-    const set = kpi.employees.filter((e) => e.year.value !== null);
-    if (!set.length) {
+    const set = kpi.employees.filter((e) => e.year.value !== null && e.responsible);
+    const kept = sumOf(kpi.employees.filter((e) => !e.responsible).map((e) => e.year.value));
+    if (!set.length || kept > kpi.department.year) {
       return 0;
     }
     const parts = distribute(
-      kpi.department.year,
+      kpi.department.year - kept,
       set.map((e) => e.year.value ?? 0),
       stepOf(kpi.unit, this.prefs().moneyStep),
     );
@@ -753,7 +768,7 @@ export class EmployeePlanStore {
       const step = stepOf(k.unit, p.moneyStep);
       const added: EmployeePlanQuarterInput[] = [];
       const empty: boolean[][] = [];
-      for (const e of k.employees.filter((x) => match(k, x.employeeId))) {
+      for (const e of k.employees.filter((x) => x.responsible && match(k, x.employeeId))) {
         const year = e.year.value;
         const open = e.quarters.map((q, i) => (q.value === null ? i : -1)).filter((i) => i >= 0);
         if (year === null || !open.length) {

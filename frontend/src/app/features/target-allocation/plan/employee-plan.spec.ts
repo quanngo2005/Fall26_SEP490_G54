@@ -50,6 +50,7 @@ function cell(
     year: { value: year, source: year === null ? null : 'USER' },
     quarters: quarters.map((v) => ({ value: v, source: v === null ? null : 'USER' })),
     history: [hist(2025, actual), hist(2026, actual, [10, 10, 10, 10])],
+    responsible: true,
   };
 }
 
@@ -389,6 +390,29 @@ describe('EmployeePlanStore', () => {
       'BM tăng số',
     );
     expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the numbers of someone who left alone, and counts them', () => {
+    const left = { ...cell('e2', 40, 60, [10, 10, 10, 10]), responsible: false };
+    const kpi = () => store.kpis()[0];
+    store.setPlan(
+      plan([sumKpi([cell('e1', 40, 40, [10, 10, 10, 10]), left], { status: 'ACTIVE' })], {
+        status: 'SENT',
+      }),
+    );
+    // the department has 100: everything missing goes to the one who stays
+    expect(store.balance(kpi(), 'PROPORTIONAL')).toBe(1);
+    expect([store.yearOf(kpi(), 'e1'), store.yearOf(kpi(), 'e2')]).toEqual([60, 40]);
+    expect(store.splitDifference(kpi())).toBe(1);
+    expect([store.yearOf(kpi(), 'e1'), store.yearOf(kpi(), 'e2')]).toEqual([60, 40]);
+
+    store.saveCells([{ kpiId: 'k1', employeeId: 'e2', value: 5, source: 'USER' }]);
+    store.clearQuarters(() => true, true, 'x');
+    expect(store.yearOf(kpi(), 'e2')).toBe(40);
+    expect(store.cell(kpi(), 'e2')!.quarters.map((q) => q.value)).toEqual([10, 10, 10, 10]);
+
+    store.removeAllEmployeesFromKpi('k1');
+    expect(kpi().employees.map((e) => e.employeeId)).toEqual(['e2']);
   });
 
   it('publishes through the anchor department year', () => {
@@ -1033,6 +1057,18 @@ describe('EmployeePlanCardsComponent', () => {
         .querySelector<HTMLButtonElement>('[aria-label="Bỏ KPI_ACC khỏi mọi nhân viên"]')!
         .click();
       expect(api.saveCells.calls.mostRecent().args[2].length).toBe(2);
+    });
+
+    it('locks the row of someone who left', () => {
+      create(plan([sumKpi([cell('e1', 60, 40), { ...cell('e2', 40, 60), responsible: false }])]));
+      openAll();
+      const number = at('k1|e2', 'Chỉ tiêu 2027');
+      expect(number.querySelector('.cell-lock')).not.toBeNull();
+      expect(number.title).toBe('Không còn phụ trách KPI này, số giữ nguyên');
+      expect(at('k1|e1', 'Chỉ tiêu 2027').querySelector('.cell-lock')).toBeNull();
+      expect(startEdit(at('k1|e2', 'Chỉ tiêu 2027'))).toBeNull();
+      expect(host.querySelector('[aria-label="Bỏ KPI_ACC khỏi Trần Bình"]')).toBeNull();
+      expect(startEdit(at('k1|e1', 'Chỉ tiêu 2027'))).not.toBeNull();
     });
 
     it('offers the employees a KPI does not have yet', () => {

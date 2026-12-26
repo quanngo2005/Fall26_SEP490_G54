@@ -158,7 +158,7 @@ export class VersionSheet {
       { id: 'yTarget', label: p.target, width: pick(132, 114), ...year },
       { id: 'bars', label: '', width: pick(170, 56), ...year },
       { id: 'rate', label: p.percent, width: pick(138, 132), ...year },
-      { id: 'manager', label: words.manager, width: pick(158, 146) },
+      { id: 'manager', label: words.manager, width: 164, start: true },
     ];
   }
 

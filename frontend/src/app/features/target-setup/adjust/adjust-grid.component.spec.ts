@@ -118,3 +118,45 @@ describe('PersonAvatarComponent', () => {
     expect(tone(draw('Vũ Thị Thảo', 'NV035'))).not.toBe(tone(first));
   });
 });
+
+describe('AdjustGridComponent columns', () => {
+  it('puts the boxes of a column under each other', () => {
+    const fixture = TestBed.createComponent(AdjustGridComponent);
+    const row = (id: string, cells: AdjustRow['cells']): AdjustRow => ({
+      id,
+      kind: 'person',
+      code: id,
+      name: id,
+      cells,
+    });
+    fixture.componentRef.setInput('caption', 'Chỉ tiêu');
+    fixture.componentRef.setInput('columns', [
+      { id: 'name', label: 'KPI', width: 200, start: true },
+      { id: 'r', label: 'Tỷ lệ đạt', width: 100 },
+      { id: 'g', label: 'Đã chia', width: 90 },
+      { id: 's', label: 'Trưởng phòng', width: 164, start: true },
+    ] satisfies AdjustColumn[]);
+    fixture.componentRef.setInput('rows', [
+      row('a', {
+        r: { kind: 'rate', from: '163,1%', to: '158,8%', level: 'high' },
+        g: { kind: 'check', text: '4', ok: true },
+        s: { kind: 'state', text: 'Chờ xác nhận', tone: 'wait', action: 'Nhắc' },
+      }),
+      row('b', {
+        r: { kind: 'rate', from: '9%', to: '9%', level: 'far' },
+        g: { kind: 'check', text: '3', ok: false },
+        s: { kind: 'state', text: 'Đã xác nhận', tone: 'done' },
+      }),
+    ]);
+    fixture.detectChanges();
+    const box = (selector: string) =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll(selector)).map((e) => {
+        const { left, right } = e.getBoundingClientRect();
+        return [Math.round(left), Math.round(right)];
+      });
+    for (const column of ['.pill', '.given', '.state']) {
+      const [first, second] = box(column);
+      expect(first).withContext(column).toEqual(second);
+    }
+  });
+});

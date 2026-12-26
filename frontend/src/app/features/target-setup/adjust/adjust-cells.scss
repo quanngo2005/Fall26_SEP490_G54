@@ -51,8 +51,15 @@ em {
     color: #0f766e;
   }
 }
+/* The boxes of a column stand under each other: one right edge for the rates, one width for the states. */
+.rate {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
 .pill {
-  min-width: 54px;
+  flex: none;
   &[data-level='far'] {
     color: #fff;
   }
@@ -128,7 +135,9 @@ em {
 .given {
   color: #b45309;
   font-weight: 700;
+  margin-right: 20px;
   &.ok {
+    margin-right: 0;
     color: #047857;
   }
 }
@@ -140,6 +149,8 @@ td app-action-icon {
 }
 td .state {
   display: inline-flex;
+  box-sizing: border-box;
+  min-width: 120px;
   vertical-align: middle;
   align-items: center;
   gap: 5px;

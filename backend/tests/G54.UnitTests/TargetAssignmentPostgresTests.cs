@@ -773,6 +773,38 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.TargetInvalidState, edit.ErrorCode);
         await Assert.ThrowsAsync<ConflictException>(() => plans.DeleteAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
 
+        // sent again: the months of a quarter follow it, under the database's children-sum rule
+        db.ChangeTracker.Clear();
+        var third = await db.TargetAssignments.SingleAsync(t => t.EmployeeId == _memberId && t.KpiDefinitionId == _kpiId
+            && t.EvaluationPeriodId == quarters[2].Id && t.Status == TargetAssignmentStatus.Active);
+        var months = await db.EvaluationPeriods.Where(p => p.PeriodType == PeriodType.Month && p.StartDate >= quarters[2].StartDate && p.EndDate <= quarters[2].EndDate)
+            .OrderBy(p => p.StartDate).ToListAsync();
+        db.TargetAssignments.AddRange(months.Select((month, i) => new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            ParentAssignmentId = third.Id,
+            EmployeeId = _memberId,
+            KpiDefinitionId = _kpiId,
+            EvaluationPeriodId = month.Id,
+            SplitDimension = TargetSplitDimension.Period,
+            TargetValue = i == 2 ? 40m : 30m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = now,
+            AssignedAt = now,
+            ApprovedAt = now,
+            EffectiveFrom = month.StartDate,
+        }));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await setup.AdjustEmployeeAllocationAsync(
+            anchor, new AdjustEmployeeAllocationRequest([new SaveEmployeeAllocationEmployeeRequest(_memberId, 400m, 100m, 100m, 50m, 150m)], "Dời sang quý 4"),
+            _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        Assert.Equal([15m, 15m, 20m], await db.TargetAssignments
+            .Where(t => t.EmployeeId == _memberId && t.KpiDefinitionId == _kpiId && t.Status == TargetAssignmentStatus.Active && t.EvaluationPeriod.PeriodType == PeriodType.Month)
+            .OrderBy(t => t.EvaluationPeriod.StartDate).Select(t => t.TargetValue).ToListAsync());
+
         await plans.DeleteDraftAsync(version.Id, _adminAccount, CancellationToken.None);
         Assert.Empty(await plans.ListDraftsAsync(_deptA, 2029, _adminAccount, CancellationToken.None));
     }
