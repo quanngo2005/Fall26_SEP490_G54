@@ -49,6 +49,39 @@ ON CONFLICT DO NOTHING;
 
 -- Actuals: SO1 deposit 70M and 1 card yesterday; CSAT 4, 5, 5 (AVG rows carry no denominator); SO2 deposit 30M;
 -- SO1 history 80M at each past month end.
+-- Park the three CSAT rows on distinct unused dates inside the current month first so shifting consecutive
+-- dates across days never collides on uq_actual_progress_target_date, satisfies validate_actual_progress(),
+-- and preserves any foreign keys.
+WITH csat_rows AS (
+    SELECT ap.id, ap.target_assignment_id,
+           row_number() OVER (ORDER BY ap.id) AS rn
+    FROM actual_progress ap
+    JOIN accept_month m ON true
+    WHERE ap.id IN (
+        md5('accept-actual:so1-csat-1')::uuid,
+        md5('accept-actual:so1-csat-2')::uuid,
+        md5('accept-actual:so1-csat-3')::uuid
+    )
+      AND ap.target_assignment_id = md5('accept-target:so1-csat:' || m.id)::uuid
+),
+free_dates AS (
+    SELECT d::date AS free_date,
+           row_number() OVER (ORDER BY d) AS rn
+    FROM accept_month m
+    CROSS JOIN LATERAL generate_series(m.start_date, m.end_date, interval '1 day') AS d
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM actual_progress ap
+        WHERE ap.target_assignment_id = md5('accept-target:so1-csat:' || m.id)::uuid
+          AND ap.progress_date = d::date
+    )
+)
+UPDATE actual_progress AS ap
+SET progress_date = fd.free_date
+FROM csat_rows cr
+JOIN free_dates fd ON fd.rn = cr.rn
+WHERE ap.id = cr.id;
+
 INSERT INTO actual_progress (id, target_assignment_id, progress_date, value, status)
 SELECT md5('accept-actual:' || a.key)::uuid, md5('accept-target:' || a.target_key || ':' || a.period_id)::uuid,
        a.progress_date, a.value, 'VALID'
@@ -57,14 +90,15 @@ FROM (
            GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1) AS progress_date, 70000000::numeric AS value FROM accept_month m
     UNION ALL SELECT 'so1-card', 'so1-card', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1), 1 FROM accept_month m
     UNION ALL SELECT 'so1-csat-1', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 5), 4 FROM accept_month m
-    UNION ALL SELECT 'so1-csat-2', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 4), 5 FROM accept_month m
-    UNION ALL SELECT 'so1-csat-3', 'so1-csat', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 3), 5 FROM accept_month m
+    UNION ALL SELECT 'so1-csat-2', 'so1-csat', m.id, GREATEST(m.start_date + 1, (now() AT TIME ZONE 'UTC')::date - 4), 5 FROM accept_month m
+    UNION ALL SELECT 'so1-csat-3', 'so1-csat', m.id, GREATEST(m.start_date + 2, (now() AT TIME ZONE 'UTC')::date - 3), 5 FROM accept_month m
     UNION ALL SELECT 'so2-dep', 'so2-dep', m.id, GREATEST(m.start_date, (now() AT TIME ZONE 'UTC')::date - 1), 30000000 FROM accept_month m
     UNION ALL SELECT 'so1-dep-history-' || h.n, 'so1-dep-history', h.id, h.end_date, 80000000
     FROM accept_history h WHERE h.n <> 3
 ) AS a, accept_month m
 WHERE a.progress_date >= m.start_date OR a.key LIKE 'so1-dep-history-%'
-ON CONFLICT (id) DO UPDATE SET progress_date = EXCLUDED.progress_date, value = EXCLUDED.value;
+ON CONFLICT (id) DO UPDATE SET target_assignment_id = EXCLUDED.target_assignment_id,
+    progress_date = EXCLUDED.progress_date, value = EXCLUDED.value;
 
 -- SO01 works: SO1 1 overdue, 2 due today, 1 done today; SO2 1 due today. SO02/SO03 works carry the results.
 INSERT INTO work (id, work_type_id, assignee_employee_id, created_by, code, title, priority,
