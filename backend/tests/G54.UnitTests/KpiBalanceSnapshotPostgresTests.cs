@@ -25,12 +25,7 @@ public sealed class KpiBalanceSnapshotPostgresTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _admin = TestPostgres.AdminConnectionString ?? throw new InvalidOperationException(TestPostgres.SkipReason);
-        await using (var connection = new NpgsqlConnection(_admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         var services = new ServiceCollection();
         services.AddFixtureDataAccess(new NpgsqlConnectionStringBuilder(_admin) { Database = _database, Pooling = false }.ConnectionString,
@@ -38,7 +33,6 @@ public sealed class KpiBalanceSnapshotPostgresTests : IAsyncLifetime
         _provider = services.BuildServiceProvider();
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
         var department = new Department { Id = Guid.NewGuid(), Code = "BAL", Name = "Balance", LevelType = DepartmentLevelType.Branch };
         var position = new JobPosition { Id = Guid.NewGuid(), Code = "BAL", Title = "Balance" };
         var group = new KpiGroup { Id = Guid.NewGuid(), Code = "BAL", Name = "Balance", Status = KpiStatus.Active };

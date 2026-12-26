@@ -15,12 +15,7 @@ public sealed class KpiCalcHistoricalAttributionPostgresTests : IAsyncLifetime
     {
         var admin = TestPostgres.AdminConnectionString;
         Assert.False(string.IsNullOrWhiteSpace(admin), TestPostgres.SkipReason);
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         _admin = admin;
         var connectionString = new NpgsqlConnectionStringBuilder(admin)
@@ -29,8 +24,6 @@ public sealed class KpiCalcHistoricalAttributionPostgresTests : IAsyncLifetime
             Pooling = false,
         }.ConnectionString;
         _provider = new ServiceCollection().AddFixtureDataAccess(connectionString).BuildServiceProvider();
-        await using var scope = _provider.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
     }
 
     [Fact]
