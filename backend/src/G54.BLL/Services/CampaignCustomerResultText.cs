@@ -11,14 +11,32 @@ namespace G54.BLL.Services;
 /// </summary>
 public static class CampaignCustomerResultText
 {
+    /// <summary>The wire values of <c>lostReason</c> (CAMPAIGN_CONTRACT.md §5.3), in display order, with their text.</summary>
+    internal static readonly IReadOnlyList<(string Code, string Text)> LostReasons =
+    [
+        ("REFUSED", "từ chối"),
+        ("UNREACHABLE", "không liên lạc được"),
+        ("NOT_ELIGIBLE", "không đủ điều kiện"),
+        ("ALREADY_HAS_PRODUCT", "đã dùng sản phẩm"),
+        ("OTHER", "khác"),
+    ];
+
     public static string Compute(
         CampaignContactStatus status,
         bool? callAnswered,
         int missedCallCount,
         DateTimeOffset? appointmentAt,
         DateTimeOffset? metAt,
-        string? closedWorkTypeName)
+        string? closedWorkTypeName,
+        string? lostReason = null,
+        string? lostNote = null)
     {
+        if (status == CampaignContactStatus.Lost)
+        {
+            var text = $"Không thành công: {LostReasons.FirstOrDefault(r => r.Code == lostReason).Text}";
+            return lostNote is null ? text : $"{text} ({lostNote})";
+        }
+
         if (status == CampaignContactStatus.Closed)
         {
             return $"Đã chốt được sản phẩm {closedWorkTypeName}";

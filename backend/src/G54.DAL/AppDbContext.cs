@@ -1091,7 +1091,9 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("campaign_customer_pkey");
 
-            entity.ToTable("campaign_customer");
+            entity.ToTable("campaign_customer", table => table.HasCheckConstraint(
+                "ck_campaign_customer_lost_reason",
+                "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')"));
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerCif }, "uq_campaign_customer_cif").IsUnique();
 
@@ -1131,6 +1133,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.AppointmentAt).HasColumnName("appointment_at");
             entity.Property(e => e.MetAt).HasColumnName("met_at");
             entity.Property(e => e.ClosedWorkTypeId).HasColumnName("closed_work_type_id");
+            entity.Property(e => e.LostReason)
+                .HasMaxLength(30)
+                .HasColumnName("lost_reason");
+            entity.Property(e => e.LostNote)
+                .HasMaxLength(1000)
+                .HasColumnName("lost_note");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")

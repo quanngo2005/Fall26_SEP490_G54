@@ -333,8 +333,10 @@ public sealed class CampaignCustomerImportServiceTests
             reloadedWork.Description);
     }
 
-    [Fact]
-    public async Task CommitAsync_ExistingClosedLead_IsSkipped_AndItsWorkIsUntouched()
+    [Theory]
+    [InlineData(CampaignContactStatus.Closed, WorkStatus.Submitted)]
+    [InlineData(CampaignContactStatus.Lost, WorkStatus.Cancelled)]
+    public async Task CommitAsync_ExistingFinalLead_IsSkipped_AndItsWorkIsUntouched(CampaignContactStatus status, WorkStatus workStatus)
     {
         var (db, service, campaignId) = Create();
         var workType = new WorkType { Id = Guid.NewGuid(), Code = "WT-02", Name = "Tiết kiệm", Status = RecordStatus.Active };
@@ -352,7 +354,7 @@ public sealed class CampaignCustomerImportServiceTests
             CreatedBy = assigneeId,
             CustomerCif = "CIF-090",
             CustomerName = "Tên gốc",
-            Status = WorkStatus.Submitted,
+            Status = workStatus,
             Priority = WorkPriority.Medium,
             PlannedStartDate = DateOnly.FromDateTime(DateTime.UtcNow),
             AssignedAt = DateTimeOffset.UtcNow,
@@ -367,7 +369,7 @@ public sealed class CampaignCustomerImportServiceTests
             CustomerName = "Tên gốc",
             AssigneeEmployeeId = assigneeId,
             AssignedAt = DateTimeOffset.UtcNow,
-            ContactStatus = CampaignContactStatus.Closed,
+            ContactStatus = status,
             ClosedWorkTypeId = workType.Id,
             WorkId = work.Id,
             UpdatedAt = DateTimeOffset.UtcNow,

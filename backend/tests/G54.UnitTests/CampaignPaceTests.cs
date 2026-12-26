@@ -90,7 +90,8 @@ public sealed class CampaignPaceTests
                 CustomerCif = $"C{i}",
                 CustomerName = $"C{i}",
                 ContactStatus = i < 40 ? CampaignContactStatus.Closed
-                    : i < 70 ? CampaignContactStatus.Met
+                    : i < 60 ? CampaignContactStatus.Met
+                    : i < 70 ? CampaignContactStatus.Lost // handled like the others, never closed
                     : i < 90 ? CampaignContactStatus.AppointmentSet
                     : i < 150 ? CampaignContactStatus.Called
                     : CampaignContactStatus.NotContacted,
@@ -110,6 +111,7 @@ public sealed class CampaignPaceTests
 
         var detail = await service.GetCampaignByIdAsync(campaign.Id, Guid.NewGuid());
         Assert.Equal((200, 120, 40, 36), (detail.Metrics.CustomerTotal, detail.Metrics.CustomerHandled, detail.Metrics.CustomerClosed, detail.Metrics.CustomerVerified));
+        Assert.Equal(10, detail.Metrics.CustomerLost);
         Assert.Equal(row.ProgressPercent, detail.Metrics.ProgressPercent);
         Assert.Equal(row.TimeElapsedPercent, detail.Metrics.TimeElapsedPercent);
         Assert.Equal((row.KpiName, row.TargetUnit, row.TargetValue, row.ActualValue), (detail.KpiName, detail.TargetUnit, detail.TargetValue, detail.ActualValue));

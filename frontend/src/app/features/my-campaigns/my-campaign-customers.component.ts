@@ -6,6 +6,7 @@ import {
   CampaignCustomer,
   CONTACT_STATUSES,
   ContactStatus,
+  isFinalContact,
   MyCampaign,
 } from '../../core/campaign-customer.models';
 import { CampaignCustomerService } from '../../core/campaign-customer.service';
@@ -18,13 +19,14 @@ import { UpdateContactModalComponent } from './update-contact-modal.component';
 
 const PAGE_SIZE = 20;
 
-/** Customers that still need action come first; closed ones last. The API does not enforce an order. */
+/** Customers that still need action come first; final results last. The API does not enforce an order. */
 const ORDER: Record<ContactStatus, number> = {
   NOT_CONTACTED: 0,
   CALLED: 1,
   APPOINTMENT_SET: 2,
   MET: 3,
   CLOSED: 4,
+  LOST: 5,
 };
 
 /** SCR-CMP-03-D1: my customers in one campaign, with the update action. */
@@ -152,16 +154,21 @@ export class MyCampaignCustomersComponent extends LocalizedComponent {
     this.page.set(1);
   }
 
-  protected onSaved(): void {
+  protected onSaved(customer: CampaignCustomer): void {
+    const text = this.localization.myCampaigns.updateModal;
     this.editing.set(null);
-    this.notice.set(this.localization.myCampaigns.updateModal.saved);
-    this.loadCampaign(this.campaignId());
-    this.loadCustomers(this.campaignId(), {
-      search: this.search(),
-      status: this.status(),
-      page: this.page(),
-      pageSize: PAGE_SIZE,
-    });
+    this.notice.set(
+      isFinalContact(customer.contactStatus)
+        ? fillTemplate(text.finalSaved, { name: customer.customerName })
+        : text.saved,
+    );
+    this.reload();
+  }
+
+  /** Someone else recorded the final result first: show the list as it is now. */
+  protected onStale(): void {
+    this.editing.set(null);
+    this.reload();
   }
 
   protected reload(): void {

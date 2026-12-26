@@ -21,6 +21,7 @@ public sealed record CampaignCustomerDto(
     DateTimeOffset? MetAt,
     Guid? ClosedWorkTypeId,
     string? ClosedWorkTypeName,
+    string? LostReason,
     Guid? WorkId,
     string? WorkStatus,
     DateTimeOffset UpdatedAt);
@@ -39,6 +40,7 @@ public sealed record CampaignCustomerSummaryDto(
     int Total,
     int Unassigned,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
+    IReadOnlyList<CampaignCustomerStatusCountDto> ByLostReason,
     IReadOnlyList<CampaignCustomerAssigneeSummaryDto> ByAssignee);
 
 public sealed record CampaignCustomerListResultDto(
@@ -85,4 +87,5 @@ public sealed record UpdateCampaignCustomerContactRequestDto(
     DateTimeOffset? AppointmentAt,
     DateTimeOffset? MetAt,
     IReadOnlyList<string>? TransactionCodes = null,
-    string? Note = null);
+    string? Note = null,
+    string? LostReason = null);

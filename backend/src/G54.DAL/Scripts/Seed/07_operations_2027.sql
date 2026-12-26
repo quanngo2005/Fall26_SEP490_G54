@@ -7,8 +7,9 @@
 -- * Dates come from bpms.business_date (DatabaseSeeder sets it, default 2027-01-18); nothing happens on or after it and
 --   nothing happens before an RM's hire date. Values come from md5 of a stable business key and bpms.random_seed (D16).
 -- * Only states the services produce without a ledger are written: NOT_CONTACTED/CALLED/APPOINTMENT_SET/MET with the lead
---   Work NEW/IN_PROGRESS, and lead Works CANCELLED when a campaign is completed (CampaignService.CompleteAsync). The only
---   CLOSED customers written here are the ones of a Work file 03 already verified.
+--   Work NEW/IN_PROGRESS, LOST with a reason and the lead Work CANCELLED, and lead Works CANCELLED when a campaign is
+--   completed (CampaignService.CompleteAsync). The only CLOSED customers written here are the ones of a Work file 03
+--   already verified.
 --   CLOSED of a lead (conversion with transaction codes), submissions, verification and ledger go through
 --   WorkTransactionService/RecordImportedAsync and are not inserted here (D11) - reported as BLOCKED.
 -- * No phone, address or other PII is stored for customers (Spec 05).
@@ -244,6 +245,24 @@ UPDATE ms17_lead l SET contact_status = 'APPOINTMENT_SET', met_at = NULL
 FROM ms17_cfg cfg
 WHERE l.contact_status = 'MET' AND l.met_at >= cfg.business_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh';
 
+-- About a quarter of the called customers of the last two quarters end as unsuccessful, two to six days after the first call
+-- and inside the campaign: nobody ever answered, or the customer gave a reason.
+ALTER TABLE ms17_lead ADD COLUMN lost_at timestamptz, ADD COLUMN lost_reason text, ADD COLUMN lost_note text;
+UPDATE ms17_lead l
+SET contact_status = 'LOST', lost_at = x.lost_at, lost_reason = x.reason,
+    missed_calls = CASE WHEN x.reason = 'UNREACHABLE' THEN l.missed_calls + 3 ELSE l.missed_calls END,
+    lost_note = CASE WHEN x.reason = 'OTHER' THEN 'Khách sắp chuyển nơi ở'
+                     WHEN x.reason = 'REFUSED' AND x.pick % 3 = 0 THEN 'Khách đang dùng ngân hàng khác' END
+FROM (SELECT c.slot_key, h.pick, c.contacted_at + make_interval(days => 2 + abs(hashtext('lostday' || c.slot_key)) % 5) AS lost_at,
+             CASE WHEN NOT c.call_answered THEN 'UNREACHABLE' WHEN h.pick < 50 THEN 'REFUSED' WHEN h.pick < 72 THEN 'NOT_ELIGIBLE'
+                  WHEN h.pick < 90 THEN 'ALREADY_HAS_PRODUCT' ELSE 'OTHER' END AS reason
+      FROM ms17_lead c CROSS JOIN LATERAL (SELECT abs(hashtext('lostreason' || c.slot_key)) % 100 AS pick) h
+      WHERE c.contact_status = 'CALLED' AND c.campaign_start >= DATE '2026-10-01'
+        AND abs(hashtext('lost' || c.slot_key)) % 100 < 25) x
+CROSS JOIN ms17_cfg cfg
+WHERE x.slot_key = l.slot_key AND x.lost_at < cfg.business_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
+  AND (x.lost_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date <= l.campaign_end;
+
 -- Lead Works, coded like CampaignWorkCode (TSK-<campaign>-<yyyyMMdd>-NNNN) and described like CampaignLeadWork.
 INSERT INTO work (id, work_type_id, business_campaign_id, assignee_employee_id, created_by, code, title, description,
                   priority, planned_start_date, planned_end_date, status, assigned_at, updated_at, customer_cif, customer_name)
@@ -255,10 +274,10 @@ SELECT md5('ms-lead-work:' || l.slot_key)::uuid, wt.id, l.campaign_id, l.employe
        'Nguồn: chiến dịch ' || l.campaign_code || ' - ' || bc.name || '. Mã KH: ' || l.customer_cif || ', Tên KH: '
            || l.customer_name || '. Sản phẩm: ' || wt.name || '.',
        'MEDIUM', (l.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, NULL,
-       (CASE WHEN l.completed THEN 'CANCELLED' WHEN l.contact_status = 'NOT_CONTACTED' THEN 'NEW' ELSE 'IN_PROGRESS' END)::work_status,
+       (CASE WHEN l.completed OR l.contact_status = 'LOST' THEN 'CANCELLED' WHEN l.contact_status = 'NOT_CONTACTED' THEN 'NEW' ELSE 'IN_PROGRESS' END)::work_status,
        l.assigned_at,
-       CASE WHEN l.completed THEN (l.campaign_end + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours'
-            ELSE COALESCE(l.met_at, l.contacted_at, l.assigned_at) END,
+       CASE WHEN l.completed AND l.lost_at IS NULL THEN (l.campaign_end + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours'
+            ELSE COALESCE(l.lost_at, l.met_at, l.contacted_at, l.assigned_at) END,
        l.customer_cif, l.customer_name
 FROM ms17_lead l
 JOIN business_campaign bc ON bc.id = l.campaign_id
@@ -274,17 +293,17 @@ WHERE work.status IN ('NEW', 'IN_PROGRESS') AND work.status <> EXCLUDED.status;
 
 INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_name, assignee_employee_id, assigned_at,
                                contact_status, call_answered, missed_call_count, appointment_at, met_at, work_id,
-                               updated_at, updated_by)
+                               lost_reason, lost_note, updated_at, updated_by)
 SELECT md5('ms-campaign-customer:' || l.slot_key)::uuid, l.campaign_id, l.customer_cif, l.customer_name, l.employee_id,
        l.assigned_at, l.contact_status::campaign_contact_status, l.call_answered, l.missed_calls, l.appointment_at,
-       l.met_at, md5('ms-lead-work:' || l.slot_key)::uuid, COALESCE(l.met_at, l.contacted_at, l.assigned_at), a.id
+       l.met_at, md5('ms-lead-work:' || l.slot_key)::uuid, l.lost_reason, l.lost_note, COALESCE(l.lost_at, l.met_at, l.contacted_at, l.assigned_at), a.id
 FROM ms17_lead l
 JOIN work w ON w.id = md5('ms-lead-work:' || l.slot_key)::uuid
 LEFT JOIN account a ON a.employee_id = l.employee_id
 ON CONFLICT (id) DO UPDATE SET assignee_employee_id = EXCLUDED.assignee_employee_id, assigned_at = EXCLUDED.assigned_at,
     work_id = EXCLUDED.work_id, contact_status = EXCLUDED.contact_status, call_answered = EXCLUDED.call_answered,
     missed_call_count = EXCLUDED.missed_call_count, appointment_at = EXCLUDED.appointment_at, met_at = EXCLUDED.met_at,
-    updated_at = EXCLUDED.updated_at
+    lost_reason = EXCLUDED.lost_reason, lost_note = EXCLUDED.lost_note, updated_at = EXCLUDED.updated_at
 WHERE campaign_customer.contact_status IN ('NOT_CONTACTED', 'CALLED', 'APPOINTMENT_SET', 'MET')
   AND (campaign_customer.contact_status, campaign_customer.appointment_at, campaign_customer.met_at, campaign_customer.work_id)
       IS DISTINCT FROM (EXCLUDED.contact_status, EXCLUDED.appointment_at, EXCLUDED.met_at, EXCLUDED.work_id);
@@ -311,7 +330,11 @@ CROSS JOIN LATERAL (VALUES
     ('assigned', bc.created_by, 'ASSIGNED', 'Việc được giao', l.assigned_at),
     ('contact', l.employee_id, 'STATUS_CHANGED', 'Cập nhật theo trạng thái liên hệ khách hàng.', l.contacted_at),
     ('complete', bc.created_by, 'STATUS_CHANGED', 'Hủy công việc do chiến dịch đã hoàn tất.',
-        CASE WHEN l.completed THEN (l.campaign_end + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours' END)
+        CASE WHEN l.completed AND NOT EXISTS (SELECT 1 FROM campaign_customer cc WHERE cc.work_id = w.id AND cc.contact_status = 'LOST')
+             THEN (l.campaign_end + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours' END),
+    -- only when this seed wrote the result, not when someone recorded their own in the application
+    ('lost', l.employee_id, 'STATUS_CHANGED', 'Hủy công việc do khách hàng không thành công.',
+        (SELECT l.lost_at FROM campaign_customer cc WHERE cc.work_id = w.id AND cc.contact_status = 'LOST' AND cc.updated_at = l.lost_at))
 ) AS a(key, actor, action, message, at)
 WHERE a.at IS NOT NULL
 ON CONFLICT DO NOTHING;

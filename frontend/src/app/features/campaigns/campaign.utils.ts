@@ -65,7 +65,8 @@ const CONTACT_BADGE: Record<ContactStatus, string> = {
   CALLED: 'is-info',
   APPOINTMENT_SET: 'is-warning',
   MET: '',
-  CLOSED: '',
+  CLOSED: 'is-final',
+  LOST: 'is-final is-lost',
 };
 
 export function contactBadgeClass(status: ContactStatus): string {

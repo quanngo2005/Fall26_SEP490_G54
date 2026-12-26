@@ -32,6 +32,10 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid? ClosedWorkTypeId { get; set; }
 
+    public string? LostReason { get; set; }
+
+    public string? LostNote { get; set; }
+
     public Guid? WorkId { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

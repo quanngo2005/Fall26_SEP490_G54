@@ -62,6 +62,7 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
     customerClosed: 9,
     customerHandled: 24,
     customerVerified: 7,
+    customerLost: 5,
     timeElapsedPercent: 60,
   },
   canGenerateBatchWork: true,

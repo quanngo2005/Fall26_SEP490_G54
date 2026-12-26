@@ -30,12 +30,8 @@
   </div>
 } @else if (data(); as list) {
   @let summary = list.summary;
-  @let closedTotal = campaign().metrics.customerClosed;
-  <section class="summary-grid">
-    <article class="panel surface-card">
-      <p class="stat-label">{{text.statTotal}}</p>
-      <p class="stat-value">{{summary.total}}</p>
-    </article>
+  @let lostTotal = statusCount('LOST');
+  <section class="summary-grid" [class.no-lost]="lostTotal === 0">
     <article class="panel surface-card">
       <p class="stat-label">{{text.statUnassigned}}</p>
       <p class="stat-value">
@@ -43,13 +39,6 @@
       </p>
     </article>
     <article class="panel surface-card">
-      <p class="stat-label">{{text.statClosed}}</p>
-      <p class="stat-value">
-        {{closedTotal}}/{{summary.total}}
-        <small>({{percent(closedTotal, summary.total)}}%)</small>
-      </p>
-    </article>
-    <article class="panel surface-card by-status">
       <p class="stat-label">{{text.byStatus}}</p>
       <ul class="status-counts">
         @for (item of statuses; track item) {
@@ -60,6 +49,19 @@
         }
       </ul>
     </article>
+    @if (lostTotal > 0) {
+      <article class="panel surface-card">
+        <p class="stat-label">{{text.byLostReason}} · {{lostTotal}} {{text.statUnit}}</p>
+        <ul class="status-counts">
+          @for (item of lostReasons; track item) {
+            <li>
+              <span>{{text.lostReason[item]}}</span>
+              <strong>{{reasonCount(item)}}</strong>
+            </li>
+          }
+        </ul>
+      </article>
+    }
   </section>
 
   <section class="panel surface-card">
@@ -78,10 +80,19 @@
           </tr>
         </thead>
         <tbody>
-          @for (row of summary.byAssignee; track row.employeeId) {
+          @for (row of assignees(); track row.employeeId) {
             <tr>
               <td class="mono">{{row.employeeCode}}</td>
-              <td>{{row.employeeName}}</td>
+              <td>
+                <button
+                  type="button"
+                  class="link-button"
+                  [attr.aria-pressed]="row.employeeId === assigneeId()"
+                  (click)="filterByEmployee(row.employeeId, customerList)"
+                >
+                  {{row.employeeName}}
+                </button>
+              </td>
               <td class="num">{{row.assigned}}</td>
               <td class="num">{{row.handled}}</td>
               <td class="num">{{row.closed}}</td>
@@ -108,7 +119,7 @@
     </div>
   </section>
 
-  <section class="panel surface-card">
+  <section class="panel surface-card" #customerList>
     <div class="list-toolbar">
       <div class="filters">
         <app-ui-search-input
@@ -182,6 +193,17 @@
       <p class="muted hint" role="status">{{text.disabledReason}}</p>
     }
 
+    @if (assigneeName(); as name) {
+      <p class="filter-chip">
+        <span
+          >{{text.filteredBy}}: <strong>{{name}}</strong></span
+        >
+        <button type="button" [attr.aria-label]="text.clearFilter" (click)="setAssignee('')">
+          ×
+        </button>
+      </p>
+    }
+
     <div class="table-wrap" [attr.aria-busy]="loading()">
       <table>
         <thead>
@@ -206,7 +228,7 @@
                 {{customer.note ?? localization.campaign.noValue}}
               </td>
               <td>
-                @if (editable() && customer.contactStatus !== 'CLOSED') {
+                @if (editable() && !isFinal(customer.contactStatus)) {
                   <select
                     #assignee
                     class="select assignee-select"

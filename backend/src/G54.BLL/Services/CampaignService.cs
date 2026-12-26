@@ -218,6 +218,7 @@ public sealed partial class CampaignService(
             figures.Closed,
             figures.Handled,
             figures.Verified,
+            figures.Lost,
             TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()));
 
         var canGenerateBatchWork = campaign.Status is BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned;

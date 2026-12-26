@@ -76,6 +76,7 @@ const detail = (id: string, overrides: Partial<CampaignDetail> = {}): CampaignDe
     customerClosed: 0,
     customerHandled: 0,
     customerVerified: 0,
+    customerLost: 0,
     timeElapsedPercent: 0,
   },
   canGenerateBatchWork: false,

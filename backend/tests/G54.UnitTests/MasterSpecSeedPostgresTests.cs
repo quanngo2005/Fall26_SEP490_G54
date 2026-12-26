@@ -908,6 +908,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
             SELECT 'activity ' || id FROM work_activity WHERE created_at >= TIMESTAMPTZ '2027-01-18 00:00+07'
             UNION ALL SELECT 'lead ' || id FROM campaign_customer
             WHERE assigned_at >= TIMESTAMPTZ '2027-01-18 00:00+07' OR met_at >= TIMESTAMPTZ '2027-01-18 00:00+07'
+               OR (contact_status = 'LOST' AND updated_at >= TIMESTAMPTZ '2027-01-18 00:00+07')
             UNION ALL SELECT 'actual ' || id FROM actual_progress WHERE progress_date >= DATE '2027-01-18'
             """);
         var mismatched = await QueryAsync("""
@@ -958,6 +959,17 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                                     AND k.progress_date >= (c.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))
             UNION ALL SELECT 'unassigned ' || c.id FROM campaign_customer c
             WHERE c.assignee_employee_id IS NULL AND (c.work_id IS NOT NULL OR c.assigned_at IS NOT NULL OR c.contact_status <> 'NOT_CONTACTED')
+            -- An unsuccessful customer has a reason, a cancelled Work with one entry for it, and no credit; every campaign with a
+            -- target has some.
+            UNION ALL SELECT 'lost ' || c.id FROM campaign_customer c JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'LOST'
+              AND (c.lost_reason IS NULL OR (c.lost_reason = 'OTHER' AND c.lost_note IS NULL) OR w.status <> 'CANCELLED'
+                   OR (c.lost_reason = 'UNREACHABLE') = c.call_answered
+                   OR 1 <> (SELECT count(*) FROM work_activity a WHERE a.work_id = w.id AND a.message LIKE 'Hủy công việc%')
+                   OR EXISTS (SELECT 1 FROM customer u JOIN customer_kpi_credit k ON k.customer_id = u.id WHERE u.cif = c.customer_cif))
+            UNION ALL SELECT 'reason without lost ' || id FROM campaign_customer WHERE contact_status <> 'LOST' AND lost_reason IS NOT NULL
+            UNION ALL SELECT 'no lost ' || b.code FROM business_campaign b WHERE b.target_value IS NOT NULL AND b.code LIKE 'CMP-HN-%'
+              AND NOT EXISTS (SELECT 1 FROM campaign_customer c WHERE c.business_campaign_id = b.id AND c.contact_status = 'LOST')
             UNION ALL SELECT 'still running ' || code FROM business_campaign WHERE status = 'RUNNING' AND end_date < DATE '2027-01-18'
             """);
 

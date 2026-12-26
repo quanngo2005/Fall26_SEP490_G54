@@ -298,7 +298,7 @@ public static class ErrorCodes
         [RoleNotFound] = ("Không tìm thấy vai trò yêu cầu.", "The requested role was not found."),
         [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
         [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
-        [CampaignCustomerClosed] = ("Khách hàng này đã chốt và không thể cập nhật thêm.", "This customer is already closed and cannot be updated further."),
+        [CampaignCustomerClosed] = ("Khách hàng này đã có kết quả cuối và không thể cập nhật thêm.", "This customer already has a final result and cannot be updated further."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),
         [WorkTypeNotInCampaign] = ("Sản phẩm đã chọn không thuộc danh mục sản phẩm của chiến dịch.", "The selected product is not one of the campaign's work types."),
         [EmployeeNotParticipant] = ("Nhân viên không phải là thành viên tham gia chiến dịch.", "The employee is not an active participant of the campaign."),

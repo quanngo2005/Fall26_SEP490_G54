@@ -3,6 +3,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
+using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -21,6 +22,8 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService workTransactionService) : IMyCampaignService
 {
+    private const int MaxLostNoteLength = 1000;
+
     public async Task<IReadOnlyList<MyCampaignSummaryDto>> GetMyCampaignsAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
@@ -121,7 +124,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var total = await query.CountAsync(cancellationToken);
 
-        // Needs-action rows first (NOT_CONTACTED, CALLED, APPOINTMENT_SET, MET, in that order), CLOSED last,
+        // Needs-action rows first (NOT_CONTACTED, CALLED, APPOINTMENT_SET, MET, in that order), CLOSED and LOST last,
         // then by CIF. The enum's declared order already matches that sequence.
         var items = await query
             .Include(c => c.ClosedWorkType)
@@ -170,7 +173,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
         }
 
-        if (customer.ContactStatus == CampaignContactStatus.Closed)
+        if (CampaignCustomerService.IsFinal(customer.ContactStatus))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
@@ -256,13 +259,36 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 }
 
                 return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
+
+            case CampaignContactStatus.Lost:
+                if (!CampaignCustomerResultText.LostReasons.Any(r => r.Code == request.LostReason))
+                {
+                    throw new ValidationException("Trường lostReason là bắt buộc và phải hợp lệ khi trạng thái là LOST.");
+                }
+
+                var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+                if ((note is null && request.LostReason == "OTHER") || note?.Length > MaxLostNoteLength)
+                {
+                    throw new ValidationException(
+                        $"Trường note tối đa {MaxLostNoteLength} ký tự và là bắt buộc khi lostReason là OTHER.");
+                }
+
+                customer.LostReason = request.LostReason;
+                customer.LostNote = note;
+                break;
         }
 
-        // NOT_CONTACTED / CALLED / APPOINTMENT_SET / MET mirror the lead Work's status (CAMPAIGN_CONTRACT.md §5.6):
+        // Every status but CLOSED mirrors onto the lead Work's status (CAMPAIGN_CONTRACT.md §5.6), LOST cancels it:
         // a WorkActivity is recorded only when the mirrored status actually changes.
         if (customer.Work is { } leadWork)
         {
+            var lost = status == CampaignContactStatus.Lost;
             var mirroredStatus = status == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
+            if (lost && !WorkStateMachine.TryGetNextStatus(leadWork.Status, WorkAction.Cancel, out mirroredStatus))
+            {
+                throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
+            }
+
             if (leadWork.Status != mirroredStatus)
             {
                 leadWork.Status = mirroredStatus;
@@ -273,7 +299,9 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                     WorkId = leadWork.Id,
                     ActorEmployeeId = employee.Id,
                     Action = "STATUS_CHANGED",
-                    Message = "Cập nhật theo trạng thái liên hệ khách hàng.",
+                    Message = lost
+                        ? "Hủy công việc do khách hàng không thành công."
+                        : "Cập nhật theo trạng thái liên hệ khách hàng.",
                     CreatedAt = now,
                 });
             }

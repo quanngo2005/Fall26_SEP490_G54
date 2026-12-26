@@ -21,6 +21,7 @@ const customer: CampaignCustomer = {
   metAt: null,
   closedWorkTypeId: null,
   closedWorkTypeName: null,
+  lostReason: null,
   workId: 'w1',
   workStatus: 'IN_PROGRESS',
   updatedAt: '2026-11-23T10:00:00Z',
@@ -45,10 +46,8 @@ describe('UpdateContactModalComponent', () => {
     root = fixture.nativeElement;
   };
 
-  const chooseStatus = (value: string) => {
-    const select = root.querySelector<HTMLSelectElement>('#contact-status')!;
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+  const choose = (value: string) => {
+    root.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click();
     fixture.detectChanges();
   };
 
@@ -106,13 +105,14 @@ describe('UpdateContactModalComponent', () => {
       metAt: null,
       transactionCodes: null,
       note: null,
+      lostReason: null,
     });
     expect(saved.length).toBe(1);
   });
 
   it('requires a date and time for a meeting', async () => {
     await open();
-    chooseStatus('APPOINTMENT_SET');
+    choose('APPOINTMENT_SET');
 
     save();
 
@@ -123,8 +123,8 @@ describe('UpdateContactModalComponent', () => {
 
   it('asks for transaction codes, then confirms before closing', async () => {
     await open();
-    chooseStatus('CLOSED');
-    expect(root.textContent).toContain('không thể sửa lại');
+    choose('CLOSED');
+    expect(root.textContent).toContain('Không sửa lại được sau khi lưu');
 
     save();
     expect(api.updateContact).not.toHaveBeenCalled();
@@ -143,12 +143,13 @@ describe('UpdateContactModalComponent', () => {
       metAt: null,
       transactionCodes: ['TX-1', 'TX-2'],
       note: null,
+      lostReason: null,
     });
   });
 
   it('rejects more than ten transaction codes', async () => {
     await open();
-    chooseStatus('CLOSED');
+    choose('CLOSED');
 
     await type('#contact-codes', Array.from({ length: 11 }, (_, i) => `TX-${i}`).join(' '));
     save();
@@ -168,7 +169,7 @@ describe('UpdateContactModalComponent', () => {
       ),
     );
     await open();
-    chooseStatus('CLOSED');
+    choose('CLOSED');
     await type('#contact-codes', 'TX-1');
     save();
     save();
@@ -176,5 +177,67 @@ describe('UpdateContactModalComponent', () => {
     expect(root.querySelector('.notice.is-error')?.textContent).toContain('đã được dùng');
     expect(saved.length).toBe(0);
     expect(root.querySelector('#contact-codes')).not.toBeNull();
+  });
+
+  it('asks for a reason, then confirms before marking a customer unsuccessful', async () => {
+    await open();
+    choose('LOST');
+    save();
+    expect(root.querySelector('.field-error')?.textContent).toContain('Chọn một lý do.');
+
+    choose('REFUSED');
+    await type('#contact-note', ' Đang dùng ngân hàng khác ');
+    save();
+    expect(api.updateContact).not.toHaveBeenCalled();
+    expect(root.querySelector('h2')?.textContent).toContain('không thành công?');
+    expect(root.textContent).toContain('việc của khách này sẽ bị hủy');
+    expect(root.textContent).toContain('Từ chối');
+
+    save();
+    expect(api.updateContact).toHaveBeenCalledWith('c1', 'k1', {
+      status: 'LOST',
+      callAnswered: null,
+      appointmentAt: null,
+      metAt: null,
+      transactionCodes: null,
+      note: 'Đang dùng ngân hàng khác',
+      lostReason: 'REFUSED',
+    });
+    expect(saved.length).toBe(1);
+  });
+
+  it('requires a note when the reason is Other', async () => {
+    await open();
+    choose('LOST');
+    choose('OTHER');
+
+    save();
+
+    expect(root.querySelector('.field-error')?.textContent).toContain('Ghi rõ lý do');
+    expect(root.querySelector('h2')?.textContent).not.toContain('không thành công?');
+  });
+
+  it('only offers to reload when someone else already recorded a final result', async () => {
+    api.updateContact.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { success: false, errorCode: 'CAMPAIGN_CUSTOMER_CLOSED' },
+          }),
+      ),
+    );
+    await open();
+    let stale = 0;
+    fixture.componentInstance.stale.subscribe(() => stale++);
+    choose('LOST');
+    choose('REFUSED');
+    save();
+    save();
+
+    expect(root.querySelector('.notice.is-error')?.textContent).toContain('chưa được lưu');
+    expect(root.querySelectorAll('.modal-footer button').length).toBe(1);
+    save();
+    expect(stale).toBe(1);
   });
 });

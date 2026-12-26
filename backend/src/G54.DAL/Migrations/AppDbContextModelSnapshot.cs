@@ -24,7 +24,7 @@ namespace G54.DAL.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "appeal_status", new[] { "OPEN", "UNDER_REVIEW", "RETURNED", "FORWARDED_TO_BM", "FORWARDED_TO_QA", "ACCEPTED", "REJECTED", "WITHDRAWN" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_campaign_status", new[] { "PLANNED", "RUNNING", "PAUSED", "COMPLETED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_objective_status", new[] { "DRAFT", "ACTIVE", "CLOSED", "CANCELLED" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "campaign_contact_status", new[] { "NOT_CONTACTED", "CALLED", "APPOINTMENT_SET", "MET", "CLOSED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "campaign_contact_status", new[] { "NOT_CONTACTED", "CALLED", "APPOINTMENT_SET", "MET", "CLOSED", "LOST" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "department_level_type", new[] { "BRANCH", "DEPARTMENT", "TEAM" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "employee_status", new[] { "ACTIVE", "INACTIVE", "ON_LEAVE", "TERMINATED", "PENDING_RESIGNATION" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "evaluation_profile_status", new[] { "DRAFT", "ACTIVE", "INACTIVE", "ARCHIVED", "PENDING_APPROVAL", "REJECTED" });
@@ -605,6 +605,16 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_name");
 
+                    b.Property<string>("LostNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("lost_note");
+
+                    b.Property<string>("LostReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("lost_reason");
+
                     b.Property<DateTimeOffset?>("MetAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("met_at");
@@ -661,7 +671,10 @@ namespace G54.DAL.Migrations
                         .IsUnique()
                         .HasFilter("work_id IS NOT NULL");
 
-                    b.ToTable("campaign_customer", (string)null);
+                    b.ToTable("campaign_customer", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_campaign_customer_lost_reason", "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+                        });
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.CampaignWorkType", b =>

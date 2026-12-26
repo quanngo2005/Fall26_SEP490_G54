@@ -66,6 +66,12 @@ describe('MyCampaignsComponent', () => {
     expect(root.textContent).toContain('9 khách chưa liên hệ');
   });
 
+  it('says when every assigned customer has been handled', async () => {
+    const { root } = await open([campaign({ handled: 15, byStatus: [] })]);
+
+    expect(root.textContent).toContain('Đã xử lý hết khách được giao');
+  });
+
   it('keeps ended campaigns on their own tab', async () => {
     const { fixture, root } = await open([
       campaign({}),

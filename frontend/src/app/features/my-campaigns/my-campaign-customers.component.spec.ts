@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
@@ -8,6 +9,7 @@ import { CampaignCustomerService } from '../../core/campaign-customer.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { MyCampaignCustomersComponent } from './my-campaign-customers.component';
+import { UpdateContactModalComponent } from './update-contact-modal.component';
 
 @Component({ selector: 'app-header', template: '' })
 class HeaderStub {}
@@ -29,6 +31,7 @@ const customer = (over: Partial<CampaignCustomer>): CampaignCustomer => ({
   metAt: null,
   closedWorkTypeId: null,
   closedWorkTypeName: null,
+  lostReason: null,
   workId: 'w1',
   workStatus: 'IN_PROGRESS',
   updatedAt: '2026-11-23T10:00:00Z',
@@ -54,15 +57,18 @@ describe('MyCampaignCustomersComponent', () => {
     'myCustomers',
   ]);
 
+  let harness: RouterTestingHarness;
+
   const open = async (status = 'RUNNING', campaigns = [mine(status)]) => {
     api.myCampaigns.and.returnValue(of(campaigns));
     api.myCustomers.and.returnValue(
       of({
         items: [
+          customer({ id: 'k4', customerName: 'Từ chối', contactStatus: 'LOST' }),
           customer({ id: 'k2', customerName: 'Đã chốt', contactStatus: 'CLOSED' }),
           customer({ id: 'k3', customerName: 'Chưa gọi', contactStatus: 'NOT_CONTACTED' }),
         ],
-        totalCount: 2,
+        totalCount: 3,
         page: 1,
         pageSize: 20,
       }),
@@ -80,7 +86,7 @@ describe('MyCampaignCustomersComponent', () => {
       })
       .compileComponents();
     TestBed.inject(I18nService).setLanguage('vi');
-    const harness = await RouterTestingHarness.create();
+    harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/my-campaigns/c1', MyCampaignCustomersComponent);
     harness.detectChanges();
     return harness.routeNativeElement as HTMLElement;
@@ -92,6 +98,7 @@ describe('MyCampaignCustomersComponent', () => {
     const rows = root.querySelectorAll('tbody tr');
     expect(rows[0].textContent).toContain('Chưa gọi');
     expect(rows[1].textContent).toContain('Đã chốt');
+    expect(rows[2].textContent).toContain('Từ chối');
     expect(api.myCustomers).toHaveBeenCalledWith(
       'c1',
       jasmine.objectContaining({ page: 1, pageSize: 20 }),
@@ -105,6 +112,38 @@ describe('MyCampaignCustomersComponent', () => {
     expect(rows[0].querySelector('button')?.textContent).toContain('Cập nhật');
     expect(rows[1].querySelector('button')).toBeNull();
     expect(rows[1].querySelector('a')?.textContent).toContain('Mở việc');
+    expect(rows[2].querySelector('button')).toBeNull();
+  });
+
+  it('names the customer after a final result and reloads', async () => {
+    const root = await open();
+    root.querySelector<HTMLButtonElement>('tbody button')!.click();
+    harness.detectChanges();
+    const modal = harness.routeDebugElement!.query(By.directive(UpdateContactModalComponent));
+    api.myCustomers.calls.reset();
+
+    modal.componentInstance.saved.emit(
+      customer({ customerName: 'Nguyễn Văn B', contactStatus: 'LOST' }),
+    );
+    harness.detectChanges();
+
+    expect(root.textContent).toContain('Đã lưu kết quả của Nguyễn Văn B');
+    expect(root.querySelector('app-update-contact-modal')).toBeNull();
+    expect(api.myCustomers).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the modal and reloads when the customer already had a final result', async () => {
+    const root = await open();
+    root.querySelector<HTMLButtonElement>('tbody button')!.click();
+    harness.detectChanges();
+    const modal = harness.routeDebugElement!.query(By.directive(UpdateContactModalComponent));
+    api.myCustomers.calls.reset();
+
+    modal.componentInstance.stale.emit();
+    harness.detectChanges();
+
+    expect(root.querySelector('app-update-contact-modal')).toBeNull();
+    expect(api.myCustomers).toHaveBeenCalledTimes(1);
   });
 
   it('is read-only with a reason once the campaign stops running', async () => {

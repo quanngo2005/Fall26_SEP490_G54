@@ -294,15 +294,15 @@ public sealed partial class CampaignCustomerImportService(
 
         // KPI-CALC P3D-07: resolve shared identities only inside commit, never during preview.
         var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, rows
-            .Where(r => !ctx.ExistingByCif.TryGetValue(r.CustomerCif!, out var lead) || lead.ContactStatus != CampaignContactStatus.Closed)
+            .Where(r => !ctx.ExistingByCif.TryGetValue(r.CustomerCif!, out var lead) || !CampaignCustomerService.IsFinal(lead.ContactStatus))
             .ToDictionary(r => r.CustomerCif!, r => (string?)r.CustomerName), ct);
 
         foreach (var row in rows)
         {
             if (ctx.ExistingByCif.TryGetValue(row.CustomerCif!, out var customer))
             {
-                // CLOSED is terminal: the row and its Work are never touched by a re-import.
-                if (customer.ContactStatus == CampaignContactStatus.Closed)
+                // CLOSED and LOST are terminal: the row and its Work are never touched by a re-import.
+                if (CampaignCustomerService.IsFinal(customer.ContactStatus))
                 {
                     continue;
                 }

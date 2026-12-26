@@ -110,6 +110,7 @@ public sealed partial class CampaignService
                 Closed = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed),
                 Verified = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed
                     && x.Work != null && WorkStatusGroups.Completed.Contains(x.Work.Status)),
+                Lost = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Lost),
             })
             .ToListAsync(cancellationToken);
 
@@ -161,7 +162,8 @@ public sealed partial class CampaignService
                 c.Total,
                 c.Handled,
                 c.Closed,
-                c.Verified);
+                c.Verified,
+                c.Lost);
         });
     }
 
@@ -211,7 +213,7 @@ public sealed partial class CampaignService
     private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit, bool CreditedFromCifEvent);
 
     private sealed record CampaignFigures(
-        CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified)
+        CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified, int Lost)
     {
         /// <summary>Handled customers over all customers; a campaign without customers is measured by its works.</summary>
         public decimal ProgressPercent(int totalWorks, int completedWorks) => CustomerTotal > 0

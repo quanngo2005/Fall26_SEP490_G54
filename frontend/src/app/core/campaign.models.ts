@@ -110,6 +110,7 @@ export interface CampaignMetrics {
   customerHandled: number;
   /** Closed customers whose result was verified. */
   customerVerified: number;
+  customerLost: number;
   timeElapsedPercent: number;
 }
 

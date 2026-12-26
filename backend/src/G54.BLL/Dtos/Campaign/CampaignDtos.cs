@@ -70,6 +70,7 @@ public sealed record CampaignMetricsDto(
     int CustomerClosed = 0,
     int CustomerHandled = 0,
     int CustomerVerified = 0,
+    int CustomerLost = 0,
     decimal TimeElapsedPercent = 0m);
 
 public sealed record CampaignDetailDto(

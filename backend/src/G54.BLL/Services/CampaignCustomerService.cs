@@ -150,7 +150,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 .Where(c => c.BusinessCampaignId == campaignId
                     && c.AssigneeEmployeeId != null
                     && participantIds.Contains(c.AssigneeEmployeeId.Value)
-                    && c.ContactStatus != CampaignContactStatus.Closed)
+                    && c.ContactStatus != CampaignContactStatus.Closed
+                    && c.ContactStatus != CampaignContactStatus.Lost)
                 .GroupBy(c => c.AssigneeEmployeeId!.Value)
                 .Select(g => new { EmployeeId = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.EmployeeId, x => x.Count, cancellationToken);
@@ -238,7 +239,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new NotFoundException("Khách hàng chiến dịch", customerId);
         }
 
-        if (customer.ContactStatus == CampaignContactStatus.Closed)
+        if (IsFinal(customer.ContactStatus))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
@@ -324,6 +325,10 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         }
     }
 
+    /// <summary>A customer with a final result: no contact update, reassignment or re-import touches it any more.</summary>
+    internal static bool IsFinal(CampaignContactStatus status) =>
+        status is CampaignContactStatus.Closed or CampaignContactStatus.Lost;
+
     internal static CampaignContactStatus? TryParseStatus(string? status)
     {
         if (string.IsNullOrWhiteSpace(status))
@@ -345,7 +350,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
     internal static CampaignCustomerDto ToDto(CampaignCustomer c, Employee? assignee, WorkType? closedWorkType)
     {
         var resultText = CampaignCustomerResultText.Compute(
-            c.ContactStatus, c.CallAnswered, c.MissedCallCount, c.AppointmentAt, c.MetAt, closedWorkType?.Name);
+            c.ContactStatus, c.CallAnswered, c.MissedCallCount, c.AppointmentAt, c.MetAt, closedWorkType?.Name,
+            c.LostReason, c.LostNote);
 
         return new CampaignCustomerDto(
             c.Id,
@@ -362,6 +368,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.MetAt,
             c.ClosedWorkTypeId,
             closedWorkType?.Name,
+            c.LostReason,
             c.WorkId,
             c.Work?.Status.ToEnumString(),
             c.UpdatedAt);
@@ -383,6 +390,18 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .Select(s => new CampaignCustomerStatusCountDto(
                 s.ToEnumString(),
                 statusCounts.FirstOrDefault(x => x.Status == s)?.Count ?? 0))
+            .ToList();
+
+        var reasonCounts = await all
+            .Where(c => c.ContactStatus == CampaignContactStatus.Lost)
+            .GroupBy(c => c.LostReason)
+            .Select(g => new { Reason = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var byLostReason = CampaignCustomerResultText.LostReasons
+            .Select(r => new CampaignCustomerStatusCountDto(
+                r.Code,
+                reasonCounts.FirstOrDefault(x => x.Reason == r.Code)?.Count ?? 0))
             .ToList();
 
         var byEmployeeRaw = await all
@@ -413,6 +432,6 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .OrderBy(x => x.EmployeeCode, StringComparer.Ordinal)
             .ToList();
 
-        return new CampaignCustomerSummaryDto(total, unassigned, byStatus, byAssignee);
+        return new CampaignCustomerSummaryDto(total, unassigned, byStatus, byLostReason, byAssignee);
     }
 }
