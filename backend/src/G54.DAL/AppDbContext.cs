@@ -1091,11 +1091,19 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("campaign_customer_pkey");
 
-            entity.ToTable("campaign_customer", table => table.HasCheckConstraint(
-                "ck_campaign_customer_lost_reason",
-                "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')"));
+            entity.ToTable("campaign_customer", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_campaign_customer_lost_reason",
+                    "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+                table.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
+            });
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerCif }, "uq_campaign_customer_cif").IsUnique();
+
+            entity.HasIndex(e => new { e.BusinessCampaignId, e.Phone }, "uq_campaign_customer_phone_without_cif")
+                .IsUnique()
+                .HasFilter("customer_cif IS NULL");
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.AssigneeEmployeeId }, "ix_campaign_customer_assignee");
 

@@ -109,9 +109,13 @@
                 <tbody>
                   @for (customer of sorted(); track customer.id) {
                     <tr>
-                      <td class="mono">{{customer.customerCif}}</td>
+                      <td class="mono" [class.muted]="!customer.customerCif">
+                        {{customer.customerCif ?? localization.campaignCustomers.noCif}}
+                      </td>
                       <td>{{customer.customerName}}</td>
-                      <td class="mono">{{customer.phone ?? localization.campaign.noValue}}</td>
+                      <td class="mono" [style.font-weight]="customer.customerCif ? null : 600">
+                        {{customer.phone ?? localization.campaign.noValue}}
+                      </td>
                       <td class="note-cell" [title]="customer.note ?? ''">
                         {{customer.note ?? localization.campaign.noValue}}
                       </td>

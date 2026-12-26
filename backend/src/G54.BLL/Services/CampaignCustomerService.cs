@@ -42,7 +42,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         {
             var pattern = LikePattern.Contains(search.Trim());
             query = query.Where(c =>
-                EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape) ||
+                (c.CustomerCif != null && EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape)) ||
                 EF.Functions.ILike(c.CustomerName, pattern, LikePattern.Escape) ||
                 (c.Phone != null && EF.Functions.ILike(c.Phone, pattern, LikePattern.Escape)));
         }
@@ -70,6 +70,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .Include(c => c.ClosedWorkType)
             .Include(c => c.Work)
             .OrderBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -123,6 +124,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         var unassigned = await db.CampaignCustomers
             .Where(c => c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == null)
             .OrderBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .ToListAsync(cancellationToken);
 
         if (unassigned.Count == 0)

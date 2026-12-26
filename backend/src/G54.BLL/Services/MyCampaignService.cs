@@ -9,6 +9,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace G54.BLL.Services;
 
@@ -111,7 +112,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         {
             var pattern = LikePattern.Contains(search.Trim());
             query = query.Where(c =>
-                EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape) ||
+                (c.CustomerCif != null && EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape)) ||
                 EF.Functions.ILike(c.CustomerName, pattern, LikePattern.Escape) ||
                 (c.Phone != null && EF.Functions.ILike(c.Phone, pattern, LikePattern.Escape)));
         }
@@ -131,6 +132,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             .Include(c => c.Work)
             .OrderBy(c => c.ContactStatus)
             .ThenBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -235,6 +237,11 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 var work = customer.Work
                     ?? throw new NotFoundException("Công việc của khách hàng chiến dịch", customer.Id);
 
+                if (customer.CustomerCif is null)
+                {
+                    await AssignCifAsync(customer, work, request.CustomerCif, cancellationToken);
+                }
+
                 customer.ClosedWorkTypeId = closedWorkType.Id;
                 work.Description = CampaignLeadWork.Description(campaign, customer, closedWorkType, request.Note);
                 work.UpdatedAt = now;
@@ -242,11 +249,15 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 customer.ContactStatus = status;
                 customer.UpdatedAt = now;
                 customer.UpdatedBy = currentUserId;
-                await db.SaveChangesAsync(cancellationToken);
 
                 try
                 {
+                    await db.SaveChangesAsync(cancellationToken);
                     await workTransactionService.AddForLeadCloseAsync(work, request.TransactionCodes, cancellationToken);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "uq_campaign_customer_cif" })
+                {
+                    throw CifTaken();
                 }
                 catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
                 {
@@ -328,6 +339,30 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
     }
+
+    // Set before reconciliation, which compares the Work's CIF with the imported transaction.
+    private async Task AssignCifAsync(CampaignCustomer customer, Work work, string? requestedCif, CancellationToken cancellationToken)
+    {
+        var cif = requestedCif?.Trim().ToUpperInvariant();
+        if (cif is null or { Length: 0 or > 50 })
+        {
+            throw new ValidationException("Trường customerCif là bắt buộc, tối đa 50 ký tự, khi chốt khách hàng chưa có CIF.");
+        }
+
+        if (await db.CampaignCustomers.AnyAsync(
+            c => c.BusinessCampaignId == customer.BusinessCampaignId && c.CustomerCif == cif, cancellationToken))
+        {
+            throw CifTaken();
+        }
+
+        var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, new() { [cif] = customer.CustomerName }, cancellationToken);
+        customer.CustomerId = identities[cif].Id;
+        customer.CustomerCif = cif;
+        work.CustomerCif = cif;
+    }
+
+    private static ConflictException CifTaken() => new(
+        ErrorCodes.GetDefaultMessage(ErrorCodes.CampaignCustomerCifTaken), ErrorCodes.CampaignCustomerCifTaken);
 
     private Task<Employee?> ResolveEmployeeAsync(Guid userId, CancellationToken cancellationToken) =>
         CampaignCustomerService.ResolveEmployeeAsync(db, userId, cancellationToken);

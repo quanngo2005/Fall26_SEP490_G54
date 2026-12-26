@@ -66,7 +66,12 @@ describe('MyCampaignCustomersComponent', () => {
         items: [
           customer({ id: 'k4', customerName: 'Từ chối', contactStatus: 'LOST' }),
           customer({ id: 'k2', customerName: 'Đã chốt', contactStatus: 'CLOSED' }),
-          customer({ id: 'k3', customerName: 'Chưa gọi', contactStatus: 'NOT_CONTACTED' }),
+          customer({
+            id: 'k3',
+            customerCif: null,
+            customerName: 'Chưa gọi',
+            contactStatus: 'NOT_CONTACTED',
+          }),
         ],
         totalCount: 3,
         page: 1,
@@ -97,6 +102,8 @@ describe('MyCampaignCustomersComponent', () => {
 
     const rows = root.querySelectorAll('tbody tr');
     expect(rows[0].textContent).toContain('Chưa gọi');
+    expect(rows[0].textContent).toContain('Chưa có CIF');
+    expect(rows[1].textContent).toContain('0012345');
     expect(rows[1].textContent).toContain('Đã chốt');
     expect(rows[2].textContent).toContain('Từ chối');
     expect(api.myCustomers).toHaveBeenCalledWith(

@@ -33,8 +33,12 @@
       @let c = customer();
       <section class="customer-card">
         <strong>{{c.customerName}}</strong>
-        <span class="muted mono">CIF {{c.customerCif}}</span>
-        <span class="muted mono">{{c.phone ?? localization.campaign.noValue}}</span>
+        <span class="muted mono">
+          {{c.customerCif ? 'CIF ' + c.customerCif : localization.campaignCustomers.noCif}}
+        </span>
+        <span class="mono" [class.muted]="c.customerCif">
+          {{c.phone ?? localization.campaign.noValue}}
+        </span>
         @if (c.note) {
           <p class="muted">{{t.note}}: {{c.note}}</p>
         }
@@ -132,6 +136,16 @@
         }
 
         @if (status() === 'CLOSED') {
+          @if (!c.customerCif) {
+            <div class="field">
+              <label for="contact-cif">CIF *</label>
+              <input id="contact-cif" class="input" maxlength="50" [(ngModel)]="cif" />
+              <p class="hint">{{t.cifHint}}</p>
+              @if (fieldError('cif'); as message) {
+                <p class="field-error" role="alert">{{message}}</p>
+              }
+            </div>
+          }
           <div class="field">
             <label for="contact-codes">{{t.transactionCodes}} *</label>
             <textarea

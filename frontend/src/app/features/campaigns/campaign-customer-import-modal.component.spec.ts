@@ -16,7 +16,7 @@ const preview = (invalid: number, valid: number): CustomerImportPreview => ({
       rowNumber: 2,
       action: 'CREATE',
       data: {
-        'Customer CIF*': '0012345',
+        'Customer CIF': '0012345',
         'Tên khách hàng*': 'Nguyễn Văn B',
         'Số điện thoại': '0901234567',
       },
@@ -26,7 +26,7 @@ const preview = (invalid: number, valid: number): CustomerImportPreview => ({
       rowNumber: 15,
       action: 'INVALID',
       data: { 'Tên khách hàng*': 'Lê Văn F' },
-      errors: [{ column: 'Customer CIF*', code: 'DATA_IMPORT_REQUIRED', message: 'bắt buộc' }],
+      errors: [{ column: 'Customer CIF', code: 'DATA_IMPORT_REQUIRED', message: 'bắt buộc' }],
     },
   ],
 });
@@ -90,7 +90,7 @@ describe('CampaignCustomerImportModalComponent', () => {
 
     expect(api.importPreview).toHaveBeenCalled();
     expect(root.querySelector('.row-invalid')?.textContent).toContain(
-      'Dòng 15, cột Customer CIF*: bắt buộc',
+      'Dòng 15, cột Customer CIF: bắt buộc',
     );
     expect(root.querySelector('.check-row')?.textContent).toContain('Bỏ qua 1 dòng lỗi');
   });
@@ -116,6 +116,35 @@ describe('CampaignCustomerImportModalComponent', () => {
     expect(root.querySelector('.notice')?.textContent).toContain(
       'Đã tạo 1, cập nhật 0, bỏ qua 1 dòng lỗi',
     );
+  });
+
+  it('shows how customers without a CIF are identified', async () => {
+    const base = preview(0, 2);
+    const row = (rowNumber: number, action: 'CREATE' | 'UPDATE') => ({
+      rowNumber,
+      action,
+      data: { 'Customer CIF': null, 'Tên khách hàng*': 'K', 'Số điện thoại': '0936552018' },
+      errors: [],
+    });
+    api.importPreview.and.returnValue(
+      of({ ...base, rows: [base.rows[0], row(3, 'CREATE'), row(4, 'UPDATE')] }),
+    );
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    chooseFile(root, 'khach-hang.xlsx');
+    fixture.detectChanges();
+    primary(root).click();
+    fixture.detectChanges();
+
+    const rows = [...root.querySelectorAll('tbody tr')].map((tr) => tr.textContent);
+    expect(rows[0]).not.toContain('Chưa có CIF');
+    expect(rows[1]).toContain('Chưa có CIF');
+    expect(rows[1]).not.toContain('Khớp khách');
+    expect(rows[2]).toContain('Khớp khách đã có theo số điện thoại 0936552018');
+
+    primary(root).click();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('1 khách mới chưa có CIF');
   });
 
   it('cannot commit a file with no valid rows', async () => {

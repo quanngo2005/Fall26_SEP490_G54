@@ -108,7 +108,9 @@
                   @for (row of data.rows; track row.rowNumber) {
                     <tr [class.row-invalid]="row.action === 'INVALID'">
                       <td class="num">{{row.rowNumber}}</td>
-                      <td class="mono">{{row.data[columns.cif] ?? '—'}}</td>
+                      <td class="mono" [class.muted]="!row.data[columns.cif]">
+                        {{row.data[columns.cif] ?? localization.campaignCustomers.noCif}}
+                      </td>
                       <td>{{row.data[columns.name] ?? '—'}}</td>
                       <td class="mono">{{row.data[columns.phone] ?? '—'}}</td>
                       <td>{{row.data[columns.note] ?? '—'}}</td>
@@ -120,6 +122,9 @@
                       <td>
                         @for (error of row.errors; track $index) {
                           <p class="row-error">{{errorLine(row.rowNumber, error)}}</p>
+                        }
+                        @if (row.action === 'UPDATE' && !row.data[columns.cif]) {
+                          {{matchedText(row.data[columns.phone])}}
                         }
                       </td>
                     </tr>
@@ -152,6 +157,9 @@
             <div class="notice" role="status">
               <span>{{resultText(data)}}</span>
             </div>
+            @if (newWithoutCif(); as count) {
+              <p class="hint">{{newWithoutCifText(count)}}</p>
+            }
           }
         }
       }

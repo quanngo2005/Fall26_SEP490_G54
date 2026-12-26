@@ -32,7 +32,8 @@ export function isFinalContact(status: ContactStatus): boolean {
 
 export interface CampaignCustomer {
   id: string;
-  customerCif: string;
+  /** Null while the customer is identified by phone only; required to close (§5.5). */
+  customerCif: string | null;
   customerName: string;
   phone: string | null;
   note: string | null;
@@ -134,7 +135,7 @@ export interface CustomerImportResult {
 
 /** Template and preview column headers (CampaignCustomerImportService). */
 export const IMPORT_COLUMNS = {
-  cif: 'Customer CIF*',
+  cif: 'Customer CIF',
   name: 'Tên khách hàng*',
   phone: 'Số điện thoại',
   note: 'Ghi chú',
@@ -170,4 +171,5 @@ export interface UpdateContactPayload {
   transactionCodes: string[] | null;
   note: string | null;
   lostReason: LostReason | null;
+  customerCif: string | null;
 }

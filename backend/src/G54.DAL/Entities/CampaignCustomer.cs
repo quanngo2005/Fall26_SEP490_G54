@@ -8,7 +8,8 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid BusinessCampaignId { get; set; }
 
-    public string CustomerCif { get; set; } = null!;
+    /// <summary>Null until the customer is closed when it was imported by phone number only.</summary>
+    public string? CustomerCif { get; set; }
 
     public string CustomerName { get; set; } = null!;
 

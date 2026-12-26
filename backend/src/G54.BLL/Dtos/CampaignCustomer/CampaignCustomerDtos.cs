@@ -8,7 +8,7 @@ namespace G54.BLL.Dtos.CampaignCustomer;
 
 public sealed record CampaignCustomerDto(
     Guid Id,
-    string CustomerCif,
+    string? CustomerCif,
     string CustomerName,
     string? Phone,
     string? Note,
@@ -88,4 +88,5 @@ public sealed record UpdateCampaignCustomerContactRequestDto(
     DateTimeOffset? MetAt,
     IReadOnlyList<string>? TransactionCodes = null,
     string? Note = null,
-    string? LostReason = null);
+    string? LostReason = null,
+    string? CustomerCif = null);

@@ -140,7 +140,7 @@ public sealed class MyCampaignServiceTests
 
     /// <summary>A customer that already has a lead Work (as allocate/the migration would have created it).</summary>
     private static (CampaignCustomer Customer, Work Work) NewCustomerWithWork(
-        BusinessCampaign campaign, WorkType workType, string cif, Guid assigneeId, string name = "Khách hàng",
+        BusinessCampaign campaign, WorkType workType, string? cif, Guid assigneeId, string name = "Khách hàng",
         CampaignContactStatus status = CampaignContactStatus.NotContacted, string? note = null)
     {
         var now = DateTimeOffset.UtcNow;
@@ -429,6 +429,69 @@ public sealed class MyCampaignServiceTests
 
         var reloadedWork = await f.Db.Works.SingleAsync(w => w.Id == result.WorkId);
         Assert.EndsWith("Sản phẩm: Tiết kiệm. Ghi chú: Sổ 500 triệu đáo hạn 25/10", reloadedWork.Description);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_WithoutCif_TakesTheCifOfTheRequest()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id, name: "Khách chỉ có SĐT");
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-010"], CustomerCif: " new-01 ");
+        var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
+
+        Assert.Equal(("CLOSED", "NEW-01"), (result.ContactStatus, result.CustomerCif));
+        var reloadedWork = await f.Db.Works.SingleAsync();
+        Assert.Equal(("NEW-01", WorkStatus.Submitted), (reloadedWork.CustomerCif, reloadedWork.Status));
+        Assert.Contains("Mã KH: NEW-01,", reloadedWork.Description, StringComparison.Ordinal);
+        Assert.Equal((await f.Db.Customers.SingleAsync(c => c.Cif == "NEW-01")).Id, customer.CustomerId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData("123456789012345678901234567890123456789012345678901")] // 51 characters
+    public async Task UpdateContactAsync_Closed_WithoutCif_RequiresAValidCif(string? cif)
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id);
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-011"], CustomerCif: cif);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+        Assert.Equal(CampaignContactStatus.NotContacted, customer.ContactStatus);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_CifOfAnotherCampaignCustomer_ThrowsConflict409()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id);
+        f.Db.AddRange(customer, work, NewCustomer(f.Campaign.Id, "CUST-TAKEN", f.Emp2.Id));
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-012"], CustomerCif: "cust-taken");
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+
+        Assert.Equal((ErrorCodes.CampaignCustomerCifTaken, 409), (ex.ErrorCode, ex.StatusCode));
+        Assert.Null(customer.CustomerCif);
+        Assert.Empty(f.Db.WorkTransactions);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_CustomerWithACif_KeepsIt()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-OWN", f.Emp1.Id);
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-013"], CustomerCif: "OTHER");
+        Assert.Equal("CUST-OWN", (await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto)).CustomerCif);
+        Assert.Equal("CUST-OWN", work.CustomerCif);
     }
 
     [Theory]

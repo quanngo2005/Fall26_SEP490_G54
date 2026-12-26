@@ -4752,6 +4752,7 @@
         "genericError": "Không thực hiện được. Vui lòng thử lại."
       },
       "campaignCustomers": {
+        "noCif": "Chưa có CIF",
         "allocateLater": "Chia khách sau khi kế hoạch được duyệt.",
         "tab": "Khách hàng",
         "loading": "Đang tải khách hàng…",
@@ -4847,7 +4848,7 @@
           "noFile": "Chưa chọn tệp",
           "remove": "Bỏ tệp",
           "downloadTemplate": "Tải mẫu",
-          "hint": "Tệp .xlsx tối đa 10 MB. Cột mẫu: Customer CIF*, Tên khách hàng*, Số điện thoại, Ghi chú. Tệp chỉ gồm khách hàng, không có cột người phụ trách.",
+          "hint": "Mỗi khách cần CIF hoặc số điện thoại. Khách chưa có CIF sẽ được bổ sung CIF khi chốt. Tệp .xlsx tối đa 10 MB. Cột mẫu: Customer CIF, Tên khách hàng*, Số điện thoại, Ghi chú. Tệp chỉ gồm khách hàng, không có cột người phụ trách.",
           "errorExtension": "Chỉ nhận tệp .xlsx.",
           "errorTooLarge": "Tệp vượt quá 10 MB.",
           "summaryValid": "Hợp lệ",
@@ -4876,6 +4877,8 @@
           "commit": "Xác nhận import {count} dòng",
           "committing": "Đang import…",
           "resultSummary": "Đã tạo {created}, cập nhật {updated}, bỏ qua {skipped} dòng lỗi.",
+          "matchedByPhone": "Khớp khách đã có theo số điện thoại {phone}",
+          "newWithoutCif": "{count} khách mới chưa có CIF, đang nhận diện bằng số điện thoại.",
           "done": "Xong",
           "noValidRows": "Tệp không có dòng hợp lệ để import.",
           "failed": "Không import được tệp."
@@ -4972,6 +4975,9 @@
           "product": "Sản phẩm",
           "transactionCodes": "Mã giao dịch",
           "transactionCodesHint": "Mỗi dòng một mã, từ 1 đến 10 mã. Lưu sẽ nộp đầu việc của khách này.",
+          "cifHint": "Khách này được nhập bằng số điện thoại nên cần bổ sung CIF khi chốt.",
+          "cifRequired": "Nhập CIF của khách để chốt.",
+          "cifTaken": "CIF {cif} đã có trong chiến dịch này. Kiểm tra lại số CIF.",
           "closeNote": "Ghi chú khi chốt (không bắt buộc)",
           "groupOpen": "Đang làm",
           "groupFinal": "Kết quả cuối",
@@ -12046,6 +12052,9 @@
           "product": "Product",
           "transactionCodes": "Transaction codes",
           "transactionCodesHint": "One code per line, 1 to 10 codes. Saving submits this customer’s work.",
+          "cifHint": "This customer was imported by phone number, so a CIF is needed to close.",
+          "cifRequired": "Enter the customer’s CIF to close.",
+          "cifTaken": "CIF {cif} is already in this campaign. Check the number.",
           "closeNote": "Closing note (optional)",
           "groupOpen": "In progress",
           "groupFinal": "Final result",
@@ -15622,6 +15631,7 @@
         "nextReview": "Next: Preview & send"
       },
       "campaignCustomers": {
+        "noCif": "No CIF yet",
         "allocateLater": "Allocate customers after the plan is approved.",
         "tab": "Customers",
         "loading": "Loading customers…",
@@ -15717,7 +15727,7 @@
           "noFile": "No file chosen",
           "remove": "Remove file",
           "downloadTemplate": "Download template",
-          "hint": ".xlsx file up to 10 MB. Template columns: Customer CIF*, Tên khách hàng*, Số điện thoại, Ghi chú. The file holds customers only, with no assignee column.",
+          "hint": "Each customer needs a CIF or a phone number. Customers without a CIF get one when they are closed. .xlsx file up to 10 MB. Template columns: Customer CIF, Tên khách hàng*, Số điện thoại, Ghi chú. The file holds customers only, with no assignee column.",
           "errorExtension": "Only .xlsx files are accepted.",
           "errorTooLarge": "The file is larger than 10 MB.",
           "summaryValid": "Valid",
@@ -15746,6 +15756,8 @@
           "commit": "Confirm import of {count} rows",
           "committing": "Importing…",
           "resultSummary": "Created {created}, updated {updated}, skipped {skipped} error rows.",
+          "matchedByPhone": "Matches an existing customer by phone {phone}",
+          "newWithoutCif": "New customers without a CIF, identified by phone number: {count}.",
           "done": "Done",
           "noValidRows": "The file has no valid rows to import.",
           "failed": "Could not import the file."

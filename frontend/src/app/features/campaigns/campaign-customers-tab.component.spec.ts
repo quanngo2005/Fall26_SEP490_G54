@@ -39,7 +39,12 @@ const list: CampaignCustomerList = {
         resultText: 'Đã chốt được sản phẩm Tiền gửi 12 tháng',
         workStatus: 'REJECTED',
       }),
-      customer({ id: 'k3', assigneeEmployeeId: null, assigneeEmployeeName: null }),
+      customer({
+        id: 'k3',
+        customerCif: null,
+        assigneeEmployeeId: null,
+        assigneeEmployeeName: null,
+      }),
       customer({ id: 'k4', contactStatus: 'LOST', lostReason: 'REFUSED', workStatus: 'CANCELLED' }),
     ],
     totalCount: 48,
@@ -166,6 +171,13 @@ describe('CampaignCustomersTabComponent', () => {
     expect(rows[3].querySelector('select')).toBeNull();
     expect(rows[3].textContent).toContain('Không thành công');
     expect(rows[2].querySelector('select option')?.textContent).toContain('Chưa phân bổ');
+  });
+
+  it('labels a customer without a CIF', async () => {
+    const { root } = await open();
+
+    const cells = [...root.querySelectorAll('tbody tr td.mono:first-child')];
+    expect(cells.filter((td) => td.textContent?.includes('Chưa có CIF')).length).toBe(1);
   });
 
   it('reassigns a customer from the inline select', async () => {

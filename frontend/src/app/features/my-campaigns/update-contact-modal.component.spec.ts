@@ -106,6 +106,7 @@ describe('UpdateContactModalComponent', () => {
       transactionCodes: null,
       note: null,
       lostReason: null,
+      customerCif: null,
     });
     expect(saved.length).toBe(1);
   });
@@ -144,7 +145,55 @@ describe('UpdateContactModalComponent', () => {
       transactionCodes: ['TX-1', 'TX-2'],
       note: null,
       lostReason: null,
+      customerCif: null,
     });
+  });
+
+  it('asks for the CIF before closing a customer that has none', async () => {
+    await open({ ...customer, customerCif: null });
+    expect(root.querySelector('.customer-card')?.textContent).toContain('Chưa có CIF');
+    expect(root.querySelector('#contact-cif')).toBeNull();
+
+    choose('CLOSED');
+    await type('#contact-codes', 'TX-1');
+    save();
+    expect(root.querySelector('.field-error')?.textContent).toContain('Nhập CIF của khách');
+
+    await type('#contact-cif', ' 0099 ');
+    save();
+    save();
+    const payload = api.updateContact.calls.mostRecent().args[2];
+    expect([payload.status, payload.customerCif]).toEqual(['CLOSED', '0099']);
+  });
+
+  it('points at the CIF field when the CIF is already in the campaign', async () => {
+    api.updateContact.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { success: false, errorCode: 'CAMPAIGN_CUSTOMER_CIF_TAKEN' },
+          }),
+      ),
+    );
+    await open({ ...customer, customerCif: null });
+    choose('CLOSED');
+    await type('#contact-codes', 'TX-1');
+    await type('#contact-cif', '0012345');
+    save();
+    save();
+
+    expect(root.querySelector('.field-error')?.textContent).toContain('CIF 0012345 đã có');
+    expect(root.querySelector('.notice.is-error')).toBeNull();
+    await type('#contact-cif', '0012346');
+    expect(root.querySelector('.field-error')).toBeNull();
+  });
+
+  it('does not ask for a CIF when the customer has one', async () => {
+    await open();
+    choose('CLOSED');
+
+    expect(root.querySelector('#contact-cif')).toBeNull();
   });
 
   it('rejects more than ten transaction codes', async () => {
@@ -202,6 +251,7 @@ describe('UpdateContactModalComponent', () => {
       transactionCodes: null,
       note: 'Đang dùng ngân hàng khác',
       lostReason: 'REFUSED',
+      customerCif: null,
     });
     expect(saved.length).toBe(1);
   });

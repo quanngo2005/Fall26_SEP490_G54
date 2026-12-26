@@ -1,30 +1,45 @@
+using ClosedXML.Excel;
+using G54.BLL.Common;
+using G54.BLL.Common.Constants;
+using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Import.Reading;
 using G54.BLL.Dtos.Campaign;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
+using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace G54.UnitTests;
 
 /// <summary>
-/// Migrations <c>AddCampaignTargetValue</c> and <c>AddCampaignCustomerLost</c> on a database that already holds a campaign,
-/// then the campaign figures, the generated code and the unsuccessful customers on real PostgreSQL.
+/// Migrations <c>AddCampaignTargetValue</c>, <c>AddCampaignCustomerLost</c> and <c>AllowCampaignCustomerWithoutCif</c> on a database that already holds a campaign,
+/// then the campaign figures, the generated code, the unsuccessful customers and the customers without a CIF on real PostgreSQL.
 /// </summary>
 public sealed class CampaignTargetPostgresTests
 {
     private const string PreviousMigration = "20261224210000_RevokeSystemAdminDecisionPermissions";
     private const string TargetValueMigration = "20261226125907_AddCampaignTargetValue";
+    private const string LostMigration = "20261226164048_AddCampaignCustomerLost";
     private static readonly Guid Objective = Guid.NewGuid();
     private static readonly Guid Campaign = Guid.NewGuid();
     private static readonly Guid WorkType = Guid.NewGuid();
     private static readonly Guid Employee = Guid.NewGuid();
     private static readonly Guid Account = Guid.NewGuid();
+
+    private static readonly string[][] ImportRows =
+    [
+        ["Customer CIF", "Tên khách hàng", "Số điện thoại"],
+        ["", "Khớp số điện thoại", "+84 900 000 001"],
+        ["c1", "Khớp CIF", ""],
+    ];
 
     private static readonly string CampaignSql = $"""
         INSERT INTO department (id, code, name, level_type, status) VALUES ('{Objective}', 'D', 'D', 'BRANCH', 'ACTIVE');
@@ -147,6 +162,95 @@ public sealed class CampaignTargetPostgresTests
             await ExecuteAsync(connection, "DELETE FROM campaign_customer WHERE contact_status = 'LOST'");
             await MigrateAsync(provider, TargetValueMigration);
             await MigrateAsync(provider, null); // the label is still there and does not stop the second upgrade
+        }
+        finally
+        {
+            await ExecuteAsync(admin, $"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+        }
+    }
+
+    [PostgresFact]
+    public async Task ACustomerWithoutACifIsUniqueByPhoneGetsItsCifAtCloseAndBlocksARollback()
+    {
+        var admin = TestPostgres.AdminConnectionString!;
+        var database = $"g54_campaign_{Guid.NewGuid():N}";
+        await ExecuteAsync(admin, $"CREATE DATABASE \"{database}\"");
+        var connection = new NpgsqlConnectionStringBuilder(admin) { Database = database, Pooling = false }.ConnectionString;
+        try
+        {
+            await using var provider = new ServiceCollection().AddFixtureDataAccess(connection, audit: false).BuildServiceProvider();
+            await MigrateAsync(provider, LostMigration);
+            await ExecuteAsync(connection, CampaignSql + $"""
+                INSERT INTO participant (id, business_campaign_id, employee_id) VALUES (gen_random_uuid(), '{Campaign}', '{Employee}');
+                INSERT INTO campaign_work_type (id, business_campaign_id, work_type_id) VALUES (gen_random_uuid(), '{Campaign}', '{WorkType}');
+                """);
+            await MigrateAsync(provider, null);
+
+            Task InsertAsync(string cif, string phone) => ExecuteAsync(connection,
+                $"INSERT INTO campaign_customer (id, business_campaign_id, customer_cif, customer_name, phone) VALUES (gen_random_uuid(), '{Campaign}', {cif}, 'K', {phone})");
+            await InsertAsync("NULL", "'0900000001'");
+            await InsertAsync("NULL", "'0900000002'");
+            await InsertAsync("'C6'", "'0900000001'"); // a customer with a CIF may share the number
+            Assert.Equal("uq_campaign_customer_phone_without_cif",
+                (await Assert.ThrowsAsync<PostgresException>(() => InsertAsync("NULL", "'0900000001'"))).ConstraintName);
+            Assert.Equal("ck_campaign_customer_cif_or_phone",
+                (await Assert.ThrowsAsync<PostgresException>(() => InsertAsync("NULL", "NULL"))).ConstraintName);
+
+            List<Guid> withoutCif;
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var import = new CampaignCustomerImportService(new UnitOfWork(db), db, new ClosedXmlSheetReader(),
+                    Options.Create(new SystemParametersOptions()), CampaignTestAccess.All(db));
+                using var book = new XLWorkbook();
+                book.AddWorksheet("Data").Cell(1, 1).InsertData(ImportRows);
+                using var file = new MemoryStream();
+                book.SaveAs(file);
+                file.Position = 0;
+                var imported = await import.CommitAsync(Campaign, file, Account, default);
+                Assert.Equal((0, 1), (imported.Created, imported.Updated)); // C1 is closed, so its row is left alone
+
+                var manager = new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db));
+                Assert.Equal(4, (await manager.AllocateAsync(Campaign, "ROUND_ROBIN", null, Account)).AssignedCount);
+                var list = await manager.ListAsync(Campaign, "0900000001", null, null, false, 1, 10, Account);
+                Assert.Equal(["C6", null], list.Page.Items.Select(c => c.CustomerCif));
+                withoutCif = await db.CampaignCustomers.Where(c => c.CustomerCif == null).Select(c => c.Id).ToListAsync();
+                Assert.Equal(2, await db.Works.CountAsync(w => w.CustomerCif == null && w.Description!.Contains("chưa có CIF")));
+            }
+
+            // Two customers are closed with the same new CIF at the same time: one gets it, the other is refused.
+            var closed = await Task.WhenAll(withoutCif.Select(async (id, i) =>
+            {
+                await using var scope = provider.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var request = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, [$"TX{i}"], CustomerCif: "NEW1");
+                try
+                {
+                    return (await new MyCampaignService(db, new WorkTransactionService(db, TimeProvider.System))
+                        .UpdateContactAsync(Campaign, id, Account, request)).CustomerCif;
+                }
+                catch (ConflictException ex)
+                {
+                    return ex.ErrorCode;
+                }
+            }));
+            Assert.Equal([ErrorCodes.CampaignCustomerCifTaken, "NEW1"], closed.Order(StringComparer.Ordinal));
+            await using (var scope = provider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var winner = await db.CampaignCustomers.Include(c => c.Work).Include(c => c.Customer).SingleAsync(c => c.CustomerCif == "NEW1");
+                Assert.Equal(("NEW1", WorkStatus.Submitted, "NEW1"), (winner.Work!.CustomerCif, winner.Work.Status, winner.Customer!.Cif));
+                Assert.Equal(CampaignContactStatus.NotContacted, (await db.CampaignCustomers.SingleAsync(c => c.CustomerCif == null)).ContactStatus);
+                Assert.Equal(1, await db.WorkTransactions.CountAsync());
+            }
+
+            var blocked = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(provider, LostMigration));
+            Assert.Contains("chưa có CIF", blocked.MessageText, StringComparison.Ordinal);
+            await ExecuteAsync(connection, "DELETE FROM campaign_customer WHERE customer_cif IS NULL");
+            await MigrateAsync(provider, LostMigration);
+            Assert.Equal(PostgresErrorCodes.NotNullViolation,
+                (await Assert.ThrowsAsync<PostgresException>(() => InsertAsync("NULL", "'0900000009'"))).SqlState);
+            await MigrateAsync(provider, null);
         }
         finally
         {

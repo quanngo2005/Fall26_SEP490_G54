@@ -590,7 +590,6 @@ namespace G54.DAL.Migrations
                         .HasDefaultValueSql("'NOT_CONTACTED'::campaign_contact_status");
 
                     b.Property<string>("CustomerCif")
-                        .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("customer_cif");
@@ -667,12 +666,18 @@ namespace G54.DAL.Migrations
                         .IsUnique()
                         .HasFilter("customer_id IS NOT NULL");
 
+                    b.HasIndex(new[] { "BusinessCampaignId", "Phone" }, "uq_campaign_customer_phone_without_cif")
+                        .IsUnique()
+                        .HasFilter("customer_cif IS NULL");
+
                     b.HasIndex(new[] { "WorkId" }, "uq_campaign_customer_work")
                         .IsUnique()
                         .HasFilter("work_id IS NOT NULL");
 
                     b.ToTable("campaign_customer", null, t =>
                         {
+                            t.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
+
                             t.HasCheckConstraint("ck_campaign_customer_lost_reason", "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
                         });
                 });

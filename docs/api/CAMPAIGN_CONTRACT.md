@@ -407,7 +407,8 @@ Business rules: to be confirmed by the team (lead rules option 3; BR-25/BR-43 op
 
 ### 5.0 Concept
 
-A campaign holds an imported customer list (CIF, name, phone, note). The Dept Manager (campaign owner) imports the
+A campaign holds an imported customer list (CIF, name, phone, note). A customer needs a CIF or a phone number: one without
+a CIF (`customerCif = null`) is identified by its phone number and gets its CIF when it is closed. The Dept Manager (campaign owner) imports the
 list and splits it across campaign participants (auto rule or manual reassignment). Each participant tracks their
 own customers' contact status. A campaign targets **one product** (one work type). Allocating a customer creates its
 `Work` (status `NEW`, the campaign's work type, CIF and name); closing the customer with a transaction code submits
@@ -464,6 +465,8 @@ and commit.
 }
 ```
 
+`customerCif` is null while the customer has no CIF; the Work's `customerCif` is null too until then.
+
 `resultText` is derived, never stored verbatim. Date-times inside it are shown in Vietnam time (UTC+7); the `appointmentAt` / `metAt` fields stay UTC. The text is Vietnamese only.
 
 | `contactStatus` | `resultText` |
@@ -492,7 +495,8 @@ Request DTOs:
   "metAt": null,
   "transactionCodes": ["TX-90001"],
   "note": "KH gửi tiết kiệm 500 triệu",
-  "lostReason": null
+  "lostReason": null,
+  "customerCif": null
 }
 
 // the same PATCH, the customer cannot be won
@@ -503,6 +507,10 @@ Request DTOs:
 `lostReason` is `OTHER`, optional otherwise, and is stored as the customer's unsuccessful note: it never replaces the
 imported `note` and is shown in `resultText`.
 
+`customerCif` applies to `status = CLOSED` only and is required when the customer has no CIF yet (≤50 chars, trimmed, stored in upper
+case). It is written to the customer and its Work before the transaction codes are reconciled, and links the shared Customer of that
+CIF. It is ignored for a customer that already has a CIF: closing never changes one.
+
 `transactionCodes` applies to `status = CLOSED` only and `note` to `CLOSED` and `LOST`. For `CLOSED`, `transactionCodes` is required (1–10 codes, same format and
 rules as `POST /works/{workId}/transactions`); `note` is optional (≤1000 chars) and is appended to the Work description.
 `workTypeId` is no longer accepted: the product is the campaign's work type. The `closedWorkTypeId` / `closedWorkTypeName`
@@ -511,7 +519,7 @@ fields of `CampaignCustomerDto` are kept and are set to the campaign's work type
 `rule` is one of `ROUND_ROBIN | LOAD_BALANCING | EQUAL_SPLIT` (same semantics as
 `BatchWorkGeneratorRequestDto.allocationRule` in §3.5); `employeeIds` optional (defaults to all active participants).
 Import endpoints reuse `ImportPreviewDto` / `ImportCommitResultDto` (`G54.BLL/Dtos/DataImport/DataImportDtos.cs`);
-the import row columns are `Customer CIF*`, `Tên khách hàng*`, `Số điện thoại`, `Ghi chú`.
+the import row columns are `Customer CIF`, `Tên khách hàng*`, `Số điện thoại`, `Ghi chú`. The former header `Customer CIF*` is still accepted.
 
 `handled` (same definition as `customerHandled` in §3.2) is returned per employee next to `assigned` / `closed` in
 `summary.byAssignee[]` of `GET /campaigns/{id}/customers`, and next to `totalAssigned` / `closed` in `GET /my-campaigns`.
@@ -532,6 +540,7 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 | Error Code | HTTP Status | Context / Trigger Condition |
 | :--- | :--- | :--- |
 | `CAMPAIGN_CUSTOMER_CLOSED` | 409 | The customer row already has a final result (`CLOSED` or `LOST`) and a contact update or a reassignment was attempted. |
+| `CAMPAIGN_CUSTOMER_CIF_TAKEN` | 409 | On `CLOSED`: the `customerCif` sent for a customer without a CIF already belongs to another customer of the campaign. Nothing is saved. |
 | `CAMPAIGN_NOT_RUNNING` | 409 | Import: the campaign is not `PLANNED` or `RUNNING`. Allocate, reassign and contact update: the campaign is not `RUNNING`. |
 | `WORK_TYPE_NOT_IN_CAMPAIGN` | 400 | The campaign's work type is inactive at close time. |
 | `CAMPAIGN_HAS_ASSIGNMENTS` | 409 | `PUT /campaigns/{id}`: changing the work type or removing a participant while the campaign already has customers assigned or Works generated. Reassign first. |
@@ -540,12 +549,13 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 | `CAMPAIGN_NOT_COMPLETABLE` | 409 | `complete`/`cancel` on a campaign whose status does not allow it (§5.7). |
 | `EMPLOYEE_NOT_PARTICIPANT` | 400 | The target employee of allocate/reassign is not an active participant of the campaign; or, on a contact update, the caller is no longer an active participant (removed from the campaign or `INACTIVE`, BR-41). |
 | `NOT_FOUND` | 404 | Campaign or customer row not found, or the customer row does not belong to the caller (own-scope PATCH). |
-| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`, `lostReason` for `LOST`, `note` for `LOST` with reason `OTHER`), an unknown `lostReason`, a `LOST` note over 1000 characters, more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
+| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`, `customerCif` for `CLOSED` when the customer has no CIF, `lostReason` for `LOST`, `note` for `LOST` with reason `OTHER`), an unknown `lostReason`, a `LOST` note over 1000 characters, more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
 
 ### 5.5 Validation
 
-- `customerCif` required, ≤50 chars, unique within the campaign (case per import rules); existing CIF on re-import updates name/phone/note only — assignment and status are kept.
-- `customerName` required, ≤200 chars; `phone` optional, digits/`+`/space, 9–15 digits; `note` optional, ≤1000 chars.
+- `customerCif` optional, ≤50 chars, unique within the campaign (case per import rules). A row needs `customerCif` or `phone` (`REQUIRED_FIELD` otherwise). Among the customers without a CIF, `phone` is unique within the campaign; customers with a CIF may share a phone number.
+- `customerName` required, ≤200 chars; `phone` digits/`+`/space, 9–15 digits, stored without spaces and with a leading `+84` replaced by `0`; `note` optional, ≤1000 chars.
+- An import row matches an existing customer by CIF first, then by phone among the customers without a CIF. A match updates name/phone/note only — assignment and status are kept; a row with a CIF that matched by phone also gives the customer (and its Work) that CIF. A row without a CIF never matches a customer that has one. When two rows of a file fit the same customer by phone, the row without a CIF takes it. Within a file, a repeated CIF, or a repeated phone among the rows without a CIF, is `DATA_IMPORT_DUPLICATE`.
 - Import only when the campaign is `PLANNED` or `RUNNING`; max rows match the employee import cap.
 - Allocate and reassign only when the campaign is `RUNNING`: customers may be imported before approval, not split. An import never assigns an employee or creates a Work. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` or `LOST` row and requires the target employee to be an active participant.
 - A contact update row must belong to the caller (own scope), the campaign must be `RUNNING`, and the caller must still be an active participant (a removed or `INACTIVE` participant keeps the rows but cannot update them).
@@ -553,8 +563,8 @@ shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the fi
 - `LOAD_BALANCING` counts open customers only, so a `CLOSED` or `LOST` customer adds no load.
 - A campaign has exactly one work type: `POST /campaigns` and `PUT /campaigns/{id}` require `workTypeIds` of length 1. `batch-generate-work` requires its `workTypeId` to be the campaign's work type (`WORK_TYPE_NOT_IN_CAMPAIGN` otherwise) and no longer adds a work type to the campaign; its Works have no lead and are not locked. Campaigns that already hold several work types are cleaned by a data migration (§5.6).
 - Allocate and reassign maintain the Work (§5.6). Reassigning a row that already has a contact status keeps the status and all recorded values.
-- `CLOSED` requires `transactionCodes`; in one database transaction it records the codes on the Work, submits the Work (`WorkAction.Submit`, allowed from `NEW`/`IN_PROGRESS`/`REJECTED`/`OVERDUE`) and sets the status. A code not yet present in the Core Banking import leaves the Work in `SUBMITTED` until reconciliation (accepted). The Work description is `Nguồn: chiến dịch {code} - {name}. Mã KH: {cif}, Tên KH: {customerName}. Sản phẩm: {workTypeName}.`, followed by ` Ghi chú: {note}` from the customer note or the close note.
-- Import of an existing CIF updates name/phone/note of a row that is not final and updates the Work's `customerName`, title and description with it; a `CLOSED` or `LOST` row is never updated.
+- `CLOSED` requires `transactionCodes`; in one database transaction it records the codes on the Work, submits the Work (`WorkAction.Submit`, allowed from `NEW`/`IN_PROGRESS`/`REJECTED`/`OVERDUE`) and sets the status. A code not yet present in the Core Banking import leaves the Work in `SUBMITTED` until reconciliation (accepted). The Work description is `Nguồn: chiến dịch {code} - {name}. Mã KH: {cif}, Tên KH: {customerName}. Sản phẩm: {workTypeName}.` (`chưa có CIF` in place of a missing CIF), followed by ` Ghi chú: {note}` from the customer note or the close note.
+- Import of an existing customer updates name/phone/note of a row that is not final and updates the Work's `customerName`, title and description with it; a `CLOSED` or `LOST` row is never updated.
 - File endpoints accept `.xlsx` only, signature-checked, within the configured size/row limits.
 - A CIF already stored as a shared Customer the caller can see (credited by a CIF event to an RM of a department the caller manages, or linked to a lead of a campaign the caller manages) with a different name — after trimming, collapsing spaces, Unicode NFC and ignoring case — still imports. The Customer keeps its stored name, the campaign row keeps the file name, and the row carries a `CUSTOMER_NAME_MISMATCH` warning: in preview `rows[].warnings`, in commit `warnings: [{ rowNumber, warnings: [...] }]` (same `{ column, code, message }` shape as errors; the field is omitted or null when there is none). Customers known only from campaigns outside the caller's scope are never compared or revealed.
 

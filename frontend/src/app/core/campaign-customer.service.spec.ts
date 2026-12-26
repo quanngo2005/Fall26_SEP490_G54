@@ -98,6 +98,7 @@ describe('CampaignCustomerService', () => {
       transactionCodes: ['TX-1'],
       note: null,
       lostReason: null,
+      customerCif: null,
     };
     service.updateContact('c1', 'k1', payload).subscribe();
 
