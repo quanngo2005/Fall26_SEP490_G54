@@ -1,4 +1,5 @@
 using G54.BLL.Dtos.TargetAllocation;
+using Microsoft.AspNetCore.Http;
 
 namespace G54.BLL.Services;
 
@@ -19,6 +20,14 @@ public interface ITargetPlanVersionService
     Task<TargetPlanVersionImpactDto> GetImpactAsync(Guid versionId, Guid userId, CancellationToken cancellationToken);
 
     Task<TargetPlanVersionDetailDto> ApplyAsync(Guid versionId, ApplyTargetPlanVersionRequest request, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Puts the file of the issued document on a DRAFT version, in place of the one it had.</summary>
+    Task<TargetPlanVersionDetailDto> SaveDocumentAsync(Guid versionId, IFormFile? file, Guid userId, CancellationToken cancellationToken);
+
+    Task<TargetPlanVersionDetailDto> DeleteDocumentAsync(Guid versionId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The file, for the branch and for the managers of the departments the version was sent to.</summary>
+    Task<EvidenceFileDto> OpenDocumentAsync(Guid versionId, Guid userId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /target-assignments/employee-plan/revision</c>: the BM version waiting for this department (null when none).</summary>
     Task<EmployeeRevisionDto?> GetRevisionAsync(Guid departmentId, int year, Guid userId, CancellationToken cancellationToken);

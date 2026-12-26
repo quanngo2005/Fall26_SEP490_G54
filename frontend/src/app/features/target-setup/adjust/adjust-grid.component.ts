@@ -1,7 +1,7 @@
 import { Component, computed, contentChild, input, output, TemplateRef } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
-import { ActionIconComponent } from '../../../shared/ui';
+import { ActionIconComponent, ActionIconName } from '../../../shared/ui';
 import { Level } from '../plan/progress/plan-forecast';
 import { PersonAvatarComponent } from './person-avatar.component';
 
@@ -35,7 +35,14 @@ export type AdjustCell =
       /** The secondary target behind `target`. */
       readonly extra?: number;
     }
-  | { readonly kind: 'check'; readonly text: string; readonly ok: boolean };
+  | { readonly kind: 'check'; readonly text: string; readonly ok: boolean }
+  /** Where someone stands with the change; `action` names a button next to it. */
+  | {
+      readonly kind: 'state';
+      readonly text: string;
+      readonly tone: 'due' | 'wait' | 'done';
+      readonly action?: string;
+    };
 
 export interface AdjustColumn {
   readonly id: string;
@@ -53,6 +60,8 @@ export interface AdjustRow {
   readonly kind: 'kpi' | 'person' | 'actions';
   readonly code: string;
   readonly name: string;
+  /** Drawn instead of the initials of a person. */
+  readonly icon?: ActionIconName;
   /** Null for a row that does not open. */
   readonly open?: boolean | null;
   /** Null for a row without a box. */
@@ -90,6 +99,8 @@ export class AdjustGridComponent extends LocalizedComponent {
   readonly toggleRow = output<string>();
   readonly checkRow = output<string>();
   readonly edit = output<AdjustEdit>();
+  /** The button of a `state` cell; gives the row. */
+  readonly act = output<string>();
 
   /** The buttons of an `actions` row; gets the row. */
   protected readonly actions = contentChild<TemplateRef<{ $implicit: AdjustRow }>>('actions');

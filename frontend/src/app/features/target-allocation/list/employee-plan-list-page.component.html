@@ -47,7 +47,7 @@
                 {{revisionText.banner
                     .replace('{number}', '' + r.number)
                     .replace('{name}', r.name)
-                    .replace('{reason}', r.reason ?? '')}}
+                    .replace('{reason}', reason(r))}}
                 –
                 {{r.status === 'WAITING' ? revisionText.waiting : revisionText.confirmedWaiting}}
               </span>

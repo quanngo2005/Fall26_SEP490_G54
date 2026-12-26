@@ -1017,6 +1017,7 @@ describe('TargetPlanPageComponent', () => {
       number,
       name: `V${number}`,
       status,
+      reasonType: null,
       reason: null,
       appliedAt: status === 'APPLIED' ? '2027-01-05T02:00:00Z' : null,
       appliedByName: null,

@@ -103,6 +103,8 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   private readonly yearCards = viewChild(PlanYearComponent);
   private readonly quarterCards = viewChild(PlanQuarterComponent);
   private readonly monthCards = viewChild(PlanMonthComponent);
+  /** Last step of a version: the button that sends it stands in the heading. */
+  protected readonly review = viewChild(PlanVersionReviewComponent);
 
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
@@ -305,6 +307,15 @@ export class TargetPlanPageComponent extends LocalizedComponent implements OnIni
   private versionFailed(error: HttpErrorResponse): void {
     const body = error.error as ApiResponse<unknown> | null;
     this.store.notify('error', body?.message || this.localization.targetPlan.loadFailed);
+  }
+
+  /** A version that was sent stays on screen with who has to confirm; one already in effect gives way to the plan. */
+  protected onVersionSent(version: PlanVersionDetail): void {
+    if (version.status === 'PENDING_DM') {
+      this.store.openPlanVersion(version);
+    } else {
+      this.closeVersion();
+    }
   }
 
   /** Back to the progress view, reloading the plan (its numbers and versions may have changed). */

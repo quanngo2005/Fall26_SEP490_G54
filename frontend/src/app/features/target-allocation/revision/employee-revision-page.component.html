@@ -26,7 +26,7 @@
             <p class="subtitle">
               {{r.name}}
               @if (r.reason) {
-                · {{text.reason.replace('{reason}', r.reason)}}
+                · {{text.reason.replace('{reason}', reason(r))}}
               }
             </p>
           </div>
@@ -43,6 +43,13 @@
         </p>
         @if (message(); as m) {
           <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+        }
+
+        @if (r.document) {
+          <section class="card">
+            <h2>{{localization.targetPlan.version.document.title}}</h2>
+            <app-version-document [document]="r.document" (fileOpened)="openFile(r)" />
+          </section>
         }
 
         @if (r.changes.length > 0) {
@@ -84,7 +91,7 @@
                 <span class="muted">{{text.unit.replace('{unit}', unitLabel(k.unit))}}</span>
                 <button type="button" class="button button-secondary" (click)="suggest(k)">
                   <app-action-icon name="suggest" />
-                  {{text.suggest}}
+                  {{adds(k) ? text.suggest : text.suggestLevel}}
                 </button>
               </div>
               @for (q of k.quarters; track q.periodId; let i = $index) {
@@ -114,7 +121,7 @@
                           <th scope="row">{{e.code}} · {{e.name}}</th>
                           <td class="num">{{format(e.current[i], k.unit)}}</td>
                           <td class="num">{{format(e.achieved[i], k.unit)}}</td>
-                          <td class="num">{{percent(e.achieved[i], e.current[i])}}</td>
+                          <td class="num">{{percent(k, e.achieved[i], e.current[i])}}</td>
                           <td class="num">
                             <input
                               class="input"
@@ -124,23 +131,29 @@
                               (change)="setValue(k, e.employeeId, i, $any($event.target))"
                             />
                           </td>
-                          <td class="num">{{format(v - e.achieved[i], k.unit)}}</td>
-                          <td class="num">{{percent(e.achieved[i], v)}}</td>
+                          <td class="num">
+                            {{adds(k) ? format(missing(k, e.achieved[i], v), k.unit) : '—'}}
+                          </td>
+                          <td class="num">{{percent(k, e.achieved[i], v)}}</td>
                         </tr>
                       }
                     </tbody>
                     <tfoot>
                       <tr [attr.data-ok]="kt[i].ok">
-                        <th scope="row">{{text.total}}</th>
+                        <th scope="row">{{adds(k) ? text.total : text.level}}</th>
                         <td class="num">{{format(q.oldValue, k.unit)}}</td>
                         <td colspan="2"></td>
                         <td class="num">
                           {{kt[i].ok ? format(kt[i].sum, k.unit) : raw(kt[i].sum, k.unit)}}
                         </td>
                         <td colspan="2">
-                          {{kt[i].ok
-                              ? '✓ ' + text.matched
-                              : '✗ ' + text.mustEqual.replace('{value}', raw(q.newValue, k.unit))}}
+                          @if (adds(k)) {
+                            {{kt[i].ok
+                                ? '✓ ' + text.matched
+                                : '✗ ' + text.mustEqual.replace('{value}', raw(q.newValue, k.unit))}}
+                          } @else {
+                            {{kt[i].ok ? '✓ ' + text.levelMet : '✗ ' + levelText(k)}}
+                          }
                         </td>
                       </tr>
                     </tfoot>

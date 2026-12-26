@@ -1776,6 +1776,9 @@ public partial class AppDbContext : DbContext
                 table.HasCheckConstraint(
                     "ck_target_plan_version_status",
                     "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
+                table.HasCheckConstraint(
+                    "ck_target_plan_version_reason_type",
+                    "reason_type IN ('DOCUMENT', 'STAFFING', 'MARKET', 'CORRECTION', 'OTHER')");
             });
 
             entity.Property(e => e.Id).HasColumnName("id");
@@ -1784,6 +1787,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Number).HasColumnName("number");
             entity.Property(e => e.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
             entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
+            entity.Property(e => e.ReasonType).HasMaxLength(20).HasColumnName("reason_type");
+            entity.Property(e => e.DocumentNumber).HasMaxLength(50).HasColumnName("document_number");
+            entity.Property(e => e.DocumentDate).HasColumnName("document_date");
+            entity.Property(e => e.DocumentFileName).HasMaxLength(255).HasColumnName("document_file_name");
+            entity.Property(e => e.DocumentFilePath).HasMaxLength(255).HasColumnName("document_file_path");
+            entity.Property(e => e.DocumentFileSize).HasColumnName("document_file_size");
             entity.Property(e => e.Status).HasMaxLength(20).IsRequired().HasColumnName("status");
             entity.Property(e => e.AppliedAt).HasColumnName("applied_at");
             entity.Property(e => e.AppliedBy).HasColumnName("applied_by");
@@ -1958,6 +1967,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.EmployeeId).HasColumnName("employee_id");
             entity.Property(e => e.EvaluationPeriodId).HasColumnName("evaluation_period_id");
             entity.Property(e => e.TargetValue).HasPrecision(18, 4).HasColumnName("target_value");
+            entity.Property(e => e.CurrentValue).HasPrecision(18, 4).HasColumnName("current_value");
 
             entity.HasIndex(
                     e => new { e.VersionId, e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId },

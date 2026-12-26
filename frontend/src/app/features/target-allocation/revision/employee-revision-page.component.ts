@@ -9,6 +9,7 @@ import { EmployeeService } from '../../../core/employee.service';
 import { EmployeeRevision, EmployeeRevisionKpi } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
+import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import {
   fromInput,
@@ -18,17 +19,24 @@ import {
   toShown,
   unitName,
 } from '../../target-setup/plan/plan-number';
+import { isEasier } from '../../target-setup/adjust/outlook';
+import { isAdditive, percentOf } from '../../target-setup/plan/progress/plan-forecast';
+import {
+  openDocument,
+  VersionDocumentComponent,
+} from '../../target-setup/plan/version-document.component';
+import { reasonText } from '../../target-setup/plan/version-reason';
 
 /**
  * DM re-split of a BM version waiting for the department (`/target-allocation/:year/revision`, contract "Employee
- * plan: re-split a BM version"): the department's changed numbers, then for each cumulative KPI the employees ×
- * changed quarters with current, achieved, % and the new number (prefilled in proportion to the current targets).
- * Every column must add up to the BM's new number before Confirm; the version takes effect once every changed
- * department confirmed. Money is shown in triệu đ.
+ * plan: re-split a BM version"): why the version is made, the department's changed numbers, then for each KPI the
+ * employees × changed quarters with current, achieved, % and the new number (prefilled from the current targets). A
+ * cumulative KPI must add up to the BM's new number before Confirm, an average or ratio must not be easier than it for
+ * anybody; the version takes effect once every changed department confirmed. Money is shown in triệu đ.
  */
 @Component({
   selector: 'app-employee-revision-page',
-  imports: [HeaderComponent, SidebarComponent, ActionIconComponent],
+  imports: [HeaderComponent, SidebarComponent, ActionIconComponent, VersionDocumentComponent],
   templateUrl: './employee-revision-page.component.html',
   styleUrls: [
     '../../../shared/ui/ui-controls.scss',
@@ -39,6 +47,7 @@ import {
 })
 export class EmployeeRevisionPageComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(EmployeePlanService);
+  private readonly planApi = inject(TargetPlanService);
   private readonly employeeApi = inject(EmployeeService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -54,13 +63,21 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
   protected readonly values = signal<Record<string, number[]>>({});
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
-  /** Per KPI and changed quarter: the typed total and whether it matches the new number. */
+  /** Per KPI and changed quarter: the typed total (the department's level where nothing adds up) and whether it fits. */
   protected readonly totals = computed(() => {
     const values = this.values();
     return Object.fromEntries(
       (this.revision()?.kpis ?? []).map((k) => [
         k.kpiId,
         k.quarters.map((q, i) => {
+          if (!this.adds(k)) {
+            const easier = k.employees.some((e) => {
+              const value = values[this.key(k.kpiId, e.employeeId)]?.[i] ?? 0;
+              const kept = value === e.current[i] && isEasier(k.direction, value, q.oldValue);
+              return !kept && isEasier(k.direction, value, q.newValue);
+            });
+            return { sum: q.newValue, ok: !easier };
+          }
           const sum = k.employees.reduce(
             (s, e) => s + (values[this.key(k.kpiId, e.employeeId)]?.[i] ?? 0),
             0,
@@ -123,8 +140,39 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
     return unitName(unit, 'trieu', this.localization.targetPlan);
   }
 
-  protected percent(achieved: number, target: number): string {
-    return percentText(target > 0 ? (achieved / target) * 100 : null);
+  protected percent(kpi: EmployeeRevisionKpi, achieved: number | null, target: number): string {
+    return percentText(achieved === null ? null : percentOf(kpi.direction, target, achieved));
+  }
+
+  protected missing(kpi: EmployeeRevisionKpi, achieved: number | null, target: number): number {
+    return kpi.direction === 'LOWER_BETTER' ? 0 : Math.max(0, target - (achieved ?? 0));
+  }
+
+  protected adds(kpi: EmployeeRevisionKpi): boolean {
+    return isAdditive(kpi);
+  }
+
+  protected levelText(kpi: EmployeeRevisionKpi): string {
+    const { notLower, notHigher } = this.localization.employeePlan.revision;
+    return kpi.direction === 'LOWER_BETTER' ? notHigher : notLower;
+  }
+
+  protected reason(revision: EmployeeRevision): string {
+    return reasonText(revision, this.localization.targetPlan.version.reasons);
+  }
+
+  protected openFile(revision: EmployeeRevision): void {
+    this.planApi
+      .versionDocument(revision.versionId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (file) => openDocument(file, revision.document?.fileName ?? ''),
+        error: () =>
+          this.message.set({
+            kind: 'error',
+            text: this.localization.targetPlan.version.document.openFailed,
+          }),
+      });
   }
 
   protected period(code: string): string {
@@ -152,7 +200,7 @@ export class EmployeeRevisionPageComponent extends LocalizedComponent implements
     });
   }
 
-  /** Back to the suggestion: the new number split in proportion to the current targets. */
+  /** Back to the suggestion: the new number split in proportion to the current targets, or the department's level. */
   protected suggest(kpi: EmployeeRevisionKpi): void {
     this.values.update((all) => ({
       ...all,

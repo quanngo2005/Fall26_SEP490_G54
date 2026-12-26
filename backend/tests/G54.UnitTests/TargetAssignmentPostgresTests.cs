@@ -387,12 +387,16 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await setup.PublishAsync(branchYear.Id, _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
 
-        var versions = new TargetPlanVersionService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var versions = new TargetPlanVersionService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new MemoryStorageService());
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(_branchId, 2031, "Tăng T1"), _adminAccount, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
             [new TargetPlanVersionCellInput(_kpiId, _deptA, "MONTH", 1, 44m)]), _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
-        var applied = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Đẩy tháng 1"), _adminAccount, CancellationToken.None);
+        await versions.ApplyAsync(
+            draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Đẩy tháng 1", "12/QĐ", new DateOnly(2026, 11, 18)), _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var applied = await versions.ConfirmRevisionAsync(new ConfirmEmployeeRevisionRequest(_deptA, draft.Id, []), _adminAccount, CancellationToken.None);
+        Assert.Equal(("CORRECTION", "12/QĐ", new DateOnly(2026, 11, 18)), (applied.ReasonType, applied.Document!.Number, applied.Document.Date!.Value));
         db.ChangeTracker.Clear();
 
         Assert.Equal("APPLIED", applied.Status);
@@ -521,12 +525,12 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var versions = new TargetPlanVersionService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService());
+        var versions = new TargetPlanVersionService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new MemoryStorageService());
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(_branchId, 2032, "Tăng T1"), _adminAccount, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
             [new TargetPlanVersionCellInput(_kpiId, _deptA, "MONTH", 1, 44m)]), _adminAccount, CancellationToken.None);
         db.ChangeTracker.Clear();
-        var pending = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Đẩy tháng 1"), _adminAccount, CancellationToken.None);
+        var pending = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Đẩy tháng 1"), _adminAccount, CancellationToken.None);
         Assert.Equal("PENDING_DM", pending.Status);
         db.ChangeTracker.Clear();
 

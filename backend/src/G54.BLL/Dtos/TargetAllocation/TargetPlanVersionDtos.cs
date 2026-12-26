@@ -1,3 +1,5 @@
+using G54.DAL.Entities;
+
 namespace G54.BLL.Dtos.TargetAllocation;
 
 // =========================================================================
@@ -29,9 +31,19 @@ public sealed record TargetPlanVersionKpiDto(
 
 /// <summary>
 /// A department of the version: <c>Changed</c> when any of its numbers differs from the version in effect;
-/// <c>Status</c> is UNCHANGED, WAITING_DM (its employees hold targets, the DM must confirm) or CONFIRMED.
+/// <c>Status</c> is UNCHANGED, WAITING_DM (its manager must confirm) or CONFIRMED.
 /// </summary>
 public sealed record TargetPlanVersionDepartmentDto(Guid DepartmentId, string Name, bool Changed, bool HasEmployeeTargets, string Status);
+
+/// <summary>The issued document behind a version, every part optional; the file is read from <c>.../{id}/document</c>.</summary>
+public sealed record TargetPlanVersionDocumentDto(string? Number, DateOnly? Date, string? FileName, long? FileSize)
+{
+    /// <summary>Null when nothing was given.</summary>
+    public static TargetPlanVersionDocumentDto? Of(TargetPlanVersion version) =>
+        version is { DocumentNumber: null, DocumentDate: null, DocumentFileName: null }
+            ? null
+            : new TargetPlanVersionDocumentDto(version.DocumentNumber, version.DocumentDate, version.DocumentFileName, version.DocumentFileSize);
+}
 
 public sealed record TargetPlanVersionDetailDto(
     Guid Id,
@@ -47,6 +59,16 @@ public sealed record TargetPlanVersionDetailDto(
 {
     /// <summary>A branch-year row of the plan, for the "remind the manager" call (<c>POST /{branchYearId}/departments/{id}/remind</c>).</summary>
     public Guid? BranchYearId { get; init; }
+
+    /// <summary>BRANCH, DEPARTMENTS or PERIODS: what the numbers change (null without a change).</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The reasons that can be given for this <see cref="Kind"/>.</summary>
+    public IReadOnlyList<string> Reasons { get; init; } = [];
+
+    public string? ReasonType { get; init; }
+
+    public TargetPlanVersionDocumentDto? Document { get; init; }
 }
 
 /// <summary>One edited number: the branch when <c>DepartmentId</c> is null; <c>PeriodType</c> YEAR, QUARTER or MONTH.</summary>
@@ -56,7 +78,7 @@ public sealed record TargetPlanVersionCellInput(Guid KpiId, Guid? DepartmentId, 
 public sealed record SaveTargetPlanVersionCellsRequest(IReadOnlyList<TargetPlanVersionCellInput> Cells);
 
 /// <summary><c>POST /target-assignments/year-plan/versions/{id}/apply</c>.</summary>
-public sealed record ApplyTargetPlanVersionRequest(string? Reason);
+public sealed record ApplyTargetPlanVersionRequest(string? ReasonType, string? Reason, string? DocumentNumber = null, DateOnly? DocumentDate = null);
 
 /// <summary>A changed number of the version: the branch when <c>DepartmentId</c> is null.</summary>
 public sealed record TargetPlanVersionChangeDto(
@@ -71,7 +93,8 @@ public sealed record TargetPlanVersionChangeDto(
 
 /// <summary>
 /// The estimated effect on one employee's target of a changed department period: the new value splits the
-/// department's new number in proportion to the employees' current ones. <c>Actual</c> is what was achieved so far.
+/// department's new number in proportion to the employees' current ones (an average or ratio follows the department's
+/// level). <c>Actual</c> is what was achieved so far, 0 for an average or ratio.
 /// </summary>
 public sealed record TargetPlanVersionEmployeeImpactDto(
     Guid EmployeeId,

@@ -138,3 +138,47 @@ td app-action-icon {
   margin-left: 5px;
   vertical-align: -3px;
 }
+td .state {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #e6eefd;
+  color: #1d4ed8;
+  font-weight: 700;
+  line-height: 22px;
+  &[data-tone='wait'] {
+    background: #fdeee2;
+    color: #b45309;
+  }
+  &[data-tone='done'] {
+    background: #e0f3ec;
+    color: #047857;
+  }
+  app-action-icon {
+    --action-tone: currentColor;
+    margin: 0;
+  }
+}
+td .act {
+  display: inline-flex;
+  margin-left: 4px;
+  padding: 2px;
+  vertical-align: middle;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+  app-action-icon {
+    --action-tone: #c2700a;
+    margin: 0;
+  }
+  &:hover {
+    background: #e8edf5;
+  }
+  &:focus-visible {
+    outline: 2px solid #2563eb;
+  }
+}

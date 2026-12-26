@@ -15,9 +15,17 @@
             {{t.list.title}}
           </button>
           <span aria-hidden="true">/</span>
-          <h1 aria-current="page" [attr.aria-label]="title()">{{yearParam()}}</h1>
-          @if (hasPlan()) {
-            <span class="draft" [attr.data-status]="store.plan()?.status">{{store.isPublished() ? t.published : t.draft}}</span>
+          @if (store.versionDetail(); as v) {
+            <button type="button" class="crumb" (click)="closeVersion()">{{yearParam()}}</button>
+            <span aria-hidden="true">/</span>
+            <h1 aria-current="page">{{v.name}}</h1>
+            <span class="applied">{{t.version.open.replace('{n}', '' + v.number)}}</span>
+            <span class="draft badge" [attr.data-status]="v.status">{{t.list.versionStatus[v.status]}}</span>
+          } @else {
+            <h1 aria-current="page" [attr.aria-label]="title()">{{yearParam()}}</h1>
+            @if (hasPlan()) {
+              <span class="draft" [attr.data-status]="store.plan()?.status">{{store.isPublished() ? t.published : t.draft}}</span>
+            }
           }
           @if (!showsSteps() && appliedVersion(); as v) {
             <span class="applied">
@@ -32,6 +40,18 @@
         </nav>
         @if (hasPlan()) {
           <div class="heading-row">
+            @if (store.versionDetail(); as v) {
+              <button type="button" class="tb" (click)="closeVersion()">
+                <app-action-icon name="close" />
+                {{t.version.close}}
+              </button>
+              @if (v.status === 'DRAFT' || v.status === 'PENDING_DM') {
+                <button type="button" class="tb" (click)="discardVersion()">
+                  <app-action-icon name="delete" />
+                  {{v.status === 'DRAFT' ? t.version.discard : t.version.cancel}}
+                </button>
+              }
+            }
             @if (store.isPublished() && !store.isVersion()) {
               <div class="segments" role="radiogroup" [attr.aria-label]="t.progress.title">
                 @for (v of modes; track v) {
@@ -147,9 +167,11 @@
                   </button>
                 }
                 @case ('quarter') {
-                  <button type="button" class="tb" (click)="goTo('year')">
-                    <app-action-icon name="calendar" /> {{t.backYear}}
-                  </button>
+                  @if (!store.isVersion()) {
+                    <button type="button" class="tb" (click)="goTo('year')">
+                      <app-action-icon name="calendar" /> {{t.backYear}}
+                    </button>
+                  }
                   <button
                     type="button"
                     class="button button-primary"
@@ -161,10 +183,12 @@
                   </button>
                 }
                 @case ('month') {
-                  <button type="button" class="tb" (click)="goTo('quarter')">
-                    <app-action-icon name="calendar" />
-                    {{t.backQuarter}}
-                  </button>
+                  @if (!store.isVersion()) {
+                    <button type="button" class="tb" (click)="goTo('quarter')">
+                      <app-action-icon name="calendar" />
+                      {{t.backQuarter}}
+                    </button>
+                  }
                   <button
                     type="button"
                     class="button button-primary"
@@ -176,10 +200,25 @@
                   </button>
                 }
                 @case ('publish') {
-                  <button type="button" class="tb" (click)="goTo('month')">
-                    <app-action-icon name="calendar" />
-                    {{t.backMonth}}
-                  </button>
+                  @if (!store.isVersion()) {
+                    <button type="button" class="tb" (click)="goTo('month')">
+                      <app-action-icon name="calendar" />
+                      {{t.backMonth}}
+                    </button>
+                  }
+                  @if (store.isVersion() && store.isDraft()) {
+                    <button
+                      type="button"
+                      class="button button-primary"
+                      [disabled]="
+                        !review()?.hasChanges() || review()?.busy() || store.hasMonthDrafts()
+                      "
+                      (click)="review()?.apply()"
+                    >
+                      <app-action-icon name="send" />
+                      {{t.version.apply}}
+                    </button>
+                  }
                   @if (store.canShape()) {
                     <button
                       type="button"
@@ -228,32 +267,6 @@
       ) {
         <app-plan-progress [plan]="store.plan()!" />
       } @else {
-        @if (store.versionDetail(); as v) {
-          @let vt = t.version;
-          <section class="version-bar" [attr.aria-label]="vt.title">
-            <div>
-              <h2>
-                {{vt.heading.replace('{n}', '' + v.number).replace('{name}', v.name)}}
-                <span class="draft">{{t.list.versionStatus[v.status]}}</span>
-              </h2>
-              @if (v.reason) {
-                <p class="muted">{{vt.reasonLabel}}: {{v.reason}}</p>
-              }
-            </div>
-            <div class="version-actions">
-              @if (v.status === 'DRAFT' || v.status === 'PENDING_DM') {
-                <button type="button" class="button button-secondary" (click)="discardVersion()">
-                  <app-action-icon name="delete" />
-                  {{v.status === 'DRAFT' ? vt.discard : vt.cancel}}
-                </button>
-              }
-              <button type="button" class="button button-secondary" (click)="closeVersion()">
-                <app-action-icon name="close" />
-                {{vt.close}}
-              </button>
-            </div>
-          </section>
-        }
         <nav class="steps" [attr.aria-label]="t.stepsAria">
           @for (s of stepIds; track s; let i = $index) {
             @let done =
@@ -565,7 +578,7 @@
           }
           @case ('publish') {
             @if (store.isVersion()) {
-              <app-plan-version-review (applied)="closeVersion()" />
+              <app-plan-version-review (applied)="onVersionSent($event)" />
             } @else if (setup(); as state) {
               <app-publish-step
                 [year]="store.year()"

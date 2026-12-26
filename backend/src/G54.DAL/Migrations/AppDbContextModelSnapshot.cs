@@ -3588,6 +3588,29 @@ namespace G54.DAL.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<DateOnly?>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<string>("DocumentFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("document_file_name");
+
+                    b.Property<string>("DocumentFilePath")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("document_file_path");
+
+                    b.Property<long?>("DocumentFileSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("document_file_size");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("document_number");
+
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3608,6 +3631,11 @@ namespace G54.DAL.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("reason");
+
+                    b.Property<string>("ReasonType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("reason_type");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -3636,6 +3664,8 @@ namespace G54.DAL.Migrations
                     b.ToTable("target_plan_version", null, t =>
                         {
                             t.HasCheckConstraint("ck_target_plan_version_number", "number >= 1");
+
+                            t.HasCheckConstraint("ck_target_plan_version_reason_type", "reason_type IN ('DOCUMENT', 'STAFFING', 'MARKET', 'CORRECTION', 'OTHER')");
 
                             t.HasCheckConstraint("ck_target_plan_version_status", "status IN ('DRAFT', 'PENDING_DM', 'APPLIED', 'SUPERSEDED')");
 
@@ -3692,6 +3722,11 @@ namespace G54.DAL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<decimal?>("CurrentValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("current_value");
 
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid")

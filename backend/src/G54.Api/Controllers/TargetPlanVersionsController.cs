@@ -5,6 +5,7 @@ using G54.BLL.Common.Models;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.BLL.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace G54.Api.Controllers;
 
@@ -54,6 +55,45 @@ public sealed class TargetPlanVersionsController(ITargetPlanVersionService versi
     {
         var result = await versions.SaveCellsAsync(versionId, request, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse<TargetPlanVersionDetailDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Puts the file of the issued document (<c>file</c>) on a draft, in place of the one it had.</summary>
+    [HttpPut("{versionId:guid}/document")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType<ApiResponse<TargetPlanVersionDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<TargetPlanVersionDetailDto>>> SaveDocument(
+        Guid versionId, IFormFile? file, CancellationToken cancellationToken)
+    {
+        var result = await versions.SaveDocumentAsync(versionId, file, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<TargetPlanVersionDetailDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    [HttpDelete("{versionId:guid}/document")]
+    [ProducesResponseType<ApiResponse<TargetPlanVersionDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<TargetPlanVersionDetailDto>>> DeleteDocument(Guid versionId, CancellationToken cancellationToken)
+    {
+        var result = await versions.DeleteDocumentAsync(versionId, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<TargetPlanVersionDetailDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>The file itself: inline for a PDF or an image, a download for an Office file.</summary>
+    [HttpGet("{versionId:guid}/document")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetDocument(Guid versionId, CancellationToken cancellationToken)
+    {
+        var file = await versions.OpenDocumentAsync(versionId, User.GetRequiredUserId(), cancellationToken);
+        Response.Headers.CacheControl = "private, no-store";
+        // an inline document can never run script in the API origin
+        Response.Headers.ContentSecurityPolicy = "sandbox";
+        var disposition = new ContentDispositionHeaderValue(file.CanPreview ? "inline" : "attachment");
+        disposition.SetHttpFileName(file.FileName);
+        Response.Headers.ContentDisposition = disposition.ToString();
+        return File(file.Content, file.ContentType, enableRangeProcessing: true);
     }
 
     [HttpDelete("{versionId:guid}")]

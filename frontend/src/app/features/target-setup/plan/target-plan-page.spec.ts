@@ -11,12 +11,49 @@ import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { TargetPlanPageComponent } from './target-plan-page.component';
 
+const numbers = (year: number) => ({
+  year: { value: year, source: 'USER' },
+  quarters: [0, 1, 2, 3].map(() => ({ value: year / 4, source: 'USER' })),
+  months: [],
+  history: [],
+  progress: null,
+});
+const versionRow = (departmentId: string | null, from: number, to: number) => ({
+  departmentId,
+  year: { value: from * 3 + to, applied: from * 4, editable: true },
+  quarters: [from, from, from, to].map((value, i) => ({
+    value,
+    applied: from,
+    editable: i === 3,
+  })),
+  months: [],
+});
+
 const plan = {
   branchId: 'br1',
   year: 2026,
   status: 'ACTIVE',
-  departments: [],
-  kpis: [],
+  departments: ['PGD A', 'PGD B'].map((id) => ({ id, code: id, name: id })),
+  kpis: [
+    {
+      kpiId: 'k',
+      code: 'KPI_ACC',
+      name: 'Tài khoản mở mới',
+      unit: 'tài khoản',
+      aggregationType: 'SUM',
+      direction: 'HIGHER_BETTER',
+      groupName: 'Kinh doanh',
+      status: 'ACTIVE',
+      ...numbers(200),
+      departments: ['PGD A', 'PGD B'].map((departmentId) => ({
+        departmentId,
+        eligible: true,
+        headcount: 3,
+        deptYearId: departmentId,
+        ...numbers(100),
+      })),
+    },
+  ],
   catalog: [],
   periods: [],
   versions: [{ id: 'v2', number: 2, name: 'Dời Q4', status: 'PENDING_DM', appliedAt: null }],
@@ -28,11 +65,25 @@ const version = (status: string, waiting: string[]): PlanVersionDetail =>
     number: 2,
     name: 'Dời Q4',
     status,
-    reason: 'Dời',
+    kind: 'DEPARTMENTS',
+    reasons: ['STAFFING', 'MARKET', 'CORRECTION', 'OTHER'],
+    reasonType: status === 'DRAFT' ? null : 'STAFFING',
+    reason: status === 'DRAFT' ? null : 'Dời',
+    document: null,
     branchId: 'br1',
     year: 2026,
     periods: [],
-    kpis: [],
+    kpis: [
+      {
+        kpiId: 'k',
+        code: 'KPI_ACC',
+        name: 'Tài khoản mở mới',
+        unit: 'tài khoản',
+        aggregationType: 'SUM',
+        branch: versionRow(null, 50, 50),
+        departments: [versionRow('PGD A', 25, 21), versionRow('PGD B', 25, 29)],
+      },
+    ],
     departments: ['PGD A', 'PGD B'].map((name) => ({
       departmentId: name,
       name,
@@ -58,7 +109,10 @@ describe('TargetPlanPageComponent, live answers of the departments', () => {
       'listDrafts',
       'createVersion',
       'deleteVersion',
+      'versionImpact',
+      'applyVersion',
     ]);
+    api.versionImpact.and.returnValue(of({ departments: [], employees: [] }));
     api.get.and.returnValue(of(plan));
     api.listDrafts.and.returnValue(of([]));
     api.employees.and.returnValue(of([]));
@@ -102,16 +156,42 @@ describe('TargetPlanPageComponent, live answers of the departments', () => {
     detect();
   }
 
-  it('keeps only the departments that still have to answer', () => {
+  it('shows each department that answers as confirmed', () => {
+    const states = () =>
+      [...page.querySelectorAll('.state')].map((s) => s.textContent?.trim().replace(/\s+/g, ' '));
     openWaitingVersion();
-    expect(page.textContent).toContain('PGD A');
+    expect(states()).toEqual(['Chờ xác nhận', 'Chờ xác nhận']);
 
     api.getVersion.and.returnValue(of(version('PENDING_DM', ['PGD B'])));
     targetChanges.next();
     detect();
 
-    expect(page.textContent).not.toContain('PGD A');
-    expect(page.textContent).toContain('PGD B');
+    expect(states()).toEqual(['Đã xác nhận', 'Chờ xác nhận']);
+    expect(page.querySelector('.cards')?.textContent).toContain('1/2');
+  });
+
+  it('names the version in the heading and sends a draft from there', () => {
+    api.getVersion.and.returnValue(of(version('DRAFT', ['PGD A', 'PGD B'])));
+    page.querySelector<HTMLButtonElement>('.heading-row .button-primary')!.click();
+    detect();
+    expect(page.querySelector('h1')?.textContent).toBe('Dời Q4');
+    expect(page.querySelector('.breadcrumb')?.textContent).toContain('Phiên bản #2');
+    expect(buttonNamed('Xoá bản nháp')).toBeDefined();
+
+    page.querySelectorAll<HTMLButtonElement>('.step')[3].click();
+    detect();
+    // one blue button on the screen, and it is this one
+    expect(page.querySelectorAll('.button-primary').length).toBe(1);
+    const send = buttonNamed('Áp dụng phiên bản');
+    expect(send.disabled).toBeFalse();
+    send.click();
+    detect();
+    expect(api.applyVersion).not.toHaveBeenCalled();
+    expect(page.querySelector('.box .message')?.textContent).toContain('Chọn lý do');
+
+    page.querySelectorAll<HTMLButtonElement>('.breadcrumb .crumb')[1].click();
+    detect();
+    expect(page.querySelector('app-plan-progress')).not.toBeNull();
   });
 
   it('goes back to the published plan once the version is in effect', () => {

@@ -52,7 +52,7 @@ public sealed partial class EmployeePlanService(
             .ToDictionaryAsync(g => g.Year, cancellationToken);
         var revisions = await db.TargetPlanVersionDepartments.AsNoTracking()
             .Where(d => d.DepartmentId == departmentId && d.Version.Status == TargetPlanVersionStatuses.PendingDm && !d.Version.IsDeleted)
-            .Select(d => new { d.Version.Year, Dto = new EmployeePlanRevisionSummaryDto(d.VersionId, d.Version.Number, d.Version.Name, d.Version.Reason, d.Status) })
+            .Select(d => new { d.Version.Year, Dto = new EmployeePlanRevisionSummaryDto(d.VersionId, d.Version.Number, d.Version.Name, d.Version.ReasonType, d.Version.Reason, d.Status) })
             .ToDictionaryAsync(d => d.Year, d => d.Dto, cancellationToken);
 
         var result = new List<EmployeePlanSummaryDto>();

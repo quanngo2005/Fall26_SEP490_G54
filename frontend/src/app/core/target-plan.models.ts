@@ -33,12 +33,27 @@ export interface PlanPeriod {
   locked: boolean;
 }
 
+/** What a version changes: the branch number, the share of the departments, or the share of the periods. */
+export type VersionKind = 'BRANCH' | 'DEPARTMENTS' | 'PERIODS';
+export type VersionReason = 'DOCUMENT' | 'STAFFING' | 'MARKET' | 'CORRECTION' | 'OTHER';
+
+/** The issued document behind a version; every part is optional. */
+export interface VersionDocument {
+  number: string | null;
+  /** `yyyy-MM-dd`. */
+  date: string | null;
+  fileName: string | null;
+  /** Bytes. */
+  fileSize: number | null;
+}
+
 /** A published version of the year plan. */
 export interface PlanVersion {
   id: string;
   number: number;
   name: string;
   status: 'DRAFT' | 'PENDING_DM' | 'APPLIED' | 'SUPERSEDED';
+  reasonType: VersionReason | null;
   reason: string | null;
   appliedAt: string | null;
   appliedByName: string | null;
@@ -268,7 +283,13 @@ export interface PlanVersionDetail {
   number: number;
   name: string;
   status: PlanVersion['status'];
+  /** Null while no number differs from the plan in effect. */
+  kind: VersionKind | null;
+  /** The reasons this kind of change allows. */
+  reasons: VersionReason[];
+  reasonType: VersionReason | null;
   reason: string | null;
+  document: VersionDocument | null;
   branchId: string;
   year: number;
   branchYearId: string | null;
@@ -283,6 +304,14 @@ export interface VersionCellInput {
   periodType: 'YEAR' | 'QUARTER' | 'MONTH';
   index: number;
   value: number;
+}
+
+/** `POST year-plan/versions/{id}/apply`. */
+export interface ApplyVersionInput {
+  reasonType: VersionReason;
+  reason: string;
+  documentNumber: string | null;
+  documentDate: string | null;
 }
 
 export interface VersionChange {

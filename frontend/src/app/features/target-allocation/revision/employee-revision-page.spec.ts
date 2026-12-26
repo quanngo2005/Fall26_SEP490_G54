@@ -8,6 +8,7 @@ import { EmployeeService } from '../../../core/employee.service';
 import { EmployeeRevision } from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { I18nService } from '../../../core/i18n/i18n.service';
+import { TargetPlanService } from '../../../core/target-plan.service';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { EmployeeRevisionPageComponent } from './employee-revision-page.component';
 
@@ -20,7 +21,9 @@ const revision = (overrides: Partial<EmployeeRevision> = {}): EmployeeRevision =
   versionId: 'v3',
   number: 3,
   name: 'Dời Q4',
+  reasonType: 'MARKET',
   reason: 'Thị trường chậm',
+  document: null,
   status: 'WAITING',
   confirmedAt: null,
   departmentCount: 2,
@@ -49,6 +52,8 @@ const revision = (overrides: Partial<EmployeeRevision> = {}): EmployeeRevision =
       code: 'KPI_CARD',
       name: 'Mở thẻ',
       unit: 'thẻ',
+      aggregationType: 'SUM',
+      direction: 'HIGHER_BETTER',
       quarters: [{ periodId: 'q4', code: '2026-Q4', index: 4, oldValue: 290, newValue: 270 }],
       employees: [
         {
@@ -77,6 +82,7 @@ const revision = (overrides: Partial<EmployeeRevision> = {}): EmployeeRevision =
 
 describe('EmployeeRevisionPageComponent', () => {
   let api: jasmine.SpyObj<EmployeePlanService>;
+  let plans: jasmine.SpyObj<TargetPlanService>;
   let navigate: jasmine.Spy;
   let fixture: ComponentFixture<EmployeeRevisionPageComponent>;
   let page: HTMLElement;
@@ -94,6 +100,7 @@ describe('EmployeeRevisionPageComponent', () => {
     api.getRevision.and.returnValue(
       initial instanceof Error ? throwError(() => initial) : of(initial),
     );
+    plans = jasmine.createSpyObj<TargetPlanService>('TargetPlanService', ['versionDocument']);
     const employees = jasmine.createSpyObj<EmployeeService>('EmployeeService', ['me']);
     employees.me.and.returnValue(
       of({ departmentId: 'd1', departmentName: 'Phòng A' } as EmployeeDetail),
@@ -102,6 +109,7 @@ describe('EmployeeRevisionPageComponent', () => {
       providers: [
         { provide: EmployeePlanService, useValue: api },
         { provide: EmployeeService, useValue: employees },
+        { provide: TargetPlanService, useValue: plans },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { paramMap: convertToParamMap({ year: '2026' }) } },
@@ -121,8 +129,8 @@ describe('EmployeeRevisionPageComponent', () => {
   it('shows the changed numbers and prefills the suggestion that adds up', () => {
     create(revision());
     expect(api.getRevision).toHaveBeenCalledWith('d1', 2026);
-    expect(page.querySelector('h1')?.textContent).toContain('Chia lại theo phiên bản #3 · 2026');
-    expect(page.textContent).toContain('Lý do: Thị trường chậm');
+    expect(page.querySelector('h1')?.textContent).toContain('Xác nhận phiên bản #3 · 2026');
+    expect(page.textContent).toContain('Lý do: Thị trường thay đổi · Thị trường chậm');
     expect(page.textContent).toContain('0/2 phòng đã xác nhận');
     expect(page.textContent).toContain('KPI_CSAT');
     const inputs = page.querySelectorAll<HTMLInputElement>('td input');
@@ -198,6 +206,75 @@ describe('EmployeeRevisionPageComponent', () => {
     expect(page.querySelector('td input')).toBeNull();
   });
 
+  it('keeps everyone at the department level of a ratio, except who the branch manager let off', () => {
+    const employee = (id: string, current: number, suggested: number) => ({
+      employeeId: id,
+      code: id,
+      name: `Tên ${id}`,
+      current: [current],
+      achieved: [id === 'e1' ? 88.2 : null],
+      suggested: [suggested],
+      confirmed: null,
+    });
+    create(
+      revision({
+        kpis: [
+          {
+            kpiId: 'k4',
+            code: 'KPI_DOC',
+            name: 'Hồ sơ đúng quy trình',
+            unit: '%',
+            aggregationType: 'RATIO',
+            direction: 'HIGHER_BETTER',
+            quarters: [{ periodId: 'q4', code: '2026-Q4', index: 4, oldValue: 98, newValue: 99 }],
+            employees: [employee('e1', 98, 99), employee('e2', 95, 95)],
+          },
+        ],
+      }),
+    );
+    // e2 already had less than the department before this version
+    expect(page.textContent).toContain('✓ Khớp chỉ tiêu phòng');
+    expect(buttonWith('Xác nhận').disabled).toBeFalse();
+    expect(page.querySelector('tbody td.num + td.num + td.num')?.textContent).toContain('90%');
+
+    const input = page.querySelector<HTMLInputElement>('td input')!;
+    input.value = '97';
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(page.textContent).toContain('✗ Có nhân viên thấp hơn chỉ tiêu phòng');
+    expect(buttonWith('Xác nhận').disabled).toBeTrue();
+
+    buttonWith('Theo chỉ tiêu phòng').click();
+    fixture.detectChanges();
+    expect(buttonWith('Xác nhận').disabled).toBeFalse();
+  });
+
+  it('shows the document behind the version and opens its file', () => {
+    create(
+      revision({
+        document: {
+          number: '1287/QĐ',
+          date: '2026-11-18',
+          fileName: 'QD-1287.pdf',
+          fileSize: 253_952,
+        },
+      }),
+    );
+    expect(page.textContent).toContain('1287/QĐ');
+    expect(page.textContent).toContain('18/11/2026');
+    expect(page.textContent).toContain('248 KB');
+    const open = spyOn(window, 'open');
+    plans.versionDocument.and.returnValue(of(new Blob(['x'], { type: 'application/pdf' })));
+    page.querySelector<HTMLButtonElement>('[title="Xem file"]')!.click();
+    expect(plans.versionDocument).toHaveBeenCalledOnceWith('v3');
+    expect(open).toHaveBeenCalled();
+
+    plans.versionDocument.and.returnValue(throwError(() => new Error('down')));
+    page.querySelector<HTMLButtonElement>('[title="Xem file"]')!.click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Không mở được file.');
+  });
+
   it('shows the server error and a back link when nothing waits', () => {
     create(revision());
     api.confirmRevision.and.returnValue(
@@ -212,7 +289,7 @@ describe('EmployeeRevisionPageComponent', () => {
 
     TestBed.resetTestingModule();
     create(null);
-    expect(page.textContent).toContain('Không có phiên bản nào đang chờ phòng chia lại.');
+    expect(page.textContent).toContain('Không có phiên bản nào đang chờ phòng xác nhận.');
     buttonWith('Danh sách năm').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation']);
   });
@@ -220,7 +297,7 @@ describe('EmployeeRevisionPageComponent', () => {
   it('offers a retry when the version cannot be loaded', () => {
     create(new Error('down'));
     expect(page.textContent).toContain('Không tải được phiên bản.');
-    // an average money KPI is not split, but its change is still shown in triệu
+    // nobody holds the KPI, but its change is still shown in triệu
     const balance = {
       kpiId: 'k3',
       kpiCode: 'KPI_AVG_BAL',
@@ -232,7 +309,7 @@ describe('EmployeeRevisionPageComponent', () => {
     api.getRevision.and.returnValue(of(revision({ kpis: [], changes: [balance] })));
     buttonWith('Thử lại').click();
     fixture.detectChanges();
-    expect(page.textContent).toContain('Không có KPI cộng dồn cần chia lại');
+    expect(page.textContent).toContain('Không có chỉ tiêu nhân viên nào phải chia lại');
     expect(page.textContent).toContain('25.000');
     expect(page.textContent).toContain('24.500');
     expect(page.textContent).not.toContain('25.000.000.000');

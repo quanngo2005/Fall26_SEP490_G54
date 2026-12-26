@@ -69,7 +69,7 @@ public sealed partial class TargetSetupServiceTests
         Assert.Equal(dept.Months.Skip(9).Sum(m => m.Value), dept.Quarters[3].Value);
         Assert.Equal(1100m, kpi.Branch.Year.Value);
         Assert.Equal(kpi.Departments.Sum(d => d.Months[11].Value), kpi.Branch.Months[11].Value);
-        Assert.Equal("CONFIRMED", edited.Departments.Single(d => d.DepartmentId == deptA).Status);
+        Assert.Equal("WAITING_DM", edited.Departments.Single(d => d.DepartmentId == deptA).Status);
         Assert.Equal("UNCHANGED", edited.Departments.Single(d => d.DepartmentId == deptB).Status);
     }
 
@@ -93,7 +93,7 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
-    public async Task Apply_WithoutEmployeeTargets_WritesTheNewNumbersAndSupersedesTheOldVersion()
+    public async Task Apply_WithoutEmployeeTargets_TheManagerConfirmsTheNumbers_AndTheOldVersionIsSuperseded()
     {
         var f = await CreateAsync();
         var (year, _, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
@@ -106,9 +106,11 @@ public sealed partial class TargetSetupServiceTests
         Assert.Contains(impact.Departments, c => c.DepartmentId == deptB && c.PeriodCode == $"{year}-12" && c.OldValue == 40m && c.NewValue == 30m);
         Assert.Contains(impact.Departments, c => c.DepartmentId == null && c.PeriodCode == $"{year}" && c.NewValue == 990m);
         Assert.Empty(impact.Employees);
-        await Assert.ThrowsAsync<ValidationException>(() => versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest(" "), f.UserId, CancellationToken.None));
+        await Assert.ThrowsAsync<ValidationException>(() => versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", " "), f.UserId, CancellationToken.None));
 
-        var applied = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Thị trường giảm"), f.UserId, CancellationToken.None);
+        var pending = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Thị trường giảm"), f.UserId, CancellationToken.None);
+        Assert.Equal("PENDING_DM", pending.Status);
+        var applied = await versions.ConfirmRevisionAsync(new ConfirmEmployeeRevisionRequest(deptB, draft.Id, []), f.UserId, CancellationToken.None);
 
         Assert.Equal("APPLIED", applied.Status);
         Assert.Equal("SUPERSEDED", (await f.Db.TargetPlanVersions.SingleAsync(v => v.Number == 1)).Status);
@@ -149,7 +151,7 @@ public sealed partial class TargetSetupServiceTests
         var employee = Assert.Single(impact.Employees);
         Assert.Equal((600m, 660m, false), (employee.OldValue, employee.NewValue, employee.BelowActual));
 
-        var pending = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Đẩy Q4"), f.UserId, CancellationToken.None);
+        var pending = await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Đẩy Q4"), f.UserId, CancellationToken.None);
 
         Assert.Equal("PENDING_DM", pending.Status);
         Assert.Equal("WAITING_DM", pending.Departments.Single(d => d.DepartmentId == deptA).Status);
@@ -188,7 +190,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
 
         var revision = (await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!;
         Assert.Equal(("WAITING", 2, 0), (revision.Status, revision.DepartmentCount, revision.ConfirmedCount));
@@ -243,7 +245,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
         notifier.Drafts.Clear();
 
         await versions.ConfirmRevisionAsync(
@@ -277,10 +279,12 @@ public sealed partial class TargetSetupServiceTests
             [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)]), f.UserId, CancellationToken.None);
 
         await Assert.ThrowsAsync<ValidationException>(() => versions.ApplyAsync(
-            draft.Id, new ApplyTargetPlanVersionRequest(new string('a', 501)), f.UserId, CancellationToken.None));
-        var applied = await versions.ApplyAsync(
-            draft.Id, new ApplyTargetPlanVersionRequest(new string('a', 500)), f.UserId, CancellationToken.None);
-        Assert.Equal("APPLIED", applied.Status);
+            draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", new string('a', 501)), f.UserId, CancellationToken.None));
+        await Assert.ThrowsAsync<ValidationException>(() => versions.ApplyAsync(
+            draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Lý do", new string('1', 51)), f.UserId, CancellationToken.None));
+        var sent = await versions.ApplyAsync(
+            draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", new string('a', 500), new string('1', 50)), f.UserId, CancellationToken.None);
+        Assert.Equal((500, 50), (sent.Reason!.Length, sent.Document!.Number!.Length));
     }
 
     [Fact]
@@ -316,7 +320,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
         Task<EmployeeRevisionDto> ConfirmA(decimal first, decimal other) => versions.ConfirmRevisionAsync(
             new ConfirmEmployeeRevisionRequest(deptA, draft.Id,
                 [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [first]), new EmployeeRevisionRowInput(f.NonRatioKpiId, second, [other])]),
@@ -349,7 +353,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
         await versions.ConfirmRevisionAsync(
             new ConfirmEmployeeRevisionRequest(deptA, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [180m])]), f.UserId, CancellationToken.None);
         await Assert.ThrowsAsync<ValidationException>(() => versions.ConfirmRevisionAsync(
@@ -386,7 +390,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
 
         var employee = Assert.Single((await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!.Kpis.Single().Employees);
         Assert.Equal((empA, 180m), (employee.EmployeeId, employee.Suggested[0]));
@@ -423,7 +427,7 @@ public sealed partial class TargetSetupServiceTests
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m),
         ]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Dời 20 sang B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời 20 sang B"), f.UserId, CancellationToken.None);
 
         await versions.ConfirmRevisionAsync(
             new ConfirmEmployeeRevisionRequest(deptA, draft.Id, [new EmployeeRevisionRowInput(f.NonRatioKpiId, empA, [180m])]), f.UserId, CancellationToken.None);
@@ -442,21 +446,24 @@ public sealed partial class TargetSetupServiceTests
     }
 
     [Fact]
-    public async Task Revision_OnlySplitQuartersWait_AndAKpiNobodyHoldsIsNotListed()
+    public async Task Revision_EveryChangedDepartmentConfirms_AlsoWithNothingToSplit()
     {
         var f = await CreateAsync();
         var (year, deptA, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
         await EmployeeTargetAsync(f, deptA, [100m, 150m, 150m, 200m]);
         var versions = Versions(f);
 
-        // months moved inside Q4: the employees' quarters do not change, so nobody waits
+        // months moved inside Q4: the employees' quarters do not change, the manager still confirms the department's months
         var months = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Dời tháng"), f.UserId, CancellationToken.None);
         await versions.SaveCellsAsync(months.Id, new SaveTargetPlanVersionCellsRequest(
         [
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "MONTH", 10, 70m),
             new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "MONTH", 11, 60m),
         ]), f.UserId, CancellationToken.None);
-        var applied = await versions.ApplyAsync(months.Id, new ApplyTargetPlanVersionRequest("Dời tháng 11 sang 10"), f.UserId, CancellationToken.None);
+        var sent = await versions.ApplyAsync(months.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Dời tháng 11 sang 10"), f.UserId, CancellationToken.None);
+        Assert.Equal("PENDING_DM", sent.Status);
+        Assert.Empty((await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!.Kpis);
+        var applied = await versions.ConfirmRevisionAsync(new ConfirmEmployeeRevisionRequest(deptA, months.Id, []), f.UserId, CancellationToken.None);
         Assert.Equal("APPLIED", applied.Status);
 
         // department B holds the KPI only through an empty team: it waits, but has nobody to split to
@@ -465,7 +472,7 @@ public sealed partial class TargetSetupServiceTests
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Tăng Q4 B"), f.UserId, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
             [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "QUARTER", 4, 120m)]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Tăng B"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Tăng B"), f.UserId, CancellationToken.None);
 
         var revision = (await versions.GetRevisionAsync(deptB, year, f.UserId, CancellationToken.None))!;
         Assert.Empty(revision.Kpis);
@@ -484,7 +491,7 @@ public sealed partial class TargetSetupServiceTests
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Giảm Q4"), f.UserId, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
             [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Giảm"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Giảm"), f.UserId, CancellationToken.None);
 
         await Assert.ThrowsAsync<ValidationException>(() => versions.ConfirmRevisionAsync(
             new ConfirmEmployeeRevisionRequest(deptA, draft.Id, null!), f.UserId, CancellationToken.None));
@@ -555,7 +562,7 @@ public sealed partial class TargetSetupServiceTests
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Giảm Q4"), f.UserId, CancellationToken.None);
         await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
             [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)]), f.UserId, CancellationToken.None);
-        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Giảm"), f.UserId, CancellationToken.None);
+        await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("CORRECTION", "Giảm"), f.UserId, CancellationToken.None);
 
         // the suggestion keeps A's locked October (70) and shares only the open part
         var employees = (await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!.Kpis.Single().Employees;
@@ -699,9 +706,9 @@ public sealed partial class TargetSetupServiceTests
         await f.Db.SaveChangesAsync();
     }
 
-    private static TargetPlanVersionService Versions(Fixture f, RecordingNotifier? notifier = null) => new(
+    private static TargetPlanVersionService Versions(Fixture f, RecordingNotifier? notifier = null, IStorageService? storage = null) => new(
         new UnitOfWork(f.Db), f.Db, new AllocationPermissions(admin: true), new NoOpTargetChangeLogService(),
-        notifier ?? new RecordingNotifier(), new NoOpDepartmentService());
+        notifier ?? new RecordingNotifier(), new NoOpDepartmentService(), storage ?? new MemoryStorageService());
 
     /// <summary>An active employee of <paramref name="departmentId"/> in the branch manager position.</summary>
     private static async Task<Guid> BranchManagerAsync(Fixture f, Guid departmentId)

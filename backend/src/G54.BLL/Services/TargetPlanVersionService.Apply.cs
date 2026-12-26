@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -30,8 +31,7 @@ public sealed partial class TargetPlanVersionService
             .ToList();
 
         var employees = new List<TargetPlanVersionEmployeeImpactDto>();
-        foreach (var (line, row) in changed.Where(c => c.Line.DepartmentId is not null
-            && kpis[c.Line.KpiDefinitionId].AggregationType == KpiAggregationType.Sum))
+        foreach (var (line, row) in changed.Where(c => c.Line.DepartmentId is not null))
         {
             employees.AddRange(await EmployeeImpactAsync(plan, line, row!, kpis[line.KpiDefinitionId], periods[line.EvaluationPeriodId], cancellationToken));
         }
@@ -40,8 +40,9 @@ public sealed partial class TargetPlanVersionService
     }
 
     /// <summary>
-    /// The employees' targets of one changed department period, split anew in proportion to their current ones, with
-    /// what each already achieved in the period. Who keeps the same number after rounding is left out.
+    /// The employees' targets of one changed department period, split anew in proportion to their current ones (or
+    /// following the level of an average or ratio), with what each already achieved in the period. Who keeps the same
+    /// number after rounding is left out.
     /// </summary>
     private async Task<List<TargetPlanVersionEmployeeImpactDto>> EmployeeImpactAsync(
         PlanRows plan, TargetPlanVersionLine line, TargetAssignment row, KpiDefinition kpi, PeriodInfo period, CancellationToken ct)
@@ -73,6 +74,19 @@ public sealed partial class TargetPlanVersionService
             return [];
         }
 
+        static decimal? Percent(decimal actual, decimal target) => target > 0 ? Math.Round(actual / target * 100, 1) : null;
+        TargetPlanVersionEmployeeImpactDto Impact(TargetAssignment r, decimal value, decimal actual, bool additive) => new(
+            r.EmployeeId!.Value, r.Employee?.EmployeeCode ?? string.Empty, r.Employee?.FullName ?? string.Empty,
+            line.DepartmentId!.Value, kpi.Id, kpi.Code, period.Period.Code,
+            r.TargetValue, value, actual, additive ? Percent(actual, r.TargetValue) : null, additive ? Percent(actual, value) : null,
+            additive && value < actual);
+
+        if (kpi.AggregationType != KpiAggregationType.Sum)
+        {
+            return employeeRows.Select(r => Impact(r, Follow(kpi.Direction, r.TargetValue, row.TargetValue, line.TargetValue), 0m, false))
+                .Where(e => e.OldValue != e.NewValue).ToList();
+        }
+
         var current = employeeRows.Select(r => Math.Max(r.TargetValue, 0m)).ToList();
         var weights = current.Sum() > 0 ? current : employeeRows.Select(_ => 1m).ToList();
         var newValues = SuggestionMath.DistributeByShare(
@@ -88,16 +102,8 @@ public sealed partial class TargetPlanVersionService
             .Select(g => new { EmployeeId = g.Key, Total = g.Sum(a => a.Value) })
             .ToDictionaryAsync(g => g.EmployeeId, g => g.Total, ct);
 
-        static decimal? Percent(decimal actual, decimal target) => target > 0 ? Math.Round(actual / target * 100, 1) : null;
-        return employeeRows.Select((r, i) =>
-        {
-            var actual = actuals.GetValueOrDefault(r.EmployeeId!.Value);
-            return new TargetPlanVersionEmployeeImpactDto(
-                r.EmployeeId!.Value, r.Employee?.EmployeeCode ?? string.Empty, r.Employee?.FullName ?? string.Empty,
-                line.DepartmentId!.Value, kpi.Id, kpi.Code, period.Period.Code,
-                r.TargetValue, newValues[i], actual, Percent(actual, r.TargetValue), Percent(actual, newValues[i]),
-                newValues[i] < actual);
-        }).Where(e => e.OldValue != e.NewValue).ToList();
+        return employeeRows.Select((r, i) => Impact(r, newValues[i], actuals.GetValueOrDefault(r.EmployeeId!.Value), true))
+            .Where(e => e.OldValue != e.NewValue).ToList();
     }
 
     // ---------------------------------------------------------------- apply
@@ -110,6 +116,17 @@ public sealed partial class TargetPlanVersionService
         if (string.IsNullOrEmpty(reason) || reason.Length > MaxReasonLength)
         {
             throw new ValidationException($"Lý do là bắt buộc, tối đa {MaxReasonLength} ký tự.");
+        }
+
+        var documentNumber = string.IsNullOrWhiteSpace(request.DocumentNumber) ? null : request.DocumentNumber.Trim();
+        if (documentNumber?.Length > MaxDocumentNumberLength)
+        {
+            throw new ValidationException($"Số văn bản tối đa {MaxDocumentNumberLength} ký tự.");
+        }
+
+        if (request.DocumentDate > TimeProvider.System.GetBusinessToday())
+        {
+            throw new ValidationException("Ngày ban hành không được sau hôm nay.");
         }
 
         var version = await LoadVersionAsync(versionId, userId, true, cancellationToken);
@@ -125,16 +142,28 @@ public sealed partial class TargetPlanVersionService
             throw new ValidationException("Phiên bản chưa có thay đổi nào so với kế hoạch đang áp dụng.");
         }
 
-        var changedDepartments = changed.Where(c => c.Line.DepartmentId is not null).Select(c => c.Line.DepartmentId!.Value).Distinct().ToList();
-        var waiting = await DepartmentsToConfirmAsync(changed, plan, cancellationToken);
+        var kpiIds = changed.Select(c => c.Line.KpiDefinitionId).Distinct().ToList();
+        var kpis = await uow.KpiDefinitions.Query(false).AsNoTracking().Where(k => kpiIds.Contains(k.Id)).ToListAsync(cancellationToken);
+        var kind = KindOf(changed, kpis, plan.YearPeriod.Id)!;
+        if (request.ReasonType is null || !TargetPlanVersionReasons.Of(kind).Contains(request.ReasonType))
+        {
+            throw new ValidationException(kind == TargetPlanVersionKinds.Branch
+                ? "Chỉ tiêu chi nhánh thay đổi: chọn lý do Theo văn bản ban hành hoặc Sửa sai sót."
+                : "Cần chọn lý do điều chỉnh.");
+        }
+
+        var waiting = ChangedDepartments(changed);
         var now = DateTimeOffset.UtcNow;
+        version.ReasonType = request.ReasonType;
         version.Reason = reason;
+        version.DocumentNumber = documentNumber;
+        version.DocumentDate = request.DocumentDate;
         version.UpdatedAt = now;
         version.UpdatedBy = userId;
 
         if (waiting.Count > 0)
         {
-            // the departments that split their targets to employees confirm first (DM side); nothing changes yet
+            // every changed department confirms first (DM side); nothing changes yet
             version.Status = TargetPlanVersionStatuses.PendingDm;
             foreach (var departmentId in waiting)
             {
@@ -142,36 +171,43 @@ public sealed partial class TargetPlanVersionService
             }
 
             await db.SaveChangesAsync(cancellationToken);
-            await NotifyManagersAsync(waiting, version, userId, "BM đổi chỉ tiêu, cần chia lại", cancellationToken);
+            await NotifyManagersAsync(waiting, version, userId, "BM đổi chỉ tiêu, cần xác nhận", cancellationToken);
             return await ToDetailAsync(version, plan, cancellationToken);
         }
 
-        await uow.ExecuteInTransactionAsync(ct => WriteVersionAsync(version, plan, changed, userId, now, ct), cancellationToken);
-
-        await NotifyManagersAsync(changedDepartments, version, userId, "BM đã điều chỉnh chỉ tiêu phòng", cancellationToken);
+        // only numbers no department holds
+        await uow.ExecuteInTransactionAsync(ct => WriteVersionAsync(version, plan, changed, [], userId, now, ct), cancellationToken);
         return await GetAsync(version.Id, userId, cancellationToken);
     }
 
     /// <summary>
     /// Writes the changed branch and department numbers of a version over the targets in effect (with change log), marks
-    /// it APPLIED and the previous one SUPERSEDED. Runs inside the caller's transaction; saves.
+    /// it APPLIED and the previous one SUPERSEDED. <paramref name="log"/> already holds what was changed below them. Runs
+    /// inside the caller's transaction; saves everything at once.
     /// </summary>
     private async Task WriteVersionAsync(
         TargetPlanVersion version, PlanRows plan, List<(TargetPlanVersionLine Line, TargetAssignment? Row)> changed,
-        Guid userId, DateTimeOffset now, CancellationToken ct)
+        List<TargetChangeLog> log, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         var periodCodes = await PeriodCodesAsync(plan, ct);
         foreach (var (line, row) in changed)
         {
-            var old = row!.TargetValue;
+            log.Add(new TargetChangeLog
+            {
+                Action = TargetChangeLogAction.Adjust,
+                Tier = line.DepartmentId is null ? 1 : 2,
+                KpiDefinitionId = line.KpiDefinitionId,
+                Unit = row!.KpiDefinition?.Unit ?? string.Empty,
+                Period = periodCodes.GetValueOrDefault(line.EvaluationPeriodId, "YEAR"),
+                OldValue = row.TargetValue,
+                NewValue = line.TargetValue,
+                Basis = TargetValueSources.User,
+                DepartmentId = line.DepartmentId ?? plan.BranchId,
+                Year = version.Year,
+            });
             row.TargetValue = line.TargetValue;
             row.ChangeReason = version.Reason;
             row.UpdatedAt = now;
-            await changeLog.LogAsync(
-                userId, TargetChangeLogAction.Adjust, tier: line.DepartmentId is null ? 1 : 2, kpiId: line.KpiDefinitionId,
-                unit: row.KpiDefinition?.Unit ?? string.Empty, period: periodCodes.GetValueOrDefault(line.EvaluationPeriodId, "YEAR"),
-                oldValue: old, newValue: line.TargetValue, basis: TargetValueSources.User,
-                departmentId: line.DepartmentId ?? plan.BranchId, year: version.Year, cancellationToken: ct);
         }
 
         var previous = await db.TargetPlanVersions
@@ -181,6 +217,7 @@ public sealed partial class TargetPlanVersionService
         version.Status = TargetPlanVersionStatuses.Applied;
         version.AppliedAt = now;
         version.AppliedBy = userId;
+        await changeLog.LogAllAsync(userId, log, ct);
         await uow.SaveChangesAsync(ct);
     }
 

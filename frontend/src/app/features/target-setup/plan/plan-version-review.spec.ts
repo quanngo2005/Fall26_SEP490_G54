@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { fakeAsync, flush, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
 import { I18nService } from '../../../core/i18n/i18n.service';
@@ -15,7 +15,6 @@ import { TargetOverviewService } from '../../../core/target-overview.service';
 import { TargetPlanService } from '../../../core/target-plan.service';
 import { GridChange, GridNotice, PlanGridComponent } from './plan-grid.component';
 import { PlanMonthComponent } from './plan-month.component';
-import { PlanVersionReviewComponent } from './plan-version-review.component';
 import { overlayVersion, TargetPlanStore } from './target-plan.store';
 
 const pv = (value: number | null): PlanValue => ({ value, source: value === null ? null : 'USER' });
@@ -85,7 +84,11 @@ function detail(
     number: 2,
     name: 'Giảm T12',
     status,
+    kind: 'BRANCH',
+    reasons: ['DOCUMENT', 'CORRECTION'],
+    reasonType: status === 'DRAFT' ? null : 'DOCUMENT',
     reason: status === 'DRAFT' ? null : 'Thị trường',
+    document: null,
     branchId: 'b',
     year: 2027,
     branchYearId: 'by',
@@ -121,8 +124,6 @@ function setup(start: YearPlan = plan()): TargetPlanStore {
     'saveVersionCells',
     'saveMonths',
     'saveQuarters',
-    'versionImpact',
-    'applyVersion',
   ]);
   overview = jasmine.createSpyObj<TargetOverviewService>('TargetOverviewService', [
     'remindDepartmentManager',
@@ -178,98 +179,6 @@ describe('version mode of the year plan', () => {
     store.closePlanVersion();
     expect(store.isVersion()).toBeFalse();
     expect(store.kpis()[0].departments.length).toBe(2);
-  });
-});
-
-describe('PlanVersionReviewComponent', () => {
-  const impact = {
-    departments: [
-      {
-        kpiId: 'k',
-        kpiCode: 'MO_THE',
-        departmentId: 'd1',
-        departmentName: 'Phòng 1',
-        periodCode: '2027-12',
-        oldValue: 100,
-        newValue: 80,
-      },
-    ],
-    employees: [
-      {
-        kpiId: 'k',
-        kpiCode: 'MO_THE',
-        employeeId: 'e1',
-        employeeCode: 'NV1',
-        employeeName: 'An',
-        departmentId: 'd1',
-        periodCode: '2027-Q4',
-        oldValue: 50,
-        newValue: 40,
-        actual: 42.5,
-        oldPercent: 85,
-        newPercent: 106.25,
-        belowActual: true,
-      },
-    ],
-  };
-  const button = (el: HTMLElement, label: string) =>
-    (Array.from(el.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-      b.textContent?.includes(label),
-    )!;
-
-  it('shows the impact, requires a reason and applies', fakeAsync(() => {
-    const store = setup();
-    const draft = detail();
-    store.openPlanVersion({
-      ...draft,
-      departments: draft.departments.map((d) => ({ ...d, status: 'WAITING_DM' })),
-    });
-    api.versionImpact.and.returnValue(of(impact));
-    const fixture = TestBed.createComponent(PlanVersionReviewComponent);
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('100 → 80');
-    expect(el.textContent).toContain('Tháng 12/2027');
-    expect(el.textContent).toContain('Quý 4/2027');
-    expect(el.textContent).toContain('85% → 106,3%');
-    // nobody was told yet, so there is nothing to remind of
-    expect(el.textContent).toContain('Phòng phải xác nhận sau khi áp dụng');
-    expect(button(el, 'Nhắc')).toBeUndefined();
-
-    button(el, 'Áp dụng phiên bản').click();
-    fixture.detectChanges();
-    expect(api.applyVersion).not.toHaveBeenCalled();
-    expect(el.querySelector('.reason + .message')?.textContent).toContain('Cần nhập lý do');
-
-    const reason = el.querySelector('textarea') as HTMLTextAreaElement;
-    reason.value = 'Thị trường';
-    reason.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(el.querySelector('.message')).toBeNull();
-    let applied = false;
-    fixture.componentInstance.applied.subscribe(() => (applied = true));
-    api.applyVersion.and.returnValue(of(detail('PENDING_DM')));
-    button(el, 'Áp dụng phiên bản').click();
-    expect(api.applyVersion).toHaveBeenCalledWith('v2', 'Thị trường');
-    expect(applied).toBeTrue();
-    expect(store.message()?.text).toContain('Chờ trưởng phòng');
-    flush();
-  }));
-
-  it('reminds a manager of a version waiting for them', () => {
-    const store = setup();
-    store.openPlanVersion(detail('PENDING_DM'));
-    overview.remindDepartmentManager.and.returnValue(
-      of({ departmentId: 'd1', sentAt: '2027-01-13T08:00:00Z' }),
-    );
-    const fixture = TestBed.createComponent(PlanVersionReviewComponent);
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(api.versionImpact).not.toHaveBeenCalled();
-    button(el, 'Nhắc').click();
-    fixture.detectChanges();
-    expect(overview.remindDepartmentManager).toHaveBeenCalledWith('by', 'd1');
-    expect(el.textContent).toContain('Đã gửi nhắc');
   });
 });
 

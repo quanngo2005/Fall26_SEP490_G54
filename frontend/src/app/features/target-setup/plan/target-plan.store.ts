@@ -582,6 +582,11 @@ export class TargetPlanStore {
     this.showVersion(version);
   }
 
+  /** The KPIs of the plan in effect, under the version on screen. */
+  inEffect(): readonly PlanKpi[] {
+    return (this.basePlan ?? this.plan())?.kpis ?? [];
+  }
+
   /** Back to the published plan. */
   closePlanVersion(): void {
     if (this.basePlan) {

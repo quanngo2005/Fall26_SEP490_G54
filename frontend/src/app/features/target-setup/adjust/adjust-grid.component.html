@@ -64,7 +64,11 @@
                   <b>{{r.code}}</b
                   ><small [attr.title]="r.name">{{r.name}}</small>
                 } @else {
-                  <app-person-avatar [name]="r.name" [seed]="r.code" />
+                  @if (r.icon; as icon) {
+                    <app-action-icon [name]="icon" />
+                  } @else {
+                    <app-person-avatar [name]="r.name" [seed]="r.code" />
+                  }
                   <span>{{r.name}}</span
                   ><small>{{r.code}}</small>
                 }
@@ -133,6 +137,23 @@
                         <span class="given" [class.ok]="cell.ok">{{cell.text}}</span>
                         @if (cell.ok) {
                           <app-action-icon name="check" />
+                        }
+                      }
+                      @case ('state') {
+                        <span class="state" [attr.data-tone]="cell.tone">
+                          <app-action-icon [name]="cell.tone === 'done' ? 'check' : 'history'" />
+                          {{cell.text}}
+                        </span>
+                        @if (cell.action) {
+                          <button
+                            type="button"
+                            class="act"
+                            [attr.aria-label]="cell.action + ' ' + r.name"
+                            [attr.title]="cell.action"
+                            (click)="act.emit(r.id)"
+                          >
+                            <app-action-icon name="bell" />
+                          </button>
                         }
                       }
                     }

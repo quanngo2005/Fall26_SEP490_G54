@@ -5,13 +5,18 @@ import { Router } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { ApiResponse } from '../../../core/api-response.model';
 import { EmployeeService } from '../../../core/employee.service';
-import { EmployeePlanDraftItem, EmployeePlanSummary } from '../../../core/employee-plan.models';
+import {
+  EmployeePlanDraftItem,
+  EmployeePlanRevisionSummary,
+  EmployeePlanSummary,
+} from '../../../core/employee-plan.models';
 import { EmployeePlanService } from '../../../core/employee-plan.service';
 import { NotificationService } from '../../../core/notification.service';
 import { ActionIconComponent } from '../../../shared/ui';
 import { LocalizedComponent } from '../../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../../shared/layout';
 import { PlanCompletionComponent } from '../../target-setup/list/plan-completion.component';
+import { reasonText } from '../../target-setup/plan/version-reason';
 import { hasResults, isYearInEffect, planSections } from '../../target-setup/list/plan-list.utils';
 
 /**
@@ -52,6 +57,10 @@ export class EmployeePlanListPageComponent extends LocalizedComponent implements
   protected readonly expanded = signal<number | null>(null);
   protected readonly versions = signal<EmployeePlanDraftItem[]>([]);
   protected readonly message = signal<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  protected reason(revision: EmployeePlanRevisionSummary): string {
+    return reasonText(revision, this.localization.targetPlan.version.reasons);
+  }
 
   ngOnInit(): void {
     this.load();

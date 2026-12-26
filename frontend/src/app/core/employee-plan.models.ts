@@ -3,7 +3,14 @@
  * saved as flexible drafts; publishing and post-publish adjustments use the Phase 3 / mid-term adjustment routes.
  */
 import { EmployeeNumbers } from './target-change.models';
-import { PlanAggregation, PlanDirection, PlanHistory, PlanValue } from './target-plan.models';
+import {
+  PlanAggregation,
+  PlanDirection,
+  PlanHistory,
+  PlanValue,
+  VersionDocument,
+  VersionReason,
+} from './target-plan.models';
 
 export type EmployeePlanStatus = 'NONE' | 'DRAFT' | 'SENT';
 export type DepartmentTierStatus = 'NONE' | 'DRAFT' | 'ACTIVE' | 'CLOSED';
@@ -32,6 +39,7 @@ export interface EmployeePlanRevisionSummary {
   readonly versionId: string;
   readonly number: number;
   readonly name: string;
+  readonly reasonType: VersionReason | null;
   readonly reason: string | null;
   readonly status: EmployeeRevisionStatus;
 }
@@ -60,7 +68,8 @@ export interface EmployeeRevisionEmployee {
   readonly code: string;
   readonly name: string;
   readonly current: number[];
-  readonly achieved: number[];
+  /** Null for an average or ratio without a result yet. */
+  readonly achieved: (number | null)[];
   readonly suggested: number[];
   readonly confirmed: number[] | null;
 }
@@ -70,6 +79,9 @@ export interface EmployeeRevisionKpi {
   readonly code: string;
   readonly name: string;
   readonly unit: string;
+  /** Employees add up to the department for `SUM`; for the others nobody has it easier than the department. */
+  readonly aggregationType: PlanAggregation;
+  readonly direction: PlanDirection;
   readonly quarters: EmployeeRevisionQuarter[];
   readonly employees: EmployeeRevisionEmployee[];
 }
@@ -79,7 +91,9 @@ export interface EmployeeRevision {
   readonly versionId: string;
   readonly number: number;
   readonly name: string;
+  readonly reasonType: VersionReason | null;
   readonly reason: string | null;
+  readonly document: VersionDocument | null;
   readonly status: EmployeeRevisionStatus;
   readonly confirmedAt: string | null;
   readonly departmentCount: number;

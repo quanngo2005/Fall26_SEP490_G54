@@ -11,6 +11,7 @@ import { PersonAvatarComponent } from './person-avatar.component';
   [rows]="rows"
   (toggleRow)="log.push('open ' + $event)"
   (checkRow)="log.push('pick ' + $event)"
+  (act)="log.push('act ' + $event)"
   (edit)="edited = $event"
   ><ng-template #actions let-row
     ><button class="own">{{row.id}}</button></ng-template
@@ -27,6 +28,7 @@ class Host {
     { id: 'r', label: 'Tỷ lệ đạt', width: 90 },
     { id: 'b', label: '', width: 90 },
     { id: 'g', label: 'Đã chia', width: 90 },
+    { id: 's', label: 'Trưởng phòng', width: 90 },
   ];
   readonly rows: AdjustRow[] = [
     {
@@ -56,6 +58,14 @@ class Host {
         g: { kind: 'check', text: '3 / 4', ok: false },
       },
     },
+    {
+      id: 'k|d',
+      kind: 'person',
+      icon: 'department',
+      code: '12 nhân sự',
+      name: 'Phòng Một',
+      cells: { s: { kind: 'state', text: 'Chờ xác nhận', tone: 'wait', action: 'Nhắc' } },
+    },
     { id: 'k|actions', kind: 'actions', code: '', name: '', cells: {} },
   ];
 }
@@ -68,7 +78,7 @@ describe('AdjustGridComponent', () => {
     const host = fixture.componentInstance;
 
     expect(page.querySelector('.groups .named')?.getAttribute('colspan')).toBe('2');
-    const [kpi, person, actions] = Array.from(page.querySelectorAll('tbody tr'));
+    const [kpi, person, department, actions] = Array.from(page.querySelectorAll('tbody tr'));
     expect(kpi.textContent).toContain('chưa có người nhận');
     expect(kpi.querySelector('app-action-icon')).not.toBeNull();
     expect(person.textContent?.replace(/\s+/g, ' ')).toContain('8 → 4');
@@ -76,6 +86,11 @@ describe('AdjustGridComponent', () => {
     expect((person.querySelector('.bars .plan') as HTMLElement).style.width).toBe('60%');
     expect(person.querySelector('.given.ok')).toBeNull();
     expect(actions.querySelector('.own')?.textContent).toBe('k|actions');
+
+    expect(department.querySelector('app-person-avatar')).toBeNull();
+    expect(department.querySelector('.state')?.getAttribute('data-tone')).toBe('wait');
+    (department.querySelector('[aria-label="Nhắc Phòng Một"]') as HTMLElement).click();
+    expect(host.log.splice(0)).toEqual(['act k|d']);
 
     (kpi.querySelector('.toggle') as HTMLElement).click();
     (kpi.querySelector('input') as HTMLElement).click();

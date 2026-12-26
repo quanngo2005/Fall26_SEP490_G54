@@ -135,6 +135,7 @@ public sealed record TargetPlanVersionDto(
     int Number,
     string Name,
     string Status,
+    string? ReasonType,
     string? Reason,
     DateTimeOffset? AppliedAt,
     string? AppliedByName);

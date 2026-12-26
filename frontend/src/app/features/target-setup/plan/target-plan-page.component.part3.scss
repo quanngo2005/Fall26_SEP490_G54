@@ -24,19 +24,15 @@
   gap: 8px;
   margin-top: 16px;
 }
-.version-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 10px;
-  h2,
-  p {
-    margin: 0;
-    font-size: 14px;
-  }
-  .version-actions {
-    margin-left: auto;
+.badge {
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #fdeee2;
+  color: #b45309;
+  line-height: 22px;
+  &[data-status='APPLIED'] {
+    background: #e0f3ec;
+    color: #047857;
   }
 }
 /* the progress board uses the whole width of the screen */

@@ -156,15 +156,43 @@ describe('TargetPlanService', () => {
       .expectOne(`${base}/year-plan/versions/v/impact`)
       .flush({ success: true, data: { departments: [], employees: [] } });
 
-    service.applyVersion('v', 'Lý do').subscribe();
+    const input = {
+      reasonType: 'DOCUMENT' as const,
+      reason: 'Lý do',
+      documentNumber: '1287/QĐ',
+      documentDate: '2026-11-18',
+    };
+    service.applyVersion('v', input).subscribe();
     const apply = http.expectOne(`${base}/year-plan/versions/v/apply`);
-    expect(apply.request.body).toEqual({ reason: 'Lý do' });
+    expect(apply.request.body).toEqual(input);
     apply.flush({ success: true, data: { id: 'v' } });
 
     service.deleteVersion('v').subscribe();
     const remove = http.expectOne(`${base}/year-plan/versions/v`);
     expect(remove.request.method).toBe('DELETE');
     remove.flush(null);
+  });
+
+  it('puts, reads and takes back the document of a version', () => {
+    const url = `${base}/year-plan/versions/v/document`;
+    const file = new File(['x'], 'QD.pdf', { type: 'application/pdf' });
+    service.saveVersionDocument('v', file).subscribe();
+    const put = http.expectOne(url);
+    expect(put.request.method).toBe('PUT');
+    expect(((put.request.body as FormData).get('file') as File).name).toBe('QD.pdf');
+    put.flush({ success: true, data: { id: 'v' } });
+
+    let read: Blob | undefined;
+    service.versionDocument('v').subscribe((blob) => (read = blob));
+    const get = http.expectOne(url);
+    expect(get.request.responseType).toBe('blob');
+    get.flush(new Blob(['x']));
+    expect(read?.size).toBe(1);
+
+    service.deleteVersionDocument('v').subscribe();
+    const remove = http.expectOne(url);
+    expect(remove.request.method).toBe('DELETE');
+    remove.flush({ success: true, data: { id: 'v' } });
   });
 
   it('adds and removes KPIs', () => {

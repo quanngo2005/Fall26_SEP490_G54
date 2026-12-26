@@ -9,6 +9,19 @@
   border-radius: 8px;
   background: #fff;
 }
+:host(.stacked) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  .reasons,
+  .note {
+    flex-basis: 100%;
+    border-right-width: 0;
+  }
+  .note {
+    border-right-width: 1px;
+  }
+}
 .reasons {
   display: flex;
   flex-wrap: wrap;

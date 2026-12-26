@@ -143,6 +143,7 @@ describe('EmployeePlanListPageComponent', () => {
             versionId: 'v3',
             number: 3,
             name: 'Dời Q4',
+            reasonType: 'MARKET',
             reason: 'Thị trường chậm',
             status: 'WAITING',
           },
@@ -151,9 +152,11 @@ describe('EmployeePlanListPageComponent', () => {
     );
     create();
     const banner = page.querySelector('.revision') as HTMLElement;
-    expect(banner.textContent).toContain('Phiên bản #3 "Dời Q4": Thị trường chậm');
-    expect(banner.textContent).toContain('Cần chia lại cho nhân viên');
-    buttonWith('Chia lại').click();
+    expect(banner.textContent).toContain(
+      'Phiên bản #3 "Dời Q4": Thị trường thay đổi · Thị trường chậm',
+    );
+    expect(banner.textContent).toContain('Chờ phòng xác nhận');
+    buttonWith('Xem và xác nhận').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'revision']);
   });
 

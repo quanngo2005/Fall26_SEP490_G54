@@ -46,6 +46,7 @@ export interface ReasonOption {
 </label>
   `,
   styleUrls: ['./reason-bar.component.scss', '../plan-buttons.scss'],
+  host: { '[class.stacked]': 'stacked()' },
 })
 export class ReasonBarComponent {
   readonly label = input.required<string>();
@@ -54,4 +55,6 @@ export class ReasonBarComponent {
   readonly notePlaceholder = input.required<string>();
   readonly picked = model.required<string>();
   readonly note = model.required<string>();
+  /** The note under the reasons, without a frame of its own: the bar stands in a card. */
+  readonly stacked = input(false);
 }

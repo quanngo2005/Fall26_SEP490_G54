@@ -191,7 +191,7 @@ public sealed class TargetPlanDraftService(IUnitOfWork uow, AppDbContext db, IPe
         return versions.GroupBy(v => v.Year).ToDictionary(
             g => g.Key,
             g => (IReadOnlyList<TargetPlanVersionDto>)g.Select(v => new TargetPlanVersionDto(
-                v.Id, v.Number, v.Name, v.Status, v.Reason, v.AppliedAt, NameOf(names, v.AppliedBy))).ToList());
+                v.Id, v.Number, v.Name, v.Status, v.ReasonType, v.Reason, v.AppliedAt, NameOf(names, v.AppliedBy))).ToList());
     }
 
     public async Task AddPublishedAsync(

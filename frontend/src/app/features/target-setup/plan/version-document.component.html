@@ -1,0 +1,93 @@
+@let d = document();
+@if (editable()) {
+  <label class="field">
+    {{text.number}}
+    <input
+      class="input"
+      type="text"
+      maxlength="50"
+      [placeholder]="text.numberPlaceholder"
+      [value]="number()"
+      (input)="number.set($any($event.target).value)"
+    />
+  </label>
+  <label class="field date">
+    {{text.date}}
+    <input
+      class="input"
+      type="date"
+      [max]="today"
+      [value]="date()"
+      (change)="date.set($any($event.target).value)"
+    />
+  </label>
+} @else {
+  @if (d?.number) {
+    <div class="field">
+      {{text.number}}
+      <b>{{d!.number}}</b>
+    </div>
+  }
+  @if (d?.date) {
+    <div class="field date">
+      {{text.date}}
+      <b>{{dateText(d!.date!)}}</b>
+    </div>
+  }
+}
+@if (d?.fileName; as name) {
+  <div class="field file">
+    {{text.file}}
+    <div class="stored">
+      <app-action-icon name="file" />
+      <span [attr.title]="name">{{name}}</span>
+      @if (d!.fileSize) {
+        <small>{{size(d!.fileSize)}}</small>
+      }
+      <button
+        type="button"
+        class="act"
+        [attr.aria-label]="text.open + ' ' + name"
+        [attr.title]="text.open"
+        (click)="fileOpened.emit()"
+      >
+        <app-action-icon name="view" />
+      </button>
+      @if (editable()) {
+        <button
+          type="button"
+          class="act"
+          [disabled]="busy()"
+          [attr.aria-label]="text.remove + ' ' + name"
+          [attr.title]="text.remove"
+          (click)="fileRemoved.emit()"
+        >
+          <app-action-icon name="delete" />
+        </button>
+      }
+    </div>
+  </div>
+} @else if (editable()) {
+  <div class="field file">
+    {{text.file}}
+    <label
+      class="drop"
+      [class.over]="over()"
+      [class.busy]="busy()"
+      (dragover)="drag($event, true)"
+      (dragleave)="drag($event, false)"
+      (drop)="drop($event)"
+    >
+      <app-action-icon name="file" />
+      {{busy() ? text.uploading : text.drop}}
+      <input
+        #field
+        type="file"
+        [accept]="accepted"
+        [disabled]="busy()"
+        [attr.aria-label]="text.file"
+        (change)="pick(field)"
+      />
+    </label>
+  </div>
+}

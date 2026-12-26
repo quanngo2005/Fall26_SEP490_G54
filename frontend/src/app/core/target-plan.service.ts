@@ -10,6 +10,7 @@ import {
   PlanEmployee,
   PlanMonthInput,
   PlanQuarterInput,
+  ApplyVersionInput,
   PlanVersionDetail,
   TargetPlanDraft,
   TargetPlanDraftItem,
@@ -205,12 +206,30 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  applyVersion(id: string, reason: string): Observable<PlanVersionDetail> {
+  /** Sends a draft to the managers of the departments it changes. */
+  applyVersion(id: string, input: ApplyVersionInput): Observable<PlanVersionDetail> {
     return this.http
-      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/apply`, {
-        reason,
-      })
+      .post<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/apply`, input)
       .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** The file of the issued document of a draft, in place of the one it had. */
+  saveVersionDocument(id: string, file: File): Observable<PlanVersionDetail> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http
+      .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/document`, form)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  deleteVersionDocument(id: string): Observable<PlanVersionDetail> {
+    return this.http
+      .delete<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/document`)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  versionDocument(id: string): Observable<Blob> {
+    return this.http.get(`${this.url}/year-plan/versions/${id}/document`, { responseType: 'blob' });
   }
 
   /** `GET /import/template?branchId&year`: the workbook to fill in with the numbers of the head office. */
