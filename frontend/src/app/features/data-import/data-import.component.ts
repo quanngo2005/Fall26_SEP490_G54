@@ -30,6 +30,7 @@ import { HeaderComponent, LayoutIconComponent, SidebarComponent } from '../../sh
 import { AppDatePipe, AppNumberPipe } from '../../shared/pipes';
 import { fill } from '../home/qa-dashboard/qa-dashboard-display';
 import { ImportBatchDrawerComponent } from '../import-history/import-batch-drawer.component';
+import { EmployeePreviewComponent, employeeErrorText } from './employee-preview.component';
 import { ImportCoverageComponent } from './import-coverage.component';
 import { saveFile } from '../performance-dashboard/performance-page';
 
@@ -65,6 +66,7 @@ const TEMPLATE_FILE_NAMES: Record<DataImportType, string> = {
     SidebarComponent,
     LayoutIconComponent,
     ImportBatchDrawerComponent,
+    EmployeePreviewComponent,
     ImportCoverageComponent,
   ],
   templateUrl: './data-import.component.html',
@@ -331,15 +333,7 @@ export class DataImportComponent extends LocalizedComponent {
   }
 
   protected employeeError(error: EmployeeImportError): string {
-    if (this.i18n.currentLanguage() === 'vi') return error.message;
-    const text = this.localization.dataImport;
-    const messages: Record<string, string> = {
-      REQUIRED_FIELD: text.employeeErrorRequired,
-      DATA_IMPORT_INVALID_VALUE: text.employeeErrorInvalid,
-      DATA_IMPORT_DUPLICATE: text.employeeErrorDuplicate,
-      DATA_IMPORT_REFERENCE_NOT_FOUND: text.employeeErrorMissingReference,
-    };
-    return messages[error.code] ?? text.employeeErrorUnknown;
+    return employeeErrorText(this.i18n, error);
   }
 
   private showUploadError(error: unknown): void {

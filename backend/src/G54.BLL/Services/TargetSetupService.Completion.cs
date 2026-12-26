@@ -39,7 +39,7 @@ public sealed partial class TargetSetupService
                     ? t.ParentAssignmentId == null && t.SplitDimension == null
                     : t.ParentAssignmentId != null && t.SplitDimension == TargetSplitDimension.Org))
             .ToListAsync(cancellationToken);
-        var today = TimeProvider.System.GetBusinessToday();
+        var today = clock.GetBusinessToday();
         var startedMonths = year < today.Year ? 12 : year > today.Year ? 0 : today.Month;
         var kpis = rows.Select(r => r.KpiDefinition).DistinctBy(k => k.Id).ToList();
         if (kpis.Count == 0)

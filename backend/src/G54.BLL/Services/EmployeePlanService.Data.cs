@@ -1,4 +1,5 @@
 using G54.BLL.Common;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.TargetAllocation;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +48,7 @@ public sealed partial class EmployeePlanService
         var eligible = new Dictionary<Guid, List<Employee>>();
         foreach (var kpiId in deptYears.Select(r => r.KpiDefinitionId).Distinct())
         {
-            eligible[kpiId] = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod.StartDate, ct)).Eligible;
+            eligible[kpiId] = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod, clock.GetBusinessToday(), ct)).Eligible;
         }
 
         // someone who left (or is about to) keeps the numbers of the months they worked: they still count
@@ -150,7 +151,7 @@ public sealed partial class EmployeePlanService
                 .ToListAsync(ct);
             foreach (var row in yearRows)
             {
-                history.SetTarget(row.KpiDefinitionId, row.EmployeeId, year, row.TargetValue);
+                history.AddTarget(row.KpiDefinitionId, row.EmployeeId, year, row.TargetValue);
             }
 
             var ownerOf = yearRows.ToDictionary(r => r.Id, r => r.EmployeeId);
@@ -164,11 +165,13 @@ public sealed partial class EmployeePlanService
                 .ToListAsync(ct);
             foreach (var row in quarterRows)
             {
-                history.SetQuarterTarget(row.KpiDefinitionId, ownerOf[row.ParentId], year, (row.Month - 1) / 3, row.TargetValue);
+                history.AddQuarterTarget(row.KpiDefinitionId, ownerOf[row.ParentId], year, (row.Month - 1) / 3, row.TargetValue);
             }
         }
 
-        // actuals: the department counts everything owned by its subtree (its teams and their employees)
+        // actuals: the department counts everything owned by its subtree (its teams and their employees); the result of
+        // someone who changed departments stays where they worked that day
+        var stays = uow.Repository<EmployeeDepartmentHistory>().Query(false);
         var subtree = (await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), ct)).Subtree(departmentId);
         var from = new DateOnly(years.Min(), 1, 1);
         var to = new DateOnly(years.Max(), 12, 31);
@@ -182,7 +185,10 @@ public sealed partial class EmployeePlanService
             {
                 a.TargetAssignment.KpiDefinitionId,
                 a.TargetAssignment.EmployeeId,
-                Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                Owner = a.TargetAssignment.DepartmentId ?? stays
+                    .Where(h => h.EmployeeId == a.TargetAssignment.EmployeeId && h.EffectiveFrom <= a.ProgressDate
+                        && (h.EffectiveTo == null || a.ProgressDate < h.EffectiveTo))
+                    .Select(h => (Guid?)h.DepartmentId).FirstOrDefault() ?? a.TargetAssignment.Employee!.DepartmentId,
                 a.ProgressDate.Year,
                 a.ProgressDate.Month,
                 a.Value,
@@ -234,7 +240,10 @@ public sealed partial class EmployeePlanService
                     a.Id,
                     a.TargetAssignment.KpiDefinitionId,
                     a.TargetAssignment.EmployeeId,
-                    Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                    Owner = a.TargetAssignment.DepartmentId ?? stays
+                        .Where(h => h.EmployeeId == a.TargetAssignment.EmployeeId && h.EffectiveFrom <= a.ProgressDate
+                            && (h.EffectiveTo == null || a.ProgressDate < h.EffectiveTo))
+                        .Select(h => (Guid?)h.DepartmentId).FirstOrDefault() ?? a.TargetAssignment.Employee!.DepartmentId,
                     a.ProgressDate,
                     a.Value,
                 })
@@ -285,13 +294,15 @@ public sealed partial class EmployeePlanService
 
         private Dictionary<(Guid Kpi, Guid? Employee, int Year, int Quarter), decimal?> distinct = [];
 
-        public void SetTarget(Guid kpi, Guid? employee, int year, decimal value) => targets[(kpi, employee, year)] = value;
+        /// <summary>Who changed departments has a target under each: they add up.</summary>
+        public void AddTarget(Guid kpi, Guid? employee, int year, decimal value) =>
+            targets[(kpi, employee, year)] = targets.GetValueOrDefault((kpi, employee, year)) + value;
 
         /// <summary>EX06B distinct-customer actuals; quarter -1 is the whole year.</summary>
         public void SetDistinct(Dictionary<(Guid Kpi, Guid? Employee, int Year, int Quarter), decimal?> values) => distinct = values;
 
-        public void SetQuarterTarget(Guid kpi, Guid? employee, int year, int quarter, decimal value) =>
-            quarterTargets[(kpi, employee, year, quarter)] = value;
+        public void AddQuarterTarget(Guid kpi, Guid? employee, int year, int quarter, decimal value) =>
+            quarterTargets[(kpi, employee, year, quarter)] = quarterTargets.GetValueOrDefault((kpi, employee, year, quarter)) + value;
 
         public void AddActual(Guid kpi, Guid? employee, int year, int quarter, PlanActual actual)
         {

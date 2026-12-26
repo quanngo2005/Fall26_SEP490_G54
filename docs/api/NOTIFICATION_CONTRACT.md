@@ -125,6 +125,7 @@ Các sự kiện **đã có** thông báo (người nhận → `type`). Người
 | Phát hành chỉ tiêu phòng; phiên bản mới cần xác nhận, có hiệu lực hoặc bị huỷ | Trưởng phòng (`IMPORTANT`), `relatedId` = id phòng | `TARGET_REVISED` |
 | Phòng xác nhận phiên bản; phòng gửi chỉ tiêu cho nhân viên | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_REVISED` |
 | Phòng tự điều chỉnh hoặc chuyển chỉ tiêu | Giám đốc của chi nhánh đó (`NORMAL`), `relatedId` = id chi nhánh | `TARGET_REVISED` |
+| Nhân sự xếp lịch chuyển phòng cho nhân viên | Trưởng phòng cũ (`IMPORTANT` khi còn chỉ tiêu phải chuyển) và Trưởng phòng mới (`NORMAL`), `relatedId` = id phòng của họ | `TARGET_REVISED` |
 | Phòng gửi yêu cầu điều chỉnh chờ duyệt | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_CHANGE_REQUESTED` |
 | Yêu cầu điều chỉnh được duyệt hoặc bị từ chối | Trưởng phòng đã gửi (`IMPORTANT`), `relatedId` = id phòng | `TARGET_CHANGE_DECIDED` |
 | **Ngoại lệ**: lỗi chưa xử lý (HTTP 500) | Mọi Admin đang hoạt động (`IMPORTANT`), kèm `traceId` | `SYSTEM_ALERT` |

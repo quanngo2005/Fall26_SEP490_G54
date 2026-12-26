@@ -324,7 +324,7 @@ export interface EmployeeTransferPerson {
   readonly id: string;
   readonly code: string;
   readonly name: string;
-  /** False for an employee who has left or is about to (never a receiver). */
+  /** False for an employee who has left, is about to or works in another department by now (never a receiver). */
   readonly active: boolean;
   /** Holds targets of the year: only those can hand over. */
   readonly holds: boolean;
@@ -332,6 +332,9 @@ export interface EmployeeTransferPerson {
   readonly joinedMonth: number | null;
   /** The reasons HR's record allows, the usual one first. */
   readonly reasons: EmployeeTransferReason[];
+  /** The department HR moves them to, and from which day (`yyyy-MM-dd`); null when they stay. */
+  readonly movesTo?: string | null;
+  readonly movesOn?: string | null;
 }
 
 /** A colleague who can take the KPI, with the targets in effect (per month, or per quarter for secondary). */

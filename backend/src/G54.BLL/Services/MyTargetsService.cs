@@ -52,8 +52,8 @@ public sealed class MyTargetsService(
                     && t.SplitDimension == TargetSplitDimension.Period
                     && t.Status == TargetAssignmentStatus.Active)
                 .ToListAsync(cancellationToken);
-        var quarterByYear = quarterRows.GroupBy(q => q.ParentAssignmentId!.Value)
-            .ToDictionary(g => g.Key, g => g.ToList());
+        yearRows = EmployeeTargetRows.Together(yearRows);
+        var quarterByKpi = EmployeeTargetRows.Together(quarterRows).ToLookup(q => q.KpiDefinitionId);
 
         var previousYearPeriod = await uow.EvaluationPeriods.GetYearAsync(year - 1, cancellationToken);
         var prevYearByKpi = new Dictionary<Guid, TargetAssignment>();
@@ -67,7 +67,7 @@ public sealed class MyTargetsService(
                     && t.SplitDimension == TargetSplitDimension.Org
                     && t.Status == TargetAssignmentStatus.Active)
                 .ToListAsync(cancellationToken);
-            prevYearByKpi = prevRows.GroupBy(r => r.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First());
+            prevYearByKpi = EmployeeTargetRows.Together(prevRows).ToDictionary(r => r.KpiDefinitionId);
 
             var kpiIds = yearRows.Where(r => r.KpiDefinition.AggregationType != KpiAggregationType.Balance)
                 .Select(r => r.KpiDefinitionId).ToList();
@@ -143,7 +143,7 @@ public sealed class MyTargetsService(
             .OrderBy(r => r.KpiDefinition.Code)
             .Select(yr =>
             {
-                var quarters = quarterByYear.TryGetValue(yr.Id, out var qs) ? qs : [];
+                var quarters = quarterByKpi[yr.KpiDefinitionId];
                 decimal? GetQuarter(int index) => index < quarterPeriods.Count
                     ? quarters.FirstOrDefault(q => q.EvaluationPeriodId == quarterPeriods[index].Id)?.TargetValue
                     : null;
@@ -342,8 +342,9 @@ public sealed class MyTargetsService(
         var periodTargets = (await uow.TargetAssignments.Query(false).AsNoTracking()
                 .Where(t => t.EmployeeId == employee.Id && t.EvaluationPeriodId == targetPeriod.Id && t.Status == TargetAssignmentStatus.Active)
                 .Select(t => new { t.KpiDefinitionId, t.TargetValue }).ToListAsync(cancellationToken))
-            .GroupBy(t => t.KpiDefinitionId).ToDictionary(g => g.Key, g => g.First().TargetValue);
+            .GroupBy(t => t.KpiDefinitionId).ToDictionary(g => g.Key, g => g.Sum(t => t.TargetValue));
 
+        yearRows = EmployeeTargetRows.Together(yearRows);
         var rows = new List<MyTargetsProgressRowDto>();
         var today = time.GetBusinessToday();
         var closingDate = KpiBalanceSnapshotReader.ClosingDate(targetPeriod.EndDate, today);

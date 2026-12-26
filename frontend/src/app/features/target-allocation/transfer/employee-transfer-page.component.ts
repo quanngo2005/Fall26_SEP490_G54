@@ -84,6 +84,8 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
   protected readonly saving = signal(false);
   protected readonly department = signal<{ id: string; name: string } | null>(null);
   protected readonly reason = signal('');
+  /** The note filled in for a department change, until something else is typed. */
+  private filled = '';
   protected readonly message = signal<string | null>(null);
 
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
@@ -165,6 +167,7 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
           percent: (v) => this.percent(v),
           unit: (unit) => this.unitOf({ unit }),
           month: (n) => this.monthText(n),
+          date: (iso) => this.i18n.formatDate(iso),
         },
         this.scope(),
       ),
@@ -239,12 +242,28 @@ export class EmployeeTransferPageComponent extends ProgressText implements OnIni
       .subscribe({
         next: (data) => {
           this.store.open(data, keep);
+          this.fillReason();
           const first = this.store.picked()[0] ?? this.store.kpis()[0];
           this.opened.set(new Set(first ? [first.kpiId] : []));
           this.loading.set(false);
         },
         error: (error: unknown) => this.fail(error),
       });
+  }
+
+  /** A department change says by itself what it is for; another reason starts with an empty note again. */
+  private fillReason(): void {
+    const leaver = this.store.leaver();
+    const moves = this.store.data()?.reasonType === 'DEPARTMENT_CHANGE' && leaver?.movesTo;
+    const text = moves
+      ? this.labels.movesNote
+          .replace('{department}', leaver.movesTo!)
+          .replace('{date}', this.i18n.formatDate(leaver.movesOn))
+      : '';
+    if (!this.reason().trim() || this.reason() === this.filled) {
+      this.reason.set(text);
+    }
+    this.filled = text;
   }
 
   /** The same view again, or with another employee, month or reason. */

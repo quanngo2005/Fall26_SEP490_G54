@@ -10,15 +10,27 @@ export interface EmployeeImportError {
   message: string;
 }
 
+/** A row that names another department: from that day on, `kpiCount` KPIs of the old one have to be handed over. */
+export interface EmployeeImportTransfer {
+  fromDepartment: string;
+  toDepartment: string;
+  effectiveFrom: string;
+  kpiCount: number;
+  managerName: string | null;
+}
+
+export interface EmployeeImportRow {
+  rowNumber: number;
+  action: 'CREATE' | 'UPDATE' | 'INVALID';
+  data: Record<string, string | null>;
+  errors: EmployeeImportError[];
+  transfer?: EmployeeImportTransfer | null;
+}
+
 export interface EmployeeImportPreview {
   fileName: string;
   summary: { totalRows: number; valid: number; invalid: number; create: number; update: number };
-  rows: {
-    rowNumber: number;
-    action: 'CREATE' | 'UPDATE' | 'INVALID';
-    data: Record<string, string | null>;
-    errors: EmployeeImportError[];
-  }[];
+  rows: EmployeeImportRow[];
 }
 
 export interface EmployeeImportResult {

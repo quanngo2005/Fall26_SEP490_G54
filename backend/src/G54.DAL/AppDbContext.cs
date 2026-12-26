@@ -2055,16 +2055,19 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind }, "uq_target_assignment_active_employee")
+            // one target per KPI and period under each department: who changes departments keeps the old one
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.TargetKind, e.ParentAssignmentId }, "uq_target_assignment_active_employee")
                 .IsUnique()
+                .AreNullsDistinct(false)
                 .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
             entity.HasIndex(e => new { e.KpiDefinitionId, e.DepartmentId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_department")
                 .IsUnique()
                 .HasFilter("(department_id IS NOT NULL)");
 
-            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind }, "uq_target_assignment_version_employee")
+            entity.HasIndex(e => new { e.KpiDefinitionId, e.EmployeeId, e.EvaluationPeriodId, e.Version, e.TargetKind, e.ParentAssignmentId }, "uq_target_assignment_version_employee")
                 .IsUnique()
+                .AreNullsDistinct(false)
                 .HasFilter("(employee_id IS NOT NULL)");
 
             entity.Property(e => e.Id)

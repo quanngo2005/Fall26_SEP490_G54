@@ -1002,7 +1002,9 @@ public sealed partial class TargetSetupService
             }
         }
 
-        // actuals: attributed to the owning department (a team counts for its department), grouped by quarter
+        // actuals: attributed to the owning department (a team counts for its department), grouped by quarter; the result
+        // of someone who changed departments stays where they worked that day
+        var stays = uow.Repository<EmployeeDepartmentHistory>().Query(false);
         var ownerToDept = (await LoadUnitOwnersAsync(departmentIds, ct)).ToDictionary(o => o.Key, o => (Guid?)o.Value);
         ownerToDept[branchId] = null;
         var owners = ownerToDept.Keys.ToList();
@@ -1017,7 +1019,10 @@ public sealed partial class TargetSetupService
             .Select(a => new
             {
                 a.TargetAssignment.KpiDefinitionId,
-                Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                Owner = a.TargetAssignment.DepartmentId ?? stays
+                    .Where(h => h.EmployeeId == a.TargetAssignment.EmployeeId && h.EffectiveFrom <= a.ProgressDate
+                        && (h.EffectiveTo == null || a.ProgressDate < h.EffectiveTo))
+                    .Select(h => (Guid?)h.DepartmentId).FirstOrDefault() ?? a.TargetAssignment.Employee!.DepartmentId,
                 a.ProgressDate.Year,
                 a.ProgressDate.Month,
                 a.Value,
@@ -1071,7 +1076,10 @@ public sealed partial class TargetSetupService
                     a.Id,
                     a.TargetAssignment.KpiDefinitionId,
                     a.TargetAssignment.EmployeeId,
-                    Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                    Owner = a.TargetAssignment.DepartmentId ?? stays
+                        .Where(h => h.EmployeeId == a.TargetAssignment.EmployeeId && h.EffectiveFrom <= a.ProgressDate
+                            && (h.EffectiveTo == null || a.ProgressDate < h.EffectiveTo))
+                        .Select(h => (Guid?)h.DepartmentId).FirstOrDefault() ?? a.TargetAssignment.Employee!.DepartmentId,
                     a.ProgressDate,
                     a.Value,
                 })

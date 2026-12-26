@@ -207,6 +207,10 @@ public sealed partial class EmployeePeriodService(
 
     // ---------------------------------------------------------------- loading
 
+    /// <summary>
+    /// The department's year with the people who work in it during what is left of the year and those who changed
+    /// departments and still hold a sent target of it.
+    /// </summary>
     /// <param name="anyStatus">Also employees no longer ACTIVE (a leaver whose targets are transferred).</param>
     /// <param name="onlyKpi">Just this KPI of the department.</param>
     private async Task<PeriodModel> LoadAsync(
@@ -247,11 +251,19 @@ public sealed partial class EmployeePeriodService(
             .OrderBy(r => r.KpiDefinition.KpiGroup.Code).ThenBy(r => r.KpiDefinition.Code).ToList();
 
         var subtree = (await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), ct)).Subtree(departmentId);
-        var employees = await uow.Employees.Query(false)
+        var today = clock.GetBusinessToday();
+        var history = uow.Repository<EmployeeDepartmentHistory>().Query(false);
+        var holders = uow.TargetAssignments.Query(false)
+            .Where(t => t.EmployeeId != null && t.EvaluationPeriodId == yearPeriod.Id && t.Status == TargetAssignmentStatus.Active
+                && t.ParentAssignment!.DepartmentId != null && subtree.Contains(t.ParentAssignment.DepartmentId.Value))
+            .Select(t => t.EmployeeId!.Value);
+        var people = uow.Employees.Query(false).Where(e => anyStatus || e.Status == EmployeeStatus.Active);
+        var working = people.WorkingIn(history, subtree, yearPeriod, today).Select(e => e.Id);
+        var employees = await people
             .AsNoTracking()
             .Include(e => e.JobPosition)
             .Include(e => e.Department)
-            .Where(e => subtree.Contains(e.DepartmentId) && (anyStatus || e.Status == EmployeeStatus.Active))
+            .Where(e => working.Contains(e.Id) || holders.Contains(e.Id))
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(ct);
         var employeeIds = employees.Select(e => e.Id).ToList();
@@ -264,28 +276,49 @@ public sealed partial class EmployeePeriodService(
                 && ((t.EmployeeId != null && employeeIds.Contains(t.EmployeeId.Value))
                     || (t.EmployeeId == null && t.DepartmentId != null && subtree.Contains(t.DepartmentId.Value))))
             .ToListAsync(ct);
+        rows = await WithoutOtherDepartmentsAsync(rows, subtree, ct);
 
         var eligible = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var kpiId in kpiIds)
         {
-            var list = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod.StartDate, ct)).Eligible;
+            var list = (await TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, yearPeriod, today, ct)).Eligible;
             eligible[kpiId] = list.Select(e => e.Id).ToHashSet();
         }
 
-        var today = clock.GetBusinessToday();
         var actualFrom = yearPeriod.StartDate;
         var actualTo = today < yearPeriod.EndDate ? today : yearPeriod.EndDate;
-        var historicalKpiIds = anyStatus ? [] : deptYears.Where(t => EmployeeDepartmentTimeline.UsesHistory(t.KpiDefinition.AggregationType))
+        var historicalKpiIds = deptYears.Where(t => EmployeeDepartmentTimeline.UsesHistory(t.KpiDefinition.AggregationType))
             .Select(t => t.KpiDefinitionId).Distinct().ToList();
         var actuals = await EmployeeDepartmentTimeline.ReadActualsAndRatingsAsync(uow.ActualProgresses.Query(false),
-            uow.Repository<ServiceRating>().Query(false), uow.Repository<EmployeeDepartmentHistory>().Query(false),
+            uow.Repository<ServiceRating>().Query(false), history,
             deptYears.Select(t => t.KpiDefinition).DistinctBy(k => k.Id).ToList(), historicalKpiIds,
             subtree, actualFrom, actualTo, ct, employeeIds);
 
         var distinctKpis = deptYears.Where(t => KpiDistinctCustomerReader.Applies(t.KpiDefinition)).Select(t => t.KpiDefinitionId).ToHashSet();
         var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false),
             actuals.Where(a => distinctKpis.Contains(a.KpiDefinitionId)).Select(a => new DistinctProgressRow(a.Id, a.EmployeeId, a.Value)).ToList(), ct);
-        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, rows, eligible, actuals, today, !anyStatus, cifs);
+        var stays = await DepartmentMembership.StaysAsync(history, employeeIds, subtree, ct);
+        return new PeriodModel(department, year, yearPeriod, quarters, months, deptYears, employees, stays, rows, eligible, actuals, today, anyStatus, cifs);
+    }
+
+    /// <summary>Drops the targets a person has under another department, where they worked before or will work.</summary>
+    private async Task<List<TargetAssignment>> WithoutOtherDepartmentsAsync(List<TargetAssignment> rows, List<Guid> subtree, CancellationToken ct)
+    {
+        var loaded = rows.Select(r => r.Id).ToHashSet();
+        var above = rows.Where(r => r.SplitDimension == TargetSplitDimension.Org && r.EmployeeId != null && !loaded.Contains(r.ParentAssignmentId!.Value))
+            .Select(r => r.ParentAssignmentId!.Value).Distinct().ToList();
+        var elsewhere = (await uow.TargetAssignments.Query(false).AsNoTracking()
+            .Where(t => above.Contains(t.Id) && t.DepartmentId != null && !subtree.Contains(t.DepartmentId.Value))
+            .Select(t => t.Id)
+            .ToListAsync(ct)).ToHashSet();
+        for (var found = elsewhere.Count > 0; found;)
+        {
+            var below = rows.Where(r => r.ParentAssignmentId is { } parent && elsewhere.Contains(parent) && !elsewhere.Contains(r.Id)).Select(r => r.Id).ToList();
+            elsewhere.UnionWith(below);
+            found = below.Count > 0;
+        }
+
+        return rows.Where(r => !elsewhere.Contains(r.Id)).ToList();
     }
 
     /// <summary>A period of the request: YEAR, Q1..Q4 or M1..M12 (400 otherwise).</summary>

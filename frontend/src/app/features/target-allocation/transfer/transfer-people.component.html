@@ -10,7 +10,12 @@
       }
     </p>
     @if (p.tag) {
-      <span class="tag">{{p.tag}}</span>
+      <span class="tag">
+        @if (p.tagIcon; as icon) {
+          <app-action-icon [name]="icon" />
+        }
+        {{p.tag}}
+      </span>
     }
     <p class="met">
       @if (p.count) {

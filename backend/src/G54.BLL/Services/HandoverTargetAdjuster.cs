@@ -82,8 +82,9 @@ internal static class HandoverTargetAdjuster
                 && t.EvaluationPeriod.EndDate >= monthDate)
             .ToListAsync(cancellationToken);
 
-        var fromMonth = targets.SingleOrDefault(t => t.EmployeeId == fromEmployeeId);
-        var toMonth = targets.SingleOrDefault(t => t.EmployeeId == toEmployeeId);
+        // who changed departments during the year also has the month, at 0, under the other one
+        var fromMonth = targets.Where(t => t.EmployeeId == fromEmployeeId).MaxBy(t => t.TargetValue);
+        var toMonth = targets.Where(t => t.EmployeeId == toEmployeeId).MaxBy(t => t.TargetValue);
         if (fromMonth is null || toMonth is null)
         {
             return false;

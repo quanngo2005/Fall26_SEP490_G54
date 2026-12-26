@@ -888,7 +888,7 @@ stay. The reason decides what the running month keeps:
 | `reasonType` | Who | Running month | Later months | KPIs |
 |---|---|---|---|---|
 | `LEAVING` | HR status `PENDING_RESIGNATION`, `TERMINATED` or `INACTIVE` | keeps what was achieved (never more than the target), the rest moves | move whole | every SUM KPI a colleague can take (400 otherwise) |
-| `DEPARTMENT_CHANGE` | an employee HR is moving to another department (not recorded yet: always 409) | like `LEAVING` | like `LEAVING` | like `LEAVING` |
+| `DEPARTMENT_CHANGE` | an ACTIVE employee HR moves to another department within the year, also after that day | not touched while it is worked here; from the day of the change on, moves whole | the months from the day of the change move whole | like `LEAVING` |
 | `REASSIGN` | everyone else (and `PENDING_RESIGNATION`) | not touched | what the DM types, 0 to the target | the ones picked |
 
 For every KPI and month the receivers' parts must add up to what moves, so what they receive stays a **primary** target,
@@ -896,6 +896,14 @@ the department totals never change and no BM approval is needed: the managers of
 move (average / ratio are listed, not moved). Whoever gives a KPI away does not keep a secondary target of it: the DM
 picks `MOVE` (to the receivers) or `DROP`, by quarter from the quarter of `fromMonth`; a quarter that has started keeps
 what it already brought over the primary target. Permission `target:manage` (Dept), `DepartmentAccessGuard`.
+
+**Department change (26/12/2026).** HR is never held up by targets: the change is scheduled for the first day of the next
+month (`EMPLOYEE_CONTRACT.md`), both managers are notified, and the old one hands over the months from that day on, before
+or after it. A department's people are those who work in it on some day of what is left of the plan year
+(`employee_department_history`), so the old department keeps the person until that day, the new one can give targets as
+soon as the change is scheduled (from `joinedMonth`), and next year's plan lists everyone where they will work. The person
+then has a target of the same KPI under both departments; their own target is the two together everywhere (my targets,
+dashboards, evaluation, scores). Results stay with the department they worked in that day, also in the branch's plan.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
@@ -905,8 +913,9 @@ what it already brought over the primary target. Permission `target:manage` (Dep
 
 - Transfer: `departmentId`, `year`, `fromMonth` (the first month from the one asked for that can move), `employees`
   (`id`, `code`, `name`, `active` false for someone who has left or is about to, `holds` when they hold targets of the
-  year: only those hand over, `joinedMonth` 1-12 when hired within the year, `reasons` HR's record allows, the usual one
-  first), `fromEmployeeId`, `reasonType` (the one asked for when the employee allows it, else their first), `openMonths` /
+  year: only those hand over, `joinedMonth` 1-12 when hired or come from another department within the year, `reasons`
+  HR's record allows, the usual one first, `movesTo` / `movesOn` the department they go to and the day, or null),
+  `fromEmployeeId`, `reasonType` (the one asked for when the employee allows it, else their first), `openMonths` /
   `months` (`index` 1-12, `code` `M12`, `state` `CURRENT` / `UPCOMING`; the ones that can move for this reason, `months`
   from `fromMonth`; empty when none is left), `quarters` (`index`, `code`), `kpis` (empty without `fromEmployeeId`):
   `kpiId`, `code`, `name`, `unit`, `additive`, `direction`, `current`, `achieved`, `keeps`, `transfer` (per month;
@@ -918,8 +927,8 @@ what it already brought over the primary target. Permission `target:manage` (Dep
   MOVE / DROP, null only when no secondary target leaves (400); unknown KPI, or a leaver holding no target of the
   department, 404; a reason HR's record does not allow 409 `TARGET_INVALID_STATE`; `moves` required for `REASSIGN` (400) and
   not over the target, for the others what the DM saw: no longer what moves (achieved or targets changed since) 409
-  `TARGET_INVALID_STATE`; year not sent 409 `TARGET_INVALID_STATE`; `fromMonth` ended, locked, or running for `REASSIGN` 409
-  `PERIOD_LOCKED`; a non-SUM KPI, a receiver not responsible for the KPI, a value < 0, a missing value, a number for
+  `TARGET_INVALID_STATE`; year not sent 409 `TARGET_INVALID_STATE`; `fromMonth` ended, locked, running for `REASSIGN` or before the day of a
+  `DEPARTMENT_CHANGE` 409 `PERIOD_LOCKED`; a non-SUM KPI, a receiver not responsible for the KPI, a value < 0, a missing value, a number for
   someone new before `joinedMonth`, or a month (or secondary quarter) not adding up to what moves 400. Writes the month
   rows (a quarter without months gets them, split evenly) and their quarters, years and team rows in one transaction, with
   change log (basis `TRANSFER`, period `M1`..`M12`, `Qn*` for secondary), audit; changed employees go to `RECONFIRM` and are

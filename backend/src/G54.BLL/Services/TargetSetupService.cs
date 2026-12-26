@@ -1632,8 +1632,8 @@ public sealed partial class TargetSetupService(
     /// Positions without KPI links fall back to work-type links.
     /// </summary>
     private Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
-        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken) =>
-        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, asOf, cancellationToken);
+        GetEligibleEmployeesAsync(Guid departmentId, Guid kpiId, EvaluationPeriod year, CancellationToken cancellationToken) =>
+        TargetEmployeeEligibility.LoadAsync(uow, departmentId, kpiId, year, clock.GetBusinessToday(), cancellationToken);
 
     public async Task<EmployeeAllocationDto> GetEmployeeAllocationAsync(Guid deptYearId, Guid userId, CancellationToken cancellationToken)
     {
@@ -1688,7 +1688,7 @@ public sealed partial class TargetSetupService(
         var department = await uow.Departments.Query(false).AsNoTracking().FirstAsync(d => d.Id == departmentId, cancellationToken);
 
         // Eligible employees (hold a responsible position for this KPI) and locked (ineligible) employees.
-        var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
+        var (eligibleEmployees, ineligibleEmployees, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod, cancellationToken);
         var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
 
         var lockedEmployees = ineligibleEmployees
@@ -1911,7 +1911,7 @@ public sealed partial class TargetSetupService(
 
         foreach (var row in deptYearRows)
         {
-            var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, row.KpiDefinitionId, yearPeriod.StartDate, cancellationToken);
+            var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, row.KpiDefinitionId, yearPeriod, cancellationToken);
             var eligibleIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
 
             var employeeYearRows = await uow.TargetAssignments.Query(false)
@@ -2180,7 +2180,7 @@ public sealed partial class TargetSetupService(
         var kpiId = deptYear.KpiDefinitionId;
         var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken);
 
-        var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod.StartDate, cancellationToken);
+        var (eligibleEmployees, _, _) = await GetEligibleEmployeesAsync(departmentId, kpiId, yearPeriod, cancellationToken);
         var eligibleEmployeeIds = eligibleEmployees.Select(e => e.Id).ToHashSet();
         var employeeNameById = eligibleEmployees.ToDictionary(e => e.Id, e => e.FullName);
 

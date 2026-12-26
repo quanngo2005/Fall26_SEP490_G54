@@ -3420,7 +3420,7 @@
           "reasonOff": {
             "LEAVING": "Hồ sơ nhân sự chưa ghi nhân viên này nghỉ việc",
             "DEPARTMENT_CHANGE": "Hồ sơ nhân sự chưa ghi nhân viên này chuyển phòng",
-            "REASSIGN": "Nhân viên đã nghỉ việc"
+            "REASSIGN": "Nhân viên đã nghỉ việc hoặc đã chuyển phòng"
           },
           "from": "Người chuyển đi",
           "fromPlaceholder": "Chọn nhân viên",
@@ -3432,6 +3432,7 @@
           "notePlaceholder": "Nội dung chuyển, bắt buộc",
           "pickFirst": "Chọn người chuyển đi để xem chỉ tiêu.",
           "noMonths": "Năm {year} không còn tháng nào chưa bắt đầu để phân công lại công việc.",
+          "noMonthsOpen": "Năm {year} không còn tháng nào đang mở để chuyển chỉ tiêu.",
           "nothing": "Nhân viên này không còn chỉ tiêu cộng dồn nào để chuyển.",
           "noMatch": "Không có KPI nào khớp bộ lọc.",
           "cards": {
@@ -3441,7 +3442,8 @@
             "joined": "vào tháng {n}",
             "met": "KPI dự báo đạt",
             "noResult": "Chưa có kết quả",
-            "nobody": "Không có đồng nghiệp nào phụ trách các KPI này."
+            "nobody": "Không có đồng nghiệp nào phụ trách các KPI này.",
+            "moves": "{department} từ {date}"
           },
           "search": "Tìm KPI, nhân viên",
           "filters": {
@@ -3489,7 +3491,8 @@
             "empty": "Chưa có lần chuyển nào trong năm.",
             "failed": "Không tải được lịch sử chuyển.",
             "by": "Người thực hiện: {name}"
-          }
+          },
+          "movesNote": "Chuyển sang {department} từ {date}"
         },
         "revision": {
           "banner": "Phiên bản #{number} \"{name}\": {reason}",
@@ -5818,11 +5821,9 @@
         "employeeRules": "Xem trước để kiểm tra từng dòng trước khi nhập các dòng hợp lệ.",
         "previewEmployee": "Xem trước",
         "commitEmployee": "Nhập dòng hợp lệ",
-        "employeePreview": "Kết quả xem trước",
         "employeeCreated": "Tạo mới",
         "employeeUpdated": "Cập nhật",
         "employeeSkipped": "Bỏ qua",
-        "employeeValid": "Hợp lệ",
         "employeeAccounts": "Tài khoản mới",
         "employeeCode": "Mã nhân viên",
         "employeeUsername": "Tên đăng nhập",
@@ -5899,7 +5900,40 @@
         "coverageIncomplete": "Cần nhập cả ngày và đơn vị, hoặc để trống cả hai.",
         "coverageUnitsFailed": "Không tải được danh sách đơn vị nên chưa thể xác nhận. Vẫn có thể nhập tệp.",
         "coverageSaved": "Đã ghi nhận dữ liệu đủ đến hết ngày {date}.",
-        "coverageDropped": "Chưa ghi nhận xác nhận đủ dữ liệu vì tệp có dòng lỗi."
+        "coverageDropped": "Chưa ghi nhận xác nhận đủ dữ liệu vì tệp có dòng lỗi.",
+        "employeeName": "Nhân viên",
+        "employeeDepartment": "Phòng",
+        "employeePosition": "Vị trí",
+        "employeeStatus": "Trạng thái",
+        "employeeOthers": "Nhân viên khác",
+        "employeeRows": "{n} dòng",
+        "employeeMore": "Xem {n} dòng khác",
+        "employeeCommit": "Nhập {n} nhân viên",
+        "employeeStatuses": {
+          "ACTIVE": "Đang làm việc",
+          "ON_LEAVE": "Nghỉ phép",
+          "PENDING_RESIGNATION": "Chờ nghỉ việc",
+          "TERMINATED": "Đã nghỉ việc"
+        },
+        "employeePositions": {
+          "SALES_OFFICER": "Chuyên viên bán hàng",
+          "SALES_MANAGER": "Trưởng phòng Kinh doanh",
+          "PGD_DIRECTOR": "Giám đốc PGD",
+          "BRANCH_MANAGER": "Giám đốc chi nhánh",
+          "QA": "Kiểm soát chất lượng",
+          "SYS_ADMIN": "Quản trị hệ thống"
+        },
+        "employeeMove": {
+          "title": "Chuyển phòng",
+          "count": "{n} nhân viên, từ {date}",
+          "from": "Phòng hiện tại",
+          "to": "Phòng mới",
+          "on": "Từ ngày",
+          "targets": "Chỉ tiêu phải chuyển",
+          "manager": "Trưởng phòng chuyển",
+          "kpis": "{n} KPI",
+          "none": "Không có"
+        }
       },
       "importHistory": {
         "title": "Lịch sử nhập",
@@ -10699,7 +10733,7 @@
           "reasonOff": {
             "LEAVING": "HR has not recorded that this employee is leaving",
             "DEPARTMENT_CHANGE": "HR has not recorded a department change for this employee",
-            "REASSIGN": "This employee has left"
+            "REASSIGN": "The employee has left or changed departments"
           },
           "from": "From",
           "fromPlaceholder": "Choose an employee",
@@ -10711,6 +10745,7 @@
           "notePlaceholder": "Details of the transfer, required",
           "pickFirst": "Choose who hands over to see their targets.",
           "noMonths": "No month of {year} is still to start, so work cannot be reassigned.",
+          "noMonthsOpen": "No month of {year} is still open, so no target can be handed over.",
           "nothing": "This employee has no additive target left to transfer.",
           "noMatch": "No KPI matches the filters.",
           "cards": {
@@ -10720,7 +10755,8 @@
             "joined": "since month {n}",
             "met": "KPIs forecast to be met",
             "noResult": "No results yet",
-            "nobody": "No colleague is responsible for these KPIs."
+            "nobody": "No colleague is responsible for these KPIs.",
+            "moves": "{department} from {date}"
           },
           "search": "Search KPI, employee",
           "filters": {
@@ -10768,7 +10804,8 @@
             "empty": "No transfer this year.",
             "failed": "Could not load the transfer history.",
             "by": "By {name}"
-          }
+          },
+          "movesNote": "Moves to {department} from {date}"
         },
         "revision": {
           "banner": "Version #{number} \"{name}\": {reason}",
@@ -13588,11 +13625,9 @@
         "employeeRules": "Preview each row before importing the valid rows.",
         "previewEmployee": "Preview",
         "commitEmployee": "Import valid rows",
-        "employeePreview": "Preview results",
         "employeeCreated": "Created",
         "employeeUpdated": "Updated",
         "employeeSkipped": "Skipped",
-        "employeeValid": "Valid",
         "employeeAccounts": "New accounts",
         "employeeCode": "Employee code",
         "employeeUsername": "Username",
@@ -13669,7 +13704,40 @@
         "coverageIncomplete": "Enter both the day and the unit, or leave both empty.",
         "coverageUnitsFailed": "The unit list could not be loaded, so nothing can be confirmed. The file can still be imported.",
         "coverageSaved": "Recorded: data complete through {date}.",
-        "coverageDropped": "The confirmation was not recorded because the file has rejected rows."
+        "coverageDropped": "The confirmation was not recorded because the file has rejected rows.",
+        "employeeName": "Employees",
+        "employeeDepartment": "Department",
+        "employeePosition": "Position",
+        "employeeStatus": "Status",
+        "employeeOthers": "Other employees",
+        "employeeRows": "{n} rows",
+        "employeeMore": "Show {n} more rows",
+        "employeeCommit": "Import {n} employees",
+        "employeeStatuses": {
+          "ACTIVE": "Active",
+          "ON_LEAVE": "On leave",
+          "PENDING_RESIGNATION": "Leaving soon",
+          "TERMINATED": "Left"
+        },
+        "employeePositions": {
+          "SALES_OFFICER": "Sales officer",
+          "SALES_MANAGER": "Sales manager",
+          "PGD_DIRECTOR": "Transaction office director",
+          "BRANCH_MANAGER": "Branch manager",
+          "QA": "Quality control",
+          "SYS_ADMIN": "System administrator"
+        },
+        "employeeMove": {
+          "title": "Department change",
+          "count": "{n} employees, from {date}",
+          "from": "Current department",
+          "to": "New department",
+          "on": "From",
+          "targets": "Targets to hand over",
+          "manager": "Handed over by",
+          "kpis": "{n} KPIs",
+          "none": "None"
+        }
       },
       "importHistory": {
         "title": "Import history",

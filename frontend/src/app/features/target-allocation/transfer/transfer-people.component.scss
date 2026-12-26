@@ -1,12 +1,12 @@
 :host {
   display: grid;
-  grid-template-columns: minmax(220px, 300px) 36px minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) 36px minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
 article {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(min-content, 1fr) auto;
   align-content: start;
   gap: 0 10px;
   min-width: 0;
@@ -17,6 +17,7 @@ article {
   background: #fff;
   color: #0f172a;
   &.out {
+    min-width: min(300px, 30vw);
     border-color: #f0b88a;
     background: #fffaf5;
     .tag {
@@ -44,10 +45,8 @@ h3 {
 .code {
   grid-row: 2;
   grid-column: 2;
-  overflow: hidden;
   color: #64748b;
   font-size: 12px;
-  text-overflow: ellipsis;
   white-space: nowrap;
   span {
     margin-left: 6px;
@@ -55,6 +54,11 @@ h3 {
   }
 }
 .tag {
+  --action-size: 14px;
+  --action-tone: currentColor;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   grid-row: 2;
   grid-column: 3;
   padding: 0 8px;

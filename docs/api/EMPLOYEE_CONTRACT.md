@@ -26,6 +26,9 @@ They need `employee:manage` (scope All) and follow the same account rules as the
   Retrying the same scheduled destination keeps the original effective date. Employee and import writes
   require their existing `All` permissions. The current department is synchronized from the effective
   history at application startup and periodically after that.
+- A newly scheduled transfer, from `PUT /employees/{id}` or the import, notifies the managers of both departments: the old
+  one learns how many KPIs have targets to hand over from that day on (`TARGET_ALLOCATION_CONTRACT.md`). A move between
+  teams of one department notifies nobody.
 - Moving an employee to `TERMINATED` (`PUT /employees/{id}`, `PATCH /employees/{id}/status` or `DELETE`) **locks
   the account** (BR-22). Like the import, nothing ever unlocks it again, including a later change back to `ACTIVE`.
 - Moving to `TERMINATED` also records the last working day (P5D-01): the open department interval closes after the

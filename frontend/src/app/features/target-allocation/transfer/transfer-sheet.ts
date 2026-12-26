@@ -1,5 +1,6 @@
 import { EmployeeTransferKpi, EmployeeTransferPerson } from '../../../core/employee-plan.models';
 import type { I18nService } from '../../../core/i18n/i18n.service';
+import { EmployeeNumbers } from '../../../core/target-change.models';
 import {
   AdjustCell,
   AdjustColumn,
@@ -21,6 +22,7 @@ export interface SheetText {
   readonly percent: (value: number | null) => string;
   readonly unit: (unit: string) => string;
   readonly month: (month: number) => string;
+  readonly date: (iso: string) => string;
 }
 
 /** The transfer as it is shown: the cards of the people and the rows of the two tables. */
@@ -41,6 +43,11 @@ export class TransferSheet {
           to: this.store.receivers().map((e) => this.card(e)),
         }
       : null;
+  }
+
+  /** Hands over because HR moves them to another department. */
+  private moves(e: EmployeeTransferPerson): boolean {
+    return this.store.data()?.reasonType === 'DEPARTMENT_CHANGE' && !!e.movesTo;
   }
 
   private card(e: EmployeeTransferPerson): PersonCard {
@@ -64,10 +71,15 @@ export class TransferSheet {
       code: e.code,
       name: e.name,
       note: e.joinedMonth ? cards.joined.replace('{n}', `${e.joinedMonth}`) : null,
+      tagIcon: out && this.moves(e) ? 'department' : undefined,
       tag: out
         ? this.store.stays()
           ? cards.out
-          : cards.leaving
+          : this.moves(e)
+            ? cards.moves
+                .replace('{department}', e.movesTo!)
+                .replace('{date}', this.t.date(e.movesOn!))
+            : cards.leaving
         : takes.length
           ? cards.receives.replace('{n}', `${takes.length}`)
           : null,
@@ -394,9 +406,15 @@ export class TransferSheet {
     return [...new Set(ids)];
   }
 
-  private outlook(kpi: EmployeeTransferKpi, id: string): Outlook {
+  private outlook(kpi: EmployeeTransferKpi, id: string, until = 12): Outlook {
     const person = kpi.people.find((p) => p.employeeId === id);
-    return outlookOf(kpi, person, this.store.data()?.year ?? 0, this.scope, this.store.clock());
+    return outlookOf(
+      kpi,
+      person && until < 12 ? withoutMonthsAfter(person, until) : person,
+      this.store.data()?.year ?? 0,
+      this.scope,
+      this.store.clock(),
+    );
   }
 
   /** The change of a target within the year or a quarter. */
@@ -412,10 +430,18 @@ export class TransferSheet {
     return now.target + this.changeIn(kpi, id, this.scope);
   }
 
-  /** Someone who leaves brings nothing more; everybody else what they do now. */
+  /**
+   * Someone who leaves brings nothing more, someone who changes departments goes on until that day; everybody else
+   * brings what they do now.
+   */
   private valueAfter(kpi: EmployeeTransferKpi, id: string, now: Outlook): number | null {
-    const stops = !this.store.stays() && id === this.store.leaver()?.id;
-    return stops ? now.actual : now.value;
+    const leaver = this.store.leaver();
+    if (this.store.stays() || id !== leaver?.id) {
+      return now.value;
+    }
+    return this.moves(leaver)
+      ? this.outlook(kpi, id, monthsBefore(leaver.movesOn!, this.store.data()?.year ?? 0)).value
+      : now.actual;
   }
 
   private rate(
@@ -452,4 +478,21 @@ export class TransferSheet {
       text: ok ? shown(total(moves)) : `${shown(total(given))} / ${shown(total(moves))}`,
     };
   }
+}
+
+/** Months of the plan year (0-12) before a day. */
+function monthsBefore(day: string, year: number): number {
+  const [y, month] = day.split('-').map(Number);
+  return y > year ? 12 : y < year ? 0 : month - 1;
+}
+
+/** The numbers of a person who works on them for the first `count` months only. */
+function withoutMonthsAfter(person: EmployeeNumbers, count: number): EmployeeNumbers {
+  const gone = person.months.map((v, i) => (i < count ? 0 : (v ?? 0)));
+  return {
+    ...person,
+    year: (person.year ?? 0) - total(gone),
+    quarters: person.quarters.map((v, q) => (v ?? 0) - total(gone.slice(q * 3, q * 3 + 3))),
+    months: person.months.map((v, i) => (i < count ? v : 0)),
+  };
 }

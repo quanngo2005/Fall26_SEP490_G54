@@ -3660,17 +3660,21 @@ namespace G54.DAL.Migrations
                         .IsUnique()
                         .HasFilter("((department_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "TargetKind" }, "uq_target_assignment_active_employee")
+                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "TargetKind", "ParentAssignmentId" }, "uq_target_assignment_active_employee")
                         .IsUnique()
                         .HasFilter("((employee_id IS NOT NULL) AND (status = 'ACTIVE'::target_assignment_status))");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "TargetKind", "ParentAssignmentId" }, "uq_target_assignment_active_employee"), false);
 
                     b.HasIndex(new[] { "KpiDefinitionId", "DepartmentId", "EvaluationPeriodId", "Version", "TargetKind" }, "uq_target_assignment_version_department")
                         .IsUnique()
                         .HasFilter("(department_id IS NOT NULL)");
 
-                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "Version", "TargetKind" }, "uq_target_assignment_version_employee")
+                    b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "Version", "TargetKind", "ParentAssignmentId" }, "uq_target_assignment_version_employee")
                         .IsUnique()
                         .HasFilter("(employee_id IS NOT NULL)");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "KpiDefinitionId", "EmployeeId", "EvaluationPeriodId", "Version", "TargetKind", "ParentAssignmentId" }, "uq_target_assignment_version_employee"), false);
 
                     b.ToTable("target_assignment", null, t =>
                         {

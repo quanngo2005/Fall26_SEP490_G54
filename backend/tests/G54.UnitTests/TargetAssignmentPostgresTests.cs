@@ -1234,6 +1234,137 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Someone moving from A to B on 01/07: B can give the same KPI before that day, A can still hand over after it, and
+    /// each keeps the results of its own half. The database refuses a second target under the same department only.
+    /// </summary>
+    [PostgresFact]
+    public async Task WhoChangesDepartments_HasTheKpiUnderBoth()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        const int y = 2036;
+        EvaluationPeriod Period(string code, PeriodType type, int month, int length, Guid? parent) => new()
+        {
+            Id = Guid.NewGuid(),
+            Code = code,
+            Name = code,
+            PeriodType = type,
+            ParentPeriodId = parent,
+            Status = PeriodStatus.Open,
+            StartDate = new(y, month, 1),
+            EndDate = new DateOnly(y, month, 1).AddMonths(length).AddDays(-1),
+            UpdatedAt = now,
+        };
+        var year = Period($"{y}", PeriodType.Year, 1, 12, null);
+        var quarters = Enumerable.Range(0, 4).Select(q => Period($"{y}-Q{q + 1}", PeriodType.Quarter, (q * 3) + 1, 3, year.Id)).ToList();
+        var months = Enumerable.Range(0, 12).Select(j => Period($"{y}-{j + 1:00}", PeriodType.Month, j + 1, 1, quarters[j / 3].Id)).ToList();
+        db.EvaluationPeriods.Add(year);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(quarters);
+        await db.SaveChangesAsync();
+        db.EvaluationPeriods.AddRange(months);
+
+        var position = await db.JobPositions.Include(j => j.KpiDefinitions).SingleAsync(j => j.Id == db.Employees.Single(e => e.Id == _memberId).JobPositionId);
+        position.KpiDefinitions.Add(await db.KpiDefinitions.SingleAsync(k => k.Id == _kpiId));
+        var mover = Employee("PG-MOVE", _deptA, position.Id, now);
+        var host = Employee("PG-HOST", _deptB, position.Id, now);
+        db.Employees.AddRange(mover, host);
+        await db.SaveChangesAsync();
+        var july = new DateOnly(y, 7, 1);
+        db.EmployeeDepartmentHistories.AddRange(
+            new EmployeeDepartmentHistory { EmployeeId = mover.Id, DepartmentId = _deptA, EffectiveFrom = new(2024, 1, 1), EffectiveTo = july },
+            new EmployeeDepartmentHistory { EmployeeId = mover.Id, DepartmentId = _deptB, EffectiveFrom = july });
+
+        TargetAssignment Row(Guid? departmentId, Guid? employeeId, EvaluationPeriod period, decimal value, Guid? parentId, TargetSplitDimension? split)
+        {
+            var row = new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                DepartmentId = departmentId,
+                EmployeeId = employeeId,
+                KpiDefinitionId = _kpiId,
+                EvaluationPeriodId = period.Id,
+                ParentAssignmentId = parentId,
+                SplitDimension = split,
+                TargetValue = value,
+                Version = 1,
+                Status = TargetAssignmentStatus.Active,
+                CreatedAt = now,
+                AssignedAt = now,
+                ApprovedAt = now,
+                EffectiveFrom = period.StartDate,
+            };
+            db.TargetAssignments.Add(row);
+            return row;
+        }
+
+        var branchYear = Row(_branchId, null, year, 3600m, null, null);
+        var monthOf = new Dictionary<(Guid Employee, int Month), Guid>();
+        var yearA = Guid.Empty;
+        foreach (var (unit, people) in new[] { (_deptA, new[] { _memberId, mover.Id }), (_deptB, [host.Id]) })
+        {
+            var deptYear = Row(unit, null, year, 1200m * people.Length, branchYear.Id, TargetSplitDimension.Org);
+            yearA = unit == _deptA ? deptYear.Id : yearA;
+            foreach (var q in quarters)
+            {
+                Row(unit, null, q, 300m * people.Length, deptYear.Id, TargetSplitDimension.Period);
+            }
+
+            foreach (var person in people)
+            {
+                var own = Row(null, person, year, 1200m, deptYear.Id, TargetSplitDimension.Org);
+                for (var j = 0; j < 12; j++)
+                {
+                    var quarter = j % 3 == 0 ? Row(null, person, quarters[j / 3], 300m, own.Id, TargetSplitDimension.Period).Id : monthOf[(person, -1)];
+                    monthOf[(person, -1)] = quarter;
+                    monthOf[(person, j)] = Row(null, person, months[j], 100m, quarter, TargetSplitDimension.Period).Id;
+                }
+            }
+        }
+
+        db.ActualProgresses.AddRange(
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = monthOf[(mover.Id, 2)], ProgressDate = new(y, 3, 10), Value = 40m, Status = ActualProgressStatus.Valid, UpdatedAt = now },
+            new ActualProgress { Id = Guid.NewGuid(), TargetAssignmentId = monthOf[(mover.Id, 7)], ProgressDate = new(y, 8, 10), Value = 50m, Status = ActualProgressStatus.Valid, UpdatedAt = now });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
+        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments, CancellationToken.None);
+        Assert.Equal(1, (await DepartmentHandover.KpisLeftAsync(db, hierarchy, new() { [mover.Id] = _deptA }, july, CancellationToken.None))[mover.Id]);
+        Assert.Empty(await DepartmentHandover.KpisLeftAsync(db, hierarchy, new() { [mover.Id] = _deptB }, july, CancellationToken.None));
+        decimal[] ten = [10m, 10m, 10m, 10m, 10m, 10m];
+        await service.SaveTransferAsync(new SaveEmployeeTransferRequest(
+            _deptB, y, host.Id, 7, EmployeeTransferReasons.Reassign, "Chia lại", null,
+            [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(mover.Id, ten)], null, ten)]), _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+        (await db.Employees.SingleAsync(e => e.Id == mover.Id)).DepartmentId = _deptB;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await service.SaveTransferAsync(new SaveEmployeeTransferRequest(
+            _deptA, y, mover.Id, 7, EmployeeTransferReasons.DepartmentChange, "Chuyển phòng", null,
+            [new EmployeeTransferKpiInput(_kpiId, [new EmployeeTransferValuesInput(_memberId, [100m, 100m, 100m, 100m, 100m, 100m])], null)]), _adminAccount, CancellationToken.None);
+        db.ChangeTracker.Clear();
+
+        Assert.Empty(await DepartmentHandover.KpisLeftAsync(db, hierarchy, new() { [host.Id] = _deptB }, new(y + 1, 1, 1), CancellationToken.None));
+        Assert.Equal([60m, 600m], (await db.TargetAssignments.AsNoTracking()
+            .Where(t => t.EmployeeId == mover.Id && t.EvaluationPeriodId == year.Id && t.Status == TargetAssignmentStatus.Active).Select(t => t.TargetValue).ToListAsync()).Order());
+
+        // the branch manager's and the department manager's pages: each half under its own department
+        var setup = new TargetSetupService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new NoOpDepartmentService(), new NoOpTargetPlanDraftService());
+        var halves = (await setup.GetYearPlanEmployeesAsync(_branchId, y, _adminAccount, CancellationToken.None)).Rows.Where(r => r.EmployeeId == mover.Id).ToDictionary(r => r.DepartmentId);
+        Assert.Equal((600m, 40m, null), (halves[_deptA].Target, halves[_deptA].ActualMonths[2], halves[_deptA].ActualMonths[7]));
+        Assert.Equal((60m, null, 50m), (halves[_deptB].Target, halves[_deptB].ActualMonths[2], halves[_deptB].ActualMonths[7]));
+        Assert.NotEmpty((await setup.GetYearPlanAsync(_branchId, y, _adminAccount, CancellationToken.None)).Kpis);
+        var plans = new EmployeePlanService(new UnitOfWork(db), db, new AdminPermissions(), new NoOpTargetChangeLogService());
+        var plan = Assert.Single((await plans.GetAsync(_deptA, y, _adminAccount, CancellationToken.None)).Kpis);
+        Assert.Equal((600m, true), (plan.Employees.Single(e => e.EmployeeId == mover.Id).Year.Value, plan.Employees.Sum(e => e.Year.Value) == plan.Department.Year));
+
+        Row(null, mover.Id, year, 0m, yearA, TargetSplitDimension.Org);
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    /// <summary>
     /// The BM's DRAFT months for a plan with no last-year actuals: the 12 MONTH periods of the year (when missing) and
     /// 3 months under every DRAFT quarter of the departments (of the branch when the KPI has no department).
     /// </summary>

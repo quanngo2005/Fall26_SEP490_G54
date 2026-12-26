@@ -36,6 +36,8 @@ ImportCommitResultDto {
 
 Optional `warnings` (null when unused): `ImportPreviewRowDto.warnings` uses the `errors` item shape; `ImportCommitResultDto.warnings` is `[{ "rowNumber", "warnings": [...] }]`. Warnings never block a row. Only the campaign customer import emits them today (`CUSTOMER_NAME_MISMATCH`, see `CAMPAIGN_CONTRACT.md` §5.5).
 
+`ImportPreviewRowDto.transfer` (null otherwise) is set for a valid row of an existing employee that names another department: `{ "fromDepartment", "toDepartment", "effectiveFrom": "yyyy-MM-dd", "kpiCount", "managerName" }`. The change takes effect on `effectiveFrom`, the first day of the next month; `kpiCount` KPIs still have targets given by the old department in the open months from that day on, for its manager to hand over (`managerName`, null when it has none). It never blocks the row. `commit` notifies the managers of both departments.
+
 `action` is `CREATE` (new `Mã NV*`), `UPDATE` (existing `Mã NV*`) or `INVALID`. All rows are returned (≤ `ImportMaxRows`); paging/filtering is done by the client.
 
 `newAccounts[].temporaryPassword` is returned **exactly once**, in the commit response, with `Cache-Control: no-store`.

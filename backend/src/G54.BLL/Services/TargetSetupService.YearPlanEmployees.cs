@@ -143,6 +143,7 @@ public sealed partial class TargetSetupService
         Dictionary<Guid, Guid> owners, List<Guid> kpiIds, EvaluationPeriod yearPeriod, CancellationToken ct)
     {
         var ownerIds = owners.Keys.ToList();
+        var stays = uow.Repository<EmployeeDepartmentHistory>().Query(false);
         var actuals = await uow.ActualProgresses.Query(false)
             .AsNoTracking()
             .Where(a => a.Status == ActualProgressStatus.Valid
@@ -152,7 +153,10 @@ public sealed partial class TargetSetupService
             .Select(a => new
             {
                 a.TargetAssignment.KpiDefinitionId,
-                Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                Owner = a.TargetAssignment.DepartmentId ?? stays
+                    .Where(h => h.EmployeeId == a.TargetAssignment.EmployeeId && h.EffectiveFrom <= a.ProgressDate
+                        && (h.EffectiveTo == null || a.ProgressDate < h.EffectiveTo))
+                    .Select(h => (Guid?)h.DepartmentId).FirstOrDefault() ?? a.TargetAssignment.Employee!.DepartmentId,
                 Employee = a.TargetAssignment.EmployeeId!.Value,
                 a.ProgressDate.Month,
                 a.Value,

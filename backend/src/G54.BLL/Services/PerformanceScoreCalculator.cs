@@ -445,7 +445,7 @@ public sealed class PerformanceScoreCalculator(
                     || (t.EmployeeId == null && t.DepartmentId != null && departmentIds.Contains(t.DepartmentId.Value)))
                 && (t.Status == TargetAssignmentStatus.Active
                     || (t.Status == TargetAssignmentStatus.Superseded && t.EffectiveTo != null)))
-            .Select(t => new TargetRow(t.Id, t.KpiDefinitionId, t.EmployeeId, t.DepartmentId, t.Version, t.TargetValue, t.EffectiveFrom, t.EffectiveTo))
+            .Select(t => new TargetRow(t.Id, t.KpiDefinitionId, t.EmployeeId, t.DepartmentId, t.ParentAssignmentId, t.Version, t.TargetValue, t.EffectiveFrom, t.EffectiveTo))
             .ToListAsync(cancellationToken);
 
     /// <summary>
@@ -560,9 +560,9 @@ public sealed class PerformanceScoreCalculator(
 
     /// <summary>
     /// Employee-level targets win over department-level ones; every version at the winning level is returned as a
-    /// segment, except the still-open (ACTIVE, <c>EffectiveTo == null</c>) row: the database allows only one such row
-    /// per KPI/period/owner, so more than one here is bad data, and the highest version wins (same precedence as
-    /// before BR-15) rather than becoming two overlapping segments.
+    /// segment, except the still-open (ACTIVE, <c>EffectiveTo == null</c>) rows: the database allows one per department
+    /// target, so two are the parts of someone who changed departments and make one target together. More than one under
+    /// the same parent is bad data, and the highest version wins (same precedence as before BR-15).
     /// </summary>
     private static List<TargetRow> ResolveTargets(List<TargetRow> targets, PerformanceScoreSubject subject, Guid kpiId)
     {
@@ -578,7 +578,8 @@ public sealed class PerformanceScoreCalculator(
         var openEnded = winners.Where(t => t.EffectiveTo is null).ToList();
         if (openEnded.Count > 1)
         {
-            openEnded = [openEnded.OrderByDescending(t => t.Version).First()];
+            var perDepartment = openEnded.GroupBy(t => t.ParentId).Select(g => g.OrderByDescending(t => t.Version).First()).ToList();
+            openEnded = [perDepartment.MinBy(t => t.EffectiveFrom)! with { TargetValue = perDepartment.Sum(t => t.TargetValue) }];
         }
 
         return [.. closedSegments, .. openEnded];
@@ -645,6 +646,7 @@ public sealed class PerformanceScoreCalculator(
         Guid KpiDefinitionId,
         Guid? EmployeeId,
         Guid? DepartmentId,
+        Guid? ParentId,
         int Version,
         decimal TargetValue,
         DateOnly EffectiveFrom,

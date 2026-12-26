@@ -77,7 +77,12 @@
         @if (!data.fromEmployeeId) {
           <p class="state-card">{{labels.pickFirst}}</p>
         } @else if (!data.months.length) {
-          <p class="state-card">{{labels.noMonths.replace('{year}', '' + year)}}</p>
+          <p class="state-card">
+            {{(data.reasonType === 'REASSIGN' ? labels.noMonths : labels.noMonthsOpen).replace(
+                '{year}',
+                '' + year
+              )}}
+          </p>
         } @else if (!store.kpis().length) {
           <p class="state-card">{{labels.nothing}}</p>
         } @else {

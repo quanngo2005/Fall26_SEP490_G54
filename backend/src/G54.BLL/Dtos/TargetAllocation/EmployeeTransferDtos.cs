@@ -40,10 +40,16 @@ public static class EmployeeTransferReasons
 /// <summary>
 /// An employee of the department. <c>Active</c> is false for one who has left or is about to; <c>Holds</c> when they hold
 /// targets of the year (only those can hand over); <c>JoinedMonth</c> 1-12 when hired within the year; <c>Reasons</c>
-/// the transfer reasons HR's record allows, the usual one first.
+/// the transfer reasons HR's record allows, the usual one first. <c>MovesTo</c> and <c>MovesOn</c>: the department HR
+/// moves them to and from which day, null when they stay.
 /// </summary>
 public sealed record EmployeeTransferPersonDto(
-    Guid Id, string Code, string Name, bool Active, bool Holds, int? JoinedMonth, IReadOnlyList<string> Reasons);
+    Guid Id, string Code, string Name, bool Active, bool Holds, int? JoinedMonth, IReadOnlyList<string> Reasons)
+{
+    public string? MovesTo { get; init; }
+
+    public DateOnly? MovesOn { get; init; }
+}
 
 /// <summary>A month (1-12); <c>State</c> is <c>CURRENT</c> or <c>UPCOMING</c>.</summary>
 public sealed record EmployeeTransferMonthDto(int Index, string Code, string State);

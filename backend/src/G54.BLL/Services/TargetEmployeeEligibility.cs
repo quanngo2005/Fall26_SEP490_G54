@@ -1,3 +1,4 @@
+using G54.BLL.Common;
 using G54.DAL.Entities;
 using G54.DAL.Uow;
 using Microsoft.EntityFrameworkCore;
@@ -5,20 +6,22 @@ using Microsoft.EntityFrameworkCore;
 namespace G54.BLL.Services;
 
 /// <summary>
-/// Tier-3 eligibility (docs/api/TARGET_ALLOCATION_CONTRACT.md, Phase 3): the active employees of a department subtree
-/// that hold a responsible position for a KPI (job-position KPI links, falling back to work-type links), and the rest.
+/// Tier-3 eligibility (docs/api/TARGET_ALLOCATION_CONTRACT.md, Phase 3): the active employees who work in a department
+/// subtree during what is left of the year and hold a responsible position for a KPI (job-position KPI links, falling back
+/// to work-type links), and the rest.
 /// </summary>
 internal static class TargetEmployeeEligibility
 {
     public static async Task<(List<Employee> Eligible, List<Employee> Ineligible, string? MostCommonJobPositionName)>
-        LoadAsync(IUnitOfWork uow, Guid departmentId, Guid kpiId, DateOnly asOf, CancellationToken cancellationToken)
+        LoadAsync(IUnitOfWork uow, Guid departmentId, Guid kpiId, EvaluationPeriod year, DateOnly today, CancellationToken cancellationToken)
     {
         var hierarchy = await DepartmentHierarchy.LoadAsync(uow.Departments.Query(false), cancellationToken);
         var subtree = hierarchy.Subtree(departmentId);
         var employees = await uow.Employees.Query(false)
             .AsNoTracking()
             .Include(e => e.JobPosition)
-            .Where(e => subtree.Contains(e.DepartmentId) && e.Status == EmployeeStatus.Active)
+            .Where(e => e.Status == EmployeeStatus.Active)
+            .WorkingIn(uow.Repository<EmployeeDepartmentHistory>().Query(false), subtree, year, today)
             .OrderBy(e => e.EmployeeCode)
             .ToListAsync(cancellationToken);
 
@@ -41,6 +44,7 @@ internal static class TargetEmployeeEligibility
         var positionsWithoutKpiLinks = jobPositionIds.Where(jp => !positionsWithKpiLinks.Contains(jp)).ToList();
         if (positionsWithoutKpiLinks.Count > 0)
         {
+            var asOf = year.StartDate;
             var workTypeKpiLinks = await uow.WorkTypeKpis.Query(false)
                 .AsNoTracking()
                 .Where(wk => wk.KpiDefinitionId == kpiId

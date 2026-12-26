@@ -18,8 +18,10 @@ namespace G54.BLL.Services;
 /// totals may differ from the department number; <c>POST /{deptYearId}/publish-employees</c> enforces the sums.
 /// </summary>
 public sealed partial class EmployeePlanService(
-    IUnitOfWork uow, AppDbContext db, IPermissionService permissions, ITargetChangeLogService changeLog) : IEmployeePlanService
+    IUnitOfWork uow, AppDbContext db, IPermissionService permissions, ITargetChangeLogService changeLog, TimeProvider? time = null) : IEmployeePlanService
 {
+    private readonly TimeProvider clock = time ?? TimeProvider.System;
+
     private static readonly YearPlanValueDto NoValue = new(null, null);
 
     private const int HistoryDepth = 2;

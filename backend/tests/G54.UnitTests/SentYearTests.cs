@@ -95,9 +95,9 @@ public abstract class SentYearTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private protected EmployeePeriodService NewService(bool admin) =>
-        new(new UnitOfWork(db), new AllocationPermissions(admin), new TargetChangeLogService(db, new FixedTime()), notifier,
-            new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new FixedTime());
+    private protected EmployeePeriodService NewService(bool admin, DateTimeOffset? now = null) =>
+        new(new UnitOfWork(db), new AllocationPermissions(admin), new TargetChangeLogService(db, new FixedTime(now)), notifier,
+            new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), new FixedTime(now));
 
     private protected decimal Value(Employee employee, EvaluationPeriod period) => db.TargetAssignments.AsNoTracking()
         .Single(t => t.EmployeeId == employee.Id && t.KpiDefinitionId == customers.Id && t.EvaluationPeriodId == period.Id).TargetValue;
@@ -156,7 +156,7 @@ public abstract class SentYearTests : IDisposable
         KpiGroup = group,
     };
 
-    private static Employee Person(string code, Guid departmentId, JobPosition position) => new()
+    private protected static Employee Person(string code, Guid departmentId, JobPosition position) => new()
     {
         Id = Guid.NewGuid(),
         EmployeeCode = code,
@@ -178,8 +178,8 @@ public abstract class SentYearTests : IDisposable
         EndDate = start.AddMonths(length).AddDays(-1),
     };
 
-    private sealed class FixedTime : TimeProvider
+    private protected sealed class FixedTime(DateTimeOffset? now = null) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow() => now ?? Now;
     }
 }

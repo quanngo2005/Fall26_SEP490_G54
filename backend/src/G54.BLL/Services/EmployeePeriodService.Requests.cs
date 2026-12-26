@@ -142,7 +142,7 @@ public sealed partial class EmployeePeriodService
     /// <summary>A pending request is void once its period ended or was locked.</summary>
     private string StatusOf(TargetChangeRequest request) =>
         request.Status == TargetChangeStatuses.Pending
-        && (request.EvaluationPeriod.Status != PeriodStatus.Open || request.EvaluationPeriod.EndDate < DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime))
+        && (request.EvaluationPeriod.Status != PeriodStatus.Open || request.EvaluationPeriod.EndDate < clock.GetBusinessToday())
             ? TargetChangeStatuses.Expired
             : request.Status;
 

@@ -12,6 +12,7 @@ using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Import.Reading;
+using G54.BLL.Dtos.DataImport;
 using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Services;
@@ -206,6 +207,10 @@ public sealed class EmployeeDepartmentHistoryPostgresTests(OrganizationAccessDat
         await using var db = NewContext();
         var data = await SeedAsync(db);
         await using var file = Workbook(data, data.Destination, data.Employee.EmployeeCode);
+        // the preview names both departments, the day and what is left to hand over
+        var preview = await Import(db).PreviewAsync("f.xlsx", file, CancellationToken.None);
+        Assert.Equal(new ImportTransferDto(data.Source.Name, $"{data.Destination.Name} imported", July1, 0, null), Assert.Single(preview.Rows).Transfer);
+        file.Position = 0;
         var commit = await Import(db).CommitAsync(file, CancellationToken.None);
         Assert.Equal(1, commit.Updated);
         Assert.Equal(data.Source.Id, await CurrentDepartmentAsync(data));

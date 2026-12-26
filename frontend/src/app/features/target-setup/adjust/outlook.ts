@@ -67,7 +67,8 @@ export function addUp(people: readonly Outlook[]): Outlook {
     target: total(people.map((p) => p.target)),
     actual: total(people.map((p) => p.actual)),
     value: known.length ? total(known.map((p) => p.value)) : null,
-    speed: known.length ? total(known.map((p) => p.speed)) : null,
+    // no month is finished in January, so nobody has a speed yet
+    speed: known.some((p) => p.speed !== null) ? total(known.map((p) => p.speed)) : null,
   };
 }
 

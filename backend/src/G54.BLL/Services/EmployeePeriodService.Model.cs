@@ -14,15 +14,15 @@ public sealed partial class EmployeePeriodService
         private readonly Dictionary<Guid, TargetAssignment> byId = [];
         private readonly ILookup<(Guid Kpi, Guid Employee), EmployeeDepartmentTimeline.ScopedActual> actuals;
         private readonly ILookup<Guid, EmployeeDepartmentTimeline.ScopedActual> departmentActuals;
-        private readonly bool useHistoricalActuals;
+        private readonly Dictionary<Guid, DepartmentStay> stays;
         private readonly Dictionary<Guid, HashSet<Guid>> eligible;
         private readonly IReadOnlyDictionary<Guid, ProgressCifs> cifs;
 
         public PeriodModel(
             Department department, int year, EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months,
-            List<TargetAssignment> deptYears, List<Employee> employees, List<TargetAssignment> rows,
+            List<TargetAssignment> deptYears, List<Employee> employees, Dictionary<Guid, DepartmentStay> stays, List<TargetAssignment> rows,
             Dictionary<Guid, HashSet<Guid>> eligible, List<EmployeeDepartmentTimeline.ScopedActual> actuals,
-            DateOnly today, bool useHistoricalActuals, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
+            DateOnly today, bool withUnattributed, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
         {
             this.cifs = cifs;
             Department = department;
@@ -34,8 +34,8 @@ public sealed partial class EmployeePeriodService
             Employees = employees;
             Today = today;
             this.eligible = eligible;
-            this.useHistoricalActuals = useHistoricalActuals;
-            var included = actuals.Where(a => !a.Unattributed).ToList();
+            this.stays = stays;
+            var included = actuals.Where(a => withUnattributed || !a.Unattributed).ToList();
             this.actuals = included.ToLookup(a => (a.KpiDefinitionId, a.EmployeeId));
             departmentActuals = included.ToLookup(a => a.KpiDefinitionId);
             foreach (var row in rows.Concat(deptYears))
@@ -61,6 +61,15 @@ public sealed partial class EmployeePeriodService
         public List<Employee> Employees { get; }
 
         public DateOnly Today { get; }
+
+        /// <summary>When the employee came to the department and leaves it.</summary>
+        public DepartmentStay StayOf(Guid employee) => stays.GetValueOrDefault(employee) ?? DepartmentStay.Whole;
+
+        /// <summary>Working in the department on the day: ACTIVE and not moved to another one by then.</summary>
+        public bool WorksOn(Employee employee, DateOnly day) => employee.Status == EmployeeStatus.Active && !(day >= StayOf(employee.Id).LeavesOn);
+
+        /// <summary>The first day of the plan year, or today once it has begun.</summary>
+        public DateOnly Now => Today > YearPeriod.StartDate ? Today : YearPeriod.StartDate;
 
         /// <summary>The year has been sent: some employee year row is ACTIVE.</summary>
         public bool Sent { get; }

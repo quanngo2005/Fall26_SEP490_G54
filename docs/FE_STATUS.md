@@ -1,5 +1,7 @@
 # BPMS – Frontend Status (as of 26/12/2026)
 
+🟢 Department changes (2026-12-26). The employee file preview (`employee-preview`) lists who changes departments, from which day, and the targets their manager hands over, apart from the other rows and the rows that fail. On `/target-allocation/:year/transfer` the reason "Chuyển phòng" works: the card names the new department and the day, the note is filled in, only the months from that day on are offered, and the forecast runs up to it.
+
 🟢 Employee plan with someone who left (2026-12-26, `employee-plan.store.ts`, `employee-plan-cards`). Their numbers are locked, every split and clear goes past them and only shares out the rest, and the year can be sent again.
 
 🟢 Review step of a version (2026-12-26, `plan-version-review`, `version-sheet.ts`, `version-document`). What the version does to the branch and to each department: the changed period and the year with actual, forecast and achievement rate before and after, a tab per changed quarter (or month), who has to confirm and, once sent, who has. Reasons follow what the numbers change; the document takes a number, a date and a file (drop or choose). The version's name, status and buttons moved to the page heading in every step. The department manager's page (`/target-allocation/:year/revision`) shows the reason and the document, and takes averages and ratios. Checked in the app on two copies of the dev data (four departments, and one after the merge of the units), VI / EN, 1920 to 375 px.

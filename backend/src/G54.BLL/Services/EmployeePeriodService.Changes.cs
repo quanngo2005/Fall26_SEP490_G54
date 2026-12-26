@@ -218,17 +218,18 @@ public sealed partial class EmployeePeriodService
         }
 
         var last = kind == TargetChangeKinds.Month ? scope.Index + 1 : (scope.Index + 1) * 3;
+        var start = m.PeriodOf(scope).StartDate > m.Now ? m.PeriodOf(scope).StartDate : m.Now;
         foreach (var line in lines.Where(l => kind != TargetChangeKinds.Ratio && l.To > l.From))
         {
             var employee = m.Employees.First(e => e.Id == line.Employee);
-            if (employee.Status != EmployeeStatus.Active)
+            if (!m.WorksOn(employee, start))
             {
-                throw new ConflictException($"{employee.FullName} đã nghỉ hoặc đang chờ nghỉ việc: không nhận thêm chỉ tiêu.", ErrorCodes.TargetInvalidState);
+                throw new ConflictException($"{employee.FullName} nghỉ việc hoặc chuyển phòng: không nhận thêm chỉ tiêu.", ErrorCodes.TargetInvalidState);
             }
 
             if (JoinedMonth(m, employee) is { } joined && joined > last)
             {
-                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào làm (tháng {joined}).");
+                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào phòng (tháng {joined}).");
             }
         }
 
@@ -376,7 +377,7 @@ public sealed partial class EmployeePeriodService
             m.Months.Select((_, i) => PeriodDto(m, PeriodScope.Month(i))).ToList(),
             m.Quarters.Select((_, i) => PeriodDto(m, PeriodScope.Quarter(i))).ToList(),
             m.Employees.Where(e => people.Contains(e.Id)).Select(e => new EmployeeAdjustPersonDto(
-                e.Id, e.EmployeeCode, e.FullName, e.Status == EmployeeStatus.Active, JoinedMonth(m, e))).ToList(),
+                e.Id, e.EmployeeCode, e.FullName, m.WorksOn(e, m.Now), JoinedMonth(m, e))).ToList(),
             kpis);
     }
 

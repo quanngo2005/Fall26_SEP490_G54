@@ -134,6 +134,23 @@ const leaving = (): EmployeeTransfer =>
     ],
   });
 
+/** HR moves An to another department from December. */
+const moving = (): EmployeeTransfer =>
+  transfer({
+    reasonType: 'DEPARTMENT_CHANGE',
+    employees: transfer().employees.map((e) =>
+      e.id === 'a'
+        ? {
+            ...e,
+            reasons: ['DEPARTMENT_CHANGE', 'REASSIGN'],
+            movesTo: 'PGD Cổ Linh',
+            movesOn: '2026-12-01',
+          }
+        : e,
+    ),
+    kpis: [kpi({ keeps: [0], transfer: [8] })],
+  });
+
 describe('EmployeeTransferPageComponent', () => {
   let api: jasmine.SpyObj<EmployeePlanService>;
   let navigate: jasmine.Spy;
@@ -317,6 +334,30 @@ describe('EmployeeTransferPageComponent', () => {
     expect(row('NV1')).toContain('24 → 13');
   });
 
+  it('hands over the months from the day someone changes departments, and says where they go', () => {
+    create(moving());
+    expect(button('Chuyển phòng').disabled).toBeFalse();
+    expect(button('Nghỉ việc').disabled).toBeTrue();
+    const people = page.querySelector('app-transfer-people')!;
+    expect(people.textContent).toContain('PGD Cổ Linh từ 01/12/2026');
+    expect(people.querySelector('.tag app-action-icon')).not.toBeNull();
+    const words = () => (page.querySelector('.note input') as HTMLInputElement).value;
+    expect(words()).toBe('Chuyển sang PGD Cổ Linh từ 01/12/2026');
+    expect(row('NV1')).toContain('8 → 0');
+    expect(row('NV1')).toContain('−8');
+    // 65 done, 2 more in the last 10 days of November: 67 of 88
+    expect(row('NV1')).toContain('76,1%');
+
+    // another reason: the note filled in goes, a typed one stays
+    api.getTransfer.and.returnValue(of({ ...moving(), reasonType: 'REASSIGN' }));
+    press(button('Phân công lại công việc'));
+    expect(words()).toBe('');
+    note('Bàn giao khách');
+    api.getTransfer.and.returnValue(of(moving()));
+    press(button('Chuyển phòng'));
+    expect(words()).toBe('Bàn giao khách');
+  });
+
   it('gives the secondary target away with the KPI, or drops it', () => {
     create(transfer({ kpis: [kpi({ secondary: [2], secondaryMoves: [2] })] }));
     press(field('KPI_NEW_CUST'));
@@ -390,7 +431,14 @@ describe('EmployeeTransferPageComponent', () => {
     expect(page.textContent).toContain('Chọn người chuyển đi');
 
     for (const [data, text] of [
-      [transfer({ months: [], openMonths: [] }), 'không còn tháng nào chưa bắt đầu'],
+      [
+        transfer({ months: [], openMonths: [], reasonType: 'REASSIGN' }),
+        'không còn tháng nào chưa bắt đầu',
+      ],
+      [
+        transfer({ months: [], openMonths: [], reasonType: 'DEPARTMENT_CHANGE' }),
+        'không còn tháng nào đang mở để chuyển chỉ tiêu',
+      ],
       [transfer({ kpis: [kpi({ current: [0] })] }), 'không còn chỉ tiêu cộng dồn nào'],
     ] as const) {
       TestBed.resetTestingModule();

@@ -50,11 +50,11 @@ public sealed partial class EmployeePeriodService
             ?? throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
 
         // another employee may not allow the reason picked before: theirs is used then
-        var reasons = leaver is null ? [EmployeeTransferReasons.Reassign] : ReasonsOf(leaver);
+        var reasons = leaver is null ? [EmployeeTransferReasons.Reassign] : ReasonsOf(m, leaver);
         var reason = reasonType is not null && reasons.Contains(reasonType) ? reasonType : reasons[0];
-        var openMonths = TransferMonths(m, 1, reason);
+        var openMonths = TransferMonths(m, leaver?.Id, 1, reason);
         var from = openMonths.Where(j => j + 1 >= (fromMonth ?? 1)).Select(j => j + 1).DefaultIfEmpty(12).First();
-        var months = TransferMonths(m, from, reason);
+        var months = TransferMonths(m, leaver?.Id, from, reason);
         var quarters = TransferQuarters(m, from);
         var kpis = new List<EmployeeTransferKpiDto>();
         if (leaver is not null)
@@ -70,7 +70,11 @@ public sealed partial class EmployeePeriodService
         return new EmployeeTransferDto(
             departmentId, year, from,
             m.Employees.Where(e => people.Contains(e.Id)).Select(e => new EmployeeTransferPersonDto(
-                e.Id, e.EmployeeCode, e.FullName, e.Status == EmployeeStatus.Active, HoldsTargets(m, e.Id), JoinedMonth(m, e), ReasonsOf(e))).ToList(),
+                e.Id, e.EmployeeCode, e.FullName, m.WorksOn(e, m.Now), HoldsTargets(m, e.Id), JoinedMonth(m, e), ReasonsOf(m, e))
+            {
+                MovesTo = m.StayOf(e.Id).Next,
+                MovesOn = m.StayOf(e.Id).LeavesOn,
+            }).ToList(),
             fromEmployeeId, reason,
             openMonths.Select(j => MonthDto(m, j)).ToList(),
             months.Select(j => MonthDto(m, j)).ToList(),
@@ -135,22 +139,22 @@ public sealed partial class EmployeePeriodService
         var from = request.FromEmployeeId;
         var leaver = m.Employees.FirstOrDefault(e => e.Id == from && HoldsTargets(m, e.Id))
             ?? throw new NotFoundException("Nhân viên không giữ chỉ tiêu nào của phòng trong năm này.");
-        if (!ReasonsOf(leaver).Contains(request.ReasonType))
+        if (!ReasonsOf(m, leaver).Contains(request.ReasonType))
         {
             throw new ConflictException(
                 request.ReasonType == EmployeeTransferReasons.Reassign
-                    ? "Nhân viên đã nghỉ hoặc đang chờ nghỉ việc: chọn lý do Nghỉ việc."
+                    ? "Nhân viên đã nghỉ, đang chờ nghỉ việc hoặc đã chuyển phòng: chọn lý do Nghỉ việc hoặc Chuyển phòng."
                     : "Hồ sơ nhân sự chưa ghi nhân viên này nghỉ việc hoặc chuyển phòng.",
                 ErrorCodes.TargetInvalidState);
         }
 
-        var months = TransferMonths(m, request.FromMonth, request.ReasonType);
+        var months = TransferMonths(m, from, request.FromMonth, request.ReasonType);
         if (months.Count == 0 || months[0] != request.FromMonth - 1)
         {
             throw new ConflictException(
                 request.ReasonType == EmployeeTransferReasons.Reassign
                     ? "Phân công lại công việc chỉ chuyển từ tháng chưa bắt đầu."
-                    : "Tháng bắt đầu chuyển đã kết thúc hoặc đã khoá.",
+                    : "Tháng bắt đầu chuyển đã kết thúc, đã khoá hoặc trước ngày chuyển phòng.",
                 ErrorCodes.PeriodLocked);
         }
 
@@ -233,28 +237,38 @@ public sealed partial class EmployeePeriodService
 
     /// <summary>
     /// The reasons HR's record allows, the usual one first. Leaving hands over the running month at what was achieved
-    /// (100%), so the manager cannot pick it for someone who stays.
+    /// (100%), so the manager cannot pick it for someone who stays; someone moving to another department hands over from
+    /// the day HR scheduled.
     /// </summary>
-    private static List<string> ReasonsOf(Employee employee) => employee.Status switch
+    private static List<string> ReasonsOf(PeriodModel m, Employee employee) => employee.Status switch
     {
         EmployeeStatus.Terminated or EmployeeStatus.Inactive => [EmployeeTransferReasons.Leaving],
         EmployeeStatus.PendingResignation => [EmployeeTransferReasons.Leaving, EmployeeTransferReasons.Reassign],
+        _ when !m.WorksOn(employee, m.Now) => [EmployeeTransferReasons.DepartmentChange],
+        _ when m.StayOf(employee.Id).LeavesOn <= m.YearPeriod.EndDate => [EmployeeTransferReasons.DepartmentChange, EmployeeTransferReasons.Reassign],
         _ => [EmployeeTransferReasons.Reassign],
     };
 
     private static bool HoldsTargets(PeriodModel m, Guid employee) => m.DeptYears.Any(d => m.HeldUnder(d, employee) is not null);
 
-    /// <summary>1-12 when hired within the plan year; null when already there before it (or not recorded).</summary>
+    /// <summary>1-12 when hired, or come from another department, within the plan year; null when already there before it (or not recorded).</summary>
     private static int? JoinedMonth(PeriodModel m, Employee employee) =>
-        employee.HireDate is { } hired && hired >= m.YearPeriod.StartDate && hired <= m.YearPeriod.EndDate ? hired.Month : null;
+        (m.StayOf(employee.Id).JoinedOn ?? employee.HireDate) is { } joined && joined >= m.YearPeriod.StartDate && joined <= m.YearPeriod.EndDate
+            ? joined.Month : null;
 
     /// <summary>
     /// The open months from <paramref name="fromMonth"/> (1-12) to the end of the year, as 0-based indexes. Someone who
-    /// stays keeps the running month whole: only months that have not started move.
+    /// stays keeps the running month whole: only months that have not started move. Someone who changes departments works
+    /// in this one until that day: only the months from it on move.
     /// </summary>
-    private static List<int> TransferMonths(PeriodModel m, int fromMonth, string reason) =>
+    private static List<int> TransferMonths(PeriodModel m, Guid? leaver, int fromMonth, string reason) =>
         Enumerable.Range(Math.Clamp(fromMonth, 1, 12) - 1, 13 - Math.Clamp(fromMonth, 1, 12))
-            .Where(j => m.IsOpen(m.Months[j]) && (reason != EmployeeTransferReasons.Reassign || m.Months[j].StartDate > m.Today))
+            .Where(j => m.IsOpen(m.Months[j]) && reason switch
+            {
+                EmployeeTransferReasons.Reassign => m.Months[j].StartDate > m.Today,
+                EmployeeTransferReasons.DepartmentChange => m.Months[j].StartDate >= m.StayOf(leaver!.Value).LeavesOn,
+                _ => true,
+            })
             .ToList();
 
     /// <summary>The open quarters from the one holding <paramref name="fromMonth"/>, as 0-based indexes.</summary>
@@ -322,7 +336,7 @@ public sealed partial class EmployeePeriodService
             var joined = JoinedMonth(m, m.Employees.First(e => e.Id == receiver.EmployeeId));
             if (months.Where((j, k) => j + 1 < joined && receiver.Values[k] != 0).Any())
             {
-                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào làm (tháng {joined}).");
+                throw new ValidationException($"KPI {kpi.Code}: nhân viên mới chỉ nhận chỉ tiêu từ tháng vào phòng (tháng {joined}).");
             }
         }
 
@@ -379,13 +393,13 @@ public sealed partial class EmployeePeriodService
         }).ToArray();
 
     /// <summary>
-    /// ACTIVE colleagues responsible for the KPI, the leaver excluded: with a sent year under this department, or without
-    /// any number of the KPI yet (someone new, from the month they joined).
+    /// ACTIVE colleagues responsible for the KPI, the leaver and anyone else moving away this year excluded: with a sent
+    /// year under this department, or without any number of the KPI here yet (someone new, from the month they joined).
     /// </summary>
     private static List<Guid> ReceiversOf(PeriodModel m, TargetAssignment deptYear, Guid leaver) =>
         m.EmployeesOf(deptYear.KpiDefinitionId)
             .Where(id => id != leaver
-                && m.Employees.Any(e => e.Id == id && e.Status == EmployeeStatus.Active && !(e.HireDate > m.YearPeriod.EndDate))
+                && m.Employees.Any(e => e.Id == id && m.WorksOn(e, m.YearPeriod.EndDate) && !(e.HireDate > m.YearPeriod.EndDate))
                 && (m.EmpYear(deptYear.KpiDefinitionId, id) is null
                     || m.HeldUnder(deptYear, id) is { Status: TargetAssignmentStatus.Active }))
             .ToList();
