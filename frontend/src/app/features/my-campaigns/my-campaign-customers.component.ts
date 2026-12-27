@@ -14,7 +14,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppDatePipe } from '../../shared/pipes';
 import { TablePaginationComponent, UiSearchInputComponent } from '../../shared/ui';
-import { contactBadgeClass, fillTemplate } from '../campaigns/campaign.utils';
+import { contactBadgeClass, contactResultText, fillTemplate } from '../campaigns/campaign.utils';
 import { UpdateContactModalComponent } from './update-contact-modal.component';
 
 const PAGE_SIZE = 20;
@@ -60,6 +60,8 @@ export class MyCampaignCustomersComponent extends LocalizedComponent {
   protected readonly statuses = CONTACT_STATUSES;
   protected readonly pageSize = PAGE_SIZE;
   protected readonly badge = contactBadgeClass;
+  protected readonly resultText = (customer: CampaignCustomer) =>
+    contactResultText(this.i18n, customer);
 
   protected readonly campaign = signal<MyCampaign | null>(null);
   protected readonly customers = signal<CampaignCustomer[]>([]);

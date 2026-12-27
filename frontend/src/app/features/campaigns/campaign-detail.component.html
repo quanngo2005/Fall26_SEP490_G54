@@ -103,7 +103,7 @@
           </div>
         }
 
-        @if (canManage && c.status === 'RUNNING' && daysLeft(c) < 0) {
+        @if (canManage && c.status === 'RUNNING' && c.metrics.daysLeft < 0) {
           <div class="notice is-warning" role="status">
             <span>{{localization.campaignCustomers.lifecycle.overdueNotice}}</span>
           </div>
@@ -210,7 +210,7 @@
           </article>
           <article class="panel surface-card">
             <p class="stat-label">{{localization.campaign.detail.statRemaining}}</p>
-            @let days = daysLeft(c);
+            @let days = m.daysLeft;
             <p class="stat-value" [class.is-overdue]="days < 0">
               @if (days >= 0) {
                 {{days}} <small>{{localization.campaign.detail.days}}</small>

@@ -219,49 +219,6 @@ public sealed class CampaignCustomerServiceTests
         Assert.Equal(1, emp2Summary.Closed);
     }
 
-    [Theory]
-    [InlineData(CampaignContactStatus.NotContacted, null, 0, null, null, null, "Chưa liên hệ")]
-    [InlineData(CampaignContactStatus.Called, true, 0, null, null, null, "Gọi thành công")]
-    [InlineData(CampaignContactStatus.Called, false, 2, null, null, null, "Không nghe máy 2 lần")]
-    public void ResultText_ComputesExpectedText(
-        CampaignContactStatus status, bool? callAnswered, int missedCallCount,
-        DateTimeOffset? appointmentAt, DateTimeOffset? metAt, string? closedWorkTypeName, string expected)
-    {
-        var text = CampaignCustomerResultText.Compute(status, callAnswered, missedCallCount, appointmentAt, metAt, closedWorkTypeName);
-        Assert.Equal(expected, text);
-    }
-
-    [Fact]
-    public void ResultText_AppointmentSet_ShowsVietnamLocalTime()
-    {
-        var at = new DateTimeOffset(2026, 12, 1, 2, 30, 0, TimeSpan.Zero);
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.AppointmentSet, null, 0, at, null, null);
-        Assert.Equal("Đã hẹn gặp vào 01/12/2026 09:30", text);
-    }
-
-    [Fact]
-    public void ResultText_Met_ShowsVietnamLocalTimeAcrossMidnight()
-    {
-        var at = new DateTimeOffset(2026, 12, 2, 20, 0, 0, TimeSpan.Zero);
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.Met, null, 0, null, at, null);
-        Assert.Equal("Đã gặp vào 03/12/2026 03:00", text);
-    }
-
-    [Fact]
-    public void ResultText_Closed_IncludesWorkTypeName()
-    {
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.Closed, null, 0, null, null, "Tiết kiệm");
-        Assert.Equal("Đã chốt được sản phẩm Tiết kiệm", text);
-    }
-
-    [Theory]
-    [InlineData("UNREACHABLE", null, "Không thành công: không liên lạc được")]
-    [InlineData("OTHER", "Khách chuyển nơi ở", "Không thành công: khác (Khách chuyển nơi ở)")]
-    public void ResultText_Lost_ShowsTheReasonAndTheNote(string reason, string? note, string expected)
-    {
-        Assert.Equal(expected, CampaignCustomerResultText.Compute(CampaignContactStatus.Lost, false, 3, null, null, null, reason, note));
-    }
-
     // ---- AllocateAsync --------------------------------------------------------------------------------------
 
     [Fact]
@@ -580,6 +537,24 @@ public sealed class CampaignCustomerServiceTests
         var f = await CreateAsync();
         await Assert.ThrowsAsync<NotFoundException>(
             () => f.Service.ReassignAsync(Guid.NewGuid(), Guid.NewGuid(), f.Emp2.Id, f.ManagerAccountId));
+    }
+
+    [Fact]
+    public async Task ReassignAsync_AnUnassignedCustomer_GetsItsLeadWork()
+    {
+        var f = await CreateAsync();
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001");
+        f.Db.CampaignCustomers.Add(customer);
+        await f.Db.SaveChangesAsync();
+
+        var dto = await f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId);
+
+        var work = await f.Db.Works.SingleAsync();
+        Assert.Equal((work.Id, "NEW"), (dto.WorkId, dto.WorkStatus));
+        Assert.Equal((f.Emp2.Id, "CUST-001"), (work.AssigneeEmployeeId, work.CustomerCif));
+
+        // It now belongs to that employee: allocating the rest leaves it alone.
+        Assert.Equal(0, (await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", [f.Emp1.Id], f.ManagerAccountId)).AssignedCount);
     }
 
     [Fact]

@@ -40,13 +40,15 @@ export interface CampaignCustomer {
   assigneeEmployeeId: string | null;
   assigneeEmployeeName: string | null;
   contactStatus: ContactStatus;
-  resultText: string;
+  /** Answer of the latest call; null before the first one. */
+  callAnswered: boolean | null;
   missedCallCount: number;
   appointmentAt: string | null;
   metAt: string | null;
   closedWorkTypeId: string | null;
   closedWorkTypeName: string | null;
   lostReason: LostReason | null;
+  lostNote: string | null;
   workId: string | null;
   /** Mirrors the lead Work (NEW, IN_PROGRESS, SUBMITTED, REJECTED, ...); null while unassigned. */
   workStatus: string | null;

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { CampaignApprovalIssue, CampaignStatus, CampaignSummary } from '../../core/campaign.models';
-import { ContactStatus } from '../../core/campaign-customer.models';
+import { CampaignCustomer, ContactStatus } from '../../core/campaign-customer.models';
 import { I18nService } from '../../core/i18n/i18n.service';
 
 const STATUS_BADGE: Record<CampaignStatus, string> = {
@@ -76,6 +76,33 @@ const CONTACT_BADGE: Record<ContactStatus, string> = {
 
 export function contactBadgeClass(status: ContactStatus): string {
   return CONTACT_BADGE[status] ?? 'is-muted';
+}
+
+/** What happened with the customer, in one line of the current language. */
+export function contactResultText(i18n: I18nService, customer: CampaignCustomer): string {
+  const { result, lostReason } = i18n.localization.campaignCustomers;
+  const at = (value: string | null) => i18n.formatDate(value, 'DD/MM/YYYY HH:mm');
+  switch (customer.contactStatus) {
+    case 'NOT_CONTACTED':
+      return result.notContacted;
+    case 'CALLED':
+      return customer.callAnswered
+        ? result.answered
+        : fillTemplate(result.missed, { count: customer.missedCallCount });
+    case 'APPOINTMENT_SET':
+      return fillTemplate(result.appointment, { time: at(customer.appointmentAt) });
+    case 'MET':
+      return fillTemplate(result.met, { time: at(customer.metAt) });
+    case 'CLOSED':
+      return fillTemplate(result.closed, { product: customer.closedWorkTypeName ?? '' });
+    case 'LOST': {
+      const reason = customer.lostReason ? lostReason[customer.lostReason] : '';
+      return fillTemplate(customer.lostNote ? result.lostWithNote : result.lost, {
+        reason,
+        note: customer.lostNote ?? '',
+      });
+    }
+  }
 }
 
 /** The API's machine-readable `errorCode` for a failed call, when it sent one. */

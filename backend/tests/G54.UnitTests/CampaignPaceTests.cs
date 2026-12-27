@@ -114,6 +114,7 @@ public sealed class CampaignPaceTests
         Assert.Equal(10, detail.Metrics.CustomerLost);
         Assert.Equal(row.ProgressPercent, detail.Metrics.ProgressPercent);
         Assert.Equal(row.TimeElapsedPercent, detail.Metrics.TimeElapsedPercent);
+        Assert.Equal(5, detail.Metrics.DaysLeft);
         Assert.Equal((row.KpiName, row.TargetUnit, row.TargetValue, row.ActualValue), (detail.KpiName, detail.TargetUnit, detail.TargetValue, detail.ActualValue));
     }
 

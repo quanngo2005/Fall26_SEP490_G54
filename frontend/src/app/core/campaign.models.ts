@@ -115,6 +115,8 @@ export interface CampaignMetrics {
   customerVerified: number;
   customerLost: number;
   timeElapsedPercent: number;
+  /** Days left after the business date; negative once the end date has passed. */
+  daysLeft: number;
 }
 
 export type CampaignIssueCode =

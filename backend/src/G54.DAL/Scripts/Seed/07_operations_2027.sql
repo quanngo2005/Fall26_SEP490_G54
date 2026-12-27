@@ -265,6 +265,8 @@ SET contacted_at = CASE WHEN l.contact_status <> 'NOT_CONTACTED'
     call_answered = CASE WHEN l.contact_status = 'CALLED' THEN l.campaign_code = 'CMP-HN-CL-2026Q4' OR abs(hashtext('ans' || l.slot_key)) % 10 >= 4
                          WHEN l.contact_status <> 'NOT_CONTACTED' THEN TRUE END,
     missed_calls = CASE WHEN l.contact_status = 'NOT_CONTACTED' THEN 0 ELSE abs(hashtext('miss' || l.slot_key)) % 3 END;
+-- An unanswered call is a missed call.
+UPDATE ms17_lead SET missed_calls = 1 WHERE NOT call_answered AND missed_calls = 0;
 UPDATE ms17_lead l
 SET appointment_at = CASE WHEN l.contact_status IN ('APPOINTMENT_SET', 'MET')
                           THEN date_trunc('hour', l.contacted_at) + make_interval(days => 1 + abs(hashtext('appt' || l.slot_key)) % 4) END;

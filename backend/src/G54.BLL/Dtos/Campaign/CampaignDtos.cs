@@ -73,7 +73,8 @@ public sealed record CampaignMetricsDto(
     int CustomerHandled = 0,
     int CustomerVerified = 0,
     int CustomerLost = 0,
-    decimal TimeElapsedPercent = 0m);
+    decimal TimeElapsedPercent = 0m,
+    int DaysLeft = 0);
 
 /// <summary>One thing a plan needs before approval; the employee fields are null for an issue of the whole plan.</summary>
 public sealed record CampaignApprovalIssueDto(

@@ -265,7 +265,7 @@
                 </span>
               </td>
               <td>
-                {{customer.resultText}}
+                {{resultText(customer)}}
                 @if (customer.contactStatus === 'CLOSED' && customer.workId) {
                   <div class="work-link">
                     @if (customer.workStatus === 'REJECTED') {

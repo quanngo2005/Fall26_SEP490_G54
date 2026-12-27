@@ -14,6 +14,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   apiErrorCode,
   contactBadgeClass,
+  contactResultText,
   fillTemplate,
   serverMessage,
 } from '../campaigns/campaign.utils';
@@ -49,6 +50,8 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
   protected readonly finalStatuses = CONTACT_STATUSES.filter(isFinalContact);
   protected readonly reasons = LOST_REASONS;
   protected readonly badge = contactBadgeClass;
+  protected readonly resultText = (customer: CampaignCustomer) =>
+    contactResultText(this.i18n, customer);
   protected readonly status = signal<ContactStatus>('CALLED');
   protected readonly answered = signal<boolean | null>(null);
   protected readonly saving = signal(false);

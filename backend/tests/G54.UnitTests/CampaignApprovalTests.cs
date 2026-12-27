@@ -101,6 +101,36 @@ public sealed class CampaignApprovalTests
         Assert.Equal(rm.Id, Assert.Single(_notifier.Drafts).RecipientEmployeeId);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task ARejectionNeedsAReason(string? note)
+    {
+        await using var db = InMemory();
+        var (campaign, _, _, reviewer) = await AddPlanAsync(db);
+
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => Service(db).DecideCampaignAsync(
+            campaign.Id, new CampaignDecisionRequestDto("REJECT", note), reviewer.Id));
+
+        Assert.Equal("Vui lòng nhập lý do từ chối.", refused.Message);
+        Assert.Equal(BusinessCampaignStatus.Planned, (await db.BusinessCampaigns.AsNoTracking().SingleAsync()).Status);
+        Assert.Empty(db.AuditLogs);
+    }
+
+    [Fact]
+    public async Task ParticipantsWhoLeftAreNamed()
+    {
+        await using var db = InMemory();
+        var (campaign, manager, rm, reviewer) = await AddPlanAsync(db);
+        rm.Status = EmployeeStatus.Inactive;
+        await db.SaveChangesAsync();
+        Task<ValidationException> SaveAsync(params Guid[] people) => Assert.ThrowsAsync<ValidationException>(() => Service(db).UpdateCampaignAsync(
+            campaign.Id, new UpdateCampaignRequestDto("Plan", null, campaign.StartDate, campaign.EndDate, ParticipantEmployeeIds: [.. people]), reviewer.Id));
+
+        Assert.Equal("Nhân sự không còn hoạt động: Name E2. Hãy bỏ khỏi danh sách tham gia.", (await SaveAsync(manager.Id, rm.Id)).Message);
+        Assert.Equal("Một hoặc nhiều nhân sự tham gia không tồn tại.", (await SaveAsync(manager.Id, Guid.NewGuid())).Message);
+    }
+
     [Fact]
     public async Task APlannedCampaignGeneratesNoWork()
     {

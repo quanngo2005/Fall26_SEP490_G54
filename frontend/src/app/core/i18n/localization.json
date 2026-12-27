@@ -4805,6 +4805,16 @@
           "CLOSED": "Đã chốt",
           "LOST": "Không thành công"
         },
+        "result": {
+          "notContacted": "Chưa liên hệ",
+          "answered": "Gọi thành công",
+          "missed": "Không nghe máy {count} lần",
+          "appointment": "Đã hẹn gặp vào {time}",
+          "met": "Đã gặp vào {time}",
+          "closed": "Đã chốt được sản phẩm {product}",
+          "lost": "Không thành công: {reason}",
+          "lostWithNote": "Không thành công: {reason} ({note})"
+        },
         "lostReason": {
           "REFUSED": "Từ chối",
           "UNREACHABLE": "Không liên lạc được",
@@ -5014,7 +5024,7 @@
           "WORK_TRANSACTION_DUPLICATE": "Có mã giao dịch đã được dùng cho đầu việc khác.",
           "WORK_TRANSACTION_LIMIT": "Tối đa 10 mã giao dịch.",
           "EMPLOYEE_NOT_PARTICIPANT": "Bạn không còn là người tham gia chiến dịch này.",
-          "NOT_FOUND": "Không tìm thấy khách hàng.",
+          "NOT_FOUND": "Khách hàng này không còn do bạn phụ trách. Tải lại danh sách để xem khách hiện tại.",
           "VALIDATION_ERROR": "Dữ liệu không hợp lệ."
         }
       },
@@ -12091,7 +12101,7 @@
           "WORK_TRANSACTION_DUPLICATE": "A transaction code is already used by another work.",
           "WORK_TRANSACTION_LIMIT": "At most 10 transaction codes.",
           "EMPLOYEE_NOT_PARTICIPANT": "You are no longer a participant of this campaign.",
-          "NOT_FOUND": "Customer not found.",
+          "NOT_FOUND": "This customer is no longer assigned to you. Reload the list to see your current customers.",
           "VALIDATION_ERROR": "Invalid data."
         }
       },
@@ -15683,6 +15693,16 @@
           "MET": "Met",
           "CLOSED": "Closed",
           "LOST": "Unsuccessful"
+        },
+        "result": {
+          "notContacted": "Not contacted yet",
+          "answered": "Call answered",
+          "missed": "Missed calls: {count}",
+          "appointment": "Meeting set for {time}",
+          "met": "Met on {time}",
+          "closed": "Closed with product {product}",
+          "lost": "Unsuccessful: {reason}",
+          "lostWithNote": "Unsuccessful: {reason} ({note})"
         },
         "lostReason": {
           "REFUSED": "Refused",

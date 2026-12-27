@@ -86,6 +86,7 @@ const detail = (overrides: Partial<CampaignDetail> = {}): CampaignDetail => ({
     customerVerified: 7,
     customerLost: 5,
     timeElapsedPercent: 60,
+    daysLeft: 12,
   },
   canGenerateBatchWork: true,
   canApprove: false,
@@ -314,9 +315,9 @@ describe('CampaignDetailComponent', () => {
   });
 
   it('marks a campaign past its end date as overdue', async () => {
-    api.detail.and.returnValue(of(detail({ endDate: '2020-01-01' })));
+    api.detail.and.returnValue(of(detail({ metrics: { ...detail().metrics, daysLeft: -3 } })));
     const { root } = await open();
 
-    expect(root.querySelector('.is-overdue')?.textContent).toMatch(/Quá hạn \d+ ngày/);
+    expect(root.querySelector('.is-overdue')?.textContent).toContain('Quá hạn 3 ngày');
   });
 });

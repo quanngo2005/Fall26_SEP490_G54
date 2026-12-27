@@ -20,8 +20,6 @@ import { fillTemplate, kpiFigures, statusBadgeClass, worksProgress } from './cam
 
 type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 @Component({
   selector: 'app-campaign-detail',
   imports: [
@@ -104,12 +102,6 @@ export class CampaignDetailComponent extends LocalizedComponent {
 
   protected statusLabel(status: CampaignStatus): string {
     return this.localization.campaign.status[status] ?? status;
-  }
-
-  /** Whole days from today until the campaign ends; negative once it is over. */
-  protected daysLeft(campaign: CampaignDetail): number {
-    const end = new Date(`${campaign.endDate}T23:59:59`).getTime();
-    return Math.ceil((end - Date.now()) / DAY_MS);
   }
 
   /** Whole points the progress is ahead of (or, negative, behind) the elapsed time. */

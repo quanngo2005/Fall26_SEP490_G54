@@ -16,7 +16,7 @@ import { TablePaginationComponent, UiSearchInputComponent } from '../../shared/u
 import { saveFile } from '../performance-dashboard/performance-page';
 import { CampaignCustomerAllocateModalComponent } from './campaign-customer-allocate-modal.component';
 import { CampaignCustomerImportModalComponent } from './campaign-customer-import-modal.component';
-import { apiErrorCode, contactBadgeClass, fillTemplate } from './campaign.utils';
+import { apiErrorCode, contactBadgeClass, contactResultText, fillTemplate } from './campaign.utils';
 
 const PAGE_SIZE = 20;
 const NOTICE_MS = 4000;
@@ -80,6 +80,8 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
       this.unassignedOnly(),
   );
   protected readonly badge = contactBadgeClass;
+  protected readonly resultText = (customer: CampaignCustomer) =>
+    contactResultText(this.i18n, customer);
   protected readonly isFinal = isFinalContact;
   protected readonly lostReasons = LOST_REASONS;
   /** Employees who have handled the smallest share of their customers come first. */

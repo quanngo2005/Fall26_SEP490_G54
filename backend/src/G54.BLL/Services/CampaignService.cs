@@ -220,7 +220,8 @@ public sealed partial class CampaignService(
             figures.Handled,
             figures.Verified,
             figures.Lost,
-            TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()));
+            TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()),
+            campaign.EndDate.DayNumber - time.GetBusinessToday().DayNumber);
 
         var canGenerateBatchWork = campaign.Status == BusinessCampaignStatus.Running;
         var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
@@ -317,15 +318,7 @@ public sealed partial class CampaignService(
 
         if (request.ParticipantEmployeeIds is { Count: > 0 })
         {
-            var distinctEmployeeIds = request.ParticipantEmployeeIds.Distinct().ToList();
-            var activeCount = await db.Employees.CountAsync(
-                e => distinctEmployeeIds.Contains(e.Id) && e.Status == EmployeeStatus.Active,
-                cancellationToken);
-
-            if (activeCount != distinctEmployeeIds.Count)
-            {
-                throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại hoặc không ở trạng thái hoạt động.");
-            }
+            await EnsureActiveEmployeesAsync(request.ParticipantEmployeeIds.Distinct().ToList(), cancellationToken);
         }
 
         var campaignId = Guid.NewGuid();
@@ -505,17 +498,7 @@ public sealed partial class CampaignService(
         if (request.ParticipantEmployeeIds != null)
         {
             var distinctEmployeeIds = request.ParticipantEmployeeIds.Distinct().ToList();
-            if (distinctEmployeeIds.Count > 0)
-            {
-                var activeCount = await db.Employees.CountAsync(
-                    e => distinctEmployeeIds.Contains(e.Id) && e.Status == EmployeeStatus.Active,
-                    cancellationToken);
-
-                if (activeCount != distinctEmployeeIds.Count)
-                {
-                    throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại hoặc không ở trạng thái hoạt động.");
-                }
-            }
+            await EnsureActiveEmployeesAsync(distinctEmployeeIds, cancellationToken);
 
             var existingParts = campaign.Participants.ToList();
             var toRemove = existingParts.Where(p => !distinctEmployeeIds.Contains(p.EmployeeId)).ToList();
@@ -663,11 +646,14 @@ public sealed partial class CampaignService(
         }
         else if (decision == "REJECT")
         {
+            if (string.IsNullOrWhiteSpace(request.Note))
+            {
+                throw new ValidationException("Vui lòng nhập lý do từ chối.");
+            }
+
             campaign.Status = BusinessCampaignStatus.Cancelled;
             campaign.UpdatedAt = DateTimeOffset.UtcNow;
-            message = string.IsNullOrWhiteSpace(request.Note)
-                ? "Đã từ chối kế hoạch chiến dịch kinh doanh."
-                : $"Đã từ chối kế hoạch chiến dịch kinh doanh. Lý do: {request.Note.Trim()}";
+            message = $"Đã từ chối kế hoạch chiến dịch kinh doanh. Lý do: {request.Note.Trim()}";
         }
         else
         {
@@ -695,6 +681,27 @@ public sealed partial class CampaignService(
             campaign.Status.ToString().ToUpperInvariant(),
             campaign.UpdatedAt,
             message);
+    }
+
+    /// <summary>Names the people who left, so the planner knows whom to take off the list.</summary>
+    private async Task EnsureActiveEmployeesAsync(List<Guid> employeeIds, CancellationToken cancellationToken)
+    {
+        var people = await db.Employees.AsNoTracking()
+            .Where(e => employeeIds.Contains(e.Id))
+            .OrderBy(e => e.EmployeeCode)
+            .Select(e => new { e.FullName, e.Status })
+            .ToListAsync(cancellationToken);
+        if (people.Count != employeeIds.Count)
+        {
+            throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại.");
+        }
+
+        var inactive = people.Where(e => e.Status != EmployeeStatus.Active).Select(e => e.FullName).ToList();
+        if (inactive.Count > 0)
+        {
+            throw new ValidationException(
+                $"Nhân sự không còn hoạt động: {string.Join(", ", inactive)}. Hãy bỏ khỏi danh sách tham gia.");
+        }
     }
 
     public async Task<BatchWorkGenerateResultDto> BatchGenerateWorkAsync(

@@ -141,7 +141,7 @@ public sealed class CampaignTargetPostgresTests
                 var missed = await db.CampaignCustomers.AsNoTracking().SingleAsync(c => c.CustomerCif == "C3");
                 var lost = await new MyCampaignService(db, null!).UpdateContactAsync(Campaign, missed.Id, Account,
                     new UpdateCampaignCustomerContactRequestDto("LOST", null, null, null, null, "Gọi 5 lần", "UNREACHABLE"));
-                Assert.Equal(("LOST", "CANCELLED", "Không thành công: không liên lạc được (Gọi 5 lần)"), (lost.ContactStatus, lost.WorkStatus, lost.ResultText));
+                Assert.Equal(("LOST", "CANCELLED", "Gọi 5 lần"), (lost.ContactStatus, lost.WorkStatus, lost.LostNote));
                 Assert.Equal(1, await db.WorkActivities.CountAsync(a => a.WorkId == Campaign));
 
                 // Handled 2 -> 3, closed still 1, and LOST sorts after CLOSED.
@@ -251,6 +251,81 @@ public sealed class CampaignTargetPostgresTests
             Assert.Equal(PostgresErrorCodes.NotNullViolation,
                 (await Assert.ThrowsAsync<PostgresException>(() => InsertAsync("NULL", "'0900000009'"))).SqlState);
             await MigrateAsync(provider, null);
+        }
+        finally
+        {
+            await ExecuteAsync(admin, $"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)");
+        }
+    }
+
+    [PostgresFact]
+    public async Task ACustomerIsHeldByOneEmployeeWhenRequestsOverlap()
+    {
+        var admin = TestPostgres.AdminConnectionString!;
+        var database = $"g54_campaign_{Guid.NewGuid():N}";
+        await ExecuteAsync(admin, $"CREATE DATABASE \"{database}\"");
+        var connection = new NpgsqlConnectionStringBuilder(admin) { Database = database, Pooling = false }.ConnectionString;
+        try
+        {
+            await using var provider = new ServiceCollection().AddFixtureDataAccess(connection, audit: false).BuildServiceProvider();
+            await MigrateAsync(provider, null);
+            var other = Guid.NewGuid();
+            await ExecuteAsync(connection, CampaignSql + $"""
+                INSERT INTO employee (id, employee_code, full_name, email, department_id, job_position_id, status)
+                VALUES ('{other}', 'E2', 'E2', 'e2@bank.com', '{Objective}', '{Objective}', 'ACTIVE');
+                INSERT INTO participant (id, business_campaign_id, employee_id) VALUES
+                    (gen_random_uuid(), '{Campaign}', '{Employee}'), (gen_random_uuid(), '{Campaign}', '{other}');
+                INSERT INTO campaign_work_type (id, business_campaign_id, work_type_id) VALUES (gen_random_uuid(), '{Campaign}', '{WorkType}');
+                """);
+
+            async Task<T> InScopeAsync<T>(Func<AppDbContext, Task<T>> action)
+            {
+                await using var scope = provider.CreateAsyncScope();
+                return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+            }
+
+            var ids = await InScopeAsync(db => db.CampaignCustomers.ToDictionaryAsync(c => c.CustomerCif!, c => c.Id));
+            Task<string> UpdateAsync(string cif, string status, string? lostReason = null) => InScopeAsync(async db =>
+            {
+                try
+                {
+                    return (await new MyCampaignService(db, null!).UpdateContactAsync(Campaign, ids[cif], Account,
+                        new UpdateCampaignCustomerContactRequestDto(status, false, null, null, null, null, lostReason))).ContactStatus;
+                }
+                catch (AppException ex)
+                {
+                    return ex.ErrorCode;
+                }
+            });
+
+            // C2 is being moved to someone else: the update of the employee who held it waits, then no longer finds it.
+            await using (var manager = new NpgsqlConnection(connection))
+            {
+                await manager.OpenAsync();
+                await using var moving = await manager.BeginTransactionAsync();
+                await using var move = new NpgsqlCommand($"UPDATE campaign_customer SET assignee_employee_id = '{other}' WHERE id = '{ids["C2"]}'", manager, moving);
+                await move.ExecuteNonQueryAsync();
+                var late = UpdateAsync("C2", "LOST", "REFUSED");
+                await Task.Delay(500);
+                Assert.False(late.IsCompleted);
+                await moving.CommitAsync();
+                Assert.Equal(ErrorCodes.NotFound, await late);
+            }
+
+            // Every missed call is counted, and only one of two final results is taken.
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => UpdateAsync("C3", "CALLED")));
+            var results = await Task.WhenAll(UpdateAsync("C4", "LOST", "REFUSED"), UpdateAsync("C4", "LOST", "NOT_ELIGIBLE"));
+            Assert.Equal([ErrorCodes.CampaignCustomerClosed, "LOST"], results.Order(StringComparer.Ordinal));
+
+            // Two managers allocate at once: the customer goes to one employee, with one Work.
+            var allocated = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => InScopeAsync(db =>
+                new CampaignCustomerService(db, TimeProvider.System, CampaignTestAccess.All(db)).AllocateAsync(Campaign, null, null, Account))));
+            Assert.Equal([0, 1], allocated.Select(a => a.AssignedCount).Order());
+
+            var rows = await InScopeAsync(db => db.CampaignCustomers.AsNoTracking().ToDictionaryAsync(c => c.CustomerCif!));
+            Assert.Equal((other, CampaignContactStatus.Called), (rows["C2"].AssigneeEmployeeId, rows["C2"].ContactStatus));
+            Assert.Equal(4, rows["C3"].MissedCallCount);
+            Assert.Equal(rows["C5"].WorkId, (await InScopeAsync(db => db.Works.SingleAsync())).Id);
         }
         finally
         {

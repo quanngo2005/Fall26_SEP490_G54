@@ -331,7 +331,7 @@ public sealed class MyCampaignServiceTests
 
         var result2 = await f.Service.UpdateContactAsync(f.Campaign.Id, row.Id, f.Emp1.Id, dto);
         Assert.Equal(2, result2.MissedCallCount);
-        Assert.Equal("Không nghe máy 2 lần", result2.ResultText);
+        Assert.False(result2.CallAnswered);
     }
 
     [Fact]
@@ -387,6 +387,38 @@ public sealed class MyCampaignServiceTests
         Assert.Equal(400, ex.StatusCode);
     }
 
+    [Theory]
+    [InlineData("CARD", WorkTransactionStatus.Matched, null)]
+    [InlineData("LOAN", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH")]
+    public async Task UpdateContactAsync_Closed_ReconcilesACodeThatIsAlreadyImported(
+        string importedProduct, string expected, string? reason)
+    {
+        var f = await CreateAsync(linkWorkType: false, endDate: new DateOnly(2099, 12, 31));
+        f.WorkType.ProductCode = "CARD";
+        await CampaignApprovalTests.MakeReadyAsync(f.Db, f.Campaign, f.WorkType, f.Emp1);
+        (await f.Db.EvaluationPeriods.SingleAsync()).Status = PeriodStatus.Open;
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-IMPORTED", f.Emp1.Id);
+        f.Db.AddRange(customer, work, new ImportedTransaction
+        {
+            Id = Guid.NewGuid(),
+            ImportBatch = new ImportBatch { Id = Guid.NewGuid(), FileName = "f.xlsx", ImportedBy = f.Emp2.Id },
+            TransactionCode = "TXN-IMPORTED",
+            EmployeeId = f.Emp1.Id,
+            ProductCode = importedProduct,
+            TransactionDate = f.Campaign.StartDate,
+            Amount = 1,
+        });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear(); // a request starts with nothing loaded
+
+        await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id,
+            new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-IMPORTED"]));
+
+        var item = await f.Db.WorkTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal((expected, reason), (item.Status, item.Reason));
+        Assert.Equal(expected == WorkTransactionStatus.Matched ? 1 : 0, await f.Db.ActualProgresses.CountAsync());
+    }
+
     [Fact]
     public async Task UpdateContactAsync_Closed_RecordsCodesAndSubmitsTheExistingLeadWork()
     {
@@ -403,7 +435,7 @@ public sealed class MyCampaignServiceTests
         Assert.Equal("CLOSED", result.ContactStatus);
         Assert.Equal(f.WorkType.Id, result.ClosedWorkTypeId);
         Assert.Equal(workId, result.WorkId);
-        Assert.Equal("Đã chốt được sản phẩm Tiết kiệm", result.ResultText);
+        Assert.Equal("Tiết kiệm", result.ClosedWorkTypeName);
 
         // No second Work is created: the lead Work from allocation is reused.
         Assert.Equal(1, await f.Db.Works.CountAsync());
@@ -513,7 +545,7 @@ public sealed class MyCampaignServiceTests
         var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
 
         Assert.Equal(("LOST", "REFUSED", "CANCELLED"), (result.ContactStatus, result.LostReason, result.WorkStatus));
-        Assert.Equal("Không thành công: từ chối (Đang dùng ngân hàng khác)", result.ResultText);
+        Assert.Equal("Đang dùng ngân hàng khác", result.LostNote);
         Assert.Equal("Ghi chú nhập từ file", result.Note);
         var activity = Assert.Single(await f.Db.WorkActivities.Where(a => a.WorkId == work.Id).ToListAsync());
         Assert.Equal((f.Emp1.Id, "STATUS_CHANGED", "Hủy công việc do khách hàng không thành công."),

@@ -967,6 +967,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                    OR (c.lost_reason = 'UNREACHABLE') = c.call_answered
                    OR 1 <> (SELECT count(*) FROM work_activity a WHERE a.work_id = w.id AND a.message LIKE 'Hủy công việc%')
                    OR EXISTS (SELECT 1 FROM customer u JOIN customer_kpi_credit k ON k.customer_id = u.id WHERE u.cif = c.customer_cif))
+            UNION ALL SELECT 'unanswered without a missed call ' || id FROM campaign_customer WHERE NOT call_answered AND missed_call_count = 0
             UNION ALL SELECT 'reason without lost ' || id FROM campaign_customer WHERE contact_status <> 'LOST' AND lost_reason IS NOT NULL
             UNION ALL SELECT 'no lost ' || b.code FROM business_campaign b WHERE b.target_value IS NOT NULL AND b.code LIKE 'CMP-HN-%'
               AND NOT EXISTS (SELECT 1 FROM campaign_customer c WHERE c.business_campaign_id = b.id AND c.contact_status = 'LOST')

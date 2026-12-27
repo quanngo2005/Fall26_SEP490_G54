@@ -158,10 +158,14 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             throw new NotFoundException("Chiến dịch", campaignId);
         }
 
+        // Locked before it is read, so a reassignment or another update of the same customer is seen here, not overwritten.
+        await using var transaction = await CampaignCustomerService.LockAsync(db, customerId, cancellationToken);
+
         // Filter on campaign id, customer id and assignee together: a row from another campaign, or another
-        // employee's row, must 404 rather than leak into this one (IDOR).
+        // employee's row, must 404 rather than leak into this one (IDOR). Closing reconciles the codes, which reads
+        // the product and the KPIs of the Work's type.
         var customer = await db.CampaignCustomers
-            .Include(c => c.Work)
+            .Include(c => c.Work!.WorkType!.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
             .FirstOrDefaultAsync(
                 c => c.Id == customerId && c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == employee.Id,
                 cancellationToken);
@@ -187,10 +191,6 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var now = DateTimeOffset.UtcNow;
         WorkType? closedWorkType = null;
-
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
 
         switch (status)
         {
@@ -272,7 +272,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
 
             case CampaignContactStatus.Lost:
-                if (!CampaignCustomerResultText.LostReasons.Any(r => r.Code == request.LostReason))
+                if (!CampaignCustomerService.LostReasons.Contains(request.LostReason ?? ""))
                 {
                     throw new ValidationException("Trường lostReason là bắt buộc và phải hợp lệ khi trạng thái là LOST.");
                 }
