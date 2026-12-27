@@ -7,6 +7,7 @@ using G54.BLL.Dtos.CampaignCustomer;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace G54.BLL.Services;
 
@@ -18,6 +19,9 @@ namespace G54.BLL.Services;
 public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, CampaignAccess access, INotifier? notifier = null) : ICampaignCustomerService
 {
     private const int MaxAllocatePerRequest = 2000;
+
+    /// <summary>The wire values of <c>lostReason</c> (CAMPAIGN_CONTRACT.md §5.3), in display order.</summary>
+    internal static readonly IReadOnlyList<string> LostReasons = ["REFUSED", "UNREACHABLE", "NOT_ELIGIBLE", "ALREADY_HAS_PRODUCT", "OTHER"];
 
     public async Task<CampaignCustomerListResultDto> ListAsync(
         Guid campaignId,
@@ -42,7 +46,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         {
             var pattern = LikePattern.Contains(search.Trim());
             query = query.Where(c =>
-                EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape) ||
+                (c.CustomerCif != null && EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape)) ||
                 EF.Functions.ILike(c.CustomerName, pattern, LikePattern.Escape) ||
                 (c.Phone != null && EF.Functions.ILike(c.Phone, pattern, LikePattern.Escape)));
         }
@@ -70,6 +74,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             .Include(c => c.ClosedWorkType)
             .Include(c => c.Work)
             .OrderBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -97,7 +102,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new NotFoundException("Chiến dịch", campaignId);
         }
 
-        EnsureCampaignOpen(campaign);
+        EnsureCampaignRunning(campaign);
 
         var participantQuery = db.Participants
             .Where(p => p.BusinessCampaignId == campaignId)
@@ -120,9 +125,15 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 "Chiến dịch chưa có nhân sự tham gia hợp lệ ở trạng thái hoạt động để phân bổ khách hàng.");
         }
 
+        // Locked before they are read: a customer another manager has just assigned is no longer in the list.
+        await using var transaction = await RowLock.BeginAsync(
+            db,
+            $"SELECT 1 FROM campaign_customer WHERE business_campaign_id = {campaignId} AND assignee_employee_id IS NULL ORDER BY id FOR UPDATE",
+            cancellationToken);
         var unassigned = await db.CampaignCustomers
             .Where(c => c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == null)
             .OrderBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .ToListAsync(cancellationToken);
 
         if (unassigned.Count == 0)
@@ -150,7 +161,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 .Where(c => c.BusinessCampaignId == campaignId
                     && c.AssigneeEmployeeId != null
                     && participantIds.Contains(c.AssigneeEmployeeId.Value)
-                    && c.ContactStatus != CampaignContactStatus.Closed)
+                    && c.ContactStatus != CampaignContactStatus.Closed
+                    && c.ContactStatus != CampaignContactStatus.Lost)
                 .GroupBy(c => c.AssigneeEmployeeId!.Value)
                 .Select(g => new { EmployeeId = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.EmployeeId, x => x.Count, cancellationToken);
@@ -180,15 +192,11 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             countsByEmployee[assigneeId] = countsByEmployee.GetValueOrDefault(assigneeId) + 1;
         }
 
-        try
+        await SaveWithWorkCodesAsync(cancellationToken);
+
+        if (transaction is not null)
         {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
-        {
-            // A concurrent allocation/close took the same work-code sequence number; nothing was saved, so the
-            // caller can retry (same message as MyCampaignService.UpdateContactAsync).
-            throw new ConflictException("Có một lượt tạo công việc khác đang chạy cho chiến dịch này, vui lòng thử lại.");
+            await transaction.CommitAsync(cancellationToken);
         }
 
         var employeeLookup = activeParticipants.ToDictionary(p => p.EmployeeId, p => p.Employee);
@@ -229,6 +237,8 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new NotFoundException("Chiến dịch", campaignId);
         }
 
+        await using var transaction = await LockAsync(db, customerId, cancellationToken);
+
         // Filter on both ids: a customer id from another campaign must 404, not leak into this one (IDOR).
         var customer = await db.CampaignCustomers
             .Include(c => c.ClosedWorkType)
@@ -238,12 +248,12 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new NotFoundException("Khách hàng chiến dịch", customerId);
         }
 
-        if (customer.ContactStatus == CampaignContactStatus.Closed)
+        if (IsFinal(customer.ContactStatus))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
 
-        EnsureCampaignOpen(campaign);
+        EnsureCampaignRunning(campaign);
 
         await EnsureActiveParticipantAsync(db, campaignId, employeeId, cancellationToken);
 
@@ -253,12 +263,12 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
         customer.UpdatedAt = now;
         customer.UpdatedBy = currentUserId;
 
+        var actor = await ResolveEmployeeAsync(db, currentUserId, cancellationToken);
         if (customer.WorkId is { } workId)
         {
             var work = await db.Works.FirstOrDefaultAsync(w => w.Id == workId, cancellationToken);
             if (work is not null)
             {
-                var actor = await ResolveEmployeeAsync(db, currentUserId, cancellationToken);
                 work.AssigneeEmployeeId = employeeId;
                 work.AssignedAt = now;
                 work.UpdatedAt = now;
@@ -273,14 +283,43 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 });
             }
         }
+        else
+        {
+            // The first employee of a customer, picked by hand: the lead Work starts here, as it does when allocating by rule.
+            var workType = await LoadActiveWorkTypeAsync(db, campaignId, cancellationToken);
+            var creator = actor ?? throw new ForbiddenException("Không xác định được nhân sự thực hiện thao tác.");
+            var today = time.GetBusinessToday();
+            var codes = await CampaignWorkCode.NextCodesAsync(db.Works, CampaignWorkCode.PrefixFor(campaign, today), 1, cancellationToken);
+            var work = CampaignLeadWork.Build(campaign, workType, customer, creator.Id, codes[0], today, now);
+            db.Works.Add(work);
+            customer.WorkId = work.Id;
+        }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveWithWorkCodesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         var assignee = await db.Employees.AsNoTracking()
             .FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
         await db.Entry(customer).Reference(c => c.Work).LoadAsync(cancellationToken);
 
         return ToDto(customer, assignee, customer.ClosedWorkType);
+    }
+
+    private async Task SaveWithWorkCodesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+        {
+            // A concurrent allocation/close took the same work-code sequence number; nothing was saved, so the
+            // caller can retry (same message as MyCampaignService.UpdateContactAsync).
+            throw new ConflictException("Có một lượt tạo công việc khác đang chạy cho chiến dịch này, vui lòng thử lại.");
+        }
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------
@@ -316,6 +355,15 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             : throw new BusinessRuleException(ErrorCodes.WorkTypeNotInCampaign, null, 400);
     }
 
+    /// <summary>Customers are split only once the campaign is approved; importing them needs an open campaign.</summary>
+    private static void EnsureCampaignRunning(BusinessCampaign campaign)
+    {
+        if (campaign.Status != BusinessCampaignStatus.Running)
+        {
+            throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
+        }
+    }
+
     internal static void EnsureCampaignOpen(BusinessCampaign campaign)
     {
         if (campaign.Status is not (BusinessCampaignStatus.Planned or BusinessCampaignStatus.Running))
@@ -323,6 +371,14 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
         }
     }
+
+    /// <summary>One employee holds a customer at a time: whoever changes the row waits here for the change before theirs.</summary>
+    internal static Task<IDbContextTransaction?> LockAsync(AppDbContext db, Guid customerId, CancellationToken cancellationToken) =>
+        RowLock.BeginAsync(db, $"SELECT 1 FROM campaign_customer WHERE id = {customerId} FOR UPDATE", cancellationToken);
+
+    /// <summary>A customer with a final result: no contact update, reassignment or re-import touches it any more.</summary>
+    internal static bool IsFinal(CampaignContactStatus status) =>
+        status is CampaignContactStatus.Closed or CampaignContactStatus.Lost;
 
     internal static CampaignContactStatus? TryParseStatus(string? status)
     {
@@ -344,9 +400,6 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
 
     internal static CampaignCustomerDto ToDto(CampaignCustomer c, Employee? assignee, WorkType? closedWorkType)
     {
-        var resultText = CampaignCustomerResultText.Compute(
-            c.ContactStatus, c.CallAnswered, c.MissedCallCount, c.AppointmentAt, c.MetAt, closedWorkType?.Name);
-
         return new CampaignCustomerDto(
             c.Id,
             c.CustomerCif,
@@ -356,12 +409,14 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             c.AssigneeEmployeeId,
             assignee?.FullName,
             c.ContactStatus.ToEnumString(),
-            resultText,
+            c.CallAnswered,
             c.MissedCallCount,
             c.AppointmentAt,
             c.MetAt,
             c.ClosedWorkTypeId,
             closedWorkType?.Name,
+            c.LostReason,
+            c.LostNote,
             c.WorkId,
             c.Work?.Status.ToEnumString(),
             c.UpdatedAt);
@@ -385,6 +440,18 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 statusCounts.FirstOrDefault(x => x.Status == s)?.Count ?? 0))
             .ToList();
 
+        var reasonCounts = await all
+            .Where(c => c.ContactStatus == CampaignContactStatus.Lost)
+            .GroupBy(c => c.LostReason)
+            .Select(g => new { Reason = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var byLostReason = LostReasons
+            .Select(r => new CampaignCustomerStatusCountDto(
+                r,
+                reasonCounts.FirstOrDefault(x => x.Reason == r)?.Count ?? 0))
+            .ToList();
+
         var byEmployeeRaw = await all
             .Where(c => c.AssigneeEmployeeId != null)
             .GroupBy(c => c.AssigneeEmployeeId!.Value)
@@ -392,6 +459,7 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
             {
                 EmployeeId = g.Key,
                 Assigned = g.Count(),
+                Handled = g.AsQueryable().Count(CampaignService.IsHandled),
                 Closed = g.Count(c => c.ContactStatus == CampaignContactStatus.Closed),
             })
             .ToListAsync(ct);
@@ -407,10 +475,11 @@ public sealed class CampaignCustomerService(AppDbContext db, TimeProvider time, 
                 employees.TryGetValue(x.EmployeeId, out var emp) ? emp.EmployeeCode : string.Empty,
                 employees.TryGetValue(x.EmployeeId, out var emp2) ? emp2.FullName : string.Empty,
                 x.Assigned,
+                x.Handled,
                 x.Closed))
             .OrderBy(x => x.EmployeeCode, StringComparer.Ordinal)
             .ToList();
 
-        return new CampaignCustomerSummaryDto(total, unassigned, byStatus, byAssignee);
+        return new CampaignCustomerSummaryDto(total, unassigned, byStatus, byLostReason, byAssignee);
     }
 }

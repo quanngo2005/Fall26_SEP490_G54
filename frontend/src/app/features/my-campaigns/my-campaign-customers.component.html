@@ -25,6 +25,7 @@
           <p class="progress-line">
             <span class="muted">{{text.myProgress}}</span>
             <strong>{{progress(c)}}</strong>
+            <span class="muted">{{closedText(c)}}</span>
           </p>
           <ul class="status-counts">
             @for (item of statuses; track item) {
@@ -108,9 +109,13 @@
                 <tbody>
                   @for (customer of sorted(); track customer.id) {
                     <tr>
-                      <td class="mono">{{customer.customerCif}}</td>
+                      <td class="mono" [class.muted]="!customer.customerCif">
+                        {{customer.customerCif ?? localization.campaignCustomers.noCif}}
+                      </td>
                       <td>{{customer.customerName}}</td>
-                      <td class="mono">{{customer.phone ?? localization.campaign.noValue}}</td>
+                      <td class="mono" [style.font-weight]="customer.customerCif ? null : 600">
+                        {{customer.phone ?? localization.campaign.noValue}}
+                      </td>
                       <td class="note-cell" [title]="customer.note ?? ''">
                         {{customer.note ?? localization.campaign.noValue}}
                       </td>
@@ -120,7 +125,7 @@
                         </span>
                       </td>
                       <td>
-                        {{customer.resultText}}
+                        {{resultText(customer)}}
                         @if (
                           customer.contactStatus === 'CLOSED' && customer.workStatus === 'REJECTED'
                         ) {
@@ -141,7 +146,7 @@
                                 ? text.openWorkResubmit
                                 : text.openWork}}
                           </a>
-                        } @else {
+                        } @else if (customer.contactStatus !== 'LOST') {
                           <button
                             type="button"
                             class="button button-secondary"
@@ -181,7 +186,8 @@
           [campaignId]="campaignId()"
           [customer]="customer"
           (closed)="editing.set(null)"
-          (saved)="onSaved()"
+          (saved)="onSaved($event)"
+          (stale)="onStale()"
         />
       }
     </main>

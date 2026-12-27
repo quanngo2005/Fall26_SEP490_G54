@@ -3,11 +3,13 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
+using G54.BLL.Common.Workflow;
 using G54.BLL.Dtos.CampaignCustomer;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace G54.BLL.Services;
 
@@ -21,6 +23,8 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService workTransactionService) : IMyCampaignService
 {
+    private const int MaxLostNoteLength = 1000;
+
     public async Task<IReadOnlyList<MyCampaignSummaryDto>> GetMyCampaignsAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
@@ -49,6 +53,13 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             .Select(c => new { c.BusinessCampaignId, c.ContactStatus })
             .ToListAsync(cancellationToken);
 
+        var handled = await db.CampaignCustomers.AsNoTracking()
+            .Where(c => c.AssigneeEmployeeId == employee.Id && campaignIds.Contains(c.BusinessCampaignId))
+            .Where(CampaignService.IsHandled)
+            .GroupBy(c => c.BusinessCampaignId)
+            .Select(g => new { CampaignId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.CampaignId, x => x.Count, cancellationToken);
+
         var byCampaign = rows.GroupBy(r => r.BusinessCampaignId).ToDictionary(g => g.Key, g => g.ToList());
 
         var result = new List<MyCampaignSummaryDto>(campaigns.Count);
@@ -67,6 +78,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 campaign.StartDate,
                 campaign.EndDate,
                 myRows.Count,
+                handled.GetValueOrDefault(campaign.Id),
                 myRows.Count(r => r.ContactStatus == CampaignContactStatus.Closed),
                 byStatus));
         }
@@ -100,7 +112,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
         {
             var pattern = LikePattern.Contains(search.Trim());
             query = query.Where(c =>
-                EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape) ||
+                (c.CustomerCif != null && EF.Functions.ILike(c.CustomerCif, pattern, LikePattern.Escape)) ||
                 EF.Functions.ILike(c.CustomerName, pattern, LikePattern.Escape) ||
                 (c.Phone != null && EF.Functions.ILike(c.Phone, pattern, LikePattern.Escape)));
         }
@@ -113,13 +125,14 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var total = await query.CountAsync(cancellationToken);
 
-        // Needs-action rows first (NOT_CONTACTED, CALLED, APPOINTMENT_SET, MET, in that order), CLOSED last,
+        // Needs-action rows first (NOT_CONTACTED, CALLED, APPOINTMENT_SET, MET, in that order), CLOSED and LOST last,
         // then by CIF. The enum's declared order already matches that sequence.
         var items = await query
             .Include(c => c.ClosedWorkType)
             .Include(c => c.Work)
             .OrderBy(c => c.ContactStatus)
             .ThenBy(c => c.CustomerCif)
+            .ThenBy(c => c.Phone)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
             .ToListAsync(cancellationToken);
@@ -145,10 +158,14 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             throw new NotFoundException("Chiến dịch", campaignId);
         }
 
+        // Locked before it is read, so a reassignment or another update of the same customer is seen here, not overwritten.
+        await using var transaction = await CampaignCustomerService.LockAsync(db, customerId, cancellationToken);
+
         // Filter on campaign id, customer id and assignee together: a row from another campaign, or another
-        // employee's row, must 404 rather than leak into this one (IDOR).
+        // employee's row, must 404 rather than leak into this one (IDOR). Closing reconciles the codes, which reads
+        // the product and the KPIs of the Work's type.
         var customer = await db.CampaignCustomers
-            .Include(c => c.Work)
+            .Include(c => c.Work!.WorkType!.WorkTypeKpis).ThenInclude(k => k.KpiDefinition)
             .FirstOrDefaultAsync(
                 c => c.Id == customerId && c.BusinessCampaignId == campaignId && c.AssigneeEmployeeId == employee.Id,
                 cancellationToken);
@@ -162,7 +179,7 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
             throw new BusinessRuleException(ErrorCodes.CampaignNotRunning, null, 409);
         }
 
-        if (customer.ContactStatus == CampaignContactStatus.Closed)
+        if (CampaignCustomerService.IsFinal(customer.ContactStatus))
         {
             throw new BusinessRuleException(ErrorCodes.CampaignCustomerClosed, null, 409);
         }
@@ -174,10 +191,6 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         var now = DateTimeOffset.UtcNow;
         WorkType? closedWorkType = null;
-
-        await using var transaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
 
         switch (status)
         {
@@ -224,6 +237,11 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 var work = customer.Work
                     ?? throw new NotFoundException("Công việc của khách hàng chiến dịch", customer.Id);
 
+                if (customer.CustomerCif is null)
+                {
+                    await AssignCifAsync(customer, work, request.CustomerCif, cancellationToken);
+                }
+
                 customer.ClosedWorkTypeId = closedWorkType.Id;
                 work.Description = CampaignLeadWork.Description(campaign, customer, closedWorkType, request.Note);
                 work.UpdatedAt = now;
@@ -231,11 +249,15 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 customer.ContactStatus = status;
                 customer.UpdatedAt = now;
                 customer.UpdatedBy = currentUserId;
-                await db.SaveChangesAsync(cancellationToken);
 
                 try
                 {
+                    await db.SaveChangesAsync(cancellationToken);
                     await workTransactionService.AddForLeadCloseAsync(work, request.TransactionCodes, cancellationToken);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "uq_campaign_customer_cif" })
+                {
+                    throw CifTaken();
                 }
                 catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
                 {
@@ -248,13 +270,36 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                 }
 
                 return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
+
+            case CampaignContactStatus.Lost:
+                if (!CampaignCustomerService.LostReasons.Contains(request.LostReason ?? ""))
+                {
+                    throw new ValidationException("Trường lostReason là bắt buộc và phải hợp lệ khi trạng thái là LOST.");
+                }
+
+                var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+                if ((note is null && request.LostReason == "OTHER") || note?.Length > MaxLostNoteLength)
+                {
+                    throw new ValidationException(
+                        $"Trường note tối đa {MaxLostNoteLength} ký tự và là bắt buộc khi lostReason là OTHER.");
+                }
+
+                customer.LostReason = request.LostReason;
+                customer.LostNote = note;
+                break;
         }
 
-        // NOT_CONTACTED / CALLED / APPOINTMENT_SET / MET mirror the lead Work's status (CAMPAIGN_CONTRACT.md §5.6):
+        // Every status but CLOSED mirrors onto the lead Work's status (CAMPAIGN_CONTRACT.md §5.6), LOST cancels it:
         // a WorkActivity is recorded only when the mirrored status actually changes.
         if (customer.Work is { } leadWork)
         {
+            var lost = status == CampaignContactStatus.Lost;
             var mirroredStatus = status == CampaignContactStatus.NotContacted ? WorkStatus.New : WorkStatus.InProgress;
+            if (lost && !WorkStateMachine.TryGetNextStatus(leadWork.Status, WorkAction.Cancel, out mirroredStatus))
+            {
+                throw new BusinessRuleException(ErrorCodes.WorkInvalidState, null, 409);
+            }
+
             if (leadWork.Status != mirroredStatus)
             {
                 leadWork.Status = mirroredStatus;
@@ -265,7 +310,9 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
                     WorkId = leadWork.Id,
                     ActorEmployeeId = employee.Id,
                     Action = "STATUS_CHANGED",
-                    Message = "Cập nhật theo trạng thái liên hệ khách hàng.",
+                    Message = lost
+                        ? "Hủy công việc do khách hàng không thành công."
+                        : "Cập nhật theo trạng thái liên hệ khách hàng.",
                     CreatedAt = now,
                 });
             }
@@ -292,6 +339,30 @@ public sealed class MyCampaignService(AppDbContext db, IWorkTransactionService w
 
         return CampaignCustomerService.ToDto(customer, employee, closedWorkType);
     }
+
+    // Set before reconciliation, which compares the Work's CIF with the imported transaction.
+    private async Task AssignCifAsync(CampaignCustomer customer, Work work, string? requestedCif, CancellationToken cancellationToken)
+    {
+        var cif = requestedCif?.Trim().ToUpperInvariant();
+        if (cif is null or { Length: 0 or > 50 })
+        {
+            throw new ValidationException("Trường customerCif là bắt buộc, tối đa 50 ký tự, khi chốt khách hàng chưa có CIF.");
+        }
+
+        if (await db.CampaignCustomers.AnyAsync(
+            c => c.BusinessCampaignId == customer.BusinessCampaignId && c.CustomerCif == cif, cancellationToken))
+        {
+            throw CifTaken();
+        }
+
+        var identities = await CustomerKpiCreditService.ResolveCustomersAsync(db, new() { [cif] = customer.CustomerName }, cancellationToken);
+        customer.CustomerId = identities[cif].Id;
+        customer.CustomerCif = cif;
+        work.CustomerCif = cif;
+    }
+
+    private static ConflictException CifTaken() => new(
+        ErrorCodes.GetDefaultMessage(ErrorCodes.CampaignCustomerCifTaken), ErrorCodes.CampaignCustomerCifTaken);
 
     private Task<Employee?> ResolveEmployeeAsync(Guid userId, CancellationToken cancellationToken) =>
         CampaignCustomerService.ResolveEmployeeAsync(db, userId, cancellationToken);

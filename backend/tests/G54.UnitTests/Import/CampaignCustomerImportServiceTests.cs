@@ -15,6 +15,7 @@ namespace G54.UnitTests.Import;
 
 public sealed class CampaignCustomerImportServiceTests
 {
+    // The header row of the template before phase 5: files made from it must keep importing.
     private static readonly string[] Headers = ["Customer CIF*", "Tên khách hàng*", "Số điện thoại", "Ghi chú"];
 
     private static (AppDbContext Db, CampaignCustomerImportService Service, Guid CampaignId) Create(
@@ -90,8 +91,7 @@ public sealed class CampaignCustomerImportServiceTests
 
         var sheet = new ClosedXmlSheetReader().Read(new MemoryStream(service.GetTemplate()), 10);
 
-        Assert.Equal(Headers.Length, sheet.Headers.Count);
-        Assert.Equal(Headers, sheet.Headers);
+        Assert.Equal(["Customer CIF", .. Headers[1..]], sheet.Headers);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class CampaignCustomerImportServiceTests
     }
 
     [Fact]
-    public async Task PreviewAsync_MissingCifOrName_GivesRequiredFieldErrors()
+    public async Task PreviewAsync_MissingCifAndPhoneOrName_GivesRequiredFieldErrors()
     {
         var (_, service, campaignId) = Create();
 
@@ -150,7 +150,7 @@ public sealed class CampaignCustomerImportServiceTests
             Guid.NewGuid(), CancellationToken.None);
 
         Assert.Equal(2, preview.Summary.Invalid);
-        Assert.Contains(preview.Rows[0].Errors, e => e.Column == "Customer CIF*" && e.Code == ErrorCodes.RequiredField);
+        Assert.Contains(preview.Rows[0].Errors, e => e.Column == "Customer CIF" && e.Code == ErrorCodes.RequiredField);
         Assert.Contains(preview.Rows[1].Errors, e => e.Column == "Tên khách hàng*" && e.Code == ErrorCodes.RequiredField);
     }
 
@@ -185,7 +185,7 @@ public sealed class CampaignCustomerImportServiceTests
         Assert.Equal(1, preview.Summary.Invalid);
         Assert.Contains(
             preview.Rows[1].Errors,
-            e => e.Column == "Customer CIF*" && e.Code == ErrorCodes.DataImportDuplicate && e.Message.Contains("dòng 2", StringComparison.Ordinal));
+            e => e.Column == "Customer CIF" && e.Code == ErrorCodes.DataImportDuplicate && e.Message.Contains("dòng 2", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -235,6 +235,19 @@ public sealed class CampaignCustomerImportServiceTests
             () => service.PreviewAsync(campaignId, "f.xlsx", Workbook(("CIF-050", "Khách hàng", "", "")), Guid.NewGuid(), CancellationToken.None));
 
         Assert.Equal(ErrorCodes.CampaignNotRunning, exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CommitAsync_PlannedCampaign_ImportsBeforeApproval()
+    {
+        var (db, service, campaignId) = Create(BusinessCampaignStatus.Planned);
+
+        var result = await service.CommitAsync(campaignId, Workbook(("CIF-055", "Khách hàng", "", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(1, result.Created);
+        var customer = await db.CampaignCustomers.SingleAsync();
+        Assert.Null(customer.AssigneeEmployeeId);
+        Assert.Null(customer.WorkId);
     }
 
     [Fact]
@@ -333,8 +346,10 @@ public sealed class CampaignCustomerImportServiceTests
             reloadedWork.Description);
     }
 
-    [Fact]
-    public async Task CommitAsync_ExistingClosedLead_IsSkipped_AndItsWorkIsUntouched()
+    [Theory]
+    [InlineData(CampaignContactStatus.Closed, WorkStatus.Submitted)]
+    [InlineData(CampaignContactStatus.Lost, WorkStatus.Cancelled)]
+    public async Task CommitAsync_ExistingFinalLead_IsSkipped_AndItsWorkIsUntouched(CampaignContactStatus status, WorkStatus workStatus)
     {
         var (db, service, campaignId) = Create();
         var workType = new WorkType { Id = Guid.NewGuid(), Code = "WT-02", Name = "Tiết kiệm", Status = RecordStatus.Active };
@@ -352,7 +367,7 @@ public sealed class CampaignCustomerImportServiceTests
             CreatedBy = assigneeId,
             CustomerCif = "CIF-090",
             CustomerName = "Tên gốc",
-            Status = WorkStatus.Submitted,
+            Status = workStatus,
             Priority = WorkPriority.Medium,
             PlannedStartDate = DateOnly.FromDateTime(DateTime.UtcNow),
             AssignedAt = DateTimeOffset.UtcNow,
@@ -367,7 +382,7 @@ public sealed class CampaignCustomerImportServiceTests
             CustomerName = "Tên gốc",
             AssigneeEmployeeId = assigneeId,
             AssignedAt = DateTimeOffset.UtcNow,
-            ContactStatus = CampaignContactStatus.Closed,
+            ContactStatus = status,
             ClosedWorkTypeId = workType.Id,
             WorkId = work.Id,
             UpdatedAt = DateTimeOffset.UtcNow,
@@ -388,5 +403,105 @@ public sealed class CampaignCustomerImportServiceTests
         var reloadedWork = await db.Works.SingleAsync(w => w.Id == work.Id);
         Assert.Equal("Tên gốc", reloadedWork.CustomerName);
         Assert.Equal("Mô tả gốc", reloadedWork.Description);
+    }
+
+    private static CampaignCustomer PhoneCustomer(Guid campaignId, string phone, CampaignContactStatus status = CampaignContactStatus.Called) => new()
+    {
+        Id = Guid.NewGuid(),
+        BusinessCampaignId = campaignId,
+        CustomerName = "Tên cũ",
+        Phone = phone,
+        AssigneeEmployeeId = Guid.NewGuid(),
+        ContactStatus = status,
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
+
+    [Fact]
+    public async Task CommitAsync_RowWithoutCif_IsIdentifiedByItsNormalizedPhone()
+    {
+        var (db, service, campaignId) = Create();
+
+        await service.CommitAsync(campaignId, Workbook(("", "Khách A", "+84 936 552 018", "")), Guid.NewGuid(), CancellationToken.None);
+        var result = await service.CommitAsync(campaignId, Workbook(("", "Khách A mới", "0936 552 018", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((0, 1), (result.Created, result.Updated));
+        var customer = await db.CampaignCustomers.SingleAsync();
+        Assert.Equal((null, "0936552018", "Khách A mới", null), (customer.CustomerCif, customer.Phone, customer.CustomerName, customer.CustomerId));
+        Assert.Empty(db.Customers); // no shared identity without a CIF
+    }
+
+    [Fact]
+    public async Task CommitAsync_RowWithCif_MatchedByPhone_GivesTheCustomerItsCif()
+    {
+        var (db, service, campaignId) = Create();
+        var existing = PhoneCustomer(campaignId, "0901234567");
+        var work = new Work { Id = Guid.NewGuid(), Code = "W", Title = "W", Status = WorkStatus.InProgress };
+        existing.WorkId = work.Id;
+        db.AddRange(existing, work);
+        await db.SaveChangesAsync();
+
+        var result = await service.CommitAsync(campaignId, Workbook(("cif-100", "Tên mới", "0901234567", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((0, 1), (result.Created, result.Updated));
+        var customer = await db.CampaignCustomers.Include(c => c.Work).SingleAsync();
+        Assert.Equal(("CIF-100", "CIF-100", CampaignContactStatus.Called), (customer.CustomerCif, customer.Work!.CustomerCif, customer.ContactStatus));
+        Assert.Equal((await db.Customers.SingleAsync(c => c.Cif == "CIF-100")).Id, customer.CustomerId);
+    }
+
+    [Fact]
+    public async Task CommitAsync_PhoneOfACustomerWithACif_IsNotAMatch()
+    {
+        var (db, service, campaignId) = Create();
+        var existing = PhoneCustomer(campaignId, "0901234567");
+        existing.CustomerCif = "CIF-110";
+        db.CampaignCustomers.Add(existing);
+        await db.SaveChangesAsync();
+
+        var result = await service.CommitAsync(campaignId, Workbook(("", "Khách khác", "0901234567", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((1, 0), (result.Created, result.Updated));
+    }
+
+    [Fact]
+    public async Task CommitAsync_TwoRowsWithTheSamePhone_TheRowWithoutCifTakesTheExistingCustomer()
+    {
+        var (db, service, campaignId) = Create();
+        db.CampaignCustomers.Add(PhoneCustomer(campaignId, "0901234567"));
+        await db.SaveChangesAsync();
+
+        var result = await service.CommitAsync(
+            campaignId,
+            Workbook(("CIF-120", "Có CIF", "0901234567", ""), ("", "Không CIF", "0901234567", "")),
+            Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((1, 1), (result.Created, result.Updated));
+        Assert.Equal("Không CIF", (await db.CampaignCustomers.SingleAsync(c => c.CustomerCif == null)).CustomerName);
+    }
+
+    [Fact]
+    public async Task CommitAsync_LostCustomerMatchedByPhone_IsUntouched()
+    {
+        var (db, service, campaignId) = Create();
+        db.CampaignCustomers.Add(PhoneCustomer(campaignId, "0901234567", CampaignContactStatus.Lost));
+        await db.SaveChangesAsync();
+
+        var result = await service.CommitAsync(campaignId, Workbook(("", "Tên mới", "0901234567", "")), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal((0, 0), (result.Created, result.Updated));
+        Assert.Equal("Tên cũ", (await db.CampaignCustomers.SingleAsync()).CustomerName);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_SamePhoneTwiceWithoutCif_FlagsSecondRow()
+    {
+        var (_, service, campaignId) = Create();
+
+        var preview = await service.PreviewAsync(
+            campaignId, "f.xlsx",
+            Workbook(("", "Khách A", "0901234567", ""), ("", "Khách B", "+84901234567", ""), ("CIF-130", "Khách C", "0901234567", "")),
+            Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(["CREATE", "INVALID", "CREATE"], preview.Rows.Select(r => r.Action));
+        Assert.Equal("Số điện thoại '0901234567' trùng với dòng 2.", Assert.Single(preview.Rows[1].Errors).Message);
     }
 }

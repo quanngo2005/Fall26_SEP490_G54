@@ -287,6 +287,8 @@ describe('WorkTypeFormDialogComponent', () => {
           multiplier: 1.25,
           effectiveFrom: '2026-01-01',
           effectiveTo: null,
+          unit: 'TK',
+          aggregationType: 'SUM',
         },
       ],
     };

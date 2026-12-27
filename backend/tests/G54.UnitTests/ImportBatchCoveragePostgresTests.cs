@@ -11,6 +11,7 @@ namespace G54.UnitTests;
 public sealed class ImportBatchCoveragePostgresTests
 {
     private const string PreviousMigration = "20261222112214_KpiCalculationPhase5Evaluation";
+    private const string CoverageMigration = "20261223114226_ImportBatchDataCoverage";
 
     [PostgresFact]
     public async Task OldBatchesStayUnconfirmedAndOnlyImportBatchChanges()
@@ -30,7 +31,7 @@ public sealed class ImportBatchCoveragePostgresTests
                 """);
             var before = await SchemaAsync(connection);
 
-            await MigrateAsync(connection, null);
+            await MigrateAsync(connection, CoverageMigration);
             Assert.Equal(
                 ["import_batch.covered_department_id", "import_batch.data_complete_through"],
                 (await SchemaAsync(connection)).Except(before).Order(StringComparer.Ordinal));
@@ -44,7 +45,7 @@ public sealed class ImportBatchCoveragePostgresTests
 
             await MigrateAsync(connection, PreviousMigration);
             Assert.Equal(before, await SchemaAsync(connection));
-            await MigrateAsync(connection, null);
+            await MigrateAsync(connection, CoverageMigration);
             Assert.Equal(1L, await ScalarAsync(connection, "SELECT count(*) FROM import_batch WHERE total_rows = 3 AND data_complete_through IS NULL"));
         }
         finally
@@ -53,7 +54,7 @@ public sealed class ImportBatchCoveragePostgresTests
         }
     }
 
-    private static async Task MigrateAsync(string connection, string? target)
+    private static async Task MigrateAsync(string connection, string target)
     {
         await using var provider = new ServiceCollection().AddFixtureDataAccess(connection).BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();

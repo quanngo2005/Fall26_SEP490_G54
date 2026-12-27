@@ -269,7 +269,9 @@ public sealed class WorkTypeService(AppDbContext db, ILogger<WorkTypeService> lo
                     k.IsRequired,
                     k.Multiplier,
                     k.EffectiveFrom,
-                    k.EffectiveTo),
+                    k.EffectiveTo,
+                    k.KpiDefinition.Unit,
+                    k.KpiDefinition.AggregationType.ToEnumString()),
             })
             .ToListAsync(cancellationToken);
 

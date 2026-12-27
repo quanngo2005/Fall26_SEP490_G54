@@ -33,6 +33,9 @@
   align-items: baseline;
   justify-content: space-between;
 }
+.closed-line {
+  text-align: right;
+}
 .status-counts {
   display: grid;
   gap: 4px;

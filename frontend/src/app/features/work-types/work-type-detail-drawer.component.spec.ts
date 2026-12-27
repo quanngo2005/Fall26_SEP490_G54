@@ -23,6 +23,8 @@ const workType: WorkTypeDetail = {
       multiplier: 1.5,
       effectiveFrom: '2026-01-01',
       effectiveTo: null,
+      unit: 'TK',
+      aggregationType: 'SUM',
     },
   ],
 };
@@ -285,6 +287,8 @@ describe('WorkTypeDetailDrawerComponent', () => {
             multiplier: 1.5,
             effectiveFrom: '2026-01-01',
             effectiveTo: null,
+            unit: 'TK',
+            aggregationType: 'SUM',
           },
         ],
       },

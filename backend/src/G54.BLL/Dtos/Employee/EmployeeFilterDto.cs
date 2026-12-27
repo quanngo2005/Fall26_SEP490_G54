@@ -4,6 +4,9 @@ public sealed class EmployeeFilterDto
 {
     public string? Keyword { get; set; }
     public Guid? DepartmentId { get; set; }
+
+    /// <summary>Widens <see cref="DepartmentId"/> to its whole subtree; never beyond the caller's scope.</summary>
+    public bool IncludeSubDepartments { get; set; }
     public Guid? JobPositionId { get; set; }
     public Guid? ManagerId { get; set; }
 

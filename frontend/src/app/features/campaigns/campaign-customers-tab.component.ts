@@ -4,6 +4,9 @@ import {
   CampaignCustomerList,
   CONTACT_STATUSES,
   ContactStatus,
+  isFinalContact,
+  LOST_REASONS,
+  LostReason,
 } from '../../core/campaign-customer.models';
 import { CampaignCustomerService } from '../../core/campaign-customer.service';
 import { CampaignDetail } from '../../core/campaign.models';
@@ -13,7 +16,7 @@ import { TablePaginationComponent, UiSearchInputComponent } from '../../shared/u
 import { saveFile } from '../performance-dashboard/performance-page';
 import { CampaignCustomerAllocateModalComponent } from './campaign-customer-allocate-modal.component';
 import { CampaignCustomerImportModalComponent } from './campaign-customer-import-modal.component';
-import { apiErrorCode, contactBadgeClass, fillTemplate } from './campaign.utils';
+import { apiErrorCode, contactBadgeClass, contactResultText, fillTemplate } from './campaign.utils';
 
 const PAGE_SIZE = 20;
 const NOTICE_MS = 4000;
@@ -66,6 +69,9 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
   protected readonly editable = computed(
     () => this.canManage() && EDITABLE_STATUSES.includes(this.campaign().status),
   );
+  protected readonly planned = computed(() => this.campaign().status === 'PLANNED');
+  /** Customers are imported before approval but split only once the campaign runs. */
+  protected readonly assignable = computed(() => this.editable() && !this.planned());
   protected readonly filtered = computed(
     () =>
       this.search() !== '' ||
@@ -74,6 +80,19 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
       this.unassignedOnly(),
   );
   protected readonly badge = contactBadgeClass;
+  protected readonly resultText = (customer: CampaignCustomer) =>
+    contactResultText(this.i18n, customer);
+  protected readonly isFinal = isFinalContact;
+  protected readonly lostReasons = LOST_REASONS;
+  /** Employees who have handled the smallest share of their customers come first. */
+  protected readonly assignees = computed(() =>
+    [...(this.data()?.summary.byAssignee ?? [])].sort(
+      (a, b) => a.handled / a.assigned - b.handled / b.assigned,
+    ),
+  );
+  protected readonly assigneeName = computed(
+    () => this.assignees().find((row) => row.employeeId === this.assigneeId())?.employeeName,
+  );
 
   private requestId = 0;
 
@@ -100,6 +119,10 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
 
   protected statusCount(status: ContactStatus): number {
     return this.data()?.summary.byStatus.find((item) => item.status === status)?.count ?? 0;
+  }
+
+  protected reasonCount(reason: LostReason): number {
+    return this.data()?.summary.byLostReason.find((item) => item.status === reason)?.count ?? 0;
   }
 
   protected workStatusLabel(status: string | null): string {
@@ -141,6 +164,16 @@ export class CampaignCustomersTabComponent extends LocalizedComponent {
   protected setAssignee(value: string): void {
     this.assigneeId.set(value);
     this.page.set(1);
+  }
+
+  /** Shows one employee's customers, or everyone's again when that employee is already selected. */
+  protected filterByEmployee(employeeId: string, list: HTMLElement): void {
+    const next = employeeId === this.assigneeId() ? '' : employeeId;
+    this.unassignedOnly.set(false);
+    this.setAssignee(next);
+    if (next) {
+      list.scrollIntoView({ block: 'start' });
+    }
   }
 
   protected toggleUnassigned(checked: boolean): void {

@@ -9,7 +9,7 @@ import { CampaignLifecycleModalComponent } from './campaign-lifecycle-modal.comp
 const campaign = {
   id: 'c1',
   code: 'CMP-2026-06',
-  metrics: { customerTotal: 48, customerClosed: 9 },
+  metrics: { customerTotal: 48, customerClosed: 9, customerLost: 4 },
 } as unknown as CampaignDetail;
 
 describe('CampaignLifecycleModalComponent', () => {
@@ -48,7 +48,7 @@ describe('CampaignLifecycleModalComponent', () => {
   it('says how many customers are still open before completing', async () => {
     const { fixture, root, done } = await open('complete');
 
-    expect(root.textContent).toContain('Còn 39 khách chưa chốt');
+    expect(root.textContent).toContain('Còn 35 khách chưa có kết quả');
     confirm(root);
     fixture.detectChanges();
 

@@ -16,7 +16,9 @@
     (keydown.escape)="close(); $event.stopPropagation()"
   >
     <div class="modal-header">
-      <h2 id="campaign-create-title">{{localization.campaign.form.title}}</h2>
+      <h2 id="campaign-create-title">
+        {{campaign() ? localization.campaign.form.editTitle : localization.campaign.form.title}}
+      </h2>
       <button
         type="button"
         class="modal-close"
@@ -36,20 +38,14 @@
         }
         <h3 class="section-title">{{localization.campaign.form.sectionGeneral}}</h3>
         <div class="form-grid">
-          <div class="field">
-            <label for="campaign-code">
-              {{localization.campaign.form.code}}
-              <span class="req" aria-hidden="true">*</span>
-            </label>
-            <input
-              id="campaign-code"
-              class="input mono"
-              name="code"
-              maxlength="50"
-              [(ngModel)]="code"
-            />
-          </div>
-          <div class="field">
+          @if (campaign(); as plan) {
+            <div class="field">
+              <label for="campaign-code">{{localization.campaign.form.code}}</label>
+              <input id="campaign-code" class="input" [value]="plan.code" disabled />
+              <p class="hint">{{localization.campaign.form.lockedHint}}</p>
+            </div>
+          }
+          <div class="field" [class.full]="!campaign()">
             <label for="campaign-objective">
               {{localization.campaign.form.objective}}
               <span class="req" aria-hidden="true">*</span>
@@ -59,12 +55,16 @@
               class="select"
               name="objective"
               [(ngModel)]="objectiveId"
+              [disabled]="!!campaign()"
             >
               <option value="">{{localization.campaign.form.selectObjective}}</option>
               @for (objective of objectives(); track objective.id) {
-                <option [value]="objective.id">{{objective.code}} · {{objective.name}}</option>
+                <option [value]="objective.id">{{objective.name}}</option>
               }
             </select>
+            @if (campaign()) {
+              <p class="hint">{{localization.campaign.form.lockedHint}}</p>
+            }
           </div>
           <div class="field full">
             <label for="campaign-name">
@@ -119,72 +119,129 @@
         </div>
 
         <h3 class="section-title">{{localization.campaign.form.sectionScope}}</h3>
+        @let text = localization.campaign.form;
         <div class="scope-grid">
-          <div class="scope-box" role="group" aria-labelledby="campaign-worktypes-label">
-            <div class="scope-head">
+          <div class="scope-column">
+            <div class="scope-box" role="radiogroup" aria-labelledby="campaign-worktypes-label">
               <span id="campaign-worktypes-label" class="scope-label">
-                {{localization.campaign.form.workTypes}}
+                {{text.workTypes}}
                 <span class="req" aria-hidden="true">*</span>
+                <span class="hint">&nbsp;· {{text.chooseOne}}</span>
               </span>
-              <span class="scope-count" [class.has-value]="workTypeIds().length > 0">
-                {{workTypeIds().length}}
-              </span>
+              <div class="check-list">
+                @for (item of workTypes(); track item.id) {
+                  <label class="check-row" [class.is-checked]="workType() === item">
+                    <input
+                      type="radio"
+                      name="workType"
+                      [checked]="workType() === item"
+                      (change)="selectWorkType(item)"
+                    />
+                    <span class="wt-meta">
+                      <span class="wt-name">{{item.name}}</span>
+                      <span class="wt-code">{{measuredIn(item)}}</span>
+                    </span>
+                  </label>
+                }
+              </div>
             </div>
-            <div class="check-list">
-              @for (workType of workTypes(); track workType.id) {
-                <label class="check-row" [class.is-checked]="workTypeIds().includes(workType.id)">
-                  <input
-                    type="checkbox"
-                    [checked]="workTypeIds().includes(workType.id)"
-                    (change)="toggleWorkType(workType.id)"
-                  />
-                  <span class="wt-meta">
-                    <span class="wt-name">{{workType.name}}</span>
-                    <span class="mono wt-code">{{workType.code}}</span>
-                  </span>
-                </label>
+            <div class="scope-box">
+              <label for="campaign-target" class="scope-label">{{text.target}}</label>
+              <div class="unit-input">
+                <input
+                  id="campaign-target"
+                  class="input"
+                  name="target"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  aria-describedby="campaign-target-hint"
+                  [ngModel]="targetText()"
+                  (ngModelChange)="targetText.set($event)"
+                  [disabled]="!kpi()"
+                  [attr.aria-invalid]="targetInvalid()"
+                  [placeholder]="targetPlaceholder()"
+                />
+                @if (kpi(); as k) {
+                  <span>{{unit(k)}}</span>
+                }
+              </div>
+              @if (targetInvalid()) {
+                <p class="hint is-error" role="alert">{{text.targetInvalid}}</p>
+              } @else if (isMoney() && target()) {
+                <p class="money" aria-live="polite">= {{i18n.formatCurrency(target())}}</p>
               }
+              @if (kpi(); as k) {
+                <p class="hint">KPI: {{k.kpiName}}</p>
+              } @else if (workType()) {
+                <p class="hint is-warning">{{text.noKpiHint}}</p>
+              }
+              <p id="campaign-target-hint" class="hint">{{text.targetHint}}</p>
             </div>
           </div>
 
           <div class="scope-box">
             <div class="scope-head">
-              <label for="campaign-participants" class="scope-label">
-                {{localization.campaign.form.participants}}
+              <span class="scope-label">
+                {{text.participants}}
                 <span class="req" aria-hidden="true">*</span>
-              </label>
+              </span>
               <span class="scope-count" [class.has-value]="participants().length > 0">
                 {{participants().length}}
               </span>
             </div>
+            <select
+              class="select"
+              name="department"
+              [(ngModel)]="departmentId"
+              (ngModelChange)="onEmployeeFilter()"
+              [attr.aria-label]="text.department"
+            >
+              <option value="">{{text.allDepartments}}</option>
+              @for (department of departments(); track department.id) {
+                <option [value]="department.id">{{department.name}}</option>
+              }
+            </select>
             <input
-              id="campaign-participants"
               type="search"
               class="input"
               name="keyword"
               autocomplete="off"
               [(ngModel)]="keyword"
-              (ngModelChange)="onKeyword($event)"
-              [placeholder]="localization.campaign.form.searchParticipants"
+              (ngModelChange)="onEmployeeFilter()"
+              [placeholder]="text.searchParticipants"
+              [attr.aria-label]="text.searchParticipants"
             />
-            @if (keyword.trim() && matches().length === 0) {
-              <p class="hint">{{localization.campaign.form.noResults}}</p>
-            }
-            @if (matches().length) {
-              <ul class="pick-list">
+            @if (employeesFailed()) {
+              <p class="hint is-error" role="alert">{{text.employeesFailed}}</p>
+            } @else if (matches().length) {
+              <label class="check-row">
+                <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+                <strong>{{fill(text.selectAll, { count: matches().length })}}</strong>
+              </label>
+              <div class="check-list">
                 @for (employee of matches(); track employee.id) {
-                  <li>
-                    <button
-                      type="button"
-                      [disabled]="isSelected(employee.id)"
-                      (click)="addParticipant(employee)"
-                    >
-                      <strong>{{employee.fullName}}</strong>
-                      <span>{{employee.employeeCode}} · {{employee.departmentName}}</span>
-                    </button>
-                  </li>
+                  <label class="check-row" [class.is-checked]="isSelected(employee.id)">
+                    <input
+                      type="checkbox"
+                      [checked]="isSelected(employee.id)"
+                      (change)="toggleParticipant(employee)"
+                    />
+                    <span class="wt-meta">
+                      <span class="wt-name">{{employee.fullName}}</span>
+                      <span class="wt-code">
+                        {{employee.employeeCode}} · {{employee.departmentName}}
+                      </span>
+                    </span>
+                  </label>
                 }
-              </ul>
+              </div>
+              @if (matchTotal() > matches().length) {
+                <p class="hint">
+                  {{fill(text.moreResults, { shown: matches().length, total: matchTotal() })}}
+                </p>
+              }
+            } @else {
+              <p class="hint">{{text.noResults}}</p>
             }
             @if (participants().length) {
               <ul class="chips">
@@ -206,7 +263,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <span class="footer-hint">{{localization.campaign.form.submitHint}}</span>
+        <span class="footer-hint">{{campaign() ? text.editHint : text.submitHint}}</span>
         <div class="footer-actions">
           <button
             type="button"
@@ -217,7 +274,11 @@
             {{localization.common.cancel}}
           </button>
           <button type="submit" class="button button-primary" [disabled]="saving()">
-            {{saving() ? localization.campaign.form.submitting : localization.campaign.form.submit}}
+            @if (campaign()) {
+              {{saving() ? text.saving : text.save}}
+            } @else {
+              {{saving() ? text.submitting : text.submit}}
+            }
           </button>
         </div>
       </div>

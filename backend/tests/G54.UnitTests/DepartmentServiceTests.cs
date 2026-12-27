@@ -870,7 +870,9 @@ public sealed class DepartmentServiceTests
                 a.TargetAssignment.EmployeeId == e1.Id && a.TargetAssignment.KpiDefinitionId == sum.Id
                 && a.ProgressDate == new DateOnly(2026, 10, 5));
             var campaignWork = Work("CW1", e1.Id, WorkStatus.Done, null, null);
-            campaignWork.BusinessCampaignId = Guid.NewGuid();
+            var campaign = new BusinessCampaign { Id = Guid.NewGuid(), Code = "CMP", Name = "CMP", StartDate = new DateOnly(2020, 1, 1), EndDate = new DateOnly(2030, 12, 31), UpdatedAt = DateTimeOffset.UtcNow };
+            Db.BusinessCampaigns.Add(campaign);
+            campaignWork.BusinessCampaignId = campaign.Id;
             var submission = new ResultSubmission
             {
                 Id = Guid.NewGuid(),

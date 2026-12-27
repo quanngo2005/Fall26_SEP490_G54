@@ -17,7 +17,7 @@
     (keydown)="$event.stopPropagation()"
   >
     <div class="modal-header">
-      <h2 id="update-contact-title">{{t.title}}</h2>
+      <h2 id="update-contact-title">{{title()}}</h2>
       <button type="button" class="modal-close" [attr.aria-label]="t.close" (click)="closed.emit()">
         ×
       </button>
@@ -33,8 +33,12 @@
       @let c = customer();
       <section class="customer-card">
         <strong>{{c.customerName}}</strong>
-        <span class="muted mono">CIF {{c.customerCif}}</span>
-        <span class="muted mono">{{c.phone ?? localization.campaign.noValue}}</span>
+        <span class="muted mono">
+          {{c.customerCif ? 'CIF ' + c.customerCif : localization.campaignCustomers.noCif}}
+        </span>
+        <span class="mono" [class.muted]="c.customerCif">
+          {{c.phone ?? localization.campaign.noValue}}
+        </span>
         @if (c.note) {
           <p class="muted">{{t.note}}: {{c.note}}</p>
         }
@@ -43,29 +47,51 @@
           <span class="status-badge" [class]="badge(c.contactStatus)">
             {{statusLabel(c.contactStatus)}}
           </span>
-          · {{c.resultText}}
+          · {{resultText(c)}}
         </p>
       </section>
 
       @if (confirming()) {
         <div class="notice is-warning" role="alert">
-          <span
-            ><strong>{{t.confirmTitle}}</strong> {{confirmBody()}}</span
-          >
+          <span>{{confirmBody()}}</span>
         </div>
-      } @else {
-        <div class="field">
-          <label for="contact-status">{{t.status}} *</label>
-          <select
-            id="contact-status"
-            class="select"
-            (change)="setStatus($any($event.target).value)"
-          >
-            @for (item of statuses; track item) {
-              <option [value]="item" [selected]="item === status()">{{statusLabel(item)}}</option>
+        @if (reason(); as value) {
+          @if (status() === 'LOST') {
+            <p>
+              {{t.reason}}:
+              <strong>{{localization.campaignCustomers.lostReason[value]}}</strong>
+            </p>
+            @if (closeNote.trim()) {
+              <p>{{t.lostNoteShort}}: {{closeNote}}</p>
             }
-          </select>
-        </div>
+          }
+        }
+      } @else if (!conflict()) {
+        <fieldset class="field">
+          <legend>{{t.status}} *</legend>
+          <div class="status-groups">
+            @for (group of [openStatuses, finalStatuses]; track $index) {
+              <div>
+                <span class="group-label">{{$first ? t.groupOpen : t.groupFinal}}</span>
+                @for (item of group; track item) {
+                  <label class="option" [class.selected]="item === status()">
+                    <input
+                      type="radio"
+                      name="contact-status"
+                      [value]="item"
+                      [checked]="item === status()"
+                      (change)="setStatus(item)"
+                    />
+                    {{statusLabel(item)}}
+                  </label>
+                }
+                @if ($last) {
+                  <p class="hint">{{t.finalHint}}</p>
+                }
+              </div>
+            }
+          </div>
+        </fieldset>
 
         @if (status() === 'CALLED') {
           <fieldset class="field">
@@ -110,9 +136,16 @@
         }
 
         @if (status() === 'CLOSED') {
-          <div class="notice is-warning" role="status">
-            <span>{{t.finalWarning}}</span>
-          </div>
+          @if (!c.customerCif) {
+            <div class="field">
+              <label for="contact-cif">CIF *</label>
+              <input id="contact-cif" class="input" maxlength="50" [(ngModel)]="cif" />
+              <p class="hint">{{t.cifHint}}</p>
+              @if (fieldError('cif'); as message) {
+                <p class="field-error" role="alert">{{message}}</p>
+              }
+            </div>
+          }
           <div class="field">
             <label for="contact-codes">{{t.transactionCodes}} *</label>
             <textarea
@@ -127,8 +160,34 @@
               <p class="field-error" role="alert">{{message}}</p>
             }
           </div>
+        }
+
+        @if (status() === 'LOST') {
+          <fieldset class="field">
+            <legend>{{t.reason}} *</legend>
+            <div class="reasons">
+              @for (item of reasons; track item) {
+                <label class="option" [class.selected]="item === reason()">
+                  <input
+                    type="radio"
+                    name="lost-reason"
+                    [value]="item"
+                    [checked]="item === reason()"
+                    (change)="reason.set(item)"
+                  />
+                  {{localization.campaignCustomers.lostReason[item]}}
+                </label>
+              }
+            </div>
+            @if (fieldError('reason'); as message) {
+              <p class="field-error" role="alert">{{message}}</p>
+            }
+          </fieldset>
+        }
+
+        @if (isFinal()) {
           <div class="field">
-            <label for="contact-note">{{t.closeNote}}</label>
+            <label for="contact-note">{{noteLabel()}}</label>
             <textarea
               id="contact-note"
               class="textarea"
@@ -136,6 +195,7 @@
               maxlength="1000"
               [(ngModel)]="closeNote"
             ></textarea>
+            <p class="hint">{{closeNote.length}}/1000</p>
             @if (fieldError('note'); as message) {
               <p class="field-error" role="alert">{{message}}</p>
             }
@@ -146,11 +206,20 @@
 
     <div class="modal-footer">
       @if (confirming()) {
-        <button type="button" class="button button-secondary" (click)="backFromConfirm()">
+        <button
+          type="button"
+          class="button button-secondary"
+          [disabled]="saving()"
+          (click)="backFromConfirm()"
+        >
           {{t.back}}
         </button>
         <button type="button" class="button button-primary" [disabled]="saving()" (click)="save()">
-          {{saving() ? t.saving : t.confirm}}
+          {{saving() ? t.saving : status() === 'LOST' ? t.lostConfirm : t.confirm}}
+        </button>
+      } @else if (conflict()) {
+        <button type="button" class="button button-primary" (click)="stale.emit()">
+          {{t.closeAndReload}}
         </button>
       } @else {
         <button type="button" class="button button-secondary" (click)="closed.emit()">
