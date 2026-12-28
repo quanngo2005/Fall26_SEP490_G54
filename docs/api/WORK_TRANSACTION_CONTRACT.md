@@ -70,6 +70,7 @@ Errors: 400 `VALIDATION_ERROR` (no codes, code over 100 characters), 401, 403, 4
 Body `{ customerCif, reason }`: `customerCif` ≤50 characters, trimmed and stored in upper case, different from the current one; `reason`
 required, ≤500 characters. Returns the same body as `GET /works/{workId}/transactions`, after reconciliation.
 
+- Permission `work:update` (Own), and the caller must be the assignee; otherwise 403.
 - Allowed while the work has a CIF, is not `VERIFIED`, `DONE` or `CANCELLED`, and **none of its codes is `MATCHED`**. After that the CIF is
   corrected through an adjustment request (Phase 5), not here.
 - In one database transaction: `work.customerCif` and the CIF of its campaign customer (with the Customer link and the CIF named in the

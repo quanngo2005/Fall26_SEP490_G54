@@ -295,6 +295,22 @@ public sealed class WorkHttpTests(ObjectiveKpiTargetFixture api)
     }
 
     [Fact]
+    public async Task UC75_05_CorrectingACifNeedsWorkUpdateAndTheAssignee()
+    {
+        var mine = await api.NewWorkAsync("emp1");
+        var roleless = await api.NewWorkAsync("outsider"); // the assignee, but without work:update
+        var body = new { customerCif = "CIF-NEW", reason = "Gõ nhầm" };
+
+        var assignee = await api.SendAsync("UC75-05", HttpMethod.Patch, $"/works/{mine}/customer-cif", "emp1", body);
+        var colleague = await api.SendAsync("UC75-05", HttpMethod.Patch, $"/works/{mine}/customer-cif", "emp2", body);
+        var noPermission = await api.SendAsync("UC75-05", HttpMethod.Patch, $"/works/{roleless}/customer-cif", "outsider", body);
+
+        Assert.Equal((409, "WORK_CUSTOMER_CIF_LOCKED"), (assignee.Code, assignee.ErrorCode)); // allowed in, but this work has no CIF
+        Assert.Equal(403, colleague.Code);
+        Assert.Equal(403, noPermission.Code);
+    }
+
+    [Fact]
     public async Task UC75_04_RemoveACodeThatIsNotMatched()
     {
         var id = await api.NewWorkAsync("emp1");

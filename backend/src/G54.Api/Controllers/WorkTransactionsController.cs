@@ -1,4 +1,5 @@
 using G54.Api.Authorization;
+using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
@@ -34,6 +35,7 @@ public sealed class WorkTransactionsController(IWorkTransactionService service) 
     }
 
     [HttpPatch("~/works/{workId:guid}/customer-cif")]
+    [HasPermission("work", "update", PermissionScopes.Own)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApiResponse<WorkTransactionsDto>>> CorrectCustomerCif(
