@@ -78,6 +78,8 @@ export interface GridCell {
   delta?: { text: string; good: boolean } | null;
   /** Small secondary text under / after the value. */
   sub?: string;
+  /** A mark after the text: the row is new; `short` takes its place in a narrow column. */
+  tag?: { readonly text: string; readonly short: string };
   /** Pinned lock icon on the left edge of the cell (never shifts with number width). */
   locked?: boolean;
   /** The number follows another one: a link icon before it. */

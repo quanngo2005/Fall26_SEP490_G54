@@ -41,7 +41,13 @@ public sealed record EmployeeRevisionKpiDto(
     decimal OldYear,
     decimal NewYear,
     IReadOnlyList<EmployeeRevisionQuarterDto> Quarters,
-    IReadOnlyList<EmployeeRevisionEmployeeDto> Employees);
+    IReadOnlyList<EmployeeRevisionEmployeeDto> Employees)
+{
+    /// <summary>The department gets the KPI with this version: nobody has a number of it yet.</summary>
+    public bool IsNew { get; init; }
+
+    public string GroupName { get; init; } = string.Empty;
+}
 
 /// <summary>A changed quarter of the department: the number in effect and the BM's new one.</summary>
 public sealed record EmployeeRevisionQuarterDto(Guid PeriodId, string Code, int Index, decimal OldValue, decimal NewValue);

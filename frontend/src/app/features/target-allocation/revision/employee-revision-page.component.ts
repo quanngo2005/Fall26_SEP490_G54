@@ -131,6 +131,8 @@ export class EmployeeRevisionPageComponent extends ChangeText implements OnInit 
           progress: this.text,
           split: this.localization.targetPlan.split,
           upcoming: this.localization.employeePlan.revision.upcoming,
+          newKpi: this.localization.targetPlan.version.added.newKpi,
+          newKpiShort: this.localization.targetPlan.version.added.short,
           number: (v, unit) => this.num(v, unit),
           percent: (v) => this.percent(v),
           unit: (unit) => this.unitOf({ unit }),
@@ -138,27 +140,23 @@ export class EmployeeRevisionPageComponent extends ChangeText implements OnInit 
       ),
   );
   private readonly entries = computed<Entry[]>(() => {
-    const names = new Map(this.store.numbers()?.kpis.map((k) => [k.kpiId, k]));
     const quarter = this.quarter();
     const kpis = (this.store.revision()?.kpis ?? []).filter((k) => this.has(k, quarter));
     return [
       ...kpis.map((kpi): Entry => ({
         id: kpi.kpiId,
-        groupName: names.get(kpi.kpiId)?.groupName ?? '',
+        groupName: kpi.groupName,
         text: [kpi.code, kpi.name, ...kpi.employees.map((e) => e.name)].join(' '),
         kpi,
         rows: (open) => this.sheet().rows(kpi, open, this.editable()),
       })),
-      ...this.changesOf(quarter).map((change): Entry => {
-        const name = names.get(change.kpiId)?.name ?? '';
-        return {
-          id: change.kpiId,
-          groupName: names.get(change.kpiId)?.groupName ?? '',
-          text: `${change.kpiCode} ${name}`,
-          kpi: null,
-          rows: () => [this.sheet().changeRow(change, name)],
-        };
-      }),
+      ...this.changesOf(quarter).map((change): Entry => ({
+        id: change.kpiId,
+        groupName: change.groupName,
+        text: `${change.kpiCode} ${change.kpiName}`,
+        kpi: null,
+        rows: () => [this.sheet().changeRow(change)],
+      })),
     ].sort((a, b) => a.groupName.localeCompare(b.groupName));
   });
   protected readonly groups = computed(() => [

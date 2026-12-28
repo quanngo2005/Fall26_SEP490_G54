@@ -65,6 +65,24 @@
             }
           </div>
         }
+        @case ('shape') {
+          @let kpi = kpiById(refOf(row));
+          <div class="row-actions">
+            <app-plan-row-picker
+              [buttonLabel]="t.rowPicker.addDept"
+              [searchPlaceholder]="t.rowPicker.searchDept"
+              [allCategoriesLabel]="t.rowPicker.allDeptCats"
+              [emptyLabel]="t.rowPicker.empty"
+              [options]="addableDepartments(kpi)"
+              (pick)="addDepartments(kpi, $event)"
+            />
+            @if (store.isAdded(kpi, null)) {
+              <button type="button" class="act" (click)="store.updateKpis([], [kpi.kpiId])">
+                <app-action-icon name="delete" /> {{t.version.added.drop}}
+              </button>
+            }
+          </div>
+        }
         @case ('chart') {
           @let c = chartOf(refOf(row));
           <app-plan-period-chart

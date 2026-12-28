@@ -85,7 +85,12 @@
                   ><small>{{r.code}}</small>
                 }
                 @for (tag of r.tags; track tag.text) {
-                  <em [attr.data-tone]="tag.tone">{{tag.text}}</em>
+                  <em
+                    [attr.data-tone]="tag.tone"
+                    [attr.data-short]="tag.short ?? null"
+                    [attr.title]="tag.short ? tag.text : null"
+                    >{{tag.text}}</em
+                  >
                 }
               </span>
             </th>
@@ -96,6 +101,9 @@
                     @switch (cell.kind) {
                       @case ('text') {
                         <span [attr.data-tone]="cell.tone">{{cell.text}}</span>
+                        @if (cell.note) {
+                          <small [attr.title]="cell.note">{{cell.note}}</small>
+                        }
                       }
                       @case ('change') {
                         @if (cell.from === cell.to) {

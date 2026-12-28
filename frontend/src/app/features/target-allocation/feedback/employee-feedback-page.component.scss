@@ -1,0 +1,118 @@
+/* The line of tools comes from plan-filters, whose :host is undone. */
+:host {
+  display: block;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+}
+/* the only long filter of the page */
+.search {
+  width: 220px;
+}
+.segments {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.legend {
+  margin-left: auto;
+  color: #475569;
+  font-size: 12.5px;
+}
+/* What is said and the answer, next to each other under the row; they stay in sight when the table scrolls. */
+.talk {
+  position: sticky;
+  left: 34px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+  width: min(100%, 100cqw - 50px);
+  padding: 12px 16px 14px 0;
+  color: #0f172a;
+  font-size: 13px;
+  white-space: normal;
+}
+section {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+h3 {
+  margin: 0 0 6px;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+blockquote {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid #dfe5ec;
+  border-radius: 7px;
+  background: #fff;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  p {
+    margin: 0 0 4px;
+  }
+  small {
+    margin-left: 6px;
+    color: #64748b;
+    font-size: 12px;
+  }
+}
+.answer {
+  border-color: #c7dafc;
+  background: #f6f9ff;
+}
+dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 48px;
+  margin: 14px 0 0;
+}
+dt {
+  color: #475569;
+  font-size: 12.5px;
+}
+dd {
+  margin: 2px 0 0;
+  color: #475569;
+  b {
+    color: #0f172a;
+    font-size: 16px;
+  }
+}
+textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+  &:focus {
+    border-color: #2563eb;
+    outline: 1px solid #2563eb;
+  }
+}
+.count {
+  display: block;
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  text-align: right;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

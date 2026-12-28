@@ -161,7 +161,7 @@ export class PlanVersionReviewComponent extends ProgressText implements OnInit {
     return {
       name: sheet.kpis().length > 1 ? kpi.name : '',
       unit: this.unitOf(kpi),
-      from: this.num(f.from, kpi.unit),
+      from: f.isNew ? '—' : this.num(f.from, kpi.unit),
       to: this.num(f.to, kpi.unit),
       actual: this.num(f.actual, kpi.unit),
       changed: f.from !== f.to || f.year.from !== f.year.to,

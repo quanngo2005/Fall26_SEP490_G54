@@ -612,7 +612,8 @@ public sealed partial class EmployeePeriodService
 
     /// <summary>
     /// Rows of 0 for someone who receives a KPI for the first time: the year (under their team when it has one), the
-    /// quarters from the first month that moves and their months. Quarters before that stay without a target.
+    /// quarters from the first month that moves and their months. Quarters before that stay without a target, and so do the
+    /// months of an average or ratio that are over or were worked elsewhere.
     /// </summary>
     private async Task CreateReceiverAsync(Edit e, KpiDefinition kpi, Guid employeeId, int fromQuarter, CancellationToken ct)
     {
@@ -646,12 +647,15 @@ public sealed partial class EmployeePeriodService
             return row;
         }
 
-        var team = m.TeamYear(e.DeptYear, m.Employees.First(x => x.Id == employeeId).DepartmentId);
+        var employee = m.Employees.First(x => x.Id == employeeId);
+        var joined = JoinedMonth(m, employee) ?? 1;
+        var team = m.TeamYear(e.DeptYear, employee.DepartmentId);
         var year = await AddAsync(team ?? e.DeptYear, m.YearPeriod, TargetSplitDimension.Org);
         foreach (var q in Enumerable.Range(fromQuarter, 4 - fromQuarter))
         {
             var quarter = await AddAsync(year, m.Quarters[q], TargetSplitDimension.Period);
-            foreach (var month in m.Months.Skip(q * 3).Take(3))
+            foreach (var month in m.Months.Skip(q * 3).Take(3)
+                .Where(p => kpi.AggregationType.IsSplit() || (m.IsOpen(p) && p.StartDate.Month >= joined)))
             {
                 await AddAsync(quarter, month, TargetSplitDimension.Period);
             }

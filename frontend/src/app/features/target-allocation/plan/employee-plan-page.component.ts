@@ -29,6 +29,7 @@ import {
   EmployeePlanFilter,
   EmployeePlanView,
 } from './employee-plan-cards.component';
+import { FeedbackButtonComponent } from '../feedback/feedback-button.component';
 import { EmployeePlanReviewComponent } from './employee-plan-review.component';
 import { EmployeeSecondaryModalComponent } from './employee-secondary-modal.component';
 import {
@@ -57,6 +58,7 @@ const STEPS: readonly EmployeePlanPageStep[] = ['year', 'quarter', 'review'];
     EmployeeSecondaryModalComponent,
     PlanFiltersComponent,
     ActionIconComponent,
+    FeedbackButtonComponent,
   ],
   providers: [EmployeePlanStore],
   templateUrl: './employee-plan-page.component.html',

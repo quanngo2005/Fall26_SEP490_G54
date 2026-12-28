@@ -41,7 +41,7 @@ const valueOf = (row: VersionRow, p: ChangedPeriod): VersionValue =>
     ? row.year
     : (p.type === 'QUARTER' ? row.quarters : row.months)[p.index - 1]) ?? NONE;
 
-const isChanged = (v: VersionValue): boolean => v.applied !== null && v.value !== v.applied;
+const isChanged = (v: VersionValue): boolean => v.value !== v.applied;
 
 /** The quarters a KPI changes; its months where they move inside a quarter; its year when nothing below moves. */
 function periodsOf(kpi: VersionKpi): ChangedPeriod[] {
@@ -73,6 +73,8 @@ export const changedKpis = (version: PlanVersionDetail): VersionKpi[] =>
 
 /** One owner of a number (the branch or a department) in the period and over the year. */
 export interface VersionFigures {
+  /** Nothing is in effect in the period: the KPI, the department or the quarter comes with the version. */
+  readonly isNew: boolean;
   readonly from: number;
   readonly to: number;
   readonly actual: number | null;
@@ -104,7 +106,10 @@ export class VersionSheet {
   /** The KPIs with a change in the period. */
   kpis(): VersionKpi[] {
     const code = periodCode(this.period);
-    return this.version.kpis.filter((k) => periodsOf(k).some((p) => periodCode(p) === code));
+    const known = new Set(this.plan.map((k) => k.kpiId));
+    return this.version.kpis.filter(
+      (k) => known.has(k.kpiId) && periodsOf(k).some((p) => periodCode(p) === code),
+    );
   }
 
   figures(kpi: VersionKpi, row: VersionRow): VersionFigures {
@@ -120,11 +125,12 @@ export class VersionSheet {
         ? progress?.actual
         : (type === 'QUARTER' ? progress?.actualQuarters : progress?.actualMonths)?.[index - 1];
     const year = {
-      from: row.year.applied ?? row.year.value ?? 0,
+      from: row.year.applied ?? 0,
       to: row.year.value ?? 0,
     };
     const outlook = forecast(owner, planned, this.version.year, 0, this.clock);
     return {
+      isNew: applied === null,
       from: applied ?? 0,
       to: value ?? 0,
       actual: actual ?? null,
@@ -182,6 +188,7 @@ export class VersionSheet {
         code: kpi.code,
         name: kpi.name,
         open: kpi.departments.length ? isOpen : undefined,
+        tags: this.tags(kpi, kpi.branch),
         cells: {
           ...this.cells(kpi, branch, this.reach(branch)),
           unit: text(this.t.unit(kpi.unit), 'muted'),
@@ -214,11 +221,22 @@ export class VersionSheet {
       name: department?.name ?? '',
       code: headcount ? this.t.plan.version.headcount.replace('{n}', `${headcount}`) : '',
       out: f.to < f.from,
+      tags: this.tags(kpi, row),
       cells: {
         ...this.cells(kpi, f, longest),
         manager: changed && department ? this.manager(department) : text('—', 'muted'),
       },
     };
+  }
+
+  private tags(kpi: VersionKpi, row: VersionRow): AdjustRow['tags'] {
+    const { newKpi, newDepartment, short } = this.t.plan.version.added;
+    const added = kpi.branch.year.applied === null;
+    const text =
+      row === kpi.branch
+        ? added && newKpi
+        : !added && row.year.applied === null && row.year.value !== null && newDepartment;
+    return text ? [{ text, short, tone: 'teal' }] : [];
   }
 
   private manager(department: VersionDepartment): AdjustCell {
@@ -240,7 +258,7 @@ export class VersionSheet {
     const by = f.to - f.from;
     return {
       actual: text(num(f.actual)),
-      now: text(num(f.from)),
+      now: text(f.isNew ? '—' : num(f.from)),
       next: text(num(f.to), 'strong'),
       diff:
         Math.abs(by) < 1e-6
@@ -248,12 +266,12 @@ export class VersionSheet {
           : text(`${by > 0 ? '+' : MINUS}${num(Math.abs(by))}`, by > 0 ? 'more' : 'out'),
       yActual: text(num(f.forecast.actual)),
       forecast: text(num(f.forecast.value)),
-      yTarget: { kind: 'change', from: num(f.year.from), to: num(f.year.to) },
+      yTarget: { kind: 'change', from: f.year.from ? num(f.year.from) : '—', to: num(f.year.to) },
       bars: barsCell({
         actual: f.forecast.actual ?? 0,
         forecast: f.forecast.value,
         target: f.year.to,
-        before: f.year.from === f.year.to ? null : f.year.from,
+        before: f.year.from && f.year.from !== f.year.to ? f.year.from : null,
         longest,
       }),
       rate:

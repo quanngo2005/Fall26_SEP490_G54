@@ -1,6 +1,7 @@
 import { computed, Directive, inject, input } from '@angular/core';
 import { PlanKpi } from '../../../core/target-plan.models';
 import { LegendItem } from '../adjust/adjust-sheet.component';
+import { RowPickerOption } from './plan-row-picker.component';
 import { GridCell, GridChange, GridRow } from './plan-grid.component';
 import { PlanRows } from './plan-rows';
 import { Scope, TargetPlanStore } from './target-plan.store';
@@ -175,6 +176,65 @@ export abstract class PlanStep extends PlanRows {
     );
   }
 
+  /** What a version adds: a KPI, departments of one, or a department. */
+  protected tagOf(kpi: PlanKpi, department?: string): GridCell['tag'] {
+    const t = this.localization.targetPlan.version.added;
+    const newKpi = { text: t.newKpi, short: t.short };
+    const isNew = this.store.isAdded(kpi, null);
+    if (department && department !== BRANCH) {
+      return this.store.isAdded(kpi, department)
+        ? isNew && this.view() === 'dept'
+          ? newKpi
+          : isNew
+            ? undefined
+            : { text: t.newDepartment, short: t.short }
+        : undefined;
+    }
+    const given = this.store.deptCells(kpi).filter((d) => this.store.isAdded(kpi, d.departmentId));
+    return isNew
+      ? newKpi
+      : given.length
+        ? {
+            text: t.newDepartments.replace('{n}', `${given.length}`),
+            short: t.shortDepartments.replace('{n}', `${given.length}`),
+          }
+        : undefined;
+  }
+
+  /** The KPI, or the department's part of it, can be taken out: the year is being set up, or this version adds it. */
+  protected removable(kpi: PlanKpi, scope: Scope): boolean {
+    return this.store.canShape() || (this.store.isDraft() && this.store.isAdded(kpi, scope));
+  }
+
+  protected addableDepartments(kpi: PlanKpi): RowPickerOption[] {
+    const t = this.localization.targetPlan.rowPicker;
+    const free = new Set(
+      kpi.departments.filter((d) => d.eligible && d.deptYearId === null).map((d) => d.departmentId),
+    );
+    return this.store
+      .departments()
+      .filter((d) => free.has(d.id))
+      .map((d) => ({
+        id: d.id,
+        label: d.name,
+        sub: d.code,
+        category: d.code.includes('PGD') ? t.deptCatPgd : t.deptCatOther,
+      }));
+  }
+
+  protected addDepartments(kpi: PlanKpi, ids: string[]): void {
+    this.store.setDepartments(ids.map((departmentId) => ({ kpiId: kpi.kpiId, departmentId })));
+  }
+
+  /** The buttons that change who has the KPI in a version: departments to add, or a KPI to take out again. */
+  protected shapes(kpi: PlanKpi): boolean {
+    return (
+      this.store.isVersion() &&
+      this.store.isDraft() &&
+      (this.store.isAdded(kpi, null) || this.addableDepartments(kpi).length > 0)
+    );
+  }
+
   /** ✕ at the end of a row: takes the KPI out of the year, or away from a department. */
   protected removeCell(row: GridRow): GridCell {
     const t = this.localization.targetPlan;
@@ -183,12 +243,12 @@ export abstract class PlanStep extends PlanRows {
     if (department === undefined || department === BRANCH) {
       return {
         text: '',
-        remove: this.store.canShape() ? t.removeKpi.replace('{kpi}', kpi.code) : null,
+        remove: this.removable(kpi, null) ? t.removeKpi.replace('{kpi}', kpi.code) : null,
       };
     }
     return {
       text: '',
-      remove: this.store.canShape()
+      remove: this.removable(kpi, department)
         ? t.removeDepartmentKpi
             .replace('{kpi}', kpi.code)
             .replace('{name}', this.store.departmentName(department))

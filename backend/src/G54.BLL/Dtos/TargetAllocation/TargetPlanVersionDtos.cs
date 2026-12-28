@@ -71,8 +71,21 @@ public sealed record TargetPlanVersionDetailDto(
     public TargetPlanVersionDocumentDto? Document { get; init; }
 }
 
-/// <summary>One edited number: the branch when <c>DepartmentId</c> is null; <c>PeriodType</c> YEAR, QUARTER or MONTH.</summary>
-public sealed record TargetPlanVersionCellInput(Guid KpiId, Guid? DepartmentId, string PeriodType, int Index, decimal Value);
+/// <summary>
+/// One edited number: the branch when <c>DepartmentId</c> is null; <c>PeriodType</c> YEAR, QUARTER or MONTH. Null empties a
+/// quarter (or the year) of who gets the KPI with this version.
+/// </summary>
+public sealed record TargetPlanVersionCellInput(Guid KpiId, Guid? DepartmentId, string PeriodType, int Index, decimal? Value);
+
+/// <summary>A KPI of the branch (<c>DepartmentId</c> null) or of one department.</summary>
+public sealed record TargetPlanVersionKpiInput(Guid KpiId, Guid? DepartmentId);
+
+/// <summary>
+/// <c>PUT /target-assignments/year-plan/versions/{id}/kpis</c>: gives KPIs to the branch or a department (the branch gets it
+/// too), or takes back what this version gave.
+/// </summary>
+public sealed record SaveTargetPlanVersionKpisRequest(
+    IReadOnlyList<TargetPlanVersionKpiInput>? Add, IReadOnlyList<TargetPlanVersionKpiInput>? Remove);
 
 /// <summary><c>PUT /target-assignments/year-plan/versions/{id}/cells</c>.</summary>
 public sealed record SaveTargetPlanVersionCellsRequest(IReadOnlyList<TargetPlanVersionCellInput> Cells);
@@ -89,7 +102,15 @@ public sealed record TargetPlanVersionChangeDto(
     string DepartmentName,
     string PeriodCode,
     decimal OldValue,
-    decimal NewValue);
+    decimal NewValue)
+{
+    /// <summary>Nothing is in effect: the KPI, the department or the quarter comes with this version (<c>OldValue</c> is 0).</summary>
+    public bool IsNew { get; init; }
+
+    public string KpiName { get; init; } = string.Empty;
+
+    public string GroupName { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// The estimated effect on one employee's target of a changed department period: the new value splits the

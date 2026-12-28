@@ -21,10 +21,13 @@ public sealed record EmployeePlanSummaryDto(
 
 public sealed record EmployeePlanEmployeeDto(Guid Id, string Code, string Name, string? JobPositionName, string? AckStatus);
 
-/// <summary>The department's own numbers for a KPI, and the BM's previous value when it was changed after publishing.</summary>
+/// <summary>
+/// The department's own numbers for a KPI (a quarter before it got the KPI is null), and the BM's previous value when it was
+/// changed after publishing.
+/// </summary>
 public sealed record EmployeePlanDepartmentDto(
     decimal Year,
-    IReadOnlyList<decimal> Quarters,
+    IReadOnlyList<decimal?> Quarters,
     decimal? PreviousValue,
     DateTimeOffset? ChangedAt);
 

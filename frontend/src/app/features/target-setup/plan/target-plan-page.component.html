@@ -371,6 +371,12 @@
                   </button>
                 }
               }
+              @if (store.isVersion() && store.isDraft() && step() !== 'month') {
+                <button type="button" class="tb" (click)="showAddKpi.set(true)">
+                  <app-action-icon name="add" />
+                  {{t.rowPicker.addKpi}}
+                </button>
+              }
               @if (store.isDraft()) {
                 <button
                   type="button"

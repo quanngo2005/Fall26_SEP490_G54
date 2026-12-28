@@ -47,6 +47,10 @@
               </div>
             }
             @if (store.isSent()) {
+              <app-feedback-button
+                [department]="store.plan()!.departmentId"
+                [year]="store.plan()!.year"
+              />
               <button type="button" class="tb" (click)="openChange('adjust')">
                 <app-action-icon name="edit" />
                 {{localization.targetChange.adjustOpen}}

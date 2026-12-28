@@ -14,10 +14,10 @@ import {
   Figures,
   figuresOf,
   leftOver,
-  levelOf,
+  needsBranch,
   totalOf,
 } from '../../target-setup/adjust/change-figures';
-import { isEasier, total } from '../../target-setup/adjust/outlook';
+import { total } from '../../target-setup/adjust/outlook';
 import { settled } from '../../target-setup/adjust/rounding';
 import { distribute, isMoneyUnit, isSplit } from '../../target-setup/plan/plan-engine';
 import { clockOf } from '../../target-setup/plan/progress/plan-forecast';
@@ -61,7 +61,7 @@ export class EmployeeChangeStore {
     const kind = this.kind();
     return (this.data()?.kpis ?? []).filter((k) => {
       if (kind === 'RATIO' || !isSplit(k)) {
-        return kind === 'RATIO' && !isSplit(k) && k.people.some((p) => p.year !== null);
+        return kind === 'RATIO' && !isSplit(k) && this.lines(k).length > 0;
       }
       // a target that must stay low is never given on top
       return kind === 'MONTH'
@@ -82,11 +82,7 @@ export class EmployeeChangeStore {
         return this.period()?.state === 'CURRENT';
       case 'RATIO':
         return this.changed().some((k) =>
-          this.lines(k).some(
-            (l) =>
-              isEasier(k.direction, l.to, levelOf(k, this.index())) &&
-              isEasier(k.direction, l.to, l.from),
-          ),
+          this.lines(k).some((l) => needsBranch(k, l, this.index())),
         );
       default:
         return true;
@@ -104,7 +100,7 @@ export class EmployeeChangeStore {
     this.index.set(index);
   }
 
-  /** Everyone with the KPI, and who came during the year in time for the period. */
+  /** Everyone with the KPI, and who came during the year in time for the period (a level starts when they come). */
   lines(kpi: AdjustKpi): ChangeLine[] {
     const typed = this.typed();
     return kpi.people
@@ -113,10 +109,9 @@ export class EmployeeChangeStore {
         return (
           p.year !== null ||
           p.secondary.some((v) => v > 0) ||
-          (this.kind() !== 'RATIO' &&
-            person?.active === true &&
+          (person?.active === true &&
             person.joinedMonth !== null &&
-            person.joinedMonth <= this.lastMonth())
+            (this.kind() === 'RATIO' || person.joinedMonth <= this.lastMonth()))
         );
       })
       .map((p) => {

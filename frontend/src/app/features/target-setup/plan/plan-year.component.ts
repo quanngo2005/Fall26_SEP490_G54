@@ -14,7 +14,7 @@ import { isSplit } from './plan-engine';
 import { pctOf } from './plan-number';
 import { signedPercent, scopeRow, slotRow, sourceTone } from './plan-rows';
 import { PlanGiveKpiModalComponent } from './plan-give-kpi-modal.component';
-import { PlanRowPickerComponent, RowPickerOption } from './plan-row-picker.component';
+import { PlanRowPickerComponent } from './plan-row-picker.component';
 import { BRANCH, childId, PlanStep } from './plan-step';
 
 /** Year numbers a "clear" button empties, with its label. */
@@ -117,13 +117,13 @@ export class PlanYearComponent extends PlanStep {
                   .deptCells(k)
                   .filter((d) => this.listed(d.departmentId))
                   .map((d) => ({ id: childId(k, d.departmentId), level: 2 as const })),
-                ...(this.store.canShape() ? [slotRow('actions', k.kpiId)] : []),
+                ...(this.store.canShape() || this.shapes(k) ? [slotRow('actions', k.kpiId)] : []),
               ]
             : []),
         ];
       }),
       ...(kpis.length ? [] : [slotRow('empty')]),
-      ...(this.store.canShape() ? [slotRow('add')] : []),
+      ...(this.store.isDraft() ? [slotRow('add')] : []),
     ];
   }
 
@@ -266,26 +266,6 @@ export class PlanYearComponent extends PlanStep {
     this.store.saveCells(target.cells, target.label);
   }
 
-  protected addableDepartments(kpi: PlanKpi): RowPickerOption[] {
-    const t = this.localization.targetPlan.rowPicker;
-    const free = new Set(
-      kpi.departments.filter((d) => d.eligible && d.deptYearId === null).map((d) => d.departmentId),
-    );
-    return this.store
-      .departments()
-      .filter((d) => free.has(d.id))
-      .map((d) => ({
-        id: d.id,
-        label: d.name,
-        sub: d.code,
-        category: d.code.includes('PGD') ? t.deptCatPgd : t.deptCatOther,
-      }));
-  }
-
-  protected addDepartments(kpi: PlanKpi, ids: string[]): void {
-    this.store.setDepartments(ids.map((departmentId) => ({ kpiId: kpi.kpiId, departmentId })));
-  }
-
   // ---------------------------------------------------------------- numbers
 
   private cellOf(kpi: PlanKpi, department: string) {
@@ -366,8 +346,9 @@ export class PlanYearComponent extends PlanStep {
                 '{n}',
                 `${this.cellOf(kpi, department)?.headcount ?? 0}`,
               ),
+              tag: this.tagOf(kpi, department),
             }
-          : { text: kpi.code, sub: kpi.name };
+          : { text: kpi.code, sub: kpi.name, tag: this.tagOf(kpi, department) };
       case 'unit':
         return { text: this.store.unitLabel(kpi.unit) };
       case 'reached':

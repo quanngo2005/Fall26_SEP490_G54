@@ -53,6 +53,8 @@
                 >
                   <app-action-icon name="delete" />
                 </button>
+              }
+              @if (store.isDraft()) {
                 <button type="button" class="act" (click)="addBranchKpi.emit()">
                   <app-action-icon name="add" />
                   {{t.rowPicker.addKpi}}
@@ -110,21 +112,21 @@
                 <span class="scope-growth" [class.up]="growth >= 0" [class.down]="growth < 0">{{signedPercent(growth)}}</span>
               }
             }
-            @if (store.canShape()) {
+            @if (store.isDraft()) {
               @let target = scopeClear(id);
               <span class="actions">
-                @if (total && missing) {
+                @if (store.canShape() && total && missing) {
                   <button type="button" class="act" (click)="fillDepartment(id)">
                     <app-action-icon name="suggest" />
                     {{t.fillDepartment}}
                   </button>
-                } @else if (!total && store.lastYearKpis(id).length) {
+                } @else if (store.canShape() && !total && store.lastYearKpis(id).length) {
                   <button type="button" class="act" (click)="takeLastYear(id)">
                     <app-action-icon name="history" />
                     {{t.takeLastYear.replace('{year}', '' + prevYear())}}
                   </button>
                 }
-                @if (open().has(id) && target.cells.length) {
+                @if (store.canShape() && open().has(id) && target.cells.length) {
                   <button
                     type="button"
                     class="act"
@@ -147,18 +149,20 @@
           @let kpi = kpiById(refOf(row));
           @let target = kpiClear(kpi);
           <div class="row-actions">
-            <button type="button" class="act" (click)="splitKpi(kpi)">
-              <app-action-icon name="suggest" /> {{t.splitKpi}}
-            </button>
-            <button
-              type="button"
-              class="act"
-              [disabled]="!target.cells.length"
-              (click)="clear(target)"
-            >
-              <app-action-icon name="delete" />
-              {{target.label}}
-            </button>
+            @if (store.canShape()) {
+              <button type="button" class="act" (click)="splitKpi(kpi)">
+                <app-action-icon name="suggest" /> {{t.splitKpi}}
+              </button>
+              <button
+                type="button"
+                class="act"
+                [disabled]="!target.cells.length"
+                (click)="clear(target)"
+              >
+                <app-action-icon name="delete" />
+                {{target.label}}
+              </button>
+            }
             <app-plan-row-picker
               [buttonLabel]="t.rowPicker.addDept"
               [searchPlaceholder]="t.rowPicker.searchDept"
@@ -167,6 +171,11 @@
               [options]="addableDepartments(kpi)"
               (pick)="addDepartments(kpi, $event)"
             />
+            @if (store.isAdded(kpi, null)) {
+              <button type="button" class="act" (click)="store.updateKpis([], [kpi.kpiId])">
+                <app-action-icon name="delete" /> {{t.version.added.drop}}
+              </button>
+            }
           </div>
         }
         @case ('add') {

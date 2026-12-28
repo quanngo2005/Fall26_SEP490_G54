@@ -1,0 +1,170 @@
+<div class="workspace-layout">
+  <app-sidebar />
+  <div class="workspace-main">
+    <app-header />
+    <main class="workspace-content">
+      <div class="page-toolbar">
+        <nav class="breadcrumb" [attr.aria-label]="localization.targetPlan.list.breadcrumbAria">
+          <button type="button" class="crumb" (click)="go([])">
+            {{localization.employeePlan.list.title}}
+          </button>
+          <span aria-hidden="true">/</span>
+          <button type="button" class="crumb" (click)="go([year()])">{{year()}}</button>
+          <span aria-hidden="true">/</span>
+          <h1 aria-current="page">{{t.title}}</h1>
+          <span>{{department()?.name}}</span>
+        </nav>
+      </div>
+
+      @if (message(); as m) {
+        <p class="message" [attr.data-kind]="m.kind" role="status">{{m.text}}</p>
+      }
+      @if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{t.loadFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="load()">
+            {{localization.targetPlan.retry}}
+          </button>
+        </div>
+      } @else if (!loaded()) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{t.loading}}</p>
+        </div>
+      } @else {
+        <div class="tools">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="M15.5 15.5 21 21" />
+            </svg>
+            <input
+              type="search"
+              [placeholder]="t.search"
+              [attr.aria-label]="t.search"
+              [value]="query()"
+              (input)="query.set($any($event.target).value)"
+            />
+          </label>
+          <div class="segments" role="radiogroup" [attr.aria-label]="t.statusAria">
+            @for (s of segments(); track s.id) {
+              <button
+                type="button"
+                role="radio"
+                [class.on]="status() === s.id"
+                [attr.aria-checked]="status() === s.id"
+                (click)="status.set(s.id)"
+              >
+                {{t.status[s.id]}}
+                <span class="n">{{s.n}}</span>
+              </button>
+            }
+          </div>
+          <app-ui-select
+            [prefix]="t.employee"
+            [ariaLabel]="t.employee"
+            [options]="employees()"
+            [value]="employee()"
+            (valueChange)="employee.set($event)"
+          />
+          @if (years().length > 1) {
+            <app-ui-select
+              [prefix]="t.year"
+              [ariaLabel]="t.year"
+              [options]="years()"
+              [value]="'' + year()"
+              (valueChange)="pickYear($event)"
+            />
+          }
+        </div>
+
+        <app-adjust-sheet icon="chat" [heading]="t.heading" [note]="note()">
+          <span tools class="legend">{{t.legend}}</span>
+          @if (rows().length) {
+            <app-adjust-grid
+              [caption]="t.title"
+              [columns]="columns()"
+              [rows]="rows()"
+              (toggleRow)="toggle($event)"
+            >
+              <ng-template #actions let-row>
+                @let f = feedbackOf(row.id);
+                <div class="talk">
+                  <section>
+                    <h3>{{t.content}}</h3>
+                    <blockquote>
+                      <p>
+                        <b>{{f.employeeName}}</b> <small>{{at(f.createdAt)}}</small>
+                      </p>
+                      {{f.reason}}
+                    </blockquote>
+                    @if (factsOf(f); as facts) {
+                      <dl>
+                        <div>
+                          <dt>{{t.soFar.replace('{n}', '' + quarter())}}</dt>
+                          <dd>
+                            <b>{{num(facts.soFar, f.unit)}}</b> {{targetOf(f)}}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>
+                            {{t.lastYear
+                                .replace('{n}', '' + quarter())
+                                .replace('{year}', '' + (f.year - 1))}}
+                          </dt>
+                          <dd>
+                            <b>{{num(facts.lastYear, f.unit)}}</b> {{unitOf(f)}}
+                          </dd>
+                        </div>
+                      </dl>
+                    }
+                  </section>
+                  <section>
+                    <h3>{{t.reply}}</h3>
+                    @if (f.reply !== null) {
+                      <blockquote class="answer">
+                        <p>
+                          <b>{{f.repliedByName}}</b> <small>{{at(f.repliedAt!)}}</small>
+                        </p>
+                        {{f.reply}}
+                      </blockquote>
+                    } @else {
+                      <textarea
+                        rows="4"
+                        [attr.maxlength]="maxReply"
+                        [attr.aria-label]="t.reply + ' ' + f.employeeName"
+                        [placeholder]="t.replyPlaceholder"
+                        [value]="replyOf(f)"
+                        (input)="type(f, $any($event.target).value)"
+                      ></textarea>
+                      <small class="count">{{replyOf(f).length}}/{{maxReply}}</small>
+                    }
+                    <div class="buttons">
+                      <button type="button" class="tb" (click)="go([f.year, 'adjust'], f.kpiId)">
+                        <app-action-icon name="transfer" />
+                        {{t.adjust}}
+                      </button>
+                      @if (f.reply === null) {
+                        <button
+                          type="button"
+                          class="button button-primary"
+                          [disabled]="sending() || !replyOf(f).trim()"
+                          (click)="send(f)"
+                        >
+                          <app-action-icon name="send" />
+                          {{t.send}}
+                        </button>
+                      }
+                    </div>
+                  </section>
+                </div>
+              </ng-template>
+            </app-adjust-grid>
+          } @else {
+            <p class="none">{{t.empty}}</p>
+          }
+        </app-adjust-sheet>
+      }
+    </main>
+  </div>
+</div>

@@ -4,6 +4,7 @@ import { ActionIconComponent } from '../../../shared/ui';
 import { AdjustSheetComponent } from '../adjust/adjust-sheet.component';
 import { SplitStateComponent } from '../adjust/split-state.component';
 import { PlanPeriodChartComponent } from './plan-charts.component';
+import { PlanRowPickerComponent } from './plan-row-picker.component';
 import {
   GridCell,
   GridChange,
@@ -36,6 +37,7 @@ const thirds = (value: number) => {
     AdjustSheetComponent,
     PlanGridComponent,
     PlanPeriodChartComponent,
+    PlanRowPickerComponent,
     ActionIconComponent,
     SplitStateComponent,
   ],
@@ -57,6 +59,10 @@ export class PlanMonthComponent extends PlanPeriodStep {
 
   protected override wholeOfRow(row: GridRow): number | null {
     return this.quarterOf(this.kpiOf(row), this.scopeOf(row), this.quarter());
+  }
+
+  protected override startOf(): null {
+    return null;
   }
 
   protected override readonly partsText = computed(() => this.localization.targetPlan.split.months);

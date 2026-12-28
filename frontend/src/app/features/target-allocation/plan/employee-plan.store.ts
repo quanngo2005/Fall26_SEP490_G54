@@ -908,7 +908,7 @@ export class EmployeePlanStore {
         ...kept.map((e) => e.quarters.map((q) => q.value ?? 0)),
       ],
       [...open, ...kept.map((e) => e.quarters.map(() => false))],
-      kpi.department.quarters,
+      kpi.department.quarters.map((q) => q ?? 0),
       step,
     );
     return rows.map((r, i) => ({ ...r, quarters: matched[i] }));
@@ -919,8 +919,9 @@ export class EmployeePlanStore {
     cell: EmployeePlanCell,
     method: EmployeeQuarterMethod,
   ): number[] {
-    if (method === 'DEPT_SHAPE' && kpi.department.quarters.some((q) => q > 0)) {
-      return kpi.department.quarters;
+    const shape = kpi.department.quarters.map((q) => q ?? 0);
+    if (method === 'DEPT_SHAPE' && sumOf(shape) > 0) {
+      return shape;
     }
     const last = cell.history.find((h) => h.year === this.prevYear())?.actualQuarters ?? [];
     if (method === 'SEASON_PREV' && last.length === 4 && sumOf(last) > 0) {

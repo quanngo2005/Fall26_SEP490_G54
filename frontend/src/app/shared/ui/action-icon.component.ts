@@ -31,6 +31,7 @@ const SHAPES = {
   },
   calendar: { tone: BLUE, soft: 'M4 5h16v16H4z', line: 'M4 10h16M8 3v4M16 3v4' },
   chart: { tone: BLUE, line: 'M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6' },
+  chat: { tone: VIOLET, soft: 'M4 5h16v11H11l-4 4v-4H4z', line: 'M8 9.2h8M8 12.4h5' },
   check: { tone: BLUE, soft: 'M4 5h16v14H4z', line: 'M8 12l3 3 5-6' },
   close: { tone: SLATE, line: 'M18 6L6 18M6 6l12 12' },
   collapse: { tone: SLATE, soft: 'M3.5 8.5h17v7h-17z' },

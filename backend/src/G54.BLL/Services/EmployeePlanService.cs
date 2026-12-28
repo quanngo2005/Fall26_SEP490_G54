@@ -183,7 +183,7 @@ public sealed partial class EmployeePlanService(
             var kpi = deptYear.KpiDefinition;
             var additive = kpi.AggregationType.IsSplit();
             var deptQuarters = data.QuarterPeriods
-                .Select(q => additive ? data.QuarterOf(deptYear.Id, q.Id)?.TargetValue ?? 0m : deptYear.TargetValue)
+                .Select(q => additive ? data.QuarterOf(deptYear.Id, q.Id)?.TargetValue : deptYear.TargetValue)
                 .ToList();
             var empYears = data.EmployeeYearsOf(deptYear.Id);
             var cells = data.Holders(deptYear).Select(employee =>

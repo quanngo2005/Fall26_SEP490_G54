@@ -33,6 +33,8 @@ export const NOTIFICATION_TYPES = [
   'SYSTEM_ALERT',
   'TARGET_CHANGE_REQUESTED',
   'TARGET_CHANGE_DECIDED',
+  'TARGET_FEEDBACK_SENT',
+  'TARGET_FEEDBACK_REPLIED',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -149,6 +151,10 @@ export function notificationLink(
       const year = new Date(item.createdAt ?? Date.now()).getFullYear();
       return { commands: ['/target-allocation', `${year}`, 'requests'] };
     }
+    case 'TARGET_FEEDBACK_SENT':
+      return { commands: ['/target-allocation/feedback'] };
+    case 'TARGET_FEEDBACK_REPLIED':
+      return { commands: ['/my-targets'] };
     default:
       break;
   }

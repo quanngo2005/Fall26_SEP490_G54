@@ -15,6 +15,7 @@ import {
   TargetPlanDraft,
   TargetPlanDraftItem,
   VersionCellInput,
+  VersionKpiInput,
   VersionImpact,
   YearPlan,
   YearPlanSummary,
@@ -35,8 +36,12 @@ export class TargetPlanService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
-  get(branchId: string, year: number): Observable<YearPlan> {
-    const params = new HttpParams().set('branchId', branchId).set('year', year);
+  /** The plan; `withKpis` are read as if they had just been put into it, for a version that adds them. */
+  get(branchId: string, year: number, withKpis: readonly string[] = []): Observable<YearPlan> {
+    let params = new HttpParams().set('branchId', branchId).set('year', year);
+    for (const id of withKpis) {
+      params = params.append('withKpis', id);
+    }
     return this.http
       .get<ApiResponse<YearPlan>>(`${this.url}/year-plan`, { params })
       .pipe(map((response) => this.unwrap(response)));
@@ -193,6 +198,20 @@ export class TargetPlanService {
   saveVersionCells(id: string, cells: VersionCellInput[]): Observable<PlanVersionDetail> {
     return this.http
       .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/cells`, { cells })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  /** Gives KPIs, or departments of a KPI, that the plan in effect does not have, or takes them out of the draft again. */
+  saveVersionKpis(
+    id: string,
+    add: VersionKpiInput[],
+    remove: VersionKpiInput[],
+  ): Observable<PlanVersionDetail> {
+    return this.http
+      .put<ApiResponse<PlanVersionDetail>>(`${this.url}/year-plan/versions/${id}/kpis`, {
+        add,
+        remove,
+      })
       .pipe(map((response) => this.unwrap(response)));
   }
 

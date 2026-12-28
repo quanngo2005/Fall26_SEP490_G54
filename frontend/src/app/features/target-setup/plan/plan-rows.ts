@@ -5,6 +5,7 @@ import { rateOf } from '../adjust/outlook';
 import { SplitState } from '../adjust/split-state.component';
 import { CHART_COLORS } from './plan-charts.component';
 import { GridCell, GridColumn, GridNotice, GridRow } from './plan-grid.component';
+import { wholeOf } from './plan-engine';
 import { MoneyUnit, pctOf, percentText } from './plan-number';
 import { PlanDirection } from '../../../core/target-plan.models';
 
@@ -215,19 +216,19 @@ export abstract class PlanRows extends LocalizedComponent {
     return { done, note: done || !missing ? '' : t.missing.replace('{n}', `${missing}`) };
   }
 
-  /** "3/4 quý" for a balance, then a tick, or what its last period is over or short of `whole`. */
+  /** "3/4 quý", then a tick, or what the periods (the last one of a balance) are over or short of `whole`. */
   protected partsCell(
-    kpi: Measured,
+    kpi: Measured & Parameters<typeof wholeOf>[0],
     label: string,
     parts: readonly (number | null)[],
     whole: number,
     done: boolean,
   ): GridCell {
     const filled = parts.filter((v) => v !== null).length;
-    const last = parts.at(-1) ?? null;
+    const made = wholeOf(kpi, parts);
     return {
       text: this.countText(label, filled, parts.length),
-      split: this.splitState(kpi, last === null ? null : whole - last, done, parts.length - filled),
+      split: this.splitState(kpi, made === null ? null : whole - made, done, parts.length - filled),
     };
   }
 

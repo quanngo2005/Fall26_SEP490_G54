@@ -16,7 +16,7 @@ public sealed partial class TargetPlanVersionService
     public async Task<TargetPlanVersionImpactDto> GetImpactAsync(Guid versionId, Guid userId, CancellationToken cancellationToken)
     {
         var version = await LoadVersionAsync(versionId, userId, false, cancellationToken);
-        var plan = await LoadPlanAsync(version.BranchId, version.Year, false, cancellationToken);
+        var plan = await LoadPlanAsync(version, false, cancellationToken);
         var periods = (await LoadPeriodsAsync(plan.YearPeriod, cancellationToken)).ToDictionary(p => p.Period.Id);
         var kpis = await uow.KpiDefinitions.Query(false).AsNoTracking()
             .Where(k => version.Lines.Select(l => l.KpiDefinitionId).Contains(k.Id))
@@ -28,7 +28,8 @@ public sealed partial class TargetPlanVersionService
             .Select(c => new TargetPlanVersionChangeDto(
                 c.Line.KpiDefinitionId, kpis[c.Line.KpiDefinitionId].Code, kpis[c.Line.KpiDefinitionId].Unit, c.Line.DepartmentId,
                 c.Line.DepartmentId is { } d ? names.GetValueOrDefault(d, d.ToString()) : "Chi nhánh",
-                periods[c.Line.EvaluationPeriodId].Period.Code, c.Row!.TargetValue, c.Line.TargetValue))
+                periods[c.Line.EvaluationPeriodId].Period.Code, c.Row!.TargetValue, c.Line.TargetValue)
+            { IsNew = plan.IsNew(c.Row) })
             .ToList();
 
         var employees = new List<TargetPlanVersionEmployeeImpactDto>();
@@ -148,13 +149,14 @@ public sealed partial class TargetPlanVersionService
             throw new ConflictException("Chỉ áp dụng được phiên bản nháp.", ErrorCodes.TargetInvalidState);
         }
 
-        var plan = await LoadPlanAsync(version.BranchId, version.Year, true, cancellationToken);
+        var plan = await LoadPlanAsync(version, true, cancellationToken);
         var changed = ChangedLines(version, plan).Where(c => c.Row is not null).ToList();
         if (changed.Count == 0)
         {
             throw new ValidationException("Phiên bản chưa có thay đổi nào so với kế hoạch đang áp dụng.");
         }
 
+        await EnsureNewCompleteAsync(version, plan, cancellationToken);
         await EnsureChangesOpenAsync(version, plan, cancellationToken);
         var kpiIds = changed.Select(c => c.Line.KpiDefinitionId).Distinct().ToList();
         var kpis = await uow.KpiDefinitions.Query(false).AsNoTracking().Where(k => kpiIds.Contains(k.Id)).ToListAsync(cancellationToken);
@@ -204,6 +206,9 @@ public sealed partial class TargetPlanVersionService
         List<TargetChangeLog> log, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         var periodCodes = await PeriodCodesAsync(plan, ct);
+        var kpiIds = changed.Select(c => c.Line.KpiDefinitionId).ToHashSet();
+        var units = await uow.KpiDefinitions.Query(false).AsNoTracking().Where(k => kpiIds.Contains(k.Id)).ToDictionaryAsync(k => k.Id, k => k.Unit, ct);
+        await SaveNewRowsAsync(plan, changed.Select(c => c.Row!), now, ct);
         foreach (var (line, row) in changed)
         {
             log.Add(new TargetChangeLog
@@ -211,15 +216,15 @@ public sealed partial class TargetPlanVersionService
                 Action = TargetChangeLogAction.Adjust,
                 Tier = line.DepartmentId is null ? 1 : 2,
                 KpiDefinitionId = line.KpiDefinitionId,
-                Unit = row!.KpiDefinition?.Unit ?? string.Empty,
+                Unit = units.GetValueOrDefault(line.KpiDefinitionId, string.Empty),
                 Period = periodCodes.GetValueOrDefault(line.EvaluationPeriodId, "YEAR"),
-                OldValue = row.TargetValue,
+                OldValue = plan.IsNew(row!) ? null : row!.TargetValue,
                 NewValue = line.TargetValue,
                 Basis = TargetValueSources.User,
                 DepartmentId = line.DepartmentId ?? plan.BranchId,
                 Year = version.Year,
             });
-            row.TargetValue = line.TargetValue;
+            row!.TargetValue = line.TargetValue;
             row.ChangeReason = version.Reason;
             row.UpdatedAt = now;
         }

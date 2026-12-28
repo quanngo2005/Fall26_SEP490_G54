@@ -251,6 +251,34 @@ describe('EmployeeChangePageComponent', () => {
     expect(row('KPI_DOC')).not.toBe('');
   });
 
+  it('gives someone new a level of an average or ratio KPI, an easier one through the branch manager', () => {
+    const people = documents().people;
+    const nobody = [null, null, null, null];
+    create(
+      adjustment({
+        kpis: [
+          documents({
+            people: [...people, { ...people[0], employeeId: 'n', year: null, quarters: nobody }],
+          }),
+        ],
+      }),
+    );
+    click('KPI tỷ lệ');
+    // nothing is said about a level that is not there yet
+    expect(box('Yến, Hồ sơ').value).toBe('');
+    expect(row('Yến')).toContain('mới vào');
+    expect(row('Yến')).not.toContain('Thấp hơn');
+    type('Yến, Hồ sơ', '95');
+    expect(row('Yến')).toContain('Thấp hơn 3 điểm');
+    expect(primary().textContent).toContain('Gửi BM duyệt');
+    type('Yến, Hồ sơ', '98');
+    expect(row('Yến')).toContain('Bằng phòng');
+    expect(primary().textContent).toContain('Lưu điều chỉnh');
+    type('Yến, Hồ sơ', '');
+    expect(box('Yến, Hồ sơ').value).toBe('');
+    expect(primary().disabled).toBeTrue();
+  });
+
   it('is easier the other way round where less is better', () => {
     create(adjustment({ kpis: [documents({ direction: 'LOWER_BETTER' })] }));
     click('KPI tỷ lệ');

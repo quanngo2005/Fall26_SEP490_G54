@@ -303,7 +303,14 @@ export interface VersionCellInput {
   departmentId: string | null;
   periodType: 'YEAR' | 'QUARTER' | 'MONTH';
   index: number;
-  value: number;
+  /** Null empties a quarter, or the year, of whoever gets the KPI with the version. */
+  value: number | null;
+}
+
+/** `PUT year-plan/versions/{id}/kpis`: a KPI of the branch (`departmentId` null) or of one department. */
+export interface VersionKpiInput {
+  kpiId: string;
+  departmentId: string | null;
 }
 
 /** `POST year-plan/versions/{id}/apply`. */
@@ -322,6 +329,8 @@ export interface VersionChange {
   periodCode: string;
   oldValue: number;
   newValue: number;
+  /** Nothing is in effect yet: `oldValue` is 0. */
+  isNew?: boolean;
 }
 
 export interface VersionEmployeeImpact {

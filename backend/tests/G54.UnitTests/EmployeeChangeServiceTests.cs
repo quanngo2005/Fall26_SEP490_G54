@@ -247,6 +247,36 @@ public sealed class EmployeeChangeServiceTests : SentYearTests
         Assert.Equal(95m, Ratio(giver, year));
     }
 
+    /// <summary>Someone who joined on 10/11 has no level yet: they get one from November on, an easier one only once the branch agrees.</summary>
+    [Theory]
+    [InlineData(99, false)]
+    [InlineData(95, true)]
+    public async Task ARatio_IsGivenToSomeoneNew_FromTheMonthTheyCame(int value, bool waits)
+    {
+        (await db.JobPositions.Include(j => j.KpiDefinitions).SingleAsync(j => j.Code == "SALES")).KpiDefinitions.Add(await db.KpiDefinitions.SingleAsync(k => k.Id == documents.Id));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var result = await ChangeAsync("RATIO", "Q4", Cell(documents, joiner, 0m, value));
+
+        Assert.Equal((waits ? 0 : 1, waits ? 1 : 0), (result.Applied.Count, result.Requested.Count));
+        if (waits)
+        {
+            Assert.False(await db.TargetAssignments.AnyAsync(t => t.EmployeeId == joiner.Id));
+            var id = (await db.TargetChangeRequests.SingleAsync()).Id;
+            db.ChangeTracker.Clear();
+            await scoped.DecideRequestAsync(id, true, null, bm, Ct);
+            db.ChangeTracker.Clear();
+        }
+
+        var rows = await db.TargetAssignments.AsNoTracking().Include(t => t.EvaluationPeriod).Where(t => t.EmployeeId == joiner.Id).ToListAsync();
+        Assert.Equal(["2026", "2026-11", "2026-12", "2026-Q4"], rows.Select(r => r.EvaluationPeriod.Code).Order(StringComparer.Ordinal));
+        Assert.All(rows, r => Assert.Equal((value, TargetAssignmentStatus.Active), (r.TargetValue, r.Status)));
+        // a first level replaces nothing on their own page
+        Assert.Equal("Q4", (await db.TargetChangeLogs.SingleAsync(l => l.EmployeeId == joiner.Id)).Period);
+        Assert.Equal(EmployeeTargetAckStatus.Pending, (await db.EmployeeTargetAcks.SingleAsync(a => a.EmployeeId == joiner.Id)).Status);
+    }
+
     /// <summary>The 2027 sample keeps the quarters and months of a ratio under the rows of the department.</summary>
     [Fact]
     public async Task ARatio_WhoseQuartersHangFromTheDepartment_ChangesThemToo()

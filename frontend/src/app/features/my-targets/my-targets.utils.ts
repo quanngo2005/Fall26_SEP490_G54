@@ -45,6 +45,7 @@ export interface SummaryCards {
   readonly increasedCount: number;
   readonly newCount: number;
   readonly feedbackCount: number;
+  readonly secondaryCount: number;
 }
 
 export function summaryCards(data: MyTargetYear): SummaryCards {
@@ -58,6 +59,7 @@ export function summaryCards(data: MyTargetYear): SummaryCards {
     increasedCount: data.kpis.filter(isIncreasedOver15).length,
     newCount: data.kpis.filter(isNewKpi).length,
     feedbackCount: data.kpis.filter((kpi) => kpi.hasFeedback).length,
+    secondaryCount: data.kpis.filter((kpi) => kpi.secondary !== null).length,
   };
 }
 

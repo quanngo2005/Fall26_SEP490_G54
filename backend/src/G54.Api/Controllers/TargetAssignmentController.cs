@@ -103,9 +103,9 @@ public sealed class TargetAssignmentController(
     [ProducesResponseType<ApiResponse<YearPlanDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<YearPlanDto>>> GetYearPlan(
-        [FromQuery] Guid branchId, [FromQuery] int year, CancellationToken cancellationToken)
+        [FromQuery] Guid branchId, [FromQuery] int year, [FromQuery] Guid[]? withKpis, CancellationToken cancellationToken)
     {
-        var result = await setupService.GetYearPlanAsync(branchId, year, User.GetRequiredUserId(), cancellationToken);
+        var result = await setupService.GetYearPlanAsync(branchId, year, withKpis ?? [], User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

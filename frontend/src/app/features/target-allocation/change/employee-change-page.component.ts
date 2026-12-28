@@ -24,7 +24,7 @@ import {
   FilterSegment,
   PlanFiltersComponent,
 } from '../../target-setup/plan/plan-filters.component';
-import { isBalance } from '../../target-setup/plan/plan-engine';
+import { isBalance, isSplit } from '../../target-setup/plan/plan-engine';
 import { fromInput, maxExceeded } from '../../target-setup/plan/plan-number';
 import { ChangePeriodsComponent, PeriodCard } from './change-periods.component';
 import { EmployeeChangeStore } from './employee-change.store';
@@ -303,7 +303,9 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
         next: (data) => {
           this.store.open(data);
           if (start) {
-            this.start(this.route.snapshot.queryParamMap.get('month'));
+            const params = this.route.snapshot.queryParamMap;
+            this.start(params.get('month'));
+            this.show(params.get('kpi'));
           }
         },
         error: (error: unknown) => this.fail(error),
@@ -331,6 +333,19 @@ export class EmployeeChangePageComponent extends ChangeText implements OnInit {
       this.store.pick('MONTH', month);
     }
     this.openFirst();
+  }
+
+  /** Only the KPI asked for, on the card it belongs to. */
+  private show(kpiId: string | null): void {
+    const kpi = this.store.data()?.kpis.find((k) => k.kpiId === kpiId);
+    if (!kpi) {
+      return;
+    }
+    if (!this.secondary && !isSplit(kpi)) {
+      this.pick(RATIO);
+    }
+    this.opened.set(new Set([kpi.kpiId]));
+    this.query.set(kpi.code);
   }
 
   protected pick(code: string): void {

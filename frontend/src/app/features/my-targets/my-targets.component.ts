@@ -1,9 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { catchError, forkJoin, Observable, of, tap, throwError } from 'rxjs';
+import { catchError, forkJoin, Observable, of, throwError } from 'rxjs';
 import { BusinessDateService } from '../../core/business-date.service';
 import { EmployeeDetail } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
@@ -12,13 +11,15 @@ import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { RightDrawerComponent } from '../../shared/target/right-drawer/right-drawer.component';
 import { PaceBarComponent } from '../../shared/target/pace-bar/pace-bar.component';
+import { ActionIconComponent } from '../../shared/ui';
 import { StatusBadgeComponent } from '../../shared/ui/status-badge.component';
 import { salesStatusTone } from '../home/sales-dashboard/sales-dashboard-display';
 import { businessClock } from '../work-board/work-board.utils';
 import { MyTargetsService } from '../../core/my-targets.service';
+import { MyFeedbackDrawerComponent } from './my-feedback-drawer.component';
 import {
   AckStatus,
-  MyTargetFeedback,
+  MyTargetChange,
   MyTargetKpi,
   MyTargetProgress,
   MyTargetProgressKpi,
@@ -26,7 +27,6 @@ import {
   ProgressPeriod,
 } from '../../core/my-targets.models';
 import {
-  MAX_FEEDBACK_REASON_LENGTH,
   ProgressBucket,
   QUARTER_KEYS,
   QuarterKey,
@@ -49,7 +49,7 @@ import {
 } from './my-targets.utils';
 
 type ViewMode = 'list' | 'quarter' | 'year';
-type ListFilter = 'ALL' | 'INCREASED' | string;
+type ListFilter = 'ALL' | 'INCREASED' | 'SECONDARY' | string;
 type YearValueMode = 'ACHIEVED_TARGET' | 'TARGET_ONLY';
 
 type DrawerState =
@@ -67,13 +67,14 @@ const CONFLICT = 409;
   selector: 'app-my-targets',
   standalone: true,
   imports: [
-    FormsModule,
     RouterLink,
     HeaderComponent,
     SidebarComponent,
     RightDrawerComponent,
     PaceBarComponent,
     StatusBadgeComponent,
+    ActionIconComponent,
+    MyFeedbackDrawerComponent,
   ],
   templateUrl: './my-targets.component.html',
   styleUrls: [
@@ -93,7 +94,6 @@ export class MyTargetsComponent extends LocalizedComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly maxReason = MAX_FEEDBACK_REASON_LENGTH;
   protected readonly today = inject(BusinessDateService).pinned() ?? businessClock(new Date()).date;
 
   protected readonly loading = signal(true);
@@ -122,17 +122,9 @@ export class MyTargetsComponent extends LocalizedComponent {
   protected readonly sending = signal(false);
   protected readonly toast = signal<{ kind: 'success' | 'error'; text: string } | null>(null);
 
-  /** Feedback sent this session, keyed by kpiId — see the gap note in my-targets.service.ts: there is no
-   * `GET` endpoint to list a KPI's feedback/reply history yet, so this cache is the only history the UI can show. */
-  protected readonly sentFeedback = signal<Record<string, MyTargetFeedback>>({});
-
-  protected feedbackReason = '';
-  protected feedbackProposedYear: number | null = null;
-  protected feedbackProposedQ1: number | null = null;
-  protected feedbackProposedQ2: number | null = null;
-  protected feedbackProposedQ3: number | null = null;
-  protected feedbackProposedQ4: number | null = null;
-  protected feedbackError = false;
+  /** The changes of the KPI in the detail drawer; null while loading. */
+  protected readonly changes = signal<MyTargetChange[] | null>(null);
+  protected readonly changesFailed = signal(false);
 
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -159,6 +151,7 @@ export class MyTargetsComponent extends LocalizedComponent {
     const filter = this.listFilter();
     if (filter === 'ALL') return data.kpis;
     if (filter === 'INCREASED') return data.kpis.filter(isIncreasedOver15);
+    if (filter === 'SECONDARY') return data.kpis.filter((k) => k.secondary !== null);
     const group = this.groups().find((g) => g.id === filter);
     return group ? group.kpis : data.kpis;
   });
@@ -339,60 +332,23 @@ export class MyTargetsComponent extends LocalizedComponent {
   // ---- E2 feedback drawer -------------------------------------------------------------------------
 
   protected openFeedback(kpi: MyTargetKpi): void {
-    this.feedbackReason = '';
-    this.feedbackProposedYear = null;
-    this.feedbackProposedQ1 = null;
-    this.feedbackProposedQ2 = null;
-    this.feedbackProposedQ3 = null;
-    this.feedbackProposedQ4 = null;
-    this.feedbackError = false;
     this.drawer.set({ kind: 'FEEDBACK', kpi });
+  }
+
+  /** From the progress of a KPI to its feedback. */
+  protected feedbackOn(kpiId: string): void {
+    const kpi = this.data()?.kpis.find((k) => k.kpiId === kpiId);
+    this.drawer.set(kpi ? { kind: 'FEEDBACK', kpi } : null);
   }
 
   protected closeDrawer(): void {
     this.drawer.set(null);
   }
 
-  protected sendFeedback(): void {
-    const state = this.drawer();
-    if (!state || state.kind !== 'FEEDBACK' || this.sending()) return;
-    const reason = this.feedbackReason.trim();
-    this.feedbackError = reason.length === 0 || reason.length > MAX_FEEDBACK_REASON_LENGTH;
-    if (this.feedbackError) return;
-    this.sending.set(true);
-    this.api
-      .feedback(this.year(), {
-        kpiId: state.kpi.kpiId,
-        reason,
-        proposedYear: this.feedbackProposedYear,
-        proposedQ1: this.feedbackProposedQ1,
-        proposedQ2: this.feedbackProposedQ2,
-        proposedQ3: this.feedbackProposedQ3,
-        proposedQ4: this.feedbackProposedQ4,
-      })
-      .pipe(
-        catchError((error: HttpErrorResponse) =>
-          error.status === 400
-            ? of(null).pipe(
-                tap(() => this.showToast('error', this.localization.targetEmp.reasonTooLong)),
-              )
-            : this.failWith(error),
-        ),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((feedback) => {
-        this.sending.set(false);
-        if (feedback) {
-          this.sentFeedback.update((all) => ({ ...all, [state.kpi.kpiId]: feedback }));
-          this.showToast('success', this.localization.targetEmp.feedbackSent);
-          this.drawer.set(null);
-          this.load();
-        }
-      });
-  }
-
-  protected hasFeedback(kpi: MyTargetKpi): boolean {
-    return kpi.hasFeedback || this.sentFeedback()[kpi.kpiId] !== undefined;
+  protected feedbackSent(): void {
+    this.showToast('success', this.localization.targetEmp.feedbackSent);
+    this.drawer.set(null);
+    this.load();
   }
 
   // ---- E4/E5 quarter progress ----------------------------------------------------------------------
@@ -407,7 +363,39 @@ export class MyTargetsComponent extends LocalizedComponent {
 
   protected setDetailTab(tab: 'QUARTER' | 'CONTRIBUTIONS' | 'HISTORY'): void {
     const state = this.drawer();
-    if (state?.kind === 'KPI_DETAIL') this.drawer.set({ ...state, tab });
+    if (state?.kind !== 'KPI_DETAIL') return;
+    this.drawer.set({ ...state, tab });
+    if (tab === 'HISTORY') this.loadChanges(state.kpi.kpiId);
+  }
+
+  private loadChanges(kpiId: string): void {
+    this.changes.set(null);
+    this.changesFailed.set(false);
+    this.api
+      .changes(this.year(), this.data()!.employeeId, kpiId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) =>
+          this.changes.set(list.filter((c) => c.action === 'ADJUST' && c.oldValue !== c.newValue)),
+        error: () => this.changesFailed.set(true),
+      });
+  }
+
+  /** "Quý 1", "Tháng 2 · Chỉ tiêu phụ". */
+  protected changePeriod(change: MyTargetChange): string {
+    const t = this.localization.targetEmp;
+    const code = change.period.replace('*', '');
+    const name =
+      code === 'YEAR'
+        ? t.colYearPlain
+        : (code.startsWith('Q') ? t.quarterN : t.monthN).replace('{n}', code.slice(1));
+    return change.period.endsWith('*') ? `${name} · ${t.secondary}` : name;
+  }
+
+  /** The secondary target of the running quarter, 0 without one. */
+  protected secondaryOfQuarter(kpiId: string): number {
+    const kpi = this.data()?.kpis.find((k) => k.kpiId === kpiId);
+    return kpi?.secondary?.quarters[Number(this.currentPeriod().slice(1)) - 1] ?? 0;
   }
 
   protected missing(kpi: MyTargetProgressKpi): number | null {
@@ -473,10 +461,6 @@ export class MyTargetsComponent extends LocalizedComponent {
 
   protected dateTime(value: string | null): string {
     return this.i18n.formatDate(value, 'HH:mm DD/MM/YYYY');
-  }
-
-  protected get reasonLength(): number {
-    return this.feedbackReason.trim().length;
   }
 
   private showToast(kind: 'success' | 'error', text: string): void {

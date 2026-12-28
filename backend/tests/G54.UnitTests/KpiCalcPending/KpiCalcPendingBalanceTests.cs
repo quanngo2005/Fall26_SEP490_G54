@@ -21,7 +21,7 @@ public sealed class KpiCalcPendingBalanceTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var service = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options);
+            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options, new RecordingNotifier());
 
         var report = await service.GetProgressAsync(fixture.Account.Id, 2027, quarterly ? "Q1" : fixture.February.Code);
 
@@ -69,7 +69,7 @@ public sealed class KpiCalcPendingBalanceTests
         Assert.Null(Assert.Single(missing.Scopes[0].Kpis).Actual);
 
         var targets = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, clock), clock, new WeekdayWorkingDayCalendar(), fixture.Options);
+            new TargetChangeLogService(fixture.Db, clock), clock, new WeekdayWorkingDayCalendar(), fixture.Options, new RecordingNotifier());
         var missingTarget = Assert.Single((await targets.GetProgressAsync(fixture.Account.Id, 2027, february.Code)).Kpis).Progress;
         // Phase 6: a missing balance is no longer shown as 0.
         Assert.Null(missingTarget.Achieved);
@@ -133,7 +133,7 @@ public sealed class KpiCalcPendingBalanceTests
         var writer = new KpiBalanceSnapshotService(fixture.Db, AfterClose(date));
         await writer.RecordAsync(fixture.Rm.Id, fixture.KpiId, date, 858.9123m, "corrected import", "Account reconciliation");
         var targets = new MyTargetsService(new UnitOfWork(fixture.Db), new FakePermissionService(null),
-            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options);
+            new TargetChangeLogService(fixture.Db, fixture.Clock), fixture.Clock, new WeekdayWorkingDayCalendar(), fixture.Options, new RecordingNotifier());
         var sales = new MyDashboardService(fixture.Db, new WeekdayWorkingDayCalendar(),
             new PerformanceScoreFormula(), fixture.Clock, fixture.Options);
         var calculator = new PerformanceScoreCalculator(fixture.Db, new PerformanceScoreFormula(), time: fixture.Clock);

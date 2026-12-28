@@ -256,7 +256,7 @@ public sealed partial class EmployeePeriodService
             .Where(e => m.HeldUnder(deptYear, e) is { Status: TargetAssignmentStatus.Active }
                 || secondary.YearOf(deptYear.Id, e) is not null)
             .ToList();
-        var takers = kind == TargetChangeKinds.Ratio ? [] : ReceiversOf(m, deptYear, Guid.Empty);
+        var takers = ReceiversOf(m, deptYear, Guid.Empty);
         foreach (var cell in cells)
         {
             if (!holders.Contains(cell.EmployeeId) && !takers.Contains(cell.EmployeeId))
@@ -315,14 +315,14 @@ public sealed partial class EmployeePeriodService
 
     /// <summary>
     /// The branch manager decides what changes the result of a month that has begun, any secondary target given during
-    /// the year, and a ratio made easier than what the department itself has to reach.
+    /// the year, and a ratio made easier than what the department itself has to reach, or given that way to someone new.
     /// </summary>
     private static bool NeedsApproval(PeriodModel m, KpiChange change) => change.Kind switch
     {
         TargetChangeKinds.Month => m.Months[change.Scope.Index].StartDate <= m.Today,
         TargetChangeKinds.Ratio => change.Changed.Any(l =>
             TargetValueRules.IsEasier(change.Kpi.Direction, l.To, m.DepartmentTarget(change.DeptYear, change.Scope) ?? change.DeptYear.TargetValue)
-            && TargetValueRules.IsEasier(change.Kpi.Direction, l.To, l.From)),
+            && (m.HeldUnder(change.DeptYear, l.Employee) is null || TargetValueRules.IsEasier(change.Kpi.Direction, l.To, l.From))),
         _ => true,
     };
 
@@ -354,8 +354,10 @@ public sealed partial class EmployeePeriodService
 
                     break;
                 case TargetChangeKinds.Ratio:
+                    numbers.Add(m.HeldUnder(change.DeptYear, line.Employee) is null
+                        ? await GiveLevelAsync(edit, change, line, ct)
+                        : new NumberChange(change.Kpi, line.Employee, "YEAR", line.From, line.To));
                     SetAverage(edit, change.Kpi, line.Employee, line.To);
-                    numbers.Add(new NumberChange(change.Kpi, line.Employee, "YEAR", line.From, line.To));
                     break;
                 default:
                     foreach (var quarter in From(change, m.Quarters))
@@ -373,6 +375,26 @@ public sealed partial class EmployeePeriodService
         IEnumerable<int> From(KpiChange c, List<EvaluationPeriod> periods) => c.Kpi.AggregationType == KpiAggregationType.Balance
             ? Enumerable.Range(c.Scope.Index, periods.Count - c.Scope.Index).Where(i => m.IsOpen(periods[i]))
             : [c.Scope.Index];
+    }
+
+    /// <summary>
+    /// The rows of someone who gets the level of an average or ratio KPI for the first time here, from the month they came.
+    /// The change is from the level of the department they came from, if any.
+    /// </summary>
+    private async Task<NumberChange> GiveLevelAsync(Edit e, KpiChange change, ChangeLine line, CancellationToken ct)
+    {
+        var m = e.Model;
+        var before = await uow.TargetAssignments.Query(false).AsNoTracking()
+            .Where(t => t.EmployeeId == line.Employee && t.KpiDefinitionId == change.Kpi.Id
+                && t.EvaluationPeriodId == m.YearPeriod.Id && t.Status == TargetAssignmentStatus.Active)
+            .OrderByDescending(t => t.CreatedAt)
+            .Select(t => (decimal?)t.TargetValue)
+            .FirstOrDefaultAsync(ct);
+        var joined = JoinedMonth(m, m.Employees.First(x => x.Id == line.Employee)) ?? 1;
+        await CreateReceiverAsync(e, change.Kpi, line.Employee, Math.Max(change.Scope.Index, (joined - 1) / 3), ct);
+        return before is { } old && old != line.To
+            ? new NumberChange(change.Kpi, line.Employee, "YEAR", old, line.To)
+            : new NumberChange(change.Kpi, line.Employee, change.Scope.Code, line.From, line.To);
     }
 
     /// <summary>Change log, reconfirmation and audit of changed numbers; the employees they belong to.</summary>

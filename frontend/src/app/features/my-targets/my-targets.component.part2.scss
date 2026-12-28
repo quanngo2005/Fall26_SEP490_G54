@@ -175,30 +175,53 @@
   gap: 10px;
 }
 
-.field-label {
-  display: block;
-  margin-top: 8px;
-  color: #475569;
-  font:
-    600 12px 'Nunito Sans',
-    sans-serif;
+// What the manager gave on top of the target, under its number.
+.extra {
+  color: #6d28d9;
+  font-weight: 700;
+
+  :is(th, td) > & {
+    display: block;
+    font-size: 12.5px;
+  }
 }
 
-.input-num {
-  width: 100%;
-  box-sizing: border-box;
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-left: auto;
+  font-size: 12.5px;
+
+  > ::before {
+    content: '';
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: currentcolor;
+  }
 }
 
-.feedback-history-item {
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 10px 12px;
+.year-table :is(th, td) {
+  padding-inline: 9px;
+}
+
+.changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
-}
 
-.feedback-reply {
-  margin: 6px 0 0;
-  color: #1d4ed8;
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
 }
 
 .small {
@@ -206,7 +229,13 @@
 }
 
 .button-small {
+  gap: 5px;
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 6px;
   font-size: 12px;
+  white-space: nowrap;
+  /* one width down the column, whatever the label */
+  td > & {
+    width: 100%;
+  }
 }

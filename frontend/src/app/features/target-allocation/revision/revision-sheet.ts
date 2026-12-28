@@ -39,7 +39,12 @@ export class RevisionSheet {
     readonly quarter: number,
     private readonly year: number,
     private readonly clock: Clock,
-    private readonly t: ChangeSheetText & { readonly upcoming: string },
+    private readonly t: ChangeSheetText & {
+      readonly upcoming: string;
+      /** The mark of a KPI the department gets with the version. */
+      readonly newKpi: string;
+      readonly newKpiShort: string;
+    },
   ) {}
 
   /** The quarter has begun: there is an actual to compare with. */
@@ -97,6 +102,7 @@ export class RevisionSheet {
       code: kpi.code,
       name: kpi.name,
       open,
+      tags: this.tags(kpi.isNew),
       cells: {
         ...this.cells(kpi, whole, this.reach(whole)),
         unit: text(this.t.unit(kpi.unit), 'muted'),
@@ -127,20 +133,25 @@ export class RevisionSheet {
   }
 
   /** A number of the department that no employee has a part of. */
-  changeRow(change: EmployeeRevisionChange, name: string): AdjustRow {
+  changeRow(change: EmployeeRevisionChange): AdjustRow {
     const num = (v: number) => this.t.number(v, change.unit);
     return {
       id: change.kpiId,
       kind: 'kpi',
       code: change.kpiCode,
-      name,
+      name: change.kpiName,
       open: null,
+      tags: this.tags(change.isNew),
       cells: {
         unit: text(this.t.unit(change.unit), 'muted'),
-        now: text(num(change.oldValue)),
+        now: text(change.isNew ? '—' : num(change.oldValue)),
         next: text(num(change.newValue), 'strong'),
       },
     };
+  }
+
+  private tags(isNew: boolean | undefined): AdjustRow['tags'] {
+    return isNew ? [{ text: this.t.newKpi, short: this.t.newKpiShort, tone: 'teal' }] : [];
   }
 
   // ---------------------------------------------------------------- numbers
@@ -195,16 +206,16 @@ export class RevisionSheet {
     const hasActual = outlook.value !== null || kpi.aggregationType === 'SUM';
     return {
       actual: text(this.begun ? num(f.actual) : '—'),
-      now: text(num(f.from)),
+      now: text(kpi.isNew ? '—' : num(f.from)),
       next: text(f.to === null ? '—' : num(f.to), 'strong'),
       yActual: text(hasActual ? num(outlook.actual) : '—'),
       forecast: text(num(outlook.value)),
-      yTarget: { kind: 'change', from: num(year.from), to: num(year.to) },
+      yTarget: { kind: 'change', from: kpi.isNew ? '—' : num(year.from), to: num(year.to) },
       bars: barsCell({
         actual: outlook.actual,
         forecast: outlook.value ?? outlook.actual,
         target: year.to,
-        before: year.from === year.to ? null : year.from,
+        before: kpi.isNew || year.from === year.to ? null : year.from,
         longest,
       }),
       yRate:

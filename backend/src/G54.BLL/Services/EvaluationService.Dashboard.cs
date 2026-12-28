@@ -996,6 +996,7 @@ public sealed partial class EvaluationService
                 t.EmployeeId,
                 t.Version,
                 t.TargetValue,
+                t.CreatedAt,
                 t.KpiDefinition.Code,
                 t.KpiDefinition.Name,
                 t.KpiDefinition.Unit,
@@ -1024,6 +1025,7 @@ public sealed partial class EvaluationService
                 t.EmployeeId,
                 t.Version,
                 t.TargetValue,
+                t.CreatedAt,
                 t.KpiDefinition.Code,
                 t.KpiDefinition.Name,
                 t.KpiDefinition.Unit,
@@ -1039,10 +1041,13 @@ public sealed partial class EvaluationService
                 continue;
             }
 
-            // one ACTIVE row per department the person worked in during the period: they add up
+            // one ACTIVE row per department the person worked in during the period
             var perEmployeeLatest = kpiGroup
                 .GroupBy(a => a.EmployeeId)
-                .Select(g => g.OrderByDescending(a => a.Version).First() with { TargetValue = g.Sum(a => a.TargetValue) })
+                .Select(g => g.OrderByDescending(a => a.Version).First() with
+                {
+                    TargetValue = EmployeeTargetRows.TargetOf(g.First().AggregationType, g, a => a.TargetValue, a => a.CreatedAt),
+                })
                 .ToList();
 
             var sample = perEmployeeLatest[0];
@@ -1543,6 +1548,7 @@ public sealed partial class EvaluationService
         Guid? EmployeeId,
         int Version,
         decimal TargetValue,
+        DateTimeOffset CreatedAt,
         string Code,
         string Name,
         string Unit,

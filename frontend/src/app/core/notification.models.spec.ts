@@ -25,6 +25,16 @@ describe('notificationLink', () => {
     ).toEqual(['/target-allocation', '2026', 'requests']);
   });
 
+  it('opens the feedback of an employee, and the reply on their own page', () => {
+    const target = { relatedType: 'TARGET', relatedId: null } as const;
+    expect(notificationLink({ ...target, type: 'TARGET_FEEDBACK_SENT' })?.commands).toEqual([
+      '/target-allocation/feedback',
+    ]);
+    expect(notificationLink({ ...target, type: 'TARGET_FEEDBACK_REPLIED' })?.commands).toEqual([
+      '/my-targets',
+    ]);
+  });
+
   const link = (
     type: NotificationItem['type'],
     relatedType: NotificationItem['relatedType'],

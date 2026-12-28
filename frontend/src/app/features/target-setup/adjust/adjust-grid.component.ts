@@ -19,6 +19,8 @@ export type AdjustCell =
       readonly kind: 'text';
       readonly text: string;
       readonly tone?: 'muted' | 'strong' | 'out' | 'more' | 'extra';
+      /** Smaller, after the text. */
+      readonly note?: string;
     }
   /** A number and what it becomes; once when they are the same. */
   | { readonly kind: 'change'; readonly from: string; readonly to: string }
@@ -80,7 +82,12 @@ export interface AdjustRow {
   /** Null for a row without a box. */
   readonly checked?: boolean | null;
   readonly locked?: boolean;
-  readonly tags?: readonly { readonly text: string; readonly tone: 'amber' | 'teal' }[];
+  /** Marks after the name; `short` takes the place of the text in a narrow column. */
+  readonly tags?: readonly {
+    readonly text: string;
+    readonly short?: string;
+    readonly tone: 'amber' | 'teal';
+  }[];
   readonly out?: boolean;
   readonly cells: Readonly<Record<string, AdjustCell | undefined>>;
 }

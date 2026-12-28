@@ -10,7 +10,7 @@ import { KpiDefinition } from '../../core/kpi-definition.models';
 import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { MyTargetsService } from '../../core/my-targets.service';
-import { MyTargetYear, MyTargetProgress } from '../../core/my-targets.models';
+import { MyTargetFeedback, MyTargetProgress, MyTargetYear } from '../../core/my-targets.models';
 import { MyTargetsComponent } from './my-targets.component';
 
 @Component({ selector: 'app-header', standalone: true, template: '' })
@@ -48,10 +48,13 @@ function yearData(overrides: Partial<MyTargetYear> = {}): MyTargetYear {
         q4: 1600,
         previousYearTarget: 6000,
         previousYearActual: 6120,
+        previousYearQuarters: [null, null, null, null],
         changed: false,
         changedOldValue: null,
         changedNewValue: null,
         hasFeedback: false,
+        feedbackAnswered: false,
+        secondary: null,
       },
       {
         kpiId: 'k2',
@@ -66,10 +69,13 @@ function yearData(overrides: Partial<MyTargetYear> = {}): MyTargetYear {
         q4: 8,
         previousYearTarget: null,
         previousYearActual: null,
+        previousYearQuarters: [null, null, null, null],
         changed: false,
         changedOldValue: null,
         changedNewValue: null,
         hasFeedback: false,
+        feedbackAnswered: false,
+        secondary: null,
       },
     ],
     ...overrides,
@@ -155,9 +161,11 @@ describe('MyTargetsComponent', () => {
       'year',
       'confirm',
       'feedback',
-      'reply',
+      'myFeedback',
+      'changes',
       'progress',
     ]);
+    api.myFeedback.and.returnValue(of([]));
     api.year.and.returnValue(of(yearData()));
     api.progress.and.returnValue(of(progressData()));
 
@@ -318,52 +326,74 @@ describe('MyTargetsComponent', () => {
     expect(text(root(fixture).querySelector('.banner'))).toContain('Trưởng phòng đã sửa chỉ tiêu');
   });
 
-  it('opens the feedback drawer and validates an empty reason', async () => {
+  it('opens the feedback of a KPI, and reloads once it was sent', async () => {
+    api.feedback.and.returnValue(of({} as MyTargetFeedback));
     const fixture = await create();
 
     click(fixture, '.targets-table tbody tr .button-secondary');
-    expect(root(fixture).querySelector('app-right-drawer')).not.toBeNull();
-
-    click(fixture, '.drawer-footer .button-primary');
-    expect(api.feedback).not.toHaveBeenCalled();
-    expect(root(fixture).querySelector('.form-error')).not.toBeNull();
-  });
-
-  it('sends feedback with the typed reason', async () => {
-    api.feedback.and.returnValue(
-      of({
-        id: 'f1',
-        kpiId: 'k1',
-        employeeId: 'e1',
-        authorName: 'Phạm Thu Hà',
-        reason: 'Khách lớn chuyển phòng',
-        proposedYear: null,
-        proposedQ1: null,
-        proposedQ2: null,
-        proposedQ3: null,
-        proposedQ4: null,
-        reply: null,
-        repliedBy: null,
-        repliedByName: null,
-        repliedAt: null,
-        createdAt: '2027-01-06T10:12:00Z',
-      }),
-    );
-    const fixture = await create();
-
-    click(fixture, '.targets-table tbody tr .button-secondary');
-    const textarea = root(fixture).querySelector<HTMLTextAreaElement>(
-      '#my-targets-feedback-reason',
-    )!;
-    textarea.value = 'Khách lớn chuyển phòng';
-    textarea.dispatchEvent(new Event('input'));
+    expect(api.myFeedback).toHaveBeenCalledWith(2027, 'k1');
+    const reason = root(fixture).querySelector<HTMLTextAreaElement>('#my-targets-feedback-reason')!;
+    reason.value = 'Khách lớn chuyển phòng';
+    reason.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-
     click(fixture, '.drawer-footer .button-primary');
+
     expect(api.feedback).toHaveBeenCalledWith(
       2027,
       jasmine.objectContaining({ kpiId: 'k1', reason: 'Khách lớn chuyển phòng' }),
     );
+    expect(api.year).toHaveBeenCalledTimes(2);
+    expect(root(fixture).querySelector('app-my-feedback-drawer')).toBeNull();
+  });
+
+  it('shows the secondary target under the primary one, and only those KPIs on demand', async () => {
+    const [first, second] = yearData().kpis;
+    api.year.and.returnValue(
+      of(
+        yearData({
+          kpis: [
+            { ...first, hasFeedback: true, feedbackAnswered: true },
+            { ...second, secondary: { year: 6, quarters: [3, 3, 0, 0] } },
+          ],
+        }),
+      ),
+    );
+    const fixture = await create();
+    const rows = () => [...root(fixture).querySelectorAll('.year-table tbody tr')].map(text);
+    expect(rows()[0]).toContain('Có trả lời');
+    expect(rows()[0]).not.toContain('Chỉ tiêu phụ');
+    expect(rows()[1]).toContain('Chỉ tiêu phụ');
+    expect(rows()[1]).toContain('30 +6');
+    expect(rows()[1]).toContain('7 +3 7 +3 8 8');
+
+    const chip = [...root(fixture).querySelectorAll<HTMLElement>('.chip-filter')].at(-1)!;
+    expect(text(chip)).toBe('Có chỉ tiêu phụ 1');
+    chip.click();
+    fixture.detectChanges();
+    expect(rows().length).toBe(1);
+  });
+
+  it('lists the changes of a target, and gives feedback from its progress', async () => {
+    const change = { id: 'c1', occurredAt: '2027-01-18T02:20:00Z', action: 'ADJUST' };
+    api.changes.and.returnValue(
+      of([
+        { ...change, period: 'Q1', oldValue: 27, newValue: 22 },
+        { ...change, id: 'c2', period: 'Q2*', oldValue: 0, newValue: 3 },
+        { ...change, id: 'c3', action: 'PUBLISH', period: 'YEAR', oldValue: null, newValue: 126 },
+      ]),
+    );
+    queryParamMap.next(paramMap({ year: '2027', view: 'quarter' }));
+    const fixture = await create();
+    click(fixture, '.clickable-row');
+    click(fixture, 'app-right-drawer .segmented button:last-child');
+    expect(api.changes).toHaveBeenCalledWith(2027, 'e1', 'k1');
+    const list = [...root(fixture).querySelectorAll('.changes li')].map(text);
+    expect(list.length).toBe(2);
+    expect(list[0]).toContain('Quý 1');
+    expect(list[1]).toContain('Quý 2 · Chỉ tiêu phụ');
+
+    click(fixture, '.drawer-footer .button-secondary');
+    expect(root(fixture).querySelector('app-my-feedback-drawer')).not.toBeNull();
   });
 
   it('switches to the quarter progress view and filters by bucket', async () => {

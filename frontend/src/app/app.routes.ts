@@ -165,6 +165,24 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'target-allocation/feedback',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Góp ý của nhân viên',
+    loadComponent: () =>
+      import('./features/target-allocation/feedback/employee-feedback-page.component').then(
+        (m) => m.EmployeeFeedbackPageComponent,
+      ),
+  },
+  {
+    path: 'target-allocation/:year/feedback',
+    canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
+    title: 'Góp ý của nhân viên',
+    loadComponent: () =>
+      import('./features/target-allocation/feedback/employee-feedback-page.component').then(
+        (m) => m.EmployeeFeedbackPageComponent,
+      ),
+  },
+  {
     path: 'target-allocation/:year/revision',
     canActivate: [authGuard, permissionGuard('TARGET_MANAGE')],
     title: 'Chia lại theo phiên bản BM',

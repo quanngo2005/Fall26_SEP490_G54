@@ -57,9 +57,9 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(9, actions.Count);
+        Assert.Equal(10, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
-        Assert.Equal(9, versions.Calls.Count);
+        Assert.Equal(10, versions.Calls.Count);
     }
 
     [Fact]
@@ -292,6 +292,11 @@ public sealed class ControllerDelegationTests
         if (type == typeof(EvidenceFileDto))
         {
             return new EvidenceFileDto(new MemoryStream([1]), "a.pdf", "application/pdf", true);
+        }
+
+        if (type.IsArray)
+        {
+            return Array.CreateInstance(type.GetElementType()!, 0);
         }
 
         if (type.IsInterface || type.IsAbstract)

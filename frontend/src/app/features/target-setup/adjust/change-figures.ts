@@ -2,7 +2,7 @@
 import { AdjustKpi, TargetChangeKind } from '../../../core/target-change.models';
 import { Clock, percentOf, Scope } from '../plan/progress/plan-forecast';
 import { leftOf } from './rounding';
-import { addUp, Outlook, outlookOf, paceOf, Rate, rateOf, total } from './outlook';
+import { addUp, isEasier, Outlook, outlookOf, paceOf, Rate, rateOf, total } from './outlook';
 
 /** The period changed: `index` is a month (0-11) for `MONTH`, a quarter (0-3) otherwise. */
 export interface ChangeScope {
@@ -30,9 +30,12 @@ export interface Figures {
   readonly outlook: Outlook;
   /** How much of the new secondary target the forecast reaches; null without a forecast. */
   readonly covered: number | null;
+  /** Gets the level of an average or ratio KPI for the first time: there is no number before it. */
+  readonly first?: boolean;
 }
 
 const NOTHING: Outlook = { target: 0, actual: 0, value: null, speed: null };
+const NO_RATE: Rate = { percent: null, level: null };
 
 export function figuresOf(scope: ChangeScope, kpi: AdjustKpi, line: ChangeLine): Figures {
   const person = kpi.people.find((p) => p.employeeId === line.id);
@@ -47,7 +50,25 @@ export function figuresOf(scope: ChangeScope, kpi: AdjustKpi, line: ChangeLine):
     scope.kind === 'MONTH'
       ? outlookOf(kpi, person, scope.year, 0, scope.clock, paceOf(kpi.people))
       : NOTHING;
-  return { ...rates(kpi, line, actual), outlook, covered: null };
+  const figures = { ...rates(kpi, line, actual), outlook, covered: null };
+  return scope.kind === 'RATIO' && isFirst(kpi, line)
+    ? { ...figures, before: NO_RATE, after: line.to ? figures.after : NO_RATE, first: true }
+    : figures;
+}
+
+/** Someone new has no level of an average or ratio yet, only 0. */
+export function isFirst(kpi: AdjustKpi, line: ChangeLine): boolean {
+  const person = kpi.people.find((p) => p.employeeId === line.id);
+  return line.from === 0 && (kpi.direction === 'HIGHER_BETTER' || (person?.year ?? null) === null);
+}
+
+/** The new level is easier than the department's, and was not so before: the branch manager decides. */
+export function needsBranch(kpi: AdjustKpi, line: ChangeLine, quarter: number): boolean {
+  return (
+    line.to !== line.from &&
+    isEasier(kpi.direction, line.to, levelOf(kpi, quarter)) &&
+    (isFirst(kpi, line) || isEasier(kpi.direction, line.to, line.from))
+  );
 }
 
 /** The department: the sum of its people, or its own level for an average or ratio. */

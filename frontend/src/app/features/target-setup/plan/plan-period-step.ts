@@ -119,6 +119,7 @@ export abstract class PlanPeriodStep extends PlanStep {
       ...departments,
       ...(kpi.year.value && !isBalance(kpi) ? [shareRow(kpi)] : []),
       ...this.detail(kpi, kpi.kpiId),
+      ...(this.shapes(kpi) ? [slotRow('shape', kpi.kpiId)] : []),
     ];
   }
 
@@ -251,17 +252,22 @@ export abstract class PlanPeriodStep extends PlanStep {
    */
   protected givenCell(row: GridRow, parts: readonly (number | null)[]): GridCell {
     const whole = this.wholeOfRow(row);
-    if (whole === null) {
-      return { text: '' };
-    }
     const kpi = this.kpiOf(row);
     const made = wholeOf(kpi, parts);
-    const left = made === null ? null : whole - made;
+    const left = whole === null || made === null ? null : whole - made;
     if (!this.isTotal(row)) {
+      if (whole === null) {
+        return { text: '' };
+      }
       const done = this.rowDone(kpi, this.scopeOf(row));
-      return isBalance(kpi)
-        ? this.partsCell(kpi, this.partsText(), parts, whole, done)
+      const first = this.startOf(kpi, this.scopeOf(row));
+      return isBalance(kpi) || first !== null
+        ? this.partsCell(kpi, this.partsText(), parts.slice(first ?? 0), whole, done)
         : { ...this.numberCell(made, kpi), split: this.splitState(kpi, left, done) };
+    }
+    // a KPI just added has no year before its first quarter is typed
+    if (whole === null && this.startOf(kpi, null) === null) {
+      return { text: '' };
     }
     const scopes = this.store.quarterScopes(kpi);
     const missing = scopes.filter((s) => !this.rowDone(kpi, s)).length;
@@ -272,6 +278,12 @@ export abstract class PlanPeriodStep extends PlanStep {
     };
   }
 
+  /**
+   * The first period (from 0) of a KPI given during the year, whose periods are counted: together they always make its
+   * year. Null for one that has the whole year.
+   */
+  protected abstract startOf(kpi: PlanKpi, scope: Scope): number | null;
+
   /** The columns that do not depend on the period. */
   protected commonCell(row: GridRow, col: GridColumn): GridCell {
     const kpi = this.kpiOf(row);
@@ -279,8 +291,8 @@ export abstract class PlanPeriodStep extends PlanStep {
     switch (col.key) {
       case 'name':
         return this.view() === 'kpi' && department
-          ? { text: this.store.departmentName(department) }
-          : { text: kpi.code, sub: kpi.name };
+          ? { text: this.store.departmentName(department), tag: this.tagOf(kpi, department) }
+          : { text: kpi.code, sub: kpi.name, tag: this.tagOf(kpi, department) };
       case 'unit':
         return { text: this.view() === 'kpi' && department ? '' : this.store.unitLabel(kpi.unit) };
       default:

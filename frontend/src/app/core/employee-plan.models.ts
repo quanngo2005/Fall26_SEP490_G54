@@ -53,6 +53,10 @@ export interface EmployeeRevisionChange {
   readonly periodCode: string;
   readonly oldValue: number;
   readonly newValue: number;
+  /** Nothing is in effect: `oldValue` is 0. */
+  readonly isNew?: boolean;
+  readonly kpiName: string;
+  readonly groupName: string;
 }
 
 export interface EmployeeRevisionQuarter {
@@ -91,6 +95,9 @@ export interface EmployeeRevisionKpi {
   readonly newYear: number;
   readonly quarters: EmployeeRevisionQuarter[];
   readonly employees: EmployeeRevisionEmployee[];
+  /** The department gets the KPI with this version: the numbers in effect are 0. */
+  readonly isNew?: boolean;
+  readonly groupName: string;
 }
 
 /** `GET employee-plan/revision`: the BM version waiting for the department. */
@@ -150,7 +157,7 @@ export interface EmployeePlanSecondaryInput {
 
 export interface EmployeePlanDepartment {
   readonly year: number;
-  readonly quarters: number[];
+  readonly quarters: (number | null)[];
   /** The BM's number before a mid-term change of the department year, with the time of the change. */
   readonly previousValue: number | null;
   readonly changedAt: string | null;

@@ -4,6 +4,7 @@
   min-width: 0;
 }
 .scroll {
+  container-type: inline-size;
   overflow-x: auto;
 }
 table {
@@ -27,6 +28,11 @@ td {
 }
 .start {
   text-align: left;
+}
+td > small {
+  margin-left: 6px;
+  color: #64748b;
+  font-size: 11.5px;
 }
 thead th {
   height: 26px;
@@ -95,6 +101,7 @@ tr > .start:first-child {
 }
 .actions td {
   height: 36px;
+  overflow: visible;
   padding-left: 34px;
   text-align: left;
 }
@@ -118,6 +125,21 @@ tr > .start:first-child {
     color: #64748b;
     font-size: 11.5px;
     text-overflow: ellipsis;
+  }
+}
+/* a mark with a short text shows it in a narrow column */
+tbody .name {
+  container-type: inline-size;
+}
+@container (max-width: 270px) {
+  em[data-short] {
+    display: flex;
+    align-items: center;
+    font-size: 0;
+    &::after {
+      content: attr(data-short);
+      font-size: 11px;
+    }
   }
 }
 /* a step in from the names of the KPIs, which a box to tick moves further */

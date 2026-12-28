@@ -57,6 +57,18 @@ public sealed class TargetPlanVersionsController(ITargetPlanVersionService versi
         return Ok(ApiResponse<TargetPlanVersionDetailDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
+    /// <summary>Gives KPIs, or departments of a KPI, that the plan in effect does not have, or takes them out of the draft again.</summary>
+    [HttpPut("{versionId:guid}/kpis")]
+    [ProducesResponseType<ApiResponse<TargetPlanVersionDetailDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<TargetPlanVersionDetailDto>>> SaveKpis(
+        Guid versionId, [FromBody] SaveTargetPlanVersionKpisRequest request, CancellationToken cancellationToken)
+    {
+        var result = await versions.SaveKpisAsync(versionId, request, User.GetRequiredUserId(), cancellationToken);
+        return Ok(ApiResponse<TargetPlanVersionDetailDto>.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     /// <summary>Puts the file of the issued document (<c>file</c>) on a draft, in place of the one it had.</summary>
     [HttpPut("{versionId:guid}/document")]
     [Consumes("multipart/form-data")]

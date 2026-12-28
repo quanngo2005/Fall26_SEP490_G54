@@ -127,11 +127,12 @@ export function summaryOf(
   function easierItem(list: readonly Person[]): SummaryItem {
     const easier = (of: (p: Person) => number) =>
       list.filter((p) => isEasier(kpi.direction, of(p), level));
+    const before = easier((p) => p.from).filter((p) => !p.first);
     const after = easier((p) => p.to);
     return {
       icon: 'person',
       label: kpi.direction === 'LOWER_BETTER' ? d.higher : d.lower,
-      before: `${easier((p) => p.from).length}`,
+      before: `${before.length}`,
       value: `${after.length}`,
       note: after.map((p) => name(p.id)).join(', '),
     };

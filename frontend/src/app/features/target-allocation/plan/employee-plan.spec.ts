@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { EmployeeService } from '../../../core/employee.service';
+import { MyTargetsService } from '../../../core/my-targets.service';
 import { EmployeeDetail } from '../../../core/employee.models';
 import {
   EmployeePlan,
@@ -592,6 +593,7 @@ describe('EmployeePlanPageComponent', () => {
       providers: [
         { provide: EmployeeService, useValue: employees },
         { provide: EmployeePlanService, useValue: api },
+        { provide: MyTargetsService, useValue: { received: () => of([]) } },
         {
           provide: ActivatedRoute,
           useValue: {

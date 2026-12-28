@@ -9,6 +9,7 @@ import {
   ChangeScope,
   Figures,
   figuresOf,
+  isFirst,
   leftOver,
   levelOf,
   totalOf,
@@ -290,14 +291,14 @@ export class ChangeSheet {
       default:
         return {
           actual: text(num(f.actual)),
-          now: text(num(f.from)),
-          next: text(num(f.to), 'strong'),
-          versus: this.versus(kpi, f.to),
+          now: text(f.first ? '—' : num(f.from)),
+          next: text(f.first && !f.to ? '—' : num(f.to), 'strong'),
+          versus: f.first && !f.to ? undefined : this.versus(kpi, f.to),
           bars: barsCell({
             actual: f.actual ?? 0,
             forecast: f.actual ?? 0,
             target: f.to,
-            before: f.from === f.to ? null : f.from,
+            before: f.first || f.from === f.to ? null : f.from,
             longest,
           }),
           rate: this.rate(f.before, f.after),
@@ -308,9 +309,10 @@ export class ChangeSheet {
   /** The new number of a person; for a secondary target what is added to it. */
   private box(kpi: AdjustKpi, line: ChangeLine, name: string): AdjustCell {
     const added = this.scope.kind === 'SECONDARY';
+    const value = added ? line.to - line.from : line.to;
     return {
       kind: 'input',
-      value: this.t.number(added ? line.to - line.from : line.to, kpi.unit),
+      value: this.isMissing(kpi, line) ? '' : this.t.number(value, kpi.unit),
       label: (added ? this.t.words.addLabel : this.t.words.nextLabel)
         .replace('{name}', name)
         .replace('{kpi}', kpi.name),
@@ -369,7 +371,13 @@ export class ChangeSheet {
     return this.scope.kind === 'MONTH'
       ? line.to < line.from
       : this.scope.kind === 'RATIO' &&
+          !this.isMissing(kpi, line) &&
           isEasier(kpi.direction, line.to, levelOf(kpi, this.scope.index));
+  }
+
+  /** Someone new whose level of an average or ratio is still to be typed. */
+  private isMissing(kpi: AdjustKpi, line: ChangeLine): boolean {
+    return this.scope.kind === 'RATIO' && line.to === 0 && isFirst(kpi, line);
   }
 
   /** A percentage carries its sign where there is no unit column. */

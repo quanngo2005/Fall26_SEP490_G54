@@ -128,6 +128,8 @@ Các sự kiện **đã có** thông báo (người nhận → `type`). Người
 | Nhân sự xếp lịch chuyển phòng cho nhân viên | Trưởng phòng cũ (`IMPORTANT` khi còn chỉ tiêu phải chuyển) và Trưởng phòng mới (`NORMAL`), `relatedId` = id phòng của họ | `TARGET_REVISED` |
 | Phòng gửi yêu cầu điều chỉnh chờ duyệt | Giám đốc của chi nhánh đó (`IMPORTANT`), `relatedId` = id chi nhánh | `TARGET_CHANGE_REQUESTED` |
 | Yêu cầu điều chỉnh được duyệt hoặc bị từ chối | Trưởng phòng đã gửi (`IMPORTANT`), `relatedId` = id phòng | `TARGET_CHANGE_DECIDED` |
+| Nhân viên góp ý chỉ tiêu | Trưởng phòng của nhân viên (`IMPORTANT`), `relatedId` = id phòng | `TARGET_FEEDBACK_SENT` |
+| Trưởng phòng trả lời góp ý | Nhân viên đã góp ý (`IMPORTANT`) | `TARGET_FEEDBACK_REPLIED` |
 | **Ngoại lệ**: lỗi chưa xử lý (HTTP 500) | Mọi Admin đang hoạt động (`IMPORTANT`), kèm `traceId` | `SYSTEM_ALERT` |
 | **Ngoại lệ**: tài khoản bị khóa vì đăng nhập / đổi mật khẩu sai quá số lần | Mọi Admin đang hoạt động (`IMPORTANT`), kèm mã nhân viên, IP | `SYSTEM_ALERT` |
 

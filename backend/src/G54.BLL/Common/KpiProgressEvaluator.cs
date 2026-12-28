@@ -20,7 +20,7 @@ internal sealed record KpiMonthPlan(DateOnly Start, DateOnly End, decimal Target
     public static IQueryable<TargetAssignment> Query(IQueryable<TargetAssignment> targets, DateOnly start, DateOnly end)
     {
         var from = start.AddMonths(-1);
-        return targets.AsNoTracking().Include(t => t.EvaluationPeriod)
+        return targets.AsNoTracking().Include(t => t.EvaluationPeriod).Include(t => t.KpiDefinition)
             .Where(t => t.EvaluationPeriod.PeriodType == PeriodType.Month
                 && t.EvaluationPeriod.StartDate >= from && t.EvaluationPeriod.EndDate <= end
                 && (t.Status == TargetAssignmentStatus.Active || t.Status == TargetAssignmentStatus.Superseded));

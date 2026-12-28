@@ -112,9 +112,47 @@ public sealed class DepartmentChangeTests : SentYearTests
         var mine = await MyTargetsAsync();
         var row = Assert.Single(mine.Kpis, r => r.KpiId == customers.Id);
         Assert.Equal((91m, 24m, 19m), (row.Year, row.Q1, row.Q4));
-        var plan = KpiMonthPlan.Build(await db.TargetAssignments.AsNoTracking().Include(t => t.EvaluationPeriod)
-            .Where(t => t.EmployeeId == giver.Id && t.EvaluationPeriod.PeriodType == PeriodType.Month).ToListAsync());
+        var plan = KpiMonthPlan.Build(await KpiMonthPlan.Query(db.TargetAssignments, year.StartDate, year.EndDate)
+            .Where(t => t.EmployeeId == giver.Id).ToListAsync());
         Assert.Equal([8m, 8m, 3m], plan[(giver.Id, customers.Id)].TakeLast(3).Select(p => p.Target));
+    }
+
+    /// <summary>An average is not handed over: the new department gives its own level, which counts from the day of the change.</summary>
+    [Fact]
+    public async Task TheNewDepartment_GivesItsOwnLevelOfAnAverage_TheTwoAreNeverAdded()
+    {
+        var rating = Kpi("KPI_CSAT", customers.KpiGroup);
+        rating.AggregationType = KpiAggregationType.Avg;
+        db.Attach(customers.KpiGroup);
+        db.Add(rating);
+        var branchYear = Row(rating, null, department.ParentDepartmentId, year, 4.5m, null);
+        var oldYear = Row(rating, null, department.Id, year, 4.5m, branchYear, TargetSplitDimension.Org);
+        var newYear = Row(rating, null, other.Id, year, 4.8m, branchYear, TargetSplitDimension.Org);
+        Row(rating, host.Id, null, year, 4.8m, newYear, TargetSplitDimension.Org);
+        var own = Row(rating, giver.Id, null, year, 4.5m, oldYear, TargetSplitDimension.Org);
+        quarters.ForEach(q => Row(rating, giver.Id, null, q, 4.5m, own, TargetSplitDimension.Period));
+        months.ForEach(m => Row(rating, giver.Id, null, m, 4.5m, own, TargetSplitDimension.Period));
+        (await db.JobPositions.Include(j => j.KpiDefinitions).SingleAsync(j => j.Code == "SALES")).KpiDefinitions.Add(rating);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var result = await service.ChangeAsync(new SaveEmployeeChangesRequest(
+            other.Id, 2026, "RATIO", "Q4", "HANDOVER", "Nhận về phòng", [new EmployeeChangeCellInput(rating.Id, giver.Id, 0m, 4.8m)]), User, Ct);
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(["KPI_CSAT"], result.Applied);
+        var row = Assert.Single((await MyTargetsAsync()).Kpis, r => r.KpiId == rating.Id);
+        Assert.Equal((4.8m, 4.5m, 4.8m), (row.Year, row.Q3, row.Q4));
+        Assert.Equal((4.5m, 4.8m), (row.ChangedOldValue, row.ChangedNewValue));
+        var plan = KpiMonthPlan.Build(await KpiMonthPlan.Query(db.TargetAssignments, year.StartDate, year.EndDate)
+            .Where(t => t.EmployeeId == giver.Id).ToListAsync());
+        Assert.Equal([4.5m, 4.5m, 4.8m], plan[(giver.Id, rating.Id)].TakeLast(3).Select(p => p.Target));
+        // each department keeps its own level of the person
+        Assert.Equal(4.5m, await LevelInAsync(department));
+        Assert.Equal(4.8m, await LevelInAsync(other));
+
+        async Task<decimal?> LevelInAsync(Department unit) => (await service.GetAdjustmentAsync(unit.Id, 2026, User, Ct))
+            .Kpis.Single(k => k.KpiId == rating.Id).People.Single(p => p.EmployeeId == giver.Id).Year;
     }
 
     [Fact]
@@ -193,5 +231,5 @@ public sealed class DepartmentChangeTests : SentYearTests
 
     private Task<MyTargetsDto> MyTargetsAsync() => new MyTargetsService(
         new UnitOfWork(db), new AllocationPermissions(admin: true), new TargetChangeLogService(db, new FixedTime()), new FixedTime(),
-        new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions())).GetMyTargetsAsync(giver.Id, 2026, Ct);
+        new WeekdayWorkingDayCalendar(), Options.Create(new SystemParametersOptions()), notifier).GetMyTargetsAsync(giver.Id, 2026, Ct);
 }

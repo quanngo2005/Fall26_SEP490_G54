@@ -65,6 +65,7 @@ const more = (overrides: Partial<EmployeeRevisionKpi> = {}): EmployeeRevisionKpi
     person('b', 'Bình', [24], [28]),
     person('c', 'Chi', [24], [28]),
   ],
+  groupName: 'Kinh doanh',
   ...overrides,
 });
 /** 98% of documents becomes 99%; Bình was let off with 95%. */
@@ -79,6 +80,7 @@ const level = (): EmployeeRevisionKpi => ({
   newYear: 98,
   quarters: [quarter(4, 98, 99)],
   employees: [person('a', 'An', [98], [99], 98), person('b', 'Bình', [95], [95], 98)],
+  groupName: 'Tuân thủ',
 });
 
 const revision = (overrides: Partial<EmployeeRevision> = {}): EmployeeRevision => ({
@@ -387,6 +389,8 @@ describe('EmployeeRevisionPageComponent', () => {
     const balance = {
       kpiId: 'k3',
       kpiCode: 'KPI_AVG_BAL',
+      kpiName: 'Số dư bình quân',
+      groupName: 'Kinh doanh',
       unit: 'VND',
       periodCode: '2026-Q4',
       oldValue: 25_000_000_000,
@@ -397,6 +401,28 @@ describe('EmployeeRevisionPageComponent', () => {
     expect(changes.adjustment).not.toHaveBeenCalled();
     expect(page.textContent).toContain('Không có chỉ tiêu nhân viên nào phải chia lại');
     expect(row('KPI_AVG_BAL').slice(1, 5)).toEqual(['triệu đồng', '', '25.000', '24.500']);
+    expect(confirm().disabled).toBeFalse();
+  });
+
+  it('marks a KPI the department gets with the version: nobody has a number of it yet', () => {
+    const nobody = [person('a', 'An', [0], [3], 0), person('b', 'Bình', [0], [1], 0)];
+    create(
+      revision({
+        kpis: [
+          more({
+            isNew: true,
+            oldYear: 0,
+            newYear: 4,
+            quarters: [quarter(4, 0, 4)],
+            employees: nobody,
+          }),
+        ],
+      }),
+    );
+    expect(page.textContent).toContain('Chỉ tiêu chính của phòng thay đổi');
+    expect(row('KPI_NEW_CUST')[0]).toContain('chỉ tiêu chính mới');
+    expect(row('KPI_NEW_CUST').slice(3, 5)).toEqual(['—', '4']);
+    expect(row('An')[3]).toBe('—');
     expect(confirm().disabled).toBeFalse();
   });
 });

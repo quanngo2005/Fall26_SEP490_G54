@@ -12,6 +12,7 @@ import { ActionIconComponent } from '../../../shared/ui';
 import { AdjustSheetComponent } from '../adjust/adjust-sheet.component';
 import { SplitStateComponent } from '../adjust/split-state.component';
 import { PlanPeriodChartComponent } from './plan-charts.component';
+import { PlanRowPickerComponent } from './plan-row-picker.component';
 import { shares } from './plan-engine';
 import { PlanPeriodStep, StepAction } from './plan-period-step';
 import { sourceTone } from './plan-rows';
@@ -25,6 +26,7 @@ import { Scope } from './target-plan.store';
     AdjustSheetComponent,
     PlanGridComponent,
     PlanPeriodChartComponent,
+    PlanRowPickerComponent,
     ActionIconComponent,
     SplitStateComponent,
   ],
@@ -38,6 +40,11 @@ export class PlanQuarterComponent extends PlanPeriodStep {
 
   protected override rowSuggested(kpi: PlanKpi, scope: Scope): boolean {
     return this.store.quartersOf(kpi, scope).some((v) => v.source === 'SUGGESTED');
+  }
+
+  protected override startOf(kpi: PlanKpi, scope: Scope): number | null {
+    const first = this.store.firstQuarter(kpi, scope);
+    return first > 0 || this.store.isAdded(kpi, scope) ? first : null;
   }
 
   protected override wholeOfRow(row: GridRow): number | null {
@@ -76,6 +83,10 @@ export class PlanQuarterComponent extends PlanPeriodStep {
   }
 
   protected override fill(kpi: PlanKpi): void {
+    if (this.store.quarterScopes(kpi).some((s) => this.store.isAdded(kpi, s))) {
+      this.store.suggestAdded(kpi);
+      return;
+    }
     this.notifyFilled(this.store.fillEmptyQuarters(kpi));
   }
 
@@ -200,7 +211,8 @@ export class PlanQuarterComponent extends PlanPeriodStep {
         const i = Number(a);
         const value = values[i]?.value ?? null;
         const locked = this.store.isQuarterLocked(i + 1);
-        const edit = !total && year !== null && this.store.isDraft() && !locked;
+        const added = this.store.isAdded(kpi, scope);
+        const edit = !total && (year !== null || added) && this.store.isDraft() && !locked;
         const base = this.store.historyOf(kpi, scope).find((h) => h.year === this.prevYear())
           ?.actualQuarters[i];
         const cell: GridCell = {
@@ -210,7 +222,16 @@ export class PlanQuarterComponent extends PlanPeriodStep {
           ...(edit && value !== null ? { tone: sourceTone(values[i].source) } : {}),
         };
         return this.store.isVersion()
-          ? this.store.versionCell(cell, kpi, scope, 'QUARTER', i + 1)
+          ? {
+              ...this.store.versionCell(cell, kpi, scope, 'QUARTER', i + 1),
+              ...(added && value === null && edit
+                ? {
+                    // a dash once a later quarter has the first number: nothing is missing
+                    text: i < this.store.firstQuarter(kpi, scope) ? '—' : '',
+                    title: this.localization.targetPlan.version.added.startsIn,
+                  }
+                : {}),
+            }
           : i === 3
             ? this.lastPeriodCell(row, cell)
             : cell;

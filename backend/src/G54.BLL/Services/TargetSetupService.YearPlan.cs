@@ -105,7 +105,11 @@ public sealed partial class TargetSetupService
             .ToList();
     }
 
-    public async Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken)
+    public Task<YearPlanDto> GetYearPlanAsync(Guid branchId, int year, Guid userId, CancellationToken cancellationToken) =>
+        GetYearPlanAsync(branchId, year, [], userId, cancellationToken);
+
+    public async Task<YearPlanDto> GetYearPlanAsync(
+        Guid branchId, int year, IReadOnlyList<Guid> withKpis, Guid userId, CancellationToken cancellationToken)
     {
         var branch = await LoadPlanBranchAsync(branchId, userId, cancellationToken);
         var departments = await LoadPlanDepartmentsAsync(branchId, cancellationToken);
@@ -125,6 +129,20 @@ public sealed partial class TargetSetupService
                     && (t.Status == TargetAssignmentStatus.Draft || t.Status == TargetAssignmentStatus.Active))
                 .ToListAsync(cancellationToken);
 
+        var status = branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT";
+        if (yearPeriod is not null && branchYearRows.Count > 0)
+        {
+            // KPIs a version adds, read like one that has just been put into a plan
+            var added = withKpis.Except(branchYearRows.Select(r => r.KpiDefinitionId)).ToList();
+            foreach (var kpi in await uow.KpiDefinitions.Query(false).AsNoTracking().Include(k => k.KpiGroup)
+                .Where(k => added.Contains(k.Id)).ToListAsync(cancellationToken))
+            {
+                var row = NewEmptyBranchYear(branchId, kpi.Id, yearPeriod);
+                row.KpiDefinition = kpi;
+                branchYearRows.Add(row);
+            }
+        }
+
         var catalog = await LoadPlanCatalogAsync(branchId, year, branchYearRows.Select(r => r.KpiDefinitionId).ToHashSet(), cancellationToken);
         if (yearPeriod is null || branchYearRows.Count == 0)
         {
@@ -133,7 +151,6 @@ public sealed partial class TargetSetupService
             return new YearPlanDto(branchId, branch.Code, year, yearPeriod is not null, started ? "DRAFT" : "NONE", historyYears, departmentDtos, [], catalog);
         }
 
-        var status = branchYearRows.All(r => r.Status == TargetAssignmentStatus.Active) ? "ACTIVE" : "DRAFT";
         var quarterPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(
             PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken)).OrderBy(p => p.StartDate).ToList();
         var monthPeriods = (await uow.EvaluationPeriods.GetInRangeAsync(

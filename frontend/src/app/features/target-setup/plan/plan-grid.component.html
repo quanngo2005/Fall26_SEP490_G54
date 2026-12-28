@@ -181,6 +181,9 @@
                       @if (x.sub) {
                         <small class="sub" [attr.title]="x.sub">{{x.sub}}</small>
                       }
+                      @if (x.tag) {
+                        <em class="tag" [attr.title]="x.tag.text" [attr.data-short]="x.tag.short">{{x.tag.text}}</em>
+                      }
                     </span>
                   }
                 </td>

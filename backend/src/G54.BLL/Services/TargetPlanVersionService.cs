@@ -75,7 +75,7 @@ public sealed partial class TargetPlanVersionService(
     public async Task<TargetPlanVersionDetailDto> GetAsync(Guid versionId, Guid userId, CancellationToken cancellationToken)
     {
         var version = await LoadVersionAsync(versionId, userId, false, cancellationToken);
-        var plan = await LoadPlanAsync(version.BranchId, version.Year, false, cancellationToken);
+        var plan = await LoadPlanAsync(version, false, cancellationToken);
         return await ToDetailAsync(version, plan, cancellationToken);
     }
 
@@ -110,6 +110,17 @@ public sealed partial class TargetPlanVersionService(
 
         public TargetAssignment? Find(Guid kpiId, Guid? owner, Guid periodId) =>
             Rows.FirstOrDefault(r => r.KpiDefinitionId == kpiId && r.EvaluationPeriodId == periodId && OwnerOf(r) == owner);
+
+        private readonly HashSet<Guid> added = [];
+
+        /// <summary>The row only exists once the version is applied.</summary>
+        public bool IsNew(TargetAssignment row) => added.Contains(row.Id);
+
+        public void AddNew(TargetAssignment row)
+        {
+            added.Add(row.Id);
+            Rows.Add(row);
+        }
     }
 
     private async Task<PlanRows> LoadPlanAsync(Guid branchId, int year, bool tracked, CancellationToken ct)
@@ -258,6 +269,7 @@ public sealed partial class TargetPlanVersionService(
             .ToListAsync(ct);
         var withEmployees = await DepartmentsWithEmployeeTargetsAsync(plan, ct);
         var fixedKpis = kpis.Where(k => IsFixed(k, plan)).Select(k => k.Id).ToHashSet();
+        var kpiById = kpis.ToDictionary(k => k.Id);
 
         TargetPlanVersionValueDto Value(Guid kpiId, Guid? owner, PeriodInfo? period)
         {
@@ -267,8 +279,14 @@ public sealed partial class TargetPlanVersionService(
             }
 
             var line = version.Lines.FirstOrDefault(l => l.KpiDefinitionId == kpiId && l.DepartmentId == owner && l.EvaluationPeriodId == period.Period.Id);
-            return new TargetPlanVersionValueDto(line?.TargetValue, plan.Find(kpiId, owner, period.Period.Id)?.TargetValue,
-                line is not null && period.Open && !fixedKpis.Contains(kpiId));
+            var row = plan.Find(kpiId, owner, period.Period.Id);
+            var grid = new OwnerGrid(version.Lines, kpiId, owner, periods);
+            // the year of who has just been given the KPI says nothing until a quarter has a number
+            var isEmpty = period.Type == "YEAR" && row is not null && plan.IsNew(row) && !grid.HasQuarters;
+            return new TargetPlanVersionValueDto(
+                isEmpty ? null : line?.TargetValue,
+                row is null || plan.IsNew(row) ? null : row.TargetValue,
+                period.Open && !fixedKpis.Contains(kpiId) && (line is not null || CanStart(version, plan, kpiById[kpiId], owner, period)));
         }
 
         TargetPlanVersionRowDto Row(Guid kpiId, Guid? owner) => new(
@@ -317,7 +335,7 @@ public sealed partial class TargetPlanVersionService(
     private static List<(TargetPlanVersionLine Line, TargetAssignment? Row)> ChangedLines(TargetPlanVersion version, PlanRows plan) =>
         version.Lines
             .Select(l => (Line: l, Row: plan.Find(l.KpiDefinitionId, l.DepartmentId, l.EvaluationPeriodId)))
-            .Where(x => x.Row is null || x.Row.TargetValue != x.Line.TargetValue)
+            .Where(x => x.Row is null || plan.IsNew(x.Row) || x.Row.TargetValue != x.Line.TargetValue)
             .ToList();
 
     /// <summary>Every department with a changed number: its manager confirms before the version takes effect.</summary>
