@@ -55,8 +55,10 @@ The detail page additionally reads scoped `/departments/{id}/members` (see `DEPA
 ### `GET /employees`
 
 Query: `keyword` (code/name/email/phone contains), `departmentId`, `jobPositionId`, `managerId`
-(GUIDs), `status`, `page` (default 1),
+(GUIDs), `status`, `includeSubDepartments` (default `false`), `page` (default 1),
 `pageSize` (default 20, clamped 1..100).
+`includeSubDepartments=true` widens `departmentId` to that department and everything below it; it has no effect without
+`departmentId` and never widens the caller's scope (a department outside it returns an empty page).
 `data`: `PagedResult<EmployeeDetail>`.
 
 Rows are ordered by employee code. The list omits `pageSize` on its initial request and uses the

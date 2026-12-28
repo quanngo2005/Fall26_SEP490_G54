@@ -3,14 +3,17 @@
   <div class="workspace-main">
     <app-header />
     <main class="workspace-content" [attr.aria-busy]="loading()">
-      <div class="page-heading">
-        <p class="breadcrumb">
-          <a routerLink="/campaigns">{{localization.campaign.breadcrumb}}</a>
-          / {{localization.campaign.approval.title}}
-        </p>
+      <p class="breadcrumb">
+        <a routerLink="/campaigns">{{localization.campaign.breadcrumb}}</a>
+        / {{localization.campaign.approval.title}}
+        @if (selected(); as c) {
+          / {{c.code}}
+        }
+      </p>
+      @if (!recordId()) {
         <h1>{{localization.campaign.approval.title}}</h1>
         <p class="subtitle">{{localization.campaign.approval.subtitle}}</p>
-      </div>
+      }
 
       @if (notice(); as message) {
         <div class="notice" role="status">
@@ -25,21 +28,154 @@
         </div>
       }
 
-      @if (forbidden()) {
+      @if (loading() && !selected() && (recordId() || !pending().length)) {
+        <div class="state-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{localization.campaign.loading}}</p>
+        </div>
+      } @else if (failed()) {
+        <div class="state-card state-error" role="alert">
+          <p>{{localization.campaign.loadFailed}}</p>
+          <button type="button" class="button button-secondary" (click)="reload.next()">
+            {{localization.campaign.retry}}
+          </button>
+          @if (recordId()) {
+            <button type="button" class="button button-secondary" (click)="back()">
+              {{localization.campaign.approval.backToQueue}}
+            </button>
+          }
+        </div>
+      } @else if (selected(); as c) {
+        <div class="record-title">
+          <button
+            type="button"
+            class="button button-secondary"
+            (click)="back()"
+            [attr.aria-label]="localization.campaign.approval.backToQueue"
+          >
+            ←
+          </button>
+          <div>
+            <h1>{{c.code}} – {{c.name}}</h1>
+            <span class="status-badge is-warning">{{statusLabel(c.status)}}</span>
+          </div>
+        </div>
+        <section class="panel surface-card">
+          <div class="review-head">
+            <h2>{{localization.campaign.approval.dossier}}</h2>
+            <a class="link" routerLink="/campaigns/detail" [state]="{ campaignId: c.id }">
+              {{localization.campaign.approval.openDetail}} →
+            </a>
+          </div>
+          <dl class="facts">
+            <div>
+              <dt>{{localization.campaign.detail.target}}</dt>
+              <dd>
+                <strong>{{target(c)}}</strong>
+                @if (c.kpiName) {
+                  <span class="muted">&nbsp;· KPI: {{c.kpiName}}</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>{{localization.campaign.detail.workTypes}}</dt>
+              @for (workType of c.workTypes; track workType.workTypeId) {
+                <dd>{{workType.name}}</dd>
+              } @empty {
+                <dd class="muted">{{localization.campaign.detail.noWorkTypes}}</dd>
+              }
+            </div>
+            <div>
+              <dt>{{localization.campaign.detail.objective}}</dt>
+              <dd>{{c.businessObjective.name}}</dd>
+            </div>
+            <div>
+              <dt>{{localization.campaign.detail.period}}</dt>
+              <dd class="mono">{{c.startDate | appDate}} – {{c.endDate | appDate}}</dd>
+            </div>
+            <div>
+              <dt>{{localization.campaign.detail.statParticipants}}</dt>
+              <dd>
+                {{c.participants.length}} {{localization.campaign.detail.statParticipantsUnit}}
+                @if (positionBreakdown(c); as breakdown) {
+                  <span class="muted">({{breakdown}})</span>
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>{{localization.campaign.detail.description}}</dt>
+              <dd>{{c.description || localization.campaign.detail.noDescription}}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <app-campaign-check-panel class="checks" [issues]="c.approvalIssues" />
+
+        <section class="panel surface-card">
+          <h2>{{localization.campaign.approval.decisionTitle}}</h2>
+          @if (error(); as message) {
+            <div class="notice is-error" role="alert">
+              <span>{{message}}</span>
+            </div>
+          }
+          <div class="field">
+            <label for="approval-note">{{localization.campaign.approval.note}}</label>
+            <textarea
+              id="approval-note"
+              class="input"
+              name="note"
+              maxlength="1000"
+              [(ngModel)]="note"
+              [placeholder]="localization.campaign.approval.notePlaceholder"
+            ></textarea>
+          </div>
+          @if (!c.canApprove) {
+            <p class="hint" role="status">
+              {{localization.campaign.approval.cannotApprove}}
+            </p>
+          }
+          <div class="actions">
+            @if (blocking(); as count) {
+              <p id="approval-blocked">
+                {{fill(localization.campaign.approval.blocked, { count })}}
+              </p>
+            }
+            <button
+              type="button"
+              class="button button-danger"
+              [disabled]="!canSubmit('REJECT')"
+              (click)="decide('REJECT')"
+            >
+              {{localization.campaign.approval.reject}}
+            </button>
+            <button
+              type="button"
+              class="button button-primary"
+              [disabled]="!canSubmit('APPROVE')"
+              [attr.aria-describedby]="blocking() ? 'approval-blocked' : null"
+              (click)="decide('APPROVE')"
+            >
+              ✓
+              {{deciding()
+                  ? localization.campaign.approval.deciding
+                  : localization.campaign.approval.approve}}
+            </button>
+          </div>
+          <p class="muted">{{localization.campaign.approval.rejectHint}}</p>
+          <p class="muted">{{localization.campaign.approval.afterApprove}}</p>
+        </section>
+      } @else if (forbidden()) {
         <div class="notice is-error" role="alert">
           {{localization.campaign.approval.cannotApprove}}
         </div>
       } @else {
-        <div class="approval-layout">
-          <section
-            class="panel surface-card queue"
-            [attr.aria-label]="localization.campaign.approval.queue"
-          >
+        <section class="panel surface-card">
+          <div class="queue-head">
             <h2>
               {{localization.campaign.approval.queue}}
               <span class="count">{{pending().length}}</span>
             </h2>
-            <form (ngSubmit)="load()">
+            <form (ngSubmit)="reload.next()">
               <input
                 type="search"
                 class="input"
@@ -49,156 +185,65 @@
                 [attr.aria-label]="localization.campaign.approval.search"
               />
             </form>
-            @if (loading() && pending().length === 0) {
-              <div class="state-card" role="status">
-                <span class="spinner" aria-hidden="true"></span>
-                <p>{{localization.campaign.loading}}</p>
-              </div>
-            } @else if (failed()) {
-              <div class="state-card state-error" role="alert">
-                <p>{{localization.campaign.loadFailed}}</p>
-                <button type="button" class="button button-secondary" (click)="load()">
-                  {{localization.campaign.retry}}
-                </button>
-              </div>
-            } @else if (pending().length === 0) {
-              <p class="muted empty">{{localization.campaign.approval.queueEmpty}}</p>
-            } @else {
-              <ul class="queue-list">
-                @for (item of pending(); track item.id) {
-                  <li>
-                    <button
-                      type="button"
-                      class="queue-item"
-                      [class.is-selected]="selected()?.id === item.id"
-                      [attr.aria-current]="selected()?.id === item.id"
-                      (click)="select(item.id)"
-                    >
-                      <span class="queue-title">
-                        <strong>{{item.code}} {{item.name}}</strong>
-                        <span class="status-badge is-warning">{{statusLabel(item.status)}}</span>
-                      </span>
-                      <span class="muted">
-                        {{item.businessObjectiveCode}} · {{item.updatedAt | appDate}}
-                      </span>
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
-          </section>
-
-          <div class="review">
-            @if (detailLoading()) {
-              <div class="state-card" role="status">
-                <span class="spinner" aria-hidden="true"></span>
-                <p>{{localization.campaign.loading}}</p>
-              </div>
-            } @else if (detailFailed()) {
-              <div class="state-card state-error" role="alert">
-                <p>{{localization.campaign.detail.notFound}}</p>
-              </div>
-            } @else if (selected(); as c) {
-              <section class="panel surface-card">
-                <div class="review-head">
-                  <div>
-                    <p class="eyebrow">{{localization.campaign.approval.dossier}}</p>
-                    <h2>{{c.code}} – {{c.name}}</h2>
-                  </div>
-                  <a class="link" routerLink="/campaigns/detail" [state]="{ campaignId: c.id }">
-                    {{localization.campaign.approval.openDetail}} →
-                  </a>
-                </div>
-                <dl class="facts">
-                  <div>
-                    <dt>{{localization.campaign.detail.objective}}</dt>
-                    <dd>{{c.businessObjective.code}} · {{c.businessObjective.name}}</dd>
-                  </div>
-                  <div>
-                    <dt>{{localization.campaign.detail.period}}</dt>
-                    <dd class="mono">{{c.startDate | appDate}} – {{c.endDate | appDate}}</dd>
-                  </div>
-                  <div>
-                    <dt>{{localization.campaign.detail.statParticipants}}</dt>
-                    <dd>
-                      {{c.participants.length}}
-                      {{localization.campaign.detail.statParticipantsUnit}}
-                      @if (positionBreakdown(c); as breakdown) {
-                        <span class="muted">({{breakdown}})</span>
-                      }
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{{localization.campaign.detail.description}}</dt>
-                    <dd>{{c.description || localization.campaign.detail.noDescription}}</dd>
-                  </div>
-                </dl>
-                <h3>{{localization.campaign.detail.workTypes}}</h3>
-                <ul class="chips">
-                  @for (workType of c.workTypes; track workType.workTypeId) {
-                    <li class="chip">
-                      <span class="mono">{{workType.code}}</span> {{workType.name}}
-                    </li>
-                  } @empty {
-                    <li class="muted">{{localization.campaign.detail.noWorkTypes}}</li>
-                  }
-                </ul>
-              </section>
-
-              <section class="panel surface-card">
-                <h2>{{localization.campaign.approval.decisionTitle}}</h2>
-                @if (error(); as message) {
-                  <div class="notice is-error" role="alert">
-                    <span>{{message}}</span>
-                  </div>
-                }
-                <div class="field">
-                  <label for="approval-note">{{localization.campaign.approval.note}}</label>
-                  <textarea
-                    id="approval-note"
-                    class="textarea"
-                    name="note"
-                    maxlength="1000"
-                    [(ngModel)]="note"
-                    [placeholder]="localization.campaign.approval.notePlaceholder"
-                  ></textarea>
-                </div>
-                @if (!c.canApprove) {
-                  <p class="hint" role="status">
-                    {{localization.campaign.approval.cannotApprove}}
-                  </p>
-                }
-                <div class="actions">
-                  <button
-                    type="button"
-                    class="button button-danger"
-                    [disabled]="!canSubmit('REJECT')"
-                    (click)="decide('REJECT')"
-                  >
-                    {{localization.campaign.approval.reject}}
-                  </button>
-                  <button
-                    type="button"
-                    class="button button-primary"
-                    [disabled]="!canSubmit('APPROVE')"
-                    (click)="decide('APPROVE')"
-                  >
-                    ✓
-                    {{deciding()
-                        ? localization.campaign.approval.deciding
-                        : localization.campaign.approval.approve}}
-                  </button>
-                </div>
-                <p class="muted">{{localization.campaign.approval.rejectHint}}</p>
-                <p class="muted">{{localization.campaign.approval.afterApprove}}</p>
-              </section>
-            } @else if (!loading()) {
-              <div class="state-card">
-                <p>{{localization.campaign.approval.selectPrompt}}</p>
-              </div>
-            }
           </div>
-        </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{{localization.campaign.colCode}}</th>
+                  <th>{{localization.campaign.colName}}</th>
+                  <th>{{localization.campaign.detail.target}}</th>
+                  <th>{{localization.campaign.colPeriod}}</th>
+                  <th class="num">{{localization.campaign.detail.statParticipants}}</th>
+                  <th>{{localization.campaign.approval.colSubmitted}}</th>
+                  <th>{{localization.campaign.approval.colChecks}}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of pending(); track item.id) {
+                  <tr>
+                    <td class="mono nowrap">{{item.code}}</td>
+                    <td>
+                      <strong>{{item.name}}</strong>
+                    </td>
+                    <td [class.muted]="item.targetValue === null">{{target(item)}}</td>
+                    <td class="mono">
+                      {{item.startDate | appDate}} – {{item.endDate | appDate}}
+                    </td>
+                    <td class="num">{{item.participantsCount}}</td>
+                    <td class="mono">{{item.updatedAt | appDate}}</td>
+                    <td class="nowrap">
+                      @let check = localization.campaign.check;
+                      @if (item.blockingIssueCount) {
+                        <span class="status-badge is-danger">
+                          {{fill(check.countBlocking, { count: item.blockingIssueCount })}}
+                        </span>
+                      } @else if (item.warningIssueCount) {
+                        <span class="status-badge is-warning">
+                          {{fill(check.countWarning, { count: item.warningIssueCount })}}
+                        </span>
+                      } @else {
+                        <span class="status-badge">{{check.countPassed}}</span>
+                      }
+                    </td>
+                    <td class="num">
+                      <button type="button" class="button button-secondary" (click)="open(item.id)">
+                        {{localization.campaign.approval.appraise}}
+                      </button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td class="empty-cell" colspan="8">
+                      {{localization.campaign.approval.queueEmpty}}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
       }
     </main>
   </div>

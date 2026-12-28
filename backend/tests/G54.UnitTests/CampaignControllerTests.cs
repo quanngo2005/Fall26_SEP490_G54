@@ -35,7 +35,7 @@ public sealed class CampaignControllerTests
             },
         };
 
-        var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt kế hoạch", 150000000m);
+        var request = new CampaignDecisionRequestDto("APPROVE", "Duyệt kế hoạch");
         var result = await controller.Decide(campaignId, request, CancellationToken.None);
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
@@ -108,7 +108,7 @@ public sealed class CampaignControllerTests
     public async Task Create_ReturnsCreatedPointingAtGetById()
     {
         var request = new CreateCampaignRequestDto(
-            Guid.NewGuid(), "CMP-1", "Name", null, DateOnly.FromDateTime(DateTime.UtcNow),
+            Guid.NewGuid(), "Name", null, DateOnly.FromDateTime(DateTime.UtcNow),
             DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)));
 
         var result = await CreateController(Guid.NewGuid()).Create(request);

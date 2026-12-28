@@ -49,6 +49,7 @@ public enum CampaignContactStatus
     [PgName("APPOINTMENT_SET")] AppointmentSet,
     [PgName("MET")] Met,
     [PgName("CLOSED")] Closed,
+    [PgName("LOST")] Lost,
 }
 
 public enum KpiStatus

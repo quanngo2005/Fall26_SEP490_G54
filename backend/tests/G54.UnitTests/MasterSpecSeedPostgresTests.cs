@@ -450,7 +450,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
     public async Task TheCnHn2026AccountAndDistinctCustomerAnchorsComeFromTransactionsWithACif()
     {
         // Phase 4 D04 / EX04 / EX06, from the verified ledger and the CIF of each imported transaction (trim, upper case,
-        // leading zeros kept): KPI|items|distinct CIF|items without CIF|CIF that were campaign customers.
+        // leading zeros kept): KPI|items|distinct CIF|items without CIF|CIF that were campaign leads.
         var rows = await QueryAsync("""
             WITH item AS (
                 SELECT k.code, NULLIF(upper(trim(it.customer_code)), '') AS cif, e.employee_code,
@@ -468,7 +468,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                   AND k.code IN ('KPI_ACC_OPEN', 'KPI_EBANK_ACTIVE', 'KPI_AUTO_SAVING'))
             SELECT code || '|' || count(*) || '|' || count(DISTINCT cif) || '|' || count(*) FILTER (WHERE cif IS NULL)
                    || CASE WHEN code = 'KPI_ACC_OPEN' THEN '|' || count(DISTINCT cif) FILTER (
-                          WHERE cif IN (SELECT upper(trim(customer_cif)) FROM campaign_customer)) ELSE '' END
+                          WHERE cif IN (SELECT upper(trim(c.customer_cif)) FROM campaign_customer c
+                              JOIN work w ON w.id = c.work_id AND w.code LIKE 'TSK-%')) ELSE '' END
             FROM item GROUP BY code ORDER BY code
             """);
         // A CIF counted twice for eBanking / auto saving within any RM-month would also be a duplicate at branch-year level.
@@ -503,7 +504,8 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
                 WHERE k.status = 'RECORDED' AND k.progress_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31')
             SELECT count(*) || '|' || count(DISTINCT customer_id)
                    || '|' || count(*) FILTER (WHERE creation_event_source = 'SEED_CORE_CIF')
-                   || '|' || count(*) FILTER (WHERE cif IN (SELECT upper(trim(customer_cif)) FROM campaign_customer))
+                   || '|' || count(*) FILTER (WHERE cif IN (SELECT upper(trim(c.customer_cif)) FROM campaign_customer c
+                              JOIN work w ON w.id = c.work_id AND w.code LIKE 'TSK-%'))
                    || '|' || (SELECT COALESCE(sum(ap.value), 0)::int FROM actual_progress ap
                               JOIN target_assignment t ON t.id = ap.target_assignment_id
                               JOIN kpi_definition d ON d.id = t.kpi_definition_id AND d.code = 'KPI_NEW_CUST'
@@ -906,6 +908,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
             SELECT 'activity ' || id FROM work_activity WHERE created_at >= TIMESTAMPTZ '2027-01-18 00:00+07'
             UNION ALL SELECT 'lead ' || id FROM campaign_customer
             WHERE assigned_at >= TIMESTAMPTZ '2027-01-18 00:00+07' OR met_at >= TIMESTAMPTZ '2027-01-18 00:00+07'
+               OR (contact_status = 'LOST' AND updated_at >= TIMESTAMPTZ '2027-01-18 00:00+07')
             UNION ALL SELECT 'actual ' || id FROM actual_progress WHERE progress_date >= DATE '2027-01-18'
             """);
         var mismatched = await QueryAsync("""
@@ -914,7 +917,7 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
             SELECT c.customer_cif FROM campaign_customer c JOIN work w ON w.id = c.work_id JOIN business_campaign b ON b.id = c.business_campaign_id
             WHERE w.customer_cif <> c.customer_cif
                OR (b.status = 'RUNNING' AND (c.contact_status = 'NOT_CONTACTED') <> (w.status = 'NEW'))
-               OR (b.status = 'COMPLETED' AND w.status <> 'CANCELLED')
+               OR (b.status = 'COMPLETED' AND (c.contact_status = 'CLOSED') = (w.status = 'CANCELLED'))
             """);
         var multiProductCustomers = await QueryAsync(
             "SELECT count(*)::text FROM (SELECT customer_cif FROM work WHERE customer_cif IS NOT NULL GROUP BY 1 HAVING count(*) > 1) x");
@@ -922,6 +925,89 @@ public sealed class MasterSpecSeedPostgresTests(OperationalSeedDatabaseFixture f
         Assert.Empty(future);
         Assert.Empty(mismatched);
         Assert.True(int.Parse(multiProductCustomers[0], System.Globalization.CultureInfo.InvariantCulture) > 0);
+    }
+
+    [PostgresFact]
+    public async Task TheCampaignsHaveTargetsUnassignedCustomersAndTheVerifiedResultsOfTheirQuarter()
+    {
+        // Campaign|target|customers|unassigned|closed. The attached results and the credited CIF openings are the only CLOSED
+        // customers here: the leads of January 2027 are closed by the demo-month step, which this fixture does not run.
+        var campaigns = await QueryAsync("""
+            SELECT b.code || '|' || trim_scale(b.target_value) || '|' || count(c.id) || '|' || count(c.id) FILTER (WHERE c.assignee_employee_id IS NULL)
+                   || '|' || count(c.id) FILTER (WHERE c.contact_status = 'CLOSED')
+            FROM business_campaign b LEFT JOIN campaign_customer c ON c.business_campaign_id = b.id
+            WHERE b.target_value IS NOT NULL GROUP BY b.code, b.target_value ORDER BY b.code
+            """);
+        var wrong = await QueryAsync("""
+            SELECT 'attached ' || w.code FROM campaign_customer c
+            JOIN business_campaign b ON b.id = c.business_campaign_id AND b.code LIKE '%2026Q4'
+            JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'CLOSED' AND b.code NOT IN ('CMP-HN-TS-2026Q4', 'CMP-HN-HD-2026Q4')
+              AND (w.status NOT IN ('VERIFIED', 'DONE') OR w.business_campaign_id <> b.id OR w.assignee_employee_id <> c.assignee_employee_id
+                   OR NOT EXISTS (SELECT 1 FROM participant p WHERE p.business_campaign_id = b.id AND p.employee_id = w.assignee_employee_id)
+                   OR NOT EXISTS (SELECT 1 FROM campaign_work_type t WHERE t.business_campaign_id = b.id AND t.work_type_id = w.work_type_id))
+            -- Trụ sở and Hàng Đậu are measured by KPI_NEW_CUST: each CLOSED customer is a credit of its RM, and the account
+            -- opening linked to it stays outside the campaign.
+            UNION ALL SELECT 'credited ' || c.customer_cif FROM campaign_customer c
+            JOIN business_campaign b ON b.id = c.business_campaign_id AND b.code IN ('CMP-HN-TS-2026Q4', 'CMP-HN-HD-2026Q4')
+            JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'CLOSED'
+              AND (w.status NOT IN ('VERIFIED', 'DONE') OR w.business_campaign_id IS NOT NULL OR w.assignee_employee_id <> c.assignee_employee_id
+                   OR NOT EXISTS (SELECT 1 FROM customer u JOIN customer_kpi_credit k ON k.customer_id = u.id AND k.status = 'RECORDED'
+                                  WHERE u.cif = c.customer_cif AND k.employee_id = c.assignee_employee_id
+                                    AND k.progress_date BETWEEN b.start_date AND b.end_date
+                                    AND k.progress_date >= (c.assigned_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))
+            UNION ALL SELECT 'unassigned ' || c.id FROM campaign_customer c
+            WHERE c.assignee_employee_id IS NULL AND (c.work_id IS NOT NULL OR c.assigned_at IS NOT NULL OR c.contact_status <> 'NOT_CONTACTED')
+            -- An unsuccessful customer has a reason, a cancelled Work with one entry for it, and no credit; every campaign with a
+            -- target has some.
+            UNION ALL SELECT 'lost ' || c.id FROM campaign_customer c JOIN work w ON w.id = c.work_id
+            WHERE c.contact_status = 'LOST'
+              AND (c.lost_reason IS NULL OR (c.lost_reason = 'OTHER' AND c.lost_note IS NULL) OR w.status <> 'CANCELLED'
+                   OR (c.lost_reason = 'UNREACHABLE') = c.call_answered
+                   OR 1 <> (SELECT count(*) FROM work_activity a WHERE a.work_id = w.id AND a.message LIKE 'Hủy công việc%')
+                   OR EXISTS (SELECT 1 FROM customer u JOIN customer_kpi_credit k ON k.customer_id = u.id WHERE u.cif = c.customer_cif))
+            UNION ALL SELECT 'unanswered without a missed call ' || id FROM campaign_customer WHERE NOT call_answered AND missed_call_count = 0
+            UNION ALL SELECT 'reason without lost ' || id FROM campaign_customer WHERE contact_status <> 'LOST' AND lost_reason IS NOT NULL
+            UNION ALL SELECT 'no lost ' || b.code FROM business_campaign b WHERE b.target_value IS NOT NULL AND b.code LIKE 'CMP-HN-%'
+              AND NOT EXISTS (SELECT 1 FROM campaign_customer c WHERE c.business_campaign_id = b.id AND c.contact_status = 'LOST')
+            UNION ALL SELECT 'still running ' || code FROM business_campaign WHERE status = 'RUNNING' AND end_date < DATE '2027-01-18'
+            """);
+
+        Assert.Equal(
+            ["CMP-HN-CB-2026Q4|320|955|0|282", "CMP-HN-CB-2027Q1|40|652|565|0", "CMP-HN-CL-2026Q4|5200000000|226|0|37",
+             "CMP-HN-CL-2027Q1|600000000|55|33|0", "CMP-HN-HD-2026Q4|150|376|0|129", "CMP-HN-HD-2027Q1|40|74|38|0",
+             "CMP-HN-TS-2026Q4|320|925|0|199", "CMP-HN-TS-2027Q1|60|706|610|0"],
+            campaigns);
+        Assert.Empty(wrong);
+    }
+
+    [PostgresFact]
+    public async Task ThePlanOfTheNextQuarterLacksItsTargetAndAReseedKeepsAnEdit()
+    {
+        // Code|dates|creator|product|participants|participants without a personal target for its KPI in the quarter.
+        const string plan = """
+            SELECT concat_ws('|', b.code, b.start_date, b.end_date, m.employee_code, (SELECT string_agg(w.code, ',') FROM campaign_work_type t JOIN work_type w ON w.id = t.work_type_id
+                       WHERE t.business_campaign_id = b.id), count(p.id), string_agg(e.employee_code, ',') FILTER (WHERE NOT EXISTS (
+                       SELECT 1 FROM target_assignment t JOIN kpi_definition k ON k.id = t.kpi_definition_id AND k.code = 'KPI_TERM_DEP'
+                       JOIN evaluation_period ep ON ep.id = t.evaluation_period_id AND ep.start_date <= b.end_date AND ep.end_date >= b.start_date
+                       WHERE t.employee_id = e.id AND t.status = 'ACTIVE')), b.target_value)
+            FROM business_campaign b JOIN employee m ON m.id = b.created_by JOIN participant p ON p.business_campaign_id = b.id JOIN employee e ON e.id = p.employee_id
+            WHERE b.status = 'PLANNED' GROUP BY b.id, m.employee_code
+            """;
+        Assert.Equal(["CMP-HN-TS-2027Q2-TG|2027-04-05|2027-06-30|NV011|WT_TERM_DEPOSIT|13|NV011"], await QueryAsync(plan));
+
+        await using var scope = fixture.Provider!.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE business_campaign SET target_value = 5000000000, start_date = '2027-04-12' WHERE status = 'PLANNED';
+            DELETE FROM participant p USING employee e WHERE e.id = p.employee_id AND e.employee_code = 'NV011';
+            """);
+        await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync("demo-password-hash");
+        Assert.Equal(["CMP-HN-TS-2027Q2-TG|2027-04-12|2027-06-30|NV011|WT_TERM_DEPOSIT|12|5000000000.0000"], await QueryAsync(plan));
+
+        // The other tests of this fixture list the campaigns with a target.
+        await db.Database.ExecuteSqlRawAsync("UPDATE business_campaign SET target_value = NULL WHERE status = 'PLANNED'");
     }
 
     [PostgresFact]

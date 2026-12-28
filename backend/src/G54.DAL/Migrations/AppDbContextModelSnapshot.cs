@@ -24,7 +24,7 @@ namespace G54.DAL.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "appeal_status", new[] { "OPEN", "UNDER_REVIEW", "RETURNED", "FORWARDED_TO_BM", "FORWARDED_TO_QA", "ACCEPTED", "REJECTED", "WITHDRAWN" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_campaign_status", new[] { "PLANNED", "RUNNING", "PAUSED", "COMPLETED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "business_objective_status", new[] { "DRAFT", "ACTIVE", "CLOSED", "CANCELLED" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "campaign_contact_status", new[] { "NOT_CONTACTED", "CALLED", "APPOINTMENT_SET", "MET", "CLOSED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "campaign_contact_status", new[] { "NOT_CONTACTED", "CALLED", "APPOINTMENT_SET", "MET", "CLOSED", "LOST" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "department_level_type", new[] { "BRANCH", "DEPARTMENT", "TEAM" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "employee_status", new[] { "ACTIVE", "INACTIVE", "ON_LEAVE", "TERMINATED", "PENDING_RESIGNATION" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "public", "evaluation_profile_status", new[] { "DRAFT", "ACTIVE", "INACTIVE", "ARCHIVED", "PENDING_APPROVAL", "REJECTED" });
@@ -448,6 +448,11 @@ namespace G54.DAL.Migrations
                         .HasColumnType("business_campaign_status")
                         .HasColumnName("status");
 
+                    b.Property<decimal?>("TargetValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("target_value");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -473,6 +478,8 @@ namespace G54.DAL.Migrations
                             t.HasCheckConstraint("ck_business_campaign_dates", "end_date >= start_date");
 
                             t.HasCheckConstraint("ck_business_campaign_no_self_parent", "parent_campaign_id IS NULL OR parent_campaign_id <> id");
+
+                            t.HasCheckConstraint("ck_business_campaign_target_value", "target_value IS NULL OR target_value > 0");
                         });
                 });
 
@@ -583,7 +590,6 @@ namespace G54.DAL.Migrations
                         .HasDefaultValueSql("'NOT_CONTACTED'::campaign_contact_status");
 
                     b.Property<string>("CustomerCif")
-                        .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("customer_cif");
@@ -597,6 +603,16 @@ namespace G54.DAL.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_name");
+
+                    b.Property<string>("LostNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("lost_note");
+
+                    b.Property<string>("LostReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("lost_reason");
 
                     b.Property<DateTimeOffset?>("MetAt")
                         .HasColumnType("timestamp with time zone")
@@ -650,11 +666,20 @@ namespace G54.DAL.Migrations
                         .IsUnique()
                         .HasFilter("customer_id IS NOT NULL");
 
+                    b.HasIndex(new[] { "BusinessCampaignId", "Phone" }, "uq_campaign_customer_phone_without_cif")
+                        .IsUnique()
+                        .HasFilter("customer_cif IS NULL");
+
                     b.HasIndex(new[] { "WorkId" }, "uq_campaign_customer_work")
                         .IsUnique()
                         .HasFilter("work_id IS NOT NULL");
 
-                    b.ToTable("campaign_customer", (string)null);
+                    b.ToTable("campaign_customer", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_campaign_customer_lost_reason", "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+                        });
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.CampaignWorkType", b =>

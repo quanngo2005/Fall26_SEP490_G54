@@ -69,6 +69,8 @@
               </header>
               @if (count(campaign, 'NOT_CONTACTED') > 0 && tab() === 'running') {
                 <span class="status-badge is-warning">{{warning(campaign)}}</span>
+              } @else if (campaign.handled === campaign.totalAssigned && tab() === 'running') {
+                <span class="status-badge">{{text.allHandled}}</span>
               }
               <p class="muted mono">
                 {{campaign.startDate | appDate}} – {{campaign.endDate | appDate}}
@@ -77,6 +79,7 @@
                 <span class="muted">{{text.myProgress}}</span>
                 <strong>{{progress(campaign)}}</strong>
               </p>
+              <p class="muted closed-line">{{closedText(campaign)}}</p>
               <ul class="status-counts">
                 @for (item of statuses; track item) {
                   <li>

@@ -63,7 +63,7 @@ internal static class CampaignLeadWork
     /// </summary>
     public static string Description(BusinessCampaign campaign, CampaignCustomer customer, WorkType workType, string? closeNote)
     {
-        var description = $"Nguồn: chiến dịch {campaign.Code} - {campaign.Name}. Mã KH: {customer.CustomerCif}, Tên KH: {customer.CustomerName}. Sản phẩm: {workType.Name}.";
+        var description = $"Nguồn: chiến dịch {campaign.Code} - {campaign.Name}. Mã KH: {customer.CustomerCif ?? "chưa có CIF"}, Tên KH: {customer.CustomerName}. Sản phẩm: {workType.Name}.";
         var note = closeNote ?? customer.Note;
         return string.IsNullOrWhiteSpace(note) ? description : $"{description} Ghi chú: {note}";
     }

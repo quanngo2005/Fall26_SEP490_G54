@@ -14,6 +14,10 @@
   gap: 16px;
   margin-bottom: 20px;
 }
+.checks {
+  display: block;
+  margin-bottom: 20px;
+}
 .stat-label {
   margin-bottom: 6px;
   color: #64748b;
@@ -58,29 +62,22 @@ td .progress-track {
   height: 100%;
   background: #0e7490;
 }
-.avatars {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.paced {
+  position: relative;
+  margin-bottom: 8px;
 }
-.avatar {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  margin-right: -6px;
-  border: 2px solid #fff;
-  border-radius: 9999px;
-  background: #0e7490;
-  color: #fff;
-  font:
-    600 11px 'Nunito Sans',
-    sans-serif;
-  place-items: center;
+.time-marker {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  background: #0f172a;
 }
-.avatar.is-more {
-  background: #e2e8f0;
-  color: #475569;
+.is-slow {
+  color: #b45309;
+}
+.is-ahead {
+  color: #047857;
 }
 .tabs {
   display: flex;
@@ -131,15 +128,6 @@ dd {
   margin: 4px 0 0;
   color: #0f172a;
   font-size: 14px;
-}
-h3 {
-  margin: 20px 0 8px;
-  color: #475569;
-  font:
-    600 12px 'Nunito Sans',
-    sans-serif;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .metrics {
   display: grid;

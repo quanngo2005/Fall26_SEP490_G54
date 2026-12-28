@@ -8,19 +8,21 @@ namespace G54.BLL.Dtos.CampaignCustomer;
 
 public sealed record CampaignCustomerDto(
     Guid Id,
-    string CustomerCif,
+    string? CustomerCif,
     string CustomerName,
     string? Phone,
     string? Note,
     Guid? AssigneeEmployeeId,
     string? AssigneeEmployeeName,
     string ContactStatus,
-    string ResultText,
+    bool? CallAnswered,
     int MissedCallCount,
     DateTimeOffset? AppointmentAt,
     DateTimeOffset? MetAt,
     Guid? ClosedWorkTypeId,
     string? ClosedWorkTypeName,
+    string? LostReason,
+    string? LostNote,
     Guid? WorkId,
     string? WorkStatus,
     DateTimeOffset UpdatedAt);
@@ -32,12 +34,14 @@ public sealed record CampaignCustomerAssigneeSummaryDto(
     string EmployeeCode,
     string EmployeeName,
     int Assigned,
+    int Handled,
     int Closed);
 
 public sealed record CampaignCustomerSummaryDto(
     int Total,
     int Unassigned,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus,
+    IReadOnlyList<CampaignCustomerStatusCountDto> ByLostReason,
     IReadOnlyList<CampaignCustomerAssigneeSummaryDto> ByAssignee);
 
 public sealed record CampaignCustomerListResultDto(
@@ -74,6 +78,7 @@ public sealed record MyCampaignSummaryDto(
     DateOnly StartDate,
     DateOnly EndDate,
     int TotalAssigned,
+    int Handled,
     int Closed,
     IReadOnlyList<CampaignCustomerStatusCountDto> ByStatus);
 
@@ -83,4 +88,6 @@ public sealed record UpdateCampaignCustomerContactRequestDto(
     DateTimeOffset? AppointmentAt,
     DateTimeOffset? MetAt,
     IReadOnlyList<string>? TransactionCodes = null,
-    string? Note = null);
+    string? Note = null,
+    string? LostReason = null,
+    string? CustomerCif = null);

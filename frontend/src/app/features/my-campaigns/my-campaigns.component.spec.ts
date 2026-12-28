@@ -21,6 +21,7 @@ const campaign = (over: Partial<MyCampaign>): MyCampaign => ({
   startDate: '2026-10-01',
   endDate: '2026-12-31',
   totalAssigned: 15,
+  handled: 6,
   closed: 1,
   byStatus: [
     { status: 'NOT_CONTACTED', count: 9 },
@@ -59,9 +60,16 @@ describe('MyCampaignsComponent', () => {
   it('shows my progress with units and flags campaigns with customers not contacted', async () => {
     const { root } = await open([campaign({})]);
 
-    expect(root.textContent).toContain('1/15 đã chốt (7%)');
+    expect(root.textContent).toContain('6/15 khách đã xử lý · 40%');
+    expect(root.textContent).toContain('1 đã chốt');
     expect(root.querySelector('.campaign-card.needs-action')).not.toBeNull();
     expect(root.textContent).toContain('9 khách chưa liên hệ');
+  });
+
+  it('says when every assigned customer has been handled', async () => {
+    const { root } = await open([campaign({ handled: 15, byStatus: [] })]);
+
+    expect(root.textContent).toContain('Đã xử lý hết khách được giao');
   });
 
   it('keeps ended campaigns on their own tab', async () => {

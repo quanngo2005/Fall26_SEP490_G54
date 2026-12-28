@@ -21,6 +21,9 @@ public partial class BusinessCampaign
 
     public DateOnly EndDate { get; set; }
 
+    /// <summary>The result the whole campaign should reach, in the unit of its KPI; null until it is set.</summary>
+    public decimal? TargetValue { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 
     public BusinessCampaignStatus Status { get; set; }

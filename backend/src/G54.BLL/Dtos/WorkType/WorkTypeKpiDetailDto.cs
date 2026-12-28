@@ -7,4 +7,6 @@ public sealed record WorkTypeKpiDetailDto(
     bool IsRequired,
     decimal Multiplier,
     DateOnly EffectiveFrom,
-    DateOnly? EffectiveTo);
+    DateOnly? EffectiveTo,
+    string Unit,
+    string AggregationType);

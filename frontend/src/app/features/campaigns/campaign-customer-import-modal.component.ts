@@ -186,6 +186,19 @@ export class CampaignCustomerImportModalComponent extends LocalizedComponent {
     });
   }
 
+  protected matchedText(phone: string | null): string {
+    return fillTemplate(this.text.matchedByPhone, { phone: phone ?? '' });
+  }
+
+  protected newWithoutCif(): number {
+    const rows = this.preview()?.rows ?? [];
+    return rows.filter((row) => row.action === 'CREATE' && !row.data[this.columns.cif]).length;
+  }
+
+  protected newWithoutCifText(count: number): string {
+    return fillTemplate(this.text.newWithoutCif, { count });
+  }
+
   private reject(input: HTMLInputElement, message: string): void {
     this.fileError.set(message);
     this.file.set(null);

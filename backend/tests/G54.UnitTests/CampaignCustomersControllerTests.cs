@@ -187,7 +187,7 @@ public sealed class CampaignCustomersControllerTests : IDisposable
             LastList = (campaignId, search, status, assigneeId, unassignedOnly, page, pageSize);
             return Task.FromResult(new CampaignCustomerListResultDto(
                 new PagedResult<CampaignCustomerDto>([], 0, page, pageSize),
-                new CampaignCustomerSummaryDto(0, 0, [], [])));
+                new CampaignCustomerSummaryDto(0, 0, [], [], [])));
         }
 
         public Task<AllocateCampaignCustomersResultDto> AllocateAsync(
@@ -203,8 +203,8 @@ public sealed class CampaignCustomersControllerTests : IDisposable
         {
             LastReassign = (campaignId, customerId, employeeId, currentUserId);
             return Task.FromResult(new CampaignCustomerDto(
-                customerId, "CIF1", "Name", null, null, employeeId, null, "NOT_CONTACTED", "", 0,
-                null, null, null, null, null, null, DateTimeOffset.UtcNow));
+                customerId, "CIF1", "Name", null, null, employeeId, null, "NOT_CONTACTED", null, 0,
+                null, null, null, null, null, null, null, null, DateTimeOffset.UtcNow));
         }
     }
 

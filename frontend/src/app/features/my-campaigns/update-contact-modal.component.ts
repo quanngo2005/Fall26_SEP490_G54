@@ -4,6 +4,9 @@ import {
   CampaignCustomer,
   CONTACT_STATUSES,
   ContactStatus,
+  isFinalContact,
+  LOST_REASONS,
+  LostReason,
   UpdateContactPayload,
 } from '../../core/campaign-customer.models';
 import { CampaignCustomerService } from '../../core/campaign-customer.service';
@@ -11,6 +14,7 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import {
   apiErrorCode,
   contactBadgeClass,
+  contactResultText,
   fillTemplate,
   serverMessage,
 } from '../campaigns/campaign.utils';
@@ -18,7 +22,7 @@ import {
 const MAX_CODES = 10;
 const NOTE_MAX = 1000;
 
-type Field = 'answered' | 'when' | 'codes' | 'note';
+type Field = 'answered' | 'when' | 'cif' | 'codes' | 'reason' | 'note';
 
 /** SCR-CMP-03-D1-M1: the employee records the latest contact status of one of their customers. */
 @Component({
@@ -39,19 +43,31 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
   readonly customer = input.required<CampaignCustomer>();
   readonly closed = output<void>();
   readonly saved = output<CampaignCustomer>();
+  /** The customer already has a final result, so the list behind the modal is out of date. */
+  readonly stale = output<void>();
 
-  protected readonly statuses = CONTACT_STATUSES;
+  protected readonly openStatuses = CONTACT_STATUSES.filter((status) => !isFinalContact(status));
+  protected readonly finalStatuses = CONTACT_STATUSES.filter(isFinalContact);
+  protected readonly reasons = LOST_REASONS;
   protected readonly badge = contactBadgeClass;
+  protected readonly resultText = (customer: CampaignCustomer) =>
+    contactResultText(this.i18n, customer);
   protected readonly status = signal<ContactStatus>('CALLED');
   protected readonly answered = signal<boolean | null>(null);
   protected readonly saving = signal(false);
   protected readonly confirming = signal(false);
+  protected readonly conflict = signal(false);
+  protected readonly reason = signal<LostReason | null>(null);
+  protected readonly isFinal = computed(() => isFinalContact(this.status()));
   protected readonly serverError = signal<string | null>(null);
   protected readonly submitted = signal(false);
   protected readonly codesText = signal('');
 
   protected whenValue = '';
   protected closeNote = '';
+  protected cif = '';
+  /** The CIF the server refused because another customer of the campaign has it. */
+  private takenCif: string | null = null;
 
   protected readonly codes = computed(() => this.parseCodes(this.codesText()));
 
@@ -77,12 +93,29 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
     return fillTemplate(this.text.missedCount, { count: this.customer().missedCallCount });
   }
 
+  protected title(): string {
+    if (!this.confirming()) {
+      return this.text.title;
+    }
+    return this.status() === 'LOST' ? this.text.lostConfirmTitle : this.text.confirmTitle;
+  }
+
+  protected noteLabel(): string {
+    if (this.status() === 'CLOSED') {
+      return this.text.closeNote;
+    }
+    return this.reason() === 'OTHER' ? this.text.lostNoteRequired : this.text.lostNote;
+  }
+
   protected confirmBody(): string {
+    if (this.status() === 'LOST') {
+      return this.text.lostConfirmBody;
+    }
     return fillTemplate(this.text.confirmBody, { count: this.codes().length });
   }
 
-  protected setStatus(value: string): void {
-    this.status.set(value as ContactStatus);
+  protected setStatus(value: ContactStatus): void {
+    this.status.set(value);
     this.submitted.set(false);
     this.serverError.set(null);
     this.whenValue = '';
@@ -103,6 +136,14 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
         return this.status() === 'CALLED' && this.answered() === null ? text.required : null;
       case 'when':
         return this.needsWhen() && !this.whenValue ? text.required : null;
+      case 'cif':
+        if (this.status() !== 'CLOSED' || this.customer().customerCif) {
+          return null;
+        }
+        if (this.cif.trim() && this.cif.trim() === this.takenCif) {
+          return fillTemplate(text.cifTaken, { cif: this.takenCif });
+        }
+        return this.cif.trim() ? null : text.cifRequired;
       case 'codes':
         if (this.status() !== 'CLOSED') {
           return null;
@@ -111,19 +152,24 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
           return text.codesRequired;
         }
         return this.codes().length > MAX_CODES ? text.codesTooMany : null;
+      case 'reason':
+        return this.status() === 'LOST' && !this.reason() ? text.reasonRequired : null;
       default:
-        return this.status() === 'CLOSED' && this.closeNote.length > NOTE_MAX ? text.noteMax : null;
+        if (this.status() === 'LOST' && this.reason() === 'OTHER' && !this.closeNote.trim()) {
+          return text.noteRequired;
+        }
+        return this.isFinal() && this.closeNote.length > NOTE_MAX ? text.noteMax : null;
     }
   }
 
   protected save(): void {
     this.submitted.set(true);
     this.serverError.set(null);
-    const fields: Field[] = ['answered', 'when', 'codes', 'note'];
+    const fields: Field[] = ['answered', 'when', 'cif', 'codes', 'reason', 'note'];
     if (fields.some((field) => this.fieldError(field))) {
       return;
     }
-    if (this.status() === 'CLOSED' && !this.confirming()) {
+    if (this.isFinal() && !this.confirming()) {
       this.confirming.set(true);
       return;
     }
@@ -143,7 +189,9 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
       appointmentAt: status === 'APPOINTMENT_SET' ? when : null,
       metAt: status === 'MET' ? when : null,
       transactionCodes: status === 'CLOSED' ? this.codes() : null,
-      note: status === 'CLOSED' && this.closeNote.trim() ? this.closeNote.trim() : null,
+      note: this.isFinal() && this.closeNote.trim() ? this.closeNote.trim() : null,
+      lostReason: status === 'LOST' ? this.reason() : null,
+      customerCif: status === 'CLOSED' && !this.customer().customerCif ? this.cif.trim() : null,
     };
     this.saving.set(true);
     this.api.updateContact(this.campaignId(), this.customer().id, payload).subscribe({
@@ -156,6 +204,11 @@ export class UpdateContactModalComponent extends LocalizedComponent implements O
         const code = apiErrorCode(error);
         this.saving.set(false);
         this.confirming.set(false);
+        if (code === 'CAMPAIGN_CUSTOMER_CIF_TAKEN') {
+          this.takenCif = this.cif.trim();
+          return;
+        }
+        this.conflict.set(code === 'CAMPAIGN_CUSTOMER_CLOSED');
         this.serverError.set((code && messages[code]) || serverMessage(error) || this.text.failed);
       },
     });
