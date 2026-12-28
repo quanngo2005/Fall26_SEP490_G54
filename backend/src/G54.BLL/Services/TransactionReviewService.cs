@@ -135,7 +135,8 @@ public sealed class TransactionReviewService(
                 throw new ValidationException("employeeId must be the Core employee or the assignee of the work.");
             }
 
-            if (review.Row.ReviewReason is TransactionReviewReason.LockedPeriod or TransactionReviewReason.FinalEvaluation || review.Code is null)
+            // The stored reason says why the row came here; whether the period or evaluation is still closed is read when crediting.
+            if (review.Code is null)
             {
                 throw new BusinessRuleException(ErrorCodes.PeriodLocked, statusCode: StatusCodes.Status409Conflict);
             }
@@ -199,14 +200,15 @@ public sealed class TransactionReviewService(
         var periods = await db.EvaluationPeriods.AsNoTracking()
             .Where(p => p.StartDate <= to && p.EndDate >= from && p.PeriodType != PeriodType.Day && p.PeriodType != PeriodType.Week)
             .ToListAsync(ct);
-        return rows.Select(r =>
+        var result = new List<TransactionReviewDto>(rows.Count);
+        foreach (var r in rows)
         {
             // The locked period is the one that explains the review; otherwise the shortest one, the month.
             var period = periods.Where(p => p.StartDate <= r.Row.TransactionDate && p.EndDate >= r.Row.TransactionDate)
                 .OrderByDescending(IsLocked)
                 .ThenBy(p => p.EndDate.DayNumber - p.StartDate.DayNumber)
                 .FirstOrDefault();
-            return new TransactionReviewDto(
+            result.Add(new TransactionReviewDto(
                 r.Row.Id,
                 r.Row.TransactionCode,
                 r.Row.TransactionDate,
@@ -219,12 +221,15 @@ public sealed class TransactionReviewService(
                 r.Row.ReviewReason!,
                 r.Row.ReviewStatus!,
                 r.Row.ReviewStatus == TransactionReviewStatus.Waiting
-                    && r.Row.ReviewReason is TransactionReviewReason.WorkClosed or TransactionReviewReason.EmployeeMismatch
-                    && (period is null || !IsLocked(period)),
+                    && r.Work is not null
+                    && (period is null || !IsLocked(period))
+                    && await workTransactions.CanCreditReviewedAsync(r.Work.Id, r.Row, ct),
                 r.ResolvedByName,
                 r.Row.ResolvedAt,
-                r.Row.ResolutionNote);
-        }).ToList();
+                r.Row.ResolutionNote));
+        }
+
+        return result;
 
         static bool IsLocked(EvaluationPeriod period) => period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
     }

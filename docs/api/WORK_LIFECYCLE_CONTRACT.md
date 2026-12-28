@@ -84,7 +84,7 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
 
 Một dòng Core là một yêu cầu. Mã giao dịch đã duy nhất, nên import lại không sinh yêu cầu thứ hai.
 
-| `reviewReason` | Khi nào | Cho `CREDIT` |
+| `reviewReason` | Khi nào | Cho `CREDIT` (khi nguyên nhân còn) |
 |---|---|---|
 | `LOCKED_PERIOD` | Ngày giao dịch thuộc kỳ `LOCKED`/`CLOSED` hoặc tháng đã khóa cứng | Không. Kỳ gốc, điểm và tháng sau đều không đổi |
 | `FINAL_EVALUATION` | Kỳ còn mở nhưng bản đánh giá của người hưởng đã `FINAL` | Không |
@@ -141,12 +141,16 @@ Phạm vi xét theo phòng của nhân viên trên Core **và** của người p
 | Ngoài phạm vi, hoặc người xử lý chính là người hưởng | 403 | `FORBIDDEN` |
 | Dòng không tồn tại hoặc không có yêu cầu kiểm tra | 404 | `NOT_FOUND` |
 | Đã xử lý (kể cả hai người bấm cùng lúc) | 409 | `TRANSACTION_REVIEW_RESOLVED` |
-| `CREDIT` khi kỳ khóa hoặc đánh giá `FINAL` | 409 | `PERIOD_LOCKED` |
+| `CREDIT` khi kỳ đang khóa hoặc đánh giá đang `FINAL`, hoặc chưa Work nào nhận mã | 409 | `PERIOD_LOCKED`; tháng khóa cứng trong kỳ còn mở: `MONTH_HARD_LOCKED` |
 | `CREDIT` khi người hưởng chưa có chỉ tiêu | 409 | `KPI_TARGET_NOT_ASSIGNED` |
 | `CREDIT` khi sản phẩm/CIF của Work không còn khớp | 409 | `WORK_INVALID_STATE` |
 
 `CREDIT` đi qua cùng `transaction_event` như đối soát, nên một giao dịch không được cộng hai lần. FE hiển thị tổng `LOCKED_PERIOD`/`FINAL_EVALUATION`
 riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
+
+`canCredit` và `CREDIT` xét tình trạng **hiện tại** của kỳ và đánh giá; `reviewReason` chỉ cho biết vì sao dòng vào hàng. Ví dụ: dòng vào hàng vì đánh giá
+`FINAL`, sau đó khiếu nại đưa đánh giá sang `DISPUTED` thì `CREDIT` được; đánh giá `FINAL` lại thì bị chặn lại. `canCredit = true` khi ghi được cho ít nhất
+một trong hai người (nhân viên trên Core, người phụ trách) và sản phẩm, CIF của Work còn khớp. Chưa Work nào nhận mã thì luôn `false`.
 
 **Ghi song song và lỗi từng mã (P2-4, đã làm).** Mỗi mã đối soát trong giao dịch riêng, khóa theo thứ tự dòng Work, dòng Core, số trong ngày,
 rồi đọc lại cả ba. Vì vậy số trong ngày cộng đủ khi nhiều người ghi (P0-10b), và CIF, người phụ trách, trạng thái Work vừa đổi được dùng thay cho bản cũ.

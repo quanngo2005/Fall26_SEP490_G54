@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -19,13 +20,7 @@ public sealed partial class WorkTransactionService
                 StatusCodes.Status409Conflict);
         }
 
-        // The manager names who is credited, so a referral that does not fit (sold before the handover) is dropped.
-        var (_, referral) = await CheckReferralAsync(work, imported, ct);
-        if (referral?.ReferrerEmployeeId == beneficiaryId)
-        {
-            referral = null;
-        }
-
+        var referral = await ReviewedReferralAsync(work, imported, beneficiaryId, ct);
         if (await HasFinalEvaluationAsync(imported.TransactionDate, beneficiaryId, referral, ct))
         {
             throw new BusinessRuleException(ErrorCodes.PeriodLocked, "Đánh giá của kỳ này đã chốt (FINAL) nên không thể ghi thêm KPI.",
@@ -39,5 +34,43 @@ public sealed partial class WorkTransactionService
         Set(item, WorkTransactionStatus.Matched, referrerCredited ? null : ReasonReferrerNotCredited, now);
         await db.SaveChangesAsync(ct);
         await CompleteIfAllMatchedAsync(work, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> CanCreditReviewedAsync(Guid workId, ImportedTransaction imported, CancellationToken ct = default)
+    {
+        try
+        {
+            await VerifiedResultRecorder.EnsureProgressDateWritableAsync(db, imported.TransactionDate, time.GetBusinessNow(), ct);
+        }
+        catch (ConflictException)
+        {
+            return false;
+        }
+
+        var work = await db.Works.AsNoTracking().Include(w => w.WorkType).SingleAsync(w => w.Id == workId, ct);
+        if (!IsSameProduct(work, imported) || IsCustomerMismatch(work, imported))
+        {
+            return false;
+        }
+
+        foreach (var beneficiaryId in new[] { imported.EmployeeId, work.AssigneeEmployeeId }.Distinct())
+        {
+            var referral = await ReviewedReferralAsync(work, imported, beneficiaryId, ct);
+            if (!await HasFinalEvaluationAsync(imported.TransactionDate, beneficiaryId, referral, ct))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The manager names who is credited, so a referral that does not fit (sold before the handover) is dropped.
+    private async Task<VerifiedResultRecorder.ImportedReferral?> ReviewedReferralAsync(
+        Work work, ImportedTransaction imported, Guid beneficiaryId, CancellationToken ct)
+    {
+        var (_, referral) = await CheckReferralAsync(work, imported, ct);
+        return referral?.ReferrerEmployeeId == beneficiaryId ? null : referral;
     }
 }

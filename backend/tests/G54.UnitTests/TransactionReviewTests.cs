@@ -169,6 +169,63 @@ public sealed class TransactionReviewTests
         Assert.Equal(0m, await ActualAsync(db, work.AssigneeEmployeeId));
     }
 
+    // Contract §4 · the state of the period and the evaluation now decides, not the reason stored when the row came in.
+    [Theory]
+    [InlineData(true, "LOCKED_PERIOD")]
+    [InlineData(false, "FINAL_EVALUATION")]
+    public async Task Credit_FollowsTheCurrentLock_NotTheStoredReason(bool locked, string reason)
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        var monthId = await db.EvaluationPeriods.Where(p => p.PeriodType == PeriodType.Month && p.StartDate.Year == 2026).Select(p => p.Id).SingleAsync();
+        var evaluationId = Guid.NewGuid();
+        db.PerformanceEvaluations.Add(new PerformanceEvaluation
+        {
+            Id = evaluationId,
+            EmployeeId = work.AssigneeEmployeeId,
+            EvaluationPeriodId = monthId,
+            Status = PerformanceEvaluationStatus.Disputed,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        async Task CloseAsync(bool closed)
+        {
+            db.ChangeTracker.Clear();
+            if (locked)
+            {
+                (await db.EvaluationPeriods.SingleAsync(p => p.Id == monthId)).Status = closed ? PeriodStatus.Locked : PeriodStatus.Open;
+            }
+            else
+            {
+                (await db.PerformanceEvaluations.SingleAsync(e => e.Id == evaluationId)).Status =
+                    closed ? PerformanceEvaluationStatus.Final : PerformanceEvaluationStatus.Disputed;
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        await CloseAsync(true);
+        await AddCodesAsync(db, work, "GN001");
+        await ImportAsync(db, work, "GN001", 50 * Million, Day);
+        await ReconcileFileAsync(db);
+        await SetWorkStatusAsync(db, work, WorkStatus.Cancelled);
+
+        await CloseAsync(false);
+        await ReconcileFileAsync(db);
+        var review = await OnlyWaitingAsync(db);
+        Assert.Equal((reason, true), (review.ReviewReason, review.CanCredit));
+
+        await CloseAsync(true);
+        Assert.False((await OnlyWaitingAsync(db)).CanCredit);
+        Assert.Equal(ErrorCodes.PeriodLocked, await RefusedAsync(db, review.ImportedTransactionId, Credit(work.AssigneeEmployeeId)));
+        Assert.Equal(0m, await ActualAsync(db, work.AssigneeEmployeeId));
+
+        await CloseAsync(false);
+        Assert.Equal("CREDITED", (await ResolveAsync(db, review.ImportedTransactionId, Credit(work.AssigneeEmployeeId))).ReviewStatus);
+        Assert.Equal(50m, await ActualAsync(db, work.AssigneeEmployeeId));
+    }
+
     // Contract §4 · scope covers both the Core employee and the assignee, and nobody decides their own transaction.
     [Fact]
     public async Task Review_NeedsScopeOverBothEmployees_AndAnotherPerson()
