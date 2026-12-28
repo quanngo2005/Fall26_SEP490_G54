@@ -92,6 +92,8 @@ describe('authInterceptor', () => {
     '/verified-results',
     '/transaction-reviews',
     '/transaction-reviews/t1/resolve',
+    '/transaction-conflicts',
+    '/transaction-conflicts/t1/resolve',
     '/verified-results/r1/adjustments',
   ]) {
     it(`sends the bearer token to the credit and ledger endpoint ${path}`, () => {

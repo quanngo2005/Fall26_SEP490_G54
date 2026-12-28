@@ -12,6 +12,7 @@
 | 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Đã làm |
 | 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | API đã làm, màn hình chờ duyệt mockup |
 | 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
+| Tranh chấp cùng mã khác số, người xác nhận điều chỉnh (`LEDGER_ADJUSTMENT_CONTRACT.md`) | P2-5 | Không | API đã làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
@@ -250,8 +251,9 @@ Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 ch�
 | `errorCode` | HTTP | PR |
 |---|---|---|
 | `TRANSACTION_REVIEW_RESOLVED` | 409 | P2-3 |
+| `TRANSACTION_CONFLICT_RESOLVED` | 409 | P2-5 |
 
-Route gốc mới: `/transaction-reviews`. P2-3 kiểm route này với `auth.interceptor.ts` và cấu hình nginx.
+Route gốc mới: `/transaction-reviews`, `/transaction-conflicts`. Cả hai đã có trong `auth.interceptor.ts`; nginx định tuyến theo host nên không đổi.
 
 ## 12. Kiểm chứng
 

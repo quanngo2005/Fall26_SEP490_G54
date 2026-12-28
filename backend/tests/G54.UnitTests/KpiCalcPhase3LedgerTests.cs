@@ -267,14 +267,14 @@ public sealed class KpiCalcPhase3LedgerTests
         new WorkTransactionService(db, new BusinessClockTimeProvider(January))
             .AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto([code]));
 
-    private static async Task ApproveBeforeWorkPhase2Async(AppDbContext db, Work work, string code)
+    internal static async Task ApproveBeforeWorkPhase2Async(AppDbContext db, Work work, string code)
     {
         var submission = await SubmitAsync(db, work, Day, code);
         await ApproveAsync(db, submission);
         await LegacyApproval.CreditAsync(db, submission, 800 * Million, Day, code);
     }
 
-    private static async Task<WorkTransactionDto> ReconcileAsync(
+    internal static async Task<WorkTransactionDto> ReconcileAsync(
         AppDbContext db, Work work, string code, decimal amount, DateOnly date)
     {
         await ImportAsync(db, work, code, amount, date);

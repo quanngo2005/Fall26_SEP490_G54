@@ -64,6 +64,12 @@ internal static class VerifiedResultRecorder
             return TransactionClaim.AlreadyRecorded;
         }
 
+        // The same Core row raises one conflict, however often its code is entered again.
+        if (await db.TransactionConflicts.AnyAsync(c => c.ImportedTransactionId == importedTransactionId, ct))
+        {
+            return TransactionClaim.Conflict;
+        }
+
         db.TransactionConflicts.Add(new TransactionConflict
         {
             Id = Guid.NewGuid(),

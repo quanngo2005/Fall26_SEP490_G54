@@ -154,14 +154,16 @@ public sealed class KpiCalcPhase3LedgerAdjustmentPostgresTests : IAsyncLifetime,
         _db.ChangeTracker.Clear();
     }
 
-    private Task<LedgerAdjustmentDto> AdjustAsync(string kind, decimal? amount = null)
+    private async Task<LedgerAdjustmentDto> AdjustAsync(
+        string kind, decimal? amount = null, string confirmer = "BM-HN", string scope = PermissionScopes.All)
     {
         var permissions = new FakePermissionService(null,
-            new UserPermissionDto("verification", "decide", PermissionScopes.All, "VERIFICATION_DECIDE"));
+            new UserPermissionDto("verification", "decide", scope, "VERIFICATION_DECIDE"));
+        var confirmedBy = await _db.Employees.Where(e => e.EmployeeCode == confirmer).Select(e => e.Id).SingleAsync();
         var service = new LedgerAdjustmentService(_db, TimeProvider.System, permissions);
         var request = new LedgerAdjustmentRequestDto(kind, _data.EmployeeTarget.KpiDefinitionId, amount,
-            kind == LedgerAdjustmentKind.EmployeeTransfer ? _data.HlEmployee.Id : null, "Đối soát", _data.Employee.Id);
-        return service.AdjustAsync(_resultId, request, _data.SourceManager.Id, CancellationToken.None);
+            kind == LedgerAdjustmentKind.EmployeeTransfer ? _data.HlEmployee.Id : null, "Đối soát", confirmedBy);
+        return await service.AdjustAsync(_resultId, request, _data.SourceManager.Id, CancellationToken.None);
     }
 
     private Task<decimal> BalanceAsync(Guid employee) =>
@@ -196,7 +198,7 @@ public sealed class KpiCalcPhase3LedgerAdjustmentPostgresTests : IAsyncLifetime,
         Assert.Equal(Billion, audit.ValueBefore);
         Assert.Equal(800_000_000m, audit.ValueAfter);
         Assert.Equal(_data.SourceManager.EmployeeId, audit.RequestedBy);
-        Assert.Equal(_data.Employee.Id, audit.ConfirmedBy);
+        Assert.Equal("BM-HN", (await _db.Employees.SingleAsync(e => e.Id == audit.ConfirmedBy)).EmployeeCode);
         var replacement = await _db.VerifiedWorkResults.Include(r => r.WorkResultItems)
             .SingleAsync(r => r.Id == audit.ReplacementResultId);
         Assert.Equal(_transactionId, replacement.WorkTransactionId);
@@ -205,6 +207,29 @@ public sealed class KpiCalcPhase3LedgerAdjustmentPostgresTests : IAsyncLifetime,
         Assert.Equal(800_000_000m, item.RawValue);
         Assert.Equal(1_600_000_000m, item.Value);
         Assert.Equal(_date, (await _db.ActualProgresses.SingleAsync()).ProgressDate);
+    }
+
+    // P2-5 · RM-HN has no account, DM-P1 is the requester, DM-P2 manages another department.
+    [PostgresFact]
+    public async Task ConfirmerWhoCouldNotDecide_IsRefused()
+    {
+        await PrepareAsync();
+        foreach (var confirmer in new[] { "RM-HN", "DM-P1", "DM-P2" })
+        {
+            var error = await Assert.ThrowsAsync<BusinessRuleException>(
+                () => AdjustAsync(LedgerAdjustmentKind.Cancellation, confirmer: confirmer, scope: PermissionScopes.Dept));
+            Assert.Equal((400, ErrorCodes.LedgerAdjustmentInvalid), (error.StatusCode, error.ErrorCode));
+        }
+
+        await AssertUnchangedAsync();
+    }
+
+    [PostgresFact]
+    public async Task ConfirmerWhoseBranchCoversTheEmployee_IsAccepted()
+    {
+        await PrepareAsync();
+        await AdjustAsync(LedgerAdjustmentKind.Cancellation, scope: PermissionScopes.Dept);
+        Assert.Equal(0m, await BalanceAsync(_data.Employee.Id));
     }
 
     [PostgresFact]

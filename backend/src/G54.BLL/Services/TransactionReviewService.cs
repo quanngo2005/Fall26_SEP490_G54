@@ -30,7 +30,7 @@ public sealed class TransactionReviewService(
             TransactionReviewReason.WorkClosed, TransactionReviewReason.EmployeeMismatch);
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, MaxPageSize);
-        var (_, inScope, hierarchy) = await ResolveScopeAsync(accountId, ct);
+        var (_, inScope, hierarchy) = await VerificationScope.ResolveAsync(db, permissions, accountId, ct);
 
         var query = Reviews().Where(r => r.Row.ReviewStatus == status);
         if (reason is not null)
@@ -53,7 +53,7 @@ public sealed class TransactionReviewService(
 
             if (inScope is not null && !inScope.Contains(departmentId))
             {
-                throw OutOfScope();
+                throw VerificationScope.OutOfScope();
             }
 
             var subtree = hierarchy.Subtree(departmentId);
@@ -81,7 +81,7 @@ public sealed class TransactionReviewService(
             throw new ValidationException($"note is required, at most {MaxNoteLength} characters.");
         }
 
-        var (callerId, inScope, _) = await ResolveScopeAsync(accountId, ct);
+        var (callerId, inScope, _) = await VerificationScope.ResolveAsync(db, permissions, accountId, ct);
 
         // Work row before Core row, the order the reconcile takes them in. The row is read after both locks, so of two
         // managers resolving it at once the second one sees it resolved.
@@ -114,7 +114,7 @@ public sealed class TransactionReviewService(
             && (!inScope.Contains(review.CoreDepartmentId)
                 || (review.AssigneeDepartmentId is { } assigneeDepartmentId && !inScope.Contains(assigneeDepartmentId))))
         {
-            throw OutOfScope();
+            throw VerificationScope.OutOfScope();
         }
 
         if (callerId == review.Row.EmployeeId || callerId == review.AssigneeId || callerId == request.EmployeeId)
@@ -229,24 +229,6 @@ public sealed class TransactionReviewService(
         static bool IsLocked(EvaluationPeriod period) => period.Status is PeriodStatus.Locked or PeriodStatus.Closed;
     }
 
-    /// <summary>The caller's employee and the departments their <c>verification:decide</c> covers (null = every department).</summary>
-    private async Task<(Guid EmployeeId, HashSet<Guid>? InScope, DepartmentHierarchy Hierarchy)> ResolveScopeAsync(Guid accountId, CancellationToken ct)
-    {
-        var caller = await db.Accounts.AsNoTracking()
-            .Where(a => a.Id == accountId && !a.IsLocked && a.Employee.Status == EmployeeStatus.Active)
-            .Select(a => new { a.EmployeeId, a.Employee.DepartmentId })
-            .FirstOrDefaultAsync(ct)
-            ?? throw new UnauthorizedException("Không xác định được nhân sự từ tài khoản hiện tại.");
-        var level = AccessScope.LevelFor(await permissions.GetEffectivePermissionsAsync(accountId, ct), "verification", "decide");
-        if (level < AccessScope.DeptLevel)
-        {
-            throw OutOfScope();
-        }
-
-        var hierarchy = await DepartmentHierarchy.LoadAsync(db.Departments.AsNoTracking(), ct);
-        return (caller.EmployeeId, AccessScope.DepartmentsInScope(level, caller.DepartmentId, hierarchy), hierarchy);
-    }
-
     private static string? OneOf(string? value, string field, params string[] allowed)
     {
         var normalized = value?.Trim().ToUpperInvariant();
@@ -254,8 +236,6 @@ public sealed class TransactionReviewService(
             : allowed.Contains(normalized) ? normalized
             : throw new ValidationException($"{field} must be one of {string.Join(", ", allowed)}.");
     }
-
-    private static ForbiddenException OutOfScope() => new("Giao dịch nằm ngoài phạm vi phòng ban bạn được duyệt.");
 
     private sealed class Review
     {
