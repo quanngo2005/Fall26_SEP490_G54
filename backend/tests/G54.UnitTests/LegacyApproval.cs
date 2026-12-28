@@ -12,7 +12,7 @@ namespace G54.UnitTests;
 internal static class LegacyApproval
 {
     public static async Task CreditAsync(
-        AppDbContext db, Guid submissionId, decimal value, DateOnly date, string? transactionCode = null, decimal? denominator = null)
+        AppDbContext db, Guid submissionId, decimal value, DateOnly date, string? transactionCode = null)
     {
         var result = await db.VerifiedWorkResults.SingleAsync(r => r.Verification!.ResultSubmissionId == submissionId);
         var submission = await db.ResultSubmissions
@@ -22,7 +22,7 @@ internal static class LegacyApproval
         var target = await VerifiedResultRecorder.FindActiveTargetAsync(
             db, mapping.KpiDefinitionId, submission.SubmitterEmployeeId, date, CancellationToken.None);
         var now = DateTimeOffset.UtcNow;
-        var progress = await VerifiedResultRecorder.AddToProgressAsync(db, target!, date, value, denominator, now, CancellationToken.None);
+        var progress = await VerifiedResultRecorder.AddToProgressAsync(db, target!, date, value, null, now, CancellationToken.None);
         db.WorkResultItems.Add(new WorkResultItem
         {
             Id = Guid.NewGuid(),
@@ -32,7 +32,6 @@ internal static class LegacyApproval
             RawValue = value,
             MultiplierApplied = mapping.Multiplier,
             Value = value * mapping.Multiplier,
-            Denominator = denominator,
             UpdatedAt = now,
         });
         if (transactionCode is not null)
