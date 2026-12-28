@@ -211,9 +211,9 @@ public sealed class WorkBaselineLedgerTests
         Assert.Equal(20m, await ActualAsync(db, work.AssigneeEmployeeId));
     }
 
-    // W05, contract §3.5-3.6 · the code points to the submission open when it was sent; a newer one no code points to is not closed.
+    // W05, contract §3.5 · Core closes the Work, so no open submission is left waiting, also one no code points to.
     [Fact]
-    public async Task AllCodesMatched_ANewerSubmissionNoCodePointsTo_StaysOpen()
+    public async Task AllCodesMatched_CoreApprovesEveryOpenSubmission()
     {
         await using var db = CreateDb();
         var (work, _) = await SeedAsync(db);
@@ -221,14 +221,35 @@ public sealed class WorkBaselineLedgerTests
         await AddCodesAsync(db, work, "GN001");
         await DecideAsync(db, first, "REVISION_REQUIRED");
         db.ChangeTracker.Clear();
-        var second = await SubmitAsync(db, work, Day);
+        var (withdrawn, rejected) = (Guid.NewGuid(), Guid.NewGuid());
+        foreach (var (id, no, status) in new[] { (withdrawn, 2, SubmissionStatus.Withdrawn), (rejected, 3, SubmissionStatus.Rejected) })
+        {
+            db.ResultSubmissions.Add(new ResultSubmission
+            {
+                Id = id,
+                WorkId = work.Id,
+                SubmitterEmployeeId = work.AssigneeEmployeeId,
+                SubmissionNo = no,
+                Status = status,
+                SubmittedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var newest = await SubmitAsync(db, work, Day);
+        Assert.Equal(first, (await db.WorkTransactions.AsNoTracking().SingleAsync()).SubmissionId);
 
         await ImportAsync(db, work, "GN001", 50 * Million, Day);
         await ReconcileFileAsync(db);
 
+        Assert.Equal(WorkStatus.Done, (await db.Works.AsNoTracking().SingleAsync(w => w.Id == work.Id)).Status);
         var statuses = await db.ResultSubmissions.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Status);
-        Assert.Equal(SubmissionStatus.Approved, statuses[first]);
-        Assert.Equal(SubmissionStatus.Submitted, statuses[second]);
+        Assert.Equal(
+            (SubmissionStatus.Approved, SubmissionStatus.Withdrawn, SubmissionStatus.Rejected, SubmissionStatus.Approved),
+            (statuses[first], statuses[withdrawn], statuses[rejected], statuses[newest]));
+        Assert.Equal(VerificationDecision.NeedMoreInfo, (await db.Verifications.AsNoTracking().SingleAsync()).Decision);
     }
 
     // W05, contract §3.6 · approved first, matched later.

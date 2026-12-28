@@ -583,8 +583,9 @@ public sealed partial class WorkTransactionService(
     }
 
     /// <summary>
-    /// Every code MATCHED: a SUBMITTED or VERIFIED Work becomes DONE. For a SUBMITTED Work, Core has confirmed the open
-    /// submissions its codes point to, so they are APPROVED too; a newer submission no code points to is left alone.
+    /// Every code MATCHED: a SUBMITTED or VERIFIED Work becomes DONE. For a SUBMITTED Work, Core decides instead of the
+    /// manager, so every submission still open is APPROVED too, whether or not a code points to it: nobody can decide a
+    /// submission of a DONE Work any more.
     /// </summary>
     private async Task CompleteIfAllMatchedAsync(Work work, CancellationToken ct)
     {
@@ -604,8 +605,8 @@ public sealed partial class WorkTransactionService(
         }
 
         var codes = await db.WorkTransactions.Where(w => w.WorkId == work.Id)
-            .Select(w => new { w.Status, w.SubmissionId }).ToListAsync(ct);
-        if (codes.Count == 0 || codes.Any(c => c.Status != WorkTransactionStatus.Matched))
+            .Select(w => w.Status).ToListAsync(ct);
+        if (codes.Count == 0 || codes.Any(status => status != WorkTransactionStatus.Matched))
         {
             return;
         }
@@ -613,8 +614,7 @@ public sealed partial class WorkTransactionService(
         var now = time.GetUtcNow();
         if (work.Status == WorkStatus.Submitted)
         {
-            var submissionIds = codes.Select(c => c.SubmissionId).OfType<Guid>().Distinct().ToList();
-            foreach (var submission in await db.ResultSubmissions.Where(s => submissionIds.Contains(s.Id)).ToListAsync(ct))
+            foreach (var submission in await db.ResultSubmissions.Where(s => s.WorkId == work.Id).ToListAsync(ct))
             {
                 if (SubmissionStateMachine.TryGetNextStatus(submission.Status, SubmissionAction.Approve, out var approved))
                 {

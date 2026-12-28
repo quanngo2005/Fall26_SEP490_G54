@@ -59,8 +59,9 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    khác mã trên một Work vẫn là 800 triệu.
 4. Mã mới gắn `submission_id` là bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) mới nhất của Work. Nộp sau khi gửi mã thì các mã chưa gắn được gắn vào
    bản nộp đó.
-5. Khi mọi mã đều `MATCHED` và Work đang `SUBMITTED`: Work sang `DONE`, các bản nộp đang mở được mã đó trỏ tới sang `APPROVED`. Bản nộp mới hơn không được mã nào trỏ tới thì
-   giữ nguyên. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
+5. Khi mọi mã đều `MATCHED` và Work đang `SUBMITTED`: Work sang `DONE`, mọi bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) của Work sang
+   `APPROVED`, kể cả bản không mã nào trỏ tới (người dùng chốt "Tự duyệt theo Core", 28/12/2026). Bản đã `REJECTED` hoặc `WITHDRAWN` giữ nguyên.
+   Ví dụ: nộp bản 1 và gửi mã, bị yêu cầu bổ sung, nộp bản 2, file về khớp đủ thì cả hai bản `APPROVED`. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
    (chưa `APPROVED`).
 6. DM duyệt trước, mã khớp đủ sau: Work `VERIFIED` cũng sang `DONE`. Lúc DM duyệt mà mọi mã đã `MATCHED` thì Work sang `DONE` ngay.
 7. **Work `REJECTED` có mã khớp Core** (người dùng chọn A, 28/12/2026): ghi KPI như thường, không vào hàng kiểm tra. Work giữ `REJECTED` kể cả khi
