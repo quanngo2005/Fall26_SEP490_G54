@@ -13,6 +13,18 @@ public partial class RiskEvent
     /// <summary>Penalty the recorder entered, always positive. Null: the penalty follows the severity.</summary>
     public decimal? PenaltyPoints { get; set; }
 
+    /// <summary>When the violation was confirmed; null while it is not, and on events confirmed before this was recorded.</summary>
+    public DateTimeOffset? ConfirmedAt { get; set; }
+
+    /// <summary>The employee who confirmed it; null on <c>LEGACY</c> events, whose confirmer was never recorded.</summary>
+    public Guid? ConfirmedBy { get; set; }
+
+    /// <summary>Penalty fixed at confirmation, so a later configuration change never rewrites it (P5Y-03).</summary>
+    public decimal? ConfirmedPenalty { get; set; }
+
+    /// <summary>Where <see cref="ConfirmedPenalty"/> came from: <c>EVENT</c>, <c>PARAM:&lt;key&gt;@&lt;version&gt;</c>, <c>DEFAULT:&lt;key&gt;</c> or <c>LEGACY</c>.</summary>
+    public string? PenaltySource { get; set; }
+
     /// <summary>The work the event is linked to, if any.</summary>
     public Guid? WorkId { get; set; }
 
@@ -29,6 +41,8 @@ public partial class RiskEvent
     public virtual Work? Work { get; set; }
 
     public virtual Employee? ReversedByEmployee { get; set; }
+
+    public virtual Employee? ConfirmedByEmployee { get; set; }
 
     public Guid EmployeeId { get; set; }
 

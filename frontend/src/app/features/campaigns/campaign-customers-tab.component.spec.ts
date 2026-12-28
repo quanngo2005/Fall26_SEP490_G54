@@ -15,12 +15,14 @@ const customer = (over: Partial<CampaignCustomer>): CampaignCustomer => ({
   assigneeEmployeeId: 'e1',
   assigneeEmployeeName: 'Lê Thị Thảo',
   contactStatus: 'CALLED',
-  resultText: 'Không nghe máy 2 lần',
+  callAnswered: false,
   missedCallCount: 2,
   appointmentAt: null,
   metAt: null,
   closedWorkTypeId: null,
   closedWorkTypeName: null,
+  lostReason: null,
+  lostNote: null,
   workId: 'w1',
   workStatus: 'IN_PROGRESS',
   updatedAt: '2026-11-23T10:00:00Z',
@@ -35,10 +37,16 @@ const list: CampaignCustomerList = {
         id: 'k2',
         customerName: 'Phạm Văn E',
         contactStatus: 'CLOSED',
-        resultText: 'Đã chốt được sản phẩm Tiền gửi 12 tháng',
+        closedWorkTypeName: 'Tiền gửi 12 tháng',
         workStatus: 'REJECTED',
       }),
-      customer({ id: 'k3', assigneeEmployeeId: null, assigneeEmployeeName: null }),
+      customer({
+        id: 'k3',
+        customerCif: null,
+        assigneeEmployeeId: null,
+        assigneeEmployeeName: null,
+      }),
+      customer({ id: 'k4', contactStatus: 'LOST', lostReason: 'REFUSED', workStatus: 'CANCELLED' }),
     ],
     totalCount: 48,
     page: 1,
@@ -47,14 +55,30 @@ const list: CampaignCustomerList = {
   summary: {
     total: 48,
     unassigned: 6,
-    byStatus: [{ status: 'CLOSED', count: 9 }],
+    byStatus: [
+      { status: 'CLOSED', count: 9 },
+      { status: 'LOST', count: 5 },
+    ],
+    byLostReason: [
+      { status: 'REFUSED', count: 3 },
+      { status: 'OTHER', count: 2 },
+    ],
     byAssignee: [
       {
         employeeId: 'e1',
         employeeCode: 'NV0231',
         employeeName: 'Lê Thị Thảo',
         assigned: 12,
+        handled: 9,
         closed: 4,
+      },
+      {
+        employeeId: 'e2',
+        employeeCode: 'NV0232',
+        employeeName: 'Trần Văn Nam',
+        assigned: 10,
+        handled: 2,
+        closed: 0,
       },
     ],
   },
@@ -98,13 +122,44 @@ describe('CampaignCustomersTabComponent', () => {
     TestBed.inject(I18nService).setLanguage('vi');
   });
 
-  it('shows conversion with units and progress per employee', async () => {
+  it('shows the reasons of unsuccessful customers and progress per employee', async () => {
     const { root } = await open();
 
-    expect(root.querySelector('.summary-grid')?.textContent).toContain('9/48');
-    expect(root.querySelector('.summary-grid')?.textContent).toContain('(19%)');
-    expect(root.textContent).toContain('4/12 đã chốt (33%)');
+    const reasons = root.querySelector('.summary-grid article:last-child')!;
+    expect(reasons.textContent).toContain('Lý do không thành công · 5 khách');
+    expect(
+      [...reasons.querySelectorAll('li strong')].map((item) => item.textContent?.trim()),
+    ).toEqual(['3', '0', '0', '0', '2']);
+    expect(root.textContent).toContain('9/12 khách · 75%');
     expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the reasons when no customer is unsuccessful', async () => {
+    api.list.and.returnValue(of({ ...list, summary: { ...list.summary, byStatus: [] } }));
+    const { root } = await open();
+
+    expect(root.querySelectorAll('.summary-grid article').length).toBe(2);
+  });
+
+  it('puts the lowest progress first and filters the list by employee name', async () => {
+    const { fixture, root } = await open();
+
+    const names = root.querySelectorAll<HTMLButtonElement>('.link-button');
+    expect([...names].map((name) => name.textContent?.trim())).toEqual([
+      'Trần Văn Nam',
+      'Lê Thị Thảo',
+    ]);
+
+    names[0].click();
+    fixture.detectChanges();
+    expect(api.list.calls.mostRecent().args[1]).toEqual(
+      jasmine.objectContaining({ assigneeId: 'e2', page: 1 }),
+    );
+    expect(root.querySelector('.filter-chip')?.textContent).toContain('Đang lọc: Trần Văn Nam');
+
+    root.querySelector<HTMLButtonElement>('.filter-chip button')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.filter-chip')).toBeNull();
   });
 
   it('locks the assignee of a closed row and labels unassigned ones', async () => {
@@ -114,7 +169,16 @@ describe('CampaignCustomersTabComponent', () => {
     expect(rows[1].querySelector('select')).toBeNull();
     expect(rows[1].textContent).toContain('Lê Thị Thảo');
     expect(rows[1].textContent).toContain('Kết quả bị từ chối');
+    expect(rows[3].querySelector('select')).toBeNull();
+    expect(rows[3].textContent).toContain('Không thành công');
     expect(rows[2].querySelector('select option')?.textContent).toContain('Chưa phân bổ');
+  });
+
+  it('labels a customer without a CIF', async () => {
+    const { root } = await open();
+
+    const cells = [...root.querySelectorAll('tbody tr td.mono:first-child')];
+    expect(cells.filter((td) => td.textContent?.includes('Chưa có CIF')).length).toBe(1);
   });
 
   it('reassigns a customer from the inline select', async () => {
@@ -141,6 +205,19 @@ describe('CampaignCustomersTabComponent', () => {
     buttons.forEach((button) => expect(button.disabled).toBe(true));
     expect(root.textContent).toContain('không thể thay đổi danh sách');
     expect(root.querySelector('tbody select')).toBeNull();
+  });
+
+  it('lets a plan import customers but not allocate them before approval', async () => {
+    const { root } = await open('PLANNED');
+
+    const [template, importButton, allocate] =
+      root.querySelectorAll<HTMLButtonElement>('.toolbar-actions button');
+    expect(template.disabled || importButton.disabled).toBeFalse();
+    expect(allocate.disabled).toBeTrue();
+    expect(root.querySelector('tbody select')).toBeNull();
+    expect(root.querySelector('.allocate-later')?.textContent).toContain(
+      'Chia khách sau khi kế hoạch được duyệt',
+    );
   });
 
   it('hides the toolbar from someone who cannot manage the campaign', async () => {

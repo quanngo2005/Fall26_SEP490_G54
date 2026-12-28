@@ -1,5 +1,6 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Verification;
 using G54.BLL.Services;
@@ -113,6 +114,9 @@ public sealed class VerificationServiceTests
             Status = SubmissionStatus.Submitted,
             SubmittedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow,
+
+            // KPI-CALC F2 (P3R-01): evidenced on the business day the case approves on.
+            EvidenceDate = TimeProvider.System.GetBusinessToday(),
         };
         context.ResultSubmissions.Add(submission);
 

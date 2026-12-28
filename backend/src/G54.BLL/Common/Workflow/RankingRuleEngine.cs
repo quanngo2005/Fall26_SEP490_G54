@@ -29,7 +29,11 @@ public sealed record RankingSubjectOutput(
     bool CoachingFlag,
     string? WarningLabel,
     IReadOnlyList<string> MatchedRules,
-    IReadOnlyList<string> Explanation);
+    IReadOnlyList<string> Explanation,
+    string? CapTier = null);
+
+/// <summary>One employee to place in the official order: the score used for ranking and the tier that is final so far.</summary>
+public sealed record RankCandidate(RankingSubjectInput Input, decimal? EffectiveScore, string? Tier);
 
 /// <summary>
 /// Executes a <see cref="RankingPolicyDefinitionDto"/> (formula + ordered tiers + tier criteria + visual IF/AND/OR
@@ -39,6 +43,9 @@ public static class RankingRuleEngine
 {
     public const int MaxConditionNestingDepth = 3;
     public const int MaxRulesCount = 50;
+
+    private static readonly string[] TotalFirst = ["EFFECTIVE_SCORE_DESC", "TOTAL_SCORE_DESC"];
+    private static readonly string[] DefaultGroupOrder = ["BUSINESS_SCORE_DESC", "SERVICE_QUALITY_SCORE_DESC", "OPERATIONS_SCORE_DESC"];
 
     public static RankingPolicyDefinitionDto DefaultDefinition() => new(
         ScoreFormula: "TotalScore",
@@ -201,7 +208,7 @@ public static class RankingRuleEngine
                 continue;
             }
 
-            var activeRisks = (subject.RiskEvents ?? []).Where(r => r.Status != RiskEventStatus.Dismissed).ToList();
+            var activeRisks = (subject.RiskEvents ?? []).Where(RiskEventRules.IsCounted).ToList();
             var criticalCount = activeRisks.Count(r => r.Severity == RiskEventSeverity.Critical);
             var highCount = activeRisks.Count(r => r.Severity >= RiskEventSeverity.High);
             var vars = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
@@ -231,15 +238,15 @@ public static class RankingRuleEngine
                 HighOrAboveRiskCount = highCount,
             };
 
-            if (Math.Round(subject.TotalScore.Value, 2) != effective)
+            if (Math.Round(subject.TotalScore.Value, RankingFormulaEvaluator.ScoreDecimals, MidpointRounding.AwayFromZero) != effective)
             {
-                state.Explanation.Add($"Công thức điểm xét hạng: {subject.TotalScore.Value:0.##} → {effective:0.##} ({policy.ScoreFormula})");
+                state.Explanation.Add($"Công thức điểm xét hạng: {subject.TotalScore.Value:0.####} → {effective:0.####} ({policy.ScoreFormula})");
             }
 
             var baseTier = orderedTiers.FirstOrDefault(t => effective >= t.MinScore) ?? orderedTiers[^1];
             state.BaseTier = baseTier.TierCode;
             state.CurrentTierIndex = tierIndexByCode[baseTier.TierCode];
-            state.Explanation.Add($"Điểm xét hạng {effective:0.##} đạt ngưỡng hạng gốc {baseTier.TierCode} (≥ {baseTier.MinScore:0.##})");
+            state.Explanation.Add($"Điểm xét hạng {effective:0.####} đạt ngưỡng hạng gốc {baseTier.TierCode} (≥ {baseTier.MinScore:0.##})");
 
             if (tierCriteria is { Count: > 0 })
             {
@@ -264,30 +271,34 @@ public static class RankingRuleEngine
             states.Add(state);
         }
 
-        // Sort scorable subjects using configurable tie-breakers
+        // Position by score, which the quota and percentile rules read. The official rank comes after them, by final tier.
         var scoredStates = states.Where(s => s.EffectiveScore.HasValue).ToList();
-        scoredStates.Sort((a, b) => CompareByTieBreakers(a, b, policy.TieBreakers));
+        var tieBreakers = ScoreOrder(policy.TieBreakers);
+        var positions = AssignRanks(
+            scoredStates.Select(s => new RankCandidate(s.Input, s.EffectiveScore, null)),
+            (a, b) => CompareByScore(a, b, tieBreakers));
 
         var groupSize = scoredStates.Count;
-        for (var i = 0; i < groupSize; i++)
+        foreach (var s in scoredStates)
         {
-            var s = scoredStates[i];
-            s.Rank = i + 1;
-            s.Percentile = Math.Round((i + 1) * 100m / groupSize, 2);
+            s.Rank = positions[s.Input.EmployeeId];
+            s.Percentile = Math.Round(s.Rank.Value * 100m / groupSize, 2);
             s.GroupSize = groupSize;
         }
 
         // Execute visual automation rules
         foreach (var rule in (policy.Rules ?? []).Where(r => r.Enabled))
         {
-            foreach (var state in scoredStates.Where(s => !s.Stopped))
+            // M8 (P5Y-05): a matching CAP_MAX_TIER always holds, even after a rule that stopped the others.
+            var capsOnly = rule with { Actions = rule.Actions.Where(a => a.Type == "CAP_MAX_TIER").ToList() };
+            foreach (var state in scoredStates.Where(s => !s.Stopped || capsOnly.Actions.Count > 0))
             {
                 if (!MatchesGroup(state, orderedTiers, rule.Conditions))
                 {
                     continue;
                 }
 
-                var appliedAny = ApplyActions(state, rule, orderedTiers, tierIndexByCode);
+                var appliedAny = ApplyActions(state, state.Stopped ? capsOnly : rule, orderedTiers, tierIndexByCode);
                 if (appliedAny)
                 {
                     state.MatchedRules.Add(rule.Name);
@@ -300,6 +311,12 @@ public static class RankingRuleEngine
             }
         }
 
+        var tierOrder = orderedTiers.Select(t => t.TierCode).ToList();
+        var officialRanks = OfficialRanks(
+            scoredStates.Select(s => new RankCandidate(s.Input, s.EffectiveScore, tierOrder[s.CurrentTierIndex])),
+            tierOrder,
+            policy.TieBreakers);
+
         var outputs = new Dictionary<Guid, RankingSubjectOutput>(states.Count);
         foreach (var state in states)
         {
@@ -309,21 +326,72 @@ public static class RankingRuleEngine
                 state.Explanation.Add($"Gợi ý cuối cùng: {finalTier}{(state.CoachingFlag ? " · Kèm cặp" : string.Empty)}");
             }
 
+            int? rank = officialRanks.TryGetValue(state.Input.EmployeeId, out var official) ? official : null;
             outputs[state.Input.EmployeeId] = new RankingSubjectOutput(
                 state.Input.EmployeeId,
                 state.EffectiveScore,
-                state.Rank,
-                state.Percentile,
+                rank,
+                rank is { } r ? Math.Round(r * 100m / groupSize, 2) : null,
                 state.BaseTier,
                 finalTier,
                 state.CoachingFlag,
                 state.WarningLabel,
                 state.MatchedRules,
-                state.Explanation);
+                state.Explanation,
+                state.CapIndex is { } capIndex ? tierOrder[capIndex] : null);
         }
 
         return outputs;
     }
+
+    /// <summary>
+    /// The official rank: by final tier, then by total score, then by the configured group order (P5A-03, P5D-03). Employees
+    /// equal on everything share a rank and the next one is skipped (1-2-2-4). Without a score or a tier there is no rank.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, int> OfficialRanks(
+        IEnumerable<RankCandidate> candidates,
+        IReadOnlyList<string> tierOrder,
+        IReadOnlyList<string>? tieBreakers)
+    {
+        var tierIndex = tierOrder.Select((code, index) => (code, index))
+            .ToDictionary(t => t.code, t => t.index, StringComparer.OrdinalIgnoreCase);
+        var order = ScoreOrder(tieBreakers);
+        return AssignRanks(
+            candidates.Where(c => c.EffectiveScore.HasValue && c.Tier is not null),
+            (a, b) =>
+            {
+                var byTier = tierIndex.GetValueOrDefault(a.Tier!, int.MaxValue).CompareTo(tierIndex.GetValueOrDefault(b.Tier!, int.MaxValue));
+                return byTier != 0 ? byTier : CompareByScore(a, b, order);
+            });
+    }
+
+    private static Dictionary<Guid, int> AssignRanks(IEnumerable<RankCandidate> candidates, Comparison<RankCandidate> compare)
+    {
+        var sorted = candidates.ToList();
+        sorted.Sort(compare);
+        var ranks = new Dictionary<Guid, int>(sorted.Count);
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            ranks[sorted[i].Input.EmployeeId] = i > 0 && compare(sorted[i - 1], sorted[i]) == 0
+                ? ranks[sorted[i - 1].Input.EmployeeId]
+                : i + 1;
+        }
+
+        return ranks;
+    }
+
+    /// <summary>
+    /// The total always comes first, then the configured order, then business, service quality and compliance. The employee
+    /// code never decides a rank: it only keeps the display stable.
+    /// </summary>
+    private static List<string> ScoreOrder(IReadOnlyList<string>? tieBreakers) =>
+    [
+        .. TotalFirst
+            .Concat(tieBreakers ?? [])
+            .Concat(DefaultGroupOrder)
+            .Where(field => field != "EMPLOYEE_CODE_ASC")
+            .Distinct(),
+    ];
 
     private static bool ApplyActions(
         SubjectWorkingState state,
@@ -338,17 +406,23 @@ public static class RankingRuleEngine
             switch (action.Type)
             {
                 case "CAP_MAX_TIER":
-                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var capIdx) && capIdx > state.CurrentTierIndex)
+                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var capIdx))
                     {
-                        state.CurrentTierIndex = capIdx;
-                        state.Explanation.Add(action.Message ?? $"Rule [{rule.Name}]: Hạ trần tối đa xuống hạng {orderedTiers[capIdx].TierCode}");
-                        touched = true;
+                        // The strictest cap is remembered, so no later rule can lift the tier back above it (P5Y-05).
+                        state.CapIndex = Math.Max(state.CapIndex ?? 0, capIdx);
+                        if (capIdx > state.CurrentTierIndex)
+                        {
+                            state.CurrentTierIndex = capIdx;
+                            state.Explanation.Add(action.Message ?? $"Rule [{rule.Name}]: Hạ trần tối đa xuống hạng {orderedTiers[capIdx].TierCode}");
+                            touched = true;
+                        }
                     }
 
                     break;
 
                 case "SET_MIN_TIER":
-                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var floorIdx) && floorIdx < state.CurrentTierIndex)
+                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var floorIdx)
+                        && (floorIdx = state.WithinCap(floorIdx)) < state.CurrentTierIndex)
                     {
                         state.CurrentTierIndex = floorIdx;
                         state.Explanation.Add(action.Message ?? $"Rule [{rule.Name}]: Nâng tối thiểu lên hạng {orderedTiers[floorIdx].TierCode}");
@@ -358,7 +432,8 @@ public static class RankingRuleEngine
                     break;
 
                 case "SET_EXACT_TIER":
-                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var exactIdx) && exactIdx != state.CurrentTierIndex)
+                    if (action.TierCode is not null && tierIndexByCode.TryGetValue(action.TierCode, out var exactIdx)
+                        && (exactIdx = state.WithinCap(exactIdx)) != state.CurrentTierIndex)
                     {
                         state.CurrentTierIndex = exactIdx;
                         state.Explanation.Add(action.Message ?? $"Rule [{rule.Name}]: Gán trực tiếp hạng {orderedTiers[exactIdx].TierCode}");
@@ -384,7 +459,7 @@ public static class RankingRuleEngine
                 case "PROMOTE_STEPS":
                     {
                         var steps = Math.Max(1, (int)(action.NumericValue ?? 1m));
-                        var nextIdx = Math.Max(0, state.CurrentTierIndex - steps);
+                        var nextIdx = state.WithinCap(Math.Max(0, state.CurrentTierIndex - steps));
                         if (nextIdx != beforeIdx)
                         {
                             state.CurrentTierIndex = nextIdx;
@@ -548,9 +623,9 @@ public static class RankingRuleEngine
         return values.Count > 0 ? values.Min() : input.TotalScore;
     }
 
-    private static int CompareByTieBreakers(SubjectWorkingState a, SubjectWorkingState b, IReadOnlyList<string>? tieBreakers)
+    private static int CompareByScore(RankCandidate a, RankCandidate b, List<string> order)
     {
-        foreach (var field in tieBreakers ?? RankingRuleCatalog.TieBreakerFields)
+        foreach (var field in order)
         {
             var cmp = field switch
             {
@@ -561,7 +636,6 @@ public static class RankingRuleEngine
                 "OPERATIONS_SCORE_DESC" => Nullable.Compare(b.Input.OperationsScore, a.Input.OperationsScore),
                 "QUALITATIVE_SCORE_DESC" => Nullable.Compare(b.Input.QualitativeScore, a.Input.QualitativeScore),
                 "RISK_PENALTY_ASC" => a.Input.RiskPenalty.CompareTo(b.Input.RiskPenalty),
-                "EMPLOYEE_CODE_ASC" => string.Compare(a.Input.EmployeeCode, b.Input.EmployeeCode, StringComparison.OrdinalIgnoreCase),
                 _ => 0,
             };
             if (cmp != 0)
@@ -570,7 +644,7 @@ public static class RankingRuleEngine
             }
         }
 
-        return string.Compare(a.Input.EmployeeCode, b.Input.EmployeeCode, StringComparison.OrdinalIgnoreCase);
+        return 0;
     }
 
     private static bool MeetsTierCriteria(string tierCode, IReadOnlyList<TierCriterionRule> criteria, TierMetrics metrics) =>
@@ -715,6 +789,12 @@ public static class RankingRuleEngine
         public decimal? EffectiveScore { get; set; }
         public string? BaseTier { get; set; }
         public int CurrentTierIndex { get; set; }
+
+        /// <summary>The strictest mandatory cap applied so far.</summary>
+        public int? CapIndex { get; set; }
+
+        public int WithinCap(int tierIndex) => Math.Max(tierIndex, CapIndex ?? 0);
+
         public int? Rank { get; set; }
         public decimal? Percentile { get; set; }
         public int GroupSize { get; set; }

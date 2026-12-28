@@ -148,7 +148,7 @@ describe('RiskEventCreateModalComponent', () => {
     expect(body).toContain('Vui lòng nhập mô tả');
   });
 
-  it('refuses a penalty that is zero or too large, and a violation date in the future', () => {
+  it('refuses a penalty that is zero or too large', () => {
     const fixture = open();
     fill(fixture);
     set(fixture, '#risk-penalty', '0');
@@ -159,13 +159,41 @@ describe('RiskEventCreateModalComponent', () => {
     submitButton(fixture).click();
     fixture.detectChanges();
     expect(text(fixture)).toContain('không quá 100');
+    http.expectNone(`${api}/risk-events`);
+  });
 
-    set(fixture, '#risk-penalty', '3');
+  it('accepts a violation date after the browser date, since the API checks it on the business date', () => {
+    // The API runs on its own business date (18/01/2027 in the demo), which can be after the browser's today.
+    const fixture = open();
+    const results: { code: string; uploadFailed: boolean }[] = [];
+    fixture.componentInstance.created.subscribe((r) => results.push(r));
+    fill(fixture);
+    expect(el<HTMLInputElement>(fixture, '#risk-date').hasAttribute('max')).toBeFalse();
+    set(fixture, '#risk-date', '2999-01-18');
+
+    submitButton(fixture).click();
+    const request = http.expectOne(`${api}/risk-events`);
+    expect(request.request.body.occurredAt).toBe('2999-01-18T00:00:00+07:00');
+    request.flush(envelope({ id: 'r2', code: 'RSK-0047' }));
+    expect(results).toEqual([{ code: 'RSK-0047', uploadFailed: false }]);
+  });
+
+  it('shows the API refusal of a date after the business date word for word', () => {
+    const fixture = open();
+    fill(fixture);
     set(fixture, '#risk-date', '2999-01-01');
     submitButton(fixture).click();
+    http.expectOne(`${api}/risk-events`).flush(
+      {
+        errorCode: 'VALIDATION_ERROR',
+        message: 'Dữ liệu không hợp lệ.',
+        errors: ['Thời điểm xảy ra (occurredAt) không được ở tương lai.'],
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
     fixture.detectChanges();
-    expect(text(fixture)).toContain('không được ở tương lai');
-    http.expectNone(`${api}/risk-events`);
+    expect(text(fixture)).toContain('Thời điểm xảy ra (occurredAt) không được ở tương lai.');
+    expect(submitButton(fixture).disabled).toBeFalse();
   });
 
   it('records the event in one step with the chosen severity, then reports the code', () => {

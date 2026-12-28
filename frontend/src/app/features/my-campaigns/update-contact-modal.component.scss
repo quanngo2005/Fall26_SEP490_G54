@@ -39,8 +39,51 @@ fieldset.field {
   background: #fffbeb;
   color: #b45309;
 }
-.check-row {
+.field .check-row,
+.field .option {
+  color: #334155;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
+}
+.status-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.status-groups > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.reasons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.group-label {
+  font-size: 13px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 7px 9px;
+}
+.option.selected {
+  border-color: #002b49;
+  background: #f0f6fa;
+}
+@media (max-width: 480px) {
+  .status-groups,
+  .reasons {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

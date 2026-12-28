@@ -20,8 +20,8 @@ public sealed class UpdateEmployeeDto
     [StringLength(30, ErrorMessage = "Số điện thoại không vượt quá 30 ký tự.")]
     public string? Phone { get; set; }
 
-    [Required(ErrorMessage = "Phòng ban (DepartmentId) là bắt buộc.")]
-    public Guid DepartmentId { get; set; }
+    /// <summary>Destination of a scheduled transfer. Null leaves the department unchanged.</summary>
+    public Guid? DepartmentId { get; set; }
 
     [Required(ErrorMessage = "Vị trí công việc (JobPositionId) là bắt buộc.")]
     public Guid JobPositionId { get; set; }

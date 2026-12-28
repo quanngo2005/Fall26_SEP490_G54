@@ -391,26 +391,14 @@
                               <app-pace-bar
                                 [progressPercent]="kpi.progress.achievedPercent"
                                 [expectedPacePercent]="kpi.progress.expectedPacePercent"
-                                [gapPercent]="
-                                  kpi.progress.achievedPercent - kpi.progress.expectedPacePercent
-                                "
+                                [status]="kpi.progress.paceStatus"
                               />
                             </td>
                             <td class="num num-col">{{number(missing(kpi), kpi.unit)}}</td>
                             <td>
-                              @switch (kpi.progress.paceStatus) {
-                                @case ('ACHIEVED') {
-                                  <span class="chip chip-success">{{localization.targetEmp.paceAchieved}}</span>
-                                }
-                                @case ('ON_PACE') {
-                                  <span class="chip chip-success">{{localization.targetEmp.paceOnPace}}</span>
-                                }
-                                @case ('SLOW') {
-                                  <span class="chip chip-warning">{{localization.targetEmp.paceSlow}}</span>
-                                }
-                                @case ('AT_RISK') {
-                                  <span class="chip chip-danger">{{localization.targetEmp.paceAtRisk}}</span>
-                                }
+                              <app-status-badge [tone]="statusTone[kpi.progress.paceStatus]">{{localization.salesDashboard.status[kpi.progress.paceStatus]}}</app-status-badge>
+                              @if (kpi.progress.statusReason; as reason) {
+                                <small class="muted">{{localization.salesDashboard.statusReason[reason]}}</small>
                               }
                               <span class="muted">›</span>
                             </td>

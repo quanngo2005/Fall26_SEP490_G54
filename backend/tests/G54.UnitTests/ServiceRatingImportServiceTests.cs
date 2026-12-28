@@ -1,7 +1,9 @@
 using ClosedXML.Excel;
 using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Import.Reading;
+using G54.BLL.Dtos.TransactionImport;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -109,6 +111,41 @@ public sealed class ServiceRatingImportServiceTests
         var rating = Assert.Single((await f.Service.ListRatingsAsync(result.Id, 1, 20)).Items);
         Assert.Equal(("GD1", "E001", new DateOnly(2026, 10, 6), 5, "Nhiệt tình"), (rating.TransactionCode, rating.EmployeeCode, rating.RatingDate, rating.Score, rating.CustomerComment));
         Assert.Equal(ImportFileType.ServiceRating, (await f.Db.ImportBatches.SingleAsync()).FileType);
+    }
+
+    [Fact] // P6Z-01 (S2)
+    public async Task Import_KeepsTheConfirmedCoverageOnlyWhenNoRowWasRejected()
+    {
+        var f = Create();
+        var department = new Department { Id = Guid.NewGuid(), Code = "COVER", Name = "Cover" };
+        f.Db.Add(department);
+        await f.Db.SaveChangesAsync();
+        var coverage = new ImportCoverageDto(new DateOnly(2026, 10, 6), department.Id);
+
+        f.Db.Add(new Department { Id = Guid.NewGuid(), Code = "CLOSED", Name = "Closed", Status = RecordStatus.Inactive });
+        await f.Db.SaveChangesAsync();
+        var units = await f.Service.ListDepartmentsAsync();
+        Assert.Contains(units, d => d.Id == department.Id);
+        Assert.DoesNotContain(units, d => d.Code == "CLOSED");
+
+        using var bad = Workbook(Row("GD1", 5), Row("GD2", 6));
+        Assert.Null((await f.Service.ImportAsync("a.xlsx", bad, Guid.NewGuid(), coverage)).DataCompleteThrough);
+
+        using var good = Workbook(Row("GD1", 5), Row("GD2", 4));
+        var result = await f.Service.ImportAsync("b.xlsx", good, Guid.NewGuid(), coverage);
+        Assert.Equal((coverage.DataCompleteThrough, department.Id), (result.DataCompleteThrough, result.CoveredDepartmentId));
+
+        // Nothing to report is a valid answer only when it is confirmed.
+        using var empty = Workbook();
+        Assert.Equal((0, (DateOnly?)coverage.DataCompleteThrough), (await f.Service.ImportAsync("c.xlsx", empty, Guid.NewGuid(), coverage) is var none ? none.TotalRows : -1, none.DataCompleteThrough));
+        using var unconfirmed = Workbook();
+        await Assert.ThrowsAsync<AppException>(() => f.Service.ImportAsync("d.xlsx", unconfirmed, Guid.NewGuid()));
+
+        using var today = Workbook(Row("GD9", 5));
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.ImportAsync("e.xlsx", today, Guid.NewGuid(),
+            coverage with { DataCompleteThrough = TimeProvider.System.GetBusinessToday() }));
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.ImportAsync("f.xlsx", today, Guid.NewGuid(),
+            coverage with { DepartmentId = Guid.NewGuid() }));
     }
 
     [Fact]

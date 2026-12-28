@@ -9,6 +9,7 @@ using Npgsql;
 
 namespace G54.UnitTests;
 
+[Trait("CiPart", "Seed")]
 public sealed class WorkTypeMultiplierPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private sealed class FixedTime : TimeProvider

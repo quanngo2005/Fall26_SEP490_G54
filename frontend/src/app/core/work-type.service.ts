@@ -13,6 +13,7 @@ import {
   WorkTypeDetail,
   WorkTypeFilter,
   WorkTypeStatus,
+  WorkTypeSummary,
 } from './work-type.models';
 
 @Injectable({ providedIn: 'root' })
@@ -24,6 +25,14 @@ export class WorkTypeService {
   list(filter: WorkTypeFilter = {}): Observable<PagedResult<WorkTypeDetail>> {
     return this.http
       .get<ApiResponse<PagedResult<WorkTypeDetail>>>(this.url, { params: this.params(filter) })
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  summary(status?: WorkTypeStatus | ''): Observable<WorkTypeSummary> {
+    let params = new HttpParams();
+    if (status) params = params.set('status', status);
+    return this.http
+      .get<ApiResponse<WorkTypeSummary>>(`${this.url}/summary`, { params })
       .pipe(map((response) => this.unwrap(response)));
   }
 
@@ -116,8 +125,8 @@ export class WorkTypeService {
   assignPosition(positionId: string, workTypeId: string): Observable<JobPositionDetail> {
     return this.http
       .post<ApiResponse<JobPositionDetail>>(
-        `${this.jobPositionsUrl}/${encodeURIComponent(positionId)}/work-types`,
-        { workTypeId },
+        `${this.url}/${encodeURIComponent(workTypeId)}/positions/${encodeURIComponent(positionId)}`,
+        null,
       )
       .pipe(map((response) => this.unwrap(response)));
   }
@@ -125,7 +134,7 @@ export class WorkTypeService {
   unassignPosition(positionId: string, workTypeId: string): Observable<JobPositionDetail> {
     return this.http
       .delete<ApiResponse<JobPositionDetail>>(
-        `${this.jobPositionsUrl}/${encodeURIComponent(positionId)}/work-types/${encodeURIComponent(workTypeId)}`,
+        `${this.url}/${encodeURIComponent(workTypeId)}/positions/${encodeURIComponent(positionId)}`,
       )
       .pipe(map((response) => this.unwrap(response)));
   }

@@ -25,7 +25,9 @@ public sealed record DepartmentEvaluationGroupKpiDto(
     decimal? ChangeFromPreviousPercent,
     decimal? Weight = null,
     decimal? Score = null,
-    decimal? PreviousScore = null);
+    decimal? PreviousScore = null,
+    int UnattributedActualCount = 0,
+    string? BalanceStatus = null);
 
 public sealed record DepartmentEvaluationKpiGroupDto(
     string? Name,

@@ -32,12 +32,10 @@ can write; `evaluation-profile:approve` is granted to BRANCH_MANAGER (the Admin 
   (`version = max(version) + 1`) for the same job position. A new profile starts at version 1. `version` is
   never client-supplied and never changes on update.
 - A profile is **in use** (`isInUse = true`) once any performance evaluation references it.
-- Only one profile per `code` can be `ACTIVE`, and a job position cannot have two `ACTIVE` profiles whose
-  effective periods overlap. A period with `effectiveTo = null` is open-ended.
-- `ARCHIVED` profiles are not removed from profile selection by the evaluation engine (it picks by effective
-  period first, then `ACTIVE`); archiving only retires the profile from management.
-- The dashboard reads weights from the current profile, not from the weight snapshot taken at calculation
-  time. This is why items of an in-use profile are immutable.
+- Only one profile per `code` can be `ACTIVE`. A job position cannot have overlapping effective ranges among
+  `ACTIVE` profiles and previously approved `INACTIVE` profiles. These are the profiles eligible for scoring.
+  An `effectiveTo` date is inclusive. `effectiveTo = null` is open-ended.
+- An approved version keeps its tree, weights, job position and approval timestamp for historical scoring.
 - Scoring (see `PERFORMANCE_EVALUATION_CONTRACT.md`): a group scores as the weighted mean of its scored children,
   and the total is the weighted sum of the root groups.
 
@@ -56,8 +54,9 @@ Allowed transitions (`PATCH /{id}/status`):
 | `DRAFT` | `PENDING_APPROVAL`, `ARCHIVED` |
 | `PENDING_APPROVAL` | `ARCHIVED` (leaves otherwise only through approve / reject, below) |
 | `REJECTED` | `PENDING_APPROVAL`, `ARCHIVED` |
-| `ACTIVE` | `INACTIVE`, `ARCHIVED` |
-| `INACTIVE` | `ACTIVE`, `ARCHIVED` |
+| `ACTIVE` without approval evidence | `INACTIVE`, `ARCHIVED` |
+| `INACTIVE` without approval evidence | `ACTIVE`, `ARCHIVED` |
+| `ACTIVE` or `INACTIVE` with approval evidence | Supersession through approval of a new version only |
 | `ARCHIVED` | none (409 `CONFLICT`) |
 
 Any other transition, including a transition to `DRAFT` and `DRAFT / PENDING_APPROVAL / REJECTED -> ACTIVE`, is
@@ -67,19 +66,25 @@ Approval flow: the Admin submits a `DRAFT` or `REJECTED` profile with `PATCH /{i
 Branch Manager calls `POST /{id}/approve` (-> `ACTIVE`) or `POST /{id}/reject` (-> `REJECTED`, with a reason). Submitting
 needs the same complete tree as activation (at least one item, every sibling level totalling exactly `100`), otherwise
 400 `VALIDATION_ERROR`, and clears any earlier `rejectReason`. A `PENDING_APPROVAL` profile cannot be edited (`PUT`,
-item endpoints: 409 `CONFLICT`) so the approver sees what was submitted; a `REJECTED` profile can be edited and
-resubmitted. Only a previously approved profile (`INACTIVE`) is reactivated directly.
+item endpoints: 409 `CONFLICT`) so the approver sees what was submitted. A `REJECTED` profile can be edited and
+resubmitted.
 
 Activation (`-> ACTIVE`, by approval or from `INACTIVE`) requires:
 
 1. At least one item; the weights of the roots add up to exactly `100`, and so do the children of every group; every
    group has at least one child. Otherwise 400 `VALIDATION_ERROR`.
 2. The job position is `ACTIVE`, otherwise 400 `VALIDATION_ERROR`.
-3. After the profile's own earlier `ACTIVE` version is retired (see below), no other `ACTIVE` profile of the same
-   job position overlaps its effective period, otherwise 409 `CONFLICT`.
+3. The effective range cannot overlap any `LOCKED` or `CLOSED` period at any level, or a hard-lock watermark.
+   It cannot overlap an official result for the same job position. Official results include `FINAL`, disputed
+   results previously in `FINAL`, and results with published numbers.
+4. After supersession, no other scoring-eligible profile of the same job position can overlap the new range.
 
-When a profile is activated and another version with the same `code` is `ACTIVE`, that version is changed to
-`INACTIVE` in the same transaction. Its `effectiveTo` is **not** modified.
+Approval keeps the requested `effectiveFrom` and records the approval instant on the Vietnam business clock.
+Actuals in the effective range are eligible for scoring, including actuals dated before approval. When an earlier
+`ACTIVE` version of the same code is superseded, it becomes `INACTIVE`. A range extending into the new version
+is closed at the day before the new `effectiveFrom`. The portion being removed must be clear of locked or closed
+periods, hard-lock watermarks and official results linked to the old version. The range checks, retirement and
+activation use one serializable transaction.
 
 ## Endpoints
 
@@ -215,6 +220,12 @@ When the `code` already exists the request creates the next version; the `jobPos
 job position of the existing versions, otherwise 409 `CONFLICT`. A second profile for the same job position
 with the same `effectiveFrom` is 409 `CONFLICT`.
 
+For an existing code, omit `items` or send `[]` to inherit the tree, weights and order from the `ACTIVE` version,
+or from the latest non-archived version when there is no `ACTIVE` version. The copy gets new item IDs and is an
+unapproved `DRAFT`. Supplying a nonempty `items` tree creates the draft with that tree. For example, send
+`{ "code": "TELLER", "name": "Teller 2027", "jobPositionId": "5eed0000-0000-0000-0004-000000000001", "effectiveFrom": "2027-01-01" }`
+to start a draft from the existing `TELLER` tree.
+
 ### `PUT /evaluation-profiles/{id}`
 
 Body `UpdateEvaluationProfile`: same fields as create without `code` (code and version never change).
@@ -223,12 +234,13 @@ KPI of a leaf, the name of a group, case-insensitive): matches are updated in pl
 that are no longer sent are removed with everything beneath them, and new nodes get a new `id`. `data`: `EvaluationProfile`.
 
 - `ARCHIVED` or `PENDING_APPROVAL` profile: 409 `CONFLICT`.
-- Profile **in use**: only `name`, `description` and `effectiveTo` may differ. A body whose `jobPositionId`,
+- Approved profile: only `name` and `description` may differ. Send the stored dates, job position and item tree.
+  Direct changes to those fields return 409 `EVALUATION_PROFILE_IMMUTABLE`.
+- Unapproved profile **in use**: only `name`, `description` and `effectiveTo` may differ. A body whose `jobPositionId`,
   `effectiveFrom` or items differ from the stored profile is 409 `EVALUATION_PROFILE_IN_USE`; create a new
   version instead. Sending the unchanged values is accepted.
-- `ACTIVE` profile: the total weight must stay exactly `100` (400 `VALIDATION_ERROR`), the job position must be
-  `ACTIVE`, and the period must not overlap another `ACTIVE` profile of the same job position (409
-  `CONFLICT`).
+- Legacy `ACTIVE` profile without approval evidence: the total weight must stay exactly `100` (400 `VALIDATION_ERROR`).
+  A change to the position or dates must preserve non-overlapping scoring ranges for that job position (409 `CONFLICT`).
 - Renaming a group is not an in-place change: a group is matched by its name, so a body with a new name removes the
   old node (with everything beneath it) and adds a new one with a new `id`. Nothing may refer to the old `id`
   afterwards, which is why a profile **in use** rejects it (409 `EVALUATION_PROFILE_IN_USE`, above): a stored
@@ -260,11 +272,10 @@ sent to active Branch Managers. `200 ApiResponse` with `data`:
 
 ### `POST /evaluation-profiles/{id}/approve`
 
-No body. Activates a `PENDING_APPROVAL` profile with the activation rules and side effects of the Status section (the
-`ACTIVE` version of the same `code` becomes `INACTIVE` in the same transaction). 200 `ApiResponse` with a message and
-no data. 404 `NOT_FOUND` for an unknown id; 409 `CONFLICT` when the profile is not `PENDING_APPROVAL` or its period
-overlaps another `ACTIVE` profile of the job position; 400 `VALIDATION_ERROR` when the stored tree or the job position
-no longer qualifies (the profile stays `PENDING_APPROVAL`).
+No body. Activates a `PENDING_APPROVAL` profile using the rules in the Status section. Returns 200 `ApiResponse`
+with a message and no data. Returns 404 `NOT_FOUND` for an unknown id and 400 `VALIDATION_ERROR` when the tree
+or job position no longer qualifies. Status, overlap, lock and official-result conflicts return 409 with the
+applicable error code below. Failed approval keeps both versions unchanged.
 
 ### `POST /evaluation-profiles/{id}/reject`
 
@@ -274,8 +285,9 @@ no data. 404 `NOT_FOUND` for an unknown id; 409 `CONFLICT` when the profile is n
 
 ### `DELETE /evaluation-profiles/{id}`
 
-Soft delete: sets the status to `ARCHIVED` and keeps the rows. Deleting an `ARCHIVED` profile is a no-op and
-returns 200. 404 `NOT_FOUND` for an unknown id.
+Soft delete sets the status of an unapproved profile to `ARCHIVED` and keeps the rows. Deleting an `ARCHIVED`
+profile is a no-op and returns 200. Deleting an approved version returns 409 `EVALUATION_PROFILE_IMMUTABLE`.
+An unknown id returns 404 `NOT_FOUND`.
 
 ### Item endpoints
 
@@ -291,9 +303,8 @@ Manage one node (group or KPI leaf + weight) at a time. The node is identified b
 
 Rules for `POST`, `PUT` and `DELETE`:
 
-- Only a `DRAFT`, `REJECTED` or `INACTIVE` profile can be changed item by item. An `ACTIVE` profile is 409 `CONFLICT`: it
-  must keep the total weight at exactly `100`, so change its whole item list with `PUT /evaluation-profiles/{id}`.
-  An `ARCHIVED` or `PENDING_APPROVAL` profile is 409 `CONFLICT`.
+- Approved versions return 409 `EVALUATION_PROFILE_IMMUTABLE`. Unapproved profiles can be changed item by item
+  in `DRAFT`, `REJECTED` or `INACTIVE`. `ACTIVE`, `ARCHIVED` and `PENDING_APPROVAL` return 409 `CONFLICT`.
 - A profile that is **in use** is 409 `EVALUATION_PROFILE_IN_USE`; create a new version instead.
 - The total weight is not enforced by these endpoints (it can be below or above `100` while editing). It is
   enforced when the profile is activated, see the Status section.
@@ -305,13 +316,7 @@ Rules for `POST`, `PUT` and `DELETE`:
   already used by a sibling is 409 `CONFLICT` for `POST`, and for `PUT` when the `displayOrder` changes (a `PUT` that
   keeps the node's own `displayOrder` is not checked, so a stored duplicate does not block editing the weight).
 - Every successful change updates the profile's `updatedAt`.
-- Risk: two concurrent requests can leave the total weight temporarily different from `100` on a `DRAFT` or
-  `INACTIVE` profile; this is safe because activation checks the total again.
-- Risk: the check that a `displayOrder` is unique among siblings runs in code before the insert and the database has
-  no index for it (unlike the group name). Two concurrent requests can therefore store the same `displayOrder` under one
-  parent. Only the display order of those siblings is affected: weights and scores do not depend on it. A unique index
-  was not added because it cannot be deferred, so a `PUT` that swaps the `displayOrder` of two siblings would fail with
-  409 `CONFLICT`.
+- Individual edits and approval use serializable transactions. Concurrent conflicting writes return 409 `CONFLICT`.
 
 ## Errors
 
@@ -320,11 +325,11 @@ Rules for `POST`, `PUT` and `DELETE`:
 | 400 | `VALIDATION_ERROR` | invalid or missing fields, bad enum value, weights not totalling 100 on activation |
 | 401 / 403 | `UNAUTHORIZED` / `FORBIDDEN` | not signed in / missing permission |
 | 404 | `NOT_FOUND` | unknown profile, job position, KPI or tree node |
-| 409 | `CONFLICT` | duplicate `(code, version)` or `(jobPosition, effectiveFrom)`, overlapping active period, illegal transition, archived profile, job position mismatch for a new version, concurrent write |
+| 409 | `CONFLICT` | duplicate `(code, version)` or `(jobPosition, effectiveFrom)`, overlapping scoring-eligible range, illegal transition, archived profile, job position mismatch for a new version, concurrent write |
 | 409 | `EVALUATION_PROFILE_IN_USE` | structural change (including any item endpoint write) to a profile already used by a performance evaluation |
+| 409 | `EVALUATION_PROFILE_IMMUTABLE` | editing protected fields or items, changing status, or archiving an approved profile |
+| 409 | `PERIOD_LOCKED` / `MONTH_HARD_LOCKED` | the affected range touches a locked or closed period or a hard-lock watermark |
+| 409 | `EVALUATION_PROFILE_OFFICIAL_RESULT` | the affected range already has official results |
 | 422 | `EVALUATION_PROFILE_KPI_NOT_FOR_POSITION` | a KPI in a profile create or update, or in an item add or update, is missing a link to the profile's job position; the message lists the affected KPI codes and the position code |
 
-## Not available
-
-No endpoint copies a profile into a new version in one call (create a new version with `POST` and the same
-`code`), and nothing here recalculates existing performance evaluations.
+Approval updates the profile timeline. Evaluation reads and calculations continue through their existing endpoints.

@@ -119,4 +119,20 @@ describe('MyAppealsComponent', () => {
     fixture.nativeElement.querySelector('tbody tr').click();
     expect(navSpy).toHaveBeenCalledWith(['/appeals/detail'], { state: { appealId: row.id } });
   });
+
+  it('labels an appeal decided after the period locked, and only that one', () => {
+    const fixture = TestBed.createComponent(MyAppealsComponent);
+    fixture.detectChanges();
+    flushLoad([listItem({ isPostLockException: true })]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ngoại lệ sau khóa kỳ');
+  });
+
+  it('shows no post-lock label on an ordinary appeal', () => {
+    const fixture = TestBed.createComponent(MyAppealsComponent);
+    fixture.detectChanges();
+    flushLoad([listItem()]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Ngoại lệ sau khóa kỳ');
+  });
 });

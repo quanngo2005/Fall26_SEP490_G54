@@ -851,21 +851,6 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     return Math.abs(value);
   }
 
-  scoreTrendKey(scoreDelta: number): string {
-    return scoreDelta >= 0
-      ? 'myEvaluation.cardTotalScoreTrend'
-      : 'myEvaluation.cardTotalScoreTrendDown';
-  }
-
-  scoreDeltaPillText(evalData: PersonalEvaluationView): string | null {
-    if (!evalData.previousPeriodName || evalData.scoreDelta === null) return null;
-    return this.i18n.translate(this.scoreTrendKey(evalData.scoreDelta), {
-      diff: this.i18n.formatNumber(Math.abs(evalData.scoreDelta), 1),
-      prevPeriod: this.formatPeriodName(evalData.previousPeriodName),
-      prevScore: this.i18n.formatNumber(evalData.previousPeriodScore ?? 0, 1),
-    });
-  }
-
   statusLabel(status: string): string {
     const key = STATUS_KEY_MAP[status.toUpperCase()];
     const myEval = this.localization.myEvaluation as Record<string, string>;
@@ -1039,9 +1024,18 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     return evalData.riskCount ?? evalData.riskEvents?.length ?? (evalData.riskPenalty > 0 ? 1 : 0);
   });
 
+  /**
+   * The result is official: approved or published, and not left unpublished. Only a published result is official
+   * (EVALUATION_LIFECYCLE_CONTRACT §5), so a FINAL that is not published or was locked unpublished shows no tier or rank.
+   */
   readonly isFinalEvaluation = computed(() => {
-    const status = this.evaluation()?.status?.toUpperCase();
-    return status === 'FINAL' || status === 'PUBLISHED';
+    const evalData = this.evaluation();
+    const status = evalData?.status?.toUpperCase();
+    return (
+      (status === 'FINAL' || status === 'PUBLISHED') &&
+      !evalData?.isUnpublishedAtLock &&
+      evalData?.isPublished !== false
+    );
   });
 
   readonly isCalculatedOrAbove = computed(() => {
@@ -1079,7 +1073,10 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
       return this.localization.myEvaluation.noticeSubmitted;
     }
     if (status === 'FINAL' || status === 'PUBLISHED') {
-      return this.localization.myEvaluation.noticeFinal;
+      if (this.evaluation()?.isUnpublishedAtLock) return '';
+      return this.isFinalEvaluation()
+        ? this.localization.myEvaluation.noticeFinal
+        : this.localization.evaluations.lifecycle.noticeAwaitingPublish;
     }
     return '';
   });
@@ -1121,7 +1118,6 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
     return this.i18n.translate('myEvaluation.cardRankingDetail', {
       rank: evalData.rankingPosition,
       total: evalData.rankingTotalEmployees,
-      roleName: this.formatRoleTitle(evalData.rankingRoleTitle),
     });
   });
 
@@ -1187,13 +1183,5 @@ export class MyEvaluationComponent extends LocalizedComponent implements OnInit 
   riskPenaltyPillText(evalData: PersonalEvaluationView): string {
     if (!evalData.riskPenalty) return '';
     return `-${this.i18n.formatNumber(evalData.riskPenalty, 1)}`;
-  }
-
-  formatRatio(val: number | null | undefined): string {
-    if (val == null) {
-      return '—';
-    }
-    const formatted = val.toString().replace('.', ',');
-    return `× ${formatted}`;
   }
 }

@@ -1,16 +1,27 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { MultiplierRequest, WorkTypeDetail } from '../../core/work-type.models';
 import { WorkTypeService } from '../../core/work-type.service';
+import { StatusBadgeComponent, StatusBadgeTone } from '../../shared/ui';
 
 @Component({
   selector: 'app-work-type-multiplier-panel',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, StatusBadgeComponent],
   templateUrl: './work-type-multiplier-panel.component.html',
+  styleUrls: ['../../shared/ui/ui-controls.scss', './work-type-multiplier-panel.component.scss'],
 })
 export class WorkTypeMultiplierPanelComponent extends LocalizedComponent implements OnInit {
   private readonly api = inject(WorkTypeService);
@@ -24,13 +35,23 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
   protected readonly loading = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly success = signal('');
   protected selected = '';
   protected multiplier: number | null = null;
   protected rejectId = '';
   protected approveId = '';
   protected reason = '';
 
+  constructor() {
+    super();
+    effect(() => {
+      this.workType();
+      this.syncDefaultSelection();
+    });
+  }
+
   ngOnInit(): void {
+    this.syncDefaultSelection();
     this.load();
   }
 
@@ -46,20 +67,21 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
   }
 
   protected load(): void {
-    const id = this.workType()?.id;
-    if (!this.queue() && !id) return;
+    if (!this.queue()) return;
     this.loading.set(true);
-    const call = this.queue() ? this.api.multiplierQueue() : this.api.multiplierHistory(id!);
-    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (requests) => {
-        this.requests.set(requests);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.error.set(this.localization.workTypeMultiplier.loadError);
-        this.loading.set(false);
-      },
-    });
+    this.api
+      .multiplierQueue()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (requests) => {
+          this.requests.set(requests);
+          this.loading.set(false);
+        },
+        error: () => {
+          this.error.set(this.localization.workTypeMultiplier.loadError);
+          this.loading.set(false);
+        },
+      });
   }
 
   protected propose(): void {
@@ -78,6 +100,7 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
     }
     this.busy.set(true);
     this.error.set('');
+    this.success.set('');
     this.api
       .proposeMultiplier(wt.id, kpiId, from, this.multiplier)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -85,12 +108,25 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
         next: () => {
           this.busy.set(false);
           this.multiplier = null;
-          this.selected = '';
+          this.syncDefaultSelection();
+          this.success.set(this.localization.workTypeMultiplier.proposeSuccess);
           this.load();
           this.changed.emit();
         },
         error: (error: unknown) => this.fail(error),
       });
+  }
+
+  private syncDefaultSelection(): void {
+    const mappings = this.eligibleMappings;
+    if (mappings.length === 1) {
+      this.selected = this.key(mappings[0].kpiDefinitionId, mappings[0].effectiveFrom);
+      return;
+    }
+    const valid = mappings.some(
+      (m) => this.key(m.kpiDefinitionId, m.effectiveFrom) === this.selected,
+    );
+    if (!valid) this.selected = '';
   }
 
   protected decide(request: MultiplierRequest, reject: boolean): void {
@@ -121,6 +157,19 @@ export class WorkTypeMultiplierPanelComponent extends LocalizedComponent impleme
 
   protected statusLabel(status: MultiplierRequest['status']): string {
     return this.localization.workTypeMultiplier[status];
+  }
+
+  protected statusTone(status: MultiplierRequest['status']): StatusBadgeTone {
+    switch (status) {
+      case 'APPROVED':
+        return 'success';
+      case 'PENDING_APPROVAL':
+        return 'warning';
+      case 'REJECTED':
+        return 'danger';
+      default:
+        return 'neutral';
+    }
   }
 
   private fail(error: unknown): void {

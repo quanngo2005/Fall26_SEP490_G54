@@ -29,6 +29,21 @@ describe('SalesDashboardComponent', () => {
     host = fixture.nativeElement;
   });
 
+  it('names the risk card after the final result once the month is over', () => {
+    service.get.and.returnValue(
+      of({
+        ...salesDashboard,
+        overview: { ...salesDashboard.overview, isPeriodEnded: true, slowKpiCount: 0 },
+      }),
+    );
+    fixture = TestBed.createComponent(SalesDashboardComponent);
+    fixture.detectChanges();
+    const text = TestBed.inject(I18nService).localization.salesDashboard;
+    const overview = (fixture.nativeElement as HTMLElement).querySelector('.overview')!;
+    expect(overview.textContent).toContain(text.riskCardEnded);
+    expect(overview.textContent).not.toContain(text.noSlow);
+  });
+
   it('renders loading, monthly overview, Vietnamese formats and live language changes', () => {
     const pending = new Subject<SalesDashboard>();
     service.get.and.returnValue(pending);
@@ -48,7 +63,8 @@ describe('SalesDashboardComponent', () => {
       expect(host.textContent).toContain('Hòa Lạc');
       expect(host.textContent).toContain('16/12/2026');
       expect(host.textContent).toContain('41,3%');
-      expect(host.textContent).toContain('−6,6 điểm %');
+      expect(host.textContent).toContain('−9,3 điểm %');
+      expect(host.textContent).toContain('Đến hết 15/12/2026: 38,5% · kỳ vọng 47,8%');
       expect(host.textContent).toContain('3 tỷ');
       const tooltip = host.querySelector('#sales-business-partial')!;
       expect(tooltip.textContent).toContain('Core Banking');
@@ -63,7 +79,7 @@ describe('SalesDashboardComponent', () => {
         '/ 2 KPI đang đánh giá',
       );
       expect(host.querySelector('.scope-note')?.textContent?.trim()).toBe(
-        '0 chưa có dữ liệu · 0 chưa giao',
+        '0 chưa có dữ liệu · 0 chưa giao · 0 chưa phân loại',
       );
       const dates = host.querySelector('.dates')!;
       expect(dates.childElementCount).toBe(3);
@@ -218,7 +234,10 @@ describe('SalesDashboardComponent', () => {
     expect(card.querySelector('strong')).toBeNull();
     expect(card.textContent).not.toMatch(/NaN|Infinity|0%/);
     expect(card.querySelector('.scope-note')?.textContent?.trim()).toBe(
-      text.kpiScope.replace('{noData}', '2').replace('{unassigned}', '1'),
+      text.kpiScope
+        .replace('{noData}', '2')
+        .replace('{unassigned}', '1')
+        .replace('{unclassified}', '0'),
     );
   });
 

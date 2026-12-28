@@ -1,3 +1,5 @@
 *.cs text eol=lf
 *.sh text eol=lf
 frontend/** text=auto eol=lf
+backend/src/G54.DAL/Migrations/*.Designer.cs linguist-generated=true
+backend/src/G54.DAL/Migrations/AppDbContextModelSnapshot.cs linguist-generated=true

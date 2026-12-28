@@ -25,6 +25,10 @@ public sealed record EmployeeDetailDto(
     DateTimeOffset UpdatedAt,
     string? Username = null)
 {
+    public Guid? PendingDepartmentId { get; init; }
+    public string? PendingDepartmentName { get; init; }
+    public DateOnly? PendingEffectiveFrom { get; init; }
+
     /// <summary>Only set in the response of POST /employees: the one-time password of the account created with the employee.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TemporaryPassword { get; init; }

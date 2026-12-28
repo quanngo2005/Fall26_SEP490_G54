@@ -122,10 +122,10 @@
                   <span class="row-label">{{localization.qaQueue.product}}</span>
                   <span class="row-val">{{d.item.workTitle}}</span>
                 </div>
-                @if (d.submissionComment) {
+                @if (submissionText(d.submissionComment); as comment) {
                   <div class="reconcile-row">
                     <span class="row-label">{{localization.qaQueue.submissionComment}}</span>
-                    <span class="row-val">{{d.submissionComment}}</span>
+                    <span class="row-val">{{comment}}</span>
                   </div>
                 }
               </div>
@@ -174,7 +174,7 @@
                 </div>
               }
 
-              @if (isPending()) {
+              @if (canDecide()) {
                 <div class="card-body decision-box">
                   <span class="field-caption">{{localization.qaQueue.decisionTitle}}</span>
                   <div
@@ -297,8 +297,8 @@
                         <span class="status-badge">{{localization.qaQueue.currentVersion}}</span>
                       }
                     </div>
-                    @if (version.comment) {
-                      <p class="version-comment">{{version.comment}}</p>
+                    @if (submissionText(version.comment); as comment) {
+                      <p class="version-comment">{{comment}}</p>
                     }
                     <div class="evidence-list">
                       @for (file of version.evidences; track file.id) {
@@ -375,7 +375,7 @@
             />
           }
 
-          @if (isPending()) {
+          @if (canDecide()) {
             <div class="decision-footer">
               <button
                 type="button"

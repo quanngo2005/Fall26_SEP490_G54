@@ -685,7 +685,9 @@ public sealed class EvaluationProfileServiceTests
     }
 
     [Fact]
-    public async Task Activate_NewVersion_RetiresThePreviousActiveVersionWithoutChangingItsDates()
+    // KPI-CALC decision 21/12/2026: approving a new version also closes the previous version's range on the day before
+    // the new one starts (EffectiveTo is inclusive), so approved versions never overlap.
+    public async Task Activate_NewVersion_RetiresThePreviousActiveVersionAndClosesItsRangeTheDayBefore()
     {
         var (db, service) = CreateEnvironment();
         using (db)
@@ -700,7 +702,7 @@ public sealed class EvaluationProfileServiceTests
 
             var previous = (await service.GetProfileByIdAsync(first.Id))!;
             Assert.Equal("INACTIVE", previous.Status);
-            Assert.Null(previous.EffectiveTo);
+            Assert.Equal(Jul1.AddDays(-1), previous.EffectiveTo);
             Assert.Equal(Jan1, previous.EffectiveFrom);
             Assert.Equal("ACTIVE", (await service.GetProfileByIdAsync(second.Id))!.Status);
         }
@@ -774,16 +776,25 @@ public sealed class EvaluationProfileServiceTests
     [InlineData("ACTIVE", "ARCHIVED")]
     [InlineData("INACTIVE", "ACTIVE")]
     [InlineData("INACTIVE", "ARCHIVED")]
-    public async Task ChangeStatus_AllowedTransitions_Succeed(string from, string to)
+    public async Task ChangeStatus_TransitionsPreserveApprovedProfiles(string from, string to)
     {
         var (db, service) = CreateEnvironment();
         using (db)
         {
             var profile = await CreateInStatusAsync(db, service, from);
 
-            await service.ChangeStatusAsync(profile.Id, Status(to));
-
-            Assert.Equal(to, (await service.GetProfileByIdAsync(profile.Id))!.Status);
+            // KPI-CALC P2R-05: approved versions change lifecycle only when superseded by approval of a new version.
+            if (from is "ACTIVE" or "INACTIVE")
+            {
+                var error = await Assert.ThrowsAsync<ConflictException>(() => service.ChangeStatusAsync(profile.Id, Status(to)));
+                Assert.Equal(ErrorCodes.EvaluationProfileImmutable, error.ErrorCode);
+                Assert.Equal(from, (await service.GetProfileByIdAsync(profile.Id))!.Status);
+            }
+            else
+            {
+                await service.ChangeStatusAsync(profile.Id, Status(to));
+                Assert.Equal(to, (await service.GetProfileByIdAsync(profile.Id))!.Status);
+            }
         }
     }
 
@@ -1160,7 +1171,9 @@ public sealed class EvaluationProfileServiceTests
                 break;
             case "INACTIVE":
                 await ActivateAsync(service, created.Id);
-                await service.ChangeStatusAsync(created.Id, Status("INACTIVE"));
+                // KPI-CALC P2R-05: fixtures reach approved INACTIVE through supersession, like production.
+                var next = await service.CreateProfileAsync(CreateDto(position, FullItems(a, b), created.Code, Jul1));
+                await ActivateAsync(service, next.Id);
                 break;
             case "PENDING_APPROVAL":
                 await service.ChangeStatusAsync(created.Id, Status("PENDING_APPROVAL"));
@@ -1351,7 +1364,7 @@ public sealed class EvaluationProfileServiceTests
     }
 
     [Fact]
-    public async Task Update_ActiveProfile_MustKeepTheTotalAtOneHundred()
+    public async Task Update_ApprovedActiveProfile_RejectsWeightChangesAtAnyTotal()
     {
         var (db, service) = CreateEnvironment();
         using (db)
@@ -1361,12 +1374,17 @@ public sealed class EvaluationProfileServiceTests
             var b = AddGroup(db, "B");
             var active = await CreateActiveAsync(service, position, a, b);
 
-            await Assert.ThrowsAsync<ValidationException>(() =>
+            // KPI-CALC P2R-05: neither incomplete nor complete changes are allowed after approval.
+            var incomplete = await Assert.ThrowsAsync<ConflictException>(() =>
                 service.UpdateProfileAsync(active.Id, UpdateDto(active, [Item(a, 50, 1), Item(b, 40, 2)])));
+            Assert.Equal(ErrorCodes.EvaluationProfileImmutable, incomplete.ErrorCode);
 
-            var ok = await service.UpdateProfileAsync(active.Id, UpdateDto(active, [Item(a, 50, 1), Item(b, 50, 2)]));
-            Assert.Equal(100m, ok.TotalWeightPercent);
-            Assert.Equal("ACTIVE", ok.Status);
+            var complete = await Assert.ThrowsAsync<ConflictException>(() =>
+                service.UpdateProfileAsync(active.Id, UpdateDto(active, [Item(a, 55, 1), Item(b, 45, 2)])));
+            Assert.Equal(ErrorCodes.EvaluationProfileImmutable, complete.ErrorCode);
+            var unchanged = (await service.GetProfileByIdAsync(active.Id))!;
+            Assert.Equal(100m, unchanged.TotalWeightPercent);
+            Assert.Equal("ACTIVE", unchanged.Status);
         }
     }
 
@@ -1650,7 +1668,7 @@ public sealed class EvaluationProfileServiceTests
     }
 
     [Fact]
-    public async Task Delete_ActiveProfileUsedByEvaluations_IsStillAnArchive()
+    public async Task Delete_ApprovedActiveProfileUsedByEvaluations_IsRejected()
     {
         var (db, service) = CreateEnvironment();
         using (db)
@@ -1659,9 +1677,10 @@ public sealed class EvaluationProfileServiceTests
             var active = await CreateActiveAsync(service, position, AddGroup(db, "A"), AddGroup(db, "B"));
             MarkInUse(db, active.Id);
 
-            await service.DeleteProfileAsync(active.Id);
-
-            Assert.Equal("ARCHIVED", (await service.GetProfileByIdAsync(active.Id))!.Status);
+            // KPI-CALC P2R-05: archiving an approved version would remove it from historical scoring.
+            var error = await Assert.ThrowsAsync<ConflictException>(() => service.DeleteProfileAsync(active.Id));
+            Assert.Equal(ErrorCodes.EvaluationProfileImmutable, error.ErrorCode);
+            Assert.Equal("ACTIVE", (await service.GetProfileByIdAsync(active.Id))!.Status);
             Assert.Equal(1, await db.PerformanceEvaluations.CountAsync());
         }
     }

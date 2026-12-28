@@ -1,0 +1,95 @@
+@if (state.data(); as data) {
+  @if (state.selectedKpi(); as kpi) {
+    <section class="panel" aria-labelledby="unit-comparison-title">
+      <div class="panel-header">
+        <h2 id="unit-comparison-title">{{localization.unitDashboard.comparison}}</h2>
+        <span class="muted">{{kpi.name}} · {{periodName(data.period)}}</span>
+      </div>
+      <div class="table-scroll" role="region" aria-labelledby="unit-comparison-title" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{localization.unitDashboard.unit}}</th>
+              <th class="num" scope="col">{{localization.unitDashboard.actualTarget}}</th>
+              <th class="num" scope="col">
+                {{data.period.isEnded
+                    ? localization.unitDashboard.completed
+                    : localization.salesDashboard.adherence}}
+              </th>
+              <th scope="col">{{localization.salesDashboard.statusLabel}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows(); track row.child.id) {
+              <tr>
+                <th scope="row">
+                  <button
+                    #opener
+                    class="text-button"
+                    type="button"
+                    aria-haspopup="dialog"
+                    (click)="state.open({ kind: 'UNIT', unitId: row.child.id }, opener)"
+                  >
+                    {{row.child.name}}
+                  </button>
+                  <span class="muted sub">
+                    @if (row.child.evaluatedKpiCount) {
+                      {{unitMessage('kpiShare', {
+                          count: number(row.child.atRiskKpiCount),
+                          total: number(row.child.evaluatedKpiCount),
+                        })}}
+                      {{riskWord(data)}}
+                    } @else {
+                      {{localization.salesDashboard.notEnoughData}}
+                    }
+                  </span>
+                </th>
+                <td class="num">
+                  {{amount(row.cell.actual, kpi.unit)}}
+                  <span class="muted sub">/ {{targetText(kpi, row.cell.target)}}</span>
+                </td>
+                <td class="num">{{progress(data, kpi, row.cell)}}</td>
+                <td>
+                  <app-status-badge [tone]="statusTone[row.cell.status]">{{localization.salesDashboard.status[row.cell.status]}}</app-status-badge>
+                  @if (row.cell.statusReason; as reason) {
+                    <span class="muted sub">{{localization.salesDashboard.statusReason[reason]}}</span>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">{{localization.unitDashboard.noUnits}}</td>
+              </tr>
+            }
+            <tr class="total">
+              <th scope="row">
+                {{localization.unitDashboard.wholeBranch}}
+                @if (kpi.unallocatedTarget !== null && kpi.unallocatedTarget > 0) {
+                  <span class="muted sub">{{unitMessage('includesUnallocated', {
+                      value: amount(kpi.unallocatedTarget, kpi.unit),
+                    })}}</span>
+                }
+                @if (kpi.unassignedActual) {
+                  <span class="muted sub">{{unitMessage('includesUnassigned', {
+                      value: amount(kpi.unassignedActual, kpi.unit),
+                    })}}</span>
+                }
+              </th>
+              <td class="num">
+                {{amount(kpi.actual, kpi.unit)}}
+                <span class="muted sub">/ {{targetText(kpi, kpi.target)}}</span>
+              </td>
+              <td class="num">{{progress(data, kpi, kpi)}}</td>
+              <td>
+                <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      @if (lateUnits(); as units) {
+        <p class="muted">{{unitMessage('provisionalTotal', { units })}}</p>
+      }
+    </section>
+  }
+}

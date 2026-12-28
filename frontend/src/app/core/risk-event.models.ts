@@ -92,6 +92,11 @@ export interface RiskEventDetails {
   canReverse: boolean;
   /** The event is about the caller: every action answers 403, so the drawer offers none. */
   isOwnEvent: boolean;
+  /** Set once confirmed; `item.penaltyPoints` is then the confirmed penalty. */
+  confirmedAt?: string | null;
+  confirmedByName?: string | null;
+  /** `EVENT`, `PARAM:<key>@<time>`, `DEFAULT:<key>` or `LEGACY`. */
+  penaltySource?: string | null;
 }
 
 export interface CreateRiskEventRequest {
@@ -125,6 +130,10 @@ export interface RiskEvent {
   resolvedAt: string | null;
   updatedAt: string;
   contributionId: string | null;
+  confirmedAt?: string | null;
+  confirmedBy?: string | null;
+  confirmedPenalty?: number | null;
+  penaltySource?: string | null;
 }
 
 /** `RiskEventConfirmationDto` (§6), returned by confirm. */

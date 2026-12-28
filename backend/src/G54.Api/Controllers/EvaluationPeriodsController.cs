@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace G54.Api.Controllers;
 
 /// <summary>
-/// Evaluation period lifecycle: create (OPEN), close (OPEN → IN_REVIEW), and listing/detail queries.
-/// Locking stays on <c>POST /evaluations/approvals/finalize</c>. Contract: docs/api/EVALUATION_PERIOD_CONTRACT.md.
+/// Evaluation period lifecycle: create (OPEN), close (OPEN → IN_REVIEW), lock by hand (LOCKED), and listing/detail queries.
+/// Contract: docs/api/EVALUATION_PERIOD_CONTRACT.md.
 /// </summary>
 [ApiController]
 [Route("evaluation-periods")]
@@ -104,6 +104,21 @@ public sealed class EvaluationPeriodsController(IEvaluationPeriodService service
     public async Task<ActionResult<ApiResponse<ClosePeriodResultDto>>> ClosePeriod(Guid id, CancellationToken cancellationToken)
     {
         var result = await service.CloseAsync(id, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
+    /// <summary>Locks an ended period before the system does, once every branch sharing it is done.</summary>
+    [HttpPost("{id:guid}/lock")]
+    [HasPermission("evaluation", "finalize", PermissionScopes.Branch)]
+    [ProducesResponseType<ApiResponse<LockPeriodResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<LockPeriodResultDto>>> LockPeriod(
+        Guid id,
+        [FromServices] IEvaluationService evaluations,
+        CancellationToken cancellationToken)
+    {
+        var result = await evaluations.LockPeriodAsync(id, User.GetRequiredUserId(), cancellationToken);
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 

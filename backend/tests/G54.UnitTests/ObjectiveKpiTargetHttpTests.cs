@@ -67,12 +67,7 @@ public sealed class ObjectiveKpiTargetFixture : IAsyncLifetime, IDisposable
         }
 
         _database = $"g54_uc35_44_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
@@ -85,7 +80,6 @@ public sealed class ObjectiveKpiTargetFixture : IAsyncLifetime, IDisposable
         await using (var scope = _provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Database.MigrateAsync();
             await SeedAsync(db);
         }
 
@@ -104,6 +98,8 @@ public sealed class ObjectiveKpiTargetFixture : IAsyncLifetime, IDisposable
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "G54.Api.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ASPNETCORE_URLS"] = address.ToString();
+        // The period auto-lock would lock fixture periods mid-test; tests lock explicitly.
+        start.Environment["PeriodAutoLock__Enabled"] = "false";
         start.Environment["ConnectionStrings__Postgres"] = connectionString;
         start.Environment["ConnectionStrings__Redis"] = redis;
         start.Environment["Jwt__Key"] = _jwtKey;

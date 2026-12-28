@@ -12,13 +12,13 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { AppDatePipe } from '../../shared/pipes';
 import { CampaignBatchModalComponent } from './campaign-batch-modal.component';
+import { CampaignCheckPanelComponent } from './campaign-check-panel.component';
+import { CampaignCreateModalComponent } from './campaign-create-modal.component';
 import { CampaignCustomersTabComponent } from './campaign-customers-tab.component';
 import { CampaignLifecycleModalComponent } from './campaign-lifecycle-modal.component';
-import { statusBadgeClass, worksProgress } from './campaign.utils';
+import { fillTemplate, kpiFigures, statusBadgeClass, worksProgress } from './campaign.utils';
 
 type DetailTab = 'overview' | 'participants' | 'works' | 'customers';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Component({
   selector: 'app-campaign-detail',
@@ -27,6 +27,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
     HeaderComponent,
     SidebarComponent,
     CampaignBatchModalComponent,
+    CampaignCheckPanelComponent,
+    CampaignCreateModalComponent,
     CampaignCustomersTabComponent,
     CampaignLifecycleModalComponent,
     AppDatePipe,
@@ -52,6 +54,7 @@ export class CampaignDetailComponent extends LocalizedComponent {
   protected readonly notFound = signal(false);
   protected readonly tab = signal<DetailTab>('overview');
   protected readonly batchOpen = signal(false);
+  protected readonly editOpen = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly lifecycle = signal<'complete' | 'cancel' | null>(null);
   protected readonly canManage = canManageCampaigns(this.auth.currentUser()?.permissions);
@@ -61,6 +64,12 @@ export class CampaignDetailComponent extends LocalizedComponent {
 
   constructor() {
     super();
+    const createdCode = this.routeState.value('createdCode');
+    if (createdCode) {
+      this.notice.set(
+        fillTemplate(this.localization.campaign.detail.created, { code: createdCode }),
+      );
+    }
     this.routeState
       .watch('campaignId')
       .pipe(
@@ -95,15 +104,22 @@ export class CampaignDetailComponent extends LocalizedComponent {
     return this.localization.campaign.status[status] ?? status;
   }
 
-  /** Whole days from today until the campaign ends; negative once it is over. */
-  protected daysLeft(campaign: CampaignDetail): number {
-    const end = new Date(`${campaign.endDate}T23:59:59`).getTime();
-    return Math.ceil((end - Date.now()) / DAY_MS);
+  /** Whole points the progress is ahead of (or, negative, behind) the elapsed time. */
+  protected paceGap({ metrics }: CampaignDetail): number {
+    return Math.round(metrics.progressPercent - metrics.timeElapsedPercent);
   }
 
-  protected initials(fullName: string): string {
-    return (fullName.trim().split(/\s+/).pop() ?? '').charAt(0).toUpperCase();
+  protected paceText(gap: number): string {
+    const text = this.localization.campaign.detail;
+    if (gap === 0) return text.paceOn;
+    return fillTemplate(gap < 0 ? text.paceSlow : text.paceFast, { points: Math.abs(gap) });
   }
+
+  protected figures(campaign: CampaignDetail, ...values: (number | null)[]) {
+    return kpiFigures(this.i18n, campaign.targetUnit, ...values);
+  }
+
+  protected fill = fillTemplate;
 
   protected back(): void {
     void this.router.navigate(['/campaigns']);
@@ -112,6 +128,12 @@ export class CampaignDetailComponent extends LocalizedComponent {
   protected onGenerated(result: BatchWorkResult): void {
     this.batchOpen.set(false);
     this.notice.set(result.message || this.localization.campaign.batch.done);
+    this.reload.next();
+  }
+
+  protected onEdited(): void {
+    this.editOpen.set(false);
+    this.notice.set(this.localization.campaign.detail.saved);
     this.reload.next();
   }
 

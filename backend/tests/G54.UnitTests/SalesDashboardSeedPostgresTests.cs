@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace G54.UnitTests;
 
+[Trait("CiPart", "Seed")]
 public sealed class SalesDashboardSeedPostgresTests(DemoSeedDatabaseFixture fixture)
     : IClassFixture<DemoSeedDatabaseFixture>
 {
@@ -57,7 +58,8 @@ public sealed class SalesDashboardSeedPostgresTests(DemoSeedDatabaseFixture fixt
         Assert.Equal(ThreeRatings, csat.RatingDistribution);
         var qualityDate = today.AddDays(-3) < period.StartDate ? period.StartDate : today.AddDays(-3);
         Assert.Equal(qualityDate, first.QualityDate);
-        Assert.Equal(qualityDate < today.AddDays(-1), csat.IsPartial);
+        // A locked month was settled with what it had, so a late source no longer makes it partial.
+        Assert.Equal(!first.Period.IsClosed && qualityDate < today.AddDays(-1), csat.IsPartial);
 
         Assert.Equal(6, first.Trend.Count);
         Assert.Single(first.Trend, month => !month.BusinessRate.HasValue);

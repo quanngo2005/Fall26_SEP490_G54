@@ -13,6 +13,7 @@ namespace G54.UnitTests;
 /// Runs <see cref="EvaluationPeriodService"/> on migrated PostgreSQL: the unique <c>code</c> index and the
 /// <c>period_status</c> enum mapping only exist there. Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class EvaluationPeriodPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 28, 3, 0, 0, TimeSpan.Zero);

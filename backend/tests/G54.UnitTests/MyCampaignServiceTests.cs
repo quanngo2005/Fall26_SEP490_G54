@@ -1,6 +1,7 @@
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.CampaignCustomer;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -16,7 +17,7 @@ namespace G54.UnitTests;
 public sealed class MyCampaignServiceTests
 {
     private static readonly string[] ExpectedNeedsActionThenClosedOrder =
-        ["CUST-E-NEW1", "CUST-F-NEW2", "CUST-D-CALLED", "CUST-C-APPT", "CUST-B-MET", "CUST-A-CLOSED"];
+        ["CUST-E-NEW1", "CUST-F-NEW2", "CUST-D-CALLED", "CUST-C-APPT", "CUST-B-MET", "CUST-A-CLOSED", "CUST-A-LOST"];
 
     private static AppDbContext CreateInMemoryDbContext()
     {
@@ -139,7 +140,7 @@ public sealed class MyCampaignServiceTests
 
     /// <summary>A customer that already has a lead Work (as allocate/the migration would have created it).</summary>
     private static (CampaignCustomer Customer, Work Work) NewCustomerWithWork(
-        BusinessCampaign campaign, WorkType workType, string cif, Guid assigneeId, string name = "Khách hàng",
+        BusinessCampaign campaign, WorkType workType, string? cif, Guid assigneeId, string name = "Khách hàng",
         CampaignContactStatus status = CampaignContactStatus.NotContacted, string? note = null)
     {
         var now = DateTimeOffset.UtcNow;
@@ -188,18 +189,21 @@ public sealed class MyCampaignServiceTests
         var f = await CreateAsync();
         var mine1 = NewCustomer(f.Campaign.Id, "CUST-001", f.Emp1.Id, CampaignContactStatus.Called);
         var mine2 = NewCustomer(f.Campaign.Id, "CUST-002", f.Emp1.Id, CampaignContactStatus.Closed);
+        var mine3 = NewCustomer(f.Campaign.Id, "CUST-004", f.Emp1.Id, CampaignContactStatus.Lost);
         var others = NewCustomer(f.Campaign.Id, "CUST-003", f.Emp2.Id);
-        f.Db.CampaignCustomers.AddRange(mine1, mine2, others);
+        f.Db.CampaignCustomers.AddRange(mine1, mine2, mine3, others);
         await f.Db.SaveChangesAsync();
 
         var result = await f.Service.GetMyCampaignsAsync(f.Emp1.Id);
 
         var summary = Assert.Single(result);
         Assert.Equal(f.Campaign.Id, summary.CampaignId);
-        Assert.Equal(2, summary.TotalAssigned);
+        Assert.Equal(3, summary.TotalAssigned);
+        Assert.Equal(2, summary.Handled); // the CALLED row was not answered
         Assert.Equal(1, summary.Closed);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CALLED").Count);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CLOSED").Count);
+        Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "LOST").Count);
     }
 
     [Fact]
@@ -245,7 +249,8 @@ public sealed class MyCampaignServiceTests
         var called = NewCustomer(f.Campaign.Id, "CUST-D-CALLED", f.Emp1.Id, CampaignContactStatus.Called);
         var notContacted2 = NewCustomer(f.Campaign.Id, "CUST-F-NEW2", f.Emp1.Id, CampaignContactStatus.NotContacted);
         var notContacted1 = NewCustomer(f.Campaign.Id, "CUST-E-NEW1", f.Emp1.Id, CampaignContactStatus.NotContacted);
-        f.Db.CampaignCustomers.AddRange(closed, met, appt, called, notContacted2, notContacted1);
+        var lost = NewCustomer(f.Campaign.Id, "CUST-A-LOST", f.Emp1.Id, CampaignContactStatus.Lost);
+        f.Db.CampaignCustomers.AddRange(lost, closed, met, appt, called, notContacted2, notContacted1);
         await f.Db.SaveChangesAsync();
 
         var page = await f.Service.GetMyCustomersAsync(f.Campaign.Id, f.Emp1.Id, null, null, 1, 20);
@@ -281,16 +286,20 @@ public sealed class MyCampaignServiceTests
         Assert.Equal(409, ex.StatusCode);
     }
 
-    [Fact]
-    public async Task UpdateContactAsync_AlreadyClosed_ThrowsConflict409()
+    [Theory]
+    [InlineData(CampaignContactStatus.Closed, "MET")]
+    [InlineData(CampaignContactStatus.Closed, "LOST")]
+    [InlineData(CampaignContactStatus.Lost, "LOST")]
+    [InlineData(CampaignContactStatus.Lost, "CLOSED")]
+    [InlineData(CampaignContactStatus.Lost, "CALLED")]
+    public async Task UpdateContactAsync_FinalCustomer_ThrowsConflict409(CampaignContactStatus current, string requested)
     {
         var f = await CreateAsync();
-        var row = NewCustomer(f.Campaign.Id, "CUST-001", f.Emp1.Id, CampaignContactStatus.Closed);
-        row.ClosedWorkTypeId = f.WorkType.Id;
+        var row = NewCustomer(f.Campaign.Id, "CUST-001", f.Emp1.Id, current);
         f.Db.CampaignCustomers.Add(row);
         await f.Db.SaveChangesAsync();
 
-        var dto = new UpdateCampaignCustomerContactRequestDto("MET", null, null, DateTimeOffset.UtcNow, null);
+        var dto = new UpdateCampaignCustomerContactRequestDto(requested, true, null, DateTimeOffset.UtcNow, ["TXN-001"], null, "REFUSED");
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, row.Id, f.Emp1.Id, dto));
         Assert.Equal(ErrorCodes.CampaignCustomerClosed, ex.ErrorCode);
         Assert.Equal(409, ex.StatusCode);
@@ -322,7 +331,7 @@ public sealed class MyCampaignServiceTests
 
         var result2 = await f.Service.UpdateContactAsync(f.Campaign.Id, row.Id, f.Emp1.Id, dto);
         Assert.Equal(2, result2.MissedCallCount);
-        Assert.Equal("Không nghe máy 2 lần", result2.ResultText);
+        Assert.False(result2.CallAnswered);
     }
 
     [Fact]
@@ -378,6 +387,38 @@ public sealed class MyCampaignServiceTests
         Assert.Equal(400, ex.StatusCode);
     }
 
+    [Theory]
+    [InlineData("CARD", WorkTransactionStatus.Matched, null)]
+    [InlineData("LOAN", WorkTransactionStatus.NotMatched, "PRODUCT_MISMATCH")]
+    public async Task UpdateContactAsync_Closed_ReconcilesACodeThatIsAlreadyImported(
+        string importedProduct, string expected, string? reason)
+    {
+        var f = await CreateAsync(linkWorkType: false, endDate: new DateOnly(2099, 12, 31));
+        f.WorkType.ProductCode = "CARD";
+        await CampaignApprovalTests.MakeReadyAsync(f.Db, f.Campaign, f.WorkType, f.Emp1);
+        (await f.Db.EvaluationPeriods.SingleAsync()).Status = PeriodStatus.Open;
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-IMPORTED", f.Emp1.Id);
+        f.Db.AddRange(customer, work, new ImportedTransaction
+        {
+            Id = Guid.NewGuid(),
+            ImportBatch = new ImportBatch { Id = Guid.NewGuid(), FileName = "f.xlsx", ImportedBy = f.Emp2.Id },
+            TransactionCode = "TXN-IMPORTED",
+            EmployeeId = f.Emp1.Id,
+            ProductCode = importedProduct,
+            TransactionDate = f.Campaign.StartDate,
+            Amount = 1,
+        });
+        await f.Db.SaveChangesAsync();
+        f.Db.ChangeTracker.Clear(); // a request starts with nothing loaded
+
+        await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id,
+            new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-IMPORTED"]));
+
+        var item = await f.Db.WorkTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal((expected, reason), (item.Status, item.Reason));
+        Assert.Equal(expected == WorkTransactionStatus.Matched ? 1 : 0, await f.Db.ActualProgresses.CountAsync());
+    }
+
     [Fact]
     public async Task UpdateContactAsync_Closed_RecordsCodesAndSubmitsTheExistingLeadWork()
     {
@@ -394,7 +435,7 @@ public sealed class MyCampaignServiceTests
         Assert.Equal("CLOSED", result.ContactStatus);
         Assert.Equal(f.WorkType.Id, result.ClosedWorkTypeId);
         Assert.Equal(workId, result.WorkId);
-        Assert.Equal("Đã chốt được sản phẩm Tiết kiệm", result.ResultText);
+        Assert.Equal("Tiết kiệm", result.ClosedWorkTypeName);
 
         // No second Work is created: the lead Work from allocation is reused.
         Assert.Equal(1, await f.Db.Works.CountAsync());
@@ -420,6 +461,137 @@ public sealed class MyCampaignServiceTests
 
         var reloadedWork = await f.Db.Works.SingleAsync(w => w.Id == result.WorkId);
         Assert.EndsWith("Sản phẩm: Tiết kiệm. Ghi chú: Sổ 500 triệu đáo hạn 25/10", reloadedWork.Description);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_WithoutCif_TakesTheCifOfTheRequest()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id, name: "Khách chỉ có SĐT");
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-010"], CustomerCif: " new-01 ");
+        var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
+
+        Assert.Equal(("CLOSED", "NEW-01"), (result.ContactStatus, result.CustomerCif));
+        var reloadedWork = await f.Db.Works.SingleAsync();
+        Assert.Equal(("NEW-01", WorkStatus.Submitted), (reloadedWork.CustomerCif, reloadedWork.Status));
+        Assert.Contains("Mã KH: NEW-01,", reloadedWork.Description, StringComparison.Ordinal);
+        Assert.Equal((await f.Db.Customers.SingleAsync(c => c.Cif == "NEW-01")).Id, customer.CustomerId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData("123456789012345678901234567890123456789012345678901")] // 51 characters
+    public async Task UpdateContactAsync_Closed_WithoutCif_RequiresAValidCif(string? cif)
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id);
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-011"], CustomerCif: cif);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+        Assert.Equal(CampaignContactStatus.NotContacted, customer.ContactStatus);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_CifOfAnotherCampaignCustomer_ThrowsConflict409()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, null, f.Emp1.Id);
+        f.Db.AddRange(customer, work, NewCustomer(f.Campaign.Id, "CUST-TAKEN", f.Emp2.Id));
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-012"], CustomerCif: "cust-taken");
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+
+        Assert.Equal((ErrorCodes.CampaignCustomerCifTaken, 409), (ex.ErrorCode, ex.StatusCode));
+        Assert.Null(customer.CustomerCif);
+        Assert.Empty(f.Db.WorkTransactions);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Closed_CustomerWithACif_KeepsIt()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-OWN", f.Emp1.Id);
+        f.Db.AddRange(customer, work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("CLOSED", null, null, null, ["TXN-013"], CustomerCif: "OTHER");
+        Assert.Equal("CUST-OWN", (await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto)).CustomerCif);
+        Assert.Equal("CUST-OWN", work.CustomerCif);
+    }
+
+    [Theory]
+    [InlineData(CampaignContactStatus.NotContacted, WorkStatus.New)]
+    [InlineData(CampaignContactStatus.Called, WorkStatus.InProgress)]
+    [InlineData(CampaignContactStatus.AppointmentSet, WorkStatus.InProgress)]
+    [InlineData(CampaignContactStatus.Met, WorkStatus.InProgress)]
+    public async Task UpdateContactAsync_Lost_StoresTheReason_CancelsTheWork_AndLocksItsResults(
+        CampaignContactStatus from, WorkStatus workStatus)
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-LOST-01", f.Emp1.Id, status: from, note: "Ghi chú nhập từ file");
+        work.Status = workStatus;
+        f.Db.CampaignCustomers.Add(customer);
+        f.Db.Works.Add(work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("LOST", null, null, null, null, "  Đang dùng ngân hàng khác ", "REFUSED");
+        var result = await f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto);
+
+        Assert.Equal(("LOST", "REFUSED", "CANCELLED"), (result.ContactStatus, result.LostReason, result.WorkStatus));
+        Assert.Equal("Đang dùng ngân hàng khác", result.LostNote);
+        Assert.Equal("Ghi chú nhập từ file", result.Note);
+        var activity = Assert.Single(await f.Db.WorkActivities.Where(a => a.WorkId == work.Id).ToListAsync());
+        Assert.Equal((f.Emp1.Id, "STATUS_CHANGED", "Hủy công việc do khách hàng không thành công."),
+            (activity.ActorEmployeeId, activity.Action, activity.Message));
+
+        var locked = await Assert.ThrowsAsync<BusinessRuleException>(() => new WorkTransactionService(f.Db, TimeProvider.System)
+            .AddAsync(work.Id, f.Emp1.Id, new AddWorkTransactionsRequestDto(["TXN-LOST"])));
+        Assert.Equal((ErrorCodes.CampaignWorkLocked, 409), (locked.ErrorCode, locked.StatusCode));
+    }
+
+    [Theory]
+    [InlineData(null, "Ghi chú")]
+    [InlineData("NOT_A_REASON", "Ghi chú")]
+    [InlineData("OTHER", null)]
+    [InlineData("OTHER", "   ")]
+    [InlineData("REFUSED", "TOO_LONG")]
+    public async Task UpdateContactAsync_Lost_WithoutAValidReasonOrNote_ThrowsValidation_AndSavesNothing(string? reason, string? note)
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-LOST-02", f.Emp1.Id);
+        f.Db.CampaignCustomers.Add(customer);
+        f.Db.Works.Add(work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto(
+            "LOST", null, null, null, null, note == "TOO_LONG" ? new string('a', 1001) : note, reason);
+        await Assert.ThrowsAsync<ValidationException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(CampaignContactStatus.NotContacted, (await f.Db.CampaignCustomers.SingleAsync()).ContactStatus);
+        Assert.Equal(WorkStatus.New, (await f.Db.Works.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task UpdateContactAsync_Lost_WorkThatCannotBeCancelled_ThrowsConflict409()
+    {
+        var f = await CreateAsync();
+        var (customer, work) = NewCustomerWithWork(f.Campaign, f.WorkType, "CUST-LOST-03", f.Emp1.Id);
+        work.Status = WorkStatus.Submitted;
+        f.Db.CampaignCustomers.Add(customer);
+        f.Db.Works.Add(work);
+        await f.Db.SaveChangesAsync();
+
+        var dto = new UpdateCampaignCustomerContactRequestDto("LOST", null, null, null, null, null, "REFUSED");
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => f.Service.UpdateContactAsync(f.Campaign.Id, customer.Id, f.Emp1.Id, dto));
+        Assert.Equal((ErrorCodes.WorkInvalidState, 409), (ex.ErrorCode, ex.StatusCode));
     }
 
     [Fact]

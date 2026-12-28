@@ -5,10 +5,10 @@ import { salesDashboard } from './sales-dashboard-fixtures.spec';
 import { SalesInsightsComponent } from './sales-insights.component';
 
 describe('SalesInsightsComponent', () => {
-  function setup() {
+  function setup(dashboard = salesDashboard) {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
     const fixture = TestBed.createComponent(SalesInsightsComponent);
-    fixture.componentRef.setInput('dashboard', salesDashboard);
+    fixture.componentRef.setInput('dashboard', dashboard);
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
@@ -44,7 +44,10 @@ describe('SalesInsightsComponent', () => {
     const host = setup();
     const text = TestBed.inject(I18nService).localization.salesDashboard;
     const current = host.querySelectorAll('.column')[1].getAttribute('title')!;
-    expect(current).toContain(text.cumulativeTo.replace('{date}', '14/12/2026'));
+    expect(current).toContain(text.cumulativeTo.replace('{date}', '15/12/2026'));
+    // The closed days (38,5%) are compared with the expectation, not the latest total.
+    expect(current).toContain('38,5%');
+    expect(current).toContain('−9,3');
     const closed = host.querySelectorAll('.column')[0].getAttribute('title')!;
     expect(closed).toContain(text.fullMonth);
     expect(closed).toContain(text.periodClosed);
@@ -59,5 +62,29 @@ describe('SalesInsightsComponent', () => {
     const month = salesDashboard.scopes.find((scope) => scope.scope === 'MONTH')!;
     const total = counts.reduce((sum, count) => sum + Number(count), 0);
     expect(total).toBe(month.kpis.length);
+  });
+
+  it('adds the rarer statuses only when a KPI has them', () => {
+    const [month, ...others] = salesDashboard.scopes;
+    const [first, second] = month.kpis;
+    const host = setup({
+      ...salesDashboard,
+      scopes: [
+        {
+          ...month,
+          kpis: [
+            { ...first, status: 'NOT_MET' },
+            { ...second, status: 'UNCLASSIFIED' },
+          ],
+        },
+        ...others,
+      ],
+    });
+    const text = TestBed.inject(I18nService).localization.salesDashboard.status;
+    const summary = host.querySelector('.summary')!;
+    expect(summary.querySelectorAll('li').length).toBe(8);
+    expect(summary.textContent).toContain(text.NOT_MET);
+    expect(summary.textContent).toContain(text.UNCLASSIFIED);
+    expect(summary.textContent).not.toContain(text.NOT_STARTED);
   });
 });

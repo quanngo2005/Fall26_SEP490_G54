@@ -4,10 +4,11 @@ import { LocalizedComponent } from '../../core/i18n/localized.component';
 import { CampaignStatus, CampaignSummary } from '../../core/campaign.models';
 import { AppDatePipe } from '../../shared/pipes';
 import { StatusBadgeComponent, StatusBadgeTone } from '../../shared/ui';
+import { handledText, kpiFigures } from '../campaigns/campaign.utils';
 import { formatValue } from './performance-display';
 
 /**
- * "Campaign đang chạy": running campaigns with start date, status, progress bar, completed works, and deadline.
+ * "Campaign đang chạy": running campaigns with start date, status, progress bar, handled customers, and deadline.
  */
 @Component({
   selector: 'app-perf-campaign-pace',
@@ -35,14 +36,16 @@ import { formatValue } from './performance-display';
         <span>{{text.colStartDate}}</span>
         <span>{{text.colStatus}}</span>
         <span>{{text.colProgress}}</span>
-        <span class="right">{{text.colCompletedWorks}}</span>
+        <span class="right">{{text.colHandled}}</span>
         <span class="right">{{text.colDeadline}}</span>
       </div>
       @for (campaign of campaigns(); track campaign.id) {
         <a class="row item" routerLink="/campaigns/detail" [state]="{ campaignId: campaign.id }">
           <span>
             <b>{{campaign.name}}</b>
-            <small class="muted">{{subtitle(campaign)}}</small>
+            @if (subtitle(campaign); as line) {
+              <small class="muted">{{line}}</small>
+            }
           </span>
           <span class="mono nowrap">{{campaign.startDate | appDate}}</span>
           <span>
@@ -57,7 +60,7 @@ import { formatValue } from './performance-display';
             <b class="mono percent">{{percent(campaign.progressPercent)}}</b>
           </span>
           <span class="mono right">
-            {{campaign.completedWorksCount}}/{{campaign.generatedWorksCount}}
+            {{handled(campaign)}}
           </span>
           <span class="mono right nowrap">{{campaign.endDate | appDate}}</span>
         </a>
@@ -132,15 +135,20 @@ export class PerfCampaignPaceComponent extends LocalizedComponent {
   readonly failed = input(false);
   readonly retry = output<void>();
 
-  /** "KPI · actual / target unit" when the API resolved the campaign's KPI, otherwise the work counts. */
+  /** "KPI · actual/target unit"; empty when the API resolved no KPI for the campaign. */
   protected subtitle(campaign: CampaignSummary): string {
-    const locale = this.i18n.currentLanguage();
-    if (campaign.kpiName && campaign.targetValue != null) {
-      const actual = formatValue(locale, campaign.actualValue);
-      const target = formatValue(locale, campaign.targetValue);
-      return `${campaign.kpiName} · ${actual} / ${target} ${campaign.targetUnit ?? ''}`.trim();
-    }
-    return `${campaign.completedWorksCount}/${campaign.generatedWorksCount} ${this.localization.departmentPerformance.worksUnit}`;
+    if (campaign.actualValue === null) return '';
+    const figures = kpiFigures(
+      this.i18n,
+      campaign.targetUnit,
+      campaign.actualValue,
+      campaign.targetValue,
+    );
+    return `${campaign.kpiName} · ${figures.value} ${figures.unit}`;
+  }
+
+  protected handled(campaign: CampaignSummary): string {
+    return handledText(this.i18n, campaign);
   }
 
   protected clampedProgress(value: number): number {

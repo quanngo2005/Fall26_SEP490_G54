@@ -39,7 +39,7 @@ Legend: `[auto]` checked by script, `[manual]` checked by reviewer.
 - [ ] BE-06 `[auto]` Controllers only handle HTTP concerns; controllers never reference `AppDbContext` or `G54.DAL`.
 - [ ] BE-07 `[auto]` BLL does not depend on API; DAL does not depend on BLL or API (checked on `ProjectReference`).
 - [ ] BE-08 `[auto]` The EF model has no change without a migration (`dotnet ef migrations has-pending-model-changes`).
-- [ ] BE-09 `[manual]` DbMigrator remains idempotent and owns migration/seed execution (`G54.DAL/Scripts/Seed/01..12`); new migrations have a safe rollback (`Down`) and respect PostgreSQL enum rollback rules.
+- [ ] BE-09 `[manual]` DbMigrator remains idempotent and owns migration/seed execution (`G54.DAL/Scripts/Seed/01..07`); new migrations have a safe rollback (`Down`) and respect PostgreSQL enum rollback rules.
 - [ ] BE-10 `[auto]` DTOs in `G54.BLL/Dtos` never expose `G54.DAL.Entities` persistence entity classes directly.
 - [ ] BE-23 `[auto]` Controllers use explicit root plural kebab-case routes without `/api` prefixes or `[controller]` tokens (`docs/api/API_CONVENTIONS.md`).
 

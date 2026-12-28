@@ -1,6 +1,7 @@
 using System.Globalization;
 using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
 using G54.BLL.Dtos.Quality;
 using G54.DAL;
@@ -23,7 +24,7 @@ public sealed class QaDashboardService(
         ArgumentNullException.ThrowIfNull(filter);
 
         var now = _time.GetUtcNow();
-        var today = DateOnly.FromDateTime(now.ToOffset(BusinessOffset).DateTime);
+        var today = _time.GetBusinessToday();
 
         // 1. Resolve Period
         var period = await ResolvePeriodAsync(filter.PeriodId, today, cancellationToken);
@@ -189,7 +190,7 @@ public sealed class QaDashboardService(
         }
 
         var riskEvents = await riskQuery.ToListAsync(cancellationToken);
-        var totalPenalty = riskEvents.Sum(r => EvaluationService.RiskPenalty(r, parameters?.Value));
+        var totalPenalty = riskEvents.Where(RiskEventRules.IsCounted).Sum(r => EvaluationService.RiskPenalty(r, parameters?.Value));
         var openRiskEvents = riskEvents.Count(r => r.Status is RiskEventStatus.Open or RiskEventStatus.Confirmed);
 
         var riskEventsCard = new QaDashboardRiskEventsCardDto(
@@ -364,7 +365,7 @@ public sealed class QaDashboardService(
 
     public async Task<QaDashboardFilterOptionsDto> GetFilterOptionsAsync(CancellationToken cancellationToken = default)
     {
-        var today = DateOnly.FromDateTime(_time.GetUtcNow().ToOffset(BusinessOffset).DateTime);
+        var today = _time.GetBusinessToday();
 
         // The dashboard header selector lists monthly periods only (mockup: "Kỳ: 10/2026").
         var periods = await db.EvaluationPeriods.AsNoTracking()

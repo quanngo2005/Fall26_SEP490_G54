@@ -65,6 +65,9 @@ public sealed record ClosePeriodResultDto(
     int PendingInReviewResults,
     int OpenDisputes);
 
+/// <summary>A period locked by hand. <paramref name="LockedBy"/> is the employee code of who locked it.</summary>
+public sealed record LockPeriodResultDto(Guid PeriodId, string Status, DateTimeOffset LockedAt, string LockedBy);
+
 public sealed record FocusKpiSummaryDto(
     Guid Id,
     string Code,

@@ -6,7 +6,7 @@ import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkTypeMultiplierPanelComponent } from './work-type-multiplier-panel.component';
 
 describe('WorkTypeMultiplierPanelComponent', () => {
-  it('submits a multiplier request and reloads its history', () => {
+  it('auto-selects a single eligible KPI, submits without loading history, and shows confirmation', () => {
     TestBed.configureTestingModule({
       imports: [WorkTypeMultiplierPanelComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -37,25 +37,76 @@ describe('WorkTypeMultiplierPanelComponent', () => {
     });
     fixture.detectChanges();
     const url = `${environment.apiUrl}/work-types/w1/multiplier-requests`;
-    http.expectOne(url).flush({ success: true, data: [] });
-    fixture.detectChanges();
+    http.expectNone(url);
     const root = fixture.nativeElement as HTMLElement;
-    const select = root.querySelector<HTMLSelectElement>('#multiplier-kpi')!;
-    select.value = 'k1|2026-01-01';
-    select.dispatchEvent(new Event('change'));
+    expect(root.querySelector('#multiplier-kpi')).toBeNull();
+    expect(root.querySelector('.mp-assigned-kpi')?.textContent).toContain('K1');
     const value = root.querySelector<HTMLInputElement>('#multiplier-value')!;
     value.value = '1.5';
     value.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     root.querySelector<HTMLButtonElement>('.button-primary')!.click();
     const request = http.expectOne(url);
+    expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({
       kpiDefinitionId: 'k1',
       effectiveFrom: '2026-01-01',
       proposedMultiplier: 1.5,
     });
     request.flush({ success: true, data: { id: 'r1' } });
-    http.expectOne(url).flush({ success: true, data: [] });
+    fixture.detectChanges();
+    expect(root.querySelector('.mp-success')?.textContent).toContain('Đã gửi đề xuất');
+    http.verify();
+  });
+
+  it('shows the KPI dropdown when multiple eligible KPIs exist', () => {
+    TestBed.configureTestingModule({
+      imports: [WorkTypeMultiplierPanelComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.inject(I18nService).setLanguage('vi');
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(WorkTypeMultiplierPanelComponent);
+    fixture.componentRef.setInput('canManage', true);
+    fixture.componentRef.setInput('workType', {
+      id: 'w1',
+      code: 'WT',
+      name: 'Work',
+      productCode: 'P1',
+      status: 'ACTIVE',
+      createdAt: '2026-01-01T00:00:00Z',
+      description: null,
+      kpis: [
+        {
+          kpiDefinitionId: 'k1',
+          kpiCode: 'K1',
+          kpiName: 'KPI 1',
+          isRequired: true,
+          multiplier: 1,
+          effectiveFrom: '2026-01-01',
+          effectiveTo: null,
+        },
+        {
+          kpiDefinitionId: 'k2',
+          kpiCode: 'K2',
+          kpiName: 'KPI 2',
+          isRequired: false,
+          multiplier: 1.2,
+          effectiveFrom: '2026-01-01',
+          effectiveTo: null,
+        },
+      ],
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.mp-assigned-kpi')).toBeNull();
+    const select = root.querySelector<HTMLSelectElement>('#multiplier-kpi')!;
+    expect(select).not.toBeNull();
+    const value = root.querySelector<HTMLInputElement>('#multiplier-value')!;
+    value.value = '1.5';
+    value.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('.button-primary')!.disabled).toBeTrue();
     http.verify();
   });
 

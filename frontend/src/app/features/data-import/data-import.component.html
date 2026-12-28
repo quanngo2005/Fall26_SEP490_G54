@@ -182,6 +182,22 @@
               }
             </div>
 
+            @if (!isEmployee) {
+              @if (fileType() === 'TRANSACTION') {
+                <app-import-coverage
+                  source="TRANSACTION"
+                  [initial]="coverage()"
+                  (coverageChange)="coverage.set($event)"
+                />
+              } @else {
+                <app-import-coverage
+                  source="SERVICE_RATING"
+                  [initial]="coverage()"
+                  (coverageChange)="coverage.set($event)"
+                />
+              }
+            }
+
             @if (fileError()) {
               <div class="ui-banner tone-danger" role="alert">
                 <span>{{fileError()}}</span>
@@ -213,7 +229,9 @@
               <button
                 type="button"
                 class="button button-primary"
-                [disabled]="file() === null || employeeBusy()"
+                [disabled]="
+                  file() === null || employeeBusy() || (!isEmployee && coverage() === undefined)
+                "
                 (click)="upload()"
               >
                 {{isEmployee ? t.previewEmployee : isTransaction ? t.upload : t.uploadRatings}}
@@ -399,6 +417,11 @@
                     <dd>{{data.totalRows | appNumber}}</dd>
                   </div>
                 </dl>
+                @if (data.dataCompleteThrough; as through) {
+                  <p>{{t.coverageSaved.replace('{date}', i18n.formatDate(through))}}</p>
+                } @else if (coverage()) {
+                  <p class="field-error" role="alert">{{t.coverageDropped}}</p>
+                }
               </section>
 
               @if (isTransaction) {

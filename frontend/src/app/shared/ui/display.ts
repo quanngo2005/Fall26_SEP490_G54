@@ -9,6 +9,13 @@ export function displayNumber(
     : new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value);
 }
 
+const METRICS_COMMENT_PATTERN = /\s*<!--\s*METRICS_JSON:[\s\S]*?-->\s*/g;
+
+/** Submission text without the KPI metrics the API stores inside it; empty when nothing was written. */
+export function submissionText(raw: string | null | undefined): string {
+  return raw?.replace(METRICS_COMMENT_PATTERN, '').trim() ?? '';
+}
+
 export function initials(name: string): string {
   return name
     .split(/\s+/)

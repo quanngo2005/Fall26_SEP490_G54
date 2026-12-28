@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -19,8 +20,12 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed partial class TargetSetupService(
     IUnitOfWork uow, IPermissionService permissions, ITargetChangeLogService changeLog,
-    INotifier notifier, IDepartmentService departmentService, ITargetPlanDraftService drafts) : ITargetSetupService
+    INotifier notifier, IDepartmentService departmentService, ITargetPlanDraftService drafts,
+    TimeProvider? time = null) : ITargetSetupService
 {
+    // 5D item 9: the business date follows the configured clock (Fixed in a demo), never the machine clock alone.
+    private readonly TimeProvider clock = time ?? TimeProvider.System;
+
     private const string AuditEntityName = "BranchYearTargetImport";
 
     /// <summary>Only SUM KPIs are split additively over quarters; every other KPI keeps its year value in each quarter.</summary>
@@ -32,6 +37,19 @@ public sealed partial class TargetSetupService(
     /// (<see cref="HasDepartmentNumbers"/>, D4).
     /// </summary>
     private static bool IsAllocatedToDepartments(KpiAggregationType aggregation) => IsPeriodAdditive(aggregation);
+
+    // KPI-CALC Phase 4D: AVG and RATIO come from the shared calculator (rounded to 4); other KPIs keep their sum.
+    private static decimal SetupActual(KpiDefinition kpi, IEnumerable<(decimal Value, decimal? Denominator)> rows)
+    {
+        var list = rows.ToList();
+        if (kpi.AggregationType is not (KpiAggregationType.Avg or KpiAggregationType.Ratio))
+        {
+            return list.Sum(r => r.Value);
+        }
+
+        var actual = KpiActualCalculator.Aggregate(kpi.AggregationType, kpi.Unit, list.Select(r => new KpiActualRow(r.Value, r.Denominator)).ToList()).Actual;
+        return actual is null ? 0m : Math.Round(actual.Value, 4);
+    }
 
     /// <summary>
     /// A department or employee row with 0 on a SUM KPI where more is better is not assigned that KPI. On a
@@ -154,7 +172,7 @@ public sealed partial class TargetSetupService(
         var branchYearById = branchYearRows.ToDictionary(r => r.Id);
 
         // 3. Load the 4 QUARTER periods for this year by date range (one query)
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = clock.GetBusinessToday();
         var quarterPeriods = await uow.EvaluationPeriods.GetInRangeAsync(
             PeriodType.Quarter, yearPeriod.StartDate, yearPeriod.EndDate, cancellationToken);
 
@@ -252,11 +270,30 @@ public sealed partial class TargetSetupService(
                     && prevTreeIds.Contains(a.TargetAssignmentId)
                     && a.ProgressDate >= previousYearPeriod.StartDate
                     && a.ProgressDate <= previousYearPeriod.EndDate)
-                .Select(a => new { a.TargetAssignment.KpiDefinitionId, a.ProgressDate, a.Value })
+                .Select(a => new { a.Id, a.TargetAssignment.KpiDefinitionId, a.TargetAssignment.KpiDefinition.Code, a.TargetAssignment.EmployeeId, a.ProgressDate, a.Value })
                 .ToListAsync(cancellationToken);
+            var prevCifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), prevActualRows
+                .Where(a => KpiDistinctCustomerReader.Applies(a.Code)).Select(a => new DistinctProgressRow(a.Id, a.EmployeeId ?? Guid.Empty, a.Value)).ToList(),
+                cancellationToken);
 
             foreach (var group in prevActualRows.GroupBy(x => x.KpiDefinitionId))
             {
+                if (KpiDistinctCustomerReader.Applies(group.First().Code))
+                {
+                    // EX06B: each quarter of last year rebuilds its own CIF set.
+                    var lastYear = prevQByNum.OrderBy(kv => kv.Key).Take(4).Select(kv => KpiDistinctCustomerReader.Count(
+                            group.Where(a => a.ProgressDate >= kv.Value.StartDate && a.ProgressDate <= kv.Value.EndDate)
+                                .Select(a => new DistinctProgressRow(a.Id, a.EmployeeId ?? Guid.Empty, a.Value)).ToList(),
+                            prevCifs, kv.Value.Status == PeriodStatus.Closed || previousYearPeriod.Status == PeriodStatus.Closed).Actual).ToList();
+                    // P5X-03: a quarter whose customers cannot be traced is unknown, so last year is not shown with a made-up 0.
+                    if (lastYear.All(q => q.Status != KpiActualStatus.MissingData))
+                    {
+                        previousYearActualByKpi[group.Key] = lastYear.Select(q => q.Actual ?? 0m).Concat(Enumerable.Repeat(0m, 4)).Take(4).ToArray();
+                    }
+
+                    continue;
+                }
+
                 var sums = new decimal[4];
                 foreach (var item in group)
                 {
@@ -783,13 +820,31 @@ public sealed partial class TargetSetupService(
                         && treeIds.Contains(a.TargetAssignmentId)
                         && a.ProgressDate >= previousYearPeriod.StartDate
                         && a.ProgressDate <= previousYearPeriod.EndDate)
-                    .Select(a => new { a.TargetAssignmentId, a.Value })
+                    .Select(a => new { a.Id, a.TargetAssignmentId, a.TargetAssignment.EmployeeId, a.Value })
                     .ToListAsync(cancellationToken);
-
-                foreach (var group in actualRows.GroupBy(a => idToRootId[a.TargetAssignmentId]))
+                if (KpiDistinctCustomerReader.Applies(kpi))
                 {
-                    var deptId = rootToDept[group.Key];
-                    previousYearActualByDept[deptId] = previousYearActualByDept.GetValueOrDefault(deptId) + group.Sum(x => x.Value);
+                    // EX06B: each unit's last-year CIF set, rebuilt from its own rows.
+                    var rows = actualRows.Select(a => (Dept: rootToDept[idToRootId[a.TargetAssignmentId]],
+                        Row: new DistinctProgressRow(a.Id, a.EmployeeId ?? Guid.Empty, a.Value))).ToList();
+                    var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), rows.Select(r => r.Row).ToList(), cancellationToken);
+                    foreach (var group in rows.GroupBy(r => r.Dept))
+                    {
+                        // Missing CIF evidence leaves the unit without a last-year figure rather than a false 0.
+                        if (KpiDistinctCustomerReader.Count(group.Select(r => r.Row).ToList(), cifs,
+                            previousYearPeriod.Status == PeriodStatus.Closed).Actual.Actual is { } customers)
+                        {
+                            previousYearActualByDept[group.Key] = customers;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var group in actualRows.GroupBy(a => idToRootId[a.TargetAssignmentId]))
+                    {
+                        var deptId = rootToDept[group.Key];
+                        previousYearActualByDept[deptId] = previousYearActualByDept.GetValueOrDefault(deptId) + group.Sum(x => x.Value);
+                    }
                 }
             }
         }
@@ -1738,13 +1793,24 @@ public sealed partial class TargetSetupService(
                         && treeIdList.Contains(a.TargetAssignmentId)
                         && a.ProgressDate >= previousYearPeriod.StartDate
                         && a.ProgressDate <= previousYearPeriod.EndDate)
-                    .Select(a => new { a.TargetAssignmentId, a.Value })
+                    .Select(a => new { a.Id, a.TargetAssignmentId, a.Value, a.Denominator })
                     .ToListAsync(cancellationToken);
+                var cifs = KpiDistinctCustomerReader.Applies(kpi)
+                    ? await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false),
+                        actualRows.Select(a => new DistinctProgressRow(a.Id, rootToEmployee[idToRootId[a.TargetAssignmentId]], a.Value)).ToList(), cancellationToken)
+                    : null;
 
-                foreach (var group in actualRows.GroupBy(a => idToRootId[a.TargetAssignmentId]))
+                foreach (var group in actualRows.GroupBy(a => rootToEmployee[idToRootId[a.TargetAssignmentId]]))
                 {
-                    var empId = rootToEmployee[group.Key];
-                    previousYearActualByEmployee[empId] = previousYearActualByEmployee.GetValueOrDefault(empId) + group.Sum(x => x.Value);
+                    // EX06B: the employee's last-year distinct customers; missing CIF evidence leaves no figure, not 0.
+                    var value = cifs is not null
+                        ? KpiDistinctCustomerReader.Count(group.Select(x => new DistinctProgressRow(x.Id, group.Key, x.Value)).ToList(), cifs,
+                            previousYearPeriod.Status == PeriodStatus.Closed).Actual.Actual
+                        : SetupActual(kpi, group.Select(x => (x.Value, x.Denominator)));
+                    if (value is { } v)
+                    {
+                        previousYearActualByEmployee[group.Key] = v;
+                    }
                 }
             }
         }
@@ -2146,7 +2212,7 @@ public sealed partial class TargetSetupService(
             throw new BusinessRuleException(ErrorCodes.TargetEmployeeQuarterSumMismatch, null, 422, quarterMismatches);
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = clock.GetBusinessToday();
         var employeeYearIds = existingEmployeeYearRows.Select(r => r.Id).ToList();
         var existingEmployeeQuarterRows = await uow.TargetAssignments.Query(false)
             .Where(t => t.SplitDimension == TargetSplitDimension.Period && t.KpiDefinitionId == kpiId
@@ -2423,18 +2489,19 @@ public sealed partial class TargetSetupService(
             .Where(r => IsVisibleRow(r, visible))
             .ToList();
 
-        var compareTree = new Dictionary<(Guid, Guid?, int), (decimal Target, decimal Actual)>();
+        var compareTree = new Dictionary<(Guid, Guid?, int), (decimal Target, decimal? Actual)>();
+        var cifs = await LoadNodeCifsAsync(rows, ct);
         if (compareYear.HasValue)
         {
             var compareYearPeriod = await uow.EvaluationPeriods.GetYearAsync(compareYear.Value, ct);
             if (compareYearPeriod != null)
             {
                 var compareRows = await uow.TargetAssignments.GetTreeAsync(branchId, compareYearPeriod.Id, ct);
+                var compareCifs = await LoadNodeCifsAsync(compareRows, ct);
                 foreach (var row in compareRows.Where(r => r.Status != TargetAssignmentStatus.Superseded && IsVisibleRow(r, visible)))
                 {
                     var key = (row.KpiDefinitionId, row.DepartmentId, GetPeriodPosition(row.EvaluationPeriod?.Code ?? ""));
-                    var actual = row.ActualProgresses?.Sum(ap => ap.Value) ?? 0;
-                    compareTree[key] = (row.TargetValue, actual);
+                    compareTree[key] = (row.TargetValue, NodeActual(row, compareCifs));
                 }
             }
         }
@@ -2446,7 +2513,7 @@ public sealed partial class TargetSetupService(
         var nodes = new List<TargetNodeDto>();
         foreach (var rootId in rootIds)
         {
-            var node = BuildNode(rootId, rows, compareTree);
+            var node = BuildNode(rootId, rows, compareTree, cifs);
             if (node != null)
                 nodes.Add(node);
         }
@@ -2454,7 +2521,23 @@ public sealed partial class TargetSetupService(
         return nodes;
     }
 
-    private static TargetNodeDto? BuildNode(Guid id, IReadOnlyList<TargetAssignment> allRows, Dictionary<(Guid, Guid?, int), (decimal Target, decimal Actual)> compareTree)
+    // EX06B: CIFs behind the eBank / Auto Saving progress of the tree rows, loaded once for the whole tree.
+    private async Task<IReadOnlyDictionary<Guid, ProgressCifs>> LoadNodeCifsAsync(IEnumerable<TargetAssignment> rows, CancellationToken ct) =>
+        await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false), rows
+            .Where(r => KpiDistinctCustomerReader.Applies(r.KpiDefinition))
+            .SelectMany(r => (r.ActualProgresses ?? []).Select(ap => new DistinctProgressRow(ap.Id, r.EmployeeId ?? Guid.Empty, ap.Value)))
+            .ToList(), ct);
+
+    /// <summary>The node's own recorded actual: distinct customers for EX06B KPIs (null when one cannot be traced), the shared rule for the others.</summary>
+    private static decimal? NodeActual(TargetAssignment row, IReadOnlyDictionary<Guid, ProgressCifs> cifs) =>
+        KpiDistinctCustomerReader.Applies(row.KpiDefinition)
+            ? (row.ActualProgresses ?? []).Count == 0 ? 0m : KpiDistinctCustomerReader.Count(
+                row.ActualProgresses!.Select(ap => new DistinctProgressRow(ap.Id, row.EmployeeId ?? Guid.Empty, ap.Value)).ToList(),
+                cifs, row.EvaluationPeriod?.Status == PeriodStatus.Closed).Actual.Actual
+            : SetupActual(row.KpiDefinition, (row.ActualProgresses ?? []).Select(ap => (ap.Value, ap.Denominator)));
+
+    private static TargetNodeDto? BuildNode(Guid id, IReadOnlyList<TargetAssignment> allRows,
+        Dictionary<(Guid, Guid?, int), (decimal Target, decimal? Actual)> compareTree, IReadOnlyDictionary<Guid, ProgressCifs> cifs)
     {
         var row = allRows.FirstOrDefault(r => r.Id == id);
         if (row == null || row.Status == TargetAssignmentStatus.Superseded)
@@ -2462,7 +2545,7 @@ public sealed partial class TargetSetupService(
 
         var children = allRows
             .Where(r => r.ParentAssignmentId == id && r.Status != TargetAssignmentStatus.Superseded)
-            .Select(c => BuildNode(c.Id, allRows, compareTree))
+            .Select(c => BuildNode(c.Id, allRows, compareTree, cifs))
             .Where(c => c != null)
             .Cast<TargetNodeDto>()
             .ToList();
@@ -2473,7 +2556,7 @@ public sealed partial class TargetSetupService(
         var allocations = children.Where(c => c.PeriodType == periodType).ToList();
         var allocatedValue = (allocations.Count > 0 ? allocations : children.Where(c => c.PeriodType != PeriodType.Week.ToEnumString()))
             .Sum(c => c.TargetValue);
-        var actualValue = row.ActualProgresses?.Sum(ap => ap.Value) ?? 0m;
+        var actualValue = NodeActual(row, cifs);
 
         var compareKey = (row.KpiDefinitionId, row.DepartmentId, GetPeriodPosition(row.EvaluationPeriod?.Code ?? ""));
         decimal? compareTarget = null, compareActual = null;

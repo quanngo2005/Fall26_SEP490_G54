@@ -197,6 +197,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             EventType = "VIOLATION",
             Description = "Lỗi nghiệp vụ",
             Severity = RiskEventSeverity.Low,
+            Status = RiskEventStatus.Confirmed,
             PenaltyPoints = 3m,
             OccurredAt = Now.AddDays(-5),
             RecordedAt = Now.AddDays(-5),
@@ -212,6 +213,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             EventType = "VIOLATION",
             Description = "Vi phạm quy trình",
             Severity = RiskEventSeverity.Low,
+            Status = RiskEventStatus.Confirmed,
             PenaltyPoints = 3m,
             OccurredAt = Now.AddDays(-3),
             RecordedAt = Now.AddDays(-3),
@@ -227,6 +229,7 @@ public sealed class QaDashboardServiceTests : IDisposable
             EventType = "VIOLATION",
             Description = "Chậm xử lý",
             Severity = RiskEventSeverity.Low,
+            Status = RiskEventStatus.Confirmed,
             PenaltyPoints = null,
             OccurredAt = Now.AddDays(-1),
             RecordedAt = Now.AddDays(-1),
@@ -393,7 +396,7 @@ public sealed class QaDashboardServiceTests : IDisposable
         var card = result.KpiCards.RiskEvents;
         Assert.Equal(3, card.Count);
         Assert.Equal(2, card.OpenCount);
-        Assert.Equal(6m, card.TotalPenaltyPoints);
+        Assert.Equal(4m, card.TotalPenaltyPoints); // the open event is not a penalty yet (P5Y-01)
     }
 
     [Fact]

@@ -9,17 +9,20 @@ export const salesStatusTone: Record<SalesKpiStatus, StatusBadgeTone> = {
   ON_TRACK: 'info',
   SLOW: 'warning',
   AT_RISK: 'danger',
+  NOT_MET: 'danger',
+  NOT_STARTED: 'neutral',
+  UNCLASSIFIED: 'neutral',
   NO_DATA: 'neutral',
   NO_TARGET: 'neutral',
 };
 
 /** Only volume KPIs are measured as a percentage against the time-based expectation. */
-export function isVolumeKpi(kpi: SalesKpi): boolean {
+export function isVolumeKpi(kpi: Pick<SalesKpi, 'aggregationType' | 'direction'>): boolean {
   return kpi.aggregationType === 'SUM' && kpi.direction === 'HIGHER_BETTER';
 }
 
 export function needsAttention(status: SalesKpiStatus): boolean {
-  return status === 'AT_RISK' || status === 'SLOW';
+  return status === 'AT_RISK' || status === 'SLOW' || status === 'NOT_MET';
 }
 
 export function traceId(error: unknown): string | null {
@@ -48,7 +51,7 @@ export abstract class SalesDashboardDisplay extends LocalizedComponent {
   protected readonly isVolumeKpi = isVolumeKpi;
 
   /** Non-volume KPIs are read against their threshold: at least (≥) or at most (≤) the target. */
-  protected thresholdSign(kpi: SalesKpi): string {
+  protected thresholdSign(kpi: Pick<SalesKpi, 'aggregationType' | 'direction'>): string {
     if (isVolumeKpi(kpi)) return '';
     return kpi.direction === 'LOWER_BETTER' ? '≤ ' : '≥ ';
   }
@@ -110,7 +113,7 @@ export abstract class SalesDashboardDisplay extends LocalizedComponent {
   }
 
   /** Distance to the threshold from the API, worded by the KPI's direction; % KPIs read in percentage points. */
-  protected gapText(kpi: SalesKpi): string {
+  protected gapText(kpi: Pick<SalesKpi, 'gap' | 'unit' | 'direction'>): string {
     if (kpi.gap === null) return '—';
     if (kpi.gap === 0) return this.localization.salesDashboard.gapMet;
     const value = this.gapValue(kpi.gap, kpi.unit);

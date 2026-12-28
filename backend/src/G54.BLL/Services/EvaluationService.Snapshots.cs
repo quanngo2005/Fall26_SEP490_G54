@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Dtos.Evaluation;
 using G54.DAL.Entities;
@@ -20,7 +21,17 @@ public sealed partial class EvaluationService
         IReadOnlyList<EvaluationCriterionGroupDto> CriteriaGroups,
         IReadOnlyList<EvaluationRiskEventDto> RiskEvents,
         EvaluationSlaSummaryDto? SlaSummary,
-        EvaluationCriteriaSummaryDto? CriteriaSummary);
+        EvaluationCriteriaSummaryDto? CriteriaSummary,
+        string? Kind = null,
+        string? Fingerprint = null,
+        int? Rank = null,
+        int? RankTotal = null,
+        string? DepartmentName = null,
+        Guid? JobPositionId = null,
+        string? JobPositionTitle = null,
+        string? SystemTier = null,
+        string? TierCap = null,
+        bool? StaleAtLock = null);
 
     private static string SerializeSnapshot(EvaluationStaticSnapshot snapshot) =>
         JsonSerializer.Serialize(snapshot, JsonOptions);
@@ -70,6 +81,7 @@ public sealed partial class EvaluationService
     private async Task CapturePeriodSnapshotsAsync(
         EvaluationPeriod period,
         List<PerformanceEvaluation> evaluations,
+        string kind,
         CancellationToken cancellationToken)
     {
         if (evaluations.Count == 0)
@@ -82,6 +94,8 @@ public sealed partial class EvaluationService
             .Include(e => e.JobPosition)
             .Where(e => empIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, cancellationToken);
+        var owners = await EvaluationRoster.OwnerMapAsync(db, empIds, period, cancellationToken);
+        var slaByEmployee = await LoadSlaSummariesAsync(empIds, period, cancellationToken);
 
         var profilesByPosition = await LoadProfilesByPositionAsync(
             employees.Values.Select(e => e.JobPositionId),
@@ -91,7 +105,7 @@ public sealed partial class EvaluationService
         var subjects = new List<PerformanceScoreSubject>();
         foreach (var pe in evaluations)
         {
-            if (!string.IsNullOrWhiteSpace(pe.SnapshotJson))
+            if (IsPublishedSnapshot(TryDeserializeSnapshot(pe.SnapshotJson)))
             {
                 continue;
             }
@@ -101,9 +115,9 @@ public sealed partial class EvaluationService
             {
                 subjects.Add(new PerformanceScoreSubject(
                     emp.Id,
-                    pe.DepartmentId ?? emp.DepartmentId,
+                    pe.DepartmentId ?? owners.GetValueOrDefault(emp.Id, emp.DepartmentId),
                     profile,
-                    new Dictionary<Guid, QualitativeScoreInputDto>()));
+                    ParseStoredComment(pe.Comment, logger).QualitativeScores));
             }
         }
 
@@ -121,45 +135,38 @@ public sealed partial class EvaluationService
                 continue;
             }
 
-            pe.DepartmentId ??= emp.DepartmentId;
-            pe.FinalTier ??= ResolveFinalTierCode(pe);
-
-            if (!string.IsNullOrWhiteSpace(pe.SnapshotJson))
+            pe.DepartmentId ??= owners.GetValueOrDefault(emp.Id, emp.DepartmentId);
+            var frozen = TryDeserializeSnapshot(pe.SnapshotJson);
+            if (IsPublishedSnapshot(frozen))
             {
                 continue;
             }
 
+            // Only an approved (FINAL) result has a tier; anything else keeps its score with no tier (P5Z-05, N28).
+            // An unpublished result at the lock shows no tier and no rank either (contract section 5, N19).
+            var tier = pe.Status == PerformanceEvaluationStatus.Final && kind != SnapshotUnpublishedAtLock ? pe.FinalTier : null;
+
             scoredMap.TryGetValue(pe.EmployeeId, out var scored);
+            // M7 (P5A-06): the stored total keeps the group scores and penalty it was saved with. Today's detail is frozen
+            // only when it still matches that score; otherwise it is left out and the snapshot says the score was stale.
+            var staleAtLock = frozen?.Fingerprint is { } savedPrint
+                && (scored is null || savedPrint != Fingerprint(pe.EvaluationProfileId, scored));
+            if (staleAtLock)
+            {
+                scored = null;
+            }
+
             var quantitativeGroups = scored?.Groups.Where(g => !g.IsQualitative).ToList() ?? [];
-            var totalQuantWeight = quantitativeGroups.Sum(g => g.WeightPercent);
 
             var criteriaGroups = quantitativeGroups.Select(group =>
             {
-                var kpiItems = group.Kpis.Select(kpi => new EvaluationKpiItemDto(
-                    kpi.KpiDefinitionId,
-                    kpi.Code,
-                    kpi.Name,
-                    kpi.Unit,
-                    Math.Round(kpi.SharePercent, 2),
-                    kpi.TargetValue is > 0m ? kpi.TargetValue : null,
-                    kpi.ResolvedActualValue ?? kpi.ActualValue,
-                    kpi.AchievementPercentCapped,
-                    kpi.ComponentScore,
-                    kpi.IsBaselineMet,
-                    kpi.IsIncentiveEligible,
-                    kpi.CapPoints,
-                    kpi.BaselinePoints,
-                    kpi.WeightedActualValue)).ToList();
-
-                var normalizedWeight = totalQuantWeight > 0m
-                    ? Math.Round(group.WeightPercent * 100m / totalQuantWeight, 2)
-                    : group.WeightPercent;
+                var kpiItems = group.Kpis.Select(ToKpiItemDto).ToList();
 
                 return new EvaluationCriterionGroupDto(
                     group.EvaluationProfileItemId,
                     group.CatalogGroupCode,
                     group.Name,
-                    normalizedWeight,
+                    group.WeightPercent,
                     group.Score,
                     kpiItems);
             }).ToList();
@@ -185,21 +192,32 @@ public sealed partial class EvaluationService
                 ? Math.Round((decimal)achievedCount * 100m / totalCount, 1, MidpointRounding.AwayFromZero)
                 : null;
             var criteriaSummary = new EvaluationCriteriaSummaryDto(achievedCount, nearCount, belowCount, totalCount, achievedRate);
-            var slaSummary = await LoadEmployeeSlaSummaryAsync(emp.Id, period, cancellationToken);
+            var slaSummary = slaByEmployee[emp.Id];
 
+            var approved = frozen?.Kind == SnapshotApproved || staleAtLock ? frozen : null;
             var snapshot = new EvaluationStaticSnapshot(
                 pe.DepartmentId,
-                pe.FinalTier,
+                tier,
                 pe.TotalScore,
-                businessScore,
-                serviceQualityScore,
-                operationsScore,
-                scored?.QuantitativeScore,
-                scored?.RiskPenalty ?? 0m,
+                approved?.BusinessScore ?? businessScore,
+                approved?.ServiceQualityScore ?? serviceQualityScore,
+                approved?.OperationsScore ?? operationsScore,
+                approved?.WeightedKpiScore ?? scored?.WeightedScore,
+                approved?.RiskPenalty ?? scored?.RiskPenalty ?? 0m,
                 criteriaGroups,
                 riskEvents,
                 slaSummary,
-                criteriaSummary);
+                criteriaSummary,
+                Kind: pe.Status == PerformanceEvaluationStatus.Final ? kind : SnapshotUnpublishedAtLock,
+                Fingerprint: frozen?.Fingerprint,
+                Rank: tier is null ? null : approved?.Rank,
+                RankTotal: approved?.RankTotal,
+                DepartmentName: approved?.DepartmentName,
+                JobPositionId: approved?.JobPositionId ?? emp.JobPositionId,
+                JobPositionTitle: approved?.JobPositionTitle ?? emp.JobPosition?.Title,
+                SystemTier: approved?.SystemTier,
+                TierCap: approved?.TierCap,
+                StaleAtLock: staleAtLock ? true : null);
 
             pe.SnapshotJson = SerializeSnapshot(snapshot);
         }

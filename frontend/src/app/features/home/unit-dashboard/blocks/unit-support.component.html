@@ -1,0 +1,89 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-support-title">
+    <div class="panel-header">
+      <h2 id="unit-support-title">{{localization.unitDashboard.peopleSupport}}</h2>
+      <div class="modes">
+        <button
+          class="control"
+          type="button"
+          [attr.aria-pressed]="!state.supportByKpi()"
+          (click)="state.supportByKpi.set(false)"
+        >
+          {{localization.unitDashboard.everyKpi}}
+        </button>
+        <button
+          class="control"
+          type="button"
+          [attr.aria-pressed]="state.supportByKpi()"
+          (click)="state.supportByKpi.set(true)"
+        >
+          {{localization.unitDashboard.chosenKpi}}
+        </button>
+      </div>
+    </div>
+    <p class="muted intro">
+      {{state.supportByKpi() ? state.selectedKpi()?.name : periodName(data.period)}} ·
+      {{state.supportByKpi()
+          ? periodName(data.period)
+          : unitMessage('sortedByRisk', { risk: riskWord(data) })}}
+    </p>
+    <ul>
+      @for (row of shown(); track row.child.id) {
+        <li>
+          <div>
+            <button
+              #opener
+              class="text-button"
+              type="button"
+              aria-haspopup="dialog"
+              (click)="
+                state.open(
+                  {
+                    kind: state.supportByKpi() ? 'KPI' : 'PERSON',
+                    unitId: null,
+                    personId: row.child.id,
+                    kpiId: state.supportByKpi() ? row.kpi.kpiId : undefined,
+                  },
+                  opener
+                )
+              "
+            >
+              {{row.child.name}}
+            </button>
+            <div class="muted">{{state.supportByKpi() ? comparison(row) : worst(row)}}</div>
+          </div>
+          <div class="end">
+            @if (state.supportByKpi()) {
+              <app-status-badge [tone]="statusTone[row.cell.status]">{{localization.salesDashboard.status[row.cell.status]}}</app-status-badge>
+              <div class="muted">
+                {{row.cell.actual === null ? '' : mainFigure(row.kpi, row.cell)}}
+              </div>
+            } @else {
+              <b [class]="row.child.atRiskKpiCount ? 'danger' : 'warning'">
+                {{unitMessage('kpiShare', {
+                    count: number(row.child.atRiskKpiCount),
+                    total: number(row.child.evaluatedKpiCount),
+                  })}}
+              </b>
+              <div class="muted">
+                {{riskWord(data)}}
+                @if (!data.period.isEnded) {
+                  · {{message('slowCount', { count: number(row.child.slowKpiCount) })}}
+                }
+              </div>
+            }
+          </div>
+        </li>
+      } @empty {
+        <li class="muted">{{localization.unitDashboard.noPersonSupport}}</li>
+      }
+    </ul>
+    @if (rows().length > top) {
+      <button class="text-button" type="button" (click)="showAll.set(!showAll())">
+        {{showAll()
+            ? localization.salesDashboard.showFewer
+            : message('allWorks', { count: number(rows().length) })}}
+      </button>
+    }
+  </section>
+}

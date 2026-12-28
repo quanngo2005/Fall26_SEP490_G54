@@ -16,7 +16,8 @@ namespace G54.UnitTests;
 /// Runs the sibling group-name uniqueness on migrated PostgreSQL: the unique indexes and the clean-up of names that
 /// were already duplicated only exist there. Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
-public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
+public sealed class EvaluationProfileItemNamePostgresTests(OrganizationAccessDatabaseFixture fixture)
+    : IClassFixture<OrganizationAccessDatabaseFixture>
 {
     /// <summary>The migration just before the unique indexes (<c>AddEvaluationProfileItemGroupNameUniqueIndex</c>).</summary>
     private const string PreviousMigration = "20261029042206_RestructureEvaluationProfileItemTree";
@@ -28,6 +29,10 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
         await using var scope = fixture.Provider!.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
+
+    // KPI-CALC AD-06: the index tests use a migration-only database so their own rows are compatible with rollback.
+    private static Task MoveBeforeNameIndexesAsync(AppDbContext db) =>
+        db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
 
     private static EvaluationProfileItem Group(Guid profileId, Guid? parentId, string name, int order = 1) => new()
     {
@@ -43,6 +48,8 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
     /// <summary>A DRAFT profile of its own, so the weight-sum triggers (ACTIVE only) do not apply.</summary>
     private static async Task<Guid> AddProfileAsync(AppDbContext db)
     {
+        // A failed rollback test can leave the shared schema below the current profile model.
+        await db.Database.MigrateAsync();
         var number = Interlocked.Increment(ref _sequence);
         var now = DateTimeOffset.UtcNow;
         var position = new JobPosition
@@ -186,10 +193,9 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
         await RunAsync(async db =>
         {
             // Back to the schema without the indexes, so the duplicates can exist as they did before.
-            await fixture.MoveEmployeesToStaffPositionAsync();
-            await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
+                await MoveBeforeNameIndexesAsync(db);
                 db.EvaluationProfileItems.AddRange(parent, first, rootDuplicate, child, childDuplicate);
                 await db.SaveChangesAsync();
             }
@@ -223,10 +229,9 @@ public sealed class EvaluationProfileItemNamePostgresTests(DemoSeedDatabaseFixtu
         {
             // The database is at the latest migration here, so this runs the Down of the migration under test
             // (and of the ones after it).
-            await fixture.MoveEmployeesToStaffPositionAsync();
-            await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
+                await MoveBeforeNameIndexesAsync(db);
                 db.EvaluationProfileItems.AddRange(Group(profileId, null, "Same"), Group(profileId, null, "SAME", 2));
                 await db.SaveChangesAsync();
 

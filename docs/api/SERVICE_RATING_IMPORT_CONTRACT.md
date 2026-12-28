@@ -42,8 +42,12 @@ Same envelopes (`ApiResponse<T>`), paging (`PagedResult<T>`, `page` default 1, `
 { "data": { "id": "guid", "fileName": "07_Danh_gia_dich_vu.xlsx", "status": "COMPLETED",
   "totalRows": 16, "importedRows": 14, "duplicateRows": 1, "errorRows": 1,
   "errors": [ { "row": 9, "field": "Điểm (1–5)*", "code": "INVALID_VALUE", "message": "'Điểm (1–5)*' phải là số nguyên từ 1 đến 5." } ],
-  "importedAt": "2026-11-23T04:30:00Z", "importedBy": "guid", "reconcile": null } }
+  "importedAt": "2026-11-23T04:30:00Z", "importedBy": "guid",
+  "dataCompleteThrough": null, "coveredDepartmentId": null, "reconcile": null } }
 ```
+
+Optional fields `dataCompleteThrough` + `coveredDepartmentId`: see "Confirmed data mark" in `TRANSACTION_IMPORT_CONTRACT.md`. A
+rating mark and a transaction mark are independent.
 
 `reconcile` is always `null` (ratings are not reconciled). Valid rows are stored; invalid rows are reported in Vietnamese with `field` set to the header as written in the file, persisted, and not stored.
 
@@ -82,12 +86,18 @@ Returns `ApiResponse<PagedResult<ServiceRatingDto>>` ordered by transaction code
 { "id": "guid", "transactionCode": "GD2610001", "employeeCode": "NV001", "ratingDate": "2026-10-06", "score": 5, "customerComment": "Nhân viên nhiệt tình" }
 ```
 
+### GET /service-rating-imports/departments
+
+The active units a confirmed data mark can cover: `[{ id, code, name, levelType }]`, ordered by code. Same permission as the import, so
+an importer without `employee:read` (QA) can choose a unit.
+
 ### GET /service-rating-imports/template
 
 Returns `service-rating-import-template.xlsx`: sheet `Đánh giá dịch vụ` with the six headers above and one sample row (`05/10/2026`, `NV001`, `TX-SAMPLE-0001`, `5`), plus a `Notes` sheet. Same permission. `200` with the xlsx content type.
 
 ## Hạn chế
 
-- Ratings are stored only: **no KPI is calculated from them** yet (KPI data source `SERVICE_RATING` is not fed).
+- `AVG` KPIs with data source `SERVICE_RATING` read these rows directly (`KPI_CSAT` = Σ score / count, `KPI_1STAR_RATE` = 100 × one-star / count) on every screen that shows their Actual. Nothing is written to `actual_progress`.
+- `actual_progress` rows of these KPIs dated before the first rating in the system still count in histories and period screens (2025 was closed before ratings were imported); from the first rating on they are ignored. Evaluation scores, `/my-dashboard/sales` and `/unit-dashboards` never read them.
 - The rating is not matched against `imported_transaction` (the transaction code is not required to exist there).
 - The import history screen (SCR-ADM-07) lists transaction batches only; rating batches are reachable through this API.

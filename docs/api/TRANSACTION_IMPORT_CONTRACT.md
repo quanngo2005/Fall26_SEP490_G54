@@ -39,8 +39,23 @@ Max file size: `SystemParameters:ImportMaxFileMb`. Max rows: `SystemParameters:I
   "totalRows": 23, "importedRows": 18, "duplicateRows": 0, "errorRows": 5,
   "errors": [ { "row": 22, "field": "Mã NV*", "code": "EMPLOYEE_NOT_FOUND", "message": "Mã nhân viên 'NV999' không tồn tại." } ],
   "importedAt": "2026-11-16T04:30:00Z", "importedBy": "guid",
+  "dataCompleteThrough": null, "coveredDepartmentId": null,
   "reconcile": { "matched": 0, "notMatched": 0, "inReview": 0 } } }
 ```
+
+#### Confirmed data mark (Phase 6, P6Z-01; also on `/service-rating-imports`)
+
+Two optional multipart fields, sent together or not at all (`400` otherwise): `dataCompleteThrough` (`YYYY-MM-DD`) and
+`coveredDepartmentId` (guid). The importer confirms that the file completes the data of that unit, and of the units below it, up to
+and including that day. Nothing else proves it: not the latest transaction date, not the import time.
+
+- The day must be before the business date and the unit must be active, else `400 VALIDATION_ERROR` and nothing is imported.
+- A file with any row error keeps its valid rows but **loses the mark**: both fields come back `null`. Fix the rows and import again.
+- With a mark, a file that has the header and no rows is accepted: it confirms "no activity", which dashboards read as `0`. Without a
+  mark an empty file is still `IMPORT_INVALID_FILE`.
+- Every `ImportBatchDto` (POST and GET) carries `dataCompleteThrough` and `coveredDepartmentId`, `null` when nothing was confirmed.
+  Batches imported before this feature stay `null`; they are not backfilled.
+- How the marks are read: `MY_DASHBOARD_SALES_CONTRACT.md`, "Source completeness".
 
 `reconcile` (POST only) counts the work transaction codes reconciled after the import (every `IN_REVIEW` code that has an imported row, including codes from earlier batches; see `WORK_TRANSACTION_CONTRACT.md`). The batch is saved before reconcile runs: if reconcile fails, the response is still 201 with `"reconcile": null` and the codes are retried by the next import. Codes are stored upper-cased. Counts:
 `matched` credited, `notMatched` flagged for the manager (`EMPLOYEE_MISMATCH`, `PRODUCT_MISMATCH` or `METRIC_TYPE_MISMATCH`), `inReview` still waiting (for example no target yet). `null` on the GET endpoints.
@@ -57,13 +72,14 @@ Row error codes:
 - `EMPLOYEE_TERMINATED` — `employee_code` belongs to an employee whose current status is `TERMINATED`
 - `PRODUCT_NOT_FOUND` — `product_code` does not match any `WorkType.ProductCode` in the catalog (note: `WorkType.ProductCode` is the single product catalog source of truth in DAL)
 - `REFER_EMPLOYEE_NOT_FOUND` — `refer_employee_code` is provided but does not exist
+- `FUTURE_TRANSACTION_DATE` — `transaction_date` is after the current business date (`BusinessClock`). Only that row is rejected; the other valid rows of the file are imported, and the rejected row never reaches the ledger or Actual (KPI P3D-03)
 - `PERIOD_LOCKED` — `transaction_date` falls inside a `LOCKED` or `CLOSED` evaluation period (MSG27 / BR-29)
 - `DUPLICATE_IN_FILE` — `transaction_code` appears more than once in the uploaded file (first valid row kept, BR-51)
 - `CONFLICTING_DUPLICATE` — `transaction_code` already exists in DB with different employee, customer, product, date, amount, denominator, or refer code (BR-08)
 
 #### Validation order and concurrency (BR-08, BR-29, BR-33/48, BR-51)
 
-- Row validation order: required/format errors → `EMPLOYEE_NOT_FOUND` → `EMPLOYEE_TERMINATED` → `PRODUCT_NOT_FOUND` → `REFER_EMPLOYEE_NOT_FOUND` → `PERIOD_LOCKED` → `CONFLICTING_DUPLICATE` / duplicate check → `DUPLICATE_IN_FILE`.
+- Row validation order: required/format errors → `EMPLOYEE_NOT_FOUND` → `EMPLOYEE_TERMINATED` → `PRODUCT_NOT_FOUND` → `REFER_EMPLOYEE_NOT_FOUND` → `FUTURE_TRANSACTION_DATE` → `PERIOD_LOCKED` → `CONFLICTING_DUPLICATE` / duplicate check → `DUPLICATE_IN_FILE`.
 - Concurrent imports of the same code never fail the request: the loser of the unique-index race is re-read and classified as duplicate or `CONFLICTING_DUPLICATE`. No `500`.
 - Every row error is persisted per batch in `import_batch_errors` and readable through `GET /transaction-imports/{id}/errors`.
 
@@ -83,6 +99,11 @@ Query `page`, `pageSize`, `employeeCode`, `productCode`. Returns `PagedResult<Im
 ### GET /transaction-imports/{id}/errors (implemented; UC33)
 
 Query `page`, `pageSize` (default 20, max 200). Returns `ApiResponse<PagedResult<ImportRowErrorDto>>` ordered by `row`: `{ row, field, code, message }`. `404` if the batch does not exist. `GET /transaction-imports/{id}` keeps `errors: null`; use this endpoint instead.
+
+### GET /transaction-imports/departments
+
+The active units a confirmed data mark can cover: `[{ id, code, name, levelType }]`, ordered by code. Same permission as the import, so
+an importer without `employee:read` (QA) can choose a unit.
 
 ### GET /transaction-imports/template (implemented; UC29)
 

@@ -421,7 +421,8 @@ public sealed class WorkTransactionServiceTests
 
         Assert.Equal("MATCHED", result.Items.Single().Status);
         var progress = await rig.Db.ActualProgresses.ToListAsync();
-        Assert.Equal(1m, progress.Single(p => p.TargetAssignmentId == rig.Kpis[0].Target.Id).Denominator);
+        // KPI-CALC CP-D06: AVG preserves the explicit observation count in the imported transaction.
+        Assert.Equal(80m, progress.Single(p => p.TargetAssignmentId == rig.Kpis[0].Target.Id).Denominator);
         Assert.Equal(80m, progress.Single(p => p.TargetAssignmentId == rig.Kpis[1].Target.Id).Denominator);
 
         var blocked = new Rig((KpiAggregationType.NoAggregation, KpiValueSource.Count));
@@ -448,12 +449,17 @@ public sealed class WorkTransactionServiceTests
 
     // ----- Carry-over (FinalizeAndLockPeriodAsync moves a pending result to the next period) -----------------
 
-    [Fact]
-    public async Task Add_TransactionDatedInALockedPeriod_WithCarriedOverResult_CreditsTheNewPeriodInstead()
+    [Theory]
+    [InlineData(PeriodStatus.Locked, false)]
+    [InlineData(PeriodStatus.Closed, false)]
+    [InlineData(PeriodStatus.Open, true)]
+    public async Task Add_TransactionDatedInALockedPeriod_WithCarriedOverResult_DoesNotCreditTheNewPeriod(
+        PeriodStatus status, bool hardLocked)
     {
         var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
         var oldPeriod = await rig.Db.EvaluationPeriods.SingleAsync();
-        oldPeriod.Status = PeriodStatus.Locked;
+        oldPeriod.Status = status;
+        oldPeriod.HardLockedThrough = hardLocked ? Day : null;
 
         var newPeriod = new EvaluationPeriod
         {
@@ -497,10 +503,12 @@ public sealed class WorkTransactionServiceTests
 
         var result = await rig.AddAsync("T1");
 
-        Assert.Equal("MATCHED", Assert.Single(result.Items).Status);
-        var progress = await rig.Db.ActualProgresses.SingleAsync();
-        Assert.Equal(newTarget.Id, progress.TargetAssignmentId);
-        Assert.Equal(newPeriod.StartDate, progress.ProgressDate);
+        // KPI-CALC spec §6 / P0-11: Carrying a submission over cannot move a locked transaction's Actual to a new period.
+        var item = Assert.Single(result.Items);
+        Assert.Equal("IN_REVIEW", item.Status);
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, item.Reason);
+        Assert.Empty(rig.Db.ActualProgresses);
+        Assert.Empty(rig.Db.VerifiedWorkResults);
     }
 
     [Fact]

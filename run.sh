@@ -106,6 +106,10 @@ load_env() {
   export BootstrapAdmin__Email="${BOOTSTRAP_ADMIN_EMAIL:-}"
   export BootstrapAdmin__Password="${BOOTSTRAP_ADMIN_PASSWORD:-}"
   export SeedData__DemoPassword="${SEED_DEMO_PASSWORD:-}"
+  # One demo day for the seed and the API's fixed business clock (Development only).
+  export SeedData__BusinessDate="${SEED_BUSINESS_DATE:-2027-01-18}"
+  export BusinessClock__Mode="Fixed"
+  export BusinessClock__BusinessDate="$SeedData__BusinessDate"
   export Jwt__Key="${JWT_KEY:-}"
   export ConnectionStrings__Postgres="Host=localhost;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
   export ASPNETCORE_ENVIRONMENT="Development"

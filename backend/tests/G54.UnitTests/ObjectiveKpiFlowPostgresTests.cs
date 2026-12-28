@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace G54.UnitTests;
 
+[Trait("CiPart", "Seed")]
 public sealed class ObjectiveKpiFlowPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private sealed class FixedTime : TimeProvider

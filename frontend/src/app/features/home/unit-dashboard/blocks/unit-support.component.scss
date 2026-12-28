@@ -1,0 +1,25 @@
+@use '../unit-rows';
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.control[aria-pressed='true'] {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.intro {
+  margin: 0;
+}
+
+li .muted {
+  line-height: 18px;
+}
+
+li .text-button {
+  min-height: 22px;
+}

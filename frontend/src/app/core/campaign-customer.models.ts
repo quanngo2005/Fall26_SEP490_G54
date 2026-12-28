@@ -2,7 +2,8 @@ import { AllocationRule } from './campaign.models';
 import { PagedResult } from './paged-result.model';
 
 /** Wire values of `campaign_contact_status` (docs/api/CAMPAIGN_CONTRACT.md §5.3). */
-export type ContactStatus = 'NOT_CONTACTED' | 'CALLED' | 'APPOINTMENT_SET' | 'MET' | 'CLOSED';
+export type ContactStatus =
+  'NOT_CONTACTED' | 'CALLED' | 'APPOINTMENT_SET' | 'MET' | 'CLOSED' | 'LOST';
 
 export const CONTACT_STATUSES: readonly ContactStatus[] = [
   'NOT_CONTACTED',
@@ -10,23 +11,44 @@ export const CONTACT_STATUSES: readonly ContactStatus[] = [
   'APPOINTMENT_SET',
   'MET',
   'CLOSED',
+  'LOST',
 ];
+
+/** Wire values of `lostReason` (docs/api/CAMPAIGN_CONTRACT.md §5.3). */
+export const LOST_REASONS = [
+  'REFUSED',
+  'UNREACHABLE',
+  'NOT_ELIGIBLE',
+  'ALREADY_HAS_PRODUCT',
+  'OTHER',
+] as const;
+
+export type LostReason = (typeof LOST_REASONS)[number];
+
+/** A customer with a final result can no longer be updated or reassigned. */
+export function isFinalContact(status: ContactStatus): boolean {
+  return status === 'CLOSED' || status === 'LOST';
+}
 
 export interface CampaignCustomer {
   id: string;
-  customerCif: string;
+  /** Null while the customer is identified by phone only; required to close (§5.5). */
+  customerCif: string | null;
   customerName: string;
   phone: string | null;
   note: string | null;
   assigneeEmployeeId: string | null;
   assigneeEmployeeName: string | null;
   contactStatus: ContactStatus;
-  resultText: string;
+  /** Answer of the latest call; null before the first one. */
+  callAnswered: boolean | null;
   missedCallCount: number;
   appointmentAt: string | null;
   metAt: string | null;
   closedWorkTypeId: string | null;
   closedWorkTypeName: string | null;
+  lostReason: LostReason | null;
+  lostNote: string | null;
   workId: string | null;
   /** Mirrors the lead Work (NEW, IN_PROGRESS, SUBMITTED, REJECTED, ...); null while unassigned. */
   workStatus: string | null;
@@ -43,6 +65,7 @@ export interface CustomerAssigneeSummary {
   employeeCode: string;
   employeeName: string;
   assigned: number;
+  handled: number;
   closed: number;
 }
 
@@ -50,6 +73,7 @@ export interface CampaignCustomerSummary {
   total: number;
   unassigned: number;
   byStatus: CustomerStatusCount[];
+  byLostReason: { status: LostReason; count: number }[];
   byAssignee: CustomerAssigneeSummary[];
 }
 
@@ -113,7 +137,7 @@ export interface CustomerImportResult {
 
 /** Template and preview column headers (CampaignCustomerImportService). */
 export const IMPORT_COLUMNS = {
-  cif: 'Customer CIF*',
+  cif: 'Customer CIF',
   name: 'Tên khách hàng*',
   phone: 'Số điện thoại',
   note: 'Ghi chú',
@@ -129,6 +153,7 @@ export interface MyCampaign {
   startDate: string;
   endDate: string;
   totalAssigned: number;
+  handled: number;
   closed: number;
   byStatus: CustomerStatusCount[];
 }
@@ -147,4 +172,6 @@ export interface UpdateContactPayload {
   metAt: string | null;
   transactionCodes: string[] | null;
   note: string | null;
+  lostReason: LostReason | null;
+  customerCif: string | null;
 }

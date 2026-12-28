@@ -214,8 +214,6 @@ describe('EvaluationFormComponent', () => {
       'getPeriodFocusKpis',
       'periods',
       'exportEvaluationForm',
-      'submitToBranch',
-      'finalizeEvaluation',
     ]);
     api.periods.and.returnValue(of([]));
 
@@ -375,6 +373,41 @@ describe('EvaluationFormComponent', () => {
     );
     const group = fixture.nativeElement.querySelector('tr.group-row') as HTMLElement;
     expect(group.querySelector('.score-cell')?.textContent).toContain(emptyValue());
+  });
+
+  it('explains in plain words why the total is held back', async () => {
+    await create(
+      buildForm({
+        summary: {
+          ...buildForm().summary,
+          totalScore: null,
+          weightedScore: null,
+          blockers: [
+            {
+              code: 'MISSING_TARGET',
+              groupName: 'Kinh doanh',
+              kpiCode: 'KPI_CASA',
+              kpiName: 'Huy động CASA',
+            },
+            { code: 'PARTIAL', groupName: 'Kinh doanh', kpiCode: 'KPI_LOAN', kpiName: null },
+            { code: 'GROUP_NOT_SCORED', groupName: 'Vận hành', kpiCode: null, kpiName: null },
+          ],
+        },
+      }),
+    );
+    const banner = fixture.nativeElement.querySelector('.score-blocker-banner') as HTMLElement;
+    const lines = Array.from(banner.querySelectorAll('li')).map((li) => li.textContent?.trim());
+    expect(lines).toEqual([
+      'Kinh doanh · Huy động CASA: chưa có chỉ tiêu',
+      'Kinh doanh · KPI_LOAN: dữ liệu nguồn chưa đủ',
+      'Vận hành: nhóm chưa được chấm điểm',
+    ]);
+    expect(component.tierText()).toBe(emptyValue());
+  });
+
+  it('shows no blocker notice when the total is official', async () => {
+    await create(buildForm());
+    expect(fixture.nativeElement.querySelector('.score-blocker-banner')).toBeNull();
   });
 
   it('shows the group rows and the total row with the dictionary colours', async () => {

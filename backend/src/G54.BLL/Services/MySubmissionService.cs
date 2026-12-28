@@ -3,6 +3,7 @@ using G54.BLL.Common;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Models;
+using G54.BLL.Common.Validation;
 using G54.BLL.Dtos.Submission;
 using G54.BLL.Dtos.Verification;
 using G54.DAL;
@@ -60,8 +61,7 @@ public sealed class MySubmissionService(
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new NotFoundException("Kỳ đánh giá", periodId);
 
-            var from = new DateTimeOffset(period.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            var toExclusive = new DateTimeOffset(period.EndDate.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var (from, toExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
             query = query.Where(s => s.SubmittedAt >= from && s.SubmittedAt < toExclusive);
         }
 

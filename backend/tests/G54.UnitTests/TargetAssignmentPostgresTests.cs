@@ -50,12 +50,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         }
 
         _database = $"g54_target_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         _connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
@@ -73,7 +68,6 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
 
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
         await SeedAsync(db);
     }
 
@@ -807,7 +801,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier());
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), new RecordingNotifier(), new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         var before = await service.GetAsync(_deptA, y, "M2", _adminAccount, CancellationToken.None);
         Assert.True(before.Editable);
         Assert.Equal(200m, before.Kpis.Single().Target);
@@ -967,7 +961,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         db.ChangeTracker.Clear();
 
         var notifier = new RecordingNotifier();
-        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier);
+        var service = new EmployeePeriodService(new UnitOfWork(db), new AdminPermissions(), new NoOpTargetChangeLogService(), notifier, new WeekdayWorkingDayCalendar(), Microsoft.Extensions.Options.Options.Create(new G54.BLL.Common.SystemParametersOptions()));
         var preview = await service.GetTransferAsync(_deptA, y, leaver.Id, null, _adminAccount, CancellationToken.None);
         var left = 13 - today.Month;
         Assert.Equal(today.Month, preview.FromMonth);

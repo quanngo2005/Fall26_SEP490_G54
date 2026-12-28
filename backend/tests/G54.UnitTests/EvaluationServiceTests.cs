@@ -13,7 +13,7 @@ using Xunit;
 
 namespace G54.UnitTests;
 
-public sealed class EvaluationServiceTests
+public sealed partial class EvaluationServiceTests
 {
     private static AppDbContext CreateInMemoryDbContext()
     {
@@ -22,6 +22,10 @@ public sealed class EvaluationServiceTests
             .Options;
         return new AppDbContext(options);
     }
+
+    // 5D (N21): the base period 2026-10 takes writes until its autoLockAt, 12/11/2026 17:00 +07; the workflow tests run inside
+    // that window, after the period end so the ranking lock day has passed.
+    private static readonly DateTimeOffset InsideOctoberWindow = new(2026, 11, 10, 9, 0, 0, TimeSpan.FromHours(7));
 
     private static (AppDbContext Context, EvaluationService Service) CreateTestEnvironment(
         bool seedDowngradeConfiguration = true, INotifier? notifier = null)
@@ -44,7 +48,8 @@ public sealed class EvaluationServiceTests
             NullLogger<EvaluationService>.Instance,
             permissions,
             new PerformanceScoreCalculator(context, new PerformanceScoreFormula()),
-            notifier ?? new RecordingNotifier());
+            time: new FixedTimeProvider(InsideOctoberWindow),
+            notifier: notifier ?? new RecordingNotifier());
         return (context, service);
     }
 
@@ -124,6 +129,7 @@ public sealed class EvaluationServiceTests
             Version = 1,
             EffectiveFrom = new DateOnly(2026, 1, 1),
             Status = EvaluationProfileStatus.Active,
+            ApprovedAt = new DateTimeOffset(2025, 12, 20, 2, 0, 0, TimeSpan.Zero),
             UpdatedAt = now,
         };
         await context.EvaluationProfiles.AddAsync(profile);
@@ -275,6 +281,53 @@ public sealed class EvaluationServiceTests
         return (dept, position, period, manager, staff);
     }
 
+    /// <summary>
+    /// Leaves nothing missing (P5D-04): drops the group nobody can score and gives each employee a target and a full actual
+    /// for the KPIs of the base scenario they have none for, so everyone scores 100 before risk.
+    /// </summary>
+    private static async Task CompleteBaseScenarioAsync(AppDbContext context, EvaluationPeriod period, params Employee[] employees)
+    {
+        var roots = await context.EvaluationProfileItems.Where(i => i.ParentItemId == null).ToListAsync();
+        context.EvaluationProfileItems.Remove(roots.Single(i => i.Name == "Van hanh & Tuan thu"));
+        roots.Single(i => i.Name == "Kinh doanh").WeightPercent = 60m;
+        roots.Single(i => i.Name == "Chat luong dich vu").WeightPercent = 40m;
+        foreach (var employee in employees)
+        {
+            foreach (var kpi in await context.KpiDefinitions.ToListAsync())
+            {
+                if (await context.TargetAssignments.AnyAsync(t => t.EmployeeId == employee.Id && t.KpiDefinitionId == kpi.Id))
+                {
+                    continue;
+                }
+
+                var target = new TargetAssignment
+                {
+                    Id = Guid.NewGuid(),
+                    EmployeeId = employee.Id,
+                    EvaluationPeriodId = period.Id,
+                    KpiDefinitionId = kpi.Id,
+                    TargetValue = 10m,
+                    Version = 1,
+                    Status = TargetAssignmentStatus.Active,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                };
+                context.TargetAssignments.Add(target);
+                context.ActualProgresses.Add(new ActualProgress
+                {
+                    Id = Guid.NewGuid(),
+                    TargetAssignmentId = target.Id,
+                    Value = 10m,
+                    ProgressDate = new DateOnly(2026, 10, 15),
+                    Status = ActualProgressStatus.Valid,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                });
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
     [Fact]
     public async Task GetEvaluationFormAsync_ReturnsPrepopulatedForm()
     {
@@ -304,7 +357,7 @@ public sealed class EvaluationServiceTests
         Assert.Equal(85m, form.FormSettings.KpiNearThresholdPercent);
 
         var kdGroup = form.CriteriaGroups.First(g => g.GroupCode == "KD");
-        Assert.Equal(57.14m, kdGroup.WeightPercent); // 40 / (40 + 30) normalized over quantitative groups
+        Assert.Equal(40m, kdGroup.WeightPercent); // P5D-04: the approved weight, never moved from the unscored group
         Assert.Single(kdGroup.KpiItems);
 
         var hdvItem = kdGroup.KpiItems[0];
@@ -392,15 +445,14 @@ public sealed class EvaluationServiceTests
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
 
-        var qualitativeRoot = await context.EvaluationProfileItems.FirstAsync(i => i.Name == "Van hanh & Tuan thu");
         var request = new SubmitEvaluationRequestDto(
             EmployeeId: staff.Id,
             PeriodId: period.Id,
             Comment: "Hoàn thành tốt nhiệm vụ.",
             CoachingPlan: "Tham gia khóa đào tạo kỹ năng bán chéo nâng cao",
             CoachingRequired: true,
-            QualitativeScores: [new(qualitativeRoot.Id, 90m)],
             IsDraft: false);
 
         var result = await service.SubmitEvaluationAsync(request, manager.Id);
@@ -408,7 +460,7 @@ public sealed class EvaluationServiceTests
         Assert.NotNull(result);
         Assert.Equal(staff.Id, result.EmployeeId);
         Assert.Equal("CALCULATED", result.Status);
-        Assert.True(result.TotalScore > 0);
+        Assert.Equal(100m, result.TotalScore);
 
         // Verify entity persisted in database
         var savedEvaluation = await context.PerformanceEvaluations
@@ -483,6 +535,7 @@ public sealed class EvaluationServiceTests
         });
         await context.SaveChangesAsync();
 
+        await CompleteBaseScenarioAsync(context, period, staff);
         var request = new SubmitEvaluationRequestDto(
             EmployeeId: staff.Id,
             PeriodId: period.Id,
@@ -580,7 +633,7 @@ public sealed class EvaluationServiceTests
         await AddRiskEventAsync(context, staff, manager, RiskEventSeverity.Critical, RiskEventStatus.Dismissed);
         await AddRiskEventAsync(
             context, staff, manager, RiskEventSeverity.Critical,
-            occurredAt: new DateTimeOffset(2026, 9, 30, 23, 0, 0, TimeSpan.Zero));
+            occurredAt: new DateTimeOffset(2026, 9, 30, 23, 0, 0, TimeSpan.FromHours(7))); // Vietnamese day (P5Y-04)
 
         var roster = await service.GetDepartmentEmployeesForEvaluationAsync(period.Id, dept.Id, manager.Id);
 
@@ -762,7 +815,8 @@ public sealed class EvaluationServiceTests
             PeriodId: period.Id,
             Adjustments: new List<CalibrationAdjustmentItemDto>
             {
-                new(staff.Id, "A1", "Đặc cách xếp A1 trong bản nháp", false)
+                // P5A-02: one step above the system tier B; a draft never enforces the tier A quota.
+                new(staff.Id, "A3", null, false)
             },
             Notes: "Lưu nháp thử nghiệm",
             IsDraft: true);
@@ -971,7 +1025,8 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task RejectDepartmentCalibrationAsync_DoesNotReopenAnApprovedEvaluation()
+    // Contract section 1 (5D): an approved but unpublished evaluation goes back to CALCULATED; a published one is refused (409).
+    public async Task RejectDepartmentCalibrationAsync_RefusesAPublishedEvaluation()
     {
         var (context, service) = CreateTestEnvironment();
         var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -983,15 +1038,19 @@ public sealed class EvaluationServiceTests
             EvaluationProfileId = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id).Id,
             TotalScore = 90m,
             Status = PerformanceEvaluationStatus.Final,
+            FinalTier = "A2",
+            SnapshotJson = """{"Kind":"PUBLISHED"}""",
             CalculatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow,
         };
         await context.PerformanceEvaluations.AddAsync(eval);
         await context.SaveChangesAsync();
 
-        await service.RejectDepartmentCalibrationAsync(dept.Id, new RejectCalibrationRequestDto(period.Id, "Cần hiệu chuẩn lại"), manager.Id);
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.RejectDepartmentCalibrationAsync(
+            dept.Id, new RejectCalibrationRequestDto(period.Id, "Cần hiệu chuẩn lại"), manager.Id));
+        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, ex.ErrorCode);
 
-        var stored = await context.PerformanceEvaluations.FindAsync(eval.Id);
+        var stored = await context.PerformanceEvaluations.AsNoTracking().SingleAsync(pe => pe.Id == eval.Id);
         Assert.Equal(PerformanceEvaluationStatus.Final, stored!.Status);
         Assert.DoesNotContain("RECALIBRATION_REASON", stored.Comment ?? string.Empty);
     }
@@ -1029,13 +1088,20 @@ public sealed class EvaluationServiceTests
         Assert.Contains("Tỷ lệ Tier A chưa đồng đều", updatedEval.Comment);
     }
 
-    [Fact]
-    public async Task FinalizeAndLockPeriodAsync_LocksPeriod_AndMarksAllEvaluationsFinal()
-    {
-        var (context, service) = CreateTestEnvironment();
-        var (_, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+    // P5Z-01: the system locks a period at its autoLockAt (2026-10 -> 12/11/2026 17:00 +07); nobody finalizes by hand.
+    private static readonly DateTimeOffset AfterOctoberLock = new(2026, 11, 13, 9, 0, 0, TimeSpan.FromHours(7));
 
-        var eval = new PerformanceEvaluation
+    private static Task<IReadOnlyList<Guid>> LockDueAsync(AppDbContext context, DateTimeOffset? at = null, INotifier? notifier = null) =>
+        CreateServiceAt(context, at ?? AfterOctoberLock, notifier).LockDuePeriodsAsync();
+
+    [Fact]
+    public async Task AutoLock_LocksADuePeriod_AndMarksEveryUnpublishedResult_ApprovedIncluded()
+    {
+        var (context, _) = CreateTestEnvironment();
+        var (_, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var notDue = MonthPeriod("2026-11", new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
+        context.EvaluationPeriods.Add(notDue);
+        var approved = new PerformanceEvaluation
         {
             Id = Guid.NewGuid(),
             EmployeeId = staff.Id,
@@ -1047,25 +1113,39 @@ public sealed class EvaluationServiceTests
             CalculatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow,
         };
-        await context.PerformanceEvaluations.AddAsync(eval);
+        var calculated = new PerformanceEvaluation
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = manager.Id,
+            EvaluationPeriodId = period.Id,
+            EvaluationProfileId = approved.EvaluationProfileId,
+            TotalScore = 80m,
+            Status = PerformanceEvaluationStatus.Calculated,
+            CalculatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        context.PerformanceEvaluations.AddRange(approved, calculated);
         await context.SaveChangesAsync();
 
-        var request = new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Phê duyệt chính thức toàn chi nhánh.");
-        var result = await service.FinalizeAndLockPeriodAsync(request, manager.Id);
+        Assert.Empty(await LockDueAsync(context, AfterOctoberLock.AddHours(-17)));
+        var locked = await LockDueAsync(context);
 
-        Assert.NotNull(result);
-        Assert.Equal("LOCKED", result.PeriodStatus);
-        Assert.True(result.TotalEvaluationsFinalized >= 1);
-
-        var updatedPeriod = await context.EvaluationPeriods.FindAsync(period.Id);
-        Assert.NotNull(updatedPeriod);
-        Assert.Equal(PeriodStatus.Locked, updatedPeriod.Status);
-
-        var updatedEval = await context.PerformanceEvaluations.FindAsync(eval.Id);
-        Assert.NotNull(updatedEval);
-        Assert.Equal(PerformanceEvaluationStatus.Final, updatedEval.Status);
-        Assert.NotNull(updatedEval.ApprovedAt);
-        Assert.Contains("APPROVAL_COMMENTS", updatedEval.Comment);
+        Assert.Equal([period.Id], locked);
+        var storedPeriod = await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id);
+        Assert.Equal(PeriodStatus.Locked, storedPeriod.Status);
+        Assert.Contains("\"lockedBy\":\"SYSTEM\"", storedPeriod.RankingPolicySnapshotJson);
+        Assert.Contains(manager.EmployeeCode, storedPeriod.RankingPolicySnapshotJson);
+        Assert.Equal(PeriodStatus.Open, (await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == notDue.Id)).Status);
+        // Contract section 5 (N19): only a published result is official. The approved one keeps its status and data, but its
+        // snapshot shows no tier and no rank.
+        var storedApproved = await context.PerformanceEvaluations.AsNoTracking().SingleAsync(pe => pe.Id == approved.Id);
+        Assert.Contains("\"Kind\":\"UNPUBLISHED_AT_LOCK\"", storedApproved.SnapshotJson);
+        Assert.Contains("\"FinalTier\":null", storedApproved.SnapshotJson);
+        Assert.Equal((PerformanceEvaluationStatus.Final, "A1"), (storedApproved.Status, storedApproved.FinalTier));
+        Assert.Contains(staff.EmployeeCode, storedPeriod.RankingPolicySnapshotJson);
+        var storedCalculated = await context.PerformanceEvaluations.AsNoTracking().SingleAsync(pe => pe.Id == calculated.Id);
+        Assert.Contains("\"Kind\":\"UNPUBLISHED_AT_LOCK\"", storedCalculated.SnapshotJson);
+        Assert.Null(storedCalculated.FinalTier);
     }
 
     // ----- Carry-over: a result still SUBMITTED/UNDER_REVIEW when the period locks moves to the next period -----
@@ -1110,7 +1190,7 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_CarriesOverPendingResults_ToTheNextPeriod_AndNotifiesSubmitters()
+    public async Task AutoLock_CarriesOverPendingResults_ToTheNextPeriod_AndNotifiesSubmitters()
     {
         var notifier = new RecordingNotifier();
         var (context, service) = CreateTestEnvironment(notifier: notifier);
@@ -1137,12 +1217,9 @@ public sealed class EvaluationServiceTests
         var s2 = AddResultSubmission(context, otherSubmitter, SubmissionStatus.UnderReview, submittedAt);
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context, notifier: notifier);
 
-        Assert.Equal("LOCKED", result.PeriodStatus);
-        Assert.Equal(2, result.CarriedOverResults);
-        Assert.Equal(nextPeriod.Id, result.CarriedOverToPeriodId);
-        Assert.Equal(0, result.PendingWithoutTargetPeriod);
+        Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
 
         Assert.Equal(nextPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == s1.Id)).CarriedOverToPeriodId);
         Assert.Equal(nextPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == s2.Id)).CarriedOverToPeriodId);
@@ -1154,7 +1231,7 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_CarriesOverToTheNextPeriod_EvenWithAGapBetweenPeriods()
+    public async Task AutoLock_CarriesOverToTheNextPeriod_EvenWithAGapBetweenPeriods()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -1164,15 +1241,13 @@ public sealed class EvaluationServiceTests
         var submission = AddResultSubmission(context, staff, SubmissionStatus.Submitted, new DateTimeOffset(2026, 10, 15, 4, 0, 0, TimeSpan.Zero));
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context);
 
-        Assert.Equal(nextPeriod.Id, result.CarriedOverToPeriodId);
-        Assert.Equal(1, result.CarriedOverResults);
         Assert.Equal(nextPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == submission.Id)).CarriedOverToPeriodId);
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_SkipsAnInReviewPeriod_AndCarriesOverToTheNextOpenOne()
+    public async Task AutoLock_SkipsAnInReviewPeriod_AndCarriesOverToTheNextOpenOne()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -1180,17 +1255,16 @@ public sealed class EvaluationServiceTests
         inReview.Status = PeriodStatus.InReview;
         var open = MonthPeriod("2026-12-open", period.EndDate.AddDays(31), period.EndDate.AddDays(61));
         context.EvaluationPeriods.AddRange(inReview, open);
-        AddResultSubmission(context, staff, SubmissionStatus.Submitted, new DateTimeOffset(2026, 10, 15, 4, 0, 0, TimeSpan.Zero));
+        var submission = AddResultSubmission(context, staff, SubmissionStatus.Submitted, new DateTimeOffset(2026, 10, 15, 4, 0, 0, TimeSpan.Zero));
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context);
 
-        Assert.Equal(open.Id, result.CarriedOverToPeriodId);
-        Assert.Equal(1, result.CarriedOverResults);
+        Assert.Equal(open.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == submission.Id)).CarriedOverToPeriodId);
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_WithNoNextPeriod_StillLocks_AndLeavesPendingResultsUnchanged()
+    public async Task AutoLock_WithNoNextPeriod_StillLocks_AndLeavesPendingResultsUnchanged()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -1199,12 +1273,9 @@ public sealed class EvaluationServiceTests
         var s2 = AddResultSubmission(context, staff, SubmissionStatus.UnderReview, submittedAt);
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context);
 
-        Assert.Equal("LOCKED", result.PeriodStatus);
-        Assert.Equal(0, result.CarriedOverResults);
-        Assert.Null(result.CarriedOverToPeriodId);
-        Assert.Equal(2, result.PendingWithoutTargetPeriod);
+        Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
 
         var stored1 = await context.ResultSubmissions.SingleAsync(r => r.Id == s1.Id);
         var stored2 = await context.ResultSubmissions.SingleAsync(r => r.Id == s2.Id);
@@ -1215,7 +1286,7 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_DoesNotCarryOverApprovedRejectedOrDraftSubmissions()
+    public async Task AutoLock_DoesNotCarryOverApprovedRejectedOrDraftSubmissions()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -1227,10 +1298,8 @@ public sealed class EvaluationServiceTests
         var draft = AddResultSubmission(context, staff, SubmissionStatus.Draft, submittedAt);
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context);
 
-        Assert.Equal(0, result.CarriedOverResults);
-        Assert.Null(result.CarriedOverToPeriodId);
         foreach (var id in new[] { approved.Id, rejected.Id, draft.Id })
         {
             Assert.Null((await context.ResultSubmissions.SingleAsync(r => r.Id == id)).CarriedOverToPeriodId);
@@ -1238,7 +1307,7 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_ACarriedResult_IsCarriedAgain_WhenItsNewPeriodAlsoLocks()
+    public async Task AutoLock_ACarriedResult_IsCarriedAgain_WhenItsNewPeriodAlsoLocks()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
@@ -1248,32 +1317,28 @@ public sealed class EvaluationServiceTests
         var submission = AddResultSubmission(context, staff, SubmissionStatus.Submitted, new DateTimeOffset(2026, 10, 15, 4, 0, 0, TimeSpan.Zero));
         await context.SaveChangesAsync();
 
-        var first = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
-        Assert.Equal(nextPeriod.Id, first.CarriedOverToPeriodId);
+        await LockDueAsync(context);
         Assert.Equal(nextPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == submission.Id)).CarriedOverToPeriodId);
 
-        var second = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(nextPeriod.Id), manager.Id);
+        // 2026-11 locks at 12/12/2026 17:00; 2026-12 is not due yet.
+        await LockDueAsync(context, new DateTimeOffset(2026, 12, 13, 9, 0, 0, TimeSpan.FromHours(7)));
 
-        Assert.Equal("LOCKED", second.PeriodStatus);
-        Assert.Equal(thirdPeriod.Id, second.CarriedOverToPeriodId);
-        Assert.Equal(1, second.CarriedOverResults);
+        Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.SingleAsync(p => p.Id == nextPeriod.Id)).Status);
         Assert.Equal(thirdPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == submission.Id)).CarriedOverToPeriodId);
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_WhenTheNotifierThrows_StillLocksAndCarriesOver()
+    public async Task AutoLock_WhenTheNotifierThrows_StillLocksAndCarriesOver()
     {
-        var (context, service) = CreateTestEnvironment(notifier: new ThrowingNotifier());
-        var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var (context, _) = CreateTestEnvironment();
+        var (_, _, period, _, staff) = await SeedBaseScenarioAsync(context);
         var nextPeriod = MonthPeriod("2026-11", new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
         context.EvaluationPeriods.Add(nextPeriod);
         var submission = AddResultSubmission(context, staff, SubmissionStatus.Submitted, new DateTimeOffset(2026, 10, 15, 4, 0, 0, TimeSpan.Zero));
         await context.SaveChangesAsync();
 
-        var result = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id);
+        await LockDueAsync(context, notifier: new ThrowingNotifier());
 
-        Assert.Equal("LOCKED", result.PeriodStatus);
-        Assert.Equal(1, result.CarriedOverResults);
         Assert.Equal(nextPeriod.Id, (await context.ResultSubmissions.SingleAsync(r => r.Id == submission.Id)).CarriedOverToPeriodId);
         Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.SingleAsync(p => p.Id == period.Id)).Status);
     }
@@ -1290,6 +1355,8 @@ public sealed class EvaluationServiceTests
         // import covers the whole period.
         var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
         await AddScoredEvaluationAsync(context, staff, period, profile, 90m, PerformanceEvaluationStatus.Final);
+        // L2: a remaining blocker refuses publication, so the manager is approved too (no NOT_EVALUATED).
+        await AddScoredEvaluationAsync(context, manager, period, profile, 85m, PerformanceEvaluationStatus.Final);
         var progress = await context.ActualProgresses.SingleAsync();
         progress.ProgressDate = period.EndDate;
         await context.SaveChangesAsync();
@@ -1390,7 +1457,9 @@ public sealed class EvaluationServiceTests
         Assert.Contains(overview.RankedRoster, r => r.EmployeeId == staff.Id && r.Rank == 1);
         Assert.Equal(1, overview.DisputedPendingCount);
         Assert.DoesNotContain(overview.RankedRoster, r => r.EvaluationStatus == "DISPUTED");
-        Assert.Equal(overview.RankedRoster.Count, overview.Quota.TotalEmployees);
+        // The manager has no result yet: listed without a rank and outside the quota (P5D-04).
+        Assert.Null(overview.RankedRoster.Single(r => r.EmployeeId == manager.Id).TotalScore);
+        Assert.Equal(overview.RankedRoster.Count(r => r.Rank.HasValue), overview.Quota.TotalEmployees);
     }
 
     [Fact]
@@ -1434,20 +1503,19 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_ThrowsWhileAScoreIsDisputedPending_AndChangesNothing()
+    // P5Z-01: a dispute no longer holds the period open; the system locks it on time and the appeal is concluded as an
+    // exception after the lock, the disputed result is kept as is.
+    public async Task AutoLock_LocksOnTime_EvenWhileAScoreIsDisputedPending()
     {
-        var (context, service) = CreateTestEnvironment();
-        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var (context, _) = CreateTestEnvironment();
+        var (dept, position, period, _, staff) = await SeedBaseScenarioAsync(context);
         var (_, disputed, ranked) = await SeedDisputedAndRankedAsync(context, dept, position, period, staff);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+        await LockDueAsync(context);
 
-        Assert.Equal(ErrorCodes.EvaluationDisputePending, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
-        Assert.Equal(PeriodStatus.Open, (await context.EvaluationPeriods.FindAsync(period.Id))!.Status);
-        Assert.Equal(PerformanceEvaluationStatus.Disputed, (await context.PerformanceEvaluations.FindAsync(disputed.Id))!.Status);
-        Assert.Equal(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.FindAsync(ranked.Id))!.Status);
+        Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id)).Status);
+        Assert.Equal(PerformanceEvaluationStatus.Disputed, (await context.PerformanceEvaluations.AsNoTracking().SingleAsync(pe => pe.Id == disputed.Id)).Status);
+        Assert.Equal(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.AsNoTracking().SingleAsync(pe => pe.Id == ranked.Id)).Status);
     }
 
     [Fact]
@@ -1482,20 +1550,16 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_ThrowsWhenPeriodAlreadyLocked()
+    public async Task AutoLock_LeavesAPeriodAlreadyLockedUntouched()
     {
-        var (context, service) = CreateTestEnvironment();
-        var (_, _, period, manager, _) = await SeedBaseScenarioAsync(context);
+        var (context, _) = CreateTestEnvironment();
+        var (_, _, period, _, _) = await SeedBaseScenarioAsync(context);
 
         period.Status = PeriodStatus.Locked;
         await context.SaveChangesAsync();
 
-        var request = new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Khóa lại");
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            service.FinalizeAndLockPeriodAsync(request, manager.Id));
-
-        Assert.Equal(ErrorCodes.Conflict, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
+        Assert.Empty(await LockDueAsync(context));
+        Assert.Null((await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id)).RankingPolicySnapshotJson);
     }
 
     // ----- Qualitative scores: keyed by the root group of the profile tree ---------------------
@@ -1548,25 +1612,33 @@ public sealed class EvaluationServiceTests
     }
 
     [Fact]
-    public async Task SubmitEvaluationAsync_IgnoresQualitativeGroups_AndNormalizesQuantitativeKpiTotal()
+    public async Task SubmitEvaluationAsync_IgnoresQualitativeScoresSent_AndRefusesAProfileWithAnUnscoredGroup()
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
         var qualitativeRoot = await context.EvaluationProfileItems.FirstAsync(i => i.Name == "Van hanh & Tuan thu");
 
-        var saved = await service.SubmitEvaluationAsync(
+        await CompleteBaseScenarioAsync(context, period, staff);
+        qualitativeRoot.WeightPercent = 30m;
+        context.EvaluationProfileItems.Add(qualitativeRoot);
+        await context.SaveChangesAsync();
+
+        // P5D-04: the form no longer collects this score, and its 30% never moves to the KPI groups (40 / 70 = 57.14 before).
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => service.SubmitEvaluationAsync(
             new SubmitEvaluationRequestDto(
                 staff.Id,
                 period.Id,
                 Comment: "Nhận xét hoàn tất",
                 QualitativeScores: [new(qualitativeRoot.Id, 64m, "Ghi chú")],
                 IsDraft: false),
-            manager.Id);
+            manager.Id));
         var form = await service.GetEvaluationFormAsync(staff.Id, period.Id, manager.Id);
 
+        Assert.Contains("Van hanh & Tuan thu", ex.Message);
+        Assert.Empty(context.PerformanceEvaluations);
         Assert.DoesNotContain(form.CriteriaGroups, g => g.EvaluationProfileItemId == qualitativeRoot.Id);
-        Assert.Equal(Math.Round(100m * 40m / 70m, 4), saved.TotalScore);
-        Assert.Equal(saved.TotalScore, form.Summary.TotalScore);
+        Assert.Null(form.Summary.TotalScore);
+        Assert.Contains(form.Summary.Blockers!, b => b is { Code: "GROUP_NOT_SCORED", GroupName: "Van hanh & Tuan thu" });
     }
 
     [Fact]
@@ -1650,13 +1722,14 @@ public sealed class EvaluationServiceTests
         {
             await service.SubmitDepartmentCalibrationAsync(
                 new SubmitCalibrationRequestDto(
-                    dept.Id, period.Id, [new(staff.Id, i == 0 ? "A3" : "A2", "Hiệu chỉnh", false)], null, IsDraft: true),
+                    dept.Id, period.Id, [new(staff.Id, i == 0 ? "A3" : "B", "Hiệu chỉnh", false)], null, IsDraft: true),
                 manager.Id);
         }
 
+        // P5A-02: both tiers stay within one step of the system tier B.
         var stored = await ReadStoredCommentAsync(context, staff.Id, period.Id);
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(stored!, "CALIBRATION_JSON"));
-        Assert.Contains("\"CalibratedTier\":\"A2\"", stored);
+        Assert.Contains("\"CalibratedTier\":\"B\"", stored);
         Assert.DoesNotContain("\"CalibratedTier\":\"A3\"", stored);
         Assert.Contains(LegacyQualitativeMarker, stored);
     }
@@ -1682,19 +1755,17 @@ public sealed class EvaluationServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task FinalizeAndLockPeriodAsync_KeepsSkippedQualitativeEntries(bool malformed)
+    public async Task AutoLock_KeepsSkippedQualitativeEntries(bool malformed)
     {
-        var (context, service) = CreateTestEnvironment();
-        var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var (context, _) = CreateTestEnvironment();
+        var (_, _, period, _, staff) = await SeedBaseScenarioAsync(context);
         var marker = malformed ? MalformedQualitativeMarker : LegacyQualitativeMarker;
         await StoreCommentAsync(context, staff, period, $"Nhận xét\n\n{marker}", PerformanceEvaluationStatus.Final);
 
-        await service.FinalizeAndLockPeriodAsync(
-            new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Phê duyệt"), manager.Id);
+        await LockDueAsync(context);
 
         var stored = await ReadStoredCommentAsync(context, staff.Id, period.Id);
         Assert.Contains(marker, stored);
-        Assert.Contains("APPROVAL_COMMENTS: Phê duyệt", stored);
     }
 
     private static async Task<Department> AttachBranchAsync(AppDbContext context, Department dept)
@@ -1770,20 +1841,58 @@ public sealed class EvaluationServiceTests
             service.GetBranchEvaluationPeriodsOverviewAsync(null, null, null, manager.Id));
     }
 
+    // Review 5D M6 (contract section 1, P5Z-01): an approval alone is not a publication, and nobody locks by hand.
     [Fact]
-    public async Task GetBranchEvaluationPeriodsOverviewAsync_AllApproved_IsPublishedAndLockable()
+    public async Task GetBranchEvaluationPeriodsOverviewAsync_AllApprovedNotPublished_IsInReviewAndNeverLockable()
     {
         var (context, service) = CreateTestEnvironment();
         var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
         await AttachBranchAsync(context, dept);
         await AddEvaluationAsync(context, staff, period, PerformanceEvaluationStatus.Final);
 
-        var row = Assert.Single((await service.GetBranchEvaluationPeriodsOverviewAsync(null, null, "published", manager.Id)).Periods);
+        Assert.Empty((await service.GetBranchEvaluationPeriodsOverviewAsync(null, null, "published", manager.Id)).Periods);
+        var row = Assert.Single((await service.GetBranchEvaluationPeriodsOverviewAsync(null, null, null, manager.Id)).Periods);
+
+        Assert.Equal("IN_REVIEW", row.DisplayStatus);
+        Assert.Equal(1, row.ApprovedDepartmentCount);
+        Assert.False(row.CanLock);
+    }
+
+    // Review 5D-BE-3 M6 (D01): a FINAL evaluation outside the ranking (no tier) is never published and does not hold the
+    // period back: two published and one excluded leaver make the period PUBLISHED.
+    [Fact]
+    public async Task GetBranchEvaluationPeriodsOverviewAsync_TwoPublishedAndOneExcluded_IsPublished()
+    {
+        var (context, service) = CreateTestEnvironment();
+        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await AttachBranchAsync(context, dept);
+        var leaver = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "NV-M6-L",
+            FullName = "Người nghỉ việc",
+            Email = "m6-leaver@progest.local",
+            DepartmentId = dept.Id,
+            JobPositionId = staff.JobPositionId,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        context.Employees.Add(leaver);
+        await context.SaveChangesAsync();
+        foreach (var (employee, tier) in new[] { (staff, (string?)"A"), (manager, "B"), (leaver, null) })
+        {
+            var pe = await AddEvaluationAsync(context, employee, period, position, 80m, PerformanceEvaluationStatus.Final);
+            var tracked = await context.PerformanceEvaluations.SingleAsync(e => e.Id == pe.Id);
+            tracked.FinalTier = tier;
+            tracked.SnapshotJson = tier is null ? null : """{"Kind":"PUBLISHED"}""";
+        }
+
+        await context.SaveChangesAsync();
+
+        var row = Assert.Single((await service.GetBranchEvaluationPeriodsOverviewAsync(null, null, null, manager.Id)).Periods);
 
         Assert.Equal("PUBLISHED", row.DisplayStatus);
-        Assert.Equal(1, row.ApprovedDepartmentCount);
-        Assert.True(row.CanLock);
-        Assert.False(row.CanOpen);
     }
 
     [Fact]
@@ -1870,20 +1979,22 @@ public sealed class EvaluationServiceTests
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
         var serviceGroup = await context.EvaluationProfileItems.FirstAsync(i => i.Name == "Chat luong dich vu");
         (await context.KpiDefinitions.SingleAsync(k => k.Code == "CSAT")).Status = KpiStatus.Inactive;
         await context.SaveChangesAsync();
 
-        var result = await service.SubmitEvaluationAsync(
-            new SubmitEvaluationRequestDto(staff.Id, period.Id, Comment: "Hoàn tất", IsDraft: false),
-            manager.Id);
-
         var form = await service.GetEvaluationFormAsync(staff.Id, period.Id, manager.Id);
+        await Assert.ThrowsAsync<ValidationException>(() => service.SubmitEvaluationAsync(
+            new SubmitEvaluationRequestDto(staff.Id, period.Id, Comment: "Hoàn tất", IsDraft: false),
+            manager.Id));
+
         Assert.DoesNotContain(form.CriteriaGroups, g => g.EvaluationProfileItemId == serviceGroup.Id);
         var kdGroup = Assert.Single(form.CriteriaGroups);
-        Assert.Equal(100m, kdGroup.WeightPercent);
-        Assert.Equal(100m, result.TotalScore);
-        Assert.Equal(result.TotalScore, form.CurrentEvaluation.TotalScore);
+        Assert.Equal(60m, kdGroup.WeightPercent); // P5D-04: the approved weight, not normalised to 100
+        Assert.Equal(100m, kdGroup.GroupScore);
+        Assert.Null(form.Summary.TotalScore);
+        Assert.Contains(form.Summary.Blockers!, b => b.GroupName == "Chat luong dich vu");
     }
 
     [Fact]
@@ -1891,13 +2002,14 @@ public sealed class EvaluationServiceTests
     {
         var (context, service) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
 
         var result = await service.SubmitEvaluationAsync(
             new SubmitEvaluationRequestDto(staff.Id, period.Id, Comment: "Hoàn thành tốt", IsDraft: false),
             manager.Id);
 
         Assert.Equal("CALCULATED", result.Status);
-        Assert.Equal(Math.Round(100m * 40m / 70m, 4), result.TotalScore);
+        Assert.Equal(100m, result.TotalScore);
     }
 
     [Fact]
@@ -1935,6 +2047,7 @@ public sealed class EvaluationServiceTests
     {
         var (context, _) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
         var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 20, 9, 0, 0, TimeSpan.FromHours(7)));
 
         var result = await service.SubmitEvaluationAsync(
@@ -1949,6 +2062,7 @@ public sealed class EvaluationServiceTests
     {
         var (context, _) = CreateTestEnvironment();
         var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
         var notifier = new RecordingNotifier();
         var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 20, 9, 0, 0, TimeSpan.FromHours(7)), notifier);
 
@@ -2118,7 +2232,8 @@ public sealed class EvaluationServiceTests
         AppDbContext context,
         DateTimeOffset now,
         INotifier? notifier = null,
-        G54.BLL.Common.SystemParametersOptions? customParams = null) =>
+        G54.BLL.Common.SystemParametersOptions? customParams = null,
+        TimeProvider? clock = null) =>
         new(
             context,
             NullLogger<EvaluationService>.Instance,
@@ -2129,7 +2244,7 @@ public sealed class EvaluationServiceTests
                 new UserPermissionDto("evaluation", "calibrate", "All", "EVALUATION_CALIBRATE"),
                 new UserPermissionDto("evaluation", "finalize", "All", "EVALUATION_FINALIZE")),
             new PerformanceScoreCalculator(context, new PerformanceScoreFormula()),
-            time: new FixedTimeProvider(now),
+            time: clock ?? new FixedTimeProvider(now),
             notifier: notifier ?? new RecordingNotifier(),
             parameters: customParams is null ? null : Microsoft.Extensions.Options.Options.Create(customParams));
 
@@ -2140,6 +2255,15 @@ public sealed class EvaluationServiceTests
         var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
         var qualitativeRoot = await context.EvaluationProfileItems.FirstAsync(i => i.Name == "Van hanh & Tuan thu");
 
+        await CompleteBaseScenarioAsync(context, period, staff);
+        context.EvaluationProfileItems.Add(qualitativeRoot);
+        foreach (var root in await context.EvaluationProfileItems.Where(i => i.ParentItemId == null && i.Id != qualitativeRoot.Id).ToListAsync())
+        {
+            root.WeightPercent = 35m;
+        }
+
+        await context.SaveChangesAsync();
+
         var unscored = (await service.GetDepartmentCalibrationAsync(period.Id, dept.Id, null, manager.Id))
             .RankedRoster.Single(e => e.EmployeeId == staff.Id);
         var json = $$"""[{"evaluationProfileItemId":"{{qualitativeRoot.Id}}","score":70,"notes":null}]""";
@@ -2147,9 +2271,10 @@ public sealed class EvaluationServiceTests
         var scored = (await service.GetDepartmentCalibrationAsync(period.Id, dept.Id, null, manager.Id))
             .RankedRoster.Single(e => e.EmployeeId == staff.Id);
 
-        Assert.Equal(0m, unscored.QualitativeScore);
+        Assert.Null(unscored.QualitativeScore); // P5D-04: not scored is not 0
         Assert.Equal(70m, scored.QualitativeScore);
-        Assert.Equal(qualitativeRoot.WeightPercent * 70m / 100m, scored.TotalScore - unscored.TotalScore);
+        Assert.Null(unscored.TotalScore);
+        Assert.Equal(91m, scored.TotalScore); // HDV and CSAT 100 x 70% + 70 x 30%
     }
 
     // ----- Save and lock rules enforced by the service, not only by the form's flags ---------------
@@ -2191,29 +2316,29 @@ public sealed class EvaluationServiceTests
     [Theory]
     [InlineData(PerformanceEvaluationStatus.Draft)]
     [InlineData(PerformanceEvaluationStatus.Calculated)]
-    public async Task FinalizeAndLockPeriodAsync_ThrowsConflict_AndChangesNothing_WhenAnEvaluationWasNeverSentForReview(
-        PerformanceEvaluationStatus status)
+    // P5Z-01: a result never sent for review does not hold the period open; it is locked as unpublished, never approved.
+    public async Task AutoLock_LocksAResultNeverSentForReview_AsUnpublished(PerformanceEvaluationStatus status)
     {
-        var (context, service) = CreateTestEnvironment();
-        var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var (context, _) = CreateTestEnvironment();
+        var (_, _, period, _, staff) = await SeedBaseScenarioAsync(context);
         await StoreCommentAsync(context, staff, period, "Nhận xét", status);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.FinalizeAndLockPeriodAsync(
-            new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Phê duyệt"), manager.Id));
+        await LockDueAsync(context);
 
-        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, ex.ErrorCode);
         context.ChangeTracker.Clear();
-        Assert.Equal(PeriodStatus.Open, (await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id)).Status);
+        Assert.Equal(PeriodStatus.Locked, (await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id)).Status);
         var stored = await context.PerformanceEvaluations.AsNoTracking().SingleAsync();
         Assert.Equal(status, stored.Status);
         Assert.Equal("Nhận xét", stored.Comment);
         Assert.Null(stored.ApprovedAt);
+        Assert.Null(stored.FinalTier);
+        Assert.Contains("\"Kind\":\"UNPUBLISHED_AT_LOCK\"", stored.SnapshotJson);
     }
 
     [Fact]
-    public async Task FinalizeAndLockPeriodAsync_KeepsTheApprovalTimeOfAnEvaluationThatIsAlreadyFinal()
+    public async Task AutoLock_KeepsTheApprovalTimeOfAnEvaluationThatIsAlreadyFinal()
     {
-        var (context, service) = CreateTestEnvironment();
+        var (context, _) = CreateTestEnvironment();
         var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
         var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
         var earlier = new DateTimeOffset(2026, 10, 20, 8, 0, 0, TimeSpan.Zero);
@@ -2235,10 +2360,8 @@ public sealed class EvaluationServiceTests
         await context.SaveChangesAsync();
         await AddScoredEvaluationAsync(context, peer, period, profile, 80m, PerformanceEvaluationStatus.Final);
 
-        var result = await service.FinalizeAndLockPeriodAsync(
-            new FinalizeEvaluationPeriodRequestDto(period.Id, null, null), manager.Id);
+        await LockDueAsync(context);
 
-        Assert.Equal("LOCKED", result.PeriodStatus);
         context.ChangeTracker.Clear();
         var stored = await context.PerformanceEvaluations.AsNoTracking().ToListAsync();
         Assert.All(stored, pe => Assert.Equal(PerformanceEvaluationStatus.Final, pe.Status));
@@ -2273,8 +2396,6 @@ public sealed class EvaluationServiceTests
         // The department reads IN_REVIEW because one evaluation is, yet finalizing would be refused: the flag must agree.
         Assert.Equal("IN_REVIEW", overview.Departments.Single(d => d.DepartmentId == dept.Id).Status);
         Assert.False(overview.CanFinalize);
-        await Assert.ThrowsAsync<ConflictException>(() => service.FinalizeAndLockPeriodAsync(
-            new FinalizeEvaluationPeriodRequestDto(period.Id, null, null), manager.Id));
     }
 
     [Fact]
@@ -2287,8 +2408,11 @@ public sealed class EvaluationServiceTests
 
         var overview = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
 
-        Assert.True(overview.CanFinalize);
-        Assert.True(overview.CanClosePeriod);
+        // KPI-CALC 5D (P5Z-01): the period locks itself at autoLockAt; nobody can close it from the overview.
+        Assert.False(overview.CanFinalize);
+        Assert.False(overview.CanClosePeriod);
+        Assert.Empty(overview.CloseBlockers!);
+        Assert.Equal(new DateTimeOffset(period.EndDate.AddDays(12).ToDateTime(new TimeOnly(17, 0)), TimeSpan.FromHours(7)), overview.AutoLockAt);
     }
 
     // ----- Free text never becomes system data (markers) and stays within the configured limit -----
@@ -2355,20 +2479,6 @@ public sealed class EvaluationServiceTests
         Assert.Equal("Nhận xét", stored.Comment);
     }
 
-    [Fact]
-    public async Task FinalizeAndLockPeriodAsync_ThrowsValidation_WhenTheApprovalCommentsCarryAMarker()
-    {
-        var (context, service) = CreateTestEnvironment();
-        var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
-        await StoreCommentAsync(context, staff, period, "Nhận xét", PerformanceEvaluationStatus.Submitted);
-
-        var ex = await Assert.ThrowsAsync<ValidationException>(() => service.FinalizeAndLockPeriodAsync(
-            new FinalizeEvaluationPeriodRequestDto(period.Id, null, FakeCalibrationMarker), manager.Id));
-
-        Assert.Equal(400, ex.StatusCode);
-        Assert.Equal(PeriodStatus.Open, (await context.EvaluationPeriods.AsNoTracking().SingleAsync(p => p.Id == period.Id)).Status);
-    }
-
     [Theory]
     [InlineData("Comment")]
     [InlineData("CoachingPlan")]
@@ -2387,7 +2497,8 @@ public sealed class EvaluationServiceTests
             NullLogger<EvaluationService>.Instance,
             permissions,
             new PerformanceScoreCalculator(context, new PerformanceScoreFormula()),
-            new RecordingNotifier(),
+            time: new FixedTimeProvider(InsideOctoberWindow),
+            notifier: new RecordingNotifier(),
             parameters: options);
 
         var validText = new string('a', 60);
@@ -2631,12 +2742,16 @@ public sealed class EvaluationServiceTests
     {
         var (context, check, service, interceptor) = CreateFailingSaveEnvironment(kind);
         var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        await CompleteBaseScenarioAsync(context, period, staff);
+        // P5A-02: the calibration keeps the system tier, so only the lost race can refuse it.
+        var systemTier = (await service.GetDepartmentCalibrationAsync(period.Id, dept.Id, null, manager.Id))
+            .RankedRoster.Single(r => r.EmployeeId == staff.Id).ProposedTier!;
         interceptor.Armed = true;
 
         // The employee has no evaluation yet, so the calibration creates one together with its KPI rows.
         var ex = await Assert.ThrowsAsync<ConflictException>(() => service.SubmitDepartmentCalibrationAsync(
             new SubmitCalibrationRequestDto(
-                dept.Id, period.Id, [new CalibrationAdjustmentItemDto(staff.Id, "B", null, false)], IsDraft: true),
+                dept.Id, period.Id, [new CalibrationAdjustmentItemDto(staff.Id, systemTier, null, false)], IsDraft: true),
             manager.Id));
 
         Assert.Equal(409, ex.StatusCode);
@@ -2648,7 +2763,9 @@ public sealed class EvaluationServiceTests
     public async Task ApproveDepartmentCalibrationAsync_ApprovesInReviewEvaluations()
     {
         var (context, service) = CreateTestEnvironment();
-        var (dept, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        // P5D-06: the manager is in the department's evaluation too.
+        await AddEvaluationAsync(context, manager, period, position, 80m, PerformanceEvaluationStatus.Submitted);
 
         var pe = new PerformanceEvaluation
         {
@@ -2669,7 +2786,7 @@ public sealed class EvaluationServiceTests
             manager.Id);
 
         Assert.Equal("FINAL", result.Status);
-        Assert.Equal(1, result.ApprovedEvaluationsCount);
+        Assert.Equal(2, result.ApprovedEvaluationsCount);
 
         var updated = await context.PerformanceEvaluations.FindAsync(pe.Id);
         Assert.NotNull(updated);
@@ -2682,10 +2799,13 @@ public sealed class EvaluationServiceTests
         var (context, service) = CreateTestEnvironment();
         var (dept, _, period, manager, _) = await SeedBaseScenarioAsync(context);
 
-        await Assert.ThrowsAsync<NotFoundException>(() => service.ApproveDepartmentCalibrationAsync(
+        // KPI-CALC 5D (P5D-06): employees in the evaluation without one block the approval instead of a 404.
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => service.ApproveDepartmentCalibrationAsync(
             dept.Id,
             new ApproveDepartmentRankingRequestDto(period.Id, "Duyệt"),
             manager.Id));
+        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, ex.ErrorCode);
+        Assert.Empty(context.PerformanceEvaluations);
     }
 
     [Fact]
@@ -2889,6 +3009,7 @@ public sealed class EvaluationServiceTests
                 EmployeeId = manager.Id,
                 EvaluationPeriodId = period.Id,
                 Status = PerformanceEvaluationStatus.Final,
+                SnapshotJson = PublishedSnapshot,
                 TotalScore = 95m,
                 CalculatedAt = now,
                 UpdatedAt = now,
@@ -2899,6 +3020,7 @@ public sealed class EvaluationServiceTests
                 EmployeeId = staff.Id,
                 EvaluationPeriodId = period.Id,
                 Status = PerformanceEvaluationStatus.Final,
+                SnapshotJson = PublishedSnapshot,
                 TotalScore = 82m,
                 CalculatedAt = now,
                 UpdatedAt = now,
@@ -2909,12 +3031,14 @@ public sealed class EvaluationServiceTests
                 EmployeeId = tiedPeer.Id,
                 EvaluationPeriodId = period.Id,
                 Status = PerformanceEvaluationStatus.Final,
+                SnapshotJson = PublishedSnapshot,
                 TotalScore = 82m,
                 CalculatedAt = now,
                 UpdatedAt = now,
             });
         await context.SaveChangesAsync();
 
+        // P5D-06: the rank is shown once the result is published.
         var staffView = await service.GetPersonalEvaluationAsync(period.Id, staff.Id);
         var tiedPeerView = await service.GetPersonalEvaluationAsync(period.Id, tiedPeer.Id);
 
@@ -2975,6 +3099,31 @@ public sealed class EvaluationServiceTests
         Assert.Equal("15/10/2026", items[0].Date);
         Assert.Equal("05/10/2026", items[1].Date);
         Assert.DoesNotContain(items, i => i.KpiContribution == 99m);
+    }
+
+    [Theory] // P3D-08: a rating KPI lists the employee's own ratings of the period, not the ledger rows they replace.
+    [InlineData("KPI_CSAT", 5, 1)]
+    [InlineData("KPI_1STAR_RATE", 0, 1)]
+    public async Task GetPersonalCriteriaLedgerAsync_ListsTheRatingsOfARatingKpi(string code, int fiveStars, int oneStar)
+    {
+        var (context, service) = CreateTestEnvironment();
+        var (_, _, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var kpi = await context.KpiDefinitions.FirstAsync(k => k.Code == "HDV");
+        (kpi.Code, kpi.AggregationType, kpi.DataSource) = (code, KpiAggregationType.Avg, KpiDataSource.ServiceRating);
+        context.ServiceRatings.AddRange(TestRatings.Of(staff.Id, new(2026, 10, 1), 5)
+            .Concat(TestRatings.Of(staff.Id, new(2026, 10, 20), 1))
+            .Concat(TestRatings.Of(staff.Id, new(2026, 11, 1), 4))
+            .Concat(TestRatings.Of(manager.Id, new(2026, 10, 2), 3)));
+        await context.SaveChangesAsync();
+        var target = await context.TargetAssignments.FirstAsync(t => t.EmployeeId == staff.Id && t.KpiDefinitionId == kpi.Id);
+
+        foreach (var criteriaId in new[] { kpi.Id, target.Id })
+        {
+            var items = await service.GetPersonalCriteriaLedgerAsync(period.Id, criteriaId, staff.Account!.Id);
+
+            Assert.Equal([("R-20261020-0", "20/10/2026", "1/5", oneStar), ("R-20261001-0", "01/10/2026", "5/5", fiveStars)],
+                items.Select(i => (i.TxCode, i.Date, i.Amount, (int)i.KpiContribution)));
+        }
     }
 
     [Fact]
@@ -3191,7 +3340,7 @@ public sealed class EvaluationServiceTests
         var errorRow = Assert.Single(view.Criteria, c => c.Id == kpiError.Id);
         Assert.Equal("—", errorRow.TargetDisplay);
         Assert.Equal("5 %", errorRow.ActualDisplay);
-        Assert.Equal(97.00m, errorRow.Score);
+        Assert.Equal(40.00m, errorRow.Score); // LOWER_BETTER rule: 2% allowed / 5% actual
         Assert.True(errorRow.HasDrilldown);
 
         var csatRow = Assert.Single(view.Criteria, c => c.Id == kpiCsat.Id);
@@ -3308,11 +3457,11 @@ public sealed class EvaluationServiceTests
         Assert.Equal("A3", row1.MaxAllowedTier);
         Assert.Equal("A3", row1.SystemTier);
 
-        // System suggests A3 cap, while DM is permitted to manually adjust to A2/A1 with a mandatory reason
-        var draftA2 = await service.SaveRankingBoardDraftAsync(
+        // KPI-CALC 5D (P5A-02): a tier above the cap is refused, even with a reason.
+        var overCap = await Assert.ThrowsAsync<BusinessRuleException>(() => service.SaveRankingBoardDraftAsync(
             new SaveRankingBoardRequestDto(dept.Id, period.Id, [new(staff.Id, "A2", "Override A2 with justification")]),
-            manager.Id);
-        Assert.Equal("A2", draftA2.StaffRows.Single(r => r.EmployeeId == staff.Id).FinalTier);
+            manager.Id));
+        Assert.Equal(ErrorCodes.CalibrationNotAllowed, overCap.ErrorCode);
 
         // Now meet the second focus KPI as well (2/2)
         apCsat.Value = 100m;
@@ -3397,6 +3546,17 @@ public sealed class EvaluationServiceTests
             });
         await context.SaveChangesAsync();
 
+        await CompleteBaseScenarioAsync(context, period, manager, staff, staff2);
+
+        // Actuals were entered before the simulated calculation time, so the stale guard sees fresh results.
+        var simulatedNow = new DateTimeOffset(2026, 10, 15, 10, 0, 0, TimeSpan.FromHours(7));
+        foreach (var actual in await context.ActualProgresses.ToListAsync())
+        {
+            actual.UpdatedAt = simulatedNow.AddHours(-1);
+        }
+
+        await context.SaveChangesAsync();
+
         var customParams = new G54.BLL.Common.SystemParametersOptions { RankingLockDay = 15, AppealWindowDays = 6 };
         var service = CreateServiceAt(context, new DateTimeOffset(2026, 10, 15, 10, 0, 0, TimeSpan.FromHours(7)), customParams: customParams);
 
@@ -3437,29 +3597,66 @@ public sealed class EvaluationServiceTests
         Assert.Equal(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).Status);
         Assert.NotEqual(PerformanceEvaluationStatus.Submitted, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == manager.Id)).Status);
 
-        // 3. BM ranks DM inside the department approval view and Publishes (Final, period not Locked yet, BM can still adjust)
+        // 3. BM ranks DM at its system tier, approves the department (P5D-06) and publishes (Final, period not Locked yet)
+        var dmTier = (await service.GetDepartmentCalibrationAsync(period.Id, dept.Id, null, manager.Id))
+            .RankedRoster.Single(r => r.EmployeeId == manager.Id).ProposedTier!;
         await service.SaveBranchCalibrationAdjustmentsAsync(
-            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, "A1", "Good dept")], IsDraft: false),
+            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, dmTier, "Good dept")], IsDraft: false),
             manager.Id);
+        await service.ApproveDepartmentCalibrationAsync(dept.Id, new ApproveDepartmentRankingRequestDto(period.Id, "Approve"), manager.Id);
 
         var pubPeriod = await service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, "Publish all"), manager.Id);
         Assert.NotEqual("LOCKED", pubPeriod.PeriodStatus);
         Assert.Equal(PerformanceEvaluationStatus.Final, (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).Status);
 
-        // BM can re-edit a Final evaluation before Hard-Lock
-        await service.SaveBranchCalibrationAdjustmentsAsync(
+        // KPI-CALC 5D (P5A-06): a published result is frozen; the branch manager can no longer re-edit it.
+        var republish = await Assert.ThrowsAsync<ConflictException>(() => service.SaveBranchCalibrationAdjustmentsAsync(
             new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(staff.Id, "A2", "BM adjusted post-publish")], IsDraft: false),
-            manager.Id);
-        Assert.Equal("A2", (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).FinalTier);
+            manager.Id));
+        Assert.Equal(ErrorCodes.PerformanceEvaluationInvalidState, republish.ErrorCode);
+        Assert.Equal("A1", (await context.PerformanceEvaluations.SingleAsync(pe => pe.EmployeeId == staff.Id)).FinalTier);
 
-        // 4. Close / Hard-Lock freezes SnapshotJson and PeriodStatus.Locked
-        var lockRes = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Hard lock"), manager.Id);
-        Assert.Equal("LOCKED", lockRes.PeriodStatus);
+        // 4. The system lock (P5Z-01) freezes SnapshotJson and PeriodStatus.Locked
+        Assert.Equal([period.Id], await LockDueAsync(context));
 
         var lockedPersonal = await service.GetPersonalEvaluationAsync(period.Id, staff.Id);
         Assert.True(lockedPersonal.IsStaticSnapshot);
-        Assert.Equal("A2", lockedPersonal.Tier);
+        Assert.Equal("A1", lockedPersonal.Tier);
         Assert.False(lockedPersonal.CanAppeal);
+    }
+
+    [Fact]
+    public async Task PublishNumbers_Again_KeepsTheAppealWindowOfUnchangedResults()
+    {
+        var (context, _) = CreateTestEnvironment();
+        var (dept, position, period, manager, staff) = await SeedBaseScenarioAsync(context);
+        var profile = context.EvaluationProfiles.Single(ep => ep.JobPositionId == position.Id);
+        var firstDay = new DateTimeOffset(2026, 10, 5, 10, 0, 0, TimeSpan.FromHours(7));
+        var unchanged = await AddScoredEvaluationAsync(context, manager, period, profile, 80m, PerformanceEvaluationStatus.Calculated);
+        var recalculated = await AddScoredEvaluationAsync(context, staff, period, profile, 90m, PerformanceEvaluationStatus.Calculated);
+        unchanged.CalculatedAt = recalculated.CalculatedAt = firstDay.AddHours(-1);
+        await context.SaveChangesAsync();
+        var request = new PublishDepartmentNumbersRequestDto(dept.Id, period.Id);
+
+        var first = await CreateServiceAt(context, firstDay).PublishDepartmentNumbersAsync(request, manager.Id);
+        Assert.Equal(2, first.PublishedCount);
+        Assert.Equal(firstDay, unchanged.NumbersPublishedAt);
+
+        recalculated.CalculatedAt = firstDay.AddDays(2);
+        await context.SaveChangesAsync();
+        var notifier = new RecordingNotifier();
+        var second = await CreateServiceAt(context, firstDay.AddDays(4), notifier).PublishDepartmentNumbersAsync(request, manager.Id);
+        Assert.Equal(1, second.PublishedCount);
+        Assert.Equal(firstDay, unchanged.NumbersPublishedAt);
+        Assert.Equal(firstDay.AddDays(4), recalculated.NumbersPublishedAt);
+        Assert.Single(notifier.Drafts);
+
+        notifier.Drafts.Clear();
+        var third = await CreateServiceAt(context, firstDay.AddDays(5), notifier).PublishDepartmentNumbersAsync(request, manager.Id);
+        Assert.Equal(0, third.PublishedCount);
+        Assert.Equal(firstDay, unchanged.NumbersPublishedAt);
+        Assert.Equal(firstDay.AddDays(4), recalculated.NumbersPublishedAt);
+        Assert.Empty(notifier.Drafts);
     }
 
     [Fact]
@@ -3522,6 +3719,46 @@ public sealed class EvaluationServiceTests
         await AddScoredEvaluationAsync(context, manager, period, profile, 88m, PerformanceEvaluationStatus.Calculated);
         await context.SaveChangesAsync();
 
+        // A second DM whose position has no profile is never evaluated: they cannot be ranked, so they are not counted below.
+        var unscoredPosition = new JobPosition
+        {
+            Id = Guid.NewGuid(),
+            Code = "DM-UNSCORED",
+            Title = "Trưởng phòng không chấm điểm",
+            Status = RecordStatus.Active,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var unscoredDm = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "NV099",
+            FullName = "Trưởng phòng không chấm điểm",
+            Email = "dm99@progest.local",
+            DepartmentId = dept.Id,
+            JobPositionId = unscoredPosition.Id,
+            Status = EmployeeStatus.Active,
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        var unscoredAccount = new Account
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = unscoredDm.Id,
+            Username = "dm99",
+            PasswordHash = "hash",
+            LastSyncAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        context.AddRange(unscoredPosition, unscoredDm, unscoredAccount, new UserRole
+        {
+            Id = Guid.NewGuid(),
+            AccountId = unscoredAccount.Id,
+            RoleId = dmRole.Id,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await context.SaveChangesAsync();
+
         // 1. Before DM is ranked: Publish is blocked, Close is blocked
         var overviewBeforeDm = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
         Assert.Equal(5, overviewBeforeDm.TotalStaffEmployees);
@@ -3530,35 +3767,41 @@ public sealed class EvaluationServiceTests
         Assert.False(overviewBeforeDm.CanPublish);
         Assert.False(overviewBeforeDm.CanClosePeriod);
         Assert.NotEmpty(overviewBeforeDm.PublishBlockers!);
-        Assert.NotEmpty(overviewBeforeDm.CloseBlockers!);
+        // KPI-CALC 5D (P5Z-01): only the system locks a period, so there is never anything to close by hand.
+        Assert.Empty(overviewBeforeDm.CloseBlockers!);
+        Assert.Contains(overviewBeforeDm.Blockers!, b => b.EmployeeId == manager.Id && b.Code == "NOT_SUBMITTED");
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id), manager.Id));
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
 
         // Department approval is also blocked until BM ranks & saves the department's DM
         await Assert.ThrowsAsync<ConflictException>(() =>
             service.ApproveDepartmentCalibrationAsync(dept.Id, new ApproveDepartmentRankingRequestDto(period.Id, "Approve"), manager.Id));
 
-        // 2. Rank DM in single-department view -> Publish succeeds, Close still blocked until Publish makes everything FINAL
+        // 2. Rank the DM one step from the system tier A3 (P5A-02), approve the department (P5D-06), then publish.
         await service.SaveBranchCalibrationAdjustmentsAsync(
-            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, "A1", "Đạt xuất sắc")], IsDraft: false),
+            new SubmitCalibrationRequestDto(dept.Id, period.Id, [new(manager.Id, "A2", "Đạt xuất sắc")], IsDraft: false),
             manager.Id);
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id), manager.Id));
+        await service.ApproveDepartmentCalibrationAsync(dept.Id, new ApproveDepartmentRankingRequestDto(period.Id, "Approve"), manager.Id);
+
+        var overviewAfterApproval = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
+        Assert.Equal(1, overviewAfterApproval.RankedDmCount);
+        Assert.DoesNotContain(overviewAfterApproval.PublishBlockers!, b => b.Contains("Trưởng phòng (DM)"));
+        // More tier A staff than the branch ceiling is a warning only (decision of 23/12/2026).
+        Assert.True(overviewAfterApproval.TotalTierACount > 1);
+        Assert.False(overviewAfterApproval.IsBranchCapCompliant);
+        Assert.Contains("vượt trần", Assert.Single(overviewAfterApproval.PublishWarnings!));
+        Assert.True(overviewAfterApproval.CanPublish);
 
         var pub = await service.PublishPeriodResultsAsync(new PublishPeriodRequestDto(period.Id, "Publish final"), manager.Id);
         Assert.Equal(6, pub.TotalPublishedEvaluations);
 
-        // 3. After Publish -> ALL evaluations are FINAL -> CanClosePeriod is true and Hard-Lock succeeds
+        // 3. After Publish every evaluation is published; the period still waits for the automatic lock.
         var overviewAfterPublish = await service.GetBranchApprovalOverviewAsync(period.Id, manager.Id);
         Assert.True(overviewAfterPublish.IsPublished);
-        Assert.True(overviewAfterPublish.CanClosePeriod);
+        Assert.False(overviewAfterPublish.CanClosePeriod);
         Assert.Empty(overviewAfterPublish.CloseBlockers!);
-
-        var locked = await service.FinalizeAndLockPeriodAsync(new FinalizeEvaluationPeriodRequestDto(period.Id, null, "Close"), manager.Id);
-        Assert.Equal("LOCKED", locked.PeriodStatus);
+        Assert.NotNull(overviewAfterPublish.AutoLockAt);
     }
 
     [Fact]

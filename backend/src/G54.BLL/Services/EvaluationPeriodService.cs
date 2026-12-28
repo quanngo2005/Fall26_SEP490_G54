@@ -243,6 +243,16 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
 
     public async Task<ClosePeriodResultDto> CloseAsync(Guid periodId, CancellationToken cancellationToken = default)
     {
+        // Suspicion 7: hold the period row and read its status again, so a period the system just locked is never
+        // written back to IN_REVIEW.
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (transaction is not null)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM evaluation_period WHERE id = {periodId} FOR UPDATE", cancellationToken);
+        }
+
         var period = await db.EvaluationPeriods.SingleOrDefaultAsync(p => p.Id == periodId, cancellationToken)
             ?? throw new NotFoundException("Kỳ đánh giá", periodId);
         if (period.Status != PeriodStatus.Open)
@@ -268,6 +278,10 @@ public sealed class EvaluationPeriodService(AppDbContext db, TimeProvider time) 
         period.Status = PeriodStatus.InReview;
         period.UpdatedAt = time.GetUtcNow();
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return new ClosePeriodResultDto(period.Id, period.Status.ToEnumString(), pendingResults, openDisputes);
     }

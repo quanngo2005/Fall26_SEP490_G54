@@ -232,32 +232,9 @@ describe('EvaluationService', () => {
     });
   });
 
-  it('submits period finalization to /approvals/finalize', () => {
-    const finalizeBody = {
-      periodId: 'p1',
-      signatureToken: 'TOKEN-123',
-      approvalComments: 'Approved',
-    };
-    service.finalize(finalizeBody).subscribe((res) => {
-      expect(res.periodStatus).toBe('LOCKED');
-      expect(res.totalEvaluationsFinalized).toBe(92);
-    });
-
-    const request = http.expectOne(`${url}/approvals/finalize`);
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual(finalizeBody);
-
-    request.flush({
-      success: true,
-      status: 200,
-      data: {
-        periodId: 'p1',
-        periodStatus: 'LOCKED',
-        finalizedAt: '2026-10-15T10:00:00Z',
-        totalEvaluationsFinalized: 92,
-        message: 'Locked',
-      },
-    });
+  it('offers no period lock call: only the system locks a period', () => {
+    expect('finalize' in service).toBeFalse();
+    http.expectNone(`${url}/approvals/finalize`);
   });
 
   it('loads and exports department evaluation dashboard with optional period parameters', () => {

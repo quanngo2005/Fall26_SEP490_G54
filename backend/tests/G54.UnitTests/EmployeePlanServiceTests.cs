@@ -370,4 +370,112 @@ public sealed class EmployeePlanServiceTests
         Assert.False(EmployeePlanService.DepartmentChanged(Kpi(400m, 500m)));
         Assert.False(EmployeePlanService.DepartmentChanged(Kpi(null, 400m)));
     }
+
+    // KPI-CALC Phase 4D: AVG history divides by observations (Denominator), not by stored rows, and the year is built
+    // from the year totals rather than averaging the quarter averages.
+    [Fact]
+    public async Task History_Avg_UsesObservationCounts_AndYearFromTotals()
+    {
+        var f = await CreateAsync();
+        var past = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026", Name = "2026", PeriodType = PeriodType.Year, Status = PeriodStatus.Closed, StartDate = new(2026, 1, 1), EndDate = new(2026, 12, 31) };
+        var row = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = f.EmpA,
+            KpiDefinitionId = f.AvgKpi,
+            EvaluationPeriodId = past.Id,
+            TargetValue = 80m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = DateTimeOffset.UtcNow,
+            AssignedAt = DateTimeOffset.UtcNow,
+        };
+        f.Db.EvaluationPeriods.Add(past);
+        f.Db.TargetAssignments.Add(row);
+        f.Db.ActualProgresses.AddRange(Progress(row.Id, new(2026, 1, 15), 900m, 10m), Progress(row.Id, new(2026, 4, 15), 100m, 2m));
+        await f.Db.SaveChangesAsync();
+
+        var plan = await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct);
+        var history = plan.Kpis.Single(k => k.KpiId == f.AvgKpi).Employees.Single(e => e.EmployeeId == f.EmpA).History.Single(h => h.Year == 2026);
+        Assert.Equal(90m, history.ActualQuarters[0]);
+        Assert.Equal(50m, history.ActualQuarters[1]);
+        Assert.Equal(83.3333m, history.Actual);
+    }
+
+    // P3D-08: CSAT history comes from the ratings; the ledger answers only for the days before the first rating.
+    [Fact]
+    public async Task History_RatingKpi_ReadsTheRatings_ForTheDepartmentAndEachEmployee()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.AvgKpi)).DataSource = KpiDataSource.ServiceRating;
+        var past = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026", Name = "2026", PeriodType = PeriodType.Year, Status = PeriodStatus.Closed, StartDate = new(2026, 1, 1), EndDate = new(2026, 12, 31) };
+        var row = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = f.EmpA,
+            KpiDefinitionId = f.AvgKpi,
+            EvaluationPeriodId = past.Id,
+            TargetValue = 4m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = DateTimeOffset.UtcNow,
+            AssignedAt = DateTimeOffset.UtcNow,
+        };
+        f.Db.EvaluationPeriods.Add(past);
+        f.Db.TargetAssignments.Add(row);
+        f.Db.ActualProgresses.AddRange(Progress(row.Id, new(2026, 1, 15), 5m, null), Progress(row.Id, new(2026, 4, 30), 1m, null));
+        f.Db.ServiceRatings.AddRange(TestRatings.Of(f.EmpA, new(2026, 4, 10), 5, 4, 3).Concat(TestRatings.Of(f.EmpB, new(2026, 4, 10), 2)));
+        await f.Db.SaveChangesAsync();
+
+        var kpi = (await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct)).Kpis.Single(k => k.KpiId == f.AvgKpi);
+        var employee = kpi.Employees.Single(e => e.EmployeeId == f.EmpA).History.Single(h => h.Year == 2026);
+        Assert.Equal((5m, 4m, 4.25m), (employee.ActualQuarters[0], employee.ActualQuarters[1], employee.Actual));
+        var department = kpi.History.Single(h => h.Year == 2026);
+        Assert.Equal((5m, 3.5m, 3.8m), (department.ActualQuarters[0], department.ActualQuarters[1], department.Actual));
+    }
+
+    // EX06B: each quarter and the year rebuild their CIF set; the year is not the sum of the quarters.
+    [Fact]
+    public async Task History_Ex06_QuarterAndYear_AreDistinctCustomers()
+    {
+        var f = await CreateAsync();
+        (await f.Db.KpiDefinitions.SingleAsync(k => k.Id == f.SumKpi)).Code = "KPI_EBANK_ACTIVE";
+        var past = new EvaluationPeriod { Id = Guid.NewGuid(), Code = "2026", Name = "2026", PeriodType = PeriodType.Year, Status = PeriodStatus.Closed, StartDate = new(2026, 1, 1), EndDate = new(2026, 12, 31) };
+        var row = new TargetAssignment
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = f.EmpA,
+            KpiDefinitionId = f.SumKpi,
+            EvaluationPeriodId = past.Id,
+            TargetValue = 10m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            CreatedAt = DateTimeOffset.UtcNow,
+            AssignedAt = DateTimeOffset.UtcNow,
+        };
+        f.Db.EvaluationPeriods.Add(past);
+        f.Db.TargetAssignments.Add(row);
+        Ex06TestData.Record(f.Db, row.Id, f.EmpA, "CIF-A", new(2026, 1, 15));
+        Ex06TestData.Record(f.Db, row.Id, f.EmpA, "CIF-A", new(2026, 2, 15));
+        Ex06TestData.Record(f.Db, row.Id, f.EmpA, "CIF-A", new(2026, 4, 15));
+        await f.Db.SaveChangesAsync();
+
+        var plan = await f.Service.GetAsync(f.DeptId, 2027, UserId, Ct);
+        var history = plan.Kpis.Single(k => k.KpiId == f.SumKpi).Employees.Single(e => e.EmployeeId == f.EmpA).History.Single(h => h.Year == 2026);
+        Assert.Equal(1m, history.ActualQuarters[0]);
+        Assert.Equal(1m, history.ActualQuarters[1]);
+        Assert.Equal(1m, history.Actual);
+    }
+
+    private static ActualProgress Progress(Guid assignmentId, DateOnly date, decimal value, decimal? denominator) => new()
+    {
+        Id = Guid.NewGuid(),
+        TargetAssignmentId = assignmentId,
+        ProgressDate = date,
+        Value = value,
+        Denominator = denominator,
+        Status = ActualProgressStatus.Valid,
+        UpdatedAt = DateTimeOffset.UtcNow,
+    };
 }
+

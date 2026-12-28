@@ -89,7 +89,7 @@ public sealed partial class EmployeePeriodService
 
         if (changes.Count == 0)
         {
-            return Build(m, scope);
+            return Build(m, scope, await LoadProgressAsync(m, scope, cancellationToken));
         }
 
         await uow.ExecuteInTransactionAsync(async ct =>
@@ -114,7 +114,7 @@ public sealed partial class EmployeePeriodService
         }, cancellationToken);
 
         var fresh = await LoadAsync(request.DepartmentId, request.Year, userId, false, cancellationToken);
-        return Build(fresh, scope);
+        return Build(fresh, scope, await LoadProgressAsync(fresh, scope, cancellationToken));
     }
 
     private sealed record Edit(PeriodModel Model, TargetAssignment DeptYear, string Reason, DateTimeOffset Now);

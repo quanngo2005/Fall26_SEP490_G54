@@ -83,7 +83,7 @@
                   <th>{{localization.campaign.colObjective}}</th>
                   <th class="col-num">{{localization.campaign.colPeople}}</th>
                   <th>{{localization.campaign.colProgress}}</th>
-                  <th class="col-num">{{localization.campaign.colWorks}}</th>
+                  <th class="col-num">{{localization.campaign.colResult}}</th>
                   <th>{{localization.campaign.colStatus}}</th>
                   <th></th>
                 </tr>
@@ -93,28 +93,32 @@
                   <tr class="is-clickable" (click)="open(campaign)">
                     <td class="col-code">{{campaign.code}}</td>
                     <td class="col-primary">{{campaign.name}}</td>
-                    <td class="col-nowrap">
-                      {{campaign.startDate | appDate}} – {{campaign.endDate | appDate}}
+                    <td>
+                      {{campaign.startDate | appDate}}&nbsp;– {{campaign.endDate | appDate}}
                     </td>
-                    <td [title]="campaign.businessObjectiveName">
-                      {{campaign.businessObjectiveCode}}
+                    <td class="col-objective" [title]="campaign.businessObjectiveCode">
+                      {{campaign.businessObjectiveName}}
                     </td>
                     <td class="col-num">{{campaign.participantsCount}}</td>
                     <td>
-                      @let percent =
-                        progress(campaign.generatedWorksCount, campaign.completedWorksCount);
-                      @if (percent !== null) {
-                        <span class="progress">
-                          <span class="progress-track">
-                            <span class="progress-fill" [style.width.%]="percent"></span>
-                          </span>
-                          {{percent}}%
-                        </span>
+                      <span class="progress-track">
+                        <span
+                          class="progress-fill"
+                          [style.width.%]="campaign.progressPercent"
+                        ></span>
+                      </span>
+                      <span class="progress-text">{{handled(campaign)}}</span>
+                    </td>
+                    <td class="col-num">
+                      @if (campaign.status === 'PLANNED') {
+                        <span class="muted">{{localization.campaign.notStarted}}</span>
                       } @else {
-                        {{localization.campaign.noValue}}
+                        {{result(campaign) ?? localization.campaign.noValue}}
+                        @if (campaign.targetValue === null) {
+                          <span class="muted">{{localization.campaign.noTarget}}</span>
+                        }
                       }
                     </td>
-                    <td class="col-num">{{campaign.generatedWorksCount}}</td>
                     <td>
                       <app-status-badge [tone]="badgeTone(campaign.status)">
                         {{statusLabel(campaign.status)}}

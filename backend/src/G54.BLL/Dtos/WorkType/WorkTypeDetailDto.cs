@@ -11,7 +11,9 @@ public sealed record WorkTypeDetailDto(
     string? ProductCode,
     string Status,
     DateTimeOffset CreatedAt,
-    List<WorkTypeKpiDetailDto> Kpis)
+    List<WorkTypeKpiDetailDto> Kpis,
+    int OpenWorksCount,
+    List<WorkTypePositionDto> Positions)
 {
     // Legacy clients use createdAt; the underlying table stores only updated_at.
     public DateTimeOffset UpdatedAt => CreatedAt;

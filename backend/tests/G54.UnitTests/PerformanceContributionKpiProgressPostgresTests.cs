@@ -13,6 +13,7 @@ namespace G54.UnitTests;
 /// clean-up of rows that already share an evaluation and a progress row only exist there. Skips when no Postgres is
 /// available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     /// <summary>The migration just before the KPI-row index (<c>AddPerformanceContributionKpiProgressUniqueIndex</c>).</summary>
@@ -274,6 +275,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
         {
             // Back to the schema without the index, so the duplicates can exist as they did before.
             await fixture.MoveEmployeesToStaffPositionAsync();
+            await fixture.SuspendPhase2RollbackBlockersAsync();
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
@@ -282,6 +284,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
             finally
             {
                 await db.GetService<IMigrator>().MigrateAsync();
+                await fixture.RestorePhase2RollbackBlockersAsync();
             }
 
             return 0;
@@ -310,6 +313,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
             // The database is at the latest migration here, so this runs the Down of the migration under test
             // (and of the ones after it).
             await fixture.MoveEmployeesToStaffPositionAsync();
+            await fixture.SuspendPhase2RollbackBlockersAsync();
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
             try
             {
@@ -326,6 +330,7 @@ public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedData
             {
                 // Leave the database at the latest migration for the tests that follow.
                 await db.GetService<IMigrator>().MigrateAsync();
+                await fixture.RestorePhase2RollbackBlockersAsync();
             }
 
             return 0;

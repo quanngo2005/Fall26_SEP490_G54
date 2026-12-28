@@ -103,7 +103,15 @@ describe('SalesKpiTableComponent', () => {
     const { host, text } = setup({
       ...salesDashboard.scopes[0],
       kpis: [
-        { ...salesKpi, direction: 'LOWER_BETTER', unit: 'cards', actual: 12, target: 10, gap: 2 },
+        {
+          ...salesKpi,
+          direction: 'LOWER_BETTER',
+          unit: 'cards',
+          actual: 12,
+          target: 10,
+          gap: 2,
+          adherenceRate: null,
+        },
       ],
     });
     const cells = host.querySelectorAll('tbody td');
@@ -130,6 +138,7 @@ describe('SalesKpiTableComponent', () => {
           actual: null,
           achievementRate: null,
           gap: null,
+          adherenceRate: null,
         },
       ],
     });
@@ -138,6 +147,41 @@ describe('SalesKpiTableComponent', () => {
     const cell = host.querySelectorAll('tbody td')[2];
     expect(cell.querySelector('.progress')).toBeNull();
     expect(cell.textContent?.trim()).toBe('—');
+  });
+
+  it('compares the closed result with the expected value, and explains an unclassified KPI', () => {
+    const { host, text } = setup({
+      ...salesDashboard.scopes[0],
+      kpis: [
+        { ...salesKpi, kpiId: 'volume', name: 'A' },
+        {
+          ...salesKpi,
+          kpiId: 'balance',
+          name: 'B',
+          aggregationType: 'BALANCE',
+          adherenceRate: 88,
+          isLowSample: true,
+        },
+      ],
+    });
+    const rows = host.querySelectorAll('tbody tr');
+    expect(rows[0].querySelectorAll('td')[2].textContent).toContain('36,7% / 47,8%');
+    expect(rows[1].querySelectorAll('td')[2].textContent?.trim()).toBe(
+      text.adherenceShort.replace('{rate}', '88,0%'),
+    );
+    expect(rows[1].textContent).toContain(text.lowSample);
+    expect(host.querySelector('.table-note')?.textContent).toContain('15/12/2026');
+  });
+
+  it('states why a KPI is not classified', () => {
+    const { fixture, host, text } = setup({
+      ...salesDashboard.scopes[2],
+      kpis: [{ ...salesKpi, status: 'UNCLASSIFIED', statusReason: 'NO_CLOSED_DAY' }],
+    });
+    fixture.componentRef.setInput('filter', 'ALL');
+    fixture.detectChanges();
+    expect(host.querySelector('tbody')?.textContent).toContain(text.statusReason.NO_CLOSED_DAY);
+    expect(host.querySelector('.table-note')?.textContent).toContain(text.noClosedDay);
   });
 
   it('words the gap by direction, in percentage points for % KPIs, and marks a met threshold', () => {

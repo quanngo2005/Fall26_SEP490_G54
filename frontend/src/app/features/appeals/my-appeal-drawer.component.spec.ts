@@ -164,4 +164,12 @@ describe('MyAppealDrawerComponent', () => {
     const withdrawBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.withdraw-button');
     expect(withdrawBtn.disabled).toBeFalse();
   });
+
+  it('labels an appeal decided after the period locked', () => {
+    const fixture = TestBed.createComponent(MyAppealDrawerComponent);
+    fixture.componentRef.setInput('appeal', baseItem({ isPostLockException: true }));
+    fixture.componentRef.setInput('detail', baseDetail({ isPostLockException: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ngoại lệ sau khóa kỳ');
+  });
 });

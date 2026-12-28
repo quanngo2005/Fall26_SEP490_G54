@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
-import { CampaignListOverview, CampaignSummary } from '../../core/campaign.models';
+import { CampaignDetail, CampaignListOverview, CampaignSummary } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
@@ -41,6 +41,11 @@ const campaign = (overrides: Partial<CampaignSummary> = {}): CampaignSummary => 
   targetUnit: null,
   targetValue: null,
   actualValue: null,
+  customerTotal: 0,
+  customerHandled: 0,
+  blockingIssueCount: 0,
+  warningIssueCount: 0,
+  customerClosed: 0,
   ...overrides,
 });
 
@@ -79,8 +84,21 @@ describe('CampaignListComponent', () => {
       of(
         overview(
           [
-            campaign(),
-            campaign({ id: 'c2', code: 'CMP-2026-07', status: 'PLANNED', generatedWorksCount: 0 }),
+            campaign({
+              progressPercent: 79.2,
+              customerTotal: 906,
+              customerHandled: 718,
+              targetUnit: 'TK',
+              targetValue: 320,
+              actualValue: 282,
+            }),
+            campaign({
+              id: 'c2',
+              code: 'CMP-2026-07',
+              status: 'PLANNED',
+              generatedWorksCount: 0,
+              completedWorksCount: 0,
+            }),
           ],
           12,
         ),
@@ -115,7 +133,13 @@ describe('CampaignListComponent', () => {
     expect(root.textContent).toContain('Tất cả 7');
     expect(root.textContent).toContain('Chờ duyệt 1');
     expect(root.textContent).toContain('CMP-2026-06');
-    expect(root.textContent).toContain('25%');
+    expect(root.textContent).toContain('718/906 khách · 79,2%');
+    expect(root.textContent).toContain('282/320 tài khoản');
+    expect(root.querySelector<HTMLElement>('td[title="OBJ-2026-03"]')?.textContent).toContain(
+      'Tăng trưởng',
+    );
+    expect(root.querySelectorAll('tbody tr')[1].textContent).toContain('0/0 việc · 0%');
+    expect(root.querySelectorAll('tbody tr')[1].textContent).toContain('Chưa bắt đầu');
     expect(root.textContent).toContain('1–10 / 12 chiến dịch');
     expect(root.querySelectorAll('tbody tr').length).toBe(2);
   });
@@ -175,10 +199,12 @@ describe('CampaignListComponent', () => {
     fixture.detectChanges();
     expect(root.querySelector('app-campaign-create-modal')).not.toBeNull();
 
-    fixture.componentInstance['onCreated']('c9');
+    fixture.componentInstance['onCreated']({ id: 'c9', code: 'CMP-2027-001' } as CampaignDetail);
     fixture.detectChanges();
 
-    expect(navigate).toHaveBeenCalledWith(['/campaigns/detail'], { state: { campaignId: 'c9' } });
+    expect(navigate).toHaveBeenCalledWith(['/campaigns/detail'], {
+      state: { campaignId: 'c9', createdCode: 'CMP-2027-001' },
+    });
     expect(root.querySelector('app-campaign-create-modal')).toBeNull();
   });
 });

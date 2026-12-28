@@ -155,6 +155,19 @@ public sealed partial class ResultSubmissionService(
             uploadedFiles = await storageService.UploadEvidenceFilesAsync(request.Files, cancellationToken);
         }
 
+        // KPI-CALC F2: the evidenced event cannot be after the business date.
+        if (request.EvidenceDate is { } evidenceDate && evidenceDate > time.GetBusinessToday())
+        {
+            throw new BusinessRuleException(ErrorCodes.EvidenceDateInFuture);
+        }
+
+        // KPI-CALC F4: a declared source transaction needs both its code and its amount.
+        var transactionCode = string.IsNullOrWhiteSpace(request.TransactionCode) ? null : WorkTransactionService.NormalizeCode(request.TransactionCode);
+        if ((transactionCode is null) != (request.TransactionAmount is null) || transactionCode is { Length: > 100 })
+        {
+            throw new ValidationException("transactionCode (tối đa 100 ký tự) và transactionAmount phải được nhập cùng nhau.");
+        }
+
         var parsedMetrics = ExtractMetricItems(request);
         var storedComment = BuildStoredComment(request.Comment, parsedMetrics);
 
@@ -176,6 +189,9 @@ public sealed partial class ResultSubmissionService(
                     SubmitterEmployeeId = employee.Id,
                     SubmissionNo = nextSubmissionNo,
                     Comment = storedComment,
+                    EvidenceDate = request.EvidenceDate,
+                    TransactionCode = transactionCode,
+                    TransactionAmount = request.TransactionAmount,
                     Status = SubmissionStatus.Submitted,
                     SubmittedAt = DateTimeOffset.UtcNow,
                     UpdatedAt = DateTimeOffset.UtcNow,

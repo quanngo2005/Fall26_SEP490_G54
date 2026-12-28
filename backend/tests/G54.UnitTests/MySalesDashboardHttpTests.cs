@@ -89,14 +89,15 @@ public sealed class MySalesDashboardHttpTests : IAsyncLifetime, IDisposable
         var data = VerifyEnvelope(dashboard, HttpStatusCode.OK);
         Assert.Equal(_data.Month.Id, data.GetProperty("period").GetProperty("id").GetGuid());
         Assert.Equal("2026-12-16", data.GetProperty("systemDate").GetString());
-        Assert.Equal(JsonValueKind.Null, data.GetProperty("dataDate").ValueKind);
+        Assert.Equal("2026-12-15", data.GetProperty("dataDate").GetString());
         Assert.False(data.TryGetProperty("notifications", out _));
         Assert.False(data.TryGetProperty("activeCampaigns", out _));
         var metric = Assert.Single(data.GetProperty("scopes")[0].GetProperty("kpis").EnumerateArray());
         Assert.Equal(_kpiId, metric.GetProperty("kpiId").GetGuid());
         Assert.Equal("HIGHER_BETTER", metric.GetProperty("direction").GetString());
-        Assert.Equal("NO_DATA", metric.GetProperty("status").GetString());
-        Assert.Equal(JsonValueKind.Null, metric.GetProperty("actual").ValueKind);
+        // The source is confirmed complete through yesterday, so an empty result is a real zero.
+        Assert.Equal("AT_RISK", metric.GetProperty("status").GetString());
+        Assert.Equal(0, metric.GetProperty("actual").GetDecimal());
 
         using var drawer = await GetJsonAsync($"/my-dashboard/sales/kpis/{_kpiId}?periodId={_data.Month.Id}",
             _data.Account.Id, HttpStatusCode.OK);

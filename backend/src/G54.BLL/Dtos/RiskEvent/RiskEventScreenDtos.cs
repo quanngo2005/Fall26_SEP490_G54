@@ -73,6 +73,9 @@ public sealed record RiskEventDetailsDto(
     string? ReversalReason,
     List<RiskEventAttachmentDto> Attachments,
     bool CanReverse,
-    bool IsOwnEvent);
+    bool IsOwnEvent,
+    DateTimeOffset? ConfirmedAt = null,
+    string? ConfirmedByName = null,
+    string? PenaltySource = null);
 
 public sealed record ReverseRiskEventDto(string? Reason);

@@ -1,0 +1,64 @@
+<section class="panel" aria-labelledby="unit-milestones-title">
+  <div class="panel-header">
+    <h2 id="unit-milestones-title">{{localization.unitDashboard.milestones}}</h2>
+    <span class="muted">{{localization.salesDashboard.now}}</span>
+  </div>
+  <app-unit-block-status [load]="block.load()" (retry)="block.retry()" />
+  @if (data(); as milestones) {
+    <ul>
+      @for (row of milestones.periods; track row.period.code) {
+        @let locked = isLocked(row.approval);
+        <li>
+          <div>
+            {{unitMessage('lockOf', { period: periodName(row.period) })}}
+            <div class="muted">
+              @if (row.approval.autoLockAt; as lockAt) {
+                {{unitMessage(locked ? 'lockedAt' : 'locksAt', { time: lockTime(lockAt) })}}
+              }
+              @if (!locked) {
+                · {{unitMessage('rankingsWaiting', { count: number(waiting(row.approval)) })}}
+              }
+            </div>
+          </div>
+          <app-status-badge [tone]="locked ? 'success' : 'neutral'">{{locked ? localization.unitDashboard.locked : localization.unitDashboard.notLocked}}</app-status-badge>
+        </li>
+      }
+      @for (plan of milestones.plans; track plan.year) {
+        <li>
+          <div>
+            {{unitMessage('planOf', { year: plan.year })}}
+            <div class="muted">
+              {{unitMessage('planKpis', {
+                  count: number(plan.kpiCount),
+                  versions: number(plan.versionCount),
+                })}}
+            </div>
+          </div>
+          <app-status-badge [tone]="plan.status === 'DRAFT' ? 'warning' : 'success'">{{localization.unitDashboard.planStatus[plan.status]}}</app-status-badge>
+        </li>
+        @for (version of plan.versions ?? []; track version.id) {
+          @if (version.status !== 'SUPERSEDED') {
+            <li>
+              <div>
+                {{version.name}}
+                <div class="muted">
+                  {{unitMessage('versionOf', { number: version.number, year: plan.year })}}
+                  @if (version.appliedAt) {
+                    ·
+                    {{unitMessage('appliedOn', {
+                        date: date(version.appliedAt),
+                        name: version.appliedByName ?? '—',
+                      })}}
+                  }
+                </div>
+              </div>
+              <app-status-badge [tone]="versionTone[version.status]">{{localization.unitDashboard.versionStatus[version.status]}}</app-status-badge>
+            </li>
+          }
+        }
+      }
+    </ul>
+    <p class="muted">{{localization.unitDashboard.milestoneNote}}</p>
+    <a [routerLink]="['/target-setup', year()]">{{localization.unitDashboard.openPlan}}</a>
+  }
+</section>

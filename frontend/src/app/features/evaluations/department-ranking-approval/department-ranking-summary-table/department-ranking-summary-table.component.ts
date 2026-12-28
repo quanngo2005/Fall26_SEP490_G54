@@ -1,15 +1,18 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, input, output } from '@angular/core';
 import { CalibrationEmployeeRow, RankingTierCode } from '../../../../core/evaluation.models';
+import { LocalizedComponent } from '../../../../core/i18n/localized.component';
 import { StatusBadgeComponent } from '../../../../shared/ui';
 
 export interface SummaryTableEmployeeItem {
   emp: CalibrationEmployeeRow;
   scoreDelta: number | null;
-  draftTier: RankingTierCode;
+  draftTier: RankingTierCode | null;
   draftReason: string;
   isTierChanged: boolean;
   lockedTiers: readonly RankingTierCode[];
+  /** False when published or without a system tier: the tier shows as a badge. */
+  canAdjust: boolean;
   achievedCriteria: number | null;
   totalCriteria: number | null;
   incentiveKpiCount: number | null;
@@ -41,7 +44,7 @@ const DEFAULT_STATUS_LABELS: SummaryStatusLabels = {
   templateUrl: './department-ranking-summary-table.component.html',
   styleUrls: ['./department-ranking-summary-table.component.scss'],
 })
-export class DepartmentRankingSummaryTableComponent {
+export class DepartmentRankingSummaryTableComponent extends LocalizedComponent {
   readonly departmentName = input<string>('');
   readonly items = input.required<SummaryTableEmployeeItem[]>();
   readonly isSubmitted = input<boolean>(false);
@@ -79,7 +82,7 @@ export class DepartmentRankingSummaryTableComponent {
     if (!this.isSubmitted()) return counts;
     for (const item of this.items()) {
       const tier = item.draftTier;
-      if (tier in counts) {
+      if (tier !== null && tier in counts) {
         counts[tier]++;
       }
     }
@@ -108,6 +111,17 @@ export class DepartmentRankingSummaryTableComponent {
     if (code === 'B') return 'tier-badge tier-b';
     if (code === 'C') return 'tier-badge tier-c';
     return 'tier-badge tier-empty';
+  }
+
+  /** Score tier, cap, system tier and calibrated tier of the row. */
+  tierExplanation(emp: CalibrationEmployeeRow): string {
+    const empty = this.localization.evaluations.emptyValue;
+    return this.i18n.translate('evaluations.lifecycle.tierExplain', {
+      score: emp.scoreTier ?? empty,
+      cap: emp.tierCap ?? empty,
+      system: emp.proposedTier ?? empty,
+      final: emp.calibratedTier ?? empty,
+    });
   }
 
   isTierLocked(item: SummaryTableEmployeeItem, tier: RankingTierCode): boolean {

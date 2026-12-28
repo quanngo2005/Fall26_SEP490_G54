@@ -159,7 +159,8 @@ public partial class AppDbContext : DbContext
             .HasPostgresEnum<TargetAssignmentStatus>("public", "target_assignment_status")
             .HasPostgresEnum<TargetSplitDimension>("public", "target_split_dimension")
             .HasPostgresEnum<TargetAssignmentFeedbackType>("public", "target_assignment_feedback_type")
-            .HasPostgresExtension("pgcrypto");
+            .HasPostgresExtension("pgcrypto")
+            .HasPostgresExtension("btree_gist");
 
         modelBuilder.Entity<Account>(entity =>
         {
@@ -210,7 +211,6 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("actual_progress", table =>
             {
-                table.HasCheckConstraint("ck_actual_progress_value", "value >= 0");
                 table.HasCheckConstraint("ck_actual_progress_denominator", "denominator IS NULL OR denominator > 0");
             });
 
@@ -386,6 +386,7 @@ public partial class AppDbContext : DbContext
             {
                 table.HasCheckConstraint("ck_business_campaign_dates", "end_date >= start_date");
                 table.HasCheckConstraint("ck_business_campaign_no_self_parent", "parent_campaign_id IS NULL OR parent_campaign_id <> id");
+                table.HasCheckConstraint("ck_business_campaign_target_value", "target_value IS NULL OR target_value > 0");
             });
 
             entity.HasIndex(e => e.Code, "uq_business_campaign_code").IsUnique();
@@ -411,6 +412,9 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.TargetValue)
+                .HasPrecision(18, 4)
+                .HasColumnName("target_value");
 
             entity.HasOne(d => d.BusinessObjective).WithMany(p => p.BusinessCampaigns)
                 .HasForeignKey(d => d.BusinessObjectiveId)
@@ -1087,9 +1091,19 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("campaign_customer_pkey");
 
-            entity.ToTable("campaign_customer");
+            entity.ToTable("campaign_customer", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_campaign_customer_lost_reason",
+                    "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+                table.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
+            });
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerCif }, "uq_campaign_customer_cif").IsUnique();
+
+            entity.HasIndex(e => new { e.BusinessCampaignId, e.Phone }, "uq_campaign_customer_phone_without_cif")
+                .IsUnique()
+                .HasFilter("customer_cif IS NULL");
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.AssigneeEmployeeId }, "ix_campaign_customer_assignee");
 
@@ -1127,6 +1141,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.AppointmentAt).HasColumnName("appointment_at");
             entity.Property(e => e.MetAt).HasColumnName("met_at");
             entity.Property(e => e.ClosedWorkTypeId).HasColumnName("closed_work_type_id");
+            entity.Property(e => e.LostReason)
+                .HasMaxLength(30)
+                .HasColumnName("lost_reason");
+            entity.Property(e => e.LostNote)
+                .HasMaxLength(1000)
+                .HasColumnName("lost_note");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")
@@ -1162,10 +1182,9 @@ public partial class AppDbContext : DbContext
             {
                 table.HasCheckConstraint("ck_performance_contribution_target_version", "target_version_snapshot IS NULL OR target_version_snapshot > 0");
                 table.HasCheckConstraint("ck_performance_contribution_denominator", "actual_denominator IS NULL OR actual_denominator > 0");
-                table.HasCheckConstraint("ck_performance_contribution_achievement_raw", "achievement_percent_raw IS NULL OR achievement_percent_raw >= 0");
                 table.HasCheckConstraint("ck_performance_contribution_achievement_capped", "achievement_percent_capped IS NULL OR achievement_percent_capped >= 0");
                 table.HasCheckConstraint("ck_performance_contribution_weight_snapshot", "weight_snapshot IS NULL OR (weight_snapshot > 0 AND weight_snapshot <= 100)");
-                table.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= achievement_percent_raw");
+                table.HasCheckConstraint("ck_performance_contribution_capped_not_above_raw", "achievement_percent_raw IS NULL OR achievement_percent_capped IS NULL OR achievement_percent_capped <= GREATEST(achievement_percent_raw, 0)");
                 table.HasCheckConstraint("ck_performance_contribution_cap_points", "cap_points IS NULL OR cap_points >= 0");
             });
 
@@ -2488,9 +2507,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("work_result_item", table =>
             {
-                table.HasCheckConstraint("ck_work_result_item_value", "value >= 0");
                 table.HasCheckConstraint("ck_work_result_item_denominator", "denominator IS NULL OR denominator > 0");
-                table.HasCheckConstraint("ck_work_result_item_raw_value", "raw_value >= 0");
                 table.HasCheckConstraint("ck_work_result_item_multiplier_applied", "multiplier_applied > 0");
             });
 
@@ -2619,6 +2636,8 @@ public partial class AppDbContext : DbContext
         ConfigureNotifications(modelBuilder);
         ConfigureWorkDetail(modelBuilder);
         ConfigureKpiCatalog(modelBuilder);
+        ConfigureKpiCalculationHistory(modelBuilder);
+        ConfigureKpiCalculationPhase3(modelBuilder);
         ConfigureWorkTypeMultiplierRequests(modelBuilder);
         ConfigureQualityAssurance(modelBuilder);
         ConfigureRiskEventScreens(modelBuilder);
@@ -2626,7 +2645,8 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ImportBatch>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("import_batch_pkey");
-            entity.ToTable("import_batch");
+            entity.ToTable("import_batch", t => t.HasCheckConstraint("ck_import_batch_coverage",
+                "(data_complete_through IS NULL) = (covered_department_id IS NULL)"));
             entity.HasIndex(e => new { e.FileType, e.ImportedAt }, "ix_import_batch_file_type");
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.FileType)
@@ -2641,6 +2661,11 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ErrorRows).HasColumnName("error_rows");
             entity.Property(e => e.ImportedBy).HasColumnName("imported_by");
             entity.Property(e => e.ImportedAt).HasColumnName("imported_at");
+            entity.Property(e => e.DataCompleteThrough).HasColumnName("data_complete_through");
+            entity.Property(e => e.CoveredDepartmentId).HasColumnName("covered_department_id");
+            entity.HasIndex(e => e.CoveredDepartmentId, "ix_import_batch_covered_department");
+            entity.HasOne(e => e.CoveredDepartment).WithMany().HasForeignKey(e => e.CoveredDepartmentId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_import_batch_covered_department");
         });
 
         modelBuilder.Entity<ImportBatchError>(entity =>

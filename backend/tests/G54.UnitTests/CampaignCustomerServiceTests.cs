@@ -178,7 +178,10 @@ public sealed class CampaignCustomerServiceTests
         c2.ContactStatus = CampaignContactStatus.Closed;
         c2.ClosedWorkTypeId = f.WorkType.Id;
         var c3 = NewCustomer(f.Campaign.Id, "CUST-003", "Phạm Cường"); // unassigned
-        f.Db.CampaignCustomers.AddRange(c1, c2, c3);
+        var c4 = NewCustomer(f.Campaign.Id, "CUST-004", "Lê Dũng", f.Emp2.Id);
+        c4.ContactStatus = CampaignContactStatus.Lost;
+        c4.LostReason = "UNREACHABLE";
+        f.Db.CampaignCustomers.AddRange(c1, c2, c3, c4);
         await f.Db.SaveChangesAsync();
 
         // status
@@ -197,53 +200,23 @@ public sealed class CampaignCustomerServiceTests
 
         // paging
         var page1 = await f.Service.ListAsync(f.Campaign.Id, null, null, null, false, 1, 2, f.ManagerAccountId);
-        Assert.Equal(3, page1.Page.TotalCount);
+        Assert.Equal(4, page1.Page.TotalCount);
         Assert.Equal(2, page1.Page.Items.Count);
 
         // summary: computed over the whole campaign, not the filtered page
         var summary = unassigned.Summary;
-        Assert.Equal(3, summary.Total);
+        Assert.Equal(4, summary.Total);
         Assert.Equal(1, summary.Unassigned);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CLOSED").Count);
         Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "CALLED").Count);
+        Assert.Equal(1, summary.ByStatus.Single(s => s.Status == "LOST").Count);
+        Assert.Equal(
+            [("REFUSED", 0), ("UNREACHABLE", 1), ("NOT_ELIGIBLE", 0), ("ALREADY_HAS_PRODUCT", 0), ("OTHER", 0)],
+            summary.ByLostReason.Select(r => (r.Status, r.Count)));
         var emp2Summary = summary.ByAssignee.Single(a => a.EmployeeId == f.Emp2.Id);
-        Assert.Equal(1, emp2Summary.Assigned);
+        Assert.Equal(2, emp2Summary.Assigned);
+        Assert.Equal(2, emp2Summary.Handled);
         Assert.Equal(1, emp2Summary.Closed);
-    }
-
-    [Theory]
-    [InlineData(CampaignContactStatus.NotContacted, null, 0, null, null, null, "Chưa liên hệ")]
-    [InlineData(CampaignContactStatus.Called, true, 0, null, null, null, "Gọi thành công")]
-    [InlineData(CampaignContactStatus.Called, false, 2, null, null, null, "Không nghe máy 2 lần")]
-    public void ResultText_ComputesExpectedText(
-        CampaignContactStatus status, bool? callAnswered, int missedCallCount,
-        DateTimeOffset? appointmentAt, DateTimeOffset? metAt, string? closedWorkTypeName, string expected)
-    {
-        var text = CampaignCustomerResultText.Compute(status, callAnswered, missedCallCount, appointmentAt, metAt, closedWorkTypeName);
-        Assert.Equal(expected, text);
-    }
-
-    [Fact]
-    public void ResultText_AppointmentSet_ShowsVietnamLocalTime()
-    {
-        var at = new DateTimeOffset(2026, 12, 1, 2, 30, 0, TimeSpan.Zero);
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.AppointmentSet, null, 0, at, null, null);
-        Assert.Equal("Đã hẹn gặp vào 01/12/2026 09:30", text);
-    }
-
-    [Fact]
-    public void ResultText_Met_ShowsVietnamLocalTimeAcrossMidnight()
-    {
-        var at = new DateTimeOffset(2026, 12, 2, 20, 0, 0, TimeSpan.Zero);
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.Met, null, 0, null, at, null);
-        Assert.Equal("Đã gặp vào 03/12/2026 03:00", text);
-    }
-
-    [Fact]
-    public void ResultText_Closed_IncludesWorkTypeName()
-    {
-        var text = CampaignCustomerResultText.Compute(CampaignContactStatus.Closed, null, 0, null, null, "Tiết kiệm");
-        Assert.Equal("Đã chốt được sản phẩm Tiết kiệm", text);
     }
 
     // ---- AllocateAsync --------------------------------------------------------------------------------------
@@ -294,7 +267,10 @@ public sealed class CampaignCustomerServiceTests
     public async Task AllocateAsync_LoadBalancing_PrefersParticipantWithFewerOpenCustomers()
     {
         var f = await CreateAsync();
-        // emp1 already has 2 open customers, emp2 has 0 -> next pick should go to emp2 first
+        // emp1 already has 2 open customers, emp2 only finished ones -> next pick should go to emp2 first
+        var finished = Enumerable.Range(1, 4).Select(n => NewCustomer(f.Campaign.Id, $"CUST-FINAL-{n}", assigneeId: f.Emp2.Id)).ToList();
+        finished.ForEach(c => c.ContactStatus = c.CustomerCif == "CUST-FINAL-1" ? CampaignContactStatus.Closed : CampaignContactStatus.Lost);
+        f.Db.CampaignCustomers.AddRange(finished);
         f.Db.CampaignCustomers.AddRange(
             NewCustomer(f.Campaign.Id, "CUST-OLD-1", assigneeId: f.Emp1.Id),
             NewCustomer(f.Campaign.Id, "CUST-OLD-2", assigneeId: f.Emp1.Id),
@@ -361,10 +337,12 @@ public sealed class CampaignCustomerServiceTests
         Assert.Empty(result.ByEmployee);
     }
 
-    [Fact]
-    public async Task AllocateAsync_CampaignNotPlannedOrRunning_ThrowsCampaignNotRunning()
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Planned)]
+    [InlineData(BusinessCampaignStatus.Completed)]
+    public async Task AllocateAsync_CampaignNotRunning_ThrowsCampaignNotRunning(BusinessCampaignStatus status)
     {
-        var f = await CreateAsync(campaignStatus: BusinessCampaignStatus.Completed);
+        var f = await CreateAsync(campaignStatus: status);
         f.Db.CampaignCustomers.Add(NewCustomer(f.Campaign.Id, "CUST-001"));
         await f.Db.SaveChangesAsync();
 
@@ -491,12 +469,14 @@ public sealed class CampaignCustomerServiceTests
         Assert.NotNull(reloaded.AssignedAt);
     }
 
-    [Fact]
-    public async Task ReassignAsync_ClosedCustomer_Throws409()
+    [Theory]
+    [InlineData(CampaignContactStatus.Closed)]
+    [InlineData(CampaignContactStatus.Lost)]
+    public async Task ReassignAsync_FinalCustomer_Throws409(CampaignContactStatus status)
     {
         var f = await CreateAsync();
         var customer = NewCustomer(f.Campaign.Id, "CUST-001", assigneeId: f.Emp1.Id);
-        customer.ContactStatus = CampaignContactStatus.Closed;
+        customer.ContactStatus = status;
         f.Db.CampaignCustomers.Add(customer);
         await f.Db.SaveChangesAsync();
 
@@ -504,6 +484,23 @@ public sealed class CampaignCustomerServiceTests
             () => f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId));
         Assert.Equal(ErrorCodes.CampaignCustomerClosed, ex.ErrorCode);
         Assert.Equal(409, ex.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(BusinessCampaignStatus.Planned)]
+    [InlineData(BusinessCampaignStatus.Completed)]
+    public async Task ReassignAsync_CampaignNotRunning_Throws409_AndKeepsTheCustomerUnassigned(BusinessCampaignStatus status)
+    {
+        var f = await CreateAsync(campaignStatus: status);
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001");
+        f.Db.CampaignCustomers.Add(customer);
+        await f.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId));
+        Assert.Equal(ErrorCodes.CampaignNotRunning, ex.ErrorCode);
+        Assert.Equal(409, ex.StatusCode);
+        Assert.Null((await f.Db.CampaignCustomers.AsNoTracking().SingleAsync()).AssigneeEmployeeId);
     }
 
     [Fact]
@@ -540,6 +537,24 @@ public sealed class CampaignCustomerServiceTests
         var f = await CreateAsync();
         await Assert.ThrowsAsync<NotFoundException>(
             () => f.Service.ReassignAsync(Guid.NewGuid(), Guid.NewGuid(), f.Emp2.Id, f.ManagerAccountId));
+    }
+
+    [Fact]
+    public async Task ReassignAsync_AnUnassignedCustomer_GetsItsLeadWork()
+    {
+        var f = await CreateAsync();
+        var customer = NewCustomer(f.Campaign.Id, "CUST-001");
+        f.Db.CampaignCustomers.Add(customer);
+        await f.Db.SaveChangesAsync();
+
+        var dto = await f.Service.ReassignAsync(f.Campaign.Id, customer.Id, f.Emp2.Id, f.ManagerAccountId);
+
+        var work = await f.Db.Works.SingleAsync();
+        Assert.Equal((work.Id, "NEW"), (dto.WorkId, dto.WorkStatus));
+        Assert.Equal((f.Emp2.Id, "CUST-001"), (work.AssigneeEmployeeId, work.CustomerCif));
+
+        // It now belongs to that employee: allocating the rest leaves it alone.
+        Assert.Equal(0, (await f.Service.AllocateAsync(f.Campaign.Id, "ROUND_ROBIN", [f.Emp1.Id], f.ManagerAccountId)).AssignedCount);
     }
 
     [Fact]

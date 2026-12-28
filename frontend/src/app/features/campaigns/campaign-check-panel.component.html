@@ -1,0 +1,33 @@
+@let text = localization.campaign.check;
+<section class="panel" aria-labelledby="campaign-check-title">
+  <div class="head">
+    <h2 id="campaign-check-title">{{text.title}}</h2>
+    @if (rows().length) {
+      <span>{{fill(text.summary, { blocking: blocking(), warnings: warnings() })}}</span>
+    }
+  </div>
+  @for (row of rows(); track row.code) {
+    <div class="issue" [class.is-warning]="!row.isBlocking">
+      <span class="tag">{{row.isBlocking ? text.tagBlocking : text.tagWarning}}</span>
+      <div>
+        <strong>{{fill(text.titles[row.code], { count: row.count })}}</strong>
+        @if (row.names) {
+          <p>
+            {{row.names}}
+            @if (row.hidden) {
+              <button type="button" (click)="expanded.set(row.code)">
+                {{fill(text.more, { count: row.hidden })}}
+              </button>
+            }
+          </p>
+        }
+        <p>{{text.advice[row.code]}}</p>
+      </div>
+    </div>
+  }
+  @if (blocking() === 0) {
+    <p class="passed">✓ {{rows().length ? text.noBlocking : text.allPassed}}</p>
+  } @else if (showWaiting()) {
+    <p class="waiting">{{text.waiting}}</p>
+  }
+</section>

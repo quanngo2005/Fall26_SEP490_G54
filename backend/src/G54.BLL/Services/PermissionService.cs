@@ -14,7 +14,11 @@ public sealed class PermissionService(
 {
     private static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromMinutes(30);
 
-    public static string GetCacheKey(Guid accountId) => $"auth:permissions:{accountId}";
+    /// <summary>
+    /// Raise the version when a deployment changes the standard grants: entries slide for 30 minutes, so an active user
+    /// would keep the old permissions.
+    /// </summary>
+    public static string GetCacheKey(Guid accountId) => $"auth:permissions:v2:{accountId}";
 
     public async Task<UserPermissionsResponseDto?> GetUserPermissionsAsync(
         Guid accountId,

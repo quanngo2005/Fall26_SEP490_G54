@@ -8,7 +8,8 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid BusinessCampaignId { get; set; }
 
-    public string CustomerCif { get; set; } = null!;
+    /// <summary>Null until the customer is closed when it was imported by phone number only.</summary>
+    public string? CustomerCif { get; set; }
 
     public string CustomerName { get; set; } = null!;
 
@@ -32,11 +33,20 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid? ClosedWorkTypeId { get; set; }
 
+    public string? LostReason { get; set; }
+
+    public string? LostNote { get; set; }
+
     public Guid? WorkId { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
 
     public Guid? UpdatedBy { get; set; }
+
+    /// <summary>KPI-CALC F6: shared Customer of this Lead's CIF; null until linked (transition, CA-approved).</summary>
+    public Guid? CustomerId { get; set; }
+
+    public virtual Customer? Customer { get; set; }
 
     public virtual BusinessCampaign BusinessCampaign { get; set; } = null!;
 

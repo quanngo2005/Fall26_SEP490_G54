@@ -59,11 +59,11 @@
         >
         <span
           >{{localization.salesDashboard.dataDate}}
-          <b>{{data.dataDate ? date(data.dataDate) : localization.salesDashboard.unavailable}}</b></span
+          <b>{{data.dataDate ? date(data.dataDate) : localization.salesDashboard.unconfirmed}}</b></span
         >
         <span
           >{{localization.salesDashboard.qualityDate}}
-          <b>{{data.qualityDate ? date(data.qualityDate) : localization.salesDashboard.unavailable}}</b>
+          <b>{{data.qualityDate ? date(data.qualityDate) : localization.salesDashboard.unconfirmed}}</b>
         </span>
       </div>
       <section class="overview" [attr.aria-label]="localization.salesDashboard.overview">
@@ -86,7 +86,7 @@
                         source: localization.salesDashboard.source[source],
                         date: sourceDate
                           ? date(sourceDate)
-                          : localization.salesDashboard.unavailable,
+                          : localization.salesDashboard.unconfirmed,
                       })}}</span>
                   }
                 </span>
@@ -102,7 +102,13 @@
           </div>
           <small
             >{{monthLabel(data.period.startDate)}} ·
-            {{message('expected', { rate: percent(data.overview.expectedRate) })}}</small
+            {{month()?.closedThrough
+                ? message('closedVsExpected', {
+                    date: date(month()!.closedThrough),
+                    rate: percent(data.overview.closedBusinessRate),
+                    expected: percent(data.overview.expectedRate),
+                  })
+                : message('expected', { rate: percent(data.overview.expectedRate) })}}</small
           >
           @if (data.overview.businessRateParts.length) {
             <button class="text-button formula-trigger" type="button" popovertarget="sales-formula">
@@ -144,7 +150,9 @@
           }
         </div>
         <button class="panel metric" type="button" (click)="jumpTo(kpis)">
-          <span>{{localization.salesDashboard.riskCard}}</span>
+          <span>{{data.overview.isPeriodEnded
+              ? localization.salesDashboard.riskCardEnded
+              : localization.salesDashboard.riskCard}}</span>
           @if (data.overview.evaluatedKpiCount > 0) {
             <strong
               >{{number(data.overview.atRiskKpiCount)}}
@@ -152,15 +160,18 @@
                   count: number(data.overview.evaluatedKpiCount),
                 })}}</small></strong
             >
-            <small>{{data.overview.slowKpiCount
-                ? message('slowCount', { count: number(data.overview.slowKpiCount) })
-                : localization.salesDashboard.noSlow}}</small>
+            @if (!data.overview.isPeriodEnded) {
+              <small>{{data.overview.slowKpiCount
+                  ? message('slowCount', { count: number(data.overview.slowKpiCount) })
+                  : localization.salesDashboard.noSlow}}</small>
+            }
           } @else {
             <small class="no-evaluation">{{localization.salesDashboard.notEnoughData}}</small>
           }
           <small class="scope-note">{{message('kpiScope', {
               noData: number(data.overview.noDataKpiCount),
               unassigned: number(data.overview.noTargetKpiCount),
+              unclassified: number(data.overview.unclassifiedKpiCount),
             })}}</small>
         </button>
         <div class="panel metric" [class.alert]="data.overview.overdueWorkCount > 0">

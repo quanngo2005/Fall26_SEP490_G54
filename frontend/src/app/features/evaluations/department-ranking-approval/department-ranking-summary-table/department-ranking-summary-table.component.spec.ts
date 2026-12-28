@@ -40,6 +40,7 @@ describe('DepartmentRankingSummaryTableComponent', () => {
       draftReason: 'Vượt kế hoạch huy động',
       isTierChanged: true,
       lockedTiers: [],
+      canAdjust: true,
       achievedCriteria: 4,
       totalCriteria: 5,
       incentiveKpiCount: 2,
@@ -72,10 +73,11 @@ describe('DepartmentRankingSummaryTableComponent', () => {
         isDepartmentManager: true,
       },
       scoreDelta: null,
-      draftTier: 'B',
+      draftTier: null,
       draftReason: '',
       isTierChanged: false,
-      lockedTiers: ['A1'],
+      lockedTiers: ['A1', 'A2', 'A3', 'B', 'C'],
+      canAdjust: false,
       achievedCriteria: null,
       totalCriteria: null,
       incentiveKpiCount: null,
@@ -135,5 +137,60 @@ describe('DepartmentRankingSummaryTableComponent', () => {
     input.value = 'Lý do mới';
     input.dispatchEvent(new Event('input'));
     expect(reasonSpy).toHaveBeenCalledWith({ employeeId: 'emp-1', reason: 'Lý do mới' });
+  });
+
+  it('shows the API rank, a dash when not ranked, lifecycle flags and the tier explanation', () => {
+    const [first, second] = sampleItems;
+    fixture.componentRef.setInput('items', [
+      {
+        ...first,
+        emp: {
+          ...first.emp,
+          rank: 2,
+          isStale: true,
+          isCalibrationOutdated: true,
+          scoreTier: 'A2',
+          tierCap: 'A3',
+        },
+      },
+      {
+        ...second,
+        emp: {
+          ...second.emp,
+          rank: null,
+          rankExclusionReason: 'Đã nghỉ việc trước ngày cuối kỳ',
+          isUnpublishedAtLock: true,
+        },
+      },
+    ]);
+    fixture.detectChanges();
+
+    const rankCells = fixture.nativeElement.querySelectorAll(
+      'tbody .col-idx',
+    ) as NodeListOf<HTMLElement>;
+    expect(rankCells[0].textContent?.trim()).toBe('2');
+    expect(rankCells[1].textContent?.trim()).toBe(component.localization.evaluations.emptyValue);
+    expect(rankCells[1].title).toBe('Đã nghỉ việc trước ngày cuối kỳ');
+
+    const text = fixture.nativeElement.textContent as string;
+    const lifecycle = component.localization.evaluations.lifecycle;
+    expect(text).toContain(lifecycle.flagStale);
+    expect(text).toContain(lifecycle.flagCalibrationOutdated);
+    expect(text).toContain(lifecycle.flagUnpublishedAtLock);
+
+    const proposed = fixture.nativeElement.querySelector(
+      'tbody td.center-col span[title]',
+    ) as HTMLElement;
+    expect(proposed.title).toContain('A2');
+    expect(proposed.title).toContain('A3');
+  });
+
+  it('offers a tier select only on rows that can be calibrated and never counts a missing tier', () => {
+    fixture.componentRef.setInput('adjusting', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.tier-select').length).toBe(1);
+    expect(component.tierSummary().B).toBe(0);
+    expect(component.tierSummary().A2).toBe(1);
   });
 });

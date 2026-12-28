@@ -18,6 +18,8 @@
         </div>
       } @else if (data(); as d) {
         @let c = clock();
+        @let status = localization.salesDashboard.status;
+        @let reasons = localization.salesDashboard.statusReason;
         @let pname = periodName(d.period.code);
         <div class="page-toolbar">
           <div class="page-heading">
@@ -104,7 +106,8 @@
                 [attr.aria-pressed]="filter() === f"
                 (click)="filter.set(f)"
               >
-                {{f === 'ALL' ? t.strip.all : t.status[f]}} <b>{{counts()[f]}}</b>
+                {{f === 'ALL' ? t.strip.all : f === 'OTHER' ? t.strip.other : status[f]}}
+                <b>{{counts()[f]}}</b>
               </button>
             }
           }
@@ -178,6 +181,7 @@
                   {{g.def
                       .replace('{period}', pname)
                       .replace('{today}', date(d.today))
+                      .replace('{closed}', d.closedThrough ? date(d.closedThrough) : '—')
                       .replace('{day}', '' + c.day)
                       .replace('{days}', '' + c.days)
                       .replace('{pct}', '' + c.standard)
@@ -245,15 +249,13 @@
                     <td>{{unitLabel(k)}}</td>
                     <td class="nr strong">{{show(k.target, k)}}</td>
                     <td class="nr">{{show(k.actual, k)}}</td>
-                    <td class="nr strong" [attr.data-tone]="tone(r.progress.status)">
+                    <td class="nr strong" [attr.data-tone]="tone(k.status)">
                       {{pct(r.progress.pct)}}
                     </td>
                     @if (!ended()) {
                       <td
                         class="nr"
-                        [attr.data-tone]="
-                          (r.progress.gap ?? 0) < 0 ? tone(r.progress.status) : null
-                        "
+                        [attr.data-tone]="(r.progress.gap ?? 0) < 0 ? tone(k.status) : null"
                       >
                         {{gapText(r.progress.gap)}}
                       </td>
@@ -265,7 +267,7 @@
                       {{r.ok}}/{{r.people}}
                     </td>
                     <td class="nr">
-                      <span class="badge" [attr.data-tone]="tone(r.progress.status)">{{t.status[r.progress.status]}}</span>
+                      <span class="badge" [attr.data-tone]="tone(k.status)">{{status[k.status]}}</span>
                     </td>
                   </tr>
                   @if (open) {
@@ -299,8 +301,8 @@
                                 )}}
                             }
                           }
-                          @if (r.progress.status === 'NONE' && !ended()) {
-                            {{t.note.notTracked}}
+                          @if (k.statusReason; as reason) {
+                            {{reasons[reason]}}.
                           }
                         </p>
                         @let edit = editing() && k.editable;
@@ -342,13 +344,15 @@
                                   }
                                 }
                                 <th scope="col" class="nr">
-                                  {{edit ? t.col.statusNext : ended() ? t.col.result : t.col.status}}
+                                  {{ended() ? t.col.result : t.col.status}}
                                 </th>
                               </tr>
                             </thead>
                             <tbody>
                               @for (p of people(); track p.cell.employeeId) {
                                 @let pr = edit ? p.nextProgress : p.progress;
+                                @let pending = edit && p.changed;
+                                @let personTone = pending ? null : tone(p.cell.status);
                                 <tr [class.changed]="edit && p.changed">
                                   <th scope="row">
                                     <b>{{p.person?.name ?? p.cell.employeeId}}</b>
@@ -390,7 +394,7 @@
                                     <td class="nr">{{show(p.cell.target, k)}}</td>
                                   }
                                   <td class="nr">{{show(p.cell.actual, k)}}</td>
-                                  <td class="nr strong" [attr.data-tone]="tone(pr.status)">
+                                  <td class="nr strong" [attr.data-tone]="personTone">
                                     {{pct(pr.pct)}}
                                   </td>
                                   @if (ended()) {
@@ -401,7 +405,7 @@
                                   } @else {
                                     <td
                                       class="nr"
-                                      [attr.data-tone]="(pr.gap ?? 0) < 0 ? tone(pr.status) : null"
+                                      [attr.data-tone]="(pr.gap ?? 0) < 0 ? personTone : null"
                                     >
                                       {{gapText(pr.gap)}}
                                     </td>
@@ -419,7 +423,14 @@
                                     }
                                   }
                                   <td class="nr">
-                                    <span class="badge" [attr.data-tone]="tone(pr.status)">{{t.status[pr.status]}}</span>
+                                    <span
+                                      class="badge"
+                                      [attr.data-tone]="personTone"
+                                      [attr.title]="
+                                        p.cell.statusReason ? reasons[p.cell.statusReason] : null
+                                      "
+                                      >{{pending ? t.col.afterSave : status[p.cell.status]}}</span
+                                    >
                                   </td>
                                 </tr>
                               }

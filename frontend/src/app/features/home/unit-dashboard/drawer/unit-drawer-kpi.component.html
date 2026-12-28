@@ -1,0 +1,164 @@
+@let view = data();
+@let current = kpi();
+@let figures = measure();
+<div class="badges">
+  <app-status-badge>{{periodName(view.period)}}</app-status-badge>
+  <app-status-badge [tone]="view.period.isFinal ? 'success' : 'warning'">{{closingLabel(view.period.isFinal)}}</app-status-badge>
+  <app-status-badge [tone]="statusTone[figures.status]">{{localization.salesDashboard.status[figures.status]}}</app-status-badge>
+  @if (!person() && current.isLowSample) {
+    <app-status-badge>{{localization.salesDashboard.lowSample}}</app-status-badge>
+  }
+</div>
+@if (figures.statusReason; as reason) {
+  <p class="muted">{{localization.salesDashboard.statusReason[reason]}}</p>
+}
+<p class="muted">
+  {{date(view.period.startDate)}} – {{date(view.period.endDate)}} ·
+  {{localization.unitDashboard.source[current.source]}}
+  @if (current.sourceCompleteThrough) {
+    · {{unitMessage('completeThrough', { date: date(current.sourceCompleteThrough) })}}
+  }
+</p>
+<dl class="stats">
+  @for (stat of stats(); track stat.label) {
+    <div>
+      <dt>{{stat.label}}</dt>
+      <dd>{{stat.value}}</dd>
+    </div>
+  }
+</dl>
+@if (!person()) {
+  @if (current.forecast; as forecast) {
+    <h3>{{localization.unitDashboard.forecast}}</h3>
+    @if (forecast.reason; as reason) {
+      <p class="muted">{{forecastReason(reason)}}</p>
+    } @else {
+      <dl class="stats">
+        <div>
+          <dt>{{localization.salesDashboard.forecastValue}}</dt>
+          <dd>{{amount(forecast.value, current.unit)}}</dd>
+        </div>
+        <div>
+          <dt>{{localization.salesDashboard.forecastRate}}</dt>
+          <dd>{{percent(forecast.rate)}}</dd>
+        </div>
+        <div>
+          <dt>{{localization.salesDashboard.forecastShortfall}}</dt>
+          <dd>{{amount(forecast.shortfall, current.unit)}}</dd>
+        </div>
+      </dl>
+      @if (forecast.isHigh) {
+        <p class="muted" role="note">{{localization.salesDashboard.forecastHigh}}</p>
+      }
+    }
+  }
+  @if (current.pendingCount) {
+    <h3>{{localization.salesDashboard.pending}}</h3>
+    <p class="muted">{{unitMessage('pendingNote', { count: number(current.pendingCount) })}}</p>
+  }
+  <h3 id="unit-contribution-title">
+    {{view.unit.level === 'BRANCH'
+        ? localization.unitDashboard.unitContribution
+        : localization.unitDashboard.peopleContribution}}
+  </h3>
+  <div class="table-scroll" role="region" aria-labelledby="unit-contribution-title" tabindex="0">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">
+            {{view.unit.level === 'BRANCH'
+                ? localization.unitDashboard.unit
+                : localization.unitDashboard.person}}
+          </th>
+          <th class="num" scope="col">{{localization.unitDashboard.actualTarget}}</th>
+          @if (isPlanKpi(current)) {
+            <th class="num" scope="col">{{localization.unitDashboard.targetShare}}</th>
+          }
+          <th scope="col">{{localization.salesDashboard.statusLabel}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of contributions(); track row.child.id) {
+          <tr>
+            <td>
+              <button
+                #opener
+                class="text-button"
+                type="button"
+                (click)="openChild(row.child, opener)"
+              >
+                {{row.child.name}}
+              </button>
+            </td>
+            <td class="num">
+              {{amount(row.cell.actual, current.unit)}}
+              <span class="muted sub">/ {{targetText(current, row.cell.target)}}</span>
+            </td>
+            @if (isPlanKpi(current)) {
+              <td class="num">{{percent(row.share)}}</td>
+            }
+            <td>
+              <app-status-badge [tone]="statusTone[row.cell.status]">{{localization.salesDashboard.status[row.cell.status]}}</app-status-badge>
+              @if (row.cell.adherenceRate !== null) {
+                <span class="muted sub">{{mainFigure(current, row.cell)}}</span>
+              }
+            </td>
+          </tr>
+        }
+        @if (current.unassignedActual) {
+          <tr>
+            <td class="muted">{{localization.unitDashboard.unassigned}}</td>
+            <td class="num">{{amount(current.unassignedActual, current.unit)}}</td>
+            <td [attr.colspan]="isPlanKpi(current) ? 2 : 1"></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <h3 id="unit-ledger-title">{{localization.unitDashboard.ledger}}</h3>
+  @if (!hasLedger()) {
+    <p class="muted">{{localization.unitDashboard.noHalfYearLedger}}</p>
+  } @else {
+    <app-unit-block-status [load]="ledger.load()" (retry)="ledger.retry()" />
+    @if (entries(); as page) {
+      @if (page.items.length) {
+        <div class="table-scroll" role="region" aria-labelledby="unit-ledger-title" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{{localization.unitDashboard.day}}</th>
+                <th scope="col">{{localization.unitDashboard.workOrNote}}</th>
+                <th class="num" scope="col">{{localization.salesDashboard.value}}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (entry of page.items; track entry.id) {
+                <tr>
+                  <td>{{date(entry.occurredAt)}}</td>
+                  <td>
+                    {{entry.workCode ?? entry.description}}
+                    @if (entry.workCode && entry.description) {
+                      <span class="muted sub">{{entry.description}}</span>
+                    }
+                  </td>
+                  <td class="num">{{exactAmount(entry.rawValue, current.unit)}}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (page.totalCount > page.items.length) {
+          <p class="muted">
+            {{unitMessage('ledgerShown', {
+                shown: number(page.items.length),
+                total: number(page.totalCount),
+              })}}
+          </p>
+        }
+      } @else {
+        <p class="muted">{{localization.unitDashboard.emptyLedger}}</p>
+      }
+    }
+  }
+}

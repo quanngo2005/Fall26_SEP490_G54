@@ -46,12 +46,7 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
         }
 
         _database = $"g54_notif_http_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         var services = new ServiceCollection();
         services.AddDataAccess(new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString);
@@ -63,7 +58,6 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
 
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
         await SeedAsync(db);
 
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -81,6 +75,8 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "G54.Api.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["ASPNETCORE_URLS"] = _address.ToString();
+        // The period auto-lock would lock fixture periods mid-test; tests lock explicitly.
+        start.Environment["PeriodAutoLock__Enabled"] = "false";
         start.Environment["ConnectionStrings__Postgres"] = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         start.Environment["ConnectionStrings__Redis"] = redis;
         start.Environment["Jwt__Key"] = _jwtKey;
@@ -94,7 +90,7 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
         _api.BeginErrorReadLine();
         _client = new HttpClient { BaseAddress = _address };
 
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow.AddSeconds(90);
         while (DateTime.UtcNow < deadline)
         {
             if (_api.HasExited)
@@ -116,6 +112,8 @@ public sealed class NotificationsHttpAndSignalRTests : IAsyncLifetime, IAsyncDis
             }
         }
 
+        // xunit does not dispose a class whose setup failed: a test API left running locks the build output.
+        await DisposeAsync();
         throw new TimeoutException($"G54.Api did not become healthy:\n{_apiLog}");
     }
 

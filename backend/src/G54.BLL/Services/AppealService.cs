@@ -62,8 +62,7 @@ public sealed partial class AppealService(
         var caller = await ResolveCallerAsync(userId, cancellationToken);
         var evaluation = await LoadOwnedEvaluationAsync(evaluationId, caller.Employee.Id, cancellationToken);
         var period = evaluation.EvaluationPeriod;
-        var periodStart = StartOfBusinessDay(period.StartDate);
-        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
+        var (periodStart, periodEndExclusive) = ResultSubmissionPeriodScope.Bounds(period.StartDate, period.EndDate);
 
         var query = db.Works.AsNoTracking()
             .Include(w => w.WorkType)
@@ -188,18 +187,14 @@ public sealed partial class AppealService(
         var caller = await ResolveCallerAsync(userId, cancellationToken);
         var evaluation = await LoadOwnedEvaluationAsync(evaluationId, caller.Employee.Id, cancellationToken);
         var period = evaluation.EvaluationPeriod;
-        var periodStart = StartOfBusinessDay(period.StartDate);
-        var periodEndExclusive = StartOfBusinessDay(period.EndDate.AddDays(1));
 
         var risks = await db.RiskEvents.AsNoTracking()
             .Include(r => r.RecordedByNavigation)
             .Include(r => r.Work)
             .Include(r => r.Evidences)
-            .Where(r => r.EmployeeId == caller.Employee.Id
-                && r.OccurredAt >= periodStart
-                && r.OccurredAt < periodEndExclusive
-                && (r.Status == RiskEventStatus.Confirmed || r.Status == RiskEventStatus.Resolved)
-                && r.ReversedAt == null)
+            .Where(r => r.EmployeeId == caller.Employee.Id)
+            .Counted()
+            .OccurredIn(period)
             .OrderByDescending(r => r.OccurredAt)
             .ThenBy(r => r.Code)
             .ToListAsync(cancellationToken);
@@ -260,16 +255,13 @@ public sealed partial class AppealService(
         }
 
         var now = time.GetUtcNow();
-        var windowDays = Math.Max(1, parameters.Value.AppealWindowDays);
-        if (evaluation.Status != PerformanceEvaluationStatus.Draft || evaluation.NumbersPublishedAt.HasValue)
+        var businessNow = time.GetBusinessNow();
+        var isEarlyAppeal = evaluation.Status == PerformanceEvaluationStatus.Draft && evaluation.NumbersPublishedAt is null;
+        if (!isEarlyAppeal && AppealWindow.IsExpired(evaluation, parameters.Value.AppealWindowDays, businessNow))
         {
-            var windowAnchor = evaluation.NumbersPublishedAt ?? evaluation.CalculatedAt ?? evaluation.UpdatedAt;
-            if (now > windowAnchor.AddDays(windowDays))
-            {
-                throw new BusinessRuleException(
-                    ErrorCodes.AppealWindowExpired,
-                    statusCode: StatusCodes.Status422UnprocessableEntity);
-            }
+            throw new BusinessRuleException(
+                ErrorCodes.AppealWindowExpired,
+                statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
         Guid? workId = null;
@@ -324,7 +316,7 @@ public sealed partial class AppealService(
                 throw new ForbiddenException("Bạn chỉ có thể khiếu nại sự kiện rủi ro của chính mình.");
             }
 
-            if (riskEvent.Status is not (RiskEventStatus.Confirmed or RiskEventStatus.Resolved) || riskEvent.ReversedAt is not null)
+            if (!RiskEventRules.IsCounted(riskEvent))
             {
                 throw new ConflictException(
                     "Sự kiện rủi ro này đã được gỡ hoặc không ở trạng thái cho phép khiếu nại.",
@@ -359,21 +351,58 @@ public sealed partial class AppealService(
             FiledAt = now,
             UpdatedAt = now,
         };
-        db.Appeals.Add(appeal);
-
-        if (evaluation.Status != PerformanceEvaluationStatus.Disputed)
-        {
-            evaluation.PreDisputeStatus = evaluation.Status;
-            evaluation.Status = PerformanceEvaluationStatus.Disputed;
-            evaluation.DisputedAt = now;
-            evaluation.UpdatedAt = now;
-        }
-
-        AddEvidences(appeal.Id, uploadedFiles, isResponse: false, now);
 
         try
         {
+            // M4 (point 5): the files are stored first; then the period row is held and the period and the evaluation are
+            // read again, so an approval or the lock that landed meanwhile is not overwritten.
+            await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            if (transaction is not null)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM evaluation_period WHERE id = {evaluation.EvaluationPeriodId} FOR UPDATE", cancellationToken);
+                await db.Entry(evaluation.EvaluationPeriod).ReloadAsync(cancellationToken);
+                await db.Entry(evaluation).ReloadAsync(cancellationToken);
+            }
+
+            if (evaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+            {
+                throw new ConflictException(ErrorCodes.GetDefaultMessage(ErrorCodes.PeriodLocked), ErrorCodes.PeriodLocked);
+            }
+
+            if (evaluation.Status is not (PerformanceEvaluationStatus.Draft or PerformanceEvaluationStatus.Calculated or PerformanceEvaluationStatus.Disputed))
+            {
+                throw new ConflictException(
+                    $"Chỉ có thể khiếu nại đánh giá chưa khóa (DRAFT / CALCULATED / DISPUTED). Trạng thái hiện tại: {evaluation.Status.ToEnumString()}.",
+                    ErrorCodes.AppealInvalidState);
+            }
+
+            // Checked again under the period row lock: a parallel filing of the same item may have committed meanwhile.
+            if (await db.Appeals.Where(InProgress).AnyAsync(
+                a => a.PerformanceEvaluationId == evaluationId
+                    && (workId != null ? a.WorkId == workId : a.RiskEventId == riskEventId),
+                cancellationToken))
+            {
+                throw AlreadyOpen();
+            }
+
+            db.Appeals.Add(appeal);
+            if (evaluation.Status != PerformanceEvaluationStatus.Disputed)
+            {
+                evaluation.PreDisputeStatus = evaluation.Status;
+                evaluation.Status = PerformanceEvaluationStatus.Disputed;
+                evaluation.DisputedAt = now;
+                evaluation.UpdatedAt = now;
+            }
+
+            AddEvidences(appeal.Id, uploadedFiles, isResponse: false, now);
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         catch
         {
@@ -484,7 +513,7 @@ public sealed partial class AppealService(
             .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
             ?? throw new NotFoundException("Khiếu nại", appealId);
 
-        if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(await OwnerDepartmentIdAsync(appeal, cancellationToken)))
         {
             throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại ngoài phòng ban quản lý.");
         }
@@ -494,8 +523,8 @@ public sealed partial class AppealService(
             throw new BusinessRuleException(ErrorCodes.MakerCannotBeChecker, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
-        if (appeal.Status != AppealStatus.Open
-            || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+        // After the lock an open appeal can still be decided, as an exception that changes no locked data (P5A-06).
+        if (appeal.Status != AppealStatus.Open)
         {
             throw InvalidDecisionState();
         }
@@ -508,7 +537,7 @@ public sealed partial class AppealService(
             appeal.DmNote = note;
             appeal.Note = note;
             appeal.ResolvedBy = caller.Employee.Id;
-            appeal.DecidedAt = now;
+            appeal.DecidedAt = time.GetBusinessNow().ToUniversalTime();
             appeal.UpdatedAt = now;
             await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
             notificationCode = "RETURN";
@@ -613,8 +642,7 @@ public sealed partial class AppealService(
 
             if (appeal.AppealType != AppealTargetTypes.RiskEvent
                 || appeal.RiskEvent is null
-                || appeal.Status != AppealStatus.ForwardedToQa
-                || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+                || appeal.Status != AppealStatus.ForwardedToQa)
             {
                 throw InvalidDecisionState();
             }
@@ -623,7 +651,9 @@ public sealed partial class AppealService(
             if (decision == QaAppealDecisions.Accept)
             {
                 var riskEvent = appeal.RiskEvent;
-                if (riskEvent.ReversedAt is null && riskEvent.Status != RiskEventStatus.Dismissed)
+                // A locked period keeps its risk events and score: the acceptance is recorded as an exception only.
+                var periodLocked = IsLocked(appeal.PerformanceEvaluation.EvaluationPeriod);
+                if (!periodLocked && riskEvent.ReversedAt is null && riskEvent.Status != RiskEventStatus.Dismissed)
                 {
                     riskEvent.Status = RiskEventStatus.Dismissed;
                     riskEvent.ReversedAt = now;
@@ -637,7 +667,7 @@ public sealed partial class AppealService(
                 var riskContributions = await db.PerformanceContributions
                     .Where(c => c.RiskEventId == riskEvent.Id)
                     .ToListAsync(cancellationToken);
-                if (riskContributions.Count > 0)
+                if (!periodLocked && riskContributions.Count > 0)
                 {
                     db.PerformanceContributions.RemoveRange(riskContributions);
                 }
@@ -651,7 +681,7 @@ public sealed partial class AppealService(
 
             appeal.Note = string.IsNullOrEmpty(note) ? null : note;
             appeal.ResolvedBy = caller.Employee.Id;
-            appeal.DecidedAt = now;
+            appeal.DecidedAt = time.GetBusinessNow().ToUniversalTime();
             appeal.UpdatedAt = now;
 
             AddEvidences(appeal.Id, uploadedFiles, isResponse: true, now);
@@ -739,7 +769,7 @@ public sealed partial class AppealService(
                 .FirstOrDefaultAsync(a => a.Id == appealId, cancellationToken)
                 ?? throw new NotFoundException("Khiếu nại", appealId);
 
-            if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+            if (!access.SeesAll && !access.DecisionDepartmentIds.Contains(await OwnerDepartmentIdAsync(appeal, cancellationToken)))
             {
                 throw new ForbiddenException("Bạn không có quyền xử lý khiếu nại ngoài chi nhánh quản lý.");
             }
@@ -750,8 +780,7 @@ public sealed partial class AppealService(
             }
 
             if (appeal.AppealType != AppealTargetTypes.Work
-                || appeal.Status != AppealStatus.ForwardedToBm
-                || appeal.PerformanceEvaluation.EvaluationPeriod.Status is PeriodStatus.Locked or PeriodStatus.Closed)
+                || appeal.Status != AppealStatus.ForwardedToBm)
             {
                 throw InvalidDecisionState();
             }
@@ -760,7 +789,7 @@ public sealed partial class AppealService(
             appeal.Status = AppealStatus.Rejected;
             appeal.Note = note;
             appeal.ResolvedBy = caller.Employee.Id;
-            appeal.DecidedAt = now;
+            appeal.DecidedAt = time.GetBusinessNow().ToUniversalTime();
             appeal.UpdatedAt = now;
 
             AddEvidences(appeal.Id, uploadedFiles, isResponse: true, now);
@@ -824,14 +853,18 @@ public sealed partial class AppealService(
             .Where(a => a.AppealType == AppealTargetTypes.Work
                 && a.Status == AppealStatus.ForwardedToBm
                 && a.WorkId != null
-                && a.EmployeeId != caller.Employee.Id
-                && a.PerformanceEvaluation.EvaluationPeriod.Status != PeriodStatus.Locked
-                && a.PerformanceEvaluation.EvaluationPeriod.Status != PeriodStatus.Closed);
+                && a.EmployeeId != caller.Employee.Id);
 
         if (!access.SeesAll)
         {
             var deptIds = access.DecisionDepartmentIds;
-            query = query.Where(a => deptIds.Contains(a.Employee.DepartmentId));
+            query = query.Where(a => deptIds.Contains(a.PerformanceEvaluation.DepartmentId
+                ?? db.EmployeeDepartmentHistories
+                    .Where(h => h.EmployeeId == a.EmployeeId && h.EffectiveFrom <= a.PerformanceEvaluation.EvaluationPeriod.EndDate
+                        && (h.EffectiveTo == null || h.EffectiveTo > a.PerformanceEvaluation.EvaluationPeriod.EndDate))
+                    .Select(h => (Guid?)h.DepartmentId)
+                    .FirstOrDefault()
+                ?? a.Employee.DepartmentId));
         }
 
         if (request.PeriodId is { } periodId)
@@ -870,26 +903,38 @@ public sealed partial class AppealService(
         {
             var work = appeal.Work!;
             var period = appeal.PerformanceEvaluation.EvaluationPeriod;
-            syntheticBatch ??= CreateHeadOfficeSyncBatch(caller.Employee.Id, appeals.Count, now);
-
-            await SyncWorkToCoreBankingAsync(work, period, syntheticBatch, now, cancellationToken);
-
-            if (work.Status is not (WorkStatus.Verified or WorkStatus.Done))
+            // After the lock the acceptance is an exception only: nothing is synced into the locked period (contract section 6).
+            var periodLocked = IsLocked(period);
+            if (!periodLocked)
             {
-                work.Status = WorkStatus.Verified;
-                work.UpdatedAt = now;
+                syntheticBatch ??= CreateHeadOfficeSyncBatch(caller.Employee.Id, appeals.Count, now);
+                await SyncWorkToCoreBankingAsync(work, period, syntheticBatch, now, cancellationToken);
+
+                if (work.Status is not (WorkStatus.Verified or WorkStatus.Done))
+                {
+                    work.Status = WorkStatus.Verified;
+                    work.UpdatedAt = now;
+                }
             }
 
             appeal.Status = AppealStatus.Accepted;
             appeal.ResolvedBy = caller.Employee.Id;
-            appeal.DecidedAt = now;
-            appeal.SubmittedToHoAt = now;
+            appeal.DecidedAt = time.GetBusinessNow().ToUniversalTime();
+            appeal.SubmittedToHoAt = periodLocked ? null : now;
             appeal.Note = string.IsNullOrEmpty(note)
-                ? "Đã gửi lên Hội sở và đồng bộ kết quả trên Core Banking."
+                ? periodLocked
+                    ? "Chấp nhận sau khi kỳ đã khóa: ghi nhận ngoại lệ, không đồng bộ vào kỳ đã khóa."
+                    : "Đã gửi lên Hội sở và đồng bộ kết quả trên Core Banking."
                 : note;
             appeal.UpdatedAt = now;
 
             await ReleaseEvaluationDisputedPendingAsync(appeal.Id, appeal.PerformanceEvaluation, now, cancellationToken);
+            if (periodLocked)
+            {
+                processedAppealIds.Add(appeal.Id);
+                continue;
+            }
+
             updatedWorkCodes.Add(work.Code);
             affectedEvaluations[appeal.PerformanceEvaluationId] = appeal.PerformanceEvaluation;
             processedAppealIds.Add(appeal.Id);
@@ -1015,10 +1060,15 @@ public sealed partial class AppealService(
             var canQa = access.CanQa;
             query = query.Where(a =>
                 a.EmployeeId == ownId
-                || (!canBm && deptIds.Contains(a.Employee.DepartmentId))
-                || (canBm && deptIds.Contains(a.Employee.DepartmentId)
-                    && a.AppealType == AppealTargetTypes.Work
-                    && (a.Status == AppealStatus.ForwardedToBm || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected || a.SubmittedToHoAt != null))
+                || (deptIds.Contains(a.PerformanceEvaluation.DepartmentId
+                ?? db.EmployeeDepartmentHistories
+                    .Where(h => h.EmployeeId == a.EmployeeId && h.EffectiveFrom <= a.PerformanceEvaluation.EvaluationPeriod.EndDate
+                        && (h.EffectiveTo == null || h.EffectiveTo > a.PerformanceEvaluation.EvaluationPeriod.EndDate))
+                    .Select(h => (Guid?)h.DepartmentId)
+                    .FirstOrDefault()
+                ?? a.Employee.DepartmentId)
+                    && (!canBm || (a.AppealType == AppealTargetTypes.Work
+                        && (a.Status == AppealStatus.ForwardedToBm || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected || a.SubmittedToHoAt != null))))
                 || (canQa && a.AppealType == AppealTargetTypes.RiskEvent
                     && (a.Status == AppealStatus.ForwardedToQa || a.Status == AppealStatus.Accepted || a.Status == AppealStatus.Rejected)));
         }
@@ -1055,8 +1105,18 @@ public sealed partial class AppealService(
                 a.ForwardedByNavigation != null ? a.ForwardedByNavigation.FullName : null,
                 a.DmNote,
                 a.ResolvedByNavigation != null ? a.ResolvedByNavigation.FullName : null,
-                a.Note))
+                a.Note,
+                false))
             .ToListAsync(cancellationToken);
+        var periodIds = rows.Where(r => r.DecidedAt.HasValue).Select(r => r.EvaluationPeriodId).Distinct().ToList();
+        var lockedAt = (await db.EvaluationPeriods.AsNoTracking()
+                .Where(p => periodIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.RankingPolicySnapshotJson })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(p => p.Id, p => LockedAt(p.RankingPolicySnapshotJson));
+        rows = rows
+            .Select(r => IsPostLockException(r.DecidedAt, lockedAt.GetValueOrDefault(r.EvaluationPeriodId)) ? r with { IsPostLockException = true } : r)
+            .ToList();
 
         return new PagedResult<AppealListItemDto>(rows, totalCount, page, pageSize);
     }
@@ -1071,7 +1131,7 @@ public sealed partial class AppealService(
             ?? throw new NotFoundException("Khiếu nại", appealId);
 
         var access = await ResolveAccessAsync(caller, cancellationToken);
-        if (!CanSeeAppeal(caller.Employee.Id, appeal, access))
+        if (!CanSeeAppeal(caller.Employee.Id, appeal, await OwnerDepartmentIdAsync(appeal, cancellationToken), access))
         {
             throw new ForbiddenException("Bạn không có quyền xem khiếu nại này.");
         }
@@ -1293,7 +1353,7 @@ public sealed partial class AppealService(
 
         try
         {
-            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, cancellationToken);
+            await VerifiedResultRecorder.RecordImportedAsync(db, wt, work, imported, null, null, now, time, cancellationToken);
         }
         catch (AppException ex) when (ex.ErrorCode is ErrorCodes.KpiAlreadyContributed or ErrorCodes.KpiTargetNotAssigned or ErrorCodes.MetricTypeMismatch)
         {
@@ -1306,7 +1366,8 @@ public sealed partial class AppealService(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (scoreCalculator is null)
+        // A locked period keeps its score (P5A-06): a decision after the lock never recalculates it.
+        if (scoreCalculator is null || IsLocked(evaluation.EvaluationPeriod))
         {
             return;
         }
@@ -1327,26 +1388,17 @@ public sealed partial class AppealService(
             employee.Id,
             evaluation.DepartmentId ?? employee.DepartmentId,
             profile,
-            new Dictionary<Guid, QualitativeScoreInputDto>());
+            EvaluationService.ParseStoredComment(evaluation.Comment, logger).QualitativeScores);
         var scoredMap = await scoreCalculator.CalculateAsync([subject], evaluation.EvaluationPeriod, cancellationToken);
-        if (!scoredMap.TryGetValue(employee.Id, out var rawScored) || !rawScored.QuantitativeScore.HasValue)
+        if (!scoredMap.TryGetValue(employee.Id, out var scored) || !scored.TotalScore.HasValue)
         {
             return;
         }
 
-        var quantTotal = Math.Round(
-            Math.Max(0m, rawScored.QuantitativeScore.Value - rawScored.RiskPenalty),
-            PerformanceScoreCalculator.ScoreDecimals);
-        var scored = rawScored with
-        {
-            WeightedScore = rawScored.QuantitativeScore,
-            TotalScore = quantTotal,
-        };
-
         var preservedStatus = evaluation.Status;
         var preservedPreDispute = evaluation.PreDisputeStatus;
         var preservedDisputedAt = evaluation.DisputedAt;
-        await PerformanceEvaluationService.StageAsync(db, evaluation, scored, isDraft: false, now, cancellationToken);
+        await PerformanceEvaluationService.StageAsync(db, evaluation, scored, isDraft: false, now, time.GetBusinessNow().ToUniversalTime(), cancellationToken);
         evaluation.Status = preservedStatus;
         evaluation.PreDisputeStatus = preservedPreDispute;
         evaluation.DisputedAt = preservedDisputedAt;
@@ -1359,7 +1411,8 @@ public sealed partial class AppealService(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (evaluation.Status != PerformanceEvaluationStatus.Disputed)
+        // A locked period keeps the evaluation as it was locked (P5A-06).
+        if (evaluation.Status != PerformanceEvaluationStatus.Disputed || IsLocked(evaluation.EvaluationPeriod))
         {
             return;
         }
@@ -1521,11 +1574,33 @@ public sealed partial class AppealService(
                 e.IsResponseEvidence))
             .ToList());
 
-    private static DateTimeOffset StartOfBusinessDay(DateOnly date)
-        => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeProviderExtensions.BusinessUtcOffset).ToUniversalTime();
-
     private static ConflictException AlreadyOpen()
         => new(ErrorCodes.GetDefaultMessage(ErrorCodes.AppealAlreadyOpen), ErrorCodes.AppealAlreadyOpen);
+
+    private static bool IsLocked(EvaluationPeriod? period) => period?.Status is PeriodStatus.Locked or PeriodStatus.Closed;
+
+    /// <summary>The time the system locked a period, from the <c>lock</c> block of its policy snapshot; null before 5D.</summary>
+    private static DateTimeOffset? LockedAt(string? policySnapshotJson)
+    {
+        if (string.IsNullOrWhiteSpace(policySnapshotJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(policySnapshotJson)?["lock"]?["lockedAt"]?.GetValue<DateTimeOffset>();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    // Both instants are business time in UTC (points 21, 24): a seed clock and a Fixed business date simulate it, while
+    // GetUtcNow stays the machine time. A decision cannot precede the lock in the same instant, hence >=.
+    private static bool IsPostLockException(DateTimeOffset? decidedAt, DateTimeOffset? lockedAt) =>
+        decidedAt is { } decided && lockedAt is { } locked && decided >= locked;
 
     private static ConflictException InvalidDecisionState()
         => new("Khiếu nại hoặc hồ sơ không còn ở trạng thái cho phép xử lý.", ErrorCodes.AppealInvalidState);
@@ -1586,14 +1661,14 @@ public sealed partial class AppealService(
             .ToList();
 
         var isOther = appeal.EmployeeId != callerEmployeeId;
-        var periodEditable = appeal.PerformanceEvaluation.EvaluationPeriod.Status is not (PeriodStatus.Locked or PeriodStatus.Closed);
-        var inDecisionScope = access.SeesAll || access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId);
+        var inDecisionScope = access.SeesAll || access.DecisionDepartmentIds.Contains(await OwnerDepartmentIdAsync(appeal, cancellationToken));
 
-        var canDmReview = isOther && periodEditable && access.CanDm && inDecisionScope && appeal.Status == AppealStatus.Open;
-        var canQaDecide = isOther && periodEditable && access.CanQa
+        // After the lock DM, QA and BM can still decide (an exception, contract section 6); a BM acceptance then syncs nothing.
+        var canDmReview = isOther && access.CanDm && inDecisionScope && appeal.Status == AppealStatus.Open;
+        var canQaDecide = isOther && access.CanQa
             && appeal.AppealType == AppealTargetTypes.RiskEvent
             && appeal.Status == AppealStatus.ForwardedToQa;
-        var canBmAct = isOther && periodEditable && access.CanBm && inDecisionScope
+        var canBmAct = isOther && access.CanBm && inDecisionScope
             && appeal.AppealType == AppealTargetTypes.Work
             && appeal.Status == AppealStatus.ForwardedToBm;
 
@@ -1637,24 +1712,35 @@ public sealed partial class AppealService(
             canDmReview,
             canQaDecide,
             canBmAct,
-            appeal.Work is not null ? MapWorkKpis(appeal.Work) : []);
+            appeal.Work is not null ? MapWorkKpis(appeal.Work) : [],
+            IsPostLockException: IsPostLockException(appeal.DecidedAt, LockedAt(appeal.PerformanceEvaluation.EvaluationPeriod.RankingPolicySnapshotJson)));
     }
 
-    private static bool CanSeeAppeal(Guid callerEmployeeId, Appeal appeal, CallerAccess access)
+    // Suspicion 8 (N27, X09): the manager of the department owning the evaluation decides the appeal, not the employee's
+    // current department after a transfer.
+    // The department that owns the appealed evaluation (EvaluationRoster): its own department, else the history on the last day
+    // of the period, else the current department. The same department handles the appeal and is blocked from publishing.
+    private async Task<Guid> OwnerDepartmentIdAsync(Appeal appeal, CancellationToken cancellationToken) =>
+        appeal.PerformanceEvaluation?.DepartmentId
+        ?? (appeal.PerformanceEvaluation?.EvaluationPeriod is { } period
+            ? await EvaluationRoster.OwningDepartmentIdAsync(db, appeal.EmployeeId, period, cancellationToken)
+            : appeal.Employee.DepartmentId);
+
+    private static bool CanSeeAppeal(Guid callerEmployeeId, Appeal appeal, Guid ownerDepartmentId, CallerAccess access)
     {
         if (access.SeesAll || appeal.EmployeeId == callerEmployeeId)
         {
             return true;
         }
 
-        if (access.CanBm && access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        if (access.CanBm && access.DecisionDepartmentIds.Contains(ownerDepartmentId))
         {
             return appeal.AppealType == AppealTargetTypes.Work
                 && (appeal.Status is AppealStatus.ForwardedToBm or AppealStatus.Accepted or AppealStatus.Rejected
                     || appeal.SubmittedToHoAt.HasValue);
         }
 
-        if (!access.CanBm && access.DecisionDepartmentIds.Contains(appeal.Employee.DepartmentId))
+        if (!access.CanBm && access.DecisionDepartmentIds.Contains(ownerDepartmentId))
         {
             return true;
         }

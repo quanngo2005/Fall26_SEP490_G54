@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
@@ -134,9 +133,14 @@ public sealed partial class CampaignService(
                 null,
                 null,
                 null,
-                null))
+                null,
+                0,
+                0,
+                0,
+                0,
+                0))
             .ToListAsync(cancellationToken);
-        items = await AddPaceAsync(items, today, cancellationToken);
+        items = await AddIssueCountsAsync(await AddPaceAsync(items, today, cancellationToken), cancellationToken);
 
         return new CampaignListOverviewDto(
             metrics,
@@ -200,27 +204,26 @@ public sealed partial class CampaignService(
         var inExecutionWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && WorkStatusGroups.InExecution.Contains(w.Status), cancellationToken);
         var pendingWorks = await db.Works.AsNoTracking().CountAsync(w => w.BusinessCampaignId == id && w.Status == WorkStatus.New, cancellationToken);
 
-        var progressPercent = totalWorks > 0
-            ? Math.Round((decimal)completedWorks / totalWorks * 100m, 1)
-            : 0m;
-
-        var customerTotal = await db.CampaignCustomers.AsNoTracking().CountAsync(c => c.BusinessCampaignId == id, cancellationToken);
+        var figures = (await LoadFiguresAsync([id], time.GetBusinessToday(), cancellationToken))[id];
         var customerUnassigned = await db.CampaignCustomers.AsNoTracking()
             .CountAsync(c => c.BusinessCampaignId == id && c.AssigneeEmployeeId == null, cancellationToken);
-        var customerClosed = await db.CampaignCustomers.AsNoTracking()
-            .CountAsync(c => c.BusinessCampaignId == id && c.ContactStatus == CampaignContactStatus.Closed, cancellationToken);
 
         var metrics = new CampaignMetricsDto(
             totalWorks,
             completedWorks,
             inExecutionWorks,
             pendingWorks,
-            progressPercent,
-            customerTotal,
+            figures.ProgressPercent(totalWorks, completedWorks),
+            figures.CustomerTotal,
             customerUnassigned,
-            customerClosed);
+            figures.Closed,
+            figures.Handled,
+            figures.Verified,
+            figures.Lost,
+            TimeElapsedPercent(campaign.StartDate, campaign.EndDate, time.GetBusinessToday()),
+            campaign.EndDate.DayNumber - time.GetBusinessToday().DayNumber);
 
-        var canGenerateBatchWork = campaign.Status is BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned;
+        var canGenerateBatchWork = campaign.Status == BusinessCampaignStatus.Running;
         var manageScope = await access.ResolveAsync(currentUserId, "manage", cancellationToken);
         var canApprove = campaign.Status == BusinessCampaignStatus.Planned
             && manageScope.CanReview && manageScope.Contains(campaign.OwnerDepartmentId);
@@ -229,6 +232,9 @@ public sealed partial class CampaignService(
             var actor = await ResolveEmployeeAsync(currentUserId, cancellationToken);
             canApprove = !IsParticipant(participants.Select(p => p.EmployeeId), currentUserId, actor?.Id);
         }
+
+        var issuesOf = await GetApprovalIssuesAsync(
+            campaign.Status == BusinessCampaignStatus.Planned ? [id] : [], cancellationToken);
 
         return new CampaignDetailDto(
             campaign.Id,
@@ -248,7 +254,12 @@ public sealed partial class CampaignService(
             metrics,
             canGenerateBatchWork,
             canApprove,
-            campaign.UpdatedAt);
+            campaign.UpdatedAt,
+            figures.Kpi?.Name,
+            figures.Kpi?.Unit,
+            figures.Target,
+            figures.Actual,
+            issuesOf.GetValueOrDefault(id, []));
     }
 
     public async Task<CampaignDetailDto> CreateCampaignAsync(
@@ -262,11 +273,6 @@ public sealed partial class CampaignService(
         if (manageScope.Level < AccessScope.AllLevel && !manageScope.Contains(creator?.DepartmentId))
         {
             throw new ForbiddenException("Không xác định được phòng ban sở hữu chiến dịch.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Trim().Length < 3 || request.Code.Trim().Length > 50)
-        {
-            throw new ValidationException("Mã chiến dịch là bắt buộc và phải từ 3 đến 50 ký tự.");
         }
 
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length < 3 || request.Name.Trim().Length > 255)
@@ -292,12 +298,7 @@ public sealed partial class CampaignService(
             throw new BusinessRuleException(ErrorCodes.ValidationError, "Không thể gắn chiến dịch vào mục tiêu kinh doanh đã bị hủy.");
         }
 
-        var code = request.Code.Trim().ToUpperInvariant();
-        var codeExists = await db.BusinessCampaigns.AnyAsync(c => c.Code == code, cancellationToken);
-        if (codeExists)
-        {
-            throw new ConflictException($"Mã chiến dịch '{code}' đã tồn tại trong hệ thống.");
-        }
+        var targetValue = ValidateTarget(request.TargetValue);
 
         // A campaign targets exactly one product (work type): CAMPAIGN_CONTRACT.md §5.5.
         var distinctWorkTypeIds = (request.WorkTypeIds ?? []).Distinct().ToList();
@@ -317,15 +318,7 @@ public sealed partial class CampaignService(
 
         if (request.ParticipantEmployeeIds is { Count: > 0 })
         {
-            var distinctEmployeeIds = request.ParticipantEmployeeIds.Distinct().ToList();
-            var activeCount = await db.Employees.CountAsync(
-                e => distinctEmployeeIds.Contains(e.Id) && e.Status == EmployeeStatus.Active,
-                cancellationToken);
-
-            if (activeCount != distinctEmployeeIds.Count)
-            {
-                throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại hoặc không ở trạng thái hoạt động.");
-            }
+            await EnsureActiveEmployeesAsync(request.ParticipantEmployeeIds.Distinct().ToList(), cancellationToken);
         }
 
         var campaignId = Guid.NewGuid();
@@ -334,11 +327,11 @@ public sealed partial class CampaignService(
         {
             Id = campaignId,
             BusinessObjectiveId = request.BusinessObjectiveId,
-            Code = code,
             Name = request.Name.Trim(),
             Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
             StartDate = request.StartDate,
             EndDate = request.EndDate,
+            TargetValue = targetValue,
             Status = BusinessCampaignStatus.Planned,
             CreatedBy = creator?.Id,
             OwnerDepartmentId = creator?.DepartmentId,
@@ -372,14 +365,23 @@ public sealed partial class CampaignService(
             }
         }
 
-        try
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
         {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
-        {
-            // Two requests raced past the duplicate check above; the unique index decides.
-            throw new ConflictException($"Mã chiến dịch '{code}' đã tồn tại trong hệ thống.");
+            campaign.Code = await GenerateNextCodeAsync(request.StartDate.Year, cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateException ex) when (PostgresConflict.IsUniqueViolation(ex))
+            {
+                // Another request took the same number; nothing was saved, so take the next one.
+                if (attempt == maxAttempts)
+                {
+                    throw new ConflictException("Không thể tạo mã chiến dịch duy nhất. Vui lòng thử lại.");
+                }
+            }
         }
 
         LogCampaignCreated(logger, campaign.Code, campaign.Id, null);
@@ -427,6 +429,16 @@ public sealed partial class CampaignService(
         {
             throw new ValidationException(
                 $"Ngày kết thúc chiến dịch ({request.EndDate}) không được nhỏ hơn hạn của các công việc đã sinh ({maxWorkEndDate.Value}).");
+        }
+
+        if (ValidateTarget(request.TargetValue) is { } target && target != campaign.TargetValue)
+        {
+            if (campaign.Status != BusinessCampaignStatus.Planned && campaign.TargetValue is not null)
+            {
+                throw new ConflictException("Chiến dịch đã được duyệt, không thể đổi chỉ tiêu.");
+            }
+
+            campaign.TargetValue = target;
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -486,17 +498,7 @@ public sealed partial class CampaignService(
         if (request.ParticipantEmployeeIds != null)
         {
             var distinctEmployeeIds = request.ParticipantEmployeeIds.Distinct().ToList();
-            if (distinctEmployeeIds.Count > 0)
-            {
-                var activeCount = await db.Employees.CountAsync(
-                    e => distinctEmployeeIds.Contains(e.Id) && e.Status == EmployeeStatus.Active,
-                    cancellationToken);
-
-                if (activeCount != distinctEmployeeIds.Count)
-                {
-                    throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại hoặc không ở trạng thái hoạt động.");
-                }
-            }
+            await EnsureActiveEmployeesAsync(distinctEmployeeIds, cancellationToken);
 
             var existingParts = campaign.Participants.ToList();
             var toRemove = existingParts.Where(p => !distinctEmployeeIds.Contains(p.EmployeeId)).ToList();
@@ -585,11 +587,6 @@ public sealed partial class CampaignService(
             throw new ValidationException("Quyết định phê duyệt là bắt buộc và phải là APPROVE hoặc REJECT.");
         }
 
-        if (request.ApprovedBudget.HasValue && request.ApprovedBudget.Value < 0)
-        {
-            throw new ValidationException("Ngân sách phê duyệt không được là số âm.");
-        }
-
         var manageable = await access.QueryAsync(currentUserId, "manage", PermissionScopes.Branch, cancellationToken);
         var campaign = await manageable
             .Include(c => c.Participants)
@@ -636,6 +633,11 @@ public sealed partial class CampaignService(
                     "Không thể phê duyệt chiến dịch đã quá hạn kết thúc so với thời gian máy chủ.");
             }
 
+            if ((await GetApprovalIssuesAsync([id], cancellationToken))[id].Any(i => i.IsBlocking))
+            {
+                throw new BusinessRuleException(ErrorCodes.CampaignNotReady, null, 409);
+            }
+
             campaign.Status = BusinessCampaignStatus.Running;
             campaign.UpdatedAt = DateTimeOffset.UtcNow;
             message = string.IsNullOrWhiteSpace(request.Note)
@@ -644,28 +646,33 @@ public sealed partial class CampaignService(
         }
         else if (decision == "REJECT")
         {
+            if (string.IsNullOrWhiteSpace(request.Note))
+            {
+                throw new ValidationException("Vui lòng nhập lý do từ chối.");
+            }
+
             campaign.Status = BusinessCampaignStatus.Cancelled;
             campaign.UpdatedAt = DateTimeOffset.UtcNow;
-            message = string.IsNullOrWhiteSpace(request.Note)
-                ? "Đã từ chối kế hoạch chiến dịch kinh doanh."
-                : $"Đã từ chối kế hoạch chiến dịch kinh doanh. Lý do: {request.Note.Trim()}";
+            message = $"Đã từ chối kế hoạch chiến dịch kinh doanh. Lý do: {request.Note.Trim()}";
         }
         else
         {
             throw new ValidationException("Quyết định không hợp lệ. Chỉ chấp nhận APPROVE hoặc REJECT.");
         }
 
+        AddAuditLog(
+            campaign, decision == "APPROVE" ? "Approve" : "Reject", request.Note?.Trim(), currentEmployee?.Id ?? currentUserId);
         await db.SaveChangesAsync(cancellationToken);
         LogCampaignDecided(logger, id, decision, null);
         if (notifier is not null && currentEmployee is not null)
         {
-            var rawParticipantIds = campaign.Participants.Select(p => p.EmployeeId).Distinct().ToList();
-            var participantIds = await db.Employees.AsNoTracking()
-                .Where(e => rawParticipantIds.Contains(e.Id) && e.Status == EmployeeStatus.Active)
+            var rawRecipientIds = campaign.Participants.Select(p => (Guid?)p.EmployeeId).Append(campaign.CreatedBy).ToList();
+            var recipientIds = await db.Employees.AsNoTracking()
+                .Where(e => rawRecipientIds.Contains(e.Id) && e.Status == EmployeeStatus.Active)
                 .Select(e => e.Id)
                 .ToListAsync(cancellationToken);
             await notifier.TryPublishAsync(
-                AutomaticNotifications.CampaignDecided(campaign, currentEmployee, participantIds, decision == "APPROVE", request.Note),
+                AutomaticNotifications.CampaignDecided(campaign, currentEmployee, recipientIds, decision == "APPROVE", request.Note),
                 cancellationToken);
         }
 
@@ -674,6 +681,27 @@ public sealed partial class CampaignService(
             campaign.Status.ToString().ToUpperInvariant(),
             campaign.UpdatedAt,
             message);
+    }
+
+    /// <summary>Names the people who left, so the planner knows whom to take off the list.</summary>
+    private async Task EnsureActiveEmployeesAsync(List<Guid> employeeIds, CancellationToken cancellationToken)
+    {
+        var people = await db.Employees.AsNoTracking()
+            .Where(e => employeeIds.Contains(e.Id))
+            .OrderBy(e => e.EmployeeCode)
+            .Select(e => new { e.FullName, e.Status })
+            .ToListAsync(cancellationToken);
+        if (people.Count != employeeIds.Count)
+        {
+            throw new ValidationException("Một hoặc nhiều nhân sự tham gia không tồn tại.");
+        }
+
+        var inactive = people.Where(e => e.Status != EmployeeStatus.Active).Select(e => e.FullName).ToList();
+        if (inactive.Count > 0)
+        {
+            throw new ValidationException(
+                $"Nhân sự không còn hoạt động: {string.Join(", ", inactive)}. Hãy bỏ khỏi danh sách tham gia.");
+        }
     }
 
     public async Task<BatchWorkGenerateResultDto> BatchGenerateWorkAsync(
@@ -689,11 +717,12 @@ public sealed partial class CampaignService(
             throw new NotFoundException("Chiến dịch", id);
         }
 
-        if (campaign.Status is not (BusinessCampaignStatus.Running or BusinessCampaignStatus.Planned))
+        if (campaign.Status != BusinessCampaignStatus.Running)
         {
             throw new BusinessRuleException(
                 ErrorCodes.Conflict,
-                "Chiến dịch không ở trạng thái Hoạt động (RUNNING) hoặc Kế hoạch (PLANNED), không thể sinh thêm đầu việc.");
+                "Chiến dịch không ở trạng thái Hoạt động (RUNNING), không thể sinh thêm đầu việc.",
+                409);
         }
 
         var workType = await db.WorkTypes.AsNoTracking().FirstOrDefaultAsync(wt => wt.Id == request.WorkTypeId, cancellationToken);
@@ -1008,16 +1037,7 @@ public sealed partial class CampaignService(
         campaign.Status = newStatus;
         campaign.UpdatedAt = now;
 
-        db.AuditLogs.Add(new AuditLog
-        {
-            Id = Guid.NewGuid(),
-            EntityName = "BusinessCampaign",
-            EntityId = campaign.Id.ToString(),
-            Action = action,
-            NewValues = JsonSerializer.Serialize(new { status = newStatus.ToString().ToUpperInvariant(), reason }),
-            ActorId = actor?.Id ?? currentUserId,
-            OccurredAt = now,
-        });
+        AddAuditLog(campaign, action, reason, actor?.Id ?? currentUserId);
 
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
@@ -1118,6 +1138,35 @@ public sealed partial class CampaignService(
 
         var share = Math.Round(value / count, 4, MidpointRounding.ToZero);
         return index == count - 1 ? value - (share * (count - 1)) : share;
+    }
+
+    /// <summary>The campaign target as stored (4 decimals), or null when the request carries none.</summary>
+    private static decimal? ValidateTarget(decimal? value)
+    {
+        if (value is not { } target)
+        {
+            return null;
+        }
+
+        target = Math.Round(target, 4);
+        return target is > 0 and <= MaxTargetValue
+            ? target
+            : throw new ValidationException("Chỉ tiêu chiến dịch phải lớn hơn 0 và không vượt quá 9.999.999.999.999.");
+    }
+
+    /// <summary><c>CMP-{year}-{NNN}</c>, one above the highest number of the year; codes in another form are ignored.</summary>
+    private async Task<string> GenerateNextCodeAsync(int year, CancellationToken cancellationToken)
+    {
+        var prefix = $"CMP-{year.ToString(CultureInfo.InvariantCulture)}-";
+        var codes = await db.BusinessCampaigns.AsNoTracking()
+            .Where(c => c.Code.StartsWith(prefix))
+            .Select(c => c.Code)
+            .ToListAsync(cancellationToken);
+        var last = codes
+            .Select(c => int.TryParse(c.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0)
+            .DefaultIfEmpty()
+            .Max();
+        return $"{prefix}{(last + 1).ToString("D3", CultureInfo.InvariantCulture)}";
     }
 
     private static bool IsParticipant(IEnumerable<Guid> participantIds, Guid accountId, Guid? employeeId) =>

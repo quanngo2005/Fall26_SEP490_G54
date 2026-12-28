@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Dashboard;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -31,10 +32,10 @@ public sealed partial class MyDashboardService(
         var caller = await ResolveCallerAsync(accountId, cancellationToken);
         var period = await ResolvePeriodAsync(query, cancellationToken);
 
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = time.GetBusinessToday();
         var workingDays = await workingCalendar.GetWorkingDaysAsync(null, period.StartDate, period.EndDate, cancellationToken);
         var totalWorkingDays = workingDays.Count;
-        var elapsedWorkingDays = workingDays.Count(d => d <= today);
+        var elapsedWorkingDays = workingDays.Count(d => d < today);
 
         decimal? expectedRateToday = totalWorkingDays > 0
             ? Math.Round((decimal)elapsedWorkingDays / totalWorkingDays * 100m, 0, MidpointRounding.AwayFromZero)
@@ -53,7 +54,9 @@ public sealed partial class MyDashboardService(
         if (previousPeriod is not null)
         {
             var previousRate = await CalculateRateForPeriodAsync(caller, previousPeriod, cancellationToken);
-            comparison = BuildComparison(period, previousPeriod, currentRate, previousRate, role);
+            comparison = currentRate.HasValue && previousRate.HasValue
+                ? BuildComparison(period, previousPeriod, currentRate.Value, previousRate.Value, role)
+                : null;
         }
 
         var isSales = role == "SALES";
@@ -84,7 +87,7 @@ public sealed partial class MyDashboardService(
             Role: role,
             CardTitle: cardTitle,
             Period: periodDto,
-            CurrentRate: Math.Round(currentRate, 0, MidpointRounding.AwayFromZero),
+            CurrentRate: currentRate.HasValue ? Math.Round(currentRate.Value, 0, MidpointRounding.AwayFromZero) : null,
             PacingStatus: pacingStatus,
             PacingStatusLabel: pacingStatusLabel,
             ExpectedRateToday: expectedRateToday,
@@ -133,7 +136,7 @@ public sealed partial class MyDashboardService(
 
         var isQuarter = string.Equals(query.PeriodType, "QUARTER", StringComparison.OrdinalIgnoreCase);
         var targetType = isQuarter ? PeriodType.Quarter : PeriodType.Month;
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = time.GetBusinessToday();
 
         var current = await db.EvaluationPeriods.AsNoTracking()
             .Where(p => p.PeriodType == targetType && p.StartDate <= today && p.EndDate >= today)
@@ -162,7 +165,8 @@ public sealed partial class MyDashboardService(
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    private async Task<decimal> CalculateRateForPeriodAsync(
+    /// <summary>The mean achievement of the assigned KPIs; null when the actual of one of them cannot be determined (P5X-03).</summary>
+    private async Task<decimal?> CalculateRateForPeriodAsync(
         CallerInfo caller,
         EvaluationPeriod period,
         CancellationToken cancellationToken)
@@ -219,18 +223,34 @@ public sealed partial class MyDashboardService(
         }
 
         // 2. Fetch actual progress within period dates
-        var actualProgresses = await db.ActualProgresses.AsNoTracking()
+        var actualProgresses = await ServiceRatingKpi.LedgerRows(db.ActualProgresses, db.ServiceRatings).AsNoTracking()
             .Where(ap => ap.Status == ActualProgressStatus.Valid
                 && ap.TargetAssignment.EmployeeId == caller.EmployeeId
                 && ap.ProgressDate >= period.StartDate
                 && ap.ProgressDate <= period.EndDate)
             .Select(ap => new
             {
+                ap.Id,
                 ap.TargetAssignment.KpiDefinitionId,
                 ap.Value,
                 ap.Denominator
             })
             .ToListAsync(cancellationToken);
+        var ratedKpis = targets.Select(t => t.KpiDefinition).DistinctBy(k => k.Id).Where(ServiceRatingKpi.ReadsRatings).ToList();
+        var ratingDays = ratedKpis.Count == 0 ? [] : await ServiceRatingKpi.ReadDaysAsync(db.ServiceRatings.Where(r =>
+            r.EmployeeId == caller.EmployeeId && r.RatingDate >= period.StartDate && r.RatingDate <= period.EndDate), cancellationToken);
+        actualProgresses.AddRange(ratingDays.SelectMany(day => ratedKpis.Select(k => new
+        {
+            Id = Guid.Empty,
+            KpiDefinitionId = k.Id,
+            Value = day.ValueOf(k),
+            Denominator = (decimal?)day.Count
+        })));
+        // EX06B: eBank / Auto Saving count the caller's distinct customers in the period.
+        var distinctKpis = targets.Where(t => KpiDistinctCustomerReader.Applies(t.KpiDefinition)).Select(t => t.KpiDefinitionId).ToHashSet();
+        var distinctRows = actualProgresses.Where(a => distinctKpis.Contains(a.KpiDefinitionId))
+            .Select(a => (a.KpiDefinitionId, Row: new DistinctProgressRow(a.Id, caller.EmployeeId, a.Value))).ToList();
+        var cifs = await KpiDistinctCustomerReader.LoadAsync(db.WorkResultItems, distinctRows.Select(r => r.Row).ToList(), cancellationToken);
 
         var actualByKpi = actualProgresses.GroupBy(a => a.KpiDefinitionId)
             .ToDictionary(
@@ -238,7 +258,8 @@ public sealed partial class MyDashboardService(
                 g => new
                 {
                     SumValue = g.Sum(x => x.Value),
-                    SumDenominator = g.Sum(x => x.Denominator ?? 0m)
+                    SumDenominator = g.Sum(x => x.Denominator ?? 0m),
+                    Rows = g.Select(x => new KpiActualRow(x.Value, x.Denominator)).ToList(),
                 });
 
         // A department head runs the KPIs of the sales staff they lead.
@@ -256,8 +277,20 @@ public sealed partial class MyDashboardService(
             var sumAchievement = 0m;
             foreach (var t in validTargets)
             {
-                var actual = actualByKpi.TryGetValue(t.KpiDefinitionId, out var act) ? act.SumValue : 0m;
-                var rawPercent = (actual / t.TargetValue) * 100m;
+                var kpi = t.KpiDefinition;
+                decimal? actual = !actualByKpi.TryGetValue(t.KpiDefinitionId, out var act) ? 0m
+                    : distinctKpis.Contains(t.KpiDefinitionId)
+                        ? KpiDistinctCustomerReader.Count(distinctRows.Where(r => r.KpiDefinitionId == t.KpiDefinitionId).Select(r => r.Row).ToList(),
+                            cifs, period.Status == PeriodStatus.Closed).Actual.Actual
+                    : kpi.AggregationType is KpiAggregationType.Avg or KpiAggregationType.Ratio
+                        ? KpiActualCalculator.Aggregate(kpi.AggregationType, kpi.Unit, act.Rows).Actual
+                        : act.SumValue;
+                if (actual is null)
+                {
+                    return null;
+                }
+
+                var rawPercent = (actual.Value / t.TargetValue) * 100m;
                 sumAchievement += rawPercent;
             }
 
@@ -275,6 +308,10 @@ public sealed partial class MyDashboardService(
         foreach (var t in scoredTargets)
         {
             actualByKpi.TryGetValue(t.KpiDefinitionId, out var act);
+            // The formula divides a RATIO only, so an average goes in already divided by its observations.
+            var averaged = act is not null && t.KpiDefinition.AggregationType == KpiAggregationType.Avg
+                ? KpiActualCalculator.Aggregate(KpiAggregationType.Avg, t.KpiDefinition.Unit, act.Rows).Actual
+                : null;
             var kpiInput = new KpiScoreInput(
                 t.KpiDefinitionId,
                 t.KpiDefinition.Code,
@@ -283,8 +320,8 @@ public sealed partial class MyDashboardService(
                 t.KpiDefinition.AggregationType,
                 t.KpiDefinition.MaxAchievementPercent,
                 t.TargetValue,
-                act?.SumValue ?? 0m,
-                act?.SumDenominator > 0 ? act.SumDenominator : null);
+                averaged ?? act?.SumValue ?? 0m,
+                averaged is null && act?.SumDenominator > 0 ? act.SumDenominator : null);
 
             var result = formula.CalculateKpi(kpiInput);
             totalScore += result.AchievementPercentCapped ?? 0m;
@@ -293,8 +330,13 @@ public sealed partial class MyDashboardService(
         return Math.Round(totalScore / scoredTargets.Count, 2, MidpointRounding.AwayFromZero);
     }
 
-    private static (string PacingStatus, string PacingStatusLabel) ResolvePacing(decimal currentRate, decimal? expectedRateToday)
+    private static (string PacingStatus, string PacingStatusLabel) ResolvePacing(decimal? currentRate, decimal? expectedRateToday)
     {
+        if (currentRate is null)
+        {
+            return ("UNKNOWN", "Chưa đủ căn cứ");
+        }
+
         if (currentRate >= 100m)
         {
             return ("AHEAD", "Vượt");

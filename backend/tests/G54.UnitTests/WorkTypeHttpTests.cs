@@ -183,4 +183,71 @@ public sealed class WorkTypeHttpTests(ObjectiveKpiTargetFixture api)
         });
         Assert.Equal(401, listAnonymous.Code);
     }
+
+    [Fact]
+    public async Task UC83_10_ListFiltersSortProjectionsAndSummary()
+    {
+        var kpi = await api.NewKpiAsync();
+        var product = $"PRD{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+        var withWork = await CreateAsync(productCode: product, kpis: Kpi(kpi));
+        var withoutWork = await CreateAsync();
+        await api.NewWorkAsync("emp1", workType: withWork);
+
+        var byProduct = await api.SendAsync("UC83-10", HttpMethod.Get, $"/work-types?keyword={product.ToLowerInvariant()}", "admin");
+        var matched = Assert.Single(byProduct.Data.GetProperty("items").EnumerateArray());
+        Assert.Equal(withWork, matched.GetProperty("id").GetGuid());
+        Assert.Equal(1, matched.GetProperty("openWorksCount").GetInt32());
+        Assert.Equal(JsonValueKind.Array, matched.GetProperty("positions").ValueKind);
+
+        var byKpi = await api.SendAsync("UC83-10", HttpMethod.Get, $"/work-types?kpiDefinitionId={kpi}", "admin");
+        Assert.Equal(withWork, Assert.Single(byKpi.Data.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+
+        var sorted = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types?sortBy=openWorksCount&sortDir=desc&pageSize=100", "admin");
+        var sortedItems = sorted.Data.GetProperty("items").EnumerateArray().ToList();
+        Assert.True(sortedItems.Count >= 2);
+        Assert.True(sortedItems[0].GetProperty("openWorksCount").GetInt32() >= sortedItems[^1].GetProperty("openWorksCount").GetInt32());
+
+        var unassigned = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types?unassignedOnly=true&pageSize=100", "admin");
+        Assert.Contains(unassigned.Data.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == withoutWork);
+
+        var badSort = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types?sortBy=invalid", "admin");
+        var badDir = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types?sortDir=invalid", "admin");
+        var conflicting = await api.SendAsync("UC83-10", HttpMethod.Get, $"/work-types?unassignedOnly=true&jobPositionId={Guid.NewGuid()}", "admin");
+        Assert.All(new[] { badSort, badDir, conflicting }, r =>
+        {
+            Assert.Equal(400, r.Code);
+            Assert.Equal("VALIDATION_ERROR", r.ErrorCode);
+        });
+
+        var summaryAdmin = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types/summary?status=ACTIVE", "admin");
+        var summaryInvalid = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types/summary?status=BOGUS", "admin");
+        var summaryEmployee = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types/summary", "emp1");
+        var summaryAnon = await api.SendAsync("UC83-10", HttpMethod.Get, "/work-types/summary", "none");
+        Assert.Equal(200, summaryAdmin.Code);
+        Assert.True(summaryAdmin.Data.GetProperty("totalCount").GetInt32() >= 2);
+        Assert.True(summaryAdmin.Data.GetProperty("filteredUnassignedCount").GetInt32() >= 1);
+        Assert.Equal(400, summaryInvalid.Code);
+        Assert.Equal(403, summaryEmployee.Code);
+        Assert.Equal(401, summaryAnon.Code);
+    }
+
+    [Fact]
+    public async Task UC83_11_AdminCanAssignAndRemoveJobPositionThroughWorkTypesRoute()
+    {
+        var wtId = await CreateAsync();
+        var positions = await api.SendAsync("UC83-11", HttpMethod.Get, "/job-positions?status=ACTIVE&pageSize=10", "admin");
+        var posId = positions.Data.GetProperty("items")[0].GetProperty("id").GetGuid();
+
+        var assignForbidden = await api.SendAsync("UC83-11", HttpMethod.Post, $"/work-types/{wtId}/positions/{posId}", "emp1");
+        var assigned = await api.SendAsync("UC83-11", HttpMethod.Post, $"/work-types/{wtId}/positions/{posId}", "admin");
+        var duplicate = await api.SendAsync("UC83-11", HttpMethod.Post, $"/work-types/{wtId}/positions/{posId}", "admin");
+        var removed = await api.SendAsync("UC83-11", HttpMethod.Delete, $"/work-types/{wtId}/positions/{posId}", "admin");
+        var missing = await api.SendAsync("UC83-11", HttpMethod.Delete, $"/work-types/{wtId}/positions/{posId}", "admin");
+
+        Assert.Equal(403, assignForbidden.Code);
+        Assert.Equal(201, assigned.Code);
+        Assert.Equal(409, duplicate.Code);
+        Assert.Equal(200, removed.Code);
+        Assert.Equal(404, missing.Code);
+    }
 }

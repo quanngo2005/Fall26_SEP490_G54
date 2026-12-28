@@ -1,0 +1,57 @@
+@if (state.data(); as data) {
+  <section class="panel" aria-labelledby="unit-priority-title">
+    <div class="panel-header">
+      <h2 id="unit-priority-title">
+        {{data.period.isEnded
+            ? localization.unitDashboard.priorityEnded
+            : localization.unitDashboard.priority}}
+      </h2>
+      <span class="muted">{{periodName(data.period)}}</span>
+    </div>
+    <ul>
+      @for (kpi of shown(); track kpi.kpiId) {
+        <li [attr.data-tone]="statusTone[kpi.status]">
+          <div>
+            <button
+              #opener
+              class="text-button"
+              type="button"
+              aria-haspopup="dialog"
+              (click)="state.open({ kind: 'KPI', unitId: null, kpiId: kpi.kpiId }, opener)"
+            >
+              {{kpi.name}}
+            </button>
+            <div class="muted">{{action(data, kpi)}}</div>
+          </div>
+          <div class="end">
+            @if (kpi.isFocus) {
+              <app-status-badge>{{localization.unitDashboard.focus}}</app-status-badge>
+            }
+            <app-status-badge [tone]="statusTone[kpi.status]">{{localization.salesDashboard.status[kpi.status]}}</app-status-badge>
+            <div class="muted">{{figure(data, kpi)}}</div>
+          </div>
+        </li>
+      } @empty {
+        <li class="muted">{{localization.unitDashboard.noPriority}}</li>
+      }
+    </ul>
+    @if (data.overview.unclassifiedKpiCount; as count) {
+      <p class="muted">
+        {{unitMessage('blocked', { count: number(count) })}}
+        <button class="text-button" type="button" (click)="state.filterKpis('UNCLASSIFIED')">
+          {{localization.unitDashboard.showThem}}
+        </button>
+      </p>
+    }
+    @if (missingParts(); as parts) {
+      <p class="muted">{{message('priorityMissing', { parts })}}</p>
+    }
+    @if (state.priorityKpis().length > top) {
+      <button class="text-button" type="button" (click)="showAll.set(!showAll())">
+        {{showAll()
+            ? localization.salesDashboard.showFewer
+            : message('allWorks', { count: number(state.priorityKpis().length) })}}
+      </button>
+    }
+  </section>
+}

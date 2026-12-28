@@ -79,7 +79,20 @@ Seed mặc định: `ADMIN`, `SYSTEM_ADMIN`. Lỗi chung: `401` không token; `4
 | `perfAttentionLowScore` | `DASHBOARD_SECURITY` | `DECIMAL` | `80` | `0`–`100` | `DepartmentService` (SCR-PRF-02/03) |
 | `personalOnTrackPercent` | `DASHBOARD_SECURITY` | `PERCENT` | `95` | `1`–`100` | `MyDashboardService` (SCR-PRF-01): KPI cá nhân "Đúng tiến độ" khi tỷ lệ đạt ≥ kỳ vọng × giá trị này |
 | `personalSlowPercent` | `DASHBOARD_SECURITY` | `PERCENT` | `85` | `0`–`100` | `MyDashboardService` (SCR-PRF-01): "Hơi chậm" khi tỷ lệ đạt ≥ kỳ vọng × giá trị này, thấp hơn là "Có nguy cơ" |
-| `personalQualityTolerance` | `DASHBOARD_SECURITY` | `DECIMAL` | `0.2` | `0`–`5` | `MyDashboardService` (SCR-PRF-01): KPI chất lượng "Hơi chậm" khi thiếu mục tiêu không quá giá trị này |
+| `riskMarginCardActive` | `DASHBOARD_SECURITY` | `DECIMAL` | `10` | `0`–`100` | `KpiRiskPolicy`: KPI_CARD_ACTIVE, điểm %. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginLeadConv` | `DASHBOARD_SECURITY` | `DECIMAL` | `5` | `0`–`100` | `KpiRiskPolicy`: KPI_LEAD_CONV, điểm %. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginCrossSell` | `DASHBOARD_SECURITY` | `DECIMAL` | `0.3` | `0`–`5` | `KpiRiskPolicy`: KPI_CROSS_SELL, nhóm/KH. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginCsat` | `DASHBOARD_SECURITY` | `DECIMAL` | `0.3` | `0`–`5` | `KpiRiskPolicy`: KPI_CSAT, điểm. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginDocCompliance` | `DASHBOARD_SECURITY` | `DECIMAL` | `3` | `0`–`100` | `KpiRiskPolicy`: KPI_DOC_COMPLIANCE, điểm %. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginOneStar` | `DASHBOARD_SECURITY` | `DECIMAL` | `1` | `0`–`100` | `KpiRiskPolicy`: KPI_1STAR_RATE, điểm %. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `riskMarginChurn` | `DASHBOARD_SECURITY` | `DECIMAL` | `1.5` | `0`–`100` | `KpiRiskPolicy`: KPI_CHURN, điểm %. Lệch ngưỡng không quá giá trị này là "Hơi chậm", quá là "Có nguy cơ" |
+| `lowSampleCsat` | `DASHBOARD_SECURITY` | `INTEGER` | `10` | `1`–`1000` | `KpiRiskPolicy`: KPI_CSAT. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `lowSampleOneStar` | `DASHBOARD_SECURITY` | `INTEGER` | `20` | `1`–`1000` | `KpiRiskPolicy`: KPI_1STAR_RATE. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `lowSampleLeadConv` | `DASHBOARD_SECURITY` | `INTEGER` | `10` | `1`–`1000` | `KpiRiskPolicy`: KPI_LEAD_CONV. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `lowSampleCardActive` | `DASHBOARD_SECURITY` | `INTEGER` | `5` | `1`–`1000` | `KpiRiskPolicy`: KPI_CARD_ACTIVE. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `lowSampleDocCompliance` | `DASHBOARD_SECURITY` | `INTEGER` | `10` | `1`–`1000` | `KpiRiskPolicy`: KPI_DOC_COMPLIANCE. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `lowSampleCrossSell` | `DASHBOARD_SECURITY` | `INTEGER` | `10` | `1`–`1000` | `KpiRiskPolicy`: KPI_CROSS_SELL. Ít quan sát hơn giá trị này thì gắn nhãn "Ít mẫu", không đổi trạng thái |
+| `dashboardOverdueMaxDays` | `DASHBOARD_SECURITY` | `INTEGER` | `7` | `1`–`365` | Trang Tổng quan (Sales, Trưởng phòng): ẩn việc quá hạn lâu hơn số ngày này. `MyDashboardService`, `GET /works?hideLongOverdue=true` |
 | `perfAttentionTopN` | `DASHBOARD_SECURITY` | `INTEGER` | `5` | `1`–`50` | `DepartmentService` (SCR-PRF-02/03) |
 | `perfWeakGroupScore` | `DASHBOARD_SECURITY` | `DECIMAL` | `85` | `0`–`100` | `DepartmentService` (SCR-PRF-02/03) |
 | `perfTrendPeriodCount` | `DASHBOARD_SECURITY` | `INTEGER` | `6` | `2`–`24` | `DepartmentService` (SCR-PRF-02/03) |

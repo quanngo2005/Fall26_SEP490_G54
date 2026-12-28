@@ -22,6 +22,7 @@ import {
   fileExtension,
   MAX_FILE_BYTES,
   occurredAtOf,
+  occurredAtRefusal,
   riskErrorKey,
   todayInput,
 } from './risk-event-display';
@@ -65,7 +66,6 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
   protected readonly types = RISK_EVENT_TYPES;
   protected readonly severities = RISK_SEVERITIES;
   protected readonly accept = ALLOWED_FILE_EXTENSIONS.join(',');
-  protected readonly maxDate = todayInput();
 
   protected readonly employees = signal<EmployeeDetail[]>([]);
   protected readonly loadingEmployees = signal(true);
@@ -82,6 +82,8 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
   protected readonly showValidation = signal(false);
   protected readonly submitting = signal(false);
   protected readonly errorKey = signal<string | null>(null);
+  /** The API's refusal of the date, shown word for word instead of the generic validation text. */
+  protected readonly serverMessage = signal<string | null>(null);
 
   /** The employees to choose from; a preset employee stays listed even when the first 100 employees do not include them. */
   protected readonly employeeOptions = computed(() => {
@@ -102,9 +104,7 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
   });
 
   protected readonly employeeValid = computed(() => this.employeeId() !== '');
-  protected readonly dateValid = computed(
-    () => this.occurredOn() !== '' && this.occurredOn() <= this.maxDate,
-  );
+  protected readonly dateValid = computed(() => this.occurredOn() !== '');
   protected readonly typeValid = computed(() => this.eventType() !== '');
   protected readonly severityValid = computed(() => this.severity() !== null);
   protected readonly penaltyValid = computed(() => {
@@ -188,6 +188,7 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
     this.showValidation.set(true);
     if (!this.valid() || this.submitting()) return;
     this.errorKey.set(null);
+    this.serverMessage.set(null);
     this.submitting.set(true);
     const work = this.workCode().trim();
     const files = this.files();
@@ -217,7 +218,10 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
       )
       .subscribe({
         next: (result) => this.created.emit(result),
-        error: (error: unknown) => this.errorKey.set(riskErrorKey(error, 'create')),
+        error: (error: unknown) => {
+          this.serverMessage.set(occurredAtRefusal(error));
+          this.errorKey.set(riskErrorKey(error, 'create'));
+        },
       });
   }
 
@@ -227,7 +231,7 @@ export class RiskEventCreateModalComponent extends LocalizedComponent implements
 
   protected errorText(): string {
     const key = this.errorKey();
-    return key ? this.i18n.translate(key) : '';
+    return this.serverMessage() ?? (key ? this.i18n.translate(key) : '');
   }
 
   @HostListener('document:keydown', ['$event'])

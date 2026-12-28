@@ -1,4 +1,5 @@
 using System.Text.Json;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
@@ -222,9 +223,9 @@ public sealed partial class TargetSetupService
         }).ToList();
 
     /// <summary>The year, its quarters and its months with their state against today (business time).</summary>
-    private static List<YearPlanPeriodDto> PlanPeriods(EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months)
+    private List<YearPlanPeriodDto> PlanPeriods(EvaluationPeriod yearPeriod, List<EvaluationPeriod> quarters, List<EvaluationPeriod> months)
     {
-        var today = TimeProvider.System.GetBusinessToday();
+        var today = clock.GetBusinessToday();
         YearPlanPeriodDto Item(EvaluationPeriod p, string type, int index) => new(
             p.Id, p.Code, type, index, p.StartDate, p.EndDate, p.Status.ToEnumString(),
             p.EndDate < today ? "ENDED" : p.StartDate > today ? "UPCOMING" : "CURRENT",
@@ -1116,7 +1117,8 @@ public sealed partial class TargetSetupService
         var owners = ownerToDept.Keys.ToList();
         var from = new DateOnly(years.Min(), 1, 1);
         var to = new DateOnly(years.Max(), 12, 31);
-        var actuals = await uow.ActualProgresses.Query(false)
+        var ratings = uow.Repository<ServiceRating>().Query(false);
+        var actuals = await ServiceRatingKpi.LedgerRows(uow.ActualProgresses.Query(false), ratings)
             .AsNoTracking()
             .Where(a => a.Status == ActualProgressStatus.Valid
                 && a.ProgressDate >= from && a.ProgressDate <= to
@@ -1128,20 +1130,86 @@ public sealed partial class TargetSetupService
                 a.ProgressDate.Year,
                 a.ProgressDate.Month,
                 a.Value,
+                a.Denominator,
             })
             .Where(x => owners.Contains(x.Owner))
             .GroupBy(x => new { x.KpiDefinitionId, x.Owner, x.Year, x.Month })
-            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Month, Total = g.Sum(x => x.Value), Count = g.Count() })
+            .Select(g => new { g.Key.KpiDefinitionId, g.Key.Owner, g.Key.Year, g.Key.Month, Total = g.Sum(x => x.Value), Count = g.Count(), AvgDen = g.Sum(x => x.Denominator ?? 1m), RatioDen = g.Sum(x => x.Denominator ?? 0m) })
             .ToListAsync(ct);
 
         foreach (var a in actuals)
         {
             var dept = ownerToDept[a.Owner];
-            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Month - 1, a.Total, a.Count);
+            history.AddActual(a.KpiDefinitionId, null, a.Year, a.Month - 1, new(a.Total, a.Count, a.AvgDen, a.RatioDen));
             if (dept is not null)
             {
-                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Month - 1, a.Total, a.Count);
+                history.AddActual(a.KpiDefinitionId, dept, a.Year, a.Month - 1, new(a.Total, a.Count, a.AvgDen, a.RatioDen));
             }
+        }
+
+        var ratedKpis = kpis.DistinctBy(k => k.Id).Where(ServiceRatingKpi.ReadsRatings).ToList();
+        if (ratedKpis.Count > 0)
+        {
+            var scoped = ratings.Where(r => r.RatingDate >= from && r.RatingDate <= to && owners.Contains(r.Employee.DepartmentId));
+            var ownerOf = await scoped.AsNoTracking().Select(r => new { r.EmployeeId, r.Employee.DepartmentId }).Distinct()
+                .ToDictionaryAsync(r => r.EmployeeId, r => r.DepartmentId, ct);
+            foreach (var day in await ServiceRatingKpi.ReadDaysAsync(scoped, ct))
+            {
+                var dept = ownerToDept[ownerOf[day.EmployeeId]];
+                foreach (var kpi in ratedKpis)
+                {
+                    var actual = PlanActual.Of(day, kpi);
+                    history.AddActual(kpi.Id, null, day.Date.Year, day.Date.Month - 1, actual);
+                    if (dept is not null)
+                    {
+                        history.AddActual(kpi.Id, dept, day.Date.Year, day.Date.Month - 1, actual);
+                    }
+                }
+            }
+        }
+
+        // EX06B: eBank / Auto Saving rebuild their CIF set for every month, quarter and year of the branch and each unit.
+        var distinctIds = kpis.Where(KpiDistinctCustomerReader.Applies).Select(k => k.Id).Distinct().ToList();
+        if (distinctIds.Count > 0)
+        {
+            var rows = await uow.ActualProgresses.Query(false).AsNoTracking()
+                .Where(a => a.Status == ActualProgressStatus.Valid && a.ProgressDate >= from && a.ProgressDate <= to
+                    && distinctIds.Contains(a.TargetAssignment.KpiDefinitionId))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.TargetAssignment.KpiDefinitionId,
+                    a.TargetAssignment.EmployeeId,
+                    Owner = a.TargetAssignment.DepartmentId ?? a.TargetAssignment.Employee!.DepartmentId,
+                    a.ProgressDate,
+                    a.Value,
+                })
+                .Where(x => owners.Contains(x.Owner))
+                .ToListAsync(ct);
+            var cifs = await KpiDistinctCustomerReader.LoadAsync(uow.Repository<WorkResultItem>().Query(false),
+                rows.Select(r => new DistinctProgressRow(r.Id, r.EmployeeId ?? Guid.Empty, r.Value)).ToList(), ct);
+            var periods = await uow.Repository<EvaluationPeriod>().Query(false).AsNoTracking()
+                .Where(p => p.StartDate >= from && p.EndDate <= to).ToListAsync(ct);
+            var memberships = rows.SelectMany(r =>
+            {
+                var row = new DistinctProgressRow(r.Id, r.EmployeeId ?? Guid.Empty, r.Value);
+                var month = r.ProgressDate.Month - 1;
+                var levels = ownerToDept[r.Owner] is { } dept ? new Guid?[] { null, dept } : [null];
+                return levels.SelectMany(d => new[]
+                {
+                    (row, (r.KpiDefinitionId, d, r.ProgressDate.Year, month)),
+                    (row, (r.KpiDefinitionId, d, r.ProgressDate.Year, PlanHistory.QuarterSlot + month / 3)),
+                    (row, (r.KpiDefinitionId, d, r.ProgressDate.Year, PlanHistory.YearSlot)),
+                });
+            });
+            history.SetDistinct(KpiDistinctCustomerReader.CountGroups(memberships, cifs, key =>
+            {
+                var (_, _, year, slot) = key;
+                var (start, months) = slot == PlanHistory.YearSlot ? (new DateOnly(year, 1, 1), 12)
+                    : slot >= PlanHistory.QuarterSlot ? (new DateOnly(year, (slot - PlanHistory.QuarterSlot) * 3 + 1, 1), 3)
+                    : (new DateOnly(year, slot + 1, 1), 1);
+                return KpiDistinctCustomerReader.IsClosed(periods, start, start.AddMonths(months).AddDays(-1));
+            }));
         }
 
         return history;
@@ -1153,9 +1221,16 @@ public sealed partial class TargetSetupService
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year), decimal> targets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Quarter), decimal> quarterTargets = [];
         private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), decimal> monthTargets = [];
-        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), (decimal Total, int Count)> actuals = [];
+        private readonly Dictionary<(Guid Kpi, Guid? Dept, int Year, int Month), PlanActual> actuals = [];
+
+        public const int QuarterSlot = 100;
+        public const int YearSlot = -1;
+        private Dictionary<(Guid Kpi, Guid? Dept, int Year, int Slot), decimal?> distinct = [];
 
         public void SetTarget(Guid kpi, Guid? dept, int year, decimal value) => targets[(kpi, dept, year)] = value;
+
+        /// <summary>EX06B distinct-customer actuals by month (0-11), quarter (QuarterSlot + 0-3) and year (YearSlot).</summary>
+        public void SetDistinct(Dictionary<(Guid Kpi, Guid? Dept, int Year, int Slot), decimal?> values) => distinct = values;
 
         public void SetQuarterTarget(Guid kpi, Guid? dept, int year, int quarter, decimal value) =>
             quarterTargets[(kpi, dept, year, quarter)] = value;
@@ -1164,29 +1239,38 @@ public sealed partial class TargetSetupService
             monthTargets[(kpi, dept, year, month)] = value;
 
         /// <param name="month">0-11.</param>
-        public void AddActual(Guid kpi, Guid? dept, int year, int month, decimal total, int count)
+        public void AddActual(Guid kpi, Guid? dept, int year, int month, PlanActual actual)
         {
             var key = (kpi, dept, year, month);
-            var current = actuals.GetValueOrDefault(key);
-            actuals[key] = (current.Total + total, current.Count + count);
+            actuals[key] = actuals.TryGetValue(key, out var current) ? current + actual : actual;
         }
 
         /// <summary>
-        /// SUM KPIs add the values up; other KPIs take the average of the values of the month, of the quarter (all its
-        /// values) and of the year (the quarter averages, as before months were kept).
+        /// SUM KPIs add the values up; AVG and RATIO divide by their observations for the month, quarter and year;
+        /// closing-date KPIs average the values of the month, of the quarter and of the year (the quarter averages).
         /// </summary>
         public List<YearPlanHistoryDto> For(KpiDefinition kpi, Guid? dept, IReadOnlyList<int> years)
         {
             var additive = kpi.AggregationType == KpiAggregationType.Sum;
-            decimal? Value((decimal Total, int Count) a) => a.Count == 0 ? null : additive ? a.Total : Math.Round(a.Total / a.Count, 4);
+            var empty = new PlanActual(0m, 0, 0m, 0m);
             return years.Select(year =>
             {
-                var byMonth = Enumerable.Range(0, 12).Select(m => actuals.GetValueOrDefault((kpi.Id, dept, year, m))).ToList();
-                var months = byMonth.Select(Value).ToList();
-                var quarters = Enumerable.Range(0, 4).Select(q =>
-                    Value((byMonth.Skip(q * 3).Take(3).Sum(a => a.Total), byMonth.Skip(q * 3).Take(3).Sum(a => a.Count)))).ToList();
+                var byMonth = Enumerable.Range(0, 12).Select(m => actuals.GetValueOrDefault((kpi.Id, dept, year, m)) ?? empty).ToList();
+                var months = byMonth.Select(a => a.Actual(kpi)).ToList();
+                var quarters = Enumerable.Range(0, 4)
+                    .Select(q => byMonth.Skip(q * 3).Take(3).Aggregate((x, y) => x + y).Actual(kpi)).ToList();
                 var present = quarters.Where(v => v is not null).Select(v => v!.Value).ToList();
-                decimal? actual = present.Count == 0 ? null : additive ? present.Sum() : Math.Round(present.Average(), 4);
+                decimal? actual = present.Count == 0 ? null
+                    : additive ? present.Sum()
+                    : PlanActual.ByObservations(kpi) ? byMonth.Aggregate((x, y) => x + y).Actual(kpi)
+                    : Math.Round(present.Average(), 4);
+                if (KpiDistinctCustomerReader.Applies(kpi))
+                {
+                    months = Enumerable.Range(0, 12).Select(m => distinct.GetValueOrDefault((kpi.Id, dept, year, m))).ToList();
+                    quarters = Enumerable.Range(0, 4).Select(q => distinct.GetValueOrDefault((kpi.Id, dept, year, QuarterSlot + q))).ToList();
+                    actual = distinct.GetValueOrDefault((kpi.Id, dept, year, YearSlot));
+                }
+
                 decimal? target = targets.TryGetValue((kpi.Id, dept, year), out var t) ? t : null;
                 var targetQuarters = Enumerable.Range(0, 4)
                     .Select(q => quarterTargets.TryGetValue((kpi.Id, dept, year, q), out var v) ? (decimal?)v : null)

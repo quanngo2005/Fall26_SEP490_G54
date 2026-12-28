@@ -41,10 +41,8 @@ export class CampaignLifecycleModalComponent extends LocalizedComponent {
   }
 
   protected body(): string {
-    const open = Math.max(
-      0,
-      this.campaign().metrics.customerTotal - this.campaign().metrics.customerClosed,
-    );
+    const { customerTotal, customerClosed, customerLost } = this.campaign().metrics;
+    const open = customerTotal - customerClosed - customerLost;
     if (this.mode() === 'complete' && open === 0) {
       return this.text.completeBodyAllClosed;
     }

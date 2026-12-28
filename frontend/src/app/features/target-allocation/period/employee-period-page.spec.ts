@@ -28,7 +28,10 @@ const acc: EmployeePeriodKpi = {
   editable: true,
   target: 12,
   actual: 3,
+  closedActual: 3,
   expected: 3.5,
+  status: 'SLOW',
+  statusReason: null,
   departmentTarget: 12,
   children: [],
   series: [
@@ -39,8 +42,28 @@ const acc: EmployeePeriodKpi = {
     { label: '29-31', target: 1.2, actual: 0 },
   ],
   employees: [
-    { employeeId: 'e1', target: 6, actual: 0, expected: 1.7, derived: false, series: [] },
-    { employeeId: 'e2', target: 6, actual: 3, expected: 1.7, derived: false, series: [] },
+    {
+      employeeId: 'e1',
+      target: 6,
+      actual: 0,
+      closedActual: 0,
+      expected: 1.7,
+      status: 'AT_RISK',
+      statusReason: null,
+      derived: false,
+      series: [],
+    },
+    {
+      employeeId: 'e2',
+      target: 6,
+      actual: 3,
+      closedActual: 3,
+      expected: 1.7,
+      status: 'ON_TRACK',
+      statusReason: null,
+      derived: false,
+      series: [],
+    },
   ],
 };
 
@@ -49,6 +72,9 @@ const period = (overrides: Partial<EmployeePeriod> = {}): EmployeePeriod => ({
   departmentName: 'Điểm giao dịch Trụ sở',
   year: 2026,
   today: '2026-12-09',
+  closedDays: 6,
+  workingDays: 23,
+  closedThrough: '2026-12-08',
   period: {
     code: 'M12',
     name: 'Tháng 12/2026',
@@ -114,22 +140,33 @@ describe('EmployeePeriodPageComponent', () => {
     params = new BehaviorSubject(convertToParamMap({ year: '2026', period: 'm12' }));
   });
 
-  it('loads the period and rates the KPI against the standard progress', () => {
+  it('loads the period and shows the status and cutoff given by the API', () => {
     create();
     expect(api.getPeriod).toHaveBeenCalledWith('d1', 2026, 'M12');
     expect(page.querySelector('h1')?.textContent).toContain('Theo dõi chỉ tiêu tháng 12/2026');
-    expect(page.querySelector('.strip')?.textContent).toContain('29% · ngày 9/31');
-    expect(page.querySelector('.kpi .badge')?.textContent).toContain('Chậm tiến độ');
+    expect(page.querySelector('.strip')?.textContent).toContain('26% · chốt 6/23 ngày làm việc');
+    expect(page.querySelector('.kpi .badge')?.textContent).toContain('Hơi chậm');
     expect(page.querySelector('.glossary')?.textContent).toContain('TĐ chuẩn');
     const rows = page.querySelectorAll('.people tbody tr');
     expect(rows[0].textContent).toContain('Trần Thị Bình');
-    expect(rows[0].textContent).toContain('Nguy cơ không HT');
+    expect(rows[0].textContent).toContain('Có nguy cơ');
     expect(page.querySelector('app-employee-period-chart')).not.toBeNull();
+  });
+
+  it('explains a KPI without a conclusion and lists it apart', () => {
+    create(period({ kpis: [{ ...acc, status: 'UNCLASSIFIED', statusReason: 'SOURCE_PARTIAL' }] }));
+    expect(page.querySelector('.note')?.textContent).toContain('chưa có số dư ngày chốt');
+    button('Đúng tiến độ').click();
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi')).toBeNull();
+    button('Chưa kết luận').click();
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi')).not.toBeNull();
   });
 
   it('filters the KPIs by status and opens another period', () => {
     create();
-    button('Hoàn thành').click();
+    button('Đã đạt').click();
     fixture.detectChanges();
     expect(page.querySelector('.kpi')).toBeNull();
     button('Quý 4').click();
@@ -147,6 +184,7 @@ describe('EmployeePeriodPageComponent', () => {
     fixture.detectChanges();
     const cells = page.querySelectorAll<HTMLInputElement>('input.cell');
     type(cells[0], '3');
+    expect(page.querySelector('.people tbody .badge')?.textContent).toContain('Tính khi lưu');
     button('Lưu điều chỉnh').click();
     fixture.detectChanges();
     expect(page.querySelector('.field-error')?.textContent).toContain('tổng KH mới phải bằng 12');
@@ -188,6 +226,7 @@ describe('EmployeePeriodPageComponent', () => {
   it('shows an ended period as results only', () => {
     create(
       period({
+        kpis: [{ ...acc, status: 'NOT_MET' }],
         editable: false,
         period: {
           code: 'M10',
@@ -200,7 +239,7 @@ describe('EmployeePeriodPageComponent', () => {
     );
     expect(page.querySelector('h1')?.textContent).toContain('Kết quả chỉ tiêu tháng 10/2026');
     expect(button('Điều chỉnh giao chỉ tiêu')).toBeUndefined();
-    expect(page.querySelector('.kpi .badge')?.textContent).toContain('Không hoàn thành');
+    expect(page.querySelector('.kpi .badge')?.textContent).toContain('Không đạt');
     button('Mở kỳ đang thực hiện').click();
     expect(navigate).toHaveBeenCalledWith(['/target-allocation', 2026, 'M12']);
   });

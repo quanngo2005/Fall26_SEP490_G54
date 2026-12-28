@@ -69,6 +69,24 @@
       @if (metrics().length > 0) {
         <fieldset class="metrics-box">
           <legend>{{text.metricsTitle}}</legend>
+          <label for="submit-evidence-date">{{text.evidenceDate}}</label>
+          <input
+            id="submit-evidence-date"
+            name="evidenceDate"
+            type="date"
+            class="input"
+            required
+            aria-describedby="submit-evidence-date-note"
+            [class.is-invalid]="attempted() && evidenceDateMissing"
+            [(ngModel)]="evidenceDate"
+          />
+          @if (attempted() && evidenceDateMissing) {
+            <span id="submit-evidence-date-note" class="field-error" role="alert">
+              {{text.errors.evidenceDate}}
+            </span>
+          } @else {
+            <span id="submit-evidence-date-note" class="field-hint">{{text.evidenceDateHint}}</span>
+          }
           @for (draft of metrics(); track draft.criteria.kpiDefinitionId; let i = $index) {
             <div class="metric-row">
               <div class="metric-name">

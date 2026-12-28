@@ -1,0 +1,26 @@
+{
+  // Shared working calendar (P6Z-01, S1-B). Monday-Friday are working days; list only the exceptions, as yyyy-MM-dd.
+  // A year needs at least one holiday to count as configured. Restart the API after a change. Locked results are not recalculated.
+  // Sources, checked 23/12/2026 (public-sector schedule, Saturday and Sunday off):
+  //   2026: Tet and National Day - Ministry of Home Affairs schedule (vtv.vn 04/12/2025); 02/01 swapped with 10/01 -
+  //         dispatch 12729/VPCP-KGVX; 27/04 replaces Hung Kings' Day (Sunday 26/04); 24/11 - Resolution 28/2026/QH16.
+  //   2027: Tet and National Day - Notice 11483/TB-BNV of 09/10/2026 (luutru.moha.gov.vn), no swapped day;
+  //         03/05 replaces Saturday 01/05; 27/07 - Labour Code amendment in force from 01/03/2027 (press reports only).
+  // 2028 is not announced yet and is left out on purpose.
+  "WorkingCalendar": {
+    "Holidays": [
+      "2026-01-01", "2026-01-02",
+      "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20",
+      "2026-04-27", "2026-04-30", "2026-05-01",
+      "2026-08-31", "2026-09-01", "2026-09-02",
+      "2026-11-24",
+      "2027-01-01",
+      "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10",
+      "2027-04-16", "2027-04-30", "2027-05-03",
+      "2027-07-27",
+      "2027-09-02", "2027-09-03",
+      "2027-11-24"
+    ],
+    "MakeUpWorkingDays": ["2026-01-10", "2026-08-22"]
+  }
+}

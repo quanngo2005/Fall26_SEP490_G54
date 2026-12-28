@@ -11,6 +11,8 @@ import { KpiDefinitionService } from '../../core/kpi-definition.service';
 import { HeaderComponent, SidebarComponent } from '../../shared/layout';
 import { RightDrawerComponent } from '../../shared/target/right-drawer/right-drawer.component';
 import { PaceBarComponent } from '../../shared/target/pace-bar/pace-bar.component';
+import { StatusBadgeComponent } from '../../shared/ui/status-badge.component';
+import { salesStatusTone } from '../home/sales-dashboard/sales-dashboard-display';
 import { businessClock } from '../work-board/work-board.utils';
 import { MyTargetsService } from '../../core/my-targets.service';
 import {
@@ -32,6 +34,7 @@ import {
   buildYearViewRows,
   changedYearCell,
   deltaVsPreviousYearPercent,
+  averageAchievedPercent,
   filterProgress,
   groupChips,
   groupKpis,
@@ -69,6 +72,7 @@ const CONFLICT = 409;
     SidebarComponent,
     RightDrawerComponent,
     PaceBarComponent,
+    StatusBadgeComponent,
   ],
   templateUrl: './my-targets.component.html',
   styleUrls: [
@@ -98,6 +102,7 @@ export class MyTargetsComponent extends LocalizedComponent {
   protected readonly me = signal<EmployeeDetail | null>(null);
   protected readonly kpiGroupById = signal<ReadonlyMap<string, string>>(new Map());
 
+  protected readonly statusTone = salesStatusTone;
   protected readonly year = signal(Number(this.today.slice(0, 4)));
   protected readonly view = signal<ViewMode>('list');
   protected readonly listFilter = signal<ListFilter>('ALL');
@@ -108,7 +113,7 @@ export class MyTargetsComponent extends LocalizedComponent {
 
   protected readonly yearRowsLoading = signal(false);
   protected readonly yearRows = signal<readonly YearViewRow[] | null>(null);
-  protected readonly yearCumulativePercent = signal(0);
+  protected readonly yearCumulativePercent = signal<number | null>(null);
   protected readonly yearValueMode = signal<YearValueMode>('ACHIEVED_TARGET');
 
   protected readonly drawer = signal<DrawerState | null>(null);
@@ -273,12 +278,7 @@ export class MyTargetsComponent extends LocalizedComponent {
           this.yearRows.set(
             buildYearViewRows(result.yearTotal.kpis, byQuarter, this.year(), this.today),
           );
-          this.yearCumulativePercent.set(
-            result.yearTotal.kpis.length > 0
-              ? result.yearTotal.kpis.reduce((s, k) => s + k.progress.achievedPercent, 0) /
-                  result.yearTotal.kpis.length
-              : 0,
-          );
+          this.yearCumulativePercent.set(averageAchievedPercent(result.yearTotal.kpis));
           this.yearRowsLoading.set(false);
         },
         error: () => this.yearRowsLoading.set(false),
@@ -409,7 +409,7 @@ export class MyTargetsComponent extends LocalizedComponent {
     if (state?.kind === 'KPI_DETAIL') this.drawer.set({ ...state, tab });
   }
 
-  protected missing(kpi: MyTargetProgressKpi): number {
+  protected missing(kpi: MyTargetProgressKpi): number | null {
     return missingToTarget(kpi.progress);
   }
 
@@ -443,13 +443,13 @@ export class MyTargetsComponent extends LocalizedComponent {
     return changedYearCell(kpi);
   }
 
-  /** VND amounts scale to triệu / tỷ (D15); every other unit keeps the plain grouped number. */
+  /** VND amounts scale to triệu / tỷ (D15); every other unit keeps up to two decimals (CSAT 4,82). */
   protected number(value: number | null, unit?: string): string {
     if (value === null) return '—';
     if (unit?.toUpperCase() === 'VND') {
       return this.i18n.formatBillion(value);
     }
-    return this.i18n.formatNumber(value, 0);
+    return this.i18n.formatNumber(Math.round(value * 100) / 100);
   }
 
   protected percent(value: number | null): string {

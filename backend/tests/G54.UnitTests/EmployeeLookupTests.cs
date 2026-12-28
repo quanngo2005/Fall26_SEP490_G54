@@ -215,7 +215,7 @@ public sealed class EmployeeLookupTests : IDisposable
         FullName = fullName,
         Email = employee.Email,
         Phone = phone,
-        DepartmentId = employee.DepartmentId,
+        // KPI-CALC AD-03: A phone update does not request a transfer.
         JobPositionId = employee.JobPositionId,
         Status = "ACTIVE",
     };

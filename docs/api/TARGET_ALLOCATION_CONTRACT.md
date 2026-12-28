@@ -407,7 +407,7 @@ Rules:
   version, so it is not created twice) and
   422 `TARGET_IMPORT_KPI_INACTIVE` for an unknown or inactive KPI.
 - `history` covers the two years before `year`: targets (branch-year / dept-year rows, not superseded) and VALID actuals
-  by quarter (a team counts for its department; SUM KPIs add up, other KPIs average).
+  by quarter (a team counts for its department; SUM KPIs add up; AVG and RATIO divide by their observation counts, the year from the year totals; other KPIs average). CSAT and the 1-star rate read the ratings, see `SERVICE_RATING_IMPORT_CONTRACT.md` (also for `progress`, the employee plan, the period screen and `/my-targets`).
 
 ## Year plan: months, progress and versions (BM, 13/12/2026)
 
@@ -446,7 +446,7 @@ Extends "Year plan" above. Periods go **YEAR -> QUARTER -> MONTH** (the HALF_YEA
   the dates with today (business time).
 - `months`: month targets under each quarter row (empty values when none). AVG/RATIO months equal the quarter.
 - `progress`: this year's targets and VALID actuals by quarter and month, same rules as `history` (a team counts for its
-  department; SUM adds up, other KPIs average). `history` keeps the 2 previous years, now also by month.
+  department; SUM adds up; AVG and RATIO divide by their observation counts, the year from the year totals; other KPIs average). `history` keeps the 2 previous years, now also by month.
 - `versions`: the published versions of the year, newest first (empty while the plan is a draft).
 
 `GET /target-assignments/year-plans` items add `"versions": [ … same version items … ]`.
@@ -693,7 +693,7 @@ or a saved version, newest first:
 - `department.quarters` are the department quarter rows (AVG/RATIO: each equals the year). `previousValue` /
   `changedAt` are the value of the previous version and the time of the BM's mid-term change, when the row has one.
 - `history` covers the two years before `year` (`historyYears`): the department's / employee's target (year and
-  quarters, not superseded) and VALID actuals by quarter (SUM adds up, other KPIs average).
+  quarters, not superseded) and VALID actuals by quarter (SUM adds up; AVG and RATIO divide by their observation counts, the year from the year totals; other KPIs average).
 - A `null` value means "not entered" (no row).
 
 Writes (`cells`, `quarters`, `DELETE`):
@@ -815,6 +815,7 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
 ```json
 {
   "departmentId": "guid", "departmentName": "…", "year": 2026, "today": "2026-12-08",
+  "closedDays": 48, "workingDays": 66, "closedThrough": "2026-12-07",
   "period": { "code": "Q4", "name": "Quý 4/2026", "startDate": "2026-10-01", "endDate": "2026-12-31", "state": "ENDED | CURRENT | UPCOMING" },
   "children": [{ "code": "M10", "name": "Tháng 10/2026", "startDate": "…", "endDate": "…", "state": "ENDED" }],
   "editable": true, "lockedReason": "null or text",
@@ -822,10 +823,12 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
   "kpis": [{
     "kpiId": "guid", "code": "KPI_ACC_OPEN", "name": "…", "unit": "TK", "aggregationType": "SUM", "direction": "HIGHER_BETTER",
     "groupName": "Kinh doanh", "editable": true,
-    "target": 190, "actual": 150, "expected": 160, "departmentTarget": 190,
+    "target": 190, "actual": 150, "closedActual": 148, "expected": 160, "departmentTarget": 190,
+    "status": "SLOW", "statusReason": null,
     "children": [{ "code": "M10", "target": 60, "actual": 58 }],
     "series": [{ "label": "T10", "target": 60, "actual": 58 }],
-    "employees": [{ "employeeId": "guid", "target": 20, "actual": 15, "expected": 17, "derived": false,
+    "employees": [{ "employeeId": "guid", "target": 20, "actual": 15, "closedActual": 15, "expected": 17,
+                    "status": "SLOW", "statusReason": null, "derived": false,
                     "series": [{ "label": "T10", "target": 6, "actual": 5 }] }]
   }]
 }
@@ -836,9 +839,13 @@ Permission `target:manage` (Dept), `DepartmentAccessGuard`, `ApiResponse` envelo
   A KPI is `editable` when it is SUM, or AVG/RATIO at `YEAR` level only (its quarters and months keep the year value).
 - Targets come from the employee rows of the period (year, quarter under the year, month under the quarter, at any depth
   below the department, e.g. under a team). A quarter without month rows shows months split evenly (`derived: true`).
-- `actual` is the sum (SUM) or average (other KPIs) of the employee's VALID actual progress dated in the period up to
-  today; `expected` is the target scaled by the elapsed share of the period (`target` once ended, 0 before it starts;
-  non-SUM KPIs: the target). `series` is by month for a year or quarter and by week (days 1-7, 8-14, …) for a month.
+- `actual` is the sum (SUM), total value / observation count (AVG), numerator / denominator (RATIO, x100 for `%`) or average (other KPIs) of the employee's VALID actual progress dated in the period up to
+  today; `null` when nothing was recorded, except a confirmed source, where a volume is a real 0. A `BALANCE` is the snapshot of
+  the last closed day, added up over the employees. `closedActual`, `expected`, `status` and `statusReason` (Phase 6) are the shared
+  calculation of `KpiProgressEvaluator`, so they equal `GET /my-targets/{year}/progress` and the sales dashboard: both numbers are at the
+  last closed working day (`closedThrough`, `closedDays` of `workingDays`), and `expected` is `null` when it is unknown or the KPI has no
+  pace. The KPI row is judged against the department's own target, or the employees' total when it has none; a department balance with a
+  missing employee is `UNCLASSIFIED` / `SOURCE_PARTIAL` unless already met. `series` is by month for a year or quarter and by week (days 1-7, 8-14, …) for a month.
 
 `PUT` validation:
 - `reason` is required (400 `VALIDATION_ERROR`); the period must not have ended and must be `OPEN` (409 `PERIOD_LOCKED`);
@@ -1133,7 +1140,7 @@ Response `data`:
 - `changed`/`changedOldValue`/`changedNewValue` come from the structured `TargetChangeLog` (D10): the latest
   non-`PUBLISH` (`ADJUST`/`MANUAL`) entry for that employee + year + KPI's `YEAR` period, if any.
 - `previousYearTarget`/`previousYearActual` mirror the Phase 2/3 fields one tier down: last year's `ACTIVE`
-  employee-year row and the sum of the employee's VALID `ActualProgress` for that KPI over last year's dates.
+  employee-year row and the employee's VALID `ActualProgress` for that KPI over last year's dates, aggregated as `achieved` below.
 - `hasFeedback` is true when the employee has an open proposal (`proposedYear`/`proposedQ1..4` not null) on this
   KPI, regardless of whether the DM has replied yet.
 
@@ -1164,8 +1171,19 @@ DM is out of department scope.
 `period` is `YEAR` (default), `Q1`, `Q2`, `Q3` or `Q4`. For each of the caller's KPIs: `achieved` sums only VALID
 `ActualProgress` (the auto-reconciled pipeline) over the period's dates — it never counts a `WorkTransaction`
 still `IN_REVIEW`. `inReviewCount` is that still-pending count, reported separately so the UI can show it without
-inflating the achieved bar. `expectedPacePercent`/`paceStatus` follow D16: `ACHIEVED` ≥ 100%; `ON_PACE` when
-`achievedPercent - expectedPacePercent >= 0`; `SLOW` when the gap is in `[-10, 0)`; `AT_RISK` when the gap `< -10`.
+inflating the achieved bar. SUM adds the values; AVG is total value / observation count; RATIO is numerator / denominator (x100 when
+the unit is `%`), both rounded to 2 decimals; NO_AGGREGATION is the latest reading; BALANCE is the closing balance. `achieved` and `achievedPercent` are
+the latest total and are `null` when there is no data (never `0`).
+
+Phase 6 (23/12/2026, replaces the D16 pace marks): `paceStatus` and `statusReason` are those of the sales dashboard
+(`MY_DASHBOARD_SALES_CONTRACT.md`, `KpiRiskClassifier`), taken at the last closed working day: `MET`, `ON_TRACK`, `SLOW`, `AT_RISK`,
+`NOT_MET`, `NOT_STARTED`, `NO_TARGET`, `NO_DATA`, `UNCLASSIFIED`. For a `SUM` KPI the expected value is the sum of the employee's month
+targets that are over plus the closed share of the current month; a needed month without a target makes it unknown (`NO_PLAN`).
+`expectedPacePercent` = expected value / target × 100 for `SUM`, else `null`. `adherenceRate` = closed Actual / expected value × 100, or the
+growth adherence of a balance, whose opening plan is the target of the month before the period; the target of a balance is the one of
+the viewed period, or the year target when that period has none (thresholds follow the same rule). A volume without a target for the
+period answers `target` 0 and `NO_TARGET`.
+`sourceCompleteThrough` and the reasons `SOURCE_UNKNOWN` / `SOURCE_LATE` follow "Source completeness" of the same contract.
 Response `data`:
 
 ```json
@@ -1177,7 +1195,8 @@ Response `data`:
       "kpiId": "guid", "kpiCode": "KPI_ACC_OPEN", "kpiName": "Số tài khoản mở mới", "unit": "TK",
       "progress": {
         "target": 25, "achieved": 18, "inReviewCount": 3,
-        "achievedPercent": 72, "expectedPacePercent": 65, "paceStatus": "ON_PACE"
+        "achievedPercent": 72, "expectedPacePercent": 65, "paceStatus": "ON_TRACK",
+        "adherenceRate": 110.77, "statusReason": null, "sourceCompleteThrough": "2027-01-15"
       }
     }
   ]

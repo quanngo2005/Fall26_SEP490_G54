@@ -160,6 +160,9 @@ Any other transition (including `DRAFT -> ACTIVE`, which used to be allowed) is 
 status again is a no-op (200). Sending for approval records the caller as the maker (`submittedBy`, not returned) and clears
 `rejectReason`. A `PENDING_APPROVAL` KPI cannot be edited (`PUT`: 409 `CONFLICT`); a `REJECTED` one can be edited and resubmitted.
 
+An `INACTIVE` or `ARCHIVED` KPI still counts in the scores and weights of every period that ends on or before its last period
+(`effectiveTo`). Set `effectiveTo` before deactivating a KPI that past profiles score: without it the KPI leaves every period at once.
+
 `PATCH /{id}/status` (`PENDING_APPROVAL`) moves a `DRAFT` or `REJECTED` KPI to `PENDING_APPROVAL`; `POST /submit-batch` (`{ "ids": [...] }`, 1..100 unique IDs) submits multiple `DRAFT`/`REJECTED` KPIs in a single transaction, skips invalid/missing IDs into `failed` rather than rolling back valid ones, records `submittedBy` and `AuditLog` entries, and sends one summary notification to active Branch Managers when at least one KPI succeeds.
 
 `POST /{id}/approve` moves a `PENDING_APPROVAL` KPI to `ACTIVE`; `POST /{id}/reject` moves it to `REJECTED` and

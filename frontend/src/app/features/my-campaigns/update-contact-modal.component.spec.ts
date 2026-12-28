@@ -15,12 +15,14 @@ const customer: CampaignCustomer = {
   assigneeEmployeeId: 'e1',
   assigneeEmployeeName: 'Đỗ Minh Khang',
   contactStatus: 'CALLED',
-  resultText: 'Không nghe máy 2 lần',
+  callAnswered: false,
   missedCallCount: 2,
   appointmentAt: null,
   metAt: null,
   closedWorkTypeId: null,
   closedWorkTypeName: null,
+  lostReason: null,
+  lostNote: null,
   workId: 'w1',
   workStatus: 'IN_PROGRESS',
   updatedAt: '2026-11-23T10:00:00Z',
@@ -45,10 +47,8 @@ describe('UpdateContactModalComponent', () => {
     root = fixture.nativeElement;
   };
 
-  const chooseStatus = (value: string) => {
-    const select = root.querySelector<HTMLSelectElement>('#contact-status')!;
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+  const choose = (value: string) => {
+    root.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click();
     fixture.detectChanges();
   };
 
@@ -106,13 +106,15 @@ describe('UpdateContactModalComponent', () => {
       metAt: null,
       transactionCodes: null,
       note: null,
+      lostReason: null,
+      customerCif: null,
     });
     expect(saved.length).toBe(1);
   });
 
   it('requires a date and time for a meeting', async () => {
     await open();
-    chooseStatus('APPOINTMENT_SET');
+    choose('APPOINTMENT_SET');
 
     save();
 
@@ -123,8 +125,8 @@ describe('UpdateContactModalComponent', () => {
 
   it('asks for transaction codes, then confirms before closing', async () => {
     await open();
-    chooseStatus('CLOSED');
-    expect(root.textContent).toContain('không thể sửa lại');
+    choose('CLOSED');
+    expect(root.textContent).toContain('Không sửa lại được sau khi lưu');
 
     save();
     expect(api.updateContact).not.toHaveBeenCalled();
@@ -143,12 +145,61 @@ describe('UpdateContactModalComponent', () => {
       metAt: null,
       transactionCodes: ['TX-1', 'TX-2'],
       note: null,
+      lostReason: null,
+      customerCif: null,
     });
+  });
+
+  it('asks for the CIF before closing a customer that has none', async () => {
+    await open({ ...customer, customerCif: null });
+    expect(root.querySelector('.customer-card')?.textContent).toContain('Chưa có CIF');
+    expect(root.querySelector('#contact-cif')).toBeNull();
+
+    choose('CLOSED');
+    await type('#contact-codes', 'TX-1');
+    save();
+    expect(root.querySelector('.field-error')?.textContent).toContain('Nhập CIF của khách');
+
+    await type('#contact-cif', ' 0099 ');
+    save();
+    save();
+    const payload = api.updateContact.calls.mostRecent().args[2];
+    expect([payload.status, payload.customerCif]).toEqual(['CLOSED', '0099']);
+  });
+
+  it('points at the CIF field when the CIF is already in the campaign', async () => {
+    api.updateContact.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { success: false, errorCode: 'CAMPAIGN_CUSTOMER_CIF_TAKEN' },
+          }),
+      ),
+    );
+    await open({ ...customer, customerCif: null });
+    choose('CLOSED');
+    await type('#contact-codes', 'TX-1');
+    await type('#contact-cif', '0012345');
+    save();
+    save();
+
+    expect(root.querySelector('.field-error')?.textContent).toContain('CIF 0012345 đã có');
+    expect(root.querySelector('.notice.is-error')).toBeNull();
+    await type('#contact-cif', '0012346');
+    expect(root.querySelector('.field-error')).toBeNull();
+  });
+
+  it('does not ask for a CIF when the customer has one', async () => {
+    await open();
+    choose('CLOSED');
+
+    expect(root.querySelector('#contact-cif')).toBeNull();
   });
 
   it('rejects more than ten transaction codes', async () => {
     await open();
-    chooseStatus('CLOSED');
+    choose('CLOSED');
 
     await type('#contact-codes', Array.from({ length: 11 }, (_, i) => `TX-${i}`).join(' '));
     save();
@@ -168,7 +219,7 @@ describe('UpdateContactModalComponent', () => {
       ),
     );
     await open();
-    chooseStatus('CLOSED');
+    choose('CLOSED');
     await type('#contact-codes', 'TX-1');
     save();
     save();
@@ -176,5 +227,68 @@ describe('UpdateContactModalComponent', () => {
     expect(root.querySelector('.notice.is-error')?.textContent).toContain('đã được dùng');
     expect(saved.length).toBe(0);
     expect(root.querySelector('#contact-codes')).not.toBeNull();
+  });
+
+  it('asks for a reason, then confirms before marking a customer unsuccessful', async () => {
+    await open();
+    choose('LOST');
+    save();
+    expect(root.querySelector('.field-error')?.textContent).toContain('Chọn một lý do.');
+
+    choose('REFUSED');
+    await type('#contact-note', ' Đang dùng ngân hàng khác ');
+    save();
+    expect(api.updateContact).not.toHaveBeenCalled();
+    expect(root.querySelector('h2')?.textContent).toContain('không thành công?');
+    expect(root.textContent).toContain('việc của khách này sẽ bị hủy');
+    expect(root.textContent).toContain('Từ chối');
+
+    save();
+    expect(api.updateContact).toHaveBeenCalledWith('c1', 'k1', {
+      status: 'LOST',
+      callAnswered: null,
+      appointmentAt: null,
+      metAt: null,
+      transactionCodes: null,
+      note: 'Đang dùng ngân hàng khác',
+      lostReason: 'REFUSED',
+      customerCif: null,
+    });
+    expect(saved.length).toBe(1);
+  });
+
+  it('requires a note when the reason is Other', async () => {
+    await open();
+    choose('LOST');
+    choose('OTHER');
+
+    save();
+
+    expect(root.querySelector('.field-error')?.textContent).toContain('Ghi rõ lý do');
+    expect(root.querySelector('h2')?.textContent).not.toContain('không thành công?');
+  });
+
+  it('only offers to reload when someone else already recorded a final result', async () => {
+    api.updateContact.and.returnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { success: false, errorCode: 'CAMPAIGN_CUSTOMER_CLOSED' },
+          }),
+      ),
+    );
+    await open();
+    let stale = 0;
+    fixture.componentInstance.stale.subscribe(() => stale++);
+    choose('LOST');
+    choose('REFUSED');
+    save();
+    save();
+
+    expect(root.querySelector('.notice.is-error')?.textContent).toContain('chưa được lưu');
+    expect(root.querySelectorAll('.modal-footer button').length).toBe(1);
+    save();
+    expect(stale).toBe(1);
   });
 });

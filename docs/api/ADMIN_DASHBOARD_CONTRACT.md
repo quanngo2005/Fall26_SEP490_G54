@@ -54,7 +54,7 @@ Standard `ApiResponse<AdminDashboardDto>` envelope (camelCase JSON).
         {
           "branchId": "5eed0000-0000-0000-0001-000000000001",
           "branchCode": "CN-HN",
-          "branchName": "Chi nhánh Phố Cổ",
+          "branchName": "Chi nhánh Hà Nội",
           "activeCount": 34,
           "lockedCount": 0
         },

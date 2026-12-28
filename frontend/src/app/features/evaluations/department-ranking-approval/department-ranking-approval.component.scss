@@ -157,3 +157,21 @@
     transform: rotate(360deg);
   }
 }
+
+.auto-lock-text {
+  align-self: center;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+}
+
+.blocker-title {
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+.blocker-dept {
+  margin: 8px 0 2px;
+  font-weight: 600;
+  font-size: 12.5px;
+}

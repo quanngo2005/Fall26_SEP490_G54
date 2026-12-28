@@ -1,89 +1,140 @@
 @let wt = workType();
 @let t = localization.workTypes;
-<div
-  animate.leave="g54-leave-fade"
-  class="ui-drawer-backdrop"
-  aria-hidden="true"
-  (click)="closeDrawer.emit()"
-></div>
-<aside
-  animate.leave="g54-leave-drawer"
-  class="ui-drawer"
-  role="dialog"
-  aria-modal="true"
-  [attr.aria-label]="t.drawerTitle"
->
-  <header class="ui-drawer-head">
-    <div class="drawer-title-wrap">
-      <div class="drawer-badges">
+<aside animate.leave="g54-leave-drawer" class="drawer" [attr.aria-label]="t.drawerTitle">
+  <header class="drawer-header">
+    <div class="drawer-heading">
+      <div class="drawer-meta-row">
+        <button
+          type="button"
+          class="drawer-code copy-btn"
+          [title]="copiedField() === 'code' ? t.copied : t.copyCode"
+          [attr.aria-label]="t.copyCode + ': ' + wt.code"
+          (click)="copyValue('code', wt.code)"
+        >
+          <span>{{wt.code}}</span>
+          @if (copiedField() === 'code') {
+            <span class="copied-tag" aria-hidden="true">✓</span>
+          }
+        </button>
         <app-status-badge [tone]="statusTone(wt.status)">
           {{statusLabel(wt.status)}}
         </app-status-badge>
       </div>
-      <h2>
-        <span class="col-mono">{{wt.code}}</span> · {{wt.name}}
-      </h2>
+      <h2>{{wt.name}}</h2>
     </div>
-    <button
-      type="button"
-      class="ui-drawer-close"
-      [attr.aria-label]="localization.common.close"
-      (click)="closeDrawer.emit()"
-    >
-      ×
-    </button>
+    <div class="header-actions">
+      @if (hasPrev() || hasNext()) {
+        @if (currentIndex() > 0 && totalItems() > 0) {
+          <span class="nav-counter">{{currentIndex()}}/{{totalItems()}}</span>
+        }
+        <div class="nav-group">
+          <button
+            type="button"
+            class="icon-btn"
+            [disabled]="!hasPrev()"
+            [attr.aria-label]="t.prevItem"
+            [title]="t.prevItem"
+            (click)="prevRequested.emit()"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            [disabled]="!hasNext()"
+            [attr.aria-label]="t.nextItem"
+            [title]="t.nextItem"
+            (click)="nextRequested.emit()"
+          >
+            ›
+          </button>
+        </div>
+        <span class="header-divider" aria-hidden="true"></span>
+      }
+      <button
+        type="button"
+        class="icon-btn close-button"
+        [attr.aria-label]="localization.common.close"
+        (click)="closeDrawer.emit()"
+      >
+        ×
+      </button>
+    </div>
   </header>
 
-  <div class="ui-drawer-body">
-    <section>
-      <h3 class="ui-section-title drawer-section-title">{{t.sectionGeneral}}</h3>
-      <dl class="ui-info-grid">
-        <div>
+  <div class="drawer-body">
+    <section class="drawer-section">
+      <h3>{{t.sectionGeneral}}</h3>
+      <dl class="info-grid">
+        <div class="summary-tile">
           <dt>{{t.productCode}}</dt>
           <dd [title]="wt.productCode ? '' : t.noProductCodeTooltip">
             @if (wt.productCode) {
-              <span class="col-mono">{{wt.productCode}}</span>
+              <button
+                type="button"
+                class="tile-mono copy-inline"
+                [title]="copiedField() === 'product' ? t.copied : t.copyCode"
+                [attr.aria-label]="t.copyCode + ': ' + wt.productCode"
+                (click)="copyValue('product', wt.productCode)"
+              >
+                <span>{{wt.productCode}}</span>
+                @if (copiedField() === 'product') {
+                  <span class="copied-tag" aria-hidden="true">✓</span>
+                }
+              </button>
             } @else {
               <span class="muted-val">{{t.noProductCode}}</span>
             }
           </dd>
         </div>
-        <div>
+        <div class="summary-tile">
           <dt>{{t.usageOpen}}</dt>
-          <dd class="num">{{usage()?.open ?? t.notAvailable}}</dd>
+          <dd class="tile-number" [class.is-zero]="usage()?.open === 0">
+            {{usage()?.open ?? t.notAvailable}}
+          </dd>
         </div>
       </dl>
       @if (wt.description) {
         <p class="description">{{wt.description}}</p>
       }
+      <p class="history-line">{{updatedAtText()}}</p>
     </section>
 
-    <section>
-      <h3 class="ui-section-title drawer-section-title">
-        {{t.sectionKpis}} ({{wt.kpis.length}})
-      </h3>
-      <p class="muted">{{t.multiplierHint}}</p>
+    <section class="drawer-section">
+      <div class="section-head">
+        <h3>{{t.sectionKpis}} ({{wt.kpis.length}})</h3>
+        @if (canManage() && wt.productCode && hasEligibleKpis() && !multiplierOpen()) {
+          <button type="button" class="link-action" (click)="multiplierOpen.set(true)">
+            {{localization.workTypeMultiplier.openHistory}}
+          </button>
+        }
+      </div>
       @for (kpi of wt.kpis; track kpi.kpiDefinitionId + '|' + kpi.effectiveFrom) {
-        <div class="kpi-card">
-          <div>
-            <strong>{{kpi.kpiCode}}</strong> · {{kpi.kpiName}}
-            @if (kpi.isRequired) {
-              <span class="required-tag">{{t.kpiRequired}}</span>
-            }
+        <div class="kpi-card" [class.is-expired]="isKpiExpired(kpi.effectiveTo)">
+          <div class="kpi-top">
+            <span class="kpi-code">{{kpi.kpiCode}}</span>
+            <div class="kpi-tags">
+              @if (kpi.isRequired) {
+                <span class="required-tag">{{t.kpiRequired}}</span>
+              }
+              @if (isKpiExpired(kpi.effectiveTo)) {
+                <span class="expired-tag">{{t.kpiExpired}}</span>
+              }
+            </div>
           </div>
-          <p class="kpi-meta num">
-            {{t.kpiMultiplier}} ×{{formatMultiplier(kpi.multiplier)}} ·
-            {{i18n.formatDate(kpi.effectiveFrom, 'DD/MM/YYYY')}} –
-            {{kpi.effectiveTo ? i18n.formatDate(kpi.effectiveTo, 'DD/MM/YYYY') : t.noEndDate}}
+          <p class="kpi-name">{{kpi.kpiName}}</p>
+          <p class="kpi-meta">
+            <span class="kpi-mult-pill" [class.is-boosted]="kpi.multiplier !== 1"
+              >{{t.kpiMultiplier}} ×{{formatMultiplier(kpi.multiplier)}}</span
+            >
+            <span>
+              {{i18n.formatDate(kpi.effectiveFrom, 'DD/MM/YYYY')}} –
+              {{kpi.effectiveTo ? i18n.formatDate(kpi.effectiveTo, 'DD/MM/YYYY') : t.noEndDate}}
+            </span>
           </p>
         </div>
       } @empty {
         <p class="muted">{{t.noKpiMapped}}</p>
-      }
-      @if (canManage() || canApprove()) {
-        <button type="button" class="button button-secondary" (click)="multiplierOpen.set(true)">
-          {{localization.workTypeMultiplier.openHistory}}
-        </button>
       }
       @if (multiplierOpen()) {
         <app-work-type-multiplier-panel
@@ -95,22 +146,28 @@
       }
     </section>
 
-    <section>
-      <h3 class="ui-section-title drawer-section-title">{{t.position}}</h3>
+    <section class="drawer-section">
+      <h3>{{t.colPosition}} ({{assignedPositions().length}})</h3>
       @if (assignedPositions().length > 0) {
         <div class="position-chips">
           @for (pos of assignedPositions(); track pos) {
-            <span class="ui-chip">{{pos}}</span>
+            <span class="position-chip">{{pos}}</span>
           }
         </div>
       } @else {
-        <span class="ui-chip unassigned-chip">{{t.unassignedBadge}}</span>
+        <div class="unassigned-row">
+          <span class="unassigned-tag">⚠ {{t.unassignedBadge}}</span>
+          @if (canManage()) {
+            <button type="button" class="link-action" [disabled]="!usage()" (click)="requestEdit()">
+              {{t.assignNow}}
+            </button>
+          }
+        </div>
       }
     </section>
 
-    <section>
-      <h3 class="ui-section-title drawer-section-title">{{t.sectionHistory}}</h3>
-      <p class="history-line num">{{createdAtText()}}</p>
+    <section class="drawer-section">
+      <app-work-type-open-works-section [workTypeId]="wt.id" [openCount]="usage()?.open ?? null" />
     </section>
 
     @if (actionFailed()) {
@@ -119,7 +176,7 @@
   </div>
 
   @if (canManage()) {
-    <footer class="ui-drawer-foot">
+    <footer class="drawer-footer">
       <button
         type="button"
         class="button danger-button"

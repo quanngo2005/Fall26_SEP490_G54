@@ -156,6 +156,69 @@ public sealed partial class TargetSetupServiceTests
         Assert.Equal(600m, (await f.Db.TargetAssignments.AsNoTracking().SingleAsync(t => t.Id == deptYear.Id)).TargetValue);
     }
 
+    [Theory]
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, false, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, false, false)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false, false)]
+    [InlineData(PeriodType.Year, PeriodStatus.Open, true, false)]
+    [InlineData(PeriodType.Month, PeriodStatus.Locked, false, true)]
+    [InlineData(PeriodType.Month, PeriodStatus.Closed, false, true)]
+    [InlineData(PeriodType.Quarter, PeriodStatus.Locked, false, true)]
+    [InlineData(PeriodType.Year, PeriodStatus.Open, true, true)]
+    public async Task ApplyOrConfirm_PeriodLockedAfterEdit_RejectsWholeVersion(
+        PeriodType type, PeriodStatus status, bool hardLocked, bool confirm)
+    {
+        var f = await CreateAsync();
+        var (year, deptA, deptB) = await PublishedPlanAsync(f, storeVersionOne: true);
+        (await f.Db.Departments.SingleAsync(d => d.Id == f.BranchId)).Code = "CN-HN";
+        var otherBranch = new Department { Code = "CN-HL", Name = "CN-HL", LevelType = DepartmentLevelType.Branch };
+        f.Db.Departments.Add(otherBranch);
+        var december = await f.Db.EvaluationPeriods.SingleAsync(p => p.PeriodType == PeriodType.Month && p.StartDate == new DateOnly(year, 12, 1));
+        f.Db.TargetAssignments.Add(new TargetAssignment
+        {
+            DepartmentId = otherBranch.Id,
+            EvaluationPeriodId = december.Id,
+            KpiDefinitionId = f.NonRatioKpiId,
+            TargetValue = 99m,
+            Version = 1,
+            Status = TargetAssignmentStatus.Active,
+            EffectiveFrom = december.StartDate,
+        });
+        await f.Db.SaveChangesAsync();
+        var employee = confirm ? await EmployeeTargetAsync(f, deptA, [100m, 150m, 150m, 200m]) : Guid.Empty;
+        var versions = Versions(f);
+        var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "V2"), f.UserId, CancellationToken.None);
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
+        [
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "MONTH", 12, 50m),
+            new TargetPlanVersionCellInput(f.NonRatioKpiId, deptB, "MONTH", 11, 45m),
+        ]), f.UserId, CancellationToken.None);
+        var request = new ApplyTargetPlanVersionRequest("Điều chỉnh");
+        if (confirm)
+        {
+            await versions.ApplyAsync(draft.Id, request, f.UserId, CancellationToken.None);
+        }
+
+        var date = new DateOnly(year, 12, 1);
+        var period = await f.Db.EvaluationPeriods.SingleAsync(p => p.PeriodType == type && p.StartDate <= date && p.EndDate >= date);
+        period.Status = status;
+        period.HardLockedThrough = hardLocked ? date : null;
+        await f.Db.SaveChangesAsync();
+        var before = await f.Db.TargetAssignments.OrderBy(t => t.Id).Select(t => new { t.Id, t.TargetValue }).ToListAsync();
+
+        var error = await Assert.ThrowsAsync<ConflictException>(() => confirm
+            ? (Task)versions.ConfirmRevisionAsync(new ConfirmEmployeeRevisionRequest(deptA, draft.Id,
+                [new EmployeeRevisionRowInput(f.NonRatioKpiId, employee, [180m])]), f.UserId, CancellationToken.None)
+            : versions.ApplyAsync(draft.Id, request, f.UserId, CancellationToken.None));
+
+        Assert.Equal(hardLocked ? ErrorCodes.MonthHardLocked : ErrorCodes.PeriodLocked, error.ErrorCode);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(before, await f.Db.TargetAssignments.OrderBy(t => t.Id).Select(t => new { t.Id, t.TargetValue }).ToListAsync());
+        Assert.Equal(confirm ? "PENDING_DM" : "DRAFT", await f.Db.TargetPlanVersions.Where(v => v.Id == draft.Id).Select(v => v.Status).SingleAsync());
+        Assert.Equal("APPLIED", await f.Db.TargetPlanVersions.Where(v => v.Number == 1).Select(v => v.Status).SingleAsync());
+        Assert.Empty(await f.Db.TargetPlanVersionEmployeeLines.ToListAsync());
+    }
+
     [Fact]
     public async Task Revision_EachManagerResplits_TheLastConfirmationWritesBranchDepartmentsAndEmployees()
     {
@@ -393,8 +456,10 @@ public sealed partial class TargetSetupServiceTests
         Assert.Equal("DRAFT", next.Status);
     }
 
-    [Fact]
-    public async Task Revision_QuarterWithMonths_KeepsTheClosedMonthAndMovesTheRestOverTheOpenOnes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revision_QuarterWithMonths_KeepsTheClosedMonthAndMovesTheRestOverTheOpenOnes(bool hardLocked)
     {
         var f = await CreateAsync();
         var (year, deptA, _) = await PublishedPlanAsync(f, storeVersionOne: true);
@@ -431,12 +496,28 @@ public sealed partial class TargetSetupServiceTests
             EffectiveFrom = m.StartDate,
         }));
         await f.Db.SaveChangesAsync();
-        await LockMonthsAsync(f, year, 10);
+        if (!hardLocked)
+        {
+            await LockMonthsAsync(f, year, 10);
+        }
+
         var versions = Versions(f);
         var draft = await versions.CreateAsync(new CreateTargetPlanVersionRequest(f.BranchId, year, "Giảm Q4"), f.UserId, CancellationToken.None);
-        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(
-            [new TargetPlanVersionCellInput(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)]), f.UserId, CancellationToken.None);
+        var edits = hardLocked
+            ? new TargetPlanVersionCellInput[]
+            {
+                new(f.NonRatioKpiId, deptA, "MONTH", 11, 60m),
+                new(f.NonRatioKpiId, deptA, "MONTH", 12, 60m),
+            }
+            : [new(f.NonRatioKpiId, deptA, "QUARTER", 4, 180m)];
+        await versions.SaveCellsAsync(draft.Id, new SaveTargetPlanVersionCellsRequest(edits), f.UserId, CancellationToken.None);
         await versions.ApplyAsync(draft.Id, new ApplyTargetPlanVersionRequest("Giảm"), f.UserId, CancellationToken.None);
+        if (hardLocked)
+        {
+            var quarter = await f.Db.EvaluationPeriods.SingleAsync(p => p.Id == q4.EvaluationPeriodId);
+            quarter.HardLockedThrough = new DateOnly(year, 10, 1);
+            await f.Db.SaveChangesAsync();
+        }
 
         // the suggestion keeps A's locked October (70) and shares only the open part
         var employees = (await versions.GetRevisionAsync(deptA, year, f.UserId, CancellationToken.None))!.Kpis.Single().Employees;

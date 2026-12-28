@@ -1,23 +1,3 @@
-.quota-actions {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-
-  .quota-save-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .quota-locked-hint {
-    font-size: 0.8125rem;
-    color: var(--color-text-secondary, #64748b);
-    font-style: italic;
-  }
-}
-
 .staff-name.staff-link {
   background: none;
   border: none;
@@ -228,18 +208,6 @@
     background: #fef2f2;
     border: 1px solid #fecaca;
     color: #b91c1c;
-    font-size: 12.5px;
-  }
-
-  .lock-warning-banner {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 6px;
-    background: #fffbeb;
-    border: 1px solid #fde68a;
-    color: #92400e;
     font-size: 12.5px;
   }
 }

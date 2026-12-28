@@ -1,0 +1,141 @@
+.open-works-section {
+  min-width: 0;
+
+  h3 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+}
+
+.ow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.open-work-card {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ow-code {
+  padding: 1px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  font:
+    600 11.5px/16px 'Nunito Sans',
+    Consolas,
+    monospace;
+}
+
+.ow-title {
+  margin: 6px 0 0;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ow-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.ow-assignee {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ow-due {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+
+  &.is-overdue {
+    color: #b91c1c;
+    font-weight: 600;
+  }
+}
+
+.ow-muted {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.ow-error,
+.ow-error-inline {
+  margin: 0;
+  color: #dc2626;
+  font-size: 12.5px;
+}
+
+.ow-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ow-error-inline {
+  margin-top: 8px;
+}
+
+.ow-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #0284c7;
+  font:
+    600 12.5px/16px 'Nunito Sans',
+    sans-serif;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.ow-more-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #334155;
+  font:
+    600 12.5px/18px 'Nunito Sans',
+    sans-serif;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}

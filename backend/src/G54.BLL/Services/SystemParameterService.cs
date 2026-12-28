@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.SystemParameter;
@@ -101,6 +102,16 @@ public sealed class SystemParameterService(
                 parsed.Add(definition.Key, formattedText);
             }
         }
+
+        var onTrack = PercentAfterUpdate("personalOnTrackPercent", store.Current.PersonalOnTrackPercent);
+        var slow = PercentAfterUpdate("personalSlowPercent", store.Current.PersonalSlowPercent);
+        if (slow > onTrack)
+        {
+            errors.Add("Ngưỡng chậm tiến độ không được lớn hơn ngưỡng đúng tiến độ.");
+        }
+
+        decimal PercentAfterUpdate(string key, decimal current) =>
+            parsed.TryGetValue(key, out var text) ? decimal.Parse(text, CultureInfo.InvariantCulture) : current;
 
         if (errors.Count > 0)
         {

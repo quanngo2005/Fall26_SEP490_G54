@@ -36,7 +36,11 @@ public sealed record RiskEventDto(
     DateTimeOffset OccurredAt,
     DateTimeOffset? ResolvedAt,
     DateTimeOffset UpdatedAt,
-    Guid? ContributionId);
+    Guid? ContributionId,
+    DateTimeOffset? ConfirmedAt = null,
+    Guid? ConfirmedBy = null,
+    decimal? ConfirmedPenalty = null,
+    string? PenaltySource = null);
 
 /// <summary>Result of confirming a risk event.</summary>
 public sealed record RiskEventConfirmationDto(

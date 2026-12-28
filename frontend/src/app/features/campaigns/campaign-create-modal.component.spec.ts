@@ -3,11 +3,26 @@ import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { CampaignDetail } from '../../core/campaign.models';
 import { CampaignService } from '../../core/campaign.service';
-import { EmployeeDetail } from '../../core/employee.models';
 import { EmployeeService } from '../../core/employee.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { WorkTypeService } from '../../core/work-type.service';
 import { CampaignCreateModalComponent } from './campaign-create-modal.component';
+
+const person = (id: string, fullName: string) => ({
+  id,
+  employeeCode: `NV-${id}`,
+  fullName,
+  departmentName: 'KHCN',
+});
+
+const kpi = (kpiName: string, unit: string, aggregationType = 'SUM') => ({
+  kpiName,
+  unit,
+  aggregationType,
+  isRequired: true,
+  effectiveFrom: '2026-01-01',
+  effectiveTo: null,
+});
 
 const employee = {
   id: 'e1',
@@ -16,18 +31,38 @@ const employee = {
   departmentName: 'KHCN',
 };
 
+const plan = {
+  id: 'c 1',
+  code: 'CMP-1',
+  name: 'Tiền gửi quý 1',
+  description: null,
+  startDate: '2027-01-05',
+  endDate: '2027-03-31',
+  businessObjective: { id: 'o1', code: 'OBJ-1', name: 'Tăng trưởng', description: null },
+  workTypes: [{ workTypeId: 'w3' }],
+  participants: [{ employeeId: 'e7', fullName: 'Trần Văn Nam' }],
+  targetUnit: 'VND',
+  targetValue: 4_512_345_678,
+} as unknown as CampaignDetail;
+
 describe('CampaignCreateModalComponent', () => {
   const campaigns = {
     objectives: jasmine.createSpy('objectives'),
     create: jasmine.createSpy('create'),
+    update: jasmine.createSpy('update'),
   };
-  const employees = { list: jasmine.createSpy('list') };
+  const employees = {
+    list: jasmine.createSpy('list'),
+    departments: jasmine.createSpy('departments'),
+  };
   const workTypes = { list: jasmine.createSpy('list') };
 
-  const open = async () => {
+  const open = async (plan: CampaignDetail | null = null) => {
     const fixture = TestBed.createComponent(CampaignCreateModalComponent);
+    fixture.componentRef.setInput('campaign', plan);
     fixture.detectChanges();
     await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 260));
     fixture.detectChanges();
     return fixture;
   };
@@ -48,15 +83,22 @@ describe('CampaignCreateModalComponent', () => {
 
   const fillValidForm = async (fixture: Awaited<ReturnType<typeof open>>) => {
     const root: HTMLElement = fixture.nativeElement;
-    await type(fixture, '#campaign-code', 'CMP-2026-10');
     await type(fixture, '#campaign-name', 'Kế hoạch mới');
     await type(fixture, '#campaign-objective', 'o1');
     await type(fixture, '#campaign-start', '2026-11-01');
     await type(fixture, '#campaign-end', '2026-12-31');
     root.querySelector<HTMLInputElement>('.check-row input')!.click();
-    fixture.componentInstance['addParticipant'](employee as EmployeeDetail);
+    fixture.detectChanges();
+    people(root)[0].click();
     fixture.detectChanges();
   };
+
+  /** The checkboxes of the shown employees, without "select all". */
+  const people = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLInputElement>('.check-list input[type="checkbox"]'));
+
+  const chips = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('.chip-text')).map((chip) => chip.textContent);
 
   const submit = (fixture: Awaited<ReturnType<typeof open>>) => {
     (fixture.nativeElement as HTMLElement)
@@ -66,24 +108,57 @@ describe('CampaignCreateModalComponent', () => {
   };
 
   beforeEach(async () => {
-    [campaigns.objectives, campaigns.create, employees.list, workTypes.list].forEach((spy) =>
-      spy.calls.reset(),
-    );
+    [
+      campaigns.objectives,
+      campaigns.create,
+      campaigns.update,
+      employees.list,
+      employees.departments,
+      workTypes.list,
+    ].forEach((spy) => spy.calls.reset());
     campaigns.objectives.and.returnValue(
       of([{ id: 'o1', code: 'OBJ-1', name: 'Tăng trưởng', description: null }]),
     );
     workTypes.list.and.returnValue(
       of({
         items: [
-          { id: 'w1', code: 'WT-S01', name: 'Bán thẻ', status: 'ACTIVE' },
-          { id: 'w2', code: 'WT-OLD', name: 'Đã ngừng', status: 'INACTIVE' },
+          {
+            id: 'w1',
+            code: 'WT-S01',
+            name: 'Mở tài khoản',
+            status: 'ACTIVE',
+            kpis: [kpi('Tài khoản mới', 'TK')],
+          },
+          {
+            id: 'w3',
+            code: 'WT-S03',
+            name: 'Tiền gửi',
+            status: 'ACTIVE',
+            kpis: [kpi('Tiền gửi mới', 'VND')],
+          },
+          {
+            id: 'w4',
+            code: 'WT-S04',
+            name: 'Chăm sóc',
+            status: 'ACTIVE',
+            kpis: [kpi('Tỷ lệ', '%', 'AVG')],
+          },
+          { id: 'w2', code: 'WT-OLD', name: 'Đã ngừng', status: 'INACTIVE', kpis: [] },
         ],
         totalCount: 2,
         page: 1,
         pageSize: 100,
       }),
     );
-    employees.list.and.returnValue(of({ items: [employee], totalCount: 1, page: 1, pageSize: 8 }));
+    employees.list.and.returnValue(
+      of({ items: [employee], totalCount: 1, page: 1, pageSize: 100 }),
+    );
+    employees.departments.and.returnValue(
+      of([
+        { id: 'd1', code: 'KHCN', name: 'Phòng Khách hàng cá nhân', levelType: 2 },
+        { id: 'd2', code: 'CB', name: 'PGD Cửa Bắc', levelType: 2 },
+      ]),
+    );
     await TestBed.configureTestingModule({
       imports: [CampaignCreateModalComponent],
       providers: [
@@ -100,9 +175,11 @@ describe('CampaignCreateModalComponent', () => {
     const root: HTMLElement = fixture.nativeElement;
 
     expect(root.querySelectorAll('#campaign-objective option').length).toBe(2);
-    expect(root.querySelectorAll('.check-row').length).toBe(1);
-    expect(root.textContent).toContain('WT-S01');
-    expect(root.textContent).not.toContain('WT-OLD');
+    expect(root.querySelector('#campaign-objective')?.textContent).not.toContain('OBJ-1');
+    expect(root.querySelectorAll('input[type="radio"]').length).toBe(3);
+    expect(root.textContent).toContain('Tính theo tài khoản');
+    expect(root.textContent).toContain('Chưa có KPI cộng dồn');
+    expect(root.textContent).not.toContain('Đã ngừng');
   });
 
   it('does not call the API for an incomplete form and says why', async () => {
@@ -126,45 +203,170 @@ describe('CampaignCreateModalComponent', () => {
     expect(campaigns.create).not.toHaveBeenCalled();
   });
 
-  it('creates the plan with the chosen work types and participants and emits its id', async () => {
+  it('creates the plan with the chosen work types and participants and emits it', async () => {
     campaigns.create.and.returnValue(of({ id: 'c9' } as CampaignDetail));
     const fixture = await open();
     const created = jasmine.createSpy('created');
     fixture.componentInstance.created.subscribe(created);
     await fillValidForm(fixture);
+    await type(fixture, '#campaign-target', '60');
 
     submit(fixture);
 
     expect(campaigns.create).toHaveBeenCalledWith({
       businessObjectiveId: 'o1',
-      code: 'CMP-2026-10',
       name: 'Kế hoạch mới',
       description: null,
       startDate: '2026-11-01',
       endDate: '2026-12-31',
       workTypeIds: ['w1'],
       participantEmployeeIds: ['e1'],
+      targetValue: 60,
     });
-    expect(created).toHaveBeenCalledWith('c9');
+    expect(created).toHaveBeenCalledWith(jasmine.objectContaining({ id: 'c9' }));
   });
 
-  it('searches active employees and lets the user add and remove a participant', async () => {
+  it('takes a money target in tỷ, shows it in VND and sends VND', async () => {
+    campaigns.create.and.returnValue(of({ id: 'c9' } as CampaignDetail));
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    await fillValidForm(fixture);
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+    fixture.detectChanges();
+    await type(fixture, '#campaign-target', '4,5');
+    fixture.detectChanges();
+
+    expect(root.querySelector('.money')?.textContent).toContain('4.500.000.000 VND');
+    expect(root.querySelector('.unit-input')?.textContent).toContain('tỷ đồng');
+    submit(fixture);
+    expect(campaigns.create).toHaveBeenCalledWith(
+      jasmine.objectContaining({ workTypeIds: ['w3'], targetValue: 4_500_000_000 }),
+    );
+  });
+
+  it('refuses a target of 0 or text and allows none', async () => {
+    campaigns.create.and.returnValue(of({ id: 'c9' } as CampaignDetail));
+    const fixture = await open();
+    await fillValidForm(fixture);
+
+    for (const bad of ['0', 'abc', '-5']) {
+      await type(fixture, '#campaign-target', bad);
+      submit(fixture);
+      expect(fixture.nativeElement.textContent).toContain('Chỉ tiêu phải lớn hơn 0');
+    }
+    expect(campaigns.create).not.toHaveBeenCalled();
+
+    await type(fixture, '#campaign-target', '');
+    submit(fixture);
+    expect(campaigns.create).toHaveBeenCalledWith(jasmine.objectContaining({ targetValue: null }));
+  });
+
+  it('disables the target of a work type without a cumulative KPI', async () => {
     const fixture = await open();
     const root: HTMLElement = fixture.nativeElement;
 
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    fixture.componentInstance['onKeyword']('Hà');
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    root.querySelectorAll<HTMLInputElement>('input[type="radio"]')[2].click();
     fixture.detectChanges();
-    expect(employees.list).toHaveBeenCalledWith({ keyword: 'Hà', status: 'ACTIVE', pageSize: 8 });
+    await fixture.whenStable();
 
-    root.querySelector<HTMLButtonElement>('.pick-list button')!.click();
+    expect(root.querySelector<HTMLInputElement>('#campaign-target')?.disabled).toBeTrue();
+    expect(root.textContent).toContain('Giám đốc chi nhánh sẽ không duyệt được');
+  });
+
+  it('keeps people already picked when the department changes, and selects the whole list', async () => {
+    const fixture = await open();
+    const root: HTMLElement = fixture.nativeElement;
+    people(root)[0].click();
+    employees.list.and.returnValue(
+      of({
+        items: [person('e2', 'An'), person('e3', 'Bình')],
+        totalCount: 2,
+        page: 1,
+        pageSize: 100,
+      }),
+    );
+
+    await type(fixture, 'select[name="department"]', 'd2');
+    await new Promise((resolve) => setTimeout(resolve, 300));
     fixture.detectChanges();
-    expect(root.querySelector('.chip')?.textContent).toContain('Phạm Thu Hà');
+    expect(employees.list.calls.mostRecent().args[0]).toEqual({
+      keyword: '',
+      departmentId: 'd2',
+      includeSubDepartments: true,
+      status: 'ACTIVE',
+      pageSize: 100,
+    });
+
+    const all = root.querySelector<HTMLInputElement>('.check-row > input + strong')!
+      .previousElementSibling as HTMLInputElement;
+    all.click();
+    fixture.detectChanges();
+    expect(chips(root)).toEqual(['Phạm Thu Hà', 'An', 'Bình']);
+
+    all.click();
+    fixture.detectChanges();
+    expect(chips(root)).toEqual(['Phạm Thu Hà']);
 
     root.querySelector<HTMLButtonElement>('.chip button')!.click();
     fixture.detectChanges();
-    expect(root.querySelector('.chip')).toBeNull();
+    expect(chips(root)).toEqual([]);
+  });
+
+  it('edits a plan from its stored values, with the code and objective locked', async () => {
+    campaigns.update.and.returnValue(of(plan));
+    const fixture = await open(plan);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const created = jasmine.createSpy('created');
+    fixture.componentInstance.created.subscribe(created);
+
+    expect(root.querySelector('h2')?.textContent).toContain('Sửa kế hoạch');
+    expect(root.textContent).toContain('Không đổi được sau khi tạo');
+    expect(chips(root)).toEqual(['Trần Văn Nam']);
+    people(root)[0].click();
+    fixture.detectChanges();
+    submit(fixture);
+
+    expect(campaigns.create).not.toHaveBeenCalled();
+    expect(campaigns.update).toHaveBeenCalledOnceWith('c 1', {
+      name: 'Tiền gửi quý 1',
+      description: null,
+      startDate: '2027-01-05',
+      endDate: '2027-03-31',
+      workTypeIds: ['w3'],
+      participantEmployeeIds: ['e7', 'e1'],
+      targetValue: 4_512_345_678,
+    });
+    expect(created).toHaveBeenCalledWith(plan);
+  });
+
+  it('does not save a plan whose stored target was cleared', async () => {
+    const fixture = await open({ ...plan, targetValue: 4.5e9 });
+    await fixture.whenStable();
+    const target = fixture.nativeElement.querySelector('#campaign-target') as HTMLInputElement;
+    expect(target.value).toBe('4,5');
+    await type(fixture, '#campaign-target', '');
+
+    submit(fixture);
+
+    expect(campaigns.update).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Chỉ tiêu phải lớn hơn 0');
+  });
+
+  it('says so when the work types cannot be loaded', async () => {
+    workTypes.list.and.returnValue(throwError(() => new Error('500')));
+    const fixture = await open();
+
+    expect(fixture.nativeElement.textContent).toContain('Không tải được dữ liệu chiến dịch');
+  });
+
+  it('says so when the employees cannot be loaded', async () => {
+    employees.list.and.returnValue(throwError(() => new Error('500')));
+    const fixture = await open();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Không tải được danh sách nhân viên');
   });
 
   it('shows the server message and stays open when creating fails', async () => {

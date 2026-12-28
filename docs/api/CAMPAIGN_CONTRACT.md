@@ -105,6 +105,11 @@ Gets paginated list of campaigns with summary metrics.
           "targetUnit": "tỷ VND",
           "targetValue": 300,
           "actualValue": 66,
+          "customerTotal": 200,
+          "customerHandled": 120,
+          "customerClosed": 40,
+          "blockingIssueCount": 0,
+          "warningIssueCount": 0,
           "updatedAt": "2026-10-20T10:00:00Z"
         }
       ],
@@ -121,6 +126,10 @@ Gets paginated list of campaigns with summary metrics.
 `progressPercent`, `timeElapsedPercent`, `paceGap`, `kpiCode`, `kpiName`, `targetUnit`, `targetValue`, `actualValue` and
 `metrics.slowCampaignCount` serve the SCR-PRF-03 campaign card; their definitions are in
 `BRANCH_DASHBOARD_CONTRACT.md` section 3 (nullable fields are `null` when the source data is missing, never `0`).
+`customerTotal`, `customerHandled` and `customerClosed` are the campaign's customer counts (definitions in §3.2). The list
+and the detail compute every one of these figures with the same function, so they are always equal.
+`blockingIssueCount` and `warningIssueCount` count the approval issues of a `PLANNED` campaign by `code`, not by person
+(§3.4); `0` for any other status.
 
 ---
 
@@ -171,13 +180,23 @@ Gets complete campaign details, linked work types, participant rosters, and prog
       "completedWorksCount": 490,
       "inExecutionWorksCount": 130,
       "pendingWorksCount": 30,
-      "progressPercent": 75.4,
+      "progressPercent": 60.0,
+      "timeElapsedPercent": 88.0,
+      "daysLeft": 6,
       "customerTotal": 200,
       "customerUnassigned": 15,
-      "customerClosed": 42
+      "customerClosed": 42,
+      "customerHandled": 120,
+      "customerVerified": 36,
+      "customerLost": 22
     },
+    "kpiName": "Huy động vốn",
+    "targetUnit": "tỷ VND",
+    "targetValue": 300,
+    "actualValue": 66,
     "canGenerateBatchWork": true,
     "canApprove": false,
+    "approvalIssues": [],
     "updatedAt": "2026-10-20T10:00:00Z"
   },
   "message": "Lấy thông tin chi tiết chiến dịch thành công.",
@@ -186,8 +205,26 @@ Gets complete campaign details, linked work types, participant rosters, and prog
 ```
 
 `customerTotal`, `customerUnassigned` and `customerClosed` (§5) are the campaign's customer counts: all rows,
-rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. Additive fields; `0` when the campaign
-has no imported customers.
+rows with no `assigneeEmployeeId`, and rows with `contactStatus = CLOSED`. `0` when the campaign has no imported customers.
+
+- `customerHandled`: customers the bank has actually reached: `contactStatus` is not `NOT_CONTACTED`, and a `CALLED` row
+  counts only with `callAnswered = true`. A missed call is not handled. Unassigned customers count in the total only.
+- `customerVerified`: `CLOSED` customers whose Work is `VERIFIED` or `DONE`.
+- `customerLost`: rows with `contactStatus = LOST`. `customerTotal - customerClosed - customerLost` customers are still open.
+- `progressPercent`: `customerHandled / customerTotal × 100` (1 decimal). A campaign without customers uses
+  `completedWorksCount / totalWorksCount × 100` instead; `0` without works.
+- `timeElapsedPercent`: the same number as in the list (§3.1).
+- `daysLeft`: days from the business date to `endDate`; `0` on the last day, negative once it has passed.
+- `targetValue`: the campaign's own target; when it has none, the sum of `work.target_value` of its works (`null` when no
+  work has one or the campaign has no KPI). `actualValue`: see `BRANCH_DASHBOARD_CONTRACT.md` section 3.
+  `kpiName` / `targetUnit` name the KPI both are measured by.
+- `canGenerateBatchWork`: `true` only when the campaign is `RUNNING`.
+- `approvalIssues`: what the plan still needs before approval (§3.4). Empty unless the campaign is `PLANNED`.
+- **New customers.** `KPI_NEW_CUST` is credited by the CIF opening, not by Work. Each `RECORDED` credit counts for at most
+  one campaign: the one whose customer has the same CIF, is assigned to the credited employee, was assigned no later than
+  the opening day (UTC+7), and whose `startDate`–`endDate` contains that day. With several, the latest assignment wins. A
+  reversed credit no longer counts. Reading only: no KPI is written. The branch dashboard and the department report
+  (`campaignActualValue`) use the same rule.
 
 ---
 
@@ -198,11 +235,11 @@ Creates a new campaign plan.
 ```json
 {
   "businessObjectiveId": "b1a2c3d4-0000-0000-0000-000000000001",
-  "code": "CMP-2026-HOME",
   "name": "Gói Vay Mua nhà An Cư Lãi suất Cố định",
   "description": "Tiếp cận khách hàng vay mua nhà dịp cuối năm",
   "startDate": "2026-11-01",
   "endDate": "2026-12-31",
+  "targetValue": 60,
   "workTypeIds": [
     "w1a2b3c4-0000-0000-0000-000000000001"
   ],
@@ -216,6 +253,16 @@ Creates a new campaign plan.
 **Success Response (201 Created):**
 - Header: `Location: /campaigns/c1f2a3b4-0000-0000-0000-000000000002`
 - Body: `ApiResponse<CampaignDetailDto>`
+
+**Code:** the server issues `code` as `CMP-{year of startDate}-{NNN}` (e.g. `CMP-2027-001`), one above the highest number of
+that year; codes in another form are ignored. Two requests that race for a number both succeed (up to 3 attempts, then
+409 `CONFLICT`). The code never changes afterwards, also when the dates do. A `code` sent by the client is ignored.
+
+**Target (`targetValue`, optional; also on `PUT /campaigns/{id}`):** the result the whole campaign should reach, in the
+unit of its KPI (money in VND). Greater than 0 after rounding to 4 decimals and at most `9,999,999,999,999`, otherwise
+`400 VALIDATION_ERROR`. On `PUT`, omitting it (or `null`) keeps the stored value, like `workTypeIds`. Once the campaign has left
+`PLANNED`, a stored target cannot be changed: another value returns `409 CONFLICT`. A campaign without a target may be
+given one once.
 
 ### Campaign authorization
 
@@ -233,10 +280,11 @@ Allows approval or rejection with `campaign:manage` at `Branch` scope or wider, 
 ```json
 {
   "decision": "APPROVE",
-  "note": "Phê duyệt kế hoạch triển khai chiến dịch và dự toán ngân sách khen thưởng 180 triệu VNĐ.",
-  "approvedBudget": 180000000.0
+  "note": "Phê duyệt kế hoạch triển khai chiến dịch."
 }
 ```
+
+`note` is optional for `APPROVE` and required for `REJECT` (`400 VALIDATION_ERROR` when blank, nothing is changed).
 
 **Success Response (200 OK):**
 ```json
@@ -252,10 +300,31 @@ Allows approval or rejection with `campaign:manage` at `Branch` scope or wider, 
 }
 ```
 
+**Checks before approval (`approvalIssues` of `GET /campaigns/{id}`):** `APPROVE` runs the same checks again and returns
+`409 CAMPAIGN_NOT_READY`, changing nothing, while a blocking issue remains. `REJECT` does not run them.
+
+| `code` | `isBlocking` | Issue when |
+| :--- | :--- | :--- |
+| `KPI_MISSING` | `true` | The KPI of the campaign's work type (required first, then earliest) on `startDate` is missing or not a `SUM` KPI. |
+| `TARGET_MISSING` | `true` | The campaign has no `targetValue` of its own. |
+| `NO_ACTIVE_PARTICIPANT` | `true` | No participant is an `ACTIVE` employee. |
+| `POSITION_MISMATCH` | `true` | One row per active participant whose job position is not linked to the work type. |
+| `PARTICIPANT_NO_KPI_TARGET` | `false` | One row per active participant without an `ACTIVE` personal target for that KPI in a period overlapping the campaign. Not checked while `KPI_MISSING`. |
+
+```json
+{ "code": "POSITION_MISMATCH", "isBlocking": true, "employeeId": "e1f2a3b4-0000-0000-0000-000000000001", "employeeName": "Nguyễn Thu Thảo", "jobPositionTitle": "Giao dịch viên" }
+```
+
+The three employee fields are `null` for an issue of the whole plan. The API returns codes only; the client translates them.
+
+A decision writes one audit log entry (`Approve` or `Reject`, with the status and the note) and notifies the active
+participants and the campaign's creator, except the reviewer.
+
 ---
 
 ### 3.5 POST `/campaigns/{id}/batch-generate-work` (Batch Work Generator - SCR-CMP-01)
-Generates and idempotently distributes lead tasks to active campaign participants.
+Generates and idempotently distributes lead tasks to active campaign participants. Only for a `RUNNING` campaign, otherwise
+`409 CONFLICT`.
 
 **Request Body (`BatchWorkGeneratorRequestDto`):**
 ```json
@@ -318,7 +387,8 @@ Generates and idempotently distributes lead tasks to active campaign participant
 | :--- | :--- | :--- |
 | `VALIDATION_ERROR` | 400 | Missing required fields, invalid date range (`endDate < startDate`), non-positive lead count. |
 | `NOT_FOUND` | 404 | Campaign, BusinessObjective, WorkType, or Employee not found. |
-| `CONFLICT` | 409 | Duplicate campaign code (`uq_business_campaign_code`) or campaign status already completed/cancelled. |
+| `CONFLICT` | 409 | No free campaign code after 3 attempts, campaign already completed/cancelled, a change of the target after `PLANNED`, a decision on a campaign that is not `PLANNED`, or batch generation on one that is not `RUNNING`. |
+| `CAMPAIGN_NOT_READY` | 409 | `APPROVE` while the plan still has a blocking approval issue (§3.4). |
 | `TARGET_ALLOCATION_NOT_100_PERCENT` | 400 | Total allocated target percentage does not sum to 100% (BR-24). |
 | `VALIDATION_ERROR` | 400 | Also: work deadline exceeds campaign end date, or campaign end date is earlier than the deadline of already generated works (BR-12). |
 | `KPI_ALREADY_CONTRIBUTED` | 409 | Work item already exists or duplicates an existing task ID (BR-08). |
@@ -341,7 +411,8 @@ Business rules: to be confirmed by the team (lead rules option 3; BR-25/BR-43 op
 
 ### 5.0 Concept
 
-A campaign holds an imported customer list (CIF, name, phone, note). The Dept Manager (campaign owner) imports the
+A campaign holds an imported customer list (CIF, name, phone, note). A customer needs a CIF or a phone number: one without
+a CIF (`customerCif = null`) is identified by its phone number and gets its CIF when it is closed. The Dept Manager (campaign owner) imports the
 list and splits it across campaign participants (auto rule or manual reassignment). Each participant tracks their
 own customers' contact status. A campaign targets **one product** (one work type). Allocating a customer creates its
 `Work` (status `NEW`, the campaign's work type, CIF and name); closing the customer with a transaction code submits
@@ -385,28 +456,25 @@ and commit.
   "assigneeEmployeeId": "e1f2a3b4-0000-0000-0000-000000000001",
   "assigneeEmployeeName": "Nguyễn Thu Thảo",
   "contactStatus": "CALLED",
-  "resultText": "Không nghe máy 2 lần",
+  "callAnswered": false,
   "missedCallCount": 2,
   "appointmentAt": null,
   "metAt": null,
   "closedWorkTypeId": null,
   "closedWorkTypeName": null,
+  "lostReason": null,
+  "lostNote": null,
   "workId": "f0000000-0000-0000-0000-000000000001",
   "workStatus": "IN_PROGRESS",
   "updatedAt": "2026-11-23T10:00:00Z"
 }
 ```
 
-`resultText` is derived, never stored verbatim. Date-times inside it are shown in Vietnam time (UTC+7); the `appointmentAt` / `metAt` fields stay UTC. The text is Vietnamese only.
+`customerCif` is null while the customer has no CIF; the Work's `customerCif` is null too until then.
 
-| `contactStatus` | `resultText` |
-| :--- | :--- |
-| `CALLED`, `callAnswered = true` | `Gọi thành công` |
-| any status with `missedCallCount > 0` and not answered | `Không nghe máy {n} lần` |
-| `APPOINTMENT_SET` | `Đã hẹn gặp vào {appointmentAt}` |
-| `MET` | `Đã gặp vào {metAt}` |
-| `CLOSED` | `Đã chốt được sản phẩm {closedWorkTypeName}` |
-| `NOT_CONTACTED` | `Chưa liên hệ` |
+The API returns the facts only and the client writes the result line in the language of the screen, with date-times shown like
+every other one. `callAnswered` is the answer of the latest call (`null` before the first one), `missedCallCount` counts every missed
+call, and `lostNote` is the note typed when the customer became `LOST`.
 
 Request DTOs:
 ```json
@@ -423,11 +491,24 @@ Request DTOs:
   "appointmentAt": null,
   "metAt": null,
   "transactionCodes": ["TX-90001"],
-  "note": "KH gửi tiết kiệm 500 triệu"
+  "note": "KH gửi tiết kiệm 500 triệu",
+  "lostReason": null,
+  "customerCif": null
 }
+
+// the same PATCH, the customer cannot be won
+{ "status": "LOST", "lostReason": "REFUSED", "note": "KH đang dùng ngân hàng khác" }
 ```
 
-`transactionCodes` and `note` apply to `status = CLOSED` only. `transactionCodes` is required (1–10 codes, same format and
+`lostReason` applies to `status = LOST` only and is required there (§5.3). For `LOST`, `note` (≤1000 chars) is required when
+`lostReason` is `OTHER`, optional otherwise, and is stored as `lostNote`: it never replaces the
+imported `note`.
+
+`customerCif` applies to `status = CLOSED` only and is required when the customer has no CIF yet (≤50 chars, trimmed, stored in upper
+case). It is written to the customer and its Work before the transaction codes are reconciled, and links the shared Customer of that
+CIF. It is ignored for a customer that already has a CIF: closing never changes one.
+
+`transactionCodes` applies to `status = CLOSED` only and `note` to `CLOSED` and `LOST`. For `CLOSED`, `transactionCodes` is required (1–10 codes, same format and
 rules as `POST /works/{workId}/transactions`); `note` is optional (≤1000 chars) and is appended to the Work description.
 `workTypeId` is no longer accepted: the product is the campaign's work type. The `closedWorkTypeId` / `closedWorkTypeName`
 fields of `CampaignCustomerDto` are kept and are set to the campaign's work type when the customer is closed.
@@ -435,18 +516,29 @@ fields of `CampaignCustomerDto` are kept and are set to the campaign's work type
 `rule` is one of `ROUND_ROBIN | LOAD_BALANCING | EQUAL_SPLIT` (same semantics as
 `BatchWorkGeneratorRequestDto.allocationRule` in §3.5); `employeeIds` optional (defaults to all active participants).
 Import endpoints reuse `ImportPreviewDto` / `ImportCommitResultDto` (`G54.BLL/Dtos/DataImport/DataImportDtos.cs`);
-the import row columns are `Customer CIF*`, `Tên khách hàng*`, `Số điện thoại`, `Ghi chú`.
+the import row columns are `Customer CIF`, `Tên khách hàng*`, `Số điện thoại`, `Ghi chú`. The former header `Customer CIF*` is still accepted.
+
+`handled` (same definition as `customerHandled` in §3.2) is returned per employee next to `assigned` / `closed` in
+`summary.byAssignee[]` of `GET /campaigns/{id}/customers`, and next to `totalAssigned` / `closed` in `GET /my-campaigns`.
+A `LOST` customer is handled, never closed: it moves `progressPercent`, not the campaign's result or any KPI.
+
+`summary.byLostReason[]` of `GET /campaigns/{id}/customers` counts the `LOST` customers of the whole campaign by reason, in the
+shape of `byStatus`: `[{ "status": "REFUSED", "count": 9 }, ...]`, always the five reasons of §5.3 in that order.
 
 ### 5.3 Enum wire values
 
-`contactStatus` (`campaign_contact_status`): `NOT_CONTACTED | CALLED | APPOINTMENT_SET | MET | CLOSED`.
+`contactStatus` (`campaign_contact_status`): `NOT_CONTACTED | CALLED | APPOINTMENT_SET | MET | CLOSED | LOST`. `CLOSED` and
+`LOST` are final.
+
+`lostReason`: `REFUSED | UNREACHABLE | NOT_ELIGIBLE | ALREADY_HAS_PRODUCT | OTHER`.
 
 ### 5.4 Error codes
 
 | Error Code | HTTP Status | Context / Trigger Condition |
 | :--- | :--- | :--- |
-| `CAMPAIGN_CUSTOMER_CLOSED` | 409 | The customer row is already `CLOSED` (terminal) and a further contact update was attempted. |
-| `CAMPAIGN_NOT_RUNNING` | 409 | Import/allocate/reassign: the campaign is not `PLANNED` or `RUNNING`. Contact update: the campaign is not `RUNNING`. |
+| `CAMPAIGN_CUSTOMER_CLOSED` | 409 | The customer row already has a final result (`CLOSED` or `LOST`) and a contact update or a reassignment was attempted. |
+| `CAMPAIGN_CUSTOMER_CIF_TAKEN` | 409 | On `CLOSED`: the `customerCif` sent for a customer without a CIF already belongs to another customer of the campaign. Nothing is saved. |
+| `CAMPAIGN_NOT_RUNNING` | 409 | Import: the campaign is not `PLANNED` or `RUNNING`. Allocate, reassign and contact update: the campaign is not `RUNNING`. |
 | `WORK_TYPE_NOT_IN_CAMPAIGN` | 400 | The campaign's work type is inactive at close time. |
 | `CAMPAIGN_HAS_ASSIGNMENTS` | 409 | `PUT /campaigns/{id}`: changing the work type or removing a participant while the campaign already has customers assigned or Works generated. Reassign first. |
 | `CAMPAIGN_WORK_LOCKED` | 409 | A generic Work endpoint (status change, hand over, result submission, transaction codes) was called on a **lead Work** (a Work referenced by `campaign_customer.work_id`) whose customer is not `CLOSED`, or a status change / hand over on any lead Work; or the last transaction code of a lead Work was removed. |
@@ -454,21 +546,25 @@ the import row columns are `Customer CIF*`, `Tên khách hàng*`, `Số điện 
 | `CAMPAIGN_NOT_COMPLETABLE` | 409 | `complete`/`cancel` on a campaign whose status does not allow it (§5.7). |
 | `EMPLOYEE_NOT_PARTICIPANT` | 400 | The target employee of allocate/reassign is not an active participant of the campaign; or, on a contact update, the caller is no longer an active participant (removed from the campaign or `INACTIVE`, BR-41). |
 | `NOT_FOUND` | 404 | Campaign or customer row not found, or the customer row does not belong to the caller (own-scope PATCH). |
-| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`), more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
+| `VALIDATION_ERROR` | 400 | Missing required field for the target status (e.g. `callAnswered` for `CALLED`, `appointmentAt` for `APPOINTMENT_SET`, `metAt` for `MET`, `transactionCodes` for `CLOSED`, `customerCif` for `CLOSED` when the customer has no CIF, `lostReason` for `LOST`, `note` for `LOST` with reason `OTHER`), an unknown `lostReason`, a `LOST` note over 1000 characters, more than 2000 unassigned customers on allocate, or an invalid/non-`.xlsx` import file. |
 
 ### 5.5 Validation
 
-- `customerCif` required, ≤50 chars, unique within the campaign (case per import rules); existing CIF on re-import updates name/phone/note only — assignment and status are kept.
-- `customerName` required, ≤200 chars; `phone` optional, digits/`+`/space, 9–15 digits; `note` optional, ≤1000 chars.
+- `customerCif` optional, ≤50 chars, unique within the campaign (case per import rules). A row needs `customerCif` or `phone` (`REQUIRED_FIELD` otherwise). Among the customers without a CIF, `phone` is unique within the campaign; customers with a CIF may share a phone number.
+- `customerName` required, ≤200 chars; `phone` digits/`+`/space, 9–15 digits, stored without spaces and with a leading `+84` replaced by `0`; `note` optional, ≤1000 chars.
+- An import row matches an existing customer by CIF first, then by phone among the customers without a CIF. A match updates name/phone/note only — assignment and status are kept; a row with a CIF that matched by phone also gives the customer (and its Work) that CIF. A row without a CIF never matches a customer that has one. When two rows of a file fit the same customer by phone, the row without a CIF takes it. Within a file, a repeated CIF, or a repeated phone among the rows without a CIF, is `DATA_IMPORT_DUPLICATE`.
 - Import only when the campaign is `PLANNED` or `RUNNING`; max rows match the employee import cap.
-- Allocate and reassign only when the campaign is `PLANNED` or `RUNNING`. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` row and requires the target employee to be an active participant.
+- Allocate and reassign only when the campaign is `RUNNING`: customers may be imported before approval, not split. An import never assigns an employee or creates a Work. Allocate only assigns customers with no current assignee; reassign is refused for a `CLOSED` or `LOST` row and requires the target employee to be an active participant.
 - A contact update row must belong to the caller (own scope), the campaign must be `RUNNING`, and the caller must still be an active participant (a removed or `INACTIVE` participant keeps the rows but cannot update them).
-- `CLOSED` is a terminal state: no further contact updates once a row is `CLOSED`.
+- A customer is held by one employee of the campaign at a time. Only that employee updates the row, and only a reassignment by a manager changes who it is. Allocate, reassign and contact update lock the customer row before reading it, so of two overlapping requests the second sees the result of the first: the former assignee gets `NOT_FOUND`, a second final result gets `CAMPAIGN_CUSTOMER_CLOSED`, and a second allocate skips customers that are already assigned. The rule is per campaign: two campaigns may give the same customer to different employees.
+- `CLOSED` and `LOST` are terminal states: no further contact updates once a row has one of them. `LOST` is reachable from every open status, including `NOT_CONTACTED`.
+- `LOAD_BALANCING` counts open customers only, so a `CLOSED` or `LOST` customer adds no load.
 - A campaign has exactly one work type: `POST /campaigns` and `PUT /campaigns/{id}` require `workTypeIds` of length 1. `batch-generate-work` requires its `workTypeId` to be the campaign's work type (`WORK_TYPE_NOT_IN_CAMPAIGN` otherwise) and no longer adds a work type to the campaign; its Works have no lead and are not locked. Campaigns that already hold several work types are cleaned by a data migration (§5.6).
-- Allocate and reassign maintain the Work (§5.6). Reassigning a row that already has a contact status keeps the status and all recorded values.
-- `CLOSED` requires `transactionCodes`; in one database transaction it records the codes on the Work, submits the Work (`WorkAction.Submit`, allowed from `NEW`/`IN_PROGRESS`/`REJECTED`/`OVERDUE`) and sets the status. A code not yet present in the Core Banking import leaves the Work in `SUBMITTED` until reconciliation (accepted). The Work description is `Nguồn: chiến dịch {code} - {name}. Mã KH: {cif}, Tên KH: {customerName}. Sản phẩm: {workTypeName}.`, followed by ` Ghi chú: {note}` from the customer note or the close note.
-- Import of an existing CIF updates name/phone/note of a row that is not `CLOSED` and updates the Work's `customerName`, title and description with it; a `CLOSED` row is never updated.
+- Allocate and reassign maintain the Work (§5.6). Assigning a customer that has nobody yet through `PUT .../assignee` creates its Work, as allocate does. Reassigning a row that already has a contact status keeps the status and all recorded values.
+- `CLOSED` requires `transactionCodes`; in one database transaction it records the codes on the Work, submits the Work (`WorkAction.Submit`, allowed from `NEW`/`IN_PROGRESS`/`REJECTED`/`OVERDUE`) and sets the status. A code not yet present in the Core Banking import leaves the Work in `SUBMITTED` until reconciliation (accepted). The Work description is `Nguồn: chiến dịch {code} - {name}. Mã KH: {cif}, Tên KH: {customerName}. Sản phẩm: {workTypeName}.` (`chưa có CIF` in place of a missing CIF), followed by ` Ghi chú: {note}` from the customer note or the close note.
+- Import of an existing customer updates name/phone/note of a row that is not final and updates the Work's `customerName`, title and description with it; a `CLOSED` or `LOST` row is never updated.
 - File endpoints accept `.xlsx` only, signature-checked, within the configured size/row limits.
+- A CIF already stored as a shared Customer the caller can see (credited by a CIF event to an RM of a department the caller manages, or linked to a lead of a campaign the caller manages) with a different name — after trimming, collapsing spaces, Unicode NFC and ignoring case — still imports. The Customer keeps its stored name, the campaign row keeps the file name, and the row carries a `CUSTOMER_NAME_MISMATCH` warning: in preview `rows[].warnings`, in commit `warnings: [{ rowNumber, warnings: [...] }]` (same `{ column, code, message }` shape as errors; the field is omitted or null when there is none). Customers known only from campaigns outside the caller's scope are never compared or revealed.
 
 ### 5.6 Work mirror
 
@@ -481,6 +577,7 @@ moves `assigneeEmployeeId`, the Work carries the campaign's work type, CIF, name
 | `NOT_CONTACTED` | `NEW` |
 | `CALLED`, `APPOINTMENT_SET`, `MET` | `IN_PROGRESS` |
 | `CLOSED` | `SUBMITTED` (then follows the normal verification / reconciliation outcome) |
+| `LOST` | `CANCELLED` (`WorkAction.Cancel`, one `WorkActivity`); no result can be submitted for it any more |
 
 - A lead Work changes status only through `/my-campaigns/...`; `PATCH /works/{id}/status` and hand over always return `CAMPAIGN_WORK_LOCKED`. Result submission and `POST/DELETE /works/{id}/transactions` are allowed from My Work only once the customer is `CLOSED` (re-submit after `REJECTED`, or adding a code to a legacy Work). Removing the **last** code of a lead Work is refused (add the new code first). The customer stays `CLOSED`; `CampaignCustomerDto.workStatus` lets the list show `Kết quả bị từ chối` with a link to the Work.
 - Works created by `batch-generate-work` or manually with a `businessCampaignId` have no lead and keep the normal Work rules.

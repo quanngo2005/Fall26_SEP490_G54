@@ -20,12 +20,10 @@ internal static class PostgresConflict
 
     public static bool IsUniqueViolation(Exception exception) => HasSqlState(exception, PostgresErrorCodes.UniqueViolation);
 
+    /// <summary>PostgreSQL aborted this transaction to break a lock cycle (SQLSTATE 40P01); a retry can succeed.</summary>
+    public static bool IsDeadlock(Exception exception) => HasSqlState(exception, PostgresErrorCodes.DeadlockDetected);
+
     public static bool IsForeignKeyViolation(Exception exception) => HasSqlState(exception, PostgresErrorCodes.ForeignKeyViolation);
-
-    public static bool IsCheckViolation(Exception exception) => HasSqlState(exception, PostgresErrorCodes.CheckViolation);
-
-    /// <summary>A trigger's <c>RAISE EXCEPTION</c> without an explicit error code (SQLSTATE P0001).</summary>
-    public static bool IsRaisedException(Exception exception) => HasSqlState(exception, PostgresErrorCodes.RaiseException);
 
     /// <summary>The message the database raised, or null when the exception chain holds no PostgreSQL error.</summary>
     public static string? DatabaseMessage(Exception exception)

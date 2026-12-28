@@ -95,7 +95,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(6, actions.Count);
+        Assert.Equal(7, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.Contains("ImportAsync", service.Calls);
         Assert.Contains("ReconcileBatchAsync", transactions.Calls);
@@ -115,7 +115,7 @@ public sealed class ControllerDelegationTests
             Microsoft.Extensions.Logging.Abstractions.NullLogger<G54.Api.Controllers.TransactionImportsController>.Instance));
         IFormFile? file = fileName is null ? null : new FormFile(new MemoryStream(XlsxBytes), 0, XlsxBytes.Length, "file", fileName);
 
-        var result = await controller.Import(file, default);
+        var result = await controller.Import(file, null, null, default);
 
         Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result.Result).StatusCode);
         Assert.DoesNotContain("ImportAsync", service.Calls);
@@ -131,7 +131,7 @@ public sealed class ControllerDelegationTests
 
         var actions = await RunAllAsync(controller);
 
-        Assert.Equal(6, actions.Count);
+        Assert.Equal(7, actions.Count);
         Assert.All(actions, a => AssertSuccess(a.Result, a.Name));
         Assert.Contains("ImportAsync", service.Calls);
         Assert.Contains("ListRatingsAsync", service.Calls);
@@ -149,7 +149,7 @@ public sealed class ControllerDelegationTests
             Stub<IServiceRatingImportTemplateProvider>(out _)));
         IFormFile? file = fileName is null ? null : new FormFile(new MemoryStream(XlsxBytes), 0, XlsxBytes.Length, "file", fileName);
 
-        var result = await controller.Import(file, default);
+        var result = await controller.Import(file, null, null, default);
 
         Assert.Equal(400, Assert.IsType<BadRequestObjectResult>(result.Result).StatusCode);
         Assert.DoesNotContain("ImportAsync", service.Calls);

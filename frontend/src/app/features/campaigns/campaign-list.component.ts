@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
 import {
+  CampaignDetail,
   CampaignListOverview,
   CampaignObjective,
   CampaignOverviewMetrics,
@@ -23,7 +24,7 @@ import {
   UiSelectComponent,
 } from '../../shared/ui';
 import { CampaignCreateModalComponent } from './campaign-create-modal.component';
-import { worksProgress } from './campaign.utils';
+import { handledText, kpiFigures } from './campaign.utils';
 
 type StatusTab = CampaignStatus | '';
 
@@ -86,11 +87,9 @@ export class CampaignListComponent extends LocalizedComponent {
     { value: '', label: this.localization.campaign.allObjectives },
     ...this.objectives().map((objective) => ({
       value: objective.id,
-      label: `${objective.code} · ${objective.name}`,
+      label: objective.name,
     })),
   ]);
-
-  protected readonly progress = worksProgress;
 
   constructor() {
     super();
@@ -178,6 +177,22 @@ export class CampaignListComponent extends LocalizedComponent {
     }
   }
 
+  protected handled(campaign: CampaignSummary): string {
+    return `${handledText(this.i18n, campaign)} · ${this.i18n.formatNumber(campaign.progressPercent)}%`;
+  }
+
+  /** "36/60 tài khoản", or null when the campaign has no KPI to measure. */
+  protected result(campaign: CampaignSummary): string | null {
+    if (campaign.actualValue === null) return null;
+    const figures = kpiFigures(
+      this.i18n,
+      campaign.targetUnit,
+      campaign.actualValue,
+      campaign.targetValue,
+    );
+    return `${figures.value} ${figures.unit}`;
+  }
+
   protected rangeText(): string {
     const total = this.totalCount();
     const from = total === 0 ? 0 : (this.page - 1) * PAGE_SIZE + 1;
@@ -189,8 +204,10 @@ export class CampaignListComponent extends LocalizedComponent {
     void this.router.navigate(['/campaigns/detail'], { state: { campaignId: campaign.id } });
   }
 
-  protected onCreated(id: string): void {
+  protected onCreated(campaign: CampaignDetail): void {
     this.createOpen.set(false);
-    void this.router.navigate(['/campaigns/detail'], { state: { campaignId: id } });
+    void this.router.navigate(['/campaigns/detail'], {
+      state: { campaignId: campaign.id, createdCode: campaign.code },
+    });
   }
 }

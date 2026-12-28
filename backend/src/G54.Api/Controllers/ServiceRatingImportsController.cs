@@ -2,6 +2,7 @@ using G54.Api.Authorization;
 using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Models;
+using G54.BLL.Dtos.Employee;
 using G54.BLL.Dtos.ServiceRatingImport;
 using G54.BLL.Dtos.TransactionImport;
 using G54.BLL.Services;
@@ -30,12 +31,22 @@ public sealed class ServiceRatingImportsController(
     public IActionResult GetTemplate() =>
         File(templateProvider.GetTemplate(), EvidenceFileValidator.ContentTypeFor(XlsxExtension), "service-rating-import-template.xlsx");
 
+    /// <summary>Active units a confirmed day can cover; the import permission is enough, `employee:read` is not needed.</summary>
+    [HttpGet("departments")]
+    [ProducesResponseType<ApiResponse<IReadOnlyList<DepartmentOptionDto>>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<DepartmentOptionDto>>>> ListDepartments(CancellationToken cancellationToken)
+    {
+        var result = await service.ListDepartmentsAsync(cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpPost]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(10 * 1024 * 1024)]
     [ProducesResponseType<ApiResponse<ImportBatchDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<ApiResponse<ImportBatchDto>>> Import(IFormFile? file, CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<ImportBatchDto>>> Import(
+        IFormFile? file, [FromForm] DateOnly? dataCompleteThrough, [FromForm] Guid? coveredDepartmentId, CancellationToken cancellationToken)
     {
         var maxMb = parameters.Value.ImportMaxFileMb;
         if (file is null || file.Length == 0 || file.Length > maxMb * 1024 * 1024 ||
@@ -48,8 +59,20 @@ public sealed class ServiceRatingImportsController(
                 status: StatusCodes.Status400BadRequest));
         }
 
+        if (dataCompleteThrough.HasValue != coveredDepartmentId.HasValue)
+        {
+            return BadRequest(ApiResponse.Fail(
+                ErrorCodes.ValidationError,
+                "dataCompleteThrough and coveredDepartmentId must be sent together.",
+                traceId: HttpContext.TraceIdentifier,
+                status: StatusCodes.Status400BadRequest));
+        }
+
+        var coverage = dataCompleteThrough is DateOnly through && coveredDepartmentId is Guid departmentId
+            ? new ImportCoverageDto(through, departmentId)
+            : null;
         await using var stream = file.OpenReadStream();
-        var result = await service.ImportAsync(file.FileName, stream, User.GetRequiredUserId(), cancellationToken);
+        var result = await service.ImportAsync(file.FileName, stream, User.GetRequiredUserId(), coverage, cancellationToken);
         // ApiResponse.Ok fixes the envelope status at 200; keep it in step with the 201 HTTP status.
         return Created($"/service-rating-imports/{result.Id}", new ApiResponse<ImportBatchDto>
         {
