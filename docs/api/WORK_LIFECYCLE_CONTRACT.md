@@ -1,6 +1,6 @@
 # Work Lifecycle Contract — từ kết quả đến KPI (Phase 2–4)
 
-> Trạng thái: **CONTRACT ONLY** (28/12/2026). Chưa có mục nào được code. Hành vi đang chạy vẫn theo `WORK_CONTRACT.md`,
+> Trạng thái: **CONTRACT ONLY** (28/12/2026). Chưa có mục nào được code, trừ dòng sửa CIF (P1-4) ở bảng 1. Hành vi đang chạy vẫn theo `WORK_CONTRACT.md`,
 > `WORK_TRANSACTION_CONTRACT.md`, `SUBMISSION_VERIFICATION_KPI_RESULT_CONTRACT.md`, `APPEAL_CONTRACT.md`, `HANDOVER_CONTRACT.md`.
 > PR nào làm xong mục nào thì chuyển mục đó sang file gốc và đổi trạng thái ở bảng 1.
 > Envelope, route, enum, thời gian: `API_CONVENTIONS.md`. Mã W/X: BPMS Work Master Spec v1.0. Test hiện trạng: `WorkBaseline*`.
@@ -16,6 +16,7 @@
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
 | 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
+| Sửa CIF trước xác nhận (`WORK_TRANSACTION_CONTRACT.md`) | P1-4 | Không | Đã làm |
 | 10. Ngày làm cuối | P4-3 | B3 `employee.last_working_date` | Chưa làm |
 
 Cột mới đều cho phép `NULL`. Trường mới trong response đều nullable, nên FE cũ vẫn chạy. Chỉ PR của Phase 2 sửa `WorkTransactionService.cs`

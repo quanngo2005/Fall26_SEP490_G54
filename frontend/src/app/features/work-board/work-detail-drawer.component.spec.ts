@@ -8,6 +8,7 @@ import { HandoverService } from '../../core/handover.service';
 import { I18nService } from '../../core/i18n/i18n.service';
 import { MySubmissionService } from '../../core/my-submission.service';
 import { ResultSubmissionService } from '../../core/result-submission.service';
+import { CorrectCifDialogComponent } from '../work-detail/correct-cif-dialog.component';
 import { SubmitResultDialogComponent } from '../work-detail/submit-result-dialog.component';
 import { WorkDetail } from '../../core/work.models';
 import { WorkService } from '../../core/work.service';
@@ -401,6 +402,37 @@ describe('WorkDetailDrawerComponent', () => {
   it('does not ask for the codes when somebody else opens the work', async () => {
     await setup({ me: 'emp-manager' });
     expect(submissions.getTransactionCodes).not.toHaveBeenCalled();
+  });
+
+  it('lets the assignee correct the CIF until a code has matched', async () => {
+    await setup({ work: detail({ status: 'SUBMITTED' }) });
+    submissions.getTransactionCodes.and.returnValue(codesOf(['GD-2', 'NOT_MATCHED']));
+    await create();
+
+    button('Sửa CIF')!.click();
+    fixture.detectChanges();
+    const dialog = fixture.debugElement.query(By.directive(CorrectCifDialogComponent));
+    (dialog.componentInstance as CorrectCifDialogComponent).saved.emit({
+      workId: 'w1',
+      workStatus: 'DONE',
+      items: [],
+    });
+    submissions.getTransactionCodes.and.returnValue(codesOf(['GD-2', 'MATCHED']));
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Đã sửa CIF');
+    expect(fixture.debugElement.query(By.directive(CorrectCifDialogComponent))).toBeNull();
+
+    await create();
+    expect(button('Sửa CIF')).toBeUndefined();
+  });
+
+  it('hides the CIF correction from others and on a confirmed work', async () => {
+    await setup({ me: 'emp-manager' });
+    expect(button('Sửa CIF')).toBeUndefined();
+    works.detail.and.returnValue(of(detail({ status: 'DONE' })));
+    employees.me.and.returnValue(of({ id: 'emp-a' }));
+    await create();
+    expect(button('Sửa CIF')).toBeUndefined();
   });
 
   it('closes on Escape, but leaves the panel open while a dialog is open', async () => {

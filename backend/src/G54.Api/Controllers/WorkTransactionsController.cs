@@ -33,6 +33,16 @@ public sealed class WorkTransactionsController(IWorkTransactionService service) 
         return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
     }
 
+    [HttpPatch("~/works/{workId:guid}/customer-cif")]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<WorkTransactionsDto>>> CorrectCustomerCif(
+        Guid workId, [FromBody] CorrectCustomerCifRequestDto request, CancellationToken cancellationToken)
+    {
+        var result = await service.CorrectCustomerCifAsync(workId, User.GetRequiredUserId(), request, cancellationToken);
+        return Ok(ApiResponse.Ok(result, traceId: HttpContext.TraceIdentifier));
+    }
+
     [HttpDelete("{transactionId:guid}")]
     [ProducesResponseType<ApiResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApiResponse<WorkTransactionsDto>>> Remove(

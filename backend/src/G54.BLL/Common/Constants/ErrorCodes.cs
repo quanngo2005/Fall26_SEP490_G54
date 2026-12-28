@@ -181,6 +181,7 @@ public static class ErrorCodes
     public const string EmployeeNotParticipant = "EMPLOYEE_NOT_PARTICIPANT";
     public const string CampaignHasAssignments = "CAMPAIGN_HAS_ASSIGNMENTS";
     public const string CampaignWorkLocked = "CAMPAIGN_WORK_LOCKED";
+    public const string WorkCustomerCifLocked = "WORK_CUSTOMER_CIF_LOCKED";
     public const string CampaignNotCompletable = "CAMPAIGN_NOT_COMPLETABLE";
     public const string CampaignNotReady = "CAMPAIGN_NOT_READY";
     public const string LedgerAdjustmentAlreadyApplied = "LEDGER_ADJUSTMENT_ALREADY_APPLIED";
@@ -307,6 +308,7 @@ public static class ErrorCodes
         [EmployeeNotParticipant] = ("Nhân viên không phải là thành viên tham gia chiến dịch.", "The employee is not an active participant of the campaign."),
         [CampaignHasAssignments] = ("Chiến dịch đã có khách hàng được phân bổ hoặc công việc được sinh ra nên không thể thay đổi sản phẩm hoặc gỡ thành viên. Vui lòng phân công lại trước.", "The campaign already has assigned customers or generated work, so the product cannot change or a participant cannot be removed. Reassign first."),
         [CampaignWorkLocked] = ("Công việc này thuộc một chiến dịch và chỉ có thể cập nhật từ màn hình Chiến dịch của tôi.", "This work belongs to a campaign and can only be updated from My Campaigns."),
+        [WorkCustomerCifLocked] = ("Không sửa được CIF: công việc đã xác nhận, đã hủy, chưa có CIF hoặc đã có mã giao dịch khớp.", "The CIF cannot be corrected: the work is confirmed or cancelled, has no CIF yet, or already has a matched transaction code."),
         [CampaignNotCompletable] = ("Trạng thái hiện tại của chiến dịch không cho phép hoàn tất hoặc hủy.", "The campaign's current status does not allow completing or cancelling it."),
         [CampaignNotReady] = ("Kế hoạch còn lỗi chặn nên chưa duyệt được.", "The plan still has blocking issues and cannot be approved."),
         [LedgerAdjustmentAlreadyApplied] = ("Kết quả này đã được điều chỉnh.", "This result has already been adjusted."),

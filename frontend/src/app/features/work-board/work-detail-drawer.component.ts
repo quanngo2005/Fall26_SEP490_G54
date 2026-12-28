@@ -26,6 +26,7 @@ import {
   ResultSubmitted,
   SubmitResultDialogComponent,
 } from '../work-detail/submit-result-dialog.component';
+import { CorrectCifDialogComponent } from '../work-detail/correct-cif-dialog.component';
 import { WorkPlanDialogComponent } from '../work-detail/work-plan-dialog.component';
 import { HandoverDialogComponent } from './handover-dialog.component';
 import { dateOnly } from './work-board.utils';
@@ -51,6 +52,7 @@ const CLOCK_TICK_MS = 30_000;
 const NOTICE_MS = 5000;
 /** Works the assignee can still hand over (same rule as the board). */
 const HANDOVER_STATUSES: readonly string[] = ['NEW', 'IN_PROGRESS'];
+const CIF_LOCKED: readonly string[] = ['VERIFIED', 'DONE', 'CANCELLED'];
 
 /**
  * SCR-WRK-03 / SCR-WRK-03-M1: everything about one work in the side panel of the board (`GET /works/{id}`).
@@ -61,7 +63,12 @@ const HANDOVER_STATUSES: readonly string[] = ['NEW', 'IN_PROGRESS'];
 @Component({
   selector: 'app-work-detail-drawer',
   standalone: true,
-  imports: [HandoverDialogComponent, SubmitResultDialogComponent, WorkPlanDialogComponent],
+  imports: [
+    CorrectCifDialogComponent,
+    HandoverDialogComponent,
+    SubmitResultDialogComponent,
+    WorkPlanDialogComponent,
+  ],
   templateUrl: './work-detail-drawer.component.html',
   styleUrls: ['./work-detail-drawer.component.scss', './work-detail-drawer.component.part2.scss'],
 })
@@ -101,6 +108,7 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
   protected readonly planOpen = signal(false);
   protected readonly handoverOpen = signal(false);
   protected readonly submitOpen = signal(false);
+  protected readonly cifOpen = signal(false);
   protected readonly savingItem = signal<string | null>(null);
   protected readonly notice = signal<Notice | null>(null);
   private readonly now = signal(new Date());
@@ -118,6 +126,17 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
   protected readonly canSubmit = computed(() => {
     const work = this.work();
     return !!work && this.isAssignee() && OPEN_FOR_ASSIGNEE.includes(work.status);
+  });
+  /** A mistyped CIF can be corrected until the work is confirmed or one of its codes has matched. */
+  protected readonly canCorrectCif = computed(() => {
+    const work = this.work();
+    return (
+      !!work?.customerCif &&
+      this.isAssignee() &&
+      !CIF_LOCKED.includes(work.status) &&
+      this.codesState() === 'ready' &&
+      !this.codes().some((code) => code.status === 'MATCHED')
+    );
   });
   /** The one work the hand-over dialog can pick, shaped like a board card. */
   protected readonly handoverWorks = computed<WorkListItem[]>(() => {
@@ -165,7 +184,7 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
       return;
     }
     // An open dialog takes the key first; the panel stays until it is closed.
-    if (this.planOpen() || this.handoverOpen() || this.submitOpen()) return;
+    if (this.planOpen() || this.handoverOpen() || this.submitOpen() || this.cifOpen()) return;
     this.closed.emit();
   }
 
@@ -352,6 +371,18 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
     this.changed.emit();
   }
 
+  protected onCifSaved(): void {
+    this.cifOpen.set(false);
+    this.showNotice('success', this.localization.work.detail.cif.saved);
+    this.refresh();
+  }
+
+  protected onCifLocked(): void {
+    this.cifOpen.set(false);
+    this.showNotice('error', this.localization.work.detail.cif.errorLocked);
+    this.refresh();
+  }
+
   protected onHandoverRequested(handover: HandoverDetail): void {
     this.handoverOpen.set(false);
     this.showNotice(
@@ -381,6 +412,7 @@ export class WorkDetailDrawerComponent extends LocalizedComponent {
     this.submissionsState.set('loading');
     this.codes.set([]);
     this.codesState.set('loading');
+    this.cifOpen.set(false);
     this.closeRemoval();
     this.isAssignee.set(false);
     this.planOpen.set(false);

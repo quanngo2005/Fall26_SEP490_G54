@@ -15,7 +15,7 @@ Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTR
 | --- | --- |
 | `IN_REVIEW` | The code is not in any import yet, or it cannot be credited yet (`reason` holds the error code, e.g. `KPI_TARGET_NOT_ASSIGNED`, `KPI_AGGREGATION_NOT_SUPPORTED`). Retried on the next import. |
 | `MATCHED` | Imported code, the imported employee is the work's assignee, `product_code` equals `WorkType.ProductCode` and the customer / referral checks below pass. KPI is credited immediately. `reason` is `null`, or `REFERRER_NOT_CREDITED` when the referrer's share was skipped (see Referral). |
-| `NOT_MATCHED` | Final. `reason` is `EMPLOYEE_MISMATCH`, `PRODUCT_MISMATCH`, `CUSTOMER_MISMATCH`, `TRANSACTION_BEFORE_HANDOVER`, `REFERRER_MISMATCH`, `METRIC_TYPE_MISMATCH` or `NO_IMPORT_TIMEOUT`. Only `NO_IMPORT_TIMEOUT` is retried by a later import. |
+| `NOT_MATCHED` | Final. `reason` is `EMPLOYEE_MISMATCH`, `PRODUCT_MISMATCH`, `CUSTOMER_MISMATCH`, `TRANSACTION_BEFORE_HANDOVER`, `REFERRER_MISMATCH`, `METRIC_TYPE_MISMATCH` or `NO_IMPORT_TIMEOUT`. Only `NO_IMPORT_TIMEOUT` is retried by a later import; `CUSTOMER_MISMATCH` is retried when the CIF is corrected (see below). |
 
 - Adding a code moves the work to `SUBMITTED` (from `NEW`, `IN_PROGRESS`, `REJECTED`, `OVERDUE`). The work becomes `DONE` only when **all** its codes are `MATCHED`; otherwise it stays `SUBMITTED`. No new work status.
 - A matched code credits **every** KPI mapped to the work type, each with its own value: `work_type_kpi.value_source` = `COUNT` (default, credits 1) or `AMOUNT` (credits the file's `amount`). The multiplier is applied only when the KPI is scored. SUM, RATIO (uses the file's `denominator`) and AVG are supported; `NO_AGGREGATION` is never credited (code stays `IN_REVIEW`, reason `KPI_AGGREGATION_NOT_SUPPORTED`).
@@ -64,6 +64,25 @@ All three return `ApiResponse<WorkTransactionsDto>`:
 ```
 
 Errors: 400 `VALIDATION_ERROR` (no codes, code over 100 characters), 401, 403, 404, 409 `WORK_INVALID_STATE`, `WORK_TRANSACTION_LIMIT`, `WORK_TRANSACTION_DUPLICATE`.
+
+### `PATCH /works/{workId}/customer-cif` — correct a mistyped CIF
+
+Body `{ customerCif, reason }`: `customerCif` ≤50 characters, trimmed and stored in upper case, different from the current one; `reason`
+required, ≤500 characters. Returns the same body as `GET /works/{workId}/transactions`, after reconciliation.
+
+- Allowed while the work has a CIF, is not `VERIFIED`, `DONE` or `CANCELLED`, and **none of its codes is `MATCHED`**. After that the CIF is
+  corrected through an adjustment request (Phase 5), not here.
+- In one database transaction: `work.customerCif` and the CIF of its campaign customer (with the Customer link and the CIF named in the
+  work's description) change together; an activity `CIF_CORRECTED` records the old CIF, the new CIF and the reason; codes that are
+  `CUSTOMER_MISMATCH` or `IN_REVIEW` are reconciled again and credited like any other code when they match.
+- The Customer record of the old CIF is not changed and no NEW_CUST credit is created. For a campaign customer, a CIF not known yet gets a
+  pending Customer, as closing a customer does.
+
+| `errorCode` | HTTP | When |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | Missing or too long `customerCif` / `reason`, or the CIF the work already has |
+| `CAMPAIGN_CUSTOMER_CIF_TAKEN` | 409 | Another customer of the same campaign has this CIF. Nothing is saved; the department manager handles it |
+| `WORK_CUSTOMER_CIF_LOCKED` | 409 | The work is confirmed or cancelled, has no CIF, or already has a matched code |
 
 ## Data
 

@@ -506,7 +506,7 @@ imported `note`.
 
 `customerCif` applies to `status = CLOSED` only and is required when the customer has no CIF yet (≤50 chars, trimmed, stored in upper
 case). It is written to the customer and its Work before the transaction codes are reconciled, and links the shared Customer of that
-CIF. It is ignored for a customer that already has a CIF: closing never changes one.
+CIF. It is ignored for a customer that already has a CIF: closing never changes one. A mistyped CIF is corrected from the Work (`PATCH /works/{id}/customer-cif`, `WORK_TRANSACTION_CONTRACT.md`).
 
 `transactionCodes` applies to `status = CLOSED` only and `note` to `CLOSED` and `LOST`. For `CLOSED`, `transactionCodes` is required (1–10 codes, same format and
 rules as `POST /works/{workId}/transactions`); `note` is optional (≤1000 chars) and is appended to the Work description.

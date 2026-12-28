@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
 
-public sealed class WorkTransactionService(
+public sealed partial class WorkTransactionService(
     AppDbContext db,
     TimeProvider time,
     IOptions<SystemParametersOptions>? parameters = null,

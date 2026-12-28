@@ -75,6 +75,20 @@ export class ResultSubmissionService {
       .pipe(map((response) => this.unwrap(response)));
   }
 
+  /** Corrects the customer CIF of a work that is not confirmed; codes refused for the old CIF are reconciled again. */
+  correctCustomerCif(
+    workId: string,
+    customerCif: string,
+    reason: string,
+  ): Observable<WorkTransactions> {
+    return this.http
+      .patch<ApiResponse<WorkTransactions>>(
+        `${this.url}/works/${encodeURIComponent(workId)}/customer-cif`,
+        { customerCif, reason },
+      )
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
   withdraw(submissionId: string): Observable<SubmissionResult> {
     return this.http
       .post<ApiResponse<SubmissionResult>>(

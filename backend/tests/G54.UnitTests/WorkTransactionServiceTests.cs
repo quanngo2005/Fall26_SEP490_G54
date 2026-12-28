@@ -118,7 +118,7 @@ public sealed class WorkTransactionServiceTests
             Db.SaveChanges();
         }
 
-        public void Import(string code, Employee? employee = null, string product = "CARD", decimal amount = 100m, decimal? denominator = null)
+        public void Import(string code, Employee? employee = null, string product = "CARD", decimal amount = 100m, decimal? denominator = null, string? cif = null)
         {
             var batch = Db.ImportBatches.FirstOrDefault() ?? new ImportBatch { Id = Guid.NewGuid(), FileName = "f.xlsx", ImportedBy = Owner.Id, ImportedAt = Now };
             Db.ImportedTransactions.Add(new ImportedTransaction
@@ -131,6 +131,7 @@ public sealed class WorkTransactionServiceTests
                 TransactionDate = Day,
                 Amount = amount,
                 Denominator = denominator,
+                CustomerCode = cif,
             });
             Db.SaveChanges();
         }
@@ -582,5 +583,121 @@ public sealed class WorkTransactionServiceTests
 
         Assert.Equal(ErrorCodes.CampaignWorkLocked, ex.ErrorCode);
         Assert.Equal(409, ex.StatusCode);
+    }
+
+    // A lead Work closed with the mistyped CIF "CIF-LEAD"; the Core Banking row of T1 belongs to CIF-RIGHT.
+    private static async Task<Rig> WrongCifRigAsync()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        rig.MakeLeadWork(CampaignContactStatus.Closed);
+        var old = new Customer { Id = Guid.NewGuid(), Cif = "CIF-LEAD", FullName = "Somebody else", CreatedAt = Now, EventStatus = CustomerEventStatus.Pending };
+        rig.Db.Customers.Add(old);
+        rig.Db.CampaignCustomers.Single().CustomerId = old.Id;
+        rig.Work.CustomerCif = "CIF-LEAD";
+        rig.Work.Description = "Mã KH: CIF-LEAD, Tên KH: Lead Customer.";
+        rig.Import("T1", cif: "CIF-RIGHT");
+        Assert.Equal("CUSTOMER_MISMATCH", Assert.Single((await rig.AddAsync("T1")).Items).Reason);
+        return rig;
+    }
+
+    private static Task<WorkTransactionsDto> CorrectAsync(Rig rig, string? cif = " cif-right ", string? reason = "Gõ nhầm số") =>
+        rig.Service.CorrectCustomerCifAsync(rig.Work.Id, rig.Owner.Id, new CorrectCustomerCifRequestDto(cif, reason));
+
+    [Fact]
+    public async Task CorrectCustomerCif_ChangesWorkAndCustomerTogether_LogsIt_AndReconcilesTheRefusedCode()
+    {
+        var rig = await WrongCifRigAsync();
+
+        var result = await CorrectAsync(rig);
+
+        Assert.Equal(("DONE", "MATCHED"), (result.WorkStatus, Assert.Single(result.Items).Status));
+        var lead = await rig.Db.CampaignCustomers.Include(c => c.Customer).SingleAsync();
+        Assert.Equal(("CIF-RIGHT", "CIF-RIGHT", "CIF-RIGHT"), (rig.Work.CustomerCif, lead.CustomerCif, lead.Customer!.Cif));
+        Assert.Equal("Mã KH: CIF-RIGHT, Tên KH: Lead Customer.", rig.Work.Description);
+        var log = await rig.Db.WorkActivities.SingleAsync(a => a.Action == "CIF_CORRECTED");
+        Assert.Equal(("Sửa CIF từ CIF-LEAD sang CIF-RIGHT. Lý do: Gõ nhầm số", (Guid?)rig.Owner.Id), (log.Message, log.ActorEmployeeId));
+        Assert.Equal("Somebody else", (await rig.Db.Customers.SingleAsync(c => c.Cif == "CIF-LEAD")).FullName);
+        Assert.Empty(rig.Db.CustomerKpiCredits);
+        Assert.Equal(1m, (await rig.Db.ActualProgresses.SingleAsync()).Value);
+    }
+
+    [Fact]
+    public async Task CorrectCustomerCif_OfAnotherCustomerInTheCampaign_IsRefusedAndSavesNothing()
+    {
+        var rig = await WrongCifRigAsync();
+        rig.Db.CampaignCustomers.Add(new CampaignCustomer
+        {
+            Id = Guid.NewGuid(),
+            BusinessCampaignId = rig.Db.CampaignCustomers.Single().BusinessCampaignId,
+            CustomerCif = "CIF-RIGHT",
+            CustomerName = "Other",
+            UpdatedAt = Now,
+        });
+        await rig.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => CorrectAsync(rig));
+
+        Assert.Equal(ErrorCodes.CampaignCustomerCifTaken, ex.ErrorCode);
+        Assert.Contains("trưởng phòng", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("CIF-LEAD", rig.Work.CustomerCif);
+        Assert.Empty(rig.Db.WorkActivities);
+    }
+
+    [Fact]
+    public async Task CorrectCustomerCif_OnceACodeMatched_IsRefused()
+    {
+        var rig = await WrongCifRigAsync();
+        rig.Import("T2", cif: "CIF-LEAD");
+        Assert.Equal("SUBMITTED", (await rig.AddAsync("T2")).WorkStatus);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => CorrectAsync(rig));
+
+        Assert.Equal((ErrorCodes.WorkCustomerCifLocked, 409), (ex.ErrorCode, ex.StatusCode));
+        Assert.Equal("CIF-LEAD", rig.Work.CustomerCif);
+    }
+
+    [Theory]
+    [InlineData(WorkStatus.Verified, "CIF-LEAD")]
+    [InlineData(WorkStatus.Done, "CIF-LEAD")]
+    [InlineData(WorkStatus.Cancelled, "CIF-LEAD")]
+    [InlineData(WorkStatus.InProgress, null)]
+    public async Task CorrectCustomerCif_ConfirmedCancelledOrWithoutACif_IsRefused(WorkStatus status, string? cif)
+    {
+        var rig = await WrongCifRigAsync();
+        rig.Work.Status = status;
+        rig.Work.CustomerCif = cif;
+        await rig.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => CorrectAsync(rig));
+
+        Assert.Equal(ErrorCodes.WorkCustomerCifLocked, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(null, "x")]
+    [InlineData("  ", "x")]
+    [InlineData("cif-lead", "x")]
+    [InlineData("CIF-RIGHT", " ")]
+    public async Task CorrectCustomerCif_NeedsAnotherCifAndAReason(string? cif, string? reason)
+    {
+        var rig = await WrongCifRigAsync();
+
+        await Assert.ThrowsAsync<ValidationException>(() => CorrectAsync(rig, cif, reason));
+        await Assert.ThrowsAsync<ForbiddenException>(() =>
+            rig.Service.CorrectCustomerCifAsync(rig.Work.Id, rig.Other.Id, new CorrectCustomerCifRequestDto("CIF-RIGHT", "x")));
+    }
+
+    [Fact]
+    public async Task CorrectCustomerCif_WorkOutsideACampaign_CreatesNoCustomer()
+    {
+        var rig = new Rig((KpiAggregationType.Sum, KpiValueSource.Count));
+        rig.Work.CustomerCif = "WRONG";
+        rig.Import("T1", cif: "CIF-RIGHT");
+        await rig.AddAsync("T1");
+
+        var result = await CorrectAsync(rig);
+
+        Assert.Equal("DONE", result.WorkStatus);
+        Assert.Empty(rig.Db.Customers);
     }
 }

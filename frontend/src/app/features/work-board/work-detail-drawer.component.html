@@ -110,6 +110,13 @@
           <div>
             <dt>{{text.request.cif}}</dt>
             <dd class="mono">{{orNone(w.customerCif)}}</dd>
+            @if (canCorrectCif()) {
+              <dd class="code-actions">
+                <button type="button" class="drawer-action" (click)="cifOpen.set(true)">
+                  {{text.cif.open}}
+                </button>
+              </dd>
+            }
           </div>
           <div>
             <dt>{{text.request.kpi}}</dt>
@@ -353,6 +360,14 @@
         [work]="w"
         (closed)="submitOpen.set(false)"
         (submittedResult)="onResultSubmitted($event)"
+      />
+    }
+    @if (cifOpen() && work(); as w) {
+      <app-correct-cif-dialog
+        [work]="w"
+        (closed)="cifOpen.set(false)"
+        (saved)="onCifSaved()"
+        (locked)="onCifLocked()"
       />
     }
     @if (handoverOpen() && work(); as w) {

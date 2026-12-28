@@ -19,6 +19,13 @@ public interface IWorkTransactionService
     Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default);
 
     /// <summary>
+    /// Corrects a mistyped customer CIF before the work is confirmed: the work and its campaign customer change together,
+    /// the change is logged with its reason, and codes refused for the wrong customer are reconciled again. Refused once
+    /// a code has matched.
+    /// </summary>
+    Task<WorkTransactionsDto> CorrectCustomerCifAsync(Guid workId, Guid userId, CorrectCustomerCifRequestDto request, CancellationToken ct = default);
+
+    /// <summary>
     /// Re-checks every IN_REVIEW code (and every code that timed out with NO_IMPORT_TIMEOUT) that now has an imported row,
     /// and counts how they ended up.
     /// </summary>

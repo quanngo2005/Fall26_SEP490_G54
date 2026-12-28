@@ -64,6 +64,20 @@ describe('ResultSubmissionService', () => {
     removal.flush({ success: true, status: 200, data: codes });
   });
 
+  it('corrects the customer CIF of a work item', () => {
+    service
+      .correctCustomerCif('w 1', 'CIF-2', 'Typo')
+      .subscribe((value) => expect(value.workStatus).toBe('DONE'));
+    const request = http.expectOne(`${environment.apiUrl}/works/w%201/customer-cif`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ customerCif: 'CIF-2', reason: 'Typo' });
+    request.flush({
+      success: true,
+      status: 200,
+      data: { workId: 'w1', workStatus: 'DONE', items: [] },
+    });
+  });
+
   it('loads the submission context for a work item', () => {
     const context = {
       workId: 'w1',

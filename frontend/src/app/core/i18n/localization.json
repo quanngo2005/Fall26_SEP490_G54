@@ -2623,6 +2623,25 @@
             "error": "Chưa tải được nhật ký hoạt động.",
             "system": "Hệ thống"
           },
+          "cif": {
+            "open": "Sửa CIF",
+            "title": "Sửa CIF khách hàng",
+            "current": "CIF hiện tại",
+            "correct": "CIF đúng",
+            "reason": "Lý do",
+            "reasonPlaceholder": "Ví dụ: gõ nhầm số cuối",
+            "info": "Các mã giao dịch đang báo sai khách sẽ được đối soát lại ngay.",
+            "cancel": "Hủy",
+            "save": "Lưu CIF",
+            "saving": "Đang lưu…",
+            "cifRequired": "Nhập CIF đúng của khách.",
+            "cifSame": "CIF này trùng với CIF hiện tại.",
+            "reasonRequired": "Nhập lý do sửa.",
+            "errorTaken": "CIF này đã thuộc khách khác trong cùng chiến dịch. Bạn chuyển trưởng phòng xử lý.",
+            "errorLocked": "Không sửa được CIF: việc đã xác nhận hoặc đã có mã giao dịch khớp.",
+            "errorGeneric": "Chưa lưu được CIF. Bạn thử lại sau.",
+            "saved": "Đã sửa CIF và đối soát lại các mã giao dịch."
+          },
           "codes": {
             "title": "Mã giao dịch",
             "loadError": "Chưa tải được danh sách mã giao dịch.",
@@ -9889,6 +9908,25 @@
             "empty": "No activity yet.",
             "error": "The activity log could not be loaded.",
             "system": "System"
+          },
+          "cif": {
+            "open": "Correct CIF",
+            "title": "Correct the customer CIF",
+            "current": "Current CIF",
+            "correct": "Correct CIF",
+            "reason": "Reason",
+            "reasonPlaceholder": "Example: the last digit was mistyped",
+            "info": "Transaction codes refused for the wrong customer are reconciled again right away.",
+            "cancel": "Cancel",
+            "save": "Save CIF",
+            "saving": "Saving…",
+            "cifRequired": "Enter the customer's correct CIF.",
+            "cifSame": "This is already the current CIF.",
+            "reasonRequired": "Enter the reason for the correction.",
+            "errorTaken": "Another customer in this campaign already has this CIF. Ask your department manager to handle it.",
+            "errorLocked": "The CIF cannot be corrected: the work is confirmed or a transaction code has matched.",
+            "errorGeneric": "The CIF could not be saved. Please try again later.",
+            "saved": "The CIF was corrected and the transaction codes were reconciled again."
           },
           "codes": {
             "title": "Transaction codes",
