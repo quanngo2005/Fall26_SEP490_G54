@@ -58,10 +58,16 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    khác mã trên một Work vẫn là 800 triệu.
 4. Mã mới gắn `submission_id` là bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) mới nhất của Work. Nộp sau khi gửi mã thì các mã chưa gắn được gắn vào
    bản nộp đó.
-5. Khi mọi mã đều `MATCHED`: Work sang `DONE`, các bản nộp đang mở được mã đó trỏ tới sang `APPROVED`. Bản nộp mới hơn không được mã nào trỏ tới thì
+5. Khi mọi mã đều `MATCHED` và Work đang `SUBMITTED`: Work sang `DONE`, các bản nộp đang mở được mã đó trỏ tới sang `APPROVED`. Bản nộp mới hơn không được mã nào trỏ tới thì
    giữ nguyên. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
    (chưa `APPROVED`).
-6. DM duyệt trước, mã khớp đủ sau: Work `VERIFIED` cũng sang `DONE`.
+6. DM duyệt trước, mã khớp đủ sau: Work `VERIFIED` cũng sang `DONE`. Lúc DM duyệt mà mọi mã đã `MATCHED` thì Work sang `DONE` ngay.
+7. **Work `REJECTED` có mã khớp Core** (người dùng chọn A, 28/12/2026): ghi KPI như thường, không vào hàng kiểm tra. Work giữ `REJECTED` kể cả khi
+   mọi mã đã `MATCHED`; bản nộp bị trả lại không tự thành `APPROVED`. Sales vẫn phải bổ sung hồ sơ. Nộp lại thì chờ DM duyệt, không tự `DONE` nhờ
+   các mã đã khớp từ trước; được duyệt thì áp mục 3.6. Ví dụ: bị trả lại ngày 10, file về ngày 11 với 50 triệu thì KPI +50 triệu ngay khi nhập
+   file, việc vẫn chờ bổ sung.
+   **Chưa chốt:** Sales gửi thêm mã khi Work đang `REJECTED`. Hiện việc gửi mã đưa Work sang `SUBMITTED`, nên khớp đủ là `DONE` mà không cần bổ sung
+   hồ sơ. Chốt trước khi làm P2-1.
 
 | Kịch bản | Hiện tại | Sau P2 |
 |---|---|---|
@@ -79,7 +85,7 @@ Một dòng Core là một yêu cầu. Mã giao dịch đã duy nhất, nên imp
 |---|---|---|
 | `LOCKED_PERIOD` | Ngày giao dịch thuộc kỳ `LOCKED`/`CLOSED` hoặc tháng đã khóa cứng | Không. Kỳ gốc, điểm và tháng sau đều không đổi |
 | `FINAL_EVALUATION` | Kỳ còn mở nhưng bản đánh giá của người hưởng đã `FINAL` | Không |
-| `WORK_CLOSED` | Mã khớp về Work `CANCELLED` hoặc `REJECTED`. Work không tự mở lại | Có |
+| `WORK_CLOSED` | Mã khớp về Work `CANCELLED`. Work không tự mở lại. Work `REJECTED` không vào đây, xem mục 3.7 | Có |
 | `EMPLOYEE_MISMATCH` | Người trên Core khác người phụ trách Work tại ngày giao dịch | Có |
 | `HANDOVER_DAY` | Giao dịch cùng ngày duyệt bàn giao, file không có giờ | Có |
 
