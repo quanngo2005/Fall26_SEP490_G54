@@ -1,8 +1,13 @@
+using System.Data.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
+using G54.BLL.Dtos.WorkTransaction;
+using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -152,6 +157,72 @@ public sealed class KpiCalcPhase3ConcurrencyPostgresTests : IAsyncLifetime
         Assert.Equal(recorded.VerifiedWorkResultId, (await db.WorkResultItems.SingleAsync()).VerifiedWorkResultId);
         Assert.Equal(800 * Million, (await db.ActualProgresses.SingleAsync()).Value);
         Assert.False(await db.TransactionConflicts.AnyAsync());
+    }
+
+    // P0-10b, W03 (T20) · one call reconciles 50 then 20; another writer commits 30 on the same target and day in between.
+    [PostgresFact]
+    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneRequest_IsLost() => WriterBetweenTwoCodesAsync(fromImport: false);
+
+    [PostgresFact]
+    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneImport_IsLost() => WriterBetweenTwoCodesAsync(fromImport: true);
+
+    private async Task WriterBetweenTwoCodesAsync(bool fromImport)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (work, other) = await SeedAsync(db);
+        var clock = new BusinessClockTimeProvider(new(2027, 1, 5));
+        if (fromImport)
+        {
+            await new WorkTransactionService(db, clock).AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto(["GN050"]));
+            await new WorkTransactionService(db, clock).AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto(["GN020"]));
+        }
+
+        await ImportAsync(db, work, "GN050", 50 * Million, Day);
+        await ImportAsync(db, work, "GN020", 20 * Million, Day);
+        await ImportAsync(db, other, "GN030", 30 * Million, Day);
+        db.ChangeTracker.Clear();
+
+        var between = new AfterFirstCredit(_provider, writer => AddAsync(writer, other, "GN030"));
+        await using var caller = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>()).AddInterceptors(between).Options);
+        var service = new WorkTransactionService(caller, clock);
+        if (fromImport)
+        {
+            await service.ReconcileBatchAsync(Guid.NewGuid());
+        }
+        else
+        {
+            await service.AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto(["GN050", "GN020"]));
+        }
+
+        Assert.True(between.Ran);
+        Assert.Equal(3, await db.WorkTransactions.CountAsync(t => t.Status == "MATCHED"));
+        Assert.Equal(100 * Million, await db.WorkResultItems.SumAsync(i => i.RawValue));
+        WorkBaseline.Gap("T20", 70m, 100m, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value / Million);
+    }
+
+    // Runs the other writer once, right after the first credit of the intercepted context is committed.
+    private sealed class AfterFirstCredit(ServiceProvider provider, Func<AppDbContext, Task> writer) : DbTransactionInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Ran)
+            {
+                return;
+            }
+
+            await using var scope = provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await db.ActualProgresses.AnyAsync(cancellationToken))
+            {
+                Ran = true;
+                await writer(db);
+            }
+        }
     }
 
     // KPI-CALC F7: exercise the ledger migration guard with two live references in an isolated database.

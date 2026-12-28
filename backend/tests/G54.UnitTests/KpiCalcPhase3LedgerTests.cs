@@ -212,7 +212,8 @@ public sealed class KpiCalcPhase3LedgerTests
         return (manual, import);
     }
 
-    internal static async Task<Guid> SubmitAsync(AppDbContext db, Work work, DateOnly? date, string? code = null)
+    internal static async Task<Guid> SubmitAsync(
+        AppDbContext db, Work work, DateOnly? date, string? code = null, decimal amount = 800 * Million)
     {
         var uow = new UnitOfWork(db);
         var storage = new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance);
@@ -225,8 +226,8 @@ public sealed class KpiCalcPhase3LedgerTests
         {
             EvidenceDate = date,
             TransactionCode = code,
-            TransactionAmount = code is null ? null : 800 * Million,
-            MetricItems = [new(kpiId, 800 * Million, null)],
+            TransactionAmount = code is null ? null : amount,
+            MetricItems = [new(kpiId, amount, null)],
         });
         return result.SubmissionId;
     }

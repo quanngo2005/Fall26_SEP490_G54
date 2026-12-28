@@ -1,8 +1,10 @@
 using ClosedXML.Excel;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
+using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.Verification;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -417,6 +419,103 @@ public sealed class EvaluationScopeTests
         using var stream = new MemoryStream(export.Content);
         using var workbook = new XLWorkbook(stream);
         Assert.Equal(["KPI", "Xep loai", "Can bo"], workbook.Worksheets.Select(w => w.Name).ToArray());
+    }
+
+    private static async Task<(Scenario People, EvaluationPeriod Period, Work Work)> SeedSubmittedWorkAsync(
+        AppDbContext context, DateOnly deadline, DateTimeOffset submittedAt)
+    {
+        var people = await SeedAsync(context);
+        var period = new EvaluationPeriod
+        {
+            Id = Guid.NewGuid(),
+            Code = "WORK-BASELINE",
+            Name = "WORK-BASELINE",
+            PeriodType = PeriodType.Month,
+            StartDate = deadline.AddDays(-9),
+            EndDate = deadline.AddDays(20),
+            Status = PeriodStatus.Open,
+            UpdatedAt = submittedAt,
+        };
+        var work = new Work
+        {
+            Id = Guid.NewGuid(),
+            Code = "W-SLA",
+            Title = "W-SLA",
+            AssigneeEmployeeId = people.StaffA.Id,
+            CreatedBy = people.ManagerA.Id,
+            Status = WorkStatus.Submitted,
+            Priority = WorkPriority.Medium,
+            PlannedEndDate = deadline,
+            UpdatedAt = submittedAt,
+        };
+        context.AddRange(period, work, NewSubmission(work, 1, submittedAt));
+        await context.SaveChangesAsync();
+        return (people, period, work);
+    }
+
+    private static ResultSubmission NewSubmission(Work work, int number, DateTimeOffset at) => new()
+    {
+        Id = Guid.NewGuid(),
+        WorkId = work.Id,
+        SubmitterEmployeeId = work.AssigneeEmployeeId,
+        SubmissionNo = number,
+        SubmittedAt = at,
+        UpdatedAt = at,
+        Status = SubmissionStatus.Submitted,
+    };
+
+    private static async Task DecideAsync(
+        AppDbContext context, TimeProvider clock, Account manager, int submissionNo, SubmitVerificationDecisionDto decision)
+    {
+        var id = await context.ResultSubmissions.Where(r => r.SubmissionNo == submissionNo).Select(r => r.Id).SingleAsync();
+        await new VerificationService(context, NullLogger<VerificationService>.Instance, clock,
+            new FakePermissionService(null, new UserPermissionDto("verification", "decide", "All"))).SubmitDecisionAsync(id, manager.Id, decision);
+    }
+
+    // W07, W25 (T08) · due and submitted on 10/12, approved on 12/12.
+    [Fact]
+    public async Task WorkBaseline_T08_LateApproval_MakesAnOnTimeWorkLate()
+    {
+        using var context = CreateContext();
+        var clock = new WorkBaselineClock(new(2026, 12, 10, 3, 0, 0, TimeSpan.Zero));
+        var (s, period, _) = await SeedSubmittedWorkAsync(context, new(2026, 12, 10), clock.Now);
+        clock.Now = clock.Now.AddDays(2);
+
+        await DecideAsync(context, clock, s.ManagerAAccount, 1, new SubmitVerificationDecisionDto { Decision = "APPROVED" });
+
+        var service = CreateService(context, Grant("read", PermissionScopes.Dept));
+        var operations = (await service.GetDepartmentEvaluationDashboardAsync(period.Id, null, s.ManagerAAccount.Id)).Operations;
+        WorkBaseline.Gap("T08", 0m, 100m, operations.OnTimeRatePercent);
+    }
+
+    // W09, X04 (T09) · due yesterday and submitted on time; returned today because the customer asked for more papers, new deadline
+    // in two days; resubmitted and approved tomorrow. Relative to the machine clock, which the deadline check still uses.
+    [Fact]
+    public async Task WorkBaseline_T09_ExtraDeadline_IsForgotten()
+    {
+        using var context = CreateContext();
+        var today = DateTimeOffset.UtcNow;
+        var clock = new WorkBaselineClock(today.AddDays(-1));
+        var deadline = clock.GetBusinessToday();
+        var (s, period, work) = await SeedSubmittedWorkAsync(context, deadline, clock.Now);
+        clock.Now = today;
+        await DecideAsync(context, clock, s.ManagerAAccount, 1, new SubmitVerificationDecisionDto
+        {
+            Decision = "REVISION_REQUIRED",
+            Feedback = "Khách phát sinh yêu cầu bổ sung chứng từ",
+            ResubmitDeadline = today.AddDays(2),
+        });
+
+        clock.Now = today.AddDays(1);
+        context.ResultSubmissions.Add(NewSubmission(work, 2, clock.Now));
+        work.Status = WorkStatus.Submitted;
+        await context.SaveChangesAsync();
+        await DecideAsync(context, clock, s.ManagerAAccount, 2, new SubmitVerificationDecisionDto { Decision = "APPROVED" });
+
+        Assert.Equal(deadline, work.PlannedEndDate);
+        var service = CreateService(context, Grant("read", PermissionScopes.Dept));
+        var operations = (await service.GetDepartmentEvaluationDashboardAsync(period.Id, null, s.ManagerAAccount.Id)).Operations;
+        WorkBaseline.Gap("T09", 0m, 100m, operations.OnTimeRatePercent);
     }
 
     [Fact]
