@@ -21,23 +21,23 @@ namespace G54.UnitTests;
 /// <summary>Work Phase 1: how one result reaches the KPI ledger through approval, Core import and appeal.</summary>
 public sealed class WorkBaselineLedgerTests
 {
-    private static readonly TimeProvider Clock = new BusinessClockTimeProvider(new(2027, 1, 5));
+    internal static readonly TimeProvider Clock = new BusinessClockTimeProvider(new(2027, 1, 5));
 
-    private static AppDbContext CreateDb() => new(new DbContextOptionsBuilder<AppDbContext>()
+    internal static AppDbContext CreateDb() => new(new DbContextOptionsBuilder<AppDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
-    private static async Task<decimal> ActualAsync(AppDbContext db, Guid employeeId) =>
+    internal static async Task<decimal> ActualAsync(AppDbContext db, Guid employeeId) =>
         await db.ActualProgresses.Where(p => p.TargetAssignment.EmployeeId == employeeId).SumAsync(p => p.Value) / Million;
 
-    private static async Task ReconcileFileAsync(AppDbContext db)
+    internal static async Task ReconcileFileAsync(AppDbContext db)
     {
         db.ChangeTracker.Clear();
         await new WorkTransactionService(db, Clock).ReconcileBatchAsync(Guid.NewGuid());
         db.ChangeTracker.Clear();
     }
 
-    private static Task<WorkTransactionsDto> AddCodesAsync(AppDbContext db, Work work, params string[] codes)
+    internal static Task<WorkTransactionsDto> AddCodesAsync(AppDbContext db, Work work, params string[] codes)
     {
         db.ChangeTracker.Clear();
         return new WorkTransactionService(db, Clock)
@@ -59,7 +59,7 @@ public sealed class WorkBaselineLedgerTests
     }
 
     // A second Sales with the same monthly target and one open Work of the same type.
-    private static async Task<Work> AddSecondSalesAsync(AppDbContext db, Work like)
+    internal static async Task<Work> AddSecondSalesAsync(AppDbContext db, Work like)
     {
         var first = await db.Employees.AsNoTracking().SingleAsync(e => e.Id == like.AssigneeEmployeeId);
         first.Id = Guid.NewGuid();

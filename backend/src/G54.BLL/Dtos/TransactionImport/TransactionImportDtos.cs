@@ -19,6 +19,9 @@ public sealed record ImportBatchDto(
     /// <summary>Day the source confirmed the data complete through; null when not confirmed or when the batch has row errors.</summary>
     public DateOnly? DataCompleteThrough { get; init; }
 
+    /// <summary>Imported rows of this file kept for the review queue instead of being credited; only in the import response.</summary>
+    public int? ReviewRows { get; init; }
+
     /// <summary>The unit, with everything below it, the confirmation speaks for.</summary>
     public Guid? CoveredDepartmentId { get; init; }
 }

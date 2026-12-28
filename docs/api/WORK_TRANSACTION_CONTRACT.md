@@ -40,14 +40,9 @@ Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTR
   Core Banking `amount` and the progress date is the Core Banking date. Not supported: a negative contribution (e.g.
   `KPI_CASA` = deposits − withdrawals) and per-customer counting (`KPI_NEW_CUST`, `KPI_CROSS_SELL`).
 - A matched code is the only way to credit these KPIs: the manual verification only confirms the dossier (`WORK_LIFECYCLE_CONTRACT.md` §3).
-- **Late import of a carried-over result** (see `EVALUATION_PERIOD_CONTRACT.md` §7): when the work's latest
-  `result_submission` has `carried_over_to_period_id` set (its original period locked while the result was still
-  `SUBMITTED`/`UNDER_REVIEW`), the credit uses the carried-over period's `StartDate` as the progress/target-lookup
-  date instead of the imported transaction's own date, whenever the transaction date falls before that period's
-  start. This lets the ledger post into the period the result now belongs to instead of its original (now locked)
-  period, so matching a code for such a work does **not** fail with 409 `PERIOD_LOCKED`. A transaction for a work
-  with no carried-over result is unaffected: still credited (or blocked) against its own transaction date, and
-  still 409 `PERIOD_LOCKED` when that period is `LOCKED`/`CLOSED`.
+- A transaction always belongs to the period of its own date. A locked or hard-locked period, a `FINAL` evaluation, a
+  cancelled work and a Core employee other than the assignee send the Core row to the review queue
+  (`WORK_LIFECYCLE_CONTRACT.md` §4). A result carried over to a later period no longer moves its transactions there.
 
 ## Endpoints (authenticated; only the work's assignee, otherwise 403)
 

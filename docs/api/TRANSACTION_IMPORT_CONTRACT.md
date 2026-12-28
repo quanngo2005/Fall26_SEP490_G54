@@ -36,7 +36,7 @@ Max file size: `SystemParameters:ImportMaxFileMb`. Max rows: `SystemParameters:I
 
 ```json
 { "data": { "id": "guid", "fileName": "06_Giao_dich.xlsx", "status": "COMPLETED",
-  "totalRows": 23, "importedRows": 18, "duplicateRows": 0, "errorRows": 5,
+  "totalRows": 23, "importedRows": 19, "duplicateRows": 0, "errorRows": 4, "reviewRows": 1,
   "errors": [ { "row": 22, "field": "Mã NV*", "code": "EMPLOYEE_NOT_FOUND", "message": "Mã nhân viên 'NV999' không tồn tại." } ],
   "importedAt": "2026-11-16T04:30:00Z", "importedBy": "guid",
   "dataCompleteThrough": null, "coveredDepartmentId": null,
@@ -73,14 +73,14 @@ Row error codes:
 - `PRODUCT_NOT_FOUND` — `product_code` does not match any `WorkType.ProductCode` in the catalog (note: `WorkType.ProductCode` is the single product catalog source of truth in DAL)
 - `REFER_EMPLOYEE_NOT_FOUND` — `refer_employee_code` is provided but does not exist
 - `FUTURE_TRANSACTION_DATE` — `transaction_date` is after the current business date (`BusinessClock`). Only that row is rejected; the other valid rows of the file are imported, and the rejected row never reaches the ledger or Actual (KPI P3D-03)
-- `PERIOD_LOCKED` — `transaction_date` falls inside a `LOCKED` or `CLOSED` evaluation period (MSG27 / BR-29)
 - `DUPLICATE_IN_FILE` — `transaction_code` appears more than once in the uploaded file (first valid row kept, BR-51)
 - `CONFLICTING_DUPLICATE` — `transaction_code` already exists in DB with different employee, customer, product, date, amount, denominator, or refer code (BR-08)
 
 #### Validation order and concurrency (BR-08, BR-29, BR-33/48, BR-51)
 
-- Row validation order: required/format errors → `EMPLOYEE_NOT_FOUND` → `EMPLOYEE_TERMINATED` → `PRODUCT_NOT_FOUND` → `REFER_EMPLOYEE_NOT_FOUND` → `FUTURE_TRANSACTION_DATE` → `PERIOD_LOCKED` → `CONFLICTING_DUPLICATE` / duplicate check → `DUPLICATE_IN_FILE`.
+- Row validation order: required/format errors → `EMPLOYEE_NOT_FOUND` → `EMPLOYEE_TERMINATED` → `PRODUCT_NOT_FOUND` → `REFER_EMPLOYEE_NOT_FOUND` → `FUTURE_TRANSACTION_DATE` → `CONFLICTING_DUPLICATE` / duplicate check → `DUPLICATE_IN_FILE`.
 - Concurrent imports of the same code never fail the request: the loser of the unique-index race is re-read and classified as duplicate or `CONFLICTING_DUPLICATE`. No `500`.
+- A row dated in a `LOCKED`/`CLOSED` period, a hard-locked month, or a period whose evaluation of the employee is `FINAL` is **not** an error (since 28/12/2026): it is stored, counted in `importedRows` and `reviewRows`, credits nothing and waits in the review queue (`WORK_LIFECYCLE_CONTRACT.md` §4). Importing it again is a duplicate.
 - Every row error is persisted per batch in `import_batch_errors` and readable through `GET /transaction-imports/{id}/errors`.
 
 ### GET /transaction-imports (implemented)

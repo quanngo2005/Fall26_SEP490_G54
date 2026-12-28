@@ -38,6 +38,13 @@ public interface IWorkTransactionService
     Task RetryNotMatchedAsync(G54.DAL.Entities.Work work, CancellationToken ct = default);
 
     /// <summary>
+    /// Credits <paramref name="beneficiaryId"/> for a Core row a manager accepted from the review queue and matches its code.
+    /// The caller owns the transaction and the row locks.
+    /// </summary>
+    Task CreditReviewedAsync(
+        G54.DAL.Entities.WorkTransaction item, G54.DAL.Entities.ImportedTransaction imported, Guid beneficiaryId, CancellationToken ct = default);
+
+    /// <summary>
     /// Moves IN_REVIEW codes with no imported row after <c>reconcilePendingDays</c> to NOT_MATCHED / NO_IMPORT_TIMEOUT
     /// and notifies the assignee and their manager. Returns how many codes timed out.
     /// </summary>

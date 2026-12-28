@@ -299,6 +299,8 @@ public sealed class TransactionImportsControllerTests
     {
         public Task RetryNotMatchedAsync(Work work, CancellationToken ct = default) => throw new NotSupportedException();
 
+        public Task CreditReviewedAsync(WorkTransaction item, ImportedTransaction imported, Guid beneficiaryId, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<WorkTransactionsDto> CorrectCustomerCifAsync(Guid workId, Guid userId, CorrectCustomerCifRequestDto request, CancellationToken ct = default) =>
             throw new NotSupportedException();
 

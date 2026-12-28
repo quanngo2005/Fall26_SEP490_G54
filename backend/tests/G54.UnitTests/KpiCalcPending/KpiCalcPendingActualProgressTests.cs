@@ -470,7 +470,7 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
         db.AddRange(work, imported, transaction);
         await db.SaveChangesAsync();
         await VerifiedResultRecorder.RecordImportedAsync(
-            db, transaction, work, imported, null, null, now, new FixedClock(now), CancellationToken.None);
+            db, transaction, work, imported, null, now, new FixedClock(now), CancellationToken.None);
         await db.SaveChangesAsync();
         return await db.VerifiedWorkResults.Where(r => r.WorkTransactionId == transaction.Id).Select(r => r.Id).SingleAsync();
     }

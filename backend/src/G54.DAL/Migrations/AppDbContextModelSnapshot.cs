@@ -1796,6 +1796,29 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("refer_employee_code");
 
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_note");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("review_reason");
+
+                    b.Property<string>("ReviewStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("review_status");
+
                     b.Property<string>("TransactionCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1813,10 +1836,22 @@ namespace G54.DAL.Migrations
 
                     b.HasIndex(new[] { "EmployeeId" }, "ix_imported_transaction_employee");
 
+                    b.HasIndex(new[] { "ResolvedBy" }, "ix_imported_transaction_resolved_by");
+
+                    b.HasIndex(new[] { "ReviewStatus" }, "ix_imported_transaction_review_waiting")
+                        .HasFilter("review_status = 'WAITING'");
+
                     b.HasIndex(new[] { "TransactionCode" }, "uq_imported_transaction_code")
                         .IsUnique();
 
-                    b.ToTable("imported_transaction", (string)null);
+                    b.ToTable("imported_transaction", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_imported_transaction_review", "(review_status IS NULL) = (review_reason IS NULL) AND (coalesce(review_status, 'WAITING') = 'WAITING') = (resolved_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_imported_transaction_review_reason", "review_reason IN ('LOCKED_PERIOD','FINAL_EVALUATION','WORK_CLOSED','EMPLOYEE_MISMATCH','HANDOVER_DAY')");
+
+                            t.HasCheckConstraint("ck_imported_transaction_review_status", "review_status IN ('WAITING','CREDITED','DISMISSED')");
+                        });
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.JobPosition", b =>
@@ -5698,9 +5733,17 @@ namespace G54.DAL.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_imported_transaction_batch");
 
+                    b.HasOne("G54.DAL.Entities.Employee", "ResolvedByNavigation")
+                        .WithMany()
+                        .HasForeignKey("ResolvedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_imported_transaction_resolved_by");
+
                     b.Navigation("Employee");
 
                     b.Navigation("ImportBatch");
+
+                    b.Navigation("ResolvedByNavigation");
                 });
 
             modelBuilder.Entity("G54.DAL.Entities.JobPositionWorkType", b =>

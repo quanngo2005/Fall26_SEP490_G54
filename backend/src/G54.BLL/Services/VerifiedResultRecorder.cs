@@ -111,48 +111,30 @@ internal static class VerifiedResultRecorder
     }
 
     /// <summary>
-    /// The period each work's latest carried-over result now belongs to, keyed by work id (works without one are
-    /// absent). One query for a whole import instead of one per transaction.
-    /// </summary>
-    public static async Task<Dictionary<Guid, EvaluationPeriod>> CarriedOverPeriodsAsync(
-        AppDbContext db, IReadOnlyCollection<Guid> workIds, CancellationToken cancellationToken)
-    {
-        var rows = await db.ResultSubmissions
-            .AsNoTracking()
-            .Where(r => workIds.Contains(r.WorkId) && r.CarriedOverToPeriodId != null)
-            .Select(r => new { r.WorkId, r.SubmissionNo, Period = r.CarriedOverToPeriod! })
-            .ToListAsync(cancellationToken);
-        return rows.GroupBy(r => r.WorkId).ToDictionary(g => g.Key, g => g.MaxBy(r => r.SubmissionNo)!.Period);
-    }
-
-    /// <summary>
     /// Credits every KPI mapped to the work type for one matched imported transaction (docs/api/WORK_TRANSACTION_CONTRACT.md).
     /// COUNT mappings credit 1, AMOUNT mappings credit the file's amount. With a <paramref name="referral"/> the value is
     /// split between the referrer and the assignee (the processor). Throws before writing anything when a KPI cannot be
     /// credited to the assignee; a referrer without an active target for a KPI only loses their share of that KPI.
     /// </summary>
     /// <param name="work">The work, with <c>WorkType.WorkTypeKpis.KpiDefinition</c> loaded.</param>
-    /// <param name="carriedOverToPeriod">The work's entry from <see cref="CarriedOverPeriodsAsync"/>, or <c>null</c>.</param>
+    /// <param name="beneficiaryId">Who the review credits instead of the assignee; <c>null</c> for the assignee.</param>
     /// <returns><c>false</c> when the referrer's share of at least one KPI was not credited (no active target).</returns>
     public static async Task<bool> RecordImportedAsync(
         AppDbContext db,
         WorkTransaction workTransaction,
         Work work,
         ImportedTransaction imported,
-        EvaluationPeriod? carriedOverToPeriod,
         ImportedReferral? referral,
         DateTimeOffset now,
         TimeProvider time,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? beneficiaryId = null)
     {
         var progressDate = imported.TransactionDate;
+        var processorId = beneficiaryId ?? work.AssigneeEmployeeId;
 
-        // Check the original business date before looking up targets for a carried-over submission.
-        var predatesCarryover = carriedOverToPeriod is not null && progressDate < carriedOverToPeriod.StartDate;
-        if (predatesCarryover)
-        {
-            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
-        }
+        // The date of the transaction decides, also for a result carried over to a later period.
+        await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
 
         var inEffect = InEffectMappings(work.WorkType, progressDate)
             // KPI-CALC P3D-06: exclude before the source check, including accepted appeals.
@@ -207,28 +189,23 @@ internal static class VerifiedResultRecorder
                 }
             }
 
-            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, work.AssigneeEmployeeId, progressDate, cancellationToken);
+            var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, processorId, progressDate, cancellationToken);
             if (target is null)
             {
                 if (mapping.IsRequired)
                 {
-                    throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
+                    throw await TargetNotAssignedAsync(db, processorId, cancellationToken);
                 }
                 continue;
             }
 
             PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-            lines.Add(new ContributionLine(target, work.AssigneeEmployeeId, processorValue, denominator, PointMath.Effective(mapping)));
+            lines.Add(new ContributionLine(target, processorId, processorValue, denominator, PointMath.Effective(mapping)));
         }
 
         if (mappings.Count > 0 && lines.Count == 0)
         {
-            throw await TargetNotAssignedAsync(db, work.AssigneeEmployeeId, cancellationToken);
-        }
-
-        if (!predatesCarryover)
-        {
-            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
+            throw await TargetNotAssignedAsync(db, processorId, cancellationToken);
         }
 
         var verifiedResult = new VerifiedWorkResult
@@ -242,7 +219,7 @@ internal static class VerifiedResultRecorder
 
         // KPI-CALC F4: the same business transaction counts once, also when an approval recorded it before Work Phase 2.
         var claim = await ClaimTransactionAsync(
-            db, imported.TransactionCode, imported.Amount, progressDate, work.AssigneeEmployeeId, verifiedResult.Id,
+            db, imported.TransactionCode, imported.Amount, progressDate, processorId, verifiedResult.Id,
             imported.Id, now, cancellationToken);
         if (claim != TransactionClaim.Recorded)
         {

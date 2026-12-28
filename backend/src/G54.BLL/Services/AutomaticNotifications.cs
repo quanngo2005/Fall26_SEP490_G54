@@ -877,6 +877,7 @@ internal static class AutomaticNotifications
         "REFERRER_MISMATCH" => "sai người giới thiệu",
         "METRIC_TYPE_MISMATCH" => "lệch loại chỉ số",
         "NO_IMPORT_TIMEOUT" => "quá hạn chờ dữ liệu Core Banking",
+        WorkTransactionService.ReasonReviewDismissed => "quản lý đã bỏ qua giao dịch",
         _ => reason ?? "không khớp",
     };
 

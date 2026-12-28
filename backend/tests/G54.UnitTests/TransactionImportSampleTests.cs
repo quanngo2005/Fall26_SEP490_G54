@@ -89,27 +89,25 @@ public sealed class TransactionImportSampleTests
         var batch = await service.ImportAsync("06_Giao_dich.xlsx", stream, Guid.NewGuid(), ct: CancellationToken.None);
 
         Assert.Equal(23, batch.TotalRows);
-        Assert.Equal(18, batch.ImportedRows);
+        Assert.Equal(19, batch.ImportedRows);
+        Assert.Equal(1, batch.ReviewRows);
         Assert.Equal(0, batch.DuplicateRows);
-        Assert.Equal(5, batch.ErrorRows);
+        Assert.Equal(4, batch.ErrorRows);
 
         var errors = batch.Errors!.OrderBy(e => e.Row).ToList();
-        Assert.Equal([20, 21, 22, 23, 24], errors.Select(e => e.Row));
+        Assert.Equal([20, 22, 23, 24], errors.Select(e => e.Row));
 
         Assert.Equal("DUPLICATE_IN_FILE", errors[0].Code);
         Assert.Equal("Mã giao dịch*", errors[0].Field);
 
-        Assert.Equal("PERIOD_LOCKED", errors[1].Code);
-        Assert.Equal("Ngày GD*", errors[1].Field);
+        Assert.Equal("EMPLOYEE_NOT_FOUND", errors[1].Code);
+        Assert.Equal("Mã NV*", errors[1].Field);
 
-        Assert.Equal("EMPLOYEE_NOT_FOUND", errors[2].Code);
-        Assert.Equal("Mã NV*", errors[2].Field);
+        Assert.Equal("INVALID_VALUE", errors[2].Code);
+        Assert.Equal("Số tiền (VND)*", errors[2].Field);
 
-        Assert.Equal("INVALID_VALUE", errors[3].Code);
-        Assert.Equal("Số tiền (VND)*", errors[3].Field);
-
-        Assert.Equal("EMPLOYEE_TERMINATED", errors[4].Code);
-        Assert.Equal("Mã NV*", errors[4].Field);
+        Assert.Equal("EMPLOYEE_TERMINATED", errors[3].Code);
+        Assert.Equal("Mã NV*", errors[3].Field);
 
         if (source == SampleFiles.Synthetic)
         {

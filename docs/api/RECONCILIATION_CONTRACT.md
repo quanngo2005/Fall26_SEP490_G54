@@ -86,7 +86,10 @@ Sắp xếp cố định: `submittedAt` mới nhất trước, rồi `id`.
 | `NO_IMPORTED_TRANSACTION` | Mã chưa có trong file nào đã nhập (đang chờ đối chiếu) |
 | `KPI_TARGET_NOT_ASSIGNED` | Nhân viên chưa được giao chỉ tiêu KPI (`IN_REVIEW`, thử lại ở lần nhập sau) |
 | `KPI_AGGREGATION_NOT_SUPPORTED` | KPI chưa hỗ trợ tính từ giao dịch |
-| `PERIOD_LOCKED` | Kỳ đánh giá của ngày giao dịch đã khóa |
+| `PERIOD_LOCKED` | Kỳ đánh giá của ngày giao dịch đã khóa (chờ kiểm tra) |
+| `FINAL_EVALUATION` | Đánh giá của kỳ đã chốt, giao dịch chờ kiểm tra |
+| `WORK_CLOSED` | Công việc đã hủy, giao dịch chờ kiểm tra |
+| `REVIEW_DISMISSED` | Quản lý đã xem và không ghi nhận giao dịch |
 | `REFERRER_NOT_CREDITED` | Đã khớp, người giới thiệu chưa có chỉ tiêu nên không được cộng phần của mình |
 | `NO_IMPORT_TIMEOUT` | Chờ quá `reconcilePendingDays` ngày mà chưa có trong file Core Banking; file về muộn vẫn được đối soát lại |
 

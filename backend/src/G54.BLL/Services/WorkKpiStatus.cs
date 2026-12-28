@@ -1,3 +1,4 @@
+using G54.BLL.Common.Constants;
 using G54.BLL.Dtos.WorkTransaction;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +42,10 @@ internal static class WorkKpiStatus
         }
 
         var review = codes
-            .Where(c => c.Status == WorkTransactionStatus.NotMatched && c.Reason != WorkTransactionService.ReasonNoImportTimeout)
+            .Where(c => c.Status == WorkTransactionStatus.NotMatched
+                ? c.Reason != WorkTransactionService.ReasonNoImportTimeout
+                : c.Status == WorkTransactionStatus.InReview && c.Reason is ErrorCodes.PeriodLocked or ErrorCodes.MonthHardLocked
+                    or TransactionReviewReason.FinalEvaluation or TransactionReviewReason.WorkClosed)
             .MaxBy(c => c.UpdatedAt);
         if (review is not null)
         {
