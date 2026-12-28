@@ -11,11 +11,12 @@ public sealed class BranchYearTargetTemplatePrefillTests
         new(code, $"Tên {code}", "Kinh doanh", unit, formula, aggregation, "HIGHER_BETTER", "Định nghĩa", active,
             [new KpiDictionaryYearDto(2025, 800_000_000m, 820_000_000m), new KpiDictionaryYearDto(2026, 900_000_000m, null)], target);
 
-    private static XLWorkbook Write() => new(new MemoryStream(BranchYearTargetTemplateWriter.Write(new KpiDictionaryDto("CN-HN", 2027,
+    private static XLWorkbook Write(params KpiDictionaryItemDto[] more) => new(new MemoryStream(BranchYearTargetTemplateWriter.Write(new KpiDictionaryDto("CN-HN", 2027,
     [
         Kpi("KPI_CASA", "VND", "SUM", target: 1_000_000_000m, formula: "Cuối kỳ − đầu kỳ"),
         Kpi("KPI_OLD", "KH", "SUM", active: false),
         Kpi("KPI_ACTIVE", "KH", "NO_AGGREGATION"),
+        .. more,
     ]))));
 
     [Fact]
@@ -67,5 +68,14 @@ public sealed class BranchYearTargetTemplatePrefillTests
         Assert.True(sheet.Cell(5, 13).IsEmpty());
         Assert.Equal("Ngừng dùng", sheet.Cell(6, 9).GetString());
         Assert.Equal(("Số cuối kỳ", "Chỉ tính cho chi nhánh"), (sheet.Cell(7, 5).GetString(), sheet.Cell(7, 6).GetString()));
+    }
+
+    [Fact]
+    public void DictionarySheet_SaysThatABalanceIsSharedOutToTheDepartments()
+    {
+        using var workbook = Write(Kpi("KPI_LOAN_OUTSTANDING", "VND", "BALANCE"));
+        var sheet = workbook.Worksheet(BranchYearTargetTemplateWriter.DictionarySheetName);
+
+        Assert.Equal(("Số cuối kỳ", "Tổng các phòng = số chi nhánh"), (sheet.Cell(8, 5).GetString(), sheet.Cell(8, 6).GetString()));
     }
 }

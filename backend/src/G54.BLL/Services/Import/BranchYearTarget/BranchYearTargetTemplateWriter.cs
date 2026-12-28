@@ -279,7 +279,7 @@ public static class BranchYearTargetTemplateWriter
 
     private static string DepartmentRule(string aggregation) => aggregation switch
     {
-        "SUM" => "Tổng các phòng = số chi nhánh",
+        "SUM" or "BALANCE" => "Tổng các phòng = số chi nhánh",
         "AVG" or "RATIO" => "Mỗi phòng một mức riêng",
         _ => "Chỉ tính cho chi nhánh",
     };
