@@ -2,6 +2,8 @@
 
 Status: **IMPLEMENTED** (PR 3, 4/11/2026) - verified by unit tests and by the migration + seed on PostgreSQL; HTTP exchange not yet verified against a running API.
 
+Planned Phase 2 changes (one KPI write path, review queue): `WORK_LIFECYCLE_CONTRACT.md` sections 3-4.
+
 Follows `API_CONVENTIONS.md`. Imports are described in `TRANSACTION_IMPORT_CONTRACT.md`.
 
 ## Rules

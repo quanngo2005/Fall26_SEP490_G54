@@ -1,0 +1,235 @@
+# Work Lifecycle Contract — từ kết quả đến KPI (Phase 2–4)
+
+> Trạng thái: **CONTRACT ONLY** (28/12/2026). Chưa có mục nào được code. Hành vi đang chạy vẫn theo `WORK_CONTRACT.md`,
+> `WORK_TRANSACTION_CONTRACT.md`, `SUBMISSION_VERIFICATION_KPI_RESULT_CONTRACT.md`, `APPEAL_CONTRACT.md`, `HANDOVER_CONTRACT.md`.
+> PR nào làm xong mục nào thì chuyển mục đó sang file gốc và đổi trạng thái ở bảng 1.
+> Envelope, route, enum, thời gian: `API_CONVENTIONS.md`. Mã W/X: BPMS Work Master Spec v1.0. Test hiện trạng: `WorkBaseline*`.
+
+## 1. Phạm vi và người sửa
+
+| Mục | PR | Phụ thuộc migration | Trạng thái |
+|---|---|---|---|
+| 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Chưa làm |
+| 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | Chưa làm |
+| 5. Khiếu nại công việc | P2-2 | Không | Chưa làm |
+| 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
+| 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
+| 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
+| 9. Bàn giao | P4-1, P4-2, P4-4 | Migration dữ liệu quyền; `work_activity.from/to_employee_id` | Chưa làm |
+| 10. Ngày làm cuối | P4-3 | B3 `employee.last_working_date` | Chưa làm |
+
+Cột mới đều cho phép `NULL`. Trường mới trong response đều nullable, nên FE cũ vẫn chạy. Chỉ PR của Phase 2 sửa `WorkTransactionService.cs`
+cho tới khi P2-3 merge.
+
+## 2. Ba trạng thái độc lập
+
+Không thêm giá trị vào `work_status` hay `submission_status`.
+
+| Trạng thái | Nguồn | Trả lời câu hỏi |
+|---|---|---|
+| `work.status` + `work.outcome` | Sales thao tác | Việc xong chưa, xong thế nào |
+| `result_submission.status` | DM duyệt, hoặc Core khớp đủ | Hồ sơ được xác nhận chưa |
+| `kpi.status` (suy khi đọc, không lưu) | Mã giao dịch, hàng kiểm tra | KPI đã được cộng chưa |
+
+`kpi` có trong `WorkDetailDto`, `WorkListItemDto` và `WorkTransactionsDto`:
+
+```json
+{ "status": "PARTIAL", "matchedCount": 2, "totalCount": 3, "reason": null }
+```
+
+Xét từ trên xuống, lấy dòng đúng đầu tiên:
+
+| `kpi.status` | Điều kiện |
+|---|---|
+| `NOT_APPLICABLE` | Loại việc không map KPI nào có nguồn `TRANSACTION`, hoặc Work không có loại việc |
+| `NEEDS_REVIEW` | Có mã `NOT_MATCHED` (trừ `NO_IMPORT_TIMEOUT`), hoặc dòng Core của mã đang `WAITING` ở hàng kiểm tra. `reason` là lý do mới nhất |
+| `CONFIRMED` | Có ít nhất một mã và mọi mã đều `MATCHED` |
+| `PARTIAL` | Ít nhất một mã `MATCHED`, còn mã đang chờ |
+| `WAITING_CORE` | Còn lại, kể cả khi chưa gửi mã nào. `reason = NO_IMPORT_TIMEOUT` khi quá hạn chờ file |
+
+## 3. Nguồn ghi KPI (P2-1; W01, W03, W05)
+
+1. **Quyết định 1A:** duyệt tay (`POST /verifications/{submissionId}/decision`) chỉ xác nhận hồ sơ. KPI có `data_source = TRANSACTION` hoặc
+   `SERVICE_RATING` không ghi ledger khi duyệt. Danh mục hiện không có KPI nào được ghi tay. Bỏ hết mã giao dịch cũng không mở lại đường ghi tay.
+2. Route và body duyệt giữ nguyên. Duyệt không còn trả các lỗi chỉ dành cho ghi ledger: `KPI_ALREADY_CONTRIBUTED`, `KPI_TARGET_NOT_ASSIGNED`,
+   `EVIDENCE_DATE_REQUIRED`, `PERIOD_LOCKED`.
+3. Đường ghi duy nhất cho KPI Core là đối soát mã với dòng import, chốt bằng `transaction_event`. Không khóa duy nhất theo Work: hai đợt 400 triệu
+   khác mã trên một Work vẫn là 800 triệu.
+4. Mã mới gắn `submission_id` là bản nộp đang mở (`SUBMITTED`, `UNDER_REVIEW`) mới nhất của Work. Nộp sau khi gửi mã thì các mã chưa gắn được gắn vào
+   bản nộp đó.
+5. Khi mọi mã đều `MATCHED`: Work sang `DONE`, các bản nộp đang mở được mã đó trỏ tới sang `APPROVED`. Bản nộp mới hơn không được mã nào trỏ tới thì
+   giữ nguyên. Không tạo dòng `verification`. `SubmissionDetailDto` thêm `approvedBy`: `MANAGER` (có quyết định `APPROVED`), `CORE` (không có), `null`
+   (chưa `APPROVED`).
+6. DM duyệt trước, mã khớp đủ sau: Work `VERIFIED` cũng sang `DONE`.
+
+| Kịch bản | Hiện tại | Sau P2 |
+|---|---|---|
+| T01 · Actual 33, duyệt 50, import đúng 50 | 83, rồi 133 | 33, rồi 83 |
+| T02 · 3 mã 50, khớp 2, duyệt bản nộp 150, khớp mã 3 | 100, 250, 300 | 100, 100, 150 |
+| T04 · mã đã thuộc Work khác, vẫn duyệt hồ sơ | 100 | 50 |
+| T05 · hai Sales khai cùng giao dịch | 50 + 50 | 50 cho người Core ghi, người kia 0 |
+| T07 · khớp đủ 3 mã | Bản nộp kẹt `SUBMITTED` | Bản nộp `APPROVED`, `approvedBy = CORE` |
+
+## 4. Hàng kiểm tra giao dịch (P2-3; W02, W10, W22, X01, X05, X09)
+
+Một dòng Core là một yêu cầu. Mã giao dịch đã duy nhất, nên import lại không sinh yêu cầu thứ hai.
+
+| `reviewReason` | Khi nào | Cho `CREDIT` |
+|---|---|---|
+| `LOCKED_PERIOD` | Ngày giao dịch thuộc kỳ `LOCKED`/`CLOSED` hoặc tháng đã khóa cứng | Không. Kỳ gốc, điểm và tháng sau đều không đổi |
+| `FINAL_EVALUATION` | Kỳ còn mở nhưng bản đánh giá của người hưởng đã `FINAL` | Không |
+| `WORK_CLOSED` | Mã khớp về Work `CANCELLED` hoặc `REJECTED`. Work không tự mở lại | Có |
+| `EMPLOYEE_MISMATCH` | Người trên Core khác người phụ trách Work tại ngày giao dịch | Có |
+| `HANDOVER_DAY` | Giao dịch cùng ngày duyệt bàn giao, file không có giờ | Có |
+
+`reviewStatus`: `WAITING` → `CREDITED` hoặc `DISMISSED`. Hai trạng thái sau là cuối. Cùng mã khác số tiền hoặc ngày vẫn vào `transaction_conflict`.
+Dòng `LOCKED_PERIOD`/`FINAL_EVALUATION` được **lưu** vào `imported_transaction` và tính vào `importedRows`; không còn là lỗi của file.
+`TransactionImportResultDto` thêm `reviewRows`. Không xóa được lô còn dòng có `reviewStatus`: 409 `TRANSACTION_REVIEW_EXISTS`.
+
+| Method | Route | Quyền | Thành công |
+|---|---|---|---|
+| GET | `/transaction-reviews?status=&reason=&departmentId=&page=&pageSize=` | `verification:decide` (`Dept`) | 200 `PagedResult<TransactionReviewDto>`, mặc định `WAITING`, ngày giao dịch cũ trước |
+| POST | `/transaction-reviews/{importedTransactionId}/resolve` | `verification:decide` (`Dept`) | 200 `TransactionReviewDto` |
+
+Phạm vi xét theo phòng của nhân viên trên Core **và** của người phụ trách Work. Hai người khác phòng thì cần phạm vi `Branch`.
+
+```json
+{
+  "importedTransactionId": "guid", "transactionCode": "GN001", "transactionDate": "2026-11-28", "amount": 1000000000,
+  "productCode": "LOAN", "customerCif": "CIF001",
+  "coreEmployee": { "id": "guid", "code": "NV003", "fullName": "…" },
+  "work": { "id": "guid", "code": "WRK-20261110-0001", "assignee": { "id": "guid", "code": "NV004", "fullName": "…" } },
+  "originalPeriod": { "id": "guid", "name": "Tháng 11/2026", "status": "LOCKED" },
+  "reviewReason": "LOCKED_PERIOD", "reviewStatus": "WAITING", "canCredit": false,
+  "resolvedByName": null, "resolvedAt": null, "resolutionNote": null
+}
+```
+
+`work` là `null` khi chưa Work nào nhận mã. Body xử lý:
+
+| Trường | Bắt buộc | Quy tắc |
+|---|---|---|
+| `action` | có | `CREDIT` hoặc `DISMISS` |
+| `employeeId` | khi `CREDIT` | Nhân viên trên Core, hoặc người phụ trách Work tại ngày giao dịch. Người khác: 400 |
+| `note` | có | 1–500 ký tự sau khi cắt khoảng trắng |
+
+| Tình huống | HTTP | `errorCode` |
+|---|---|---|
+| Ngoài phạm vi, hoặc người xử lý chính là người hưởng | 403 | `FORBIDDEN` |
+| Dòng không tồn tại hoặc không có yêu cầu kiểm tra | 404 | `NOT_FOUND` |
+| Đã xử lý (kể cả hai người bấm cùng lúc) | 409 | `TRANSACTION_REVIEW_RESOLVED` |
+| `CREDIT` khi kỳ khóa hoặc đánh giá `FINAL` | 409 | `PERIOD_LOCKED` |
+| `CREDIT` khi người hưởng chưa có chỉ tiêu | 409 | `KPI_TARGET_NOT_ASSIGNED` |
+
+`CREDIT` đi qua cùng `transaction_event` như đối soát, nên một giao dịch không được cộng hai lần. FE hiển thị tổng `LOCKED_PERIOD`/`FINAL_EVALUATION`
+riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
+Đối soát một mã lỗi không được dừng các mã còn lại (P0-10c), và số trong ngày phải cộng đủ khi nhiều người ghi song song (P0-10b).
+
+## 5. Khiếu nại công việc (P2-2; W16)
+
+**Quyết định 2A.** `POST /appeals/work/submit-to-head-office` giữ route và quyền, đổi hành vi:
+
+- Không tạo `imported_transaction`, không sinh mã `HO-…`, không sửa bất kỳ cột nào của dòng Core. Không đổi Work sang `VERIFIED`.
+- Khiếu nại sang `ACCEPTED`. Mã của Work đang `NOT_MATCHED` được đối soát lại nếu nguyên nhân đã hết. Lệch người thì vào hàng kiểm tra.
+- Core chưa có dòng: `AppealDetailDto.coreStatus = WAITING_CORE`, KPI +0. Khi dòng thật về, đối soát ghi một lần dù có mấy khiếu nại cho cùng Work.
+- `coreStatus` (suy khi đọc, chỉ khi `ACCEPTED` và loại `WORK`): `CONFIRMED` khi `kpi.status = CONFIRMED`, ngược lại `WAITING_CORE`.
+
+P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi một lượt. Hiện tại cộng 400 triệu; sau P2 là 0 cho tới khi có dòng Core, rồi 200 triệu.
+
+## 6. Đóng, ngừng, mở lại (P3-2; W04, W06, W08, W18, W24, X01)
+
+`PATCH /works/{id}/status` giữ route. Body: `{ "status", "outcome", "reasonCode", "reason" }`.
+
+| `outcome` | `status` phải là | Nghĩa | Khách chiến dịch `lostReason` |
+|---|---|---|---|
+| `SUCCESS` | `DONE` | Đã bán được, KPI chờ Core | — (đi qua `CLOSED`) |
+| `REFUSED` | `DONE` | Đã tư vấn, khách từ chối. Tính hoạt động, doanh số 0 | `REFUSED`, `ALREADY_HAS_PRODUCT` |
+| `UNREACHABLE` | `CANCELLED` | Không liên lạc được, chưa chứng minh đã tư vấn | `UNREACHABLE` |
+| `NOT_ELIGIBLE` | `CANCELLED` | Khách không đủ điều kiện | `NOT_ELIGIBLE` |
+| `DISCONTINUED` | `CANCELLED` | Không tiếp tục | `OTHER` |
+| `CREATED_BY_MISTAKE` | `CANCELLED` | Tạo nhầm | — |
+
+- **Ai được làm:** người phụ trách, không cần DM duyệt. Quản lý vẫn được ngừng việc như hiện nay. `outcome` bắt buộc khi đích là `DONE` hoặc
+  `CANCELLED`; `reason` (≤ 500 ký tự) bắt buộc khi `CANCELLED`.
+- **Đóng** được từ `NEW`, `IN_PROGRESS`, `HANDED_OVER`, `SUBMITTED`, `REJECTED`, `OVERDUE`, `VERIFIED`. Bản nộp và KPI không đổi theo.
+- **Mở lại:** `status = IN_PROGRESS` từ `DONE`, `VERIFIED`, `CANCELLED`, kèm `reasonCode`: `NOTE_ONLY` (giữ `completedAt`), `CLOSED_BY_MISTAKE` hoặc
+  `MORE_WORK` (xóa `completedAt`, xét lại ở lần hoàn thành sau). KPI, bản nộp và mã đã khớp giữ nguyên. Không dùng QA Rework, vì đường đó hủy KPI.
+- Mỗi lần ghi một `work_activity` (`CLOSED`, `STOPPED`, `REOPENED`) có người, thời điểm, `detail = { "outcome", "reasonCode", "reason" }`.
+- Work của khách chiến dịch: đóng hay ngừng vẫn qua `PATCH /my-campaigns/{id}/customers/{customerId}/contact`; `LOST` đặt `outcome` theo bảng trên.
+  `PATCH /works/{id}/status` với Work này trả 409 `CAMPAIGN_WORK_LOCKED`.
+- `creationSource` (ghi một lần khi tạo): `ASSIGNED`, `SELF`, `CAMPAIGN`; `null` với dữ liệu cũ không đủ căn cứ. `EMPLOYEE` được `work:create` (`Own`),
+  chỉ tự giao cho mình, ngoài ra 403.
+- **Loại khỏi mẫu số:** `POST /works/{id}/exclusion-confirmation`, quyền `verification:decide` (`Dept`), body `{ "reason" }` (1–500). Chỉ cho việc
+  `CANCELLED`, ngoài ra 409 `WORK_INVALID_STATE`. Người phụ trách tự xác nhận: 403. Mở lại Work thì xóa xác nhận.
+- `WorkDetailDto` và `WorkListItemDto` thêm: `outcome`, `completedAt`, `creationSource`, `exclusionConfirmedAt`, `canClose`, `canReopen`.
+
+`work.customer_id` (B4, P5-1): cột nullable, FK `customer(id)` `RESTRICT`. **W31 thay điều khoản cũ** "no `customer_id` on `work`" ở mục 1 của
+Phase 3 Customer schema contract. Chỉ backfill khi CIF khớp đúng một Customer. Không tạo Customer từ Work. `imported_transaction` vẫn không có
+`customer_id`. Phase 2–4 chưa được dựa vào cột này.
+
+## 7. Trả lại và hạn bổ sung (P3-3; W07, W09)
+
+`SubmitVerificationDecisionDto` thêm `reasonCategory`, bắt buộc khi `REVISION_REQUIRED`:
+
+| `reasonCategory` | Nghĩa | Mốc tính đúng hạn |
+|---|---|---|
+| `EMPLOYEE_ERROR` | Lỗi hoặc thiếu hồ sơ do nhân viên | Ngày sửa so với **hạn gốc**. Đạt hạn sửa không xóa lỗi trễ |
+| `CUSTOMER_REQUEST` | Khách hoặc ngân hàng phát sinh yêu cầu thêm | Ngày nộp lại so với **hạn bổ sung** |
+
+- `resubmitDeadline` giữ kiểu hiện tại trong request, lưu thành ngày theo giờ Việt Nam và so với đồng hồ nghiệp vụ, không dùng giờ máy.
+- `work.planned_end_date` là hạn gốc, không bị ghi đè. `VerificationHistoryDto` thêm `resubmitDeadline`, `reasonCategory`.
+- `WorkDetailDto` và `WorkListItemDto` thêm `effectiveDeadline`: hạn bổ sung của lần trả lại mới nhất nếu bản nộp còn mở, ngược lại hạn gốc.
+  Job quá hạn dùng ngày này.
+- Dữ liệu cũ để `null` cả hai cột và tính như `EMPLOYEE_ERROR`.
+
+## 8. Tỷ lệ đúng hạn (P3-4; W25, W27, X03)
+
+Một hàm dùng chung cho dashboard đánh giá, phòng ban, dashboard Sales và file Excel. Kỳ của Work là kỳ chứa hạn đánh giá.
+
+| Nhóm | Điều kiện |
+|---|---|
+| Loại hẳn | Không có hạn; `creationSource = SELF`; chưa đến hạn; `CANCELLED` có `exclusionConfirmedAt` |
+| Chờ (`pendingCount`) | Bản nộp mới nhất còn `SUBMITTED`/`UNDER_REVIEW` và chưa có lần trả lại nào |
+| Đúng hạn | Ngày của `completedAt` ≤ hạn đánh giá |
+| Trễ | Phần còn lại, kể cả quá hạn chưa làm và `CANCELLED` chưa được xác nhận |
+
+`completedAt` là lúc Sales nộp bản được chấp nhận, hoặc lúc Sales đóng Work nếu không nộp. Không dùng ngày DM duyệt, ngày file về hay `updated_at`.
+DTO: `onTimeCount`, `lateCount`, `pendingCount`, `onTimeRatePercent` (2 chữ số, `null` khi mẫu số bằng 0; FE hiện "—" và số chờ).
+Ví dụ: 10 việc gồm 7 đúng, 2 trễ, 1 chờ là 7/9 = 77,78% và 1 chờ. Bản đã `FINAL` và snapshot không tính lại.
+
+## 9. Bàn giao (P4-1, P4-2, P4-4; W10, W11, W20, W21, X04–X06)
+
+- **Quyền:** `handover:manage` đổi từ `Own` sang `Dept` (`DEPT_MANAGER`) và `Branch` (`BRANCH_MANAGER`). Database đã seed cần migration dữ liệu, vì seed
+  dùng `ON CONFLICT DO NOTHING`. `EMPLOYEE`, kể cả tổ trưởng, không có quyền này.
+- **Ai duyệt** (approve / reassign / reject, và chuyển ngay): người có phạm vi phủ phòng của **người giao**, gồm mọi tổ bên dưới. `Branch` dùng khi
+  phòng khuyết trưởng phòng, trưởng phòng bàn giao việc của mình, hoặc người nhận khác phòng. Khác chi nhánh: 403. Người giao hoặc người nhận tự
+  duyệt: 403.
+- **Thông báo:** yêu cầu `PENDING` gửi trưởng phòng gần nhất tính từ tổ của người giao; không có hoặc chính là người giao thì gửi giám đốc chi nhánh.
+- `HandoverListItemDto`, `HandoverDetailDto` thêm `canDecide`. FE dùng trường này, không tự so `managerId`.
+- **Target:** không tự chuyển khi bàn giao. Phản hồi thêm `targetSuggestion` (`null` khi Work không có `targetValue`):
+  `{ "kpiCode", "periodId", "value", "fromEmployeeId", "toEmployeeId" }` để FE mở màn chỉ tiêu. Không ghi gì.
+- **Mốc hiệu lực** là `acceptedAt`, không phải `handoverAt`. Giao dịch trước ngày duyệt thuộc người giao, sau ngày duyệt thuộc người nhận, đúng ngày
+  duyệt thì vào hàng kiểm tra `HANDOVER_DAY`. Hàm "ai phụ trách Work tại ngày D" đọc `task_handover` đã nhận và `work_activity.from/to_employee_id`.
+- **Work chiến dịch (P5-3):** cho chuyển Work sang B, `campaign_customer.assignee_employee_id` giữ A. Tới lúc đó vẫn 409 `CAMPAIGN_WORK_LOCKED`.
+- **Trách nhiệm trễ:** lần nộp lỗi trước bàn giao tính cho người nộp (`EMPLOYEE_ERROR`); người nhận chỉ xét hạn bổ sung.
+
+## 10. Ngày làm cuối (P4-3; W12)
+
+- `EmployeeDto` và form cập nhật thêm `lastWorkingDate` (`YYYY-MM-DD`, nullable). Quyền như cập nhật nhân viên hiện nay.
+- Đăng nhập được tới hết `lastWorkingDate` theo giờ Việt Nam; sau đó khóa. `TERMINATED` mà không có ngày thì khóa ngay như hiện nay.
+- Từ lúc có `lastWorkingDate`: không nhận việc mới, khách mới hay bàn giao mới (400 `VALIDATION_ERROR`); vẫn xử lý việc đang có.
+- Import nhận dòng khi `transaction_date` ≤ `lastWorkingDate`. Sau ngày đó, hoặc người nghỉ không có ngày: vẫn `EMPLOYEE_TERMINATED`.
+
+## 11. Mã lỗi mới
+
+| `errorCode` | HTTP | PR |
+|---|---|---|
+| `TRANSACTION_REVIEW_RESOLVED` | 409 | P2-3 |
+| `TRANSACTION_REVIEW_EXISTS` | 409 | P2-3 |
+
+Route gốc mới: `/transaction-reviews`. P2-3 kiểm route này với `auth.interceptor.ts` và cấu hình nginx.
+
+## 12. Kiểm chứng
+
+`dotnet test --filter "FullyQualifiedName~WorkBaseline"` khóa số hiện tại. Đặt `G54_WORK_EXPECTED=1` để so với số kỳ vọng. PR sửa mục nào thì thay
+`WorkBaseline.Gap` của kịch bản đó bằng khẳng định thường.

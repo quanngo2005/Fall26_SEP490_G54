@@ -424,6 +424,8 @@ Chỉ sửa được khi công việc ở `New`, `InProgress`, `Rejected`, `Over
 
 ## 7. Máy Trạng thái Công việc (Work State Machine)
 
+> Phase 3 (chưa code): người phụ trách tự đóng, ngừng, mở lại kèm `outcome`; xem `WORK_LIFECYCLE_CONTRACT.md` mục 6.
+
 Nguồn chân lý duy nhất là `WorkStateMachine` (`G54.BLL/Common/Workflow`), cùng kiểu với `SubmissionStateMachine`: máy chỉ trả lời "hành động `WorkAction` này từ trạng thái hiện tại dẫn tới trạng thái nào" qua `TryGetNextStatus`; service gọi máy rồi tự quyết định lỗi. Mọi service (`WorkService`, `ResultSubmissionService`, `VerificationService`, tiến trình quá hạn) đều phải đi qua máy này. `PATCH /works/{id}/status` chuyển trạng thái không hợp lệ trả 409 `WORK_INVALID_STATE`; nộp/thu hồi báo cáo trả 409 `SUBMISSION_INVALID_STATE`; thẩm định trả 409 `VERIFICATION_INVALID_STATE`.
 
 ### 7.1. Trạng thái

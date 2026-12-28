@@ -109,6 +109,9 @@ Lỗi: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOU
 ```
 
 #### Ghi nhận KPI khi `APPROVED` (không đổi route hay DTO)
+
+> Phase 2 (chưa code): duyệt tay chỉ xác nhận hồ sơ, không ghi KPI Core; xem `WORK_LIFECYCLE_CONTRACT.md` mục 3.
+
 Khi duyệt `APPROVED`, hệ thống ghi nhận **mọi KPI** mà nhân viên đã nộp số liệu lúc submit (mỗi KPI có số riêng; KPI không thuộc loại công việc bị bỏ qua; `NO_AGGREGATION` không được ghi). SUM cộng giá trị; RATIO cộng tử số vào `value` và mẫu số (bắt buộc > 0, thiếu thì 400) vào `denominator`; AVG cộng giá trị và tăng `denominator` thêm 1 (trung bình = Σvalue / Σdenominator). `verifiedValue` đã bị bỏ khỏi request. Với công việc có KPI của loại công việc, hệ thống chọn bản ghi
 `WorkTypeKpi` **đang hiệu lực tại ngày hiện tại** (múi giờ nghiệp vụ): `EffectiveFrom <= hôm nay &&
 (EffectiveTo == null || EffectiveTo >= hôm nay)`, nếu có nhiều bản ghi khớp thì lấy `EffectiveFrom`
