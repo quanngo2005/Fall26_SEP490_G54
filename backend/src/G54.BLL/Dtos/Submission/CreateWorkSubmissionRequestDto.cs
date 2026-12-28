@@ -10,8 +10,8 @@ public sealed class CreateWorkSubmissionRequestDto
 
     public string? MetricItemsJson { get; set; }
 
-    /// <summary>KPI-CALC F2 (P3R-01): business date of the evidenced event (yyyy-MM-dd), not later than the business date.
-    /// Optional on submit; approval that records Actual requires it.</summary>
+    /// <summary>KPI-CALC F2 (P3R-01): business date of the evidenced event (yyyy-MM-dd), not later than the business date. Optional; shown on
+    /// the dossier only, since an approval writes no Actual.</summary>
     public DateOnly? EvidenceDate { get; set; }
 
     /// <summary>KPI-CALC F4 (P3D-04): source transaction code, same code space as Core Banking imports. Requires
