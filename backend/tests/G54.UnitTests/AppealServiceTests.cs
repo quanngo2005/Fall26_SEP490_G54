@@ -401,9 +401,11 @@ public sealed class AppealServiceTests
         Assert.NotNull(syncResult.Appeals[0].SubmittedToHoAt);
 
         var tx = await ctx.WorkTransactions.Include(t => t.ImportedTransaction).SingleAsync(t => t.WorkId == data.MismatchWork.Id);
-        Assert.Equal(WorkTransactionStatus.Matched, tx.Status);
-        Assert.Null(tx.Reason);
-        Assert.Equal(data.MismatchWork.CustomerCif, tx.ImportedTransaction!.CustomerCode);
+        // Work Phase 2 (W16): the customer still differs, so the code stays refused and the Core row is not edited.
+        Assert.Equal((WorkTransactionStatus.NotMatched, "CUSTOMER_MISMATCH"), (tx.Status, tx.Reason));
+        Assert.Equal("CIF-WRONG", (await ctx.ImportedTransactions.SingleAsync(i => i.TransactionCode == "TX-MIS-1")).CustomerCode);
+        Assert.Equal(WorkStatus.Submitted, (await ctx.Works.AsNoTracking().SingleAsync(w => w.Id == data.MismatchWork.Id)).Status);
+        Assert.Equal("WAITING_CORE", syncResult.Appeals[0].CoreStatus);
 
         var eval = await ctx.PerformanceEvaluations.AsNoTracking().SingleAsync(e => e.Id == data.Evaluation.Id);
         Assert.Equal(PerformanceEvaluationStatus.Calculated, eval.Status);
@@ -660,7 +662,8 @@ public sealed class AppealServiceTests
             time ?? new FixedTimeProvider(Now),
             Options.Create(options ?? new SystemParametersOptions()),
             notifier: null,
-            scoreCalculator: calculator);
+            scoreCalculator: calculator,
+            workTransactions: new WorkTransactionService(ctx, time ?? new FixedTimeProvider(Now)));
 
     private static FormFile CreateFormFile(string name, string content)
     {

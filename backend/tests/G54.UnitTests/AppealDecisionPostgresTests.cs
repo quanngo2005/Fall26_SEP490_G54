@@ -179,7 +179,8 @@ public sealed class AppealDecisionPostgresTests : IAsyncLifetime
             new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
             NullLogger<AppealService>.Instance,
             TimeProvider.System,
-            Options.Create(new SystemParametersOptions()));
+            Options.Create(new SystemParametersOptions()),
+            workTransactions: new WorkTransactionService(db, TimeProvider.System));
 
         var workAppeal = await service.CreateEvaluationAppealAsync(
             evaluation.Id,
@@ -200,7 +201,9 @@ public sealed class AppealDecisionPostgresTests : IAsyncLifetime
 
         db.ChangeTracker.Clear();
         Assert.Equal(RiskEventStatus.Dismissed, (await db.RiskEvents.SingleAsync(r => r.Id == risk.Id)).Status);
-        Assert.Equal(WorkTransactionStatus.Matched, (await db.WorkTransactions.SingleAsync(t => t.WorkId == work.Id)).Status);
+        Assert.Equal("WAITING_CORE", sync.Appeals[0].CoreStatus);
+        Assert.False(await db.WorkTransactions.AnyAsync(t => t.WorkId == work.Id));
+        Assert.False(await db.ImportedTransactions.AnyAsync(t => t.TransactionCode.StartsWith("HO-")));
     }
 
     private static Employee Employee(string code, Guid departmentId, Guid jobId, DateTimeOffset now) => new()

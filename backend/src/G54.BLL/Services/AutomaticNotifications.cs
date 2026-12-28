@@ -457,7 +457,7 @@ internal static class AutomaticNotifications
             "RETURN" => ("Khiếu nại đánh giá được DM trả về", "được Trưởng phòng trả về"),
             "FORWARD_BM" => ("Khiếu nại đã được chuyển tiếp lên Giám đốc chi nhánh", "đã được chuyển tiếp lên Giám đốc chi nhánh"),
             "FORWARD_QA" => ("Khiếu nại đã được chuyển tiếp cho QA", "đã được chuyển tiếp cho bộ phận QA"),
-            "HEAD_OFFICE_SYNCED" => ("Khiếu nại công việc đã được gửi Hội sở & đồng bộ Core Banking", "đã được Giám đốc chi nhánh gửi Hội sở đồng bộ Core Banking"),
+            "HEAD_OFFICE_SYNCED" => ("Khiếu nại công việc đã được chấp nhận và gửi Hội sở", "đã được Giám đốc chi nhánh chấp nhận và gửi Hội sở"),
             _ => ("Khiếu nại đánh giá bị từ chối", "đã bị từ chối"),
         };
 

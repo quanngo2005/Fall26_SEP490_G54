@@ -297,6 +297,8 @@ public sealed class TransactionImportsControllerTests
 
     private sealed class StubWorkTransactionService : IWorkTransactionService
     {
+        public Task RetryNotMatchedAsync(Work work, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<WorkTransactionsDto> CorrectCustomerCifAsync(Guid workId, Guid userId, CorrectCustomerCifRequestDto request, CancellationToken ct = default) =>
             throw new NotSupportedException();
 

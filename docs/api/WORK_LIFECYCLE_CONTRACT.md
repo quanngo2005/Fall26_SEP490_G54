@@ -11,7 +11,7 @@
 |---|---|---|---|
 | 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Đã làm |
 | 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | Chưa làm |
-| 5. Khiếu nại công việc | P2-2 | Không | Chưa làm |
+| 5. Khiếu nại công việc | P2-2 | Không | Đã làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
 | 7. Trả lại và hạn bổ sung | P3-3 | B2 `verification.resubmit_deadline`, `reason_category` | Chưa làm |
 | 8. Tỷ lệ đúng hạn | P3-4 | B1, B2 | Chưa làm |
@@ -142,7 +142,7 @@ riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
 - Core chưa có dòng: `AppealDetailDto.coreStatus = WAITING_CORE`, KPI +0. Khi dòng thật về, đối soát ghi một lần dù có mấy khiếu nại cho cùng Work.
 - `coreStatus` (suy khi đọc, chỉ khi `ACCEPTED` và loại `WORK`): `CONFIRMED` khi `kpi.status = CONFIRMED`, ngược lại `WAITING_CORE`.
 
-P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi một lượt. Hiện tại cộng 400 triệu; sau P2 là 0 cho tới khi có dòng Core, rồi 200 triệu.
+P0-2b: một Work 200 triệu, khiếu nại cả tháng 12 và quý 4, gửi một lượt. Trước P2 cộng 400 triệu; sau P2 là 0 cho tới khi có dòng Core, rồi 200 triệu.
 
 ## 6. Đóng, ngừng, mở lại (P3-2; W04, W06, W08, W18, W24, X01)
 

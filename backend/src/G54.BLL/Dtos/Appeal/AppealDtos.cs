@@ -261,4 +261,5 @@ public sealed record AppealDetailDto(
     bool CanQaDecide = false,
     bool CanBmAct = false,
     IReadOnlyList<AppealWorkKpiDto>? WorkKpis = null,
-    bool IsPostLockException = false);
+    bool IsPostLockException = false,
+    string? CoreStatus = null);

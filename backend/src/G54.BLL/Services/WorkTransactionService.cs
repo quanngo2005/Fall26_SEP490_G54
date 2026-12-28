@@ -221,6 +221,28 @@ public sealed partial class WorkTransactionService(
             pending.Count(i => i.Status == WorkTransactionStatus.InReview));
     }
 
+    /// <inheritdoc/>
+    public async Task RetryNotMatchedAsync(Work work, CancellationToken ct = default)
+    {
+        // A code already recorded elsewhere or in conflict is settled through its conflict, not by trying again.
+        var refused = await db.WorkTransactions
+            .Where(t => t.WorkId == work.Id && t.Status == WorkTransactionStatus.NotMatched
+                && t.Reason != ErrorCodes.TransactionAlreadyRecorded && t.Reason != ErrorCodes.TransactionConflict)
+            .OrderBy(t => t.CreatedAt)
+            .ToListAsync(ct);
+        var importedByCode = await LoadImportedByCodeAsync(refused.Select(t => t.TransactionCode), ct);
+        var carriedOver = await VerifiedResultRecorder.CarriedOverPeriodsAsync(db, [work.Id], ct);
+        foreach (var item in refused)
+        {
+            if (importedByCode.TryGetValue(NormalizeCode(item.TransactionCode), out var imported))
+            {
+                await ReconcileAndSaveAsync(item, work, imported, carriedOver.GetValueOrDefault(work.Id), ct);
+            }
+        }
+
+        await CompleteIfAllMatchedAsync(work, ct);
+    }
+
     /// <summary>
     /// Turns IN_REVIEW codes that still have no imported Core Banking row after <c>reconcilePendingDays</c> (counted from
     /// when the code was added) into NOT_MATCHED / <see cref="ReasonNoImportTimeout"/> and tells the assignee and their

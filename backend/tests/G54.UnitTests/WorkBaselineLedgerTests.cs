@@ -291,12 +291,62 @@ public sealed class WorkBaselineLedgerTests
         Assert.Equal("NOT_APPLICABLE", (await new WorkTransactionService(db, Clock).ListAsync(work.Id, work.AssigneeEmployeeId)).Kpi.Status);
     }
 
-    // P0-2b, W16 · one Work of 200 appealed for December and for the fourth quarter, accepted in one call.
+    // P0-2b, W16 · one Work of 200 appealed for December and for the fourth quarter, accepted in one call: nothing until
+    // Core sends the real row, then 200 once.
     [Fact]
-    public async Task P0_2b_MonthAndQuarterAppealsAcceptedTogether_CountTwice()
+    public async Task P0_2b_MonthAndQuarterAppealsAcceptedTogether_WaitForTheCoreRowAndCountOnce()
     {
         await using var db = CreateDb();
         var (work, _) = await SeedAsync(db);
+
+        var result = await AcceptMonthAndQuarterAppealsAsync(db, work);
+
+        Assert.All(result.Appeals, a => Assert.Equal(("ACCEPTED", "WAITING_CORE", "IN_PROGRESS"), (a.Status, a.CoreStatus, a.WorkStatus)));
+        Assert.Empty(await db.ImportedTransactions.ToListAsync());
+        Assert.Empty(await db.WorkTransactions.ToListAsync());
+        Assert.Equal(0m, await ActualAsync(db, work.AssigneeEmployeeId));
+
+        await AddCodesAsync(db, work, "GN001");
+        await ImportAsync(db, work, "GN001", 200 * Million, Day);
+        await ReconcileFileAsync(db);
+        Assert.Equal(200m, await ActualAsync(db, work.AssigneeEmployeeId));
+    }
+
+    // W16 · the code was refused for a wrong CIF that has been corrected since: accepting two appeals credits it once and
+    // leaves the Core row as imported.
+    [Fact]
+    public async Task AcceptingAppeals_RetriesARefusedCodeOnce_AndNeverEditsTheCoreRow()
+    {
+        await using var db = CreateDb();
+        var (work, _) = await SeedAsync(db);
+        await SetCifAsync("CIF-WRONG");
+        await AddCodesAsync(db, work, "GN001");
+        await ImportAsync(db, work, "GN001", 200 * Million, Day);
+        (await db.ImportedTransactions.SingleAsync()).CustomerCode = "CIF-CORE";
+        await db.SaveChangesAsync();
+        await ReconcileFileAsync(db);
+        Assert.Equal("CUSTOMER_MISMATCH", (await db.WorkTransactions.AsNoTracking().SingleAsync()).Reason);
+        await SetCifAsync("CIF-CORE");
+
+        var result = await AcceptMonthAndQuarterAppealsAsync(db, work);
+
+        Assert.All(result.Appeals, a => Assert.Equal("CONFIRMED", a.CoreStatus));
+        Assert.Equal(200m, await ActualAsync(db, work.AssigneeEmployeeId));
+        Assert.Single(await db.TransactionEvents.ToListAsync());
+        var core = await db.ImportedTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal(("GN001", "CIF-CORE", 200 * Million, Day), (core.TransactionCode, core.CustomerCode, core.Amount, core.TransactionDate));
+
+        async Task SetCifAsync(string cif)
+        {
+            db.ChangeTracker.Clear();
+            (await db.Works.SingleAsync(w => w.Id == work.Id)).CustomerCif = cif;
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private static async Task<HeadOfficeSyncResultDto> AcceptMonthAndQuarterAppealsAsync(AppDbContext db, Work work)
+    {
         var maker = await db.Employees.AsNoTracking().SingleAsync(e => e.Id == work.AssigneeEmployeeId);
         var checkerAccount = await db.Accounts.Select(a => a.Id).SingleAsync();
         (await db.Works.SingleAsync(w => w.Id == work.Id)).TargetValue = 200 * Million;
@@ -335,7 +385,8 @@ public sealed class WorkBaselineLedgerTests
             new StorageService(new ConfigurationBuilder().Build(), NullLogger<StorageService>.Instance),
             NullLogger<AppealService>.Instance,
             Clock,
-            Options.Create(new SystemParametersOptions()));
+            Options.Create(new SystemParametersOptions()),
+            workTransactions: new WorkTransactionService(db, Clock));
         foreach (var evaluation in evaluations)
         {
             var appeal = await service.CreateEvaluationAppealAsync(evaluation.Id, makerAccount.Id,
@@ -347,8 +398,8 @@ public sealed class WorkBaselineLedgerTests
         var result = await service.SubmitWorkAppealsToHeadOfficeAsync(checkerAccount, new SubmitWorkAppealsToHeadOfficeRequestDto());
 
         Assert.Equal(2, result.ProcessedCount);
-        WorkBaseline.Gap("P0-2b invented Core rows", 2, 0, await db.ImportedTransactions.CountAsync(t => t.TransactionCode.StartsWith("HO-")));
-        WorkBaseline.Gap("P0-2b", 400m, 0m, await ActualAsync(db, maker.Id));
+        db.ChangeTracker.Clear();
+        return result;
     }
 
     // P0-10c · a CASA decrease with a referrer throws outside AppException, so the valid code after it is never reconciled.
