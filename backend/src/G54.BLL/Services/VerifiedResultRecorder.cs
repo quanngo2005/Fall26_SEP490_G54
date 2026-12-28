@@ -393,11 +393,14 @@ internal static class VerifiedResultRecorder
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        await LockProgressRowAsync(db, target.Id, progressDate, cancellationToken);
         var progress = db.ActualProgresses.Local
                 .FirstOrDefault(p => p.TargetAssignmentId == target.Id && p.ProgressDate == progressDate);
-        if (progress is null)
+        if (progress is not null && db.Entry(progress) is { State: EntityState.Unchanged } entry)
         {
-            await LockProgressRowAsync(db, target.Id, progressDate, cancellationToken);
+            // Read by an earlier code of this request; another writer may have added to the day since that commit.
+            await entry.ReloadAsync(cancellationToken);
+            progress = entry.State == EntityState.Detached ? null : progress;
         }
 
         progress ??= await db.ActualProgresses.FirstOrDefaultAsync(

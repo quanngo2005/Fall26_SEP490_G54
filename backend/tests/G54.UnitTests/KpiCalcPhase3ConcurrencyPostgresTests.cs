@@ -161,10 +161,10 @@ public sealed class KpiCalcPhase3ConcurrencyPostgresTests : IAsyncLifetime
 
     // P0-10b, W03 (T20) · one call reconciles 50 then 20; another writer commits 30 on the same target and day in between.
     [PostgresFact]
-    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneRequest_IsLost() => WriterBetweenTwoCodesAsync(fromImport: false);
+    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneRequest_IsCounted() => WriterBetweenTwoCodesAsync(fromImport: false);
 
     [PostgresFact]
-    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneImport_IsLost() => WriterBetweenTwoCodesAsync(fromImport: true);
+    public Task WorkBaseline_T20_WriterBetweenTwoCodesOfOneImport_IsCounted() => WriterBetweenTwoCodesAsync(fromImport: true);
 
     private async Task WriterBetweenTwoCodesAsync(bool fromImport)
     {
@@ -199,7 +199,83 @@ public sealed class KpiCalcPhase3ConcurrencyPostgresTests : IAsyncLifetime
         Assert.True(between.Ran);
         Assert.Equal(3, await db.WorkTransactions.CountAsync(t => t.Status == "MATCHED"));
         Assert.Equal(100 * Million, await db.WorkResultItems.SumAsync(i => i.RawValue));
-        WorkBaseline.Gap("T20", 70m, 100m, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value / Million);
+        Assert.Equal(100 * Million, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value);
+    }
+
+    // P2-4 · both works are loaded at the start of the import; the CIF of the second one is corrected before its turn.
+    [PostgresFact]
+    public async Task CifCorrectedWhileTheImportRuns_IsTheOneCompared()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (first, second) = await SeedTwoPendingCodesAsync(db);
+        await db.ImportedTransactions.ExecuteUpdateAsync(s => s.SetProperty(t => t.CustomerCode, "CIF001"));
+
+        var between = new AfterFirstCredit(_provider, writer => writer.Works.Where(w => w.Id == second.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.CustomerCif, "CIF999")));
+        await ReconcileWithAsync(scope, between);
+
+        Assert.True(between.Ran);
+        Assert.Equal("MATCHED", (await CodeAsync(db, first)).Status);
+        var refused = await CodeAsync(db, second);
+        Assert.Equal(("NOT_MATCHED", "CUSTOMER_MISMATCH"), (refused.Status, refused.Reason));
+        Assert.Equal(50 * Million, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value);
+    }
+
+    // P0-10c · a code the database refuses leaves nothing behind and the code after it is still credited.
+    [PostgresFact]
+    public async Task OneCodeRefusedByTheDatabase_DoesNotStopTheNext()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (first, second) = await SeedTwoPendingCodesAsync(db);
+
+        await ReconcileWithAsync(scope, new FailFirstCredit());
+
+        Assert.Equal("IN_REVIEW", (await CodeAsync(db, first)).Status);
+        Assert.Equal("MATCHED", (await CodeAsync(db, second)).Status);
+        Assert.Equal(20 * Million, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value);
+
+        await new WorkTransactionService(db, new BusinessClockTimeProvider(new(2027, 1, 5))).ReconcileBatchAsync(Guid.NewGuid());
+        Assert.Equal(70 * Million, (await db.ActualProgresses.AsNoTracking().SingleAsync()).Value);
+    }
+
+    private static async Task<(Work First, Work Second)> SeedTwoPendingCodesAsync(AppDbContext db)
+    {
+        var (first, second) = await SeedAsync(db);
+        await AddAsync(db, first, "GN050");
+        await AddAsync(db, second, "GN020");
+        await ImportAsync(db, first, "GN050", 50 * Million, Day);
+        await ImportAsync(db, second, "GN020", 20 * Million, Day);
+        db.ChangeTracker.Clear();
+        return (first, second);
+    }
+
+    private static async Task ReconcileWithAsync(AsyncServiceScope scope, IInterceptor interceptor)
+    {
+        await using var caller = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>()).AddInterceptors(interceptor).Options);
+        await new WorkTransactionService(caller, new BusinessClockTimeProvider(new(2027, 1, 5))).ReconcileBatchAsync(Guid.NewGuid());
+    }
+
+    private static Task<WorkTransaction> CodeAsync(AppDbContext db, Work work) =>
+        db.WorkTransactions.AsNoTracking().SingleAsync(t => t.WorkId == work.Id);
+
+    private sealed class FailFirstCredit : SaveChangesInterceptor
+    {
+        private bool _failed;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_failed && eventData.Context!.ChangeTracker.Entries<WorkResultItem>().Any(e => e.State == EntityState.Added))
+            {
+                _failed = true;
+                throw new DbUpdateException("refused");
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     // Runs the other writer once, right after the first credit of the intercepted context is committed.

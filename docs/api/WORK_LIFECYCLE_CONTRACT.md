@@ -145,7 +145,10 @@ Phạm vi xét theo phòng của nhân viên trên Core **và** của người p
 
 `CREDIT` đi qua cùng `transaction_event` như đối soát, nên một giao dịch không được cộng hai lần. FE hiển thị tổng `LOCKED_PERIOD`/`FINAL_EVALUATION`
 riêng, ví dụ "FINAL 90%, chờ xử lý +1 tỷ", không cộng vào Actual.
-Đối soát một mã lỗi không được dừng các mã còn lại (P0-10c), và số trong ngày phải cộng đủ khi nhiều người ghi song song (P0-10b).
+
+**Ghi song song và lỗi từng mã (P2-4, đã làm).** Mỗi mã đối soát trong giao dịch riêng, khóa theo thứ tự dòng Work, dòng Core, số trong ngày,
+rồi đọc lại cả ba. Vì vậy số trong ngày cộng đủ khi nhiều người ghi (P0-10b), và CIF, người phụ trách, trạng thái Work vừa đổi được dùng thay cho bản cũ.
+CASA giảm có người giới thiệu chia theo cùng tỷ lệ như khi tăng (P0-10c). Mã gặp lỗi ngoài dự kiến giữ nguyên trạng thái, được ghi log và thử lại ở lần import sau; các mã khác vẫn chạy.
 
 ## 5. Khiếu nại công việc (P2-2; W16)
 

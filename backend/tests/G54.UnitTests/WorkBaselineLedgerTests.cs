@@ -402,9 +402,9 @@ public sealed class WorkBaselineLedgerTests
         return result;
     }
 
-    // P0-10c · a CASA decrease with a referrer throws outside AppException, so the valid code after it is never reconciled.
+    // P0-10c · a CASA decrease with a referrer is split like an increase and does not stop the codes after it.
     [Fact]
-    public async Task P0_10c_NegativeCasaWithReferrer_StopsTheWholeBatch()
+    public async Task P0_10c_NegativeCasaWithReferrer_IsSharedAndTheBatchGoesOn()
     {
         await using var db = CreateDb();
         var (casa, other) = await SeedAsync(db);
@@ -417,11 +417,10 @@ public sealed class WorkBaselineLedgerTests
         await db.SaveChangesAsync();
         await ImportAsync(db, other, "GN002", 50 * Million, Day);
 
-        var error = await Record.ExceptionAsync(() => ReconcileFileAsync(db));
+        await ReconcileFileAsync(db);
 
-        WorkBaseline.Gap("P0-10c exception", typeof(ArgumentOutOfRangeException), null, error?.GetType());
         db.ChangeTracker.Clear();
         // The processor keeps 70 % of -20; the referrer has no target, so the other 30 % is not credited: -14 + 50.
-        WorkBaseline.Gap("P0-10c", 0m, 36m, await ActualAsync(db, casa.AssigneeEmployeeId));
+        Assert.Equal(36m, await ActualAsync(db, casa.AssigneeEmployeeId));
     }
 }

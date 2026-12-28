@@ -9,6 +9,7 @@ using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace G54.BLL.Services;
@@ -17,7 +18,8 @@ public sealed partial class WorkTransactionService(
     AppDbContext db,
     TimeProvider time,
     IOptions<SystemParametersOptions>? parameters = null,
-    INotifier? notifier = null) : IWorkTransactionService
+    INotifier? notifier = null,
+    ILogger<WorkTransactionService>? logger = null) : IWorkTransactionService
 {
     private const int DefaultMaxCodes = 10;
     private const int MaxCodeLength = 100;
@@ -132,6 +134,8 @@ public sealed partial class WorkTransactionService(
 
     public async Task<WorkTransactionsDto> RemoveAsync(Guid workId, Guid transactionId, Guid userId, CancellationToken ct = default)
     {
+        // Read after the lock, so a code a running reconcile has just credited is seen as MATCHED and kept.
+        await using var transaction = await RowLock.BeginAsync(db, $"SELECT 1 FROM work WHERE id = {workId} FOR UPDATE", ct);
         var work = await LoadOwnWorkAsync(workId, userId, ct);
         var item = await db.WorkTransactions.FirstOrDefaultAsync(w => w.Id == transactionId && w.WorkId == workId, ct)
             ?? throw new NotFoundException("Work transaction not found.");
@@ -175,6 +179,11 @@ public sealed partial class WorkTransactionService(
         else
         {
             await CompleteIfAllMatchedAsync(work, ct);
+        }
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
         }
 
         return await ToDtoAsync(work, ct);
@@ -314,20 +323,65 @@ public sealed partial class WorkTransactionService(
     }
 
     // KPI-CALC F7: each code is reconciled and saved in its own transaction, so the ledger row lock taken by the
-    // recorder holds until the credit is committed and two writers on the same target and day both count.
+    // recorder holds until the credit is committed and two writers on the same target and day both count. Work row before
+    // Core row (the order of the review queue), both read again after the lock: a CIF, assignee or status changed since
+    // they were loaded decides, not the old one. An unexpected failure costs only this code; the next import retries it.
     private async Task ReconcileAndSaveAsync(
         WorkTransaction item, Work work, ImportedTransaction? imported, CancellationToken ct)
     {
         await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(ct)
             : null;
-        await ReconcileAsync(item, work, imported, ct);
-        await db.SaveChangesAsync(ct);
-        if (transaction is not null)
+        try
         {
-            await transaction.CommitAsync(ct);
+            if (db.Database.IsRelational())
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {work.Id} FOR UPDATE", ct);
+                await db.Entry(work).ReloadAsync(ct);
+                await db.Entry(item).ReloadAsync(ct);
+                if (db.Entry(item).State == EntityState.Detached || item.Status == WorkTransactionStatus.Matched)
+                {
+                    return; // removed or credited by another request meanwhile
+                }
+
+                if (imported is not null)
+                {
+                    await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imported_transaction WHERE id = {imported.Id} FOR UPDATE", ct);
+                    await db.Entry(imported).ReloadAsync(ct);
+                }
+            }
+
+            await ReconcileAsync(item, work, imported, ct);
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+        }
+        catch (Exception ex) when (transaction is not null && ex is not OperationCanceledException)
+        {
+            await transaction.RollbackAsync(ct);
+            foreach (var entry in db.ChangeTracker.Entries().Where(e => e.State != EntityState.Unchanged).ToList())
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    entry.State = EntityState.Detached;
+                }
+                else
+                {
+                    await entry.ReloadAsync(ct);
+                }
+            }
+
+            if (logger is not null)
+            {
+                LogReconcileFailed(logger, ex, item.Id);
+            }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Work transaction {WorkTransactionId} could not be reconciled; it stays as it was and the next import retries it")]
+    private static partial void LogReconcileFailed(ILogger logger, Exception exception, Guid workTransactionId);
 
     // A code with no imported row yet, or one that cannot be credited yet (no target, locked period), stays IN_REVIEW
     // with the error code as reason so it is retried by the next import; a mismatch is final. What only a person can
@@ -534,6 +588,16 @@ public sealed partial class WorkTransactionService(
     /// </summary>
     private async Task CompleteIfAllMatchedAsync(Work work, CancellationToken ct)
     {
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        if (db.Database.IsRelational())
+        {
+            // A Work cancelled or returned since it was loaded must not become DONE.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM work WHERE id = {work.Id} FOR UPDATE", ct);
+            await db.Entry(work).ReloadAsync(ct);
+        }
+
         if (work.Status is not (WorkStatus.Submitted or WorkStatus.Verified))
         {
             return;
@@ -563,6 +627,10 @@ public sealed partial class WorkTransactionService(
         work.Status = WorkStatus.Done;
         work.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 
     private static void Set(WorkTransaction item, string status, string? reason, DateTimeOffset now)
