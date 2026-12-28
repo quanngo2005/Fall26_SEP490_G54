@@ -8,6 +8,7 @@ using Npgsql;
 namespace G54.UnitTests;
 
 /// <summary>Master Spec checks that rebuild a whole database; apart from the read checks so both classes run in parallel.</summary>
+[Trait("CiPart", "Seed")]
 public sealed class MasterSpecSeedRebuildPostgresTests
 {
     /// <summary>

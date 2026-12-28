@@ -32,13 +32,12 @@ public sealed class KpiCalcPhase5MigrationPostgresTests : IAsyncLifetime
         }
 
         _database = $"g54_kpip5_{Guid.NewGuid():N}";
-        await ExecuteAsync(admin, $"CREATE DATABASE \"{_database}\"");
+        await TestPostgres.CreateMigratedDatabaseAsync(_database, PreviousMigration);
         _connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
         services.AddFixtureDataAccess(_connectionString);
         _provider = services.BuildServiceProvider();
 
-        await MigrateAsync(PreviousMigration);
         await ExecuteAsync(_connectionString, $"""
             INSERT INTO department (id, code, name, level_type, status) VALUES ('{_department}', 'P5', 'P5', 'BRANCH', 'ACTIVE');
             INSERT INTO job_position (id, code, title, status) VALUES ('{_position}', 'P5', 'P5', 'ACTIVE');

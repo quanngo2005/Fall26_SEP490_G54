@@ -50,12 +50,7 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
         }
 
         _database = $"g54_target_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         _connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
@@ -73,7 +68,6 @@ public sealed class TargetAssignmentPostgresTests : IAsyncLifetime
 
         await using var scope = _provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.MigrateAsync();
         await SeedAsync(db);
     }
 

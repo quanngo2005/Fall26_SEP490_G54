@@ -22,20 +22,13 @@ public sealed class UnitOfWorkPostgresFixture : IAsyncLifetime
         }
 
         _database = $"g54_uow_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
         services.AddDataAccess(connectionString);
         Provider = services.BuildServiceProvider();
 
-        await using var scope = Provider.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
     }
 
     public async Task DisposeAsync()

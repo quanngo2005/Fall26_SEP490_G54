@@ -568,15 +568,13 @@ public sealed class KpiCalcPendingPostgresFixture : IAsyncLifetime
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TestPostgres.ConnectionVariable)),
             $"Set {TestPostgres.ConnectionVariable} to the dedicated PostgreSQL test connection.");
         _admin = TestPostgres.AdminConnectionString!;
-        await ExecuteAdminAsync($"CREATE DATABASE \"{_database}\"");
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
         _created = true;
 
         var services = new ServiceCollection();
         services.AddFixtureDataAccess(new NpgsqlConnectionStringBuilder(_admin) { Database = _database, Pooling = false }.ConnectionString);
         services.AddSingleton(TimeProvider.System);
         Provider = services.BuildServiceProvider();
-        await using var scope = Provider.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
     }
 
     public async Task DisposeAsync()

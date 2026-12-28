@@ -1,4 +1,18 @@
+<#
+.SYNOPSIS
+Backend review. Without parameters it runs every check, which is how it is used locally.
+.DESCRIPTION
+CI splits the same checks over three jobs. Seed runs the tests marked [Trait("CiPart", "Seed")]; Rest runs every other test
+plus the checks that need no test result; both keep their test results in -ResultsDirectory. Merge reads the results of both
+and runs the checks that need the whole suite (coverage, skipped tests).
+#>
+param(
+    [ValidateSet("All", "Seed", "Rest", "Merge")][string]$Part = "All",
+    [string]$ResultsDirectory = ""
+)
+
 $ErrorActionPreference = "Continue"
+if ($Part -ne "All" -and -not $ResultsDirectory) { throw "-Part $Part needs -ResultsDirectory" }
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Import-Module (Join-Path $PSScriptRoot "codereview-common.psm1") -Force -DisableNameChecking
 Initialize-Review $root
@@ -6,7 +20,7 @@ Initialize-Review $root
 $backend = Join-Path $root "backend"
 $solution = Join-Path $backend "G54.sln"
 $report = Join-Path $root "docs/codereview/reports/BACKEND_REPORT.md"
-$testResults = Join-Path ([IO.Path]::GetTempPath()) "g54-review-$([guid]::NewGuid().ToString('N'))"
+$testResults = if ($ResultsDirectory) { $ResultsDirectory } else { Join-Path ([IO.Path]::GetTempPath()) "g54-review-$([guid]::NewGuid().ToString('N'))" }
 
 function Get-SourceFiles([string[]]$Include, [switch]$SkipMigrations, [string]$Under = "src") {
     Get-ChildItem -Path (Join-Path $backend $Under) -Recurse -File -Include $Include |
@@ -47,6 +61,38 @@ function Add-TrxFailures([xml]$Trx) {
         if ($frame.Count -gt 0) { Add-Finding "$name - $message" (Get-NormalizedRepoPath $frame[0].Groups['file'].Value) ([int]$frame[0].Groups['line'].Value) }
         else { Add-Finding "$name - $message" }
     }
+}
+
+<#
+Adds the hits of one coverage report to another. Both come from the same source, so only the hit counts differ. Only the
+lines directly under a class are merged, the ones BE-18 and BE-21 read; <methods> repeats them and is dropped.
+#>
+function Merge-Coverage([string[]]$Files, [string]$OutFile) {
+    [xml]$merged = Get-Content -LiteralPath $Files[0] -Raw
+    $lines = @{}
+    foreach ($package in $merged.SelectNodes("//package")) {
+        foreach ($class in $package.SelectNodes("classes/class")) {
+            $key = "$($package.name)|$($class.filename)|$($class.name)"
+            $lines[$key] = @{}
+            foreach ($line in $class.SelectNodes("lines/line")) { $lines[$key][$line.number] = $line }
+        }
+    }
+    foreach ($file in $Files | Select-Object -Skip 1) {
+        [xml]$other = Get-Content -LiteralPath $file -Raw
+        foreach ($package in $other.SelectNodes("//package")) {
+            foreach ($class in $package.SelectNodes("classes/class")) {
+                $known = $lines["$($package.name)|$($class.filename)|$($class.name)"]
+                if ($null -eq $known) { throw "coverage reports differ: $($class.name) is only in $file" }
+                foreach ($line in $class.SelectNodes("lines/line")) {
+                    $target = $known[$line.number]
+                    if ($null -eq $target) { throw "coverage reports differ: $($class.filename):$($line.number) is only in $file" }
+                    $target.SetAttribute("hits", [string]([long]$target.hits + [long]$line.hits))
+                }
+            }
+        }
+    }
+    foreach ($methods in @($merged.SelectNodes("//class/methods"))) { [void]$methods.ParentNode.RemoveChild($methods) }
+    $merged.Save($OutFile)
 }
 
 <# Lists endpoints that are anonymous or rely only on [Authorize] (any signed-in user) instead of [HasPermission]. #>
@@ -147,6 +193,35 @@ function Find-OpenEndpoints {
     return $clean
 }
 
+$mergeCheck = @{ Id = "BE-03"; Severity = "Gate"; Name = "Unit tests (results of the Seed and Rest parts)"; Test = {
+        $script:trx = @()
+        $coverage = @()
+        $names = @{}
+        $clean = $true
+        foreach ($name in @("Seed", "Rest")) {
+            $directory = Join-Path $testResults $name
+            $trxFile = Get-ChildItem -Path $directory -Recurse -Filter "tests.trx" -ErrorAction SilentlyContinue | Select-Object -First 1
+            $coverageFile = Get-ChildItem -Path $directory -Recurse -Filter "coverage.cobertura.xml" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $trxFile -or -not $coverageFile) { Add-Finding "the $name part produced no test results or no coverage"; return $false }
+            $coverage += $coverageFile.FullName
+            [xml]$part = Get-Content -LiteralPath $trxFile.FullName -Raw -Encoding utf8
+            $script:trx += $part
+            Add-TrxFailures $part
+            foreach ($id in @($part.TestRun.TestDefinitions.UnitTest | ForEach-Object { $_.id })) {
+                if ($names.ContainsKey($id)) { Add-Finding "test $id ran in both parts"; $clean = $false }
+                $names[$id] = $true
+            }
+        }
+        $counters = @($script:trx | ForEach-Object { $_.TestRun.ResultSummary.Counters })
+        $sum = @{}
+        foreach ($counter in "total", "passed", "failed", "notExecuted") { $sum[$counter] = ($counters | ForEach-Object { [int]$_.$counter } | Measure-Object -Sum).Sum }
+        Add-Metric "Backend tests" "$($sum.passed) passed, $($sum.failed) failed, $($sum.notExecuted) skipped of $($sum.total) (Seed $($counters[0].total), Rest $($counters[1].total))"
+        foreach ($counter in $counters) { if ([int]$counter.executed -eq 0) { Add-Finding "a part executed no test"; $clean = $false } }
+        $mergedFile = Join-Path $testResults "coverage.cobertura.xml"
+        Merge-Coverage $coverage $mergedFile
+        $script:cobertura = Get-Item -LiteralPath $mergedFile
+        $clean -and $sum.failed -eq 0 } }
+
 $checks = @(
     @{ Id = "BE-01"; Severity = "Gate"; Name = "Restore"; Test = {
             $run = Invoke-Logged { dotnet restore $solution }
@@ -162,14 +237,17 @@ $checks = @(
             # BE-04 (format) and BE-08 (EF model) do not depend on the test run, so they start now and run while the
             # tests do; their checks only collect the result. Both use only Debug output / design-time builds, the
             # tests use the Release output, so they do not touch each other's files.
-            $script:formatJob = Start-BackgroundCommand "dotnet" @("format", $solution, "--verify-no-changes", "--no-restore")
-            dotnet ef --version *> $null
-            $script:efAvailable = ($LASTEXITCODE -eq 0)
+            if ($Part -ne "Seed") {
+                $script:formatJob = Start-BackgroundCommand "dotnet" @("format", $solution, "--verify-no-changes", "--no-restore")
+                dotnet ef --version *> $null
+                $script:efAvailable = ($LASTEXITCODE -eq 0)
+            }
             if ($script:efAvailable) {
                 $dalProject = Join-Path $backend "src/G54.DAL"
                 $script:efJob = Start-BackgroundCommand "dotnet" @("ef", "migrations", "has-pending-model-changes", "--no-build", "--configuration", "Release", "--project", $dalProject, "--startup-project", $dalProject, "--context", "AppDbContext")
             }
-            $run = Invoke-Logged { dotnet test $solution -c Release --no-build --settings (Join-Path $backend "coverlet.runsettings") --collect:"XPlat Code Coverage" --logger "trx;LogFileName=tests.trx" --results-directory $testResults }
+            $partFilter = switch ($Part) { "Seed" { @("--filter", "CiPart=Seed") } "Rest" { @("--filter", "CiPart!=Seed") } default { @() } }
+            $run = Invoke-Logged { dotnet test $solution -c Release --no-build --settings (Join-Path $backend "coverlet.runsettings") --collect:"XPlat Code Coverage" --logger "trx;LogFileName=tests.trx" --results-directory $testResults @partFilter }
             $script:cobertura = Get-ChildItem -Path $testResults -Recurse -Filter "coverage.cobertura.xml" -ErrorAction SilentlyContinue | Select-Object -First 1
             $trxFile = Get-ChildItem -Path $testResults -Recurse -Filter "tests.trx" -ErrorAction SilentlyContinue | Select-Object -First 1
             if (($run.Lines -join "`n") -match 'Application Control policy|0x800711C7') {
@@ -327,7 +405,16 @@ $checks = @(
             $low.Count -eq 0 } }
 )
 
-try { $exitCode = Invoke-Review "Backend Review Report" $checks $report }
+$needWholeSuite = @("BE-18", "BE-19", "BE-21")
+$title = "Backend Review Report"
+if ($Part -ne "All") { $title += " ($Part part)" }
+switch ($Part) {
+    "Seed" { $checks = @($checks | Where-Object { $_.Id -in @("BE-01", "BE-02", "BE-03") }) }
+    "Rest" { $checks = @($checks | Where-Object { $_.Id -notin $needWholeSuite }) }
+    "Merge" { $checks = @($mergeCheck) + @($checks | Where-Object { $_.Id -in $needWholeSuite }) }
+}
+
+try { $exitCode = Invoke-Review $title $checks $report }
 finally { Get-Job | Remove-Job -Force }
-Remove-Item -LiteralPath $testResults -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $ResultsDirectory) { Remove-Item -LiteralPath $testResults -Recurse -Force -ErrorAction SilentlyContinue }
 exit $exitCode

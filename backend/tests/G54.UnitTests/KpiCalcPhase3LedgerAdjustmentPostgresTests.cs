@@ -30,12 +30,7 @@ public sealed class KpiCalcPhase3LedgerAdjustmentPostgresTests : IAsyncLifetime,
     {
         var admin = TestPostgres.AdminConnectionString;
         Assert.False(string.IsNullOrWhiteSpace(admin), TestPostgres.SkipReason);
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        await TestPostgres.CreateMigratedDatabaseAsync(_database);
 
         _admin = admin;
         var connectionString = new NpgsqlConnectionStringBuilder(admin)
@@ -46,7 +41,6 @@ public sealed class KpiCalcPhase3LedgerAdjustmentPostgresTests : IAsyncLifetime,
         _provider = new ServiceCollection().AddFixtureDataAccess(connectionString).BuildServiceProvider();
         _scope = _provider.CreateAsyncScope();
         _db = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await _db.Database.MigrateAsync();
         _data = new KpiCalcHistoricalAttributionTests.Scenario(_db);
         _workTypeId = Guid.NewGuid();
         _db.WorkTypes.Add(new WorkType

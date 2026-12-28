@@ -104,32 +104,9 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
             ? new DemoSeedDatabaseFixture { Fresh = true }
             : new OperationalSeedDatabaseFixture { Fresh = true };
         await seeded.InitializeAsync();
-        // PostgreSQL copies a database only while nobody is connected to it.
         await seeded.Provider!.DisposeAsync();
-        await using var connection = new NpgsqlConnection(TestPostgres.AdminConnectionString);
-        await connection.OpenAsync();
-        await using var disconnect = new NpgsqlCommand($"""
-            ALTER DATABASE "{seeded._database}" ALLOW_CONNECTIONS false;
-            SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{seeded._database}';
-            """, connection);
-        await disconnect.ExecuteNonQueryAsync();
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => DropTemplate(seeded._database);
+        await TestPostgres.SealTemplateAsync(seeded._database);
         return seeded._database;
-    }
-
-    private static void DropTemplate(string database)
-    {
-        try
-        {
-            using var connection = new NpgsqlConnection(TestPostgres.AdminConnectionString);
-            connection.Open();
-            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)", connection);
-            drop.ExecuteNonQuery();
-        }
-        catch (NpgsqlException)
-        {
-            // The test container is already gone, and the database with it.
-        }
     }
 
     private async Task<List<string>> ReadAsync(string sql)
@@ -317,6 +294,7 @@ public abstract class SeedDatabaseFixture(bool acceptanceFixtures) : IAsyncLifet
 /// checks what the demo accounts end up with: exactly one role each, and every role usable on its own, so a role can be
 /// tried by signing in as one account. Skips when no Postgres is available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class DemoSeedPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     private static readonly string[] StandardScopes = ["Own", "Dept", "Branch", "All"];

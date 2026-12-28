@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using G54.DAL;
 using G54.DAL.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -21,11 +24,38 @@ public static class TestPostgres
 
     private static readonly Lazy<string?> Admin = new(Resolve, LazyThreadSafetyMode.ExecutionAndPublication);
 
+    // One migrated, empty database per target migration and test run ("" = latest); tests work on copies of it.
+    private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> MigratedTemplates = new();
+
     /// <summary>Connection string able to create databases, or <c>null</c> when no Postgres is available.</summary>
     public static string? AdminConnectionString => Admin.Value;
 
     public static string SkipReason =>
         $"Set {ConnectionVariable} to a Postgres admin connection string, or start Docker so Testcontainers can provide one.";
+
+    /// <summary>
+    /// Creates <paramref name="database"/> with the real migrations applied up to <paramref name="migration"/> (default: all).
+    /// The migrations run once per test run; copying the result takes milliseconds instead of seconds per test.
+    /// </summary>
+    internal static async Task CreateMigratedDatabaseAsync(string database, string? migration = null)
+    {
+        var template = await MigratedTemplates.GetOrAdd(
+            migration ?? "", _ => new(() => CreateMigratedTemplateAsync(migration))).Value;
+        await ExecuteAdminAsync($"CREATE DATABASE \"{database}\" TEMPLATE \"{template}\"");
+    }
+
+    /// <summary>
+    /// Closes <paramref name="database"/> to connections, because PostgreSQL copies a database only while nobody is
+    /// connected to it, and drops it when the test run ends.
+    /// </summary>
+    internal static async Task SealTemplateAsync(string database)
+    {
+        await ExecuteAdminAsync($"""
+            ALTER DATABASE "{database}" ALLOW_CONNECTIONS false;
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{database}';
+            """);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => DropTemplate(database);
+    }
 
     internal static IServiceCollection AddFixtureDataAccess(this IServiceCollection services, string connectionString, bool audit = true)
     {
@@ -56,6 +86,46 @@ public static class TestPostgres
 
             return options.Options;
         });
+    }
+
+    private static async Task<string> CreateMigratedTemplateAsync(string? migration)
+    {
+        var database = $"g54_migrated_{Guid.NewGuid():N}";
+        await ExecuteAdminAsync($"CREATE DATABASE \"{database}\"");
+        var services = new ServiceCollection();
+        services.AddFixtureDataAccess(
+            new NpgsqlConnectionStringBuilder(AdminConnectionString) { Database = database, Pooling = false }.ConnectionString);
+        await using (var provider = services.BuildServiceProvider())
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>().MigrateAsync(migration);
+        }
+
+        await SealTemplateAsync(database);
+        return database;
+    }
+
+    private static async Task ExecuteAdminAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static void DropTemplate(string database)
+    {
+        try
+        {
+            using var connection = new NpgsqlConnection(AdminConnectionString);
+            connection.Open();
+            using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)", connection);
+            drop.ExecuteNonQuery();
+        }
+        catch (NpgsqlException)
+        {
+            // The test container is already gone, and the database with it.
+        }
     }
 
     private static string? Resolve()

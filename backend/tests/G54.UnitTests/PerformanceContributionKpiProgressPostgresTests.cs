@@ -13,6 +13,7 @@ namespace G54.UnitTests;
 /// clean-up of rows that already share an evaluation and a progress row only exist there. Skips when no Postgres is
 /// available (see <see cref="TestPostgres"/>).
 /// </summary>
+[Trait("CiPart", "Seed")]
 public sealed class PerformanceContributionKpiProgressPostgresTests(DemoSeedDatabaseFixture fixture) : IClassFixture<DemoSeedDatabaseFixture>
 {
     /// <summary>The migration just before the KPI-row index (<c>AddPerformanceContributionKpiProgressUniqueIndex</c>).</summary>

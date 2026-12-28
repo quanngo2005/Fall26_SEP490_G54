@@ -32,12 +32,8 @@ public sealed class KpiCalcPhase2MigrationPostgresTests : IAsyncLifetime
         }
 
         _database = $"g54_kpip2_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(admin))
-        {
-            await connection.OpenAsync();
-            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_database}\"", connection);
-            await create.ExecuteNonQueryAsync();
-        }
+        // Every test starts at the previous migration and runs the ones it checks itself.
+        await TestPostgres.CreateMigratedDatabaseAsync(_database, PreviousMigration);
 
         _connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _database, Pooling = false }.ConnectionString;
         var services = new ServiceCollection();
