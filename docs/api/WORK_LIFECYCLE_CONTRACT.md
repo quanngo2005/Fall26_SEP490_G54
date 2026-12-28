@@ -66,8 +66,9 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    mọi mã đã `MATCHED`; bản nộp bị trả lại không tự thành `APPROVED`. Sales vẫn phải bổ sung hồ sơ. Nộp lại thì chờ DM duyệt, không tự `DONE` nhờ
    các mã đã khớp từ trước; được duyệt thì áp mục 3.6. Ví dụ: bị trả lại ngày 10, file về ngày 11 với 50 triệu thì KPI +50 triệu ngay khi nhập
    file, việc vẫn chờ bổ sung.
-   **Chưa chốt:** Sales gửi thêm mã khi Work đang `REJECTED`. Hiện việc gửi mã đưa Work sang `SUBMITTED`, nên khớp đủ là `DONE` mà không cần bổ sung
-   hồ sơ. Chốt trước khi làm P2-1.
+   **Gửi thêm mã khi đang `REJECTED`** (người dùng chốt "Giữ bị trả lại", 28/12/2026): vẫn nhận mã, đối soát và cộng KPI như thường, nhưng Work giữ
+   `REJECTED` cho tới khi Sales nộp lại hồ sơ; khớp đủ mã không đưa Work sang `DONE`. Ví dụ: bị trả lại ngày 10, gửi thêm mã 20 triệu ngày 11 và
+   khớp ngay thì KPI +20 triệu, việc vẫn chờ bổ sung. Code hiện chưa đổi: gửi mã vẫn đưa Work sang `SUBMITTED`.
 
 | Kịch bản | Hiện tại | Sau P2 |
 |---|---|---|
