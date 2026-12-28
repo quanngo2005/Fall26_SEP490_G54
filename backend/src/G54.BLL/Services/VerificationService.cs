@@ -214,16 +214,21 @@ public sealed partial class VerificationService(
         {
             if (dbDecision == VerificationDecision.Approved)
             {
-                await VerifiedResultRecorder.RecordAsync(
-                    db,
-                    time,
-                    verification,
-                    submission.Work,
-                    submission.SubmitterEmployeeId,
-                    ResultSubmissionService.ParseStoredComment(submission.Comment).Metrics,
-                    submission,
-                    now,
-                    cancellationToken);
+                // The approval confirms the dossier only; KPI comes from matched Core Banking rows.
+                db.VerifiedWorkResults.Add(new VerifiedWorkResult
+                {
+                    Id = Guid.NewGuid(),
+                    VerificationId = verification.Id,
+                    VerifiedAt = now,
+                    UpdatedAt = now,
+                    Status = VerifiedResultStatus.Valid,
+                });
+
+                if (await AllCodesMatchedAsync(submission.WorkId, cancellationToken)
+                    && WorkStateMachine.TryGetNextStatus(newWorkStatus, WorkAction.Complete, out var done))
+                {
+                    newWorkStatus = done;
+                }
             }
 
             // Insert the verification before APPROVED closes the submission in the database trigger.
@@ -258,7 +263,7 @@ public sealed partial class VerificationService(
                 await transaction.CommitAsync(cancellationToken);
             }
         }
-        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex) || IsConcurrentLedgerInsert(ex))
+        catch (Exception ex) when (PostgresConflict.IsSerializationFailure(ex))
         {
             throw new ConflictException("Hồ sơ đã được xử lý đồng thời. Vui lòng tải lại hồ sơ.", ErrorCodes.VerificationInvalidState);
         }
@@ -349,19 +354,11 @@ public sealed partial class VerificationService(
         }
     }
 
-    // KPI-CALC F7: an import reconcile may commit the same daily Actual row or transaction code first. The serializable
-    // snapshot cannot see that commit, so PostgreSQL reports a unique violation; the whole approval rolls back.
-    private static bool IsConcurrentLedgerInsert(Exception exception)
+    private async Task<bool> AllCodesMatchedAsync(Guid workId, CancellationToken cancellationToken)
     {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } postgres)
-            {
-                return postgres.ConstraintName is "uq_actual_progress_target_date" or "uq_transaction_event_code";
-            }
-        }
-
-        return false;
+        var codes = db.WorkTransactions.Where(t => t.WorkId == workId);
+        return await codes.AnyAsync(cancellationToken)
+            && !await codes.AnyAsync(t => t.Status != WorkTransactionStatus.Matched, cancellationToken);
     }
 
     private static void ValidateDecisionPayload(SubmitVerificationDecisionDto dto)

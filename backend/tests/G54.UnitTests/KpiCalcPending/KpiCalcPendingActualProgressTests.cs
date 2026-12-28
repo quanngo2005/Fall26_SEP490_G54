@@ -488,11 +488,18 @@ public sealed class KpiCalcPendingActualProgressTests(KpiCalcPendingPostgresFixt
             VerifiedAt = now,
             UpdatedAt = now,
         };
-        db.AddRange(work, submission, verification);
-        await VerifiedResultRecorder.RecordAsync(db, new FixedClock(now), verification, work, rm,
-            [new SubmissionMetricInputDto(kpi, stars, denominator)], submission, now, CancellationToken.None);
+        var result = new VerifiedWorkResult
+        {
+            Id = Guid.NewGuid(),
+            VerificationId = verification.Id,
+            VerifiedAt = now,
+            UpdatedAt = now,
+            Status = VerifiedResultStatus.Valid,
+        };
+        db.AddRange(work, submission, verification, result);
         await db.SaveChangesAsync();
-        return await db.VerifiedWorkResults.Where(r => r.VerificationId == verification.Id).Select(r => r.Id).SingleAsync();
+        await LegacyApproval.CreditAsync(db, submission.Id, stars, submission.EvidenceDate!.Value, denominator: denominator ?? 1m);
+        return result.Id;
     }
 
     private static async Task<decimal?> ScoreActualAsync(

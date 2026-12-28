@@ -2713,6 +2713,10 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.TransactionCode, "uq_work_transaction_code").IsUnique();
             entity.HasIndex(e => e.WorkId, "ix_work_transaction_work");
             entity.HasIndex(e => e.ImportedTransactionId, "uq_work_transaction_imported").IsUnique();
+            entity.HasIndex(e => e.SubmissionId, "ix_work_transaction_submission");
+            entity.Property(e => e.SubmissionId).HasColumnName("submission_id");
+            entity.HasOne<ResultSubmission>().WithMany().HasForeignKey(e => e.SubmissionId)
+                .OnDelete(DeleteBehavior.SetNull).HasConstraintName("fk_work_transaction_submission");
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.TransactionCode).HasMaxLength(100).HasColumnName("transaction_code");

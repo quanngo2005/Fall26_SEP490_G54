@@ -9,7 +9,7 @@
 
 | Mục | PR | Phụ thuộc migration | Trạng thái |
 |---|---|---|---|
-| 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Chưa làm |
+| 3. Nguồn ghi KPI, đóng bản nộp | P2-1 | B7 `work_transaction.submission_id` | Đã làm |
 | 4. Hàng kiểm tra | P2-3 | B6 `imported_transaction.review_*`, `resolved_*`, `resolution_note` | Chưa làm |
 | 5. Khiếu nại công việc | P2-2 | Không | Chưa làm |
 | 6. Đóng, ngừng, mở lại | P3-2 | B1 `work.outcome`, `completed_at`, `creation_source`, `exclusion_confirmed_*`; `work_activity.detail` | Chưa làm |
@@ -68,9 +68,9 @@ Xét từ trên xuống, lấy dòng đúng đầu tiên:
    file, việc vẫn chờ bổ sung.
    **Gửi thêm mã khi đang `REJECTED`** (người dùng chốt "Giữ bị trả lại", 28/12/2026): vẫn nhận mã, đối soát và cộng KPI như thường, nhưng Work giữ
    `REJECTED` cho tới khi Sales nộp lại hồ sơ; khớp đủ mã không đưa Work sang `DONE`. Ví dụ: bị trả lại ngày 10, gửi thêm mã 20 triệu ngày 11 và
-   khớp ngay thì KPI +20 triệu, việc vẫn chờ bổ sung. Code hiện chưa đổi: gửi mã vẫn đưa Work sang `SUBMITTED`.
+   khớp ngay thì KPI +20 triệu, việc vẫn chờ bổ sung.
 
-| Kịch bản | Hiện tại | Sau P2 |
+| Kịch bản | Trước P2 | Sau P2 |
 |---|---|---|
 | T01 · Actual 33, duyệt 50, import đúng 50 | 83, rồi 133 | 33, rồi 83 |
 | T02 · 3 mã 50, khớp 2, duyệt bản nộp 150, khớp mã 3 | 100, 250, 300 | 100, 100, 150 |

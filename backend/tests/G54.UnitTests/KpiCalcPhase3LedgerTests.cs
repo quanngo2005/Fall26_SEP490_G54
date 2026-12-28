@@ -267,6 +267,13 @@ public sealed class KpiCalcPhase3LedgerTests
         new WorkTransactionService(db, new BusinessClockTimeProvider(January))
             .AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto([code]));
 
+    private static async Task ApproveBeforeWorkPhase2Async(AppDbContext db, Work work, string code)
+    {
+        var submission = await SubmitAsync(db, work, Day, code);
+        await ApproveAsync(db, submission);
+        await LegacyApproval.CreditAsync(db, submission, 800 * Million, Day, code);
+    }
+
     private static async Task<WorkTransactionDto> ReconcileAsync(
         AppDbContext db, Work work, string code, decimal amount, DateOnly date)
     {
@@ -276,23 +283,18 @@ public sealed class KpiCalcPhase3LedgerTests
         return Assert.Single(result.Items, i => i.TransactionCode == code);
     }
 
-    // KPI-CALC F2: submission can omit the date, but approval must have it before writing Actual.
+    // KPI-CALC F2, W01: approval writes no Actual, so it does not need the evidence date.
     [Fact]
-    public async Task P3R01_T01_ApprovalWithoutEvidenceDateIs409AndWritesNothing()
+    public async Task P3R01_T01_ApprovalWithoutEvidenceDateConfirmsTheDossierOnly()
     {
         await using var db = CreateDb();
         var (manual, _) = await SeedAsync(db);
-        var id = await SubmitAsync(db, manual, null, "GN001");
 
-        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => ApproveAsync(db, id));
+        await ApproveAsync(db, await SubmitAsync(db, manual, null, "GN001"));
 
-        Assert.Equal(409, error.StatusCode);
-        Assert.Equal("EVIDENCE_DATE_REQUIRED", error.ErrorCode);
         db.ChangeTracker.Clear();
-        Assert.Equal(SubmissionStatus.Submitted, (await db.ResultSubmissions.SingleAsync()).Status);
-        Assert.Equal(WorkStatus.Submitted, (await db.Works.SingleAsync(w => w.Id == manual.Id)).Status);
-        Assert.Empty(db.Verifications);
-        Assert.Empty(db.VerifiedWorkResults);
+        Assert.Equal(SubmissionStatus.Approved, (await db.ResultSubmissions.SingleAsync()).Status);
+        Assert.Equal(WorkStatus.Verified, (await db.Works.SingleAsync(w => w.Id == manual.Id)).Status);
         Assert.Empty(db.TransactionEvents);
         Assert.Empty(db.WorkResultItems);
         Assert.Empty(db.ActualProgresses);
@@ -312,19 +314,6 @@ public sealed class KpiCalcPhase3LedgerTests
     }
 
     [Fact]
-    public async Task P3R01_T03_ActualUsesEvidenceDateNotApprovalDate()
-    {
-        await using var db = CreateDb();
-        var (manual, _) = await SeedAsync(db);
-        await ApproveAsync(db, await SubmitAsync(db, manual, Day));
-
-        var progress = await db.ActualProgresses.Include(p => p.TargetAssignment).ThenInclude(t => t.EvaluationPeriod).SingleAsync();
-        Assert.Equal(Day, progress.ProgressDate);
-        Assert.Equal(2026, progress.TargetAssignment.EvaluationPeriod.StartDate.Year);
-        Assert.Equal(800 * Million, progress.Value);
-    }
-
-    [Fact]
     public async Task P3R01_T04_FutureEvidenceDateRejectedOnSubmit()
     {
         await using var db = CreateDb();
@@ -341,7 +330,7 @@ public sealed class KpiCalcPhase3LedgerTests
     {
         await using var db = CreateDb();
         var (manual, import) = await SeedAsync(db);
-        await ApproveAsync(db, await SubmitAsync(db, manual, Day, " gn001 "));
+        await ApproveBeforeWorkPhase2Async(db, manual, "GN001");
         Assert.Equal(800 * Million, Assert.Single(db.ActualProgresses).Value);
 
         var item = await ReconcileAsync(db, import, "GN001", 800 * Million, Day);
@@ -377,7 +366,7 @@ public sealed class KpiCalcPhase3LedgerTests
     {
         await using var db = CreateDb();
         var (manual, import) = await SeedAsync(db);
-        await ApproveAsync(db, await SubmitAsync(db, manual, Day, "GN001"));
+        await ApproveBeforeWorkPhase2Async(db, manual, "GN001");
 
         var item = await ReconcileAsync(db, import, "GN001", 850 * Million, Day);
 

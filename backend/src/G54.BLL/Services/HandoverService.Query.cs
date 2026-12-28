@@ -60,14 +60,14 @@ public sealed partial class HandoverService
         if (kpiFilter == "RECORDED")
         {
             q = q.Where(h => db.VerifiedWorkResults.Any(v =>
-                v.Status == VerifiedResultStatus.Valid
+                v.Status == VerifiedResultStatus.Valid && v.WorkResultItems.Any()
                 && ((v.Verification != null && v.Verification.ResultSubmission.WorkId == h.WorkId)
                     || (v.WorkTransaction != null && v.WorkTransaction.WorkId == h.WorkId))));
         }
         else if (kpiFilter == "PENDING")
         {
             q = q.Where(h => !db.VerifiedWorkResults.Any(v =>
-                v.Status == VerifiedResultStatus.Valid
+                v.Status == VerifiedResultStatus.Valid && v.WorkResultItems.Any()
                 && ((v.Verification != null && v.Verification.ResultSubmission.WorkId == h.WorkId)
                     || (v.WorkTransaction != null && v.WorkTransaction.WorkId == h.WorkId))));
         }
@@ -135,7 +135,7 @@ public sealed partial class HandoverService
                 h.ReferrerSharePercent,
                 h.Status,
                 db.VerifiedWorkResults.Any(v =>
-                    v.Status == VerifiedResultStatus.Valid
+                    v.Status == VerifiedResultStatus.Valid && v.WorkResultItems.Any()
                     && ((v.Verification != null && v.Verification.ResultSubmission.WorkId == h.WorkId)
                         || (v.WorkTransaction != null && v.WorkTransaction.WorkId == h.WorkId))),
                 h.HandoverAt,
@@ -186,7 +186,7 @@ public sealed partial class HandoverService
                     h.ReferrerSharePercent,
                     h.Status,
                     db.VerifiedWorkResults.Any(v =>
-                        v.Status == VerifiedResultStatus.Valid
+                        v.Status == VerifiedResultStatus.Valid && v.WorkResultItems.Any()
                         && ((v.Verification != null && v.Verification.ResultSubmission.WorkId == h.WorkId)
                             || (v.WorkTransaction != null && v.WorkTransaction.WorkId == h.WorkId))),
                     h.HandoverAt,

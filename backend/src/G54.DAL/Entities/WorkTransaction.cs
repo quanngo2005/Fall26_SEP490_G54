@@ -17,6 +17,9 @@ public sealed class WorkTransaction
 {
     public Guid Id { get; set; }
     public Guid WorkId { get; set; }
+
+    /// <summary>The submission this code supports, closed with it when Core confirms every code. Null until a result is submitted.</summary>
+    public Guid? SubmissionId { get; set; }
     public string TransactionCode { get; set; } = null!;
     public string Status { get; set; } = WorkTransactionStatus.InReview;
     public string? Reason { get; set; }

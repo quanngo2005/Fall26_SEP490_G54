@@ -204,7 +204,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
         _classicTypeId = classic.Id;
     }
 
-    /// <summary>Submits and approves one work of the given type; returns its submission id.</summary>
+    /// <summary>Submits and approves one work of the given type, credited as before Work Phase 2; returns its submission id.</summary>
     private async Task<Guid> ApproveWorkAsync(Guid workTypeId, decimal value)
     {
         await using var scope = _provider.CreateAsyncScope();
@@ -244,6 +244,7 @@ public sealed class QualityReworkPostgresTests : IAsyncLifetime
             TimeProvider.System,
             new FakePermissionService(null, new UserPermissionDto("verification", "decide", "All", "VERIFICATION_DECIDE")));
         await verification.SubmitDecisionAsync(submission.Id, _checkerAccount, new SubmitVerificationDecisionDto { Decision = "APPROVED" });
+        await LegacyApproval.CreditAsync(db, submission.Id, value, TimeProvider.System.GetBusinessToday());
         return submission.Id;
     }
 

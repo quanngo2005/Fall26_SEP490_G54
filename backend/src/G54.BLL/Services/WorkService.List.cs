@@ -137,6 +137,8 @@ public sealed partial class WorkService
             })
             .ToListAsync(cancellationToken);
 
+        var kpis = await WorkKpiStatus.LoadAsync(
+            unitOfWork.Works.Query(), unitOfWork.Repository<WorkTransaction>().Query(), rows.Select(r => r.Id).ToList(), cancellationToken);
         var items = rows
             .Select(r => new WorkListItemDto(
                 r.Id,
@@ -155,7 +157,8 @@ public sealed partial class WorkService
                 r.Status.ToEnumString(),
                 r.PlannedStartDate,
                 r.PlannedEndDate,
-                r.UpdatedAt))
+                r.UpdatedAt,
+                kpis[r.Id]))
             .ToList();
 
         return new PagedResult<WorkListItemDto>(items, totalCount, page, pageSize);

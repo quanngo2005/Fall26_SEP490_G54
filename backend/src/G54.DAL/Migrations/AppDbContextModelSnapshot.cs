@@ -4984,6 +4984,10 @@ namespace G54.DAL.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
                     b.Property<string>("TransactionCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -5000,6 +5004,8 @@ namespace G54.DAL.Migrations
 
                     b.HasKey("Id")
                         .HasName("work_transaction_pkey");
+
+                    b.HasIndex(new[] { "SubmissionId" }, "ix_work_transaction_submission");
 
                     b.HasIndex(new[] { "WorkId" }, "ix_work_transaction_work");
 
@@ -6678,6 +6684,12 @@ namespace G54.DAL.Migrations
                         .HasForeignKey("ImportedTransactionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_work_transaction_imported");
+
+                    b.HasOne("G54.DAL.Entities.ResultSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_work_transaction_submission");
 
                     b.HasOne("G54.DAL.Entities.Work", "Work")
                         .WithMany()

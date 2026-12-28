@@ -76,7 +76,8 @@ public sealed partial class WorkTransactionService(
         var canSubmit = WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Submit, out var submitted);
 
         // KPI-CALC F1 (P3D-01/02): a DONE credit Work still takes later tranches; it stays DONE and keeps its SLA.
-        var keepsStatus = work.Status == WorkStatus.Done && IsCreditWork(work);
+        // A returned Work takes codes too, but only a new submission takes it out of REJECTED.
+        var keepsStatus = work.Status == WorkStatus.Rejected || (work.Status == WorkStatus.Done && IsCreditWork(work));
         if (work.Status != WorkStatus.Submitted && !canSubmit && !keepsStatus)
         {
             throw new BusinessRuleException(ErrorCodes.WorkInvalidState, statusCode: StatusCodes.Status409Conflict);
@@ -92,11 +93,17 @@ public sealed partial class WorkTransactionService(
             throw new BusinessRuleException(ErrorCodes.WorkTransactionDuplicate, statusCode: StatusCodes.Status409Conflict);
         }
 
+        var openSubmissionId = await db.ResultSubmissions
+            .Where(s => s.WorkId == work.Id && (s.Status == SubmissionStatus.Submitted || s.Status == SubmissionStatus.UnderReview))
+            .OrderByDescending(s => s.SubmissionNo)
+            .Select(s => (Guid?)s.Id)
+            .FirstOrDefaultAsync(ct);
         var now = time.GetUtcNow();
         var added = codes.Select(c => new WorkTransaction
         {
             Id = Guid.NewGuid(),
             WorkId = work.Id,
+            SubmissionId = openSubmissionId,
             TransactionCode = c,
             Status = WorkTransactionStatus.InReview,
             CreatedAt = now,
@@ -437,22 +444,41 @@ public sealed partial class WorkTransactionService(
         await notifier.TryPublishAsync(drafts, ct);
     }
 
+    /// <summary>
+    /// Every code MATCHED: a SUBMITTED or VERIFIED Work becomes DONE. For a SUBMITTED Work, Core has confirmed the open
+    /// submissions its codes point to, so they are APPROVED too; a newer submission no code points to is left alone.
+    /// </summary>
     private async Task CompleteIfAllMatchedAsync(Work work, CancellationToken ct)
     {
-        if (work.Status != WorkStatus.Submitted)
+        if (work.Status is not (WorkStatus.Submitted or WorkStatus.Verified))
         {
             return;
         }
 
-        var statuses = await db.WorkTransactions.Where(w => w.WorkId == work.Id).Select(w => w.Status).ToListAsync(ct);
-        if (statuses.Count > 0 && statuses.All(s => s == WorkTransactionStatus.Matched)
-            && WorkStateMachine.TryGetNextStatus(work.Status, WorkAction.Verify, out var verified)
-            && WorkStateMachine.TryGetNextStatus(verified, WorkAction.Complete, out var done))
+        var codes = await db.WorkTransactions.Where(w => w.WorkId == work.Id)
+            .Select(w => new { w.Status, w.SubmissionId }).ToListAsync(ct);
+        if (codes.Count == 0 || codes.Any(c => c.Status != WorkTransactionStatus.Matched))
         {
-            work.Status = done;
-            work.UpdatedAt = time.GetUtcNow();
-            await db.SaveChangesAsync(ct);
+            return;
         }
+
+        var now = time.GetUtcNow();
+        if (work.Status == WorkStatus.Submitted)
+        {
+            var submissionIds = codes.Select(c => c.SubmissionId).OfType<Guid>().Distinct().ToList();
+            foreach (var submission in await db.ResultSubmissions.Where(s => submissionIds.Contains(s.Id)).ToListAsync(ct))
+            {
+                if (SubmissionStateMachine.TryGetNextStatus(submission.Status, SubmissionAction.Approve, out var approved))
+                {
+                    submission.Status = approved;
+                    submission.UpdatedAt = now;
+                }
+            }
+        }
+
+        work.Status = WorkStatus.Done;
+        work.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
     }
 
     private static void Set(WorkTransaction item, string status, string? reason, DateTimeOffset now)
@@ -468,7 +494,8 @@ public sealed partial class WorkTransactionService(
             .OrderBy(w => w.CreatedAt).ThenBy(w => w.TransactionCode)
             .Select(w => new WorkTransactionDto(w.Id, w.TransactionCode, w.Status, w.Reason, w.UpdatedAt))
             .ToListAsync(ct);
-        return new WorkTransactionsDto(work.Id, work.Status.ToEnumString(), items);
+        var kpi = await WorkKpiStatus.LoadAsync(db.Works, db.WorkTransactions, [work.Id], ct);
+        return new WorkTransactionsDto(work.Id, work.Status.ToEnumString(), items, kpi[work.Id]);
     }
 
     private async Task<Work> LoadWorkAsync(Guid workId, CancellationToken ct) =>

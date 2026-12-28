@@ -2,7 +2,6 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Common.Validation;
-using G54.BLL.Dtos.Submission;
 using G54.DAL;
 using G54.DAL.Entities;
 using Microsoft.AspNetCore.Http;
@@ -11,140 +10,11 @@ using Microsoft.EntityFrameworkCore;
 namespace G54.BLL.Services;
 
 /// <summary>
-/// Records the verified result and KPI contribution of an approved submission. Shared by the verification decision and
-/// by an ACCEPT appeal decision. ADJUST requests revision and does not record a verified result.
-/// Every metric the employee submitted contributes to its own KPI (a work type can map several KPIs).
-/// A metric whose KPI has an in-effect mapping is rejected (409 <c>KPI_TARGET_NOT_ASSIGNED</c>) when the processor has no
-/// active target; a handover referrer without one only loses their share (the processor keeps theirs).
+/// Writes the KPI ledger for a Core Banking transaction matched to a work. This is the only path that credits a KPI from a
+/// work: a manager's approval confirms the dossier and never writes the ledger (docs/api/WORK_LIFECYCLE_CONTRACT.md §3).
 /// </summary>
 internal static class VerifiedResultRecorder
 {
-    /// <param name="work">The submission's work, with <c>WorkType.WorkTypeKpis.KpiDefinition</c> loaded.</param>
-    /// <param name="metrics">The per-KPI values the employee submitted with the result.</param>
-    public static async Task RecordAsync(
-        AppDbContext db,
-        TimeProvider time,
-        Verification verification,
-        Work work,
-        Guid submitterEmployeeId,
-        IReadOnlyList<SubmissionMetricInputDto> metrics,
-        ResultSubmission submission,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        // A work item (Task ID) may contribute KPI to the system only once; a result QA sent back for rework no longer counts.
-        var alreadyContributed = await db.WorkResultItems.AnyAsync(
-            i => i.VerifiedWorkResult.Verification!.ResultSubmission.WorkId == work.Id
-                && i.VerifiedWorkResult.Status == VerifiedResultStatus.Valid,
-            cancellationToken);
-        if (alreadyContributed)
-        {
-            throw new BusinessRuleException(ErrorCodes.KpiAlreadyContributed, statusCode: StatusCodes.Status409Conflict);
-        }
-
-        // KPI-CALC F2 (P3R-01): Actual belongs to the evidenced business date, never the approval date. Without it the
-        // approval cannot record KPI values; the submission goes back for the date instead.
-        var evidenceDate = submission.EvidenceDate;
-        if (metrics.Count > 0 && evidenceDate is null)
-        {
-            throw new BusinessRuleException(ErrorCodes.EvidenceDateRequired, statusCode: StatusCodes.Status409Conflict);
-        }
-
-        var progressDate = evidenceDate ?? time.GetBusinessToday();
-        if (progressDate > time.GetBusinessToday())
-        {
-            throw new BusinessRuleException(ErrorCodes.EvidenceDateInFuture, statusCode: StatusCodes.Status409Conflict);
-        }
-
-        var lines = new List<ContributionLine>();
-        if (metrics.Count > 0)
-        {
-            var handover = await db.TaskHandovers
-                .AsNoTracking()
-                .Where(h => h.WorkId == work.Id && h.Status == HandoverStatus.Accepted)
-                .OrderByDescending(h => h.AcceptedAt ?? h.HandoverAt)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            foreach (var metric in metrics.DistinctBy(m => m.KpiDefinitionId))
-            {
-                var mapping = SelectInEffectMapping(work.WorkType, progressDate, metric.KpiDefinitionId);
-                // KPI-CALC P3D-06: CIF openings have their own evidence and ledger.
-                if (mapping is null || mapping.KpiDefinition.CreditedFromCifEvent)
-                {
-                    continue;
-                }
-
-                EnsureActualSign(mapping.KpiDefinition, metric.Value);
-                var aggregation = mapping.KpiDefinition.AggregationType;
-                var denominator = DenominatorOf(aggregation, metric.Denominator);
-                if (aggregation == KpiAggregationType.NoAggregation)
-                {
-                    continue;
-                }
-
-                var processorId = submitterEmployeeId;
-                var processorValue = metric.Value;
-                if (handover is not null)
-                {
-                    var (referrerPoints, processorPoints) = ReferralPointSplit.Split(metric.Value, handover.ReferrerSharePercent);
-                    processorId = handover.ToEmployeeId;
-                    processorValue = processorPoints;
-
-                    // Same rule as the import reconcile: a referrer without an active target for this KPI
-                    // loses only their share; the processor is still credited.
-                    var referrerTarget = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, handover.FromEmployeeId, progressDate, cancellationToken);
-                    if (referrerTarget is not null)
-                    {
-                        PeriodLockGuard.EnsureWritable(referrerTarget.EvaluationPeriod);
-                        lines.Add(new ContributionLine(referrerTarget, handover.FromEmployeeId, referrerPoints, denominator, PointMath.Effective(mapping)));
-                    }
-                }
-
-                // Resolved before anything is written, so a processor without a target rejects the whole approval.
-                var target = await FindActiveTargetAsync(db, mapping.KpiDefinitionId, processorId, progressDate, cancellationToken)
-                    ?? throw await TargetNotAssignedAsync(db, processorId, cancellationToken);
-
-                // Progress is never added to a locked period. Reversal entries (BR-16) are not implemented yet.
-                PeriodLockGuard.EnsureWritable(target.EvaluationPeriod);
-                lines.Add(new ContributionLine(target, processorId, processorValue, denominator, PointMath.Effective(mapping)));
-            }
-        }
-
-        if (lines.Count > 0)
-        {
-            await EnsureProgressDateWritableAsync(db, progressDate, time.GetBusinessNow(), cancellationToken);
-        }
-
-        var verifiedResult = new VerifiedWorkResult
-        {
-            Id = Guid.NewGuid(),
-            VerificationId = verification.Id,
-            VerifiedAt = now,
-            UpdatedAt = now,
-            Status = VerifiedResultStatus.Valid,
-        };
-
-        // KPI-CALC F4 (P3D-04/05): a manual result that names its source transaction shares the import code space. When the
-        // same event was already recorded the approval adds nothing; different data is kept for reconciliation.
-        if (lines.Count > 0 && submission.TransactionCode is { } code)
-        {
-            var claim = await ClaimTransactionAsync(
-                db, code, submission.TransactionAmount ?? 0m, progressDate, submitterEmployeeId, verifiedResult.Id,
-                TransactionChannel.Manual, submission.Id, null, now, cancellationToken);
-            if (claim != TransactionClaim.Recorded)
-            {
-                lines.Clear();
-            }
-        }
-
-        db.VerifiedWorkResults.Add(verifiedResult);
-
-        foreach (var line in lines)
-        {
-            await AddResultItemAsync(db, verifiedResult.Id, line, progressDate, now, cancellationToken);
-        }
-    }
-
     internal enum TransactionClaim
     {
         Recorded,
@@ -165,9 +35,7 @@ internal static class VerifiedResultRecorder
         DateOnly date,
         Guid employeeId,
         Guid verifiedWorkResultId,
-        string channel,
-        Guid? resultSubmissionId,
-        Guid? importedTransactionId,
+        Guid importedTransactionId,
         DateTimeOffset now,
         CancellationToken ct)
     {
@@ -185,7 +53,7 @@ internal static class VerifiedResultRecorder
                 TransactionDate = date,
                 EmployeeId = employeeId,
                 VerifiedWorkResultId = verifiedWorkResultId,
-                FirstChannel = channel,
+                FirstChannel = TransactionChannel.Import,
                 CreatedAt = now,
             });
             return TransactionClaim.Recorded;
@@ -200,12 +68,11 @@ internal static class VerifiedResultRecorder
         {
             Id = Guid.NewGuid(),
             TransactionCode = normalized,
-            Channel = channel,
+            Channel = TransactionChannel.Import,
             IncomingAmount = amount,
             IncomingDate = date,
             RecordedAmount = recorded.Amount,
             RecordedDate = recorded.TransactionDate,
-            ResultSubmissionId = resultSubmissionId,
             ImportedTransactionId = importedTransactionId,
             Status = TransactionConflictStatus.Open,
             CreatedAt = now,
@@ -373,10 +240,10 @@ internal static class VerifiedResultRecorder
             Status = VerifiedResultStatus.Valid,
         };
 
-        // KPI-CALC F4: the same business transaction counts once across manual and import, in either order.
+        // KPI-CALC F4: the same business transaction counts once, also when an approval recorded it before Work Phase 2.
         var claim = await ClaimTransactionAsync(
             db, imported.TransactionCode, imported.Amount, progressDate, work.AssigneeEmployeeId, verifiedResult.Id,
-            TransactionChannel.Import, null, imported.Id, now, cancellationToken);
+            imported.Id, now, cancellationToken);
         if (claim != TransactionClaim.Recorded)
         {
             throw new BusinessRuleException(

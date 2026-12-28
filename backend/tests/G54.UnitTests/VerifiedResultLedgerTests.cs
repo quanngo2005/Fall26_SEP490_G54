@@ -1,21 +1,20 @@
 using G54.BLL.Common.Constants;
-using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.Permission;
 using G54.BLL.Dtos.Submission;
 using G54.BLL.Dtos.Verification;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace G54.UnitTests;
 
 /// <summary>
-/// How an APPROVED verification writes the KPI ledger (<c>VerifiedResultRecorder</c>, reached through
-/// <see cref="VerificationService.SubmitDecisionAsync"/>): which target receives the result, how results add up, and what
-/// is written when nothing can be attributed. Complements <see cref="VerificationServiceTests"/>.
+/// How a matched Core Banking transaction writes the KPI ledger (<c>VerifiedResultRecorder</c>, reached through
+/// <see cref="WorkTransactionService.AddAsync"/>): which target receives the result, how results add up, and what is
+/// written when nothing can be attributed. A manager's decision never writes it (WORK_LIFECYCLE_CONTRACT.md §3, W01).
 /// </summary>
 public sealed class VerifiedResultLedgerTests
 {
@@ -25,7 +24,7 @@ public sealed class VerifiedResultLedgerTests
     // ----- Which target receives the result -------------------------------------------------
 
     [Fact]
-    public async Task Approve_AttributesTheResultToTheTargetWhosePeriodEndsFirst()
+    public async Task Import_AttributesTheResultToTheTargetWhosePeriodEndsFirst()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
@@ -33,7 +32,7 @@ public sealed class VerifiedResultLedgerTests
         var narrow = rig.AddTarget(kpi, rig.AddPeriod("MONTH", BusinessToday.AddDays(-10), BusinessToday.AddDays(10)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync();
         Assert.Equal(narrow.Id, progress.TargetAssignmentId);
@@ -45,62 +44,62 @@ public sealed class VerifiedResultLedgerTests
     [Theory]
     [InlineData(0, 10)] // starts today
     [InlineData(-10, 0)] // ends today
-    public async Task Approve_UsesATargetWhileItsPeriodCoversTheBusinessToday(int startOffset, int endOffset)
+    public async Task Import_UsesATargetWhileItsPeriodCoversTheBusinessToday(int startOffset, int endOffset)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(startOffset), BusinessToday.AddDays(endOffset)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         Assert.Equal(1, await rig.Db.WorkResultItems.CountAsync());
         Assert.Equal(1, await rig.Db.ActualProgresses.CountAsync());
         Assert.Equal(1, await rig.Db.VerifiedWorkResults.CountAsync());
-        Assert.Equal(SubmissionStatus.Approved, (await rig.Db.ResultSubmissions.SingleAsync()).Status);
+        Assert.Equal(WorkStatus.Done, (await rig.Db.Works.SingleAsync()).Status);
     }
 
     [Theory]
     [InlineData(1, 10)] // starts tomorrow
     [InlineData(-10, -1)] // ended yesterday
-    public async Task Approve_RejectsWhenTheTargetPeriodDoesNotCoverTheBusinessToday(int startOffset, int endOffset)
+    public async Task Import_NotCreditedWhenTheTargetPeriodDoesNotCoverTheBusinessToday(int startOffset, int endOffset)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(startOffset), BusinessToday.AddDays(endOffset)));
         await rig.SaveAsync();
 
-        await rig.AssertApprovalRejectedForMissingTargetAsync(25m);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 25m);
     }
 
     [Fact]
-    public async Task Approve_RejectsWhenThereIsNoTargetAtAll()
+    public async Task Import_NotCreditedWhenThereIsNoTargetAtAll()
     {
         using var rig = await Rig.CreateAsync();
         rig.AddWorkTypeKpi();
         await rig.SaveAsync();
 
-        await rig.AssertApprovalRejectedForMissingTargetAsync(25m);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 25m);
     }
 
     [Theory]
     [InlineData(TargetAssignmentStatus.Superseded)]
     [InlineData(TargetAssignmentStatus.Closed)]
     [InlineData(TargetAssignmentStatus.Draft)]
-    public async Task Approve_RejectsWhenTheOnlyTargetIsNotActive(TargetAssignmentStatus status)
+    public async Task Import_NotCreditedWhenTheOnlyTargetIsNotActive(TargetAssignmentStatus status)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)), status);
         await rig.SaveAsync();
 
-        await rig.AssertApprovalRejectedForMissingTargetAsync(25m);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 25m);
     }
 
     // ----- BR-15 mid-period target change: a result is attributed to the version in effect on its date -----
 
     [Fact]
-    public async Task Approve_OnOrAfterTheNewVersionsEffectiveDate_UsesTheActiveVersion()
+    public async Task Import_OnOrAfterTheNewVersionsEffectiveDate_UsesTheActiveVersion()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
@@ -114,14 +113,14 @@ public sealed class VerifiedResultLedgerTests
         active.Version = 2;
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync();
         Assert.Equal(active.Id, progress.TargetAssignmentId);
     }
 
     [Fact]
-    public async Task Approve_BeforeTheNewVersionsEffectiveDate_FallsBackToTheFrozenVersionInEffectOnThatDate()
+    public async Task Import_BeforeTheNewVersionsEffectiveDate_FallsBackToTheFrozenVersionInEffectOnThatDate()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
@@ -135,25 +134,25 @@ public sealed class VerifiedResultLedgerTests
         active.Version = 2;
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync();
         Assert.Equal(old.Id, progress.TargetAssignmentId);
     }
 
     [Fact]
-    public async Task Approve_RejectsWhenTheOnlyTargetBelongsToAnotherEmployee()
+    public async Task Import_NotCreditedWhenTheOnlyTargetBelongsToAnotherEmployee()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)), owner: rig.Checker);
         await rig.SaveAsync();
 
-        await rig.AssertApprovalRejectedForMissingTargetAsync(25m);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 25m);
     }
 
     [Fact]
-    public async Task Approve_RejectsWhenOnlyOneHandoverRecipientHasATarget()
+    public async Task Import_NotCreditedWhenOnlyOneHandoverRecipientHasATarget()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
@@ -162,11 +161,11 @@ public sealed class VerifiedResultLedgerTests
         rig.AddAcceptedHandover(from: rig.Maker, to: rig.Checker, referrerSharePercent: 30m);
         await rig.SaveAsync();
 
-        await rig.AssertApprovalRejectedForMissingTargetAsync(100m);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 100m);
     }
 
     [Fact]
-    public async Task Approve_SplitsAcrossBothHandoverRecipientsWhenBothHaveATarget()
+    public async Task Import_SplitsAcrossBothHandoverRecipientsWhenBothHaveATarget()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
@@ -176,7 +175,7 @@ public sealed class VerifiedResultLedgerTests
         rig.AddAcceptedHandover(from: rig.Maker, to: rig.Checker, referrerSharePercent: 30m);
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(100m);
+        await rig.ImportAsync(100m);
 
         var items = await rig.Db.WorkResultItems.ToListAsync();
         Assert.Equal(30m, items.Single(i => i.EmployeeId == rig.Maker.Id).Value);
@@ -184,17 +183,17 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_StillCreditsATargetThatAlreadyReachedItsGoal()
+    public async Task Import_StillCreditsATargetThatAlreadyReachedItsGoal()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         var target = rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         target.TargetValue = 10m;
         await rig.SaveAsync();
-        await rig.ApproveAsync(10m);
+        await rig.ImportAsync(10m);
 
         var second = await rig.AddSecondWorkAsync();
-        await rig.ApproveAsync(5m, second);
+        await rig.ImportAsync(5m, second);
 
         Assert.Equal(15m, (await rig.Db.ActualProgresses.SingleAsync()).Value);
         Assert.Equal(2, await rig.Db.WorkResultItems.CountAsync());
@@ -203,16 +202,16 @@ public sealed class VerifiedResultLedgerTests
     // ----- Accumulation ---------------------------------------------------------------------
 
     [Fact]
-    public async Task Approve_AddsASecondResultOfTheSameDayToTheExistingProgressRow()
+    public async Task Import_AddsASecondResultOfTheSameDayToTheExistingProgressRow()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         var target = rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         var second = await rig.AddSecondWorkAsync();
-        await rig.ApproveAsync(15m, second);
+        await rig.ImportAsync(15m, second);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync(); // one row for the day, not two
         Assert.Equal(target.Id, progress.TargetAssignmentId);
@@ -224,14 +223,14 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_AValueOfZeroIsRecordedAsAnItemWithNoPoints()
+    public async Task Import_AValueOfZeroIsRecordedAsAnItemWithNoPoints()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(0m);
+        await rig.ImportAsync(0m);
 
         var item = await rig.Db.WorkResultItems.SingleAsync();
         Assert.Equal(0m, item.Value);
@@ -241,14 +240,14 @@ public sealed class VerifiedResultLedgerTests
     // ----- Multiplier (BR-48 Task Multiplier) -----------------------------------------------
 
     [Fact]
-    public async Task Approve_AppliesTheMappingMultiplierToTheRawValueAndStoresBoth()
+    public async Task Import_AppliesTheMappingMultiplierToTheRawValueAndStoresBoth()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi(multiplier: 1.5m);
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         var item = await rig.Db.WorkResultItems.SingleAsync();
         Assert.Equal(1m, item.RawValue);
@@ -259,7 +258,7 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_SplitsTheHandoverOnTheRawValueThenAppliesTheMultiplierToEachShare()
+    public async Task Import_SplitsTheHandoverOnTheRawValueThenAppliesTheMultiplierToEachShare()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi(multiplier: 1.5m);
@@ -269,7 +268,7 @@ public sealed class VerifiedResultLedgerTests
         rig.AddAcceptedHandover(from: rig.Maker, to: rig.Checker, referrerSharePercent: 30m);
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         var items = await rig.Db.WorkResultItems.ToListAsync();
         var referrer = items.Single(i => i.EmployeeId == rig.Maker.Id);
@@ -282,7 +281,7 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_UsesTheMappingInEffectTodayOverAnExpiredOne()
+    public async Task Import_UsesTheMappingInEffectTodayOverAnExpiredOne()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpiWithMapping(1.0m, BusinessToday.AddDays(-365), BusinessToday.AddDays(-1)); // expired yesterday
@@ -290,7 +289,7 @@ public sealed class VerifiedResultLedgerTests
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         var item = await rig.Db.WorkResultItems.SingleAsync();
         Assert.Equal(1.5m, item.MultiplierApplied);
@@ -298,7 +297,7 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_UsesTheLatestEffectiveFromWhenMultipleMappingsAreInEffect()
+    public async Task Import_UsesTheLatestEffectiveFromWhenMultipleMappingsAreInEffect()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpiWithMapping(1.0m, BusinessToday.AddDays(-365), null); // open-ended, older
@@ -306,13 +305,13 @@ public sealed class VerifiedResultLedgerTests
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         Assert.Equal(1.2m, (await rig.Db.WorkResultItems.SingleAsync()).MultiplierApplied);
     }
 
     [Fact]
-    public async Task Approve_CreditsEveryMappedKpiIncludingAnOptionalOne()
+    public async Task Import_CreditsEveryMappedKpiIncludingAnOptionalOne()
     {
         using var rig = await Rig.CreateAsync();
         var optional = rig.AddWorkTypeKpi(isRequired: false, effectiveFromDaysAgo: 1);
@@ -322,7 +321,7 @@ public sealed class VerifiedResultLedgerTests
         var requiredTarget = rig.AddTarget(required, period);
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         var progress = await rig.Db.ActualProgresses.ToListAsync();
         Assert.Equal(2, progress.Count);
@@ -341,29 +340,29 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_RecordsNoContributionWhenNoMappingIsInEffectToday()
+    public async Task Import_RecordsNoContributionWhenNoMappingIsInEffectToday()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpiWithMapping(1.5m, BusinessToday.AddDays(-365), BusinessToday.AddDays(-1)); // expired
         rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        var result = await rig.ApproveAsync(1m);
+        var code = await rig.ImportAsync(1m);
 
-        Assert.Equal("APPROVED", result.SubmissionStatus);
+        Assert.Equal(WorkTransactionStatus.Matched, code.Status);
         Assert.Equal(1, await rig.Db.VerifiedWorkResults.CountAsync());
         Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
         Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
     }
 
     [Fact]
-    public async Task Approve_EditingTheMultiplierAfterwardsDoesNotChangeAlreadyStoredItems()
+    public async Task Import_EditingTheMultiplierAfterwardsDoesNotChangeAlreadyStoredItems()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi(multiplier: 1.5m);
         var target = rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
-        await rig.ApproveAsync(1m);
+        await rig.ImportAsync(1m);
 
         var firstItem = await rig.Db.WorkResultItems.SingleAsync();
         Assert.Equal(1.5m, firstItem.Value);
@@ -374,7 +373,7 @@ public sealed class VerifiedResultLedgerTests
         await rig.SaveAsync();
 
         var second = await rig.AddSecondWorkAsync();
-        await rig.ApproveAsync(1m, second);
+        await rig.ImportAsync(1m, second);
 
         // The already-stored item keeps its old value; only the new approval uses the new rate.
         var items = await rig.Db.WorkResultItems.OrderBy(i => i.Value).ToListAsync();
@@ -385,47 +384,33 @@ public sealed class VerifiedResultLedgerTests
     // ----- Nothing to credit ----------------------------------------------------------------
 
     [Fact]
-    public async Task Approve_AWorkTypeWithoutAnyKpiStillRecordsTheVerifiedResultButNoItem()
+    public async Task Import_AWorkTypeWithoutAnyKpiStillRecordsTheVerifiedResultButNoItem()
     {
         using var rig = await Rig.CreateAsync(); // its work type has no KPI mapping
 
-        var result = await rig.ApproveAsync(25m);
+        var code = await rig.ImportAsync(25m);
 
-        Assert.Equal("APPROVED", result.SubmissionStatus);
-        Assert.Equal("VERIFIED", result.WorkStatus);
+        Assert.Equal(WorkTransactionStatus.Matched, code.Status);
         Assert.Equal(1, await rig.Db.VerifiedWorkResults.CountAsync());
         Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
         Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
     }
 
-    [Fact]
-    public async Task Approve_AWorkWithoutAWorkTypeStillRecordsTheVerifiedResultButNoItem()
-    {
-        using var rig = await Rig.CreateAsync(withWorkType: false);
-
-        await rig.ApproveAsync(25m);
-
-        Assert.Equal(1, await rig.Db.VerifiedWorkResults.CountAsync());
-        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
-    }
-
     // ----- Several KPIs and the aggregation types -------------------------------------------
 
     [Fact]
-    public async Task Approve_CreditsEveryKpiOfTheWorkTypeWithItsOwnSubmittedValue()
+    public async Task Import_CreditsACountKpiWithOneAndAnAmountKpiWithTheAmount()
     {
         using var rig = await Rig.CreateAsync();
         var cards = rig.AddKpi(KpiAggregationType.Sum);
+        cards.ConversionBasis = KpiValueSource.Count;
         var amount = rig.AddKpi(KpiAggregationType.Sum, multiplier: 2m);
         var period = rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5));
         var cardsTarget = rig.AddTarget(cards, period);
         var amountTarget = rig.AddTarget(amount, period);
         await rig.SaveAsync();
 
-        await rig.ApproveWithMetricsAsync([
-            new SubmissionMetricInputDto(cards.Id, 1m, null),
-            new SubmissionMetricInputDto(amount.Id, 500m, null),
-        ]);
+        await rig.ImportAsync(500m);
 
         var progress = await rig.Db.ActualProgresses.ToListAsync();
         Assert.Equal(1m, progress.Single(p => p.TargetAssignmentId == cardsTarget.Id).Value);
@@ -437,52 +422,28 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_WhenOneOfSeveralKpisHasNoTarget_RejectsAndWritesNothing()
+    public async Task Import_WhenOneOfSeveralKpisHasNoTarget_WritesNothing()
     {
         using var rig = await Rig.CreateAsync();
         var cards = rig.AddKpi(KpiAggregationType.Sum);
-        var amount = rig.AddKpi(KpiAggregationType.Sum);
+        rig.AddKpi(KpiAggregationType.Sum);
         rig.AddTarget(cards, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => rig.ApproveWithMetricsAsync([
-            new SubmissionMetricInputDto(cards.Id, 1m, null),
-            new SubmissionMetricInputDto(amount.Id, 500m, null),
-        ]));
-
-        Assert.Equal(ErrorCodes.KpiTargetNotAssigned, ex.ErrorCode);
-        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
-        Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
-        Assert.Equal(SubmissionStatus.Submitted, (await rig.Db.ResultSubmissions.SingleAsync()).Status);
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiTargetNotAssigned, 500m);
     }
 
     [Fact]
-    public async Task Approve_IgnoresAMetricWhoseKpiIsNotMappedToTheWorkType()
-    {
-        using var rig = await Rig.CreateAsync();
-        var mapped = rig.AddKpi(KpiAggregationType.Sum);
-        rig.AddTarget(mapped, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
-        await rig.SaveAsync();
-
-        await rig.ApproveWithMetricsAsync([
-            new SubmissionMetricInputDto(mapped.Id, 3m, null),
-            new SubmissionMetricInputDto(Guid.NewGuid(), 99m, null),
-        ]);
-
-        Assert.Equal(3m, (await rig.Db.ActualProgresses.SingleAsync()).Value);
-    }
-
-    [Fact]
-    public async Task Approve_ARatioKpiAddsItsNumeratorAndDenominatorToTheDayRow()
+    public async Task Import_ARatioKpiAddsItsNumeratorAndDenominatorToTheDayRow()
     {
         using var rig = await Rig.CreateAsync();
         var ratio = rig.AddKpi(KpiAggregationType.Ratio);
         rig.AddTarget(ratio, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(ratio.Id, 2m, 50m)]);
+        await rig.ImportAsync(2m, denominator: 50m);
 
         var second = await rig.AddSecondWorkAsync();
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(ratio.Id, 1m, 50m)], second);
+        await rig.ImportAsync(1m, second, denominator: 50m);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync();
         Assert.Equal(3m, progress.Value);
@@ -490,30 +451,27 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_ARatioKpiWithoutADenominatorIsRejected()
+    public async Task Import_ARatioKpiWithoutADenominatorIsNotCredited()
     {
         using var rig = await Rig.CreateAsync();
         var ratio = rig.AddKpi(KpiAggregationType.Ratio);
         rig.AddTarget(ratio, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await Assert.ThrowsAsync<ValidationException>(() =>
-            rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(ratio.Id, 2m, null)]));
-
-        Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
+        await rig.AssertNotCreditedAsync(ErrorCodes.ValidationError, 2m);
     }
 
     [Fact]
-    public async Task Approve_AnAverageKpiCountsOneEntryPerContribution()
+    public async Task Import_AnAverageKpiCountsOneEntryPerContribution()
     {
         using var rig = await Rig.CreateAsync();
         var avg = rig.AddKpi(KpiAggregationType.Avg);
         rig.AddTarget(avg, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(avg.Id, 4m, null)]);
+        await rig.ImportAsync(4m);
 
         var second = await rig.AddSecondWorkAsync();
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(avg.Id, 6m, null)], second);
+        await rig.ImportAsync(6m, second);
 
         var progress = await rig.Db.ActualProgresses.SingleAsync();
         Assert.Equal(10m, progress.Value);
@@ -521,29 +479,26 @@ public sealed class VerifiedResultLedgerTests
     }
 
     [Fact]
-    public async Task Approve_ASumKpiLeavesTheDenominatorEmpty()
+    public async Task Import_ASumKpiLeavesTheDenominatorEmpty()
     {
         using var rig = await Rig.CreateAsync();
         var sum = rig.AddKpi(KpiAggregationType.Sum);
         rig.AddTarget(sum, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         await rig.SaveAsync();
 
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(sum.Id, 4m, null)]);
+        await rig.ImportAsync(4m);
 
         Assert.Null((await rig.Db.ActualProgresses.SingleAsync()).Denominator);
     }
 
     [Fact]
-    public async Task Approve_ANoAggregationKpiIsNotCredited()
+    public async Task Import_ANoAggregationKpiIsNotCredited()
     {
         using var rig = await Rig.CreateAsync();
         var none = rig.AddKpi(KpiAggregationType.NoAggregation);
         await rig.SaveAsync();
 
-        await rig.ApproveWithMetricsAsync([new SubmissionMetricInputDto(none.Id, 4m, null)]);
-
-        Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
-        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
+        await rig.AssertNotCreditedAsync(ErrorCodes.KpiAggregationNotSupported, 4m);
     }
 
     // ----- Decisions that must not touch the ledger -----------------------------------------
@@ -571,78 +526,86 @@ public sealed class VerifiedResultLedgerTests
         Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
     }
 
+    // W01, W03: with a mapping, a target and declared metrics in place, and even in a locked period, approval confirms the dossier only.
+    [Theory]
+    [InlineData(PeriodStatus.Open)]
+    [InlineData(PeriodStatus.Locked)]
+    public async Task Approving_ConfirmsTheDossierAndNeverWritesTheLedger(PeriodStatus status)
+    {
+        using var rig = await Rig.CreateAsync();
+        var kpi = rig.AddWorkTypeKpi();
+        rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5), status));
+        rig.Submission.Comment = ResultSubmissionService.BuildStoredComment(null, [new SubmissionMetricInputDto(kpi.Id, 25m, null)]);
+        rig.Submission.EvidenceDate = null;
+        await rig.SaveAsync();
+
+        var result = await rig.Service().SubmitDecisionAsync(
+            rig.Submission.Id, rig.CheckerAccount.Id, new SubmitVerificationDecisionDto { Decision = "APPROVED" });
+
+        Assert.Equal("APPROVED", result.SubmissionStatus);
+        Assert.Equal("VERIFIED", result.WorkStatus);
+        Assert.Equal(1, await rig.Db.VerifiedWorkResults.CountAsync());
+        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
+        Assert.Empty(await rig.Db.ActualProgresses.ToListAsync());
+    }
+
     // ----- a locked period never receives progress ------------------------------------------------
 
     [Theory]
     [InlineData(PeriodStatus.Locked)]
     [InlineData(PeriodStatus.Closed)]
-    public async Task Approve_IntoALockedOrClosedPeriod_ThrowsPeriodLockedAndWritesNothing(PeriodStatus status)
+    public async Task Import_IntoALockedOrClosedPeriod_StaysInReviewAndWritesNothing(PeriodStatus status)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
-        var target = rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5), status));
+        rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5), status));
         await rig.SaveAsync();
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => rig.ApproveAsync(25m));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Equal(409, ex.StatusCode);
-        Assert.Empty(await rig.Db.Verifications.ToListAsync());
-        Assert.Empty(await rig.Db.VerifiedWorkResults.ToListAsync());
-        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
-        Assert.Empty(await rig.Db.ActualProgresses.Where(p => p.TargetAssignmentId == target.Id).ToListAsync());
-        Assert.Equal(SubmissionStatus.Submitted, (await rig.Db.ResultSubmissions.SingleAsync()).Status);
-        Assert.Equal(WorkStatus.Submitted, (await rig.Db.Works.SingleAsync()).Status);
+        await rig.AssertNotCreditedAsync(ErrorCodes.PeriodLocked, 25m);
     }
 
     // BR-29: the target's own period is open, but a wider period containing the date (quarter, year) is locked.
     [Theory]
     [InlineData(PeriodStatus.Locked)]
     [InlineData(PeriodStatus.Closed)]
-    public async Task Approve_WhenAWiderPeriodContainingTheDateIsLocked_ThrowsPeriodLockedAndWritesNothing(PeriodStatus status)
+    public async Task Import_WhenAWiderPeriodContainingTheDateIsLocked_StaysInReviewAndWritesNothing(PeriodStatus status)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
-        var target = rig.AddTarget(kpi, rig.AddPeriod("P-MONTH", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
+        rig.AddTarget(kpi, rig.AddPeriod("P-MONTH", BusinessToday.AddDays(-5), BusinessToday.AddDays(5)));
         rig.AddPeriod("P-QUARTER", BusinessToday.AddDays(-40), BusinessToday.AddDays(40), status);
         await rig.SaveAsync();
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => rig.ApproveAsync(25m));
-
-        Assert.Equal(ErrorCodes.PeriodLocked, ex.ErrorCode);
-        Assert.Empty(await rig.Db.Verifications.ToListAsync());
-        Assert.Empty(await rig.Db.WorkResultItems.ToListAsync());
-        Assert.Empty(await rig.Db.ActualProgresses.Where(p => p.TargetAssignmentId == target.Id).ToListAsync());
-        Assert.Equal(SubmissionStatus.Submitted, (await rig.Db.ResultSubmissions.SingleAsync()).Status);
+        await rig.AssertNotCreditedAsync(ErrorCodes.PeriodLocked, 25m);
     }
 
     [Theory]
     [InlineData(PeriodStatus.Open)]
     [InlineData(PeriodStatus.InReview)]
-    public async Task Approve_IntoAnOpenOrInReviewPeriod_StillRecordsProgress(PeriodStatus status)
+    public async Task Import_IntoAnOpenOrInReviewPeriod_StillRecordsProgress(PeriodStatus status)
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         var target = rig.AddTarget(kpi, rig.AddPeriod("P", BusinessToday.AddDays(-5), BusinessToday.AddDays(5), status));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         Assert.Equal(25m, (await rig.Db.ActualProgresses.SingleAsync(p => p.TargetAssignmentId == target.Id)).Value);
     }
 
     [Fact]
-    public async Task Approve_WhenSeveralTargetsCoverTheDate_UsesTheEarliestEndingOne()
+    public async Task Import_WhenSeveralTargetsCoverTheDate_UsesTheEarliestEndingOne()
     {
         using var rig = await Rig.CreateAsync();
         var kpi = rig.AddWorkTypeKpi();
         // The month ends first, so it is the one that receives the progress. (A locked year now blocks the open month,
-        // BR-29: see Approve_WhenAWiderPeriodContainingTheDateIsLocked_ThrowsPeriodLockedAndWritesNothing.)
+        // BR-29: see Approve_WhenAWiderPeriodContainingTheDateIsLocked_StaysInReviewAndWritesNothing.)
         var year = rig.AddTarget(kpi, rig.AddPeriod("YEAR", BusinessToday.AddDays(-200), BusinessToday.AddDays(100)));
         var month = rig.AddTarget(kpi, rig.AddPeriod("MONTH", BusinessToday.AddDays(-10), BusinessToday.AddDays(10)));
         await rig.SaveAsync();
 
-        await rig.ApproveAsync(25m);
+        await rig.ImportAsync(25m);
 
         Assert.Equal(25m, (await rig.Db.ActualProgresses.SingleAsync(p => p.TargetAssignmentId == month.Id)).Value);
         Assert.False(await rig.Db.ActualProgresses.AnyAsync(p => p.TargetAssignmentId == year.Id));
@@ -652,6 +615,7 @@ public sealed class VerifiedResultLedgerTests
 
     private sealed class Rig : IDisposable
     {
+        private const string Product = "TX";
         private int _periodCounter;
 
         public required AppDbContext Db { get; init; }
@@ -662,9 +626,9 @@ public sealed class VerifiedResultLedgerTests
         public required Account CheckerAccount { get; init; }
         public required Work Work { get; init; }
         public required ResultSubmission Submission { get; init; }
-        public required WorkType? WorkType { get; init; }
+        public required WorkType WorkType { get; init; }
 
-        public static async Task<Rig> CreateAsync(bool withWorkType = true)
+        public static async Task<Rig> CreateAsync()
         {
             var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -704,19 +668,16 @@ public sealed class VerifiedResultLedgerTests
             };
             db.Accounts.Add(account);
 
-            WorkType? workType = null;
-            if (withWorkType)
+            var workType = new WorkType
             {
-                workType = new WorkType
-                {
-                    Id = Guid.NewGuid(),
-                    Code = "WT",
-                    Name = "Work type",
-                    Status = RecordStatus.Active,
-                    UpdatedAt = Now,
-                };
-                db.WorkTypes.Add(workType);
-            }
+                Id = Guid.NewGuid(),
+                Code = "WT",
+                Name = "Work type",
+                ProductCode = Product,
+                Status = RecordStatus.Active,
+                UpdatedAt = Now,
+            };
+            db.WorkTypes.Add(workType);
 
             var (work, submission) = NewSubmittedWork("WRK-1", maker, workType);
             db.Works.Add(work);
@@ -745,24 +706,26 @@ public sealed class VerifiedResultLedgerTests
 
         public Task<int> SaveAsync() => Db.SaveChangesAsync();
 
-        /// <summary>Approves with <paramref name="value"/> as the number the employee submitted for every KPI mapped to the work type.</summary>
-        public async Task<VerificationDecisionResultDto> ApproveAsync(decimal value, ResultSubmission? submission = null)
+        /// <summary>Imports a Core Banking row of <paramref name="amount"/> dated today and sends its code on the submission's work.</summary>
+        public async Task<WorkTransactionDto> ImportAsync(decimal amount, ResultSubmission? submission = null, decimal? denominator = null)
         {
-            var kpiIds = await Db.WorkTypeKpis.Select(k => k.KpiDefinitionId).Distinct().ToListAsync();
-            return await ApproveWithMetricsAsync(kpiIds.Select(id => new SubmissionMetricInputDto(id, value, null)).ToList(), submission);
-        }
-
-        public async Task<VerificationDecisionResultDto> ApproveWithMetricsAsync(
-            List<SubmissionMetricInputDto> metrics,
-            ResultSubmission? submission = null)
-        {
-            var target = await Db.ResultSubmissions.SingleAsync(s => s.Id == (submission ?? Submission).Id);
-            target.Comment = ResultSubmissionService.BuildStoredComment(null, metrics);
+            var work = await Db.Works.SingleAsync(w => w.Id == (submission ?? Submission).WorkId);
+            var code = $"TX-{work.Code}";
+            Db.ImportedTransactions.Add(new ImportedTransaction
+            {
+                Id = Guid.NewGuid(),
+                ImportBatchId = Guid.NewGuid(),
+                TransactionCode = code,
+                EmployeeId = work.AssigneeEmployeeId,
+                ProductCode = Product,
+                TransactionDate = BusinessToday,
+                Amount = amount,
+                Denominator = denominator,
+            });
             await Db.SaveChangesAsync();
-            return await Service().SubmitDecisionAsync(
-                target.Id,
-                CheckerAccount.Id,
-                new SubmitVerificationDecisionDto { Decision = "APPROVED" });
+            var result = await new WorkTransactionService(Db, new FixedTime(Now))
+                .AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto([code]));
+            return Assert.Single(result.Items);
         }
 
         public KpiDefinition AddKpi(KpiAggregationType aggregation, bool isRequired = true, decimal multiplier = 1m)
@@ -794,7 +757,7 @@ public sealed class VerifiedResultLedgerTests
             Db.WorkTypeKpis.Add(new WorkTypeKpi
             {
                 Id = Guid.NewGuid(),
-                WorkTypeId = WorkType!.Id,
+                WorkTypeId = WorkType.Id,
                 KpiDefinitionId = kpi.Id,
                 IsRequired = isRequired,
                 Multiplier = multiplier,
@@ -815,6 +778,7 @@ public sealed class VerifiedResultLedgerTests
                 Name = "KPI",
                 Unit = "unit",
                 AggregationType = KpiAggregationType.Sum,
+                ConversionBasis = KpiValueSource.Amount,
                 Direction = KpiDirection.HigherBetter,
                 Status = KpiStatus.Active,
                 UpdatedAt = Now,
@@ -879,21 +843,20 @@ public sealed class VerifiedResultLedgerTests
                 UpdatedAt = Now,
             };
             Db.TaskHandovers.Add(handover);
+            Work.AssigneeEmployeeId = to.Id;
             return handover;
         }
 
-        /// <summary>Approving must fail with 409 KPI_TARGET_NOT_ASSIGNED and leave the submission, work and ledger untouched.</summary>
-        public async Task AssertApprovalRejectedForMissingTargetAsync(decimal value)
+        /// <summary>The imported code stays IN_REVIEW with <paramref name="reason"/>; nothing reaches the ledger and the work is not done.</summary>
+        public async Task AssertNotCreditedAsync(string reason, decimal amount)
         {
-            var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => ApproveAsync(value));
+            var code = await ImportAsync(amount);
 
-            Assert.Equal(ErrorCodes.KpiTargetNotAssigned, ex.ErrorCode);
-            Assert.Equal(StatusCodes.Status409Conflict, ex.StatusCode);
-            Assert.Empty(await Db.Verifications.ToListAsync());
+            Assert.Equal(WorkTransactionStatus.InReview, code.Status);
+            Assert.Equal(reason, code.Reason);
             Assert.Empty(await Db.VerifiedWorkResults.ToListAsync());
             Assert.Empty(await Db.WorkResultItems.ToListAsync());
             Assert.Empty(await Db.ActualProgresses.ToListAsync());
-            Assert.Equal(SubmissionStatus.Submitted, (await Db.ResultSubmissions.SingleAsync()).Status);
             Assert.Equal(WorkStatus.Submitted, (await Db.Works.SingleAsync()).Status);
         }
 
@@ -908,14 +871,14 @@ public sealed class VerifiedResultLedgerTests
 
         public void Dispose() => Db.Dispose();
 
-        private static (Work Work, ResultSubmission Submission) NewSubmittedWork(string code, Employee maker, WorkType? workType)
+        private static (Work Work, ResultSubmission Submission) NewSubmittedWork(string code, Employee maker, WorkType workType)
         {
             var work = new Work
             {
                 Id = Guid.NewGuid(),
                 Code = code,
                 Title = code,
-                WorkTypeId = workType?.Id,
+                WorkTypeId = workType.Id,
                 AssigneeEmployeeId = maker.Id,
                 CreatedBy = maker.Id,
                 Status = WorkStatus.Submitted,

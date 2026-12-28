@@ -56,6 +56,12 @@ Mọi response (thành công **và** lỗi, kể cả 400 model-validation, 401/
 | POST | `/submissions/{submissionId}/withdraw` | — | 200 `SubmissionResultDto` |
 
 ### 2.2 Verification
+
+> **Từ Work Phase 2 (28/12/2026):** duyệt tay chỉ xác nhận hồ sơ, không ghi `WorkResultItem` hay `ActualProgress`, và không còn trả
+> `KPI_ALREADY_CONTRIBUTED`, `KPI_TARGET_NOT_ASSIGNED`, `EVIDENCE_DATE_REQUIRED`, `PERIOD_LOCKED`. KPI đến từ dòng Core khớp mã, xem
+> `WORK_LIFECYCLE_CONTRACT.md` mục 3. `SubmissionDetailDto.approvedBy` là `MANAGER`, `CORE` hoặc `null`. Các quy tắc ghi KPI khi duyệt dưới đây chỉ
+> còn mô tả dữ liệu đã ghi trước đó.
+
 | Method | Route | Body | Thành công |
 |---|---|---|---|
 | GET | `/verifications` | query (xem 2.2.2) | 200 `PagedResult<VerificationQueueItemDto>` |
@@ -203,9 +209,6 @@ DTO: `backend/src/G54.BLL/Dtos/KpiResult/KpiResultDto.cs`. Một `KpiResultDto` 
 | Người thẩm định chính là người nộp (BR-02) | 422 | `MAKER_CANNOT_BE_CHECKER` |
 | Submission đã `APPROVED` — khóa vĩnh viễn (BR-13) | 409 | `EVIDENCE_LOCKED` |
 | Submission ở `DRAFT / REJECTED / WITHDRAWN` | 409 | `VERIFICATION_INVALID_STATE` |
-| Duyệt `APPROVED` cho công việc (Task ID) đã đóng góp KPI trước đó (BR-08) | 409 | `KPI_ALREADY_CONTRIBUTED` |
-| Duyệt `APPROVED` mà kỳ đánh giá của chỉ tiêu đang áp dụng đã `LOCKED` / `CLOSED` (xem `PERIOD_LOCK_CONTRACT.md`) | 409 | `PERIOD_LOCKED` |
-| Duyệt `APPROVED` có KPI và số liệu nộp nhưng người xử lý chưa có target `ACTIVE` trong kỳ hiện tại | 409 | `KPI_TARGET_NOT_ASSIGNED` |
 
 ### 3.4 KPI Result
 | Tình huống | HTTP | errorCode |
@@ -232,11 +235,10 @@ Các trường status khác (`SubmissionDetailDto.status`, `SubmissionContextDto
 ## KPI Phase 3 · Ngày bằng chứng (F2, P3R-01)
 
 - `evidenceDate` là ngày nghiệp vụ của sự kiện có bằng chứng. Không bắt buộc khi nộp; sau ngày nghiệp vụ hiện tại thì trả 400 `EVIDENCE_DATE_IN_FUTURE`.
-- Phê duyệt (`APPROVED`) có chỉ số KPI mà kết quả chưa có `evidenceDate` trả 409 `EVIDENCE_DATE_REQUIRED`, không ghi Actual. Người duyệt trả về để nhân sự nộp lại kèm ngày.
-- Actual được ghi vào `evidenceDate`, không dùng ngày duyệt thay thế. Kỳ khóa và watermark được kiểm theo ngày này.
+- Phê duyệt không ghi Actual và không đòi `evidenceDate` (Work Phase 2). Actual theo ngày giao dịch trên file Core.
 
 ## KPI Phase 3 · Mã giao dịch nguồn (F4, P3D-04/05)
 
 - `transactionCode` được chuẩn hóa trim + chữ hoa, dùng chung không gian mã với import Core Banking (`transaction_event`, unique). Thiếu một trong hai trường `transactionCode`/`transactionAmount` → 400.
-- Khi phê duyệt: mã chưa ghi → ghi Actual và giữ mã. Mã đã ghi cùng số tiền và ngày → phê duyệt không cộng thêm Actual. Mã đã ghi khác số tiền hoặc ngày → giữ bản đã ghi, tạo `transaction_conflict` OPEN, không cộng thêm.
+- Phê duyệt không giữ mã và không ghi Actual (Work Phase 2).
 - Phía import, cùng quy tắc: dòng đối soát trả `NOT_MATCHED` với lý do `TRANSACTION_ALREADY_RECORDED` hoặc `TRANSACTION_CONFLICT`.

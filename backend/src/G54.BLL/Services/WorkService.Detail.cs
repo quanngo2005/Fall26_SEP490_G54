@@ -3,6 +3,7 @@ using G54.BLL.Common.Constants;
 using G54.BLL.Common.Exceptions;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Work;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.DAL.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,7 +32,8 @@ public sealed partial class WorkService
         string? AssignedByName,
         string? AssignedByPosition,
         bool CanEditPlan,
-        bool CanUpdateChecklist);
+        bool CanUpdateChecklist,
+        WorkKpiStatusDto Kpi);
 
     public async Task<IReadOnlyList<WorkActivityDto>?> GetActivitiesAsync(
         Guid id,
@@ -401,13 +403,15 @@ public sealed partial class WorkService
             && await CanEditPlanAsync(accountId, viewerEmployeeId, viewerDepartmentId, assignee, cancellationToken);
         var canUpdateChecklist = viewerEmployeeId == work.AssigneeEmployeeId && ChecklistEditableStatuses.Contains(work.Status);
 
+        var kpi = await WorkKpiStatus.LoadAsync(
+            unitOfWork.Works.Query(), unitOfWork.Repository<WorkTransaction>().Query(), [work.Id], cancellationToken);
         return MapToDetail(
             work,
             work.WorkType?.Name,
             work.BusinessCampaign?.Name,
             assignee?.FullName,
             assignee?.EmployeeCode,
-            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist));
+            new DetailExtras(checklist, kpis, assignedBy?.FullName, assignedBy?.PositionTitle, canEditPlan, canUpdateChecklist, kpi[work.Id]));
     }
 
     /// <summary>Reloads the work and builds its detail for an already resolved actor.</summary>
