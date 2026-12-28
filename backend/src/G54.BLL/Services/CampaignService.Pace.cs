@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using G54.BLL.Common;
 using G54.BLL.Common.Constants;
 using G54.BLL.Common.Extensions;
 using G54.BLL.Dtos.Campaign;
@@ -11,9 +13,17 @@ namespace G54.BLL.Services;
 /// </summary>
 public sealed partial class CampaignService
 {
-    /// <summary>Completed works / all works × 100 (1 decimal); 0 without works. Same rule as the detail metrics.</summary>
-    public static decimal ProgressPercent(int totalWorks, int completedWorks) =>
-        totalWorks > 0 ? Math.Round((decimal)completedWorks / totalWorks * 100m, 1) : 0m;
+    /// <summary>
+    /// The one definition of a handled customer (CAMPAIGN_CONTRACT.md §3.2): contacted, and a call counts only when it
+    /// was answered.
+    /// </summary>
+    internal static readonly Expression<Func<CampaignCustomer, bool>> IsHandled = c =>
+        c.ContactStatus != CampaignContactStatus.NotContacted
+        && (c.ContactStatus != CampaignContactStatus.Called || c.CallAnswered == true);
+
+    /// <summary>Done / total × 100 (1 decimal); 0 when there is nothing to do.</summary>
+    public static decimal ProgressPercent(int total, int done) =>
+        total > 0 ? Math.Round((decimal)done / total * 100m, 1) : 0m;
 
     /// <summary>Share of the campaign's days that have started by <paramref name="today"/>, clamped to 0..100 (1 decimal).</summary>
     public static decimal TimeElapsedPercent(DateOnly startDate, DateOnly endDate, DateOnly today)
@@ -34,16 +44,21 @@ public sealed partial class CampaignService
         CancellationToken cancellationToken)
     {
         var rows = await query
+            .Where(c => c.Status == BusinessCampaignStatus.Running)
             .Select(c => new
             {
                 c.StartDate,
                 c.EndDate,
-                Total = c.Works.Count,
+                Customers = c.CampaignCustomers.Count,
+                Handled = c.CampaignCustomers.AsQueryable().Count(IsHandled),
+                Works = c.Works.Count,
                 Completed = c.Works.Count(w => WorkStatusGroups.Completed.Contains(w.Status)),
             })
             .ToListAsync(cancellationToken);
 
-        return rows.Count(r => ProgressPercent(r.Total, r.Completed) - TimeElapsedPercent(r.StartDate, r.EndDate, today) < 0m);
+        return rows.Count(r =>
+            (r.Customers > 0 ? ProgressPercent(r.Customers, r.Handled) : ProgressPercent(r.Works, r.Completed))
+            < TimeElapsedPercent(r.StartDate, r.EndDate, today));
     }
 
     /// <summary>Adds progress, pace and the campaign KPI (target / actual) to a page of campaigns.</summary>
@@ -52,10 +67,54 @@ public sealed partial class CampaignService
         DateOnly today,
         CancellationToken cancellationToken)
     {
-        var ids = items.Select(c => c.Id).ToList();
-        var kpiOf = await ResolveCampaignKpisAsync(ids, today, cancellationToken);
+        var figuresOf = await LoadFiguresAsync(items.ConvertAll(c => c.Id), today, cancellationToken);
+        return items.ConvertAll(c =>
+        {
+            var figures = figuresOf[c.Id];
+            var progress = figures.ProgressPercent(c.GeneratedWorksCount, c.CompletedWorksCount);
+            var elapsed = TimeElapsedPercent(c.StartDate, c.EndDate, today);
+            return c with
+            {
+                ProgressPercent = progress,
+                TimeElapsedPercent = elapsed,
+                PaceGap = Math.Round(progress - elapsed, 1),
+                KpiCode = figures.Kpi?.Code,
+                KpiName = figures.Kpi?.Name,
+                TargetUnit = figures.Kpi?.Unit,
+                TargetValue = figures.Target,
+                ActualValue = figures.Actual,
+                CustomerTotal = figures.CustomerTotal,
+                CustomerHandled = figures.Handled,
+                CustomerClosed = figures.Closed,
+            };
+        });
+    }
 
-        var targets = await db.Works.AsNoTracking()
+    /// <summary>KPI, target, actual and customer counts of each campaign; the list and the detail both read them here.</summary>
+    private async Task<Dictionary<Guid, CampaignFigures>> LoadFiguresAsync(
+        List<Guid> ids,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var kpiOf = await ResolveCampaignKpisAsync(ids, today, cancellationToken);
+        var campaigns = await db.BusinessCampaigns.AsNoTracking()
+            .Where(c => ids.Contains(c.Id))
+            .Select(c => new
+            {
+                c.Id,
+                c.TargetValue,
+                c.StartDate,
+                c.EndDate,
+                Total = c.CampaignCustomers.Count,
+                Handled = c.CampaignCustomers.AsQueryable().Count(IsHandled),
+                Closed = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed),
+                Verified = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Closed
+                    && x.Work != null && WorkStatusGroups.Completed.Contains(x.Work.Status)),
+                Lost = c.CampaignCustomers.Count(x => x.ContactStatus == CampaignContactStatus.Lost),
+            })
+            .ToListAsync(cancellationToken);
+
+        var workTargets = await db.Works.AsNoTracking()
             .Where(w => w.BusinessCampaignId != null && ids.Contains(w.BusinessCampaignId.Value) && w.TargetValue != null)
             .GroupBy(w => w.BusinessCampaignId!.Value)
             .Select(g => new { CampaignId = g.Key, Target = g.Sum(w => w.TargetValue!.Value) })
@@ -71,34 +130,41 @@ public sealed partial class CampaignService
                         ? i.VerifiedWorkResult.WorkTransaction.Work.BusinessCampaignId
                         : null,
                 i.ActualProgress.TargetAssignment.KpiDefinitionId,
+                i.ActualProgress.ProgressDate,
                 i.RawValue,
             })
             .Where(x => x.CampaignId != null && ids.Contains(x.CampaignId.Value))
             .ToListAsync(cancellationToken);
 
-        return items
-            .Select(c =>
-            {
-                var progress = ProgressPercent(c.GeneratedWorksCount, c.CompletedWorksCount);
-                var elapsed = TimeElapsedPercent(c.StartDate, c.EndDate, today);
-                var kpi = kpiOf.GetValueOrDefault(c.Id);
-                return c with
-                {
-                    ProgressPercent = progress,
-                    TimeElapsedPercent = elapsed,
-                    PaceGap = Math.Round(progress - elapsed, 1),
-                    KpiCode = kpi?.Code,
-                    KpiName = kpi?.Name,
-                    TargetUnit = kpi?.Unit,
-                    TargetValue = kpi is not null && targets.TryGetValue(c.Id, out var target) ? target : null,
-                    ActualValue = kpi is null
-                        ? null
-                        : actualItems
-                            .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id)
-                            .Sum(x => x.RawValue),
-                };
-            })
-            .ToList();
+        // A new-customer KPI is credited by the CIF event, never by the Work, so its results are read from the credits.
+        var cifCredits = new List<CampaignCifCredit>();
+        if (kpiOf.Values.Any(k => k.CreditedFromCifEvent))
+        {
+            var from = campaigns.Min(c => c.StartDate);
+            var to = campaigns.Max(c => c.EndDate);
+            cifCredits = await CampaignCifCreditReader.LoadAsync(
+                db, db.CustomerKpiCredits.Where(c => c.ProgressDate >= from && c.ProgressDate <= to), cancellationToken);
+        }
+
+        return campaigns.ToDictionary(c => c.Id, c =>
+        {
+            var kpi = kpiOf.GetValueOrDefault(c.Id);
+            return new CampaignFigures(
+                kpi,
+                c.TargetValue ?? (kpi is not null && workTargets.TryGetValue(c.Id, out var target) ? target : null),
+                kpi is null
+                    ? null
+                    : actualItems
+                        .Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id
+                            && x.ProgressDate >= c.StartDate && x.ProgressDate <= c.EndDate)
+                        .Sum(x => x.RawValue)
+                        + cifCredits.Where(x => x.CampaignId == c.Id && x.KpiDefinitionId == kpi.Id).Sum(x => x.Value),
+                c.Total,
+                c.Handled,
+                c.Closed,
+                c.Verified,
+                c.Lost);
+        });
     }
 
     /// <summary>
@@ -124,7 +190,8 @@ public sealed partial class CampaignService
                 .Select(k => new
                 {
                     k.WorkTypeId,
-                    Kpi = new CampaignKpi(k.KpiDefinitionId, k.KpiDefinition.Code, k.KpiDefinition.Name, k.KpiDefinition.Unit),
+                    Kpi = new CampaignKpi(k.KpiDefinitionId, k.KpiDefinition.Code, k.KpiDefinition.Name, k.KpiDefinition.Unit,
+                        k.KpiDefinition.CreditedFromCifEvent),
                 })
                 .ToListAsync(cancellationToken))
             .GroupBy(k => k.WorkTypeId)
@@ -143,5 +210,14 @@ public sealed partial class CampaignService
         return result;
     }
 
-    private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit);
+    private sealed record CampaignKpi(Guid Id, string Code, string Name, string Unit, bool CreditedFromCifEvent);
+
+    private sealed record CampaignFigures(
+        CampaignKpi? Kpi, decimal? Target, decimal? Actual, int CustomerTotal, int Handled, int Closed, int Verified, int Lost)
+    {
+        /// <summary>Handled customers over all customers; a campaign without customers is measured by its works.</summary>
+        public decimal ProgressPercent(int totalWorks, int completedWorks) => CustomerTotal > 0
+            ? CampaignService.ProgressPercent(CustomerTotal, Handled)
+            : CampaignService.ProgressPercent(totalWorks, completedWorks);
+    }
 }

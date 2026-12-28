@@ -11,8 +11,8 @@ public sealed class CampaignCustomerRow
     public string? Phone { get; set; }
     public string? Note { get; set; }
 
-    public bool IsUpdate { get; set; }
-    public Guid? ExistingId { get; set; }
+    /// <summary>The campaign customer this row updates, matched by CIF or by phone; null when it creates one.</summary>
+    public G54.DAL.Entities.CampaignCustomer? Existing { get; set; }
     public List<ImportError> Errors { get; } = [];
 
     /// <summary>KPI-CALC CA-06: issues that do not stop the row.</summary>

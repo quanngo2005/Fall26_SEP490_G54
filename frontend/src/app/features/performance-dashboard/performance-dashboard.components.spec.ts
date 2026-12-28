@@ -314,7 +314,7 @@ describe('performance dashboard cards', () => {
     expect(root.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it('campaign card shows start date, status, progress bar, completed works, and deadline', () => {
+  it('campaign card shows start date, status, progress bar, handled customers, and deadline', () => {
     const campaign = {
       id: 'c-1',
       code: 'C1',
@@ -329,20 +329,31 @@ describe('performance dashboard cards', () => {
       paceGap: -35,
       kpiName: 'Indicator One',
       targetUnit: 'u',
+      customerTotal: 200,
+      customerHandled: 50,
       targetValue: 40,
       actualValue: 7,
     } as CampaignSummary;
     const fixture = render(PerfCampaignPaceComponent, { campaigns: [campaign] });
     const root: HTMLElement = fixture.nativeElement;
-    expect(text(fixture)).toContain('Indicator One · 7.0 / 40.0 u');
+    expect(text(fixture)).toContain('Indicator One · 7/40 u');
     expect(text(fixture)).toContain('01/10/2026');
     expect(text(fixture)).toContain('31/12/2026');
     expect(text(fixture)).toContain('25%');
-    expect(text(fixture)).toContain('1/4');
+    expect(text(fixture)).toContain('50/200 customers');
     expect((root.querySelector('.fill') as HTMLElement).style.width).toBe('25%');
 
-    fixture.componentRef.setInput('campaigns', [{ ...campaign, kpiName: null, targetValue: null }]);
+    fixture.componentRef.setInput('campaigns', [
+      { ...campaign, customerTotal: 0, kpiName: null, targetValue: null, actualValue: null },
+    ]);
     fixture.detectChanges();
     expect(text(fixture)).toContain('1/4 works');
+    expect(root.querySelector('.item small')).toBeNull();
+
+    fixture.componentRef.setInput('campaigns', [
+      { ...campaign, targetUnit: 'VND', targetValue: 600e6, actualValue: 103e6 },
+    ]);
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Indicator One · 103/600 VND million');
   });
 });

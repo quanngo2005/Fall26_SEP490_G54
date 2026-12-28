@@ -175,12 +175,14 @@ public static class ErrorCodes
 
     // Campaign customers (docs/api/CAMPAIGN_CONTRACT.md §5)
     public const string CampaignCustomerClosed = "CAMPAIGN_CUSTOMER_CLOSED";
+    public const string CampaignCustomerCifTaken = "CAMPAIGN_CUSTOMER_CIF_TAKEN";
     public const string CampaignNotRunning = "CAMPAIGN_NOT_RUNNING";
     public const string WorkTypeNotInCampaign = "WORK_TYPE_NOT_IN_CAMPAIGN";
     public const string EmployeeNotParticipant = "EMPLOYEE_NOT_PARTICIPANT";
     public const string CampaignHasAssignments = "CAMPAIGN_HAS_ASSIGNMENTS";
     public const string CampaignWorkLocked = "CAMPAIGN_WORK_LOCKED";
     public const string CampaignNotCompletable = "CAMPAIGN_NOT_COMPLETABLE";
+    public const string CampaignNotReady = "CAMPAIGN_NOT_READY";
     public const string LedgerAdjustmentAlreadyApplied = "LEDGER_ADJUSTMENT_ALREADY_APPLIED";
     public const string LedgerAdjustmentInvalid = "LEDGER_ADJUSTMENT_INVALID";
 
@@ -298,13 +300,15 @@ public static class ErrorCodes
         [RoleNotFound] = ("Không tìm thấy vai trò yêu cầu.", "The requested role was not found."),
         [VersionConflict] = ("Dữ liệu phân quyền đã bị người khác thay đổi. Vui lòng tải lại.", "The permission matrix was changed by someone else. Please reload."),
         [CustomerNameMismatch] = ("Tên khách hàng trong file khác tên đã lưu của CIF này. Dòng vẫn được nhập; hệ thống giữ tên đã lưu.", "The customer name in the file differs from the stored name for this CIF. The row is still imported; the stored name is kept."),
-        [CampaignCustomerClosed] = ("Khách hàng này đã chốt và không thể cập nhật thêm.", "This customer is already closed and cannot be updated further."),
+        [CampaignCustomerClosed] = ("Khách hàng này đã có kết quả cuối và không thể cập nhật thêm.", "This customer already has a final result and cannot be updated further."),
+        [CampaignCustomerCifTaken] = ("CIF này đã có trong chiến dịch. Kiểm tra lại số CIF.", "This CIF is already in the campaign. Check the number."),
         [CampaignNotRunning] = ("Chiến dịch không ở trạng thái đang chạy nên không thể thao tác.", "The campaign is not running, so this action is not allowed."),
         [WorkTypeNotInCampaign] = ("Sản phẩm đã chọn không thuộc danh mục sản phẩm của chiến dịch.", "The selected product is not one of the campaign's work types."),
         [EmployeeNotParticipant] = ("Nhân viên không phải là thành viên tham gia chiến dịch.", "The employee is not an active participant of the campaign."),
         [CampaignHasAssignments] = ("Chiến dịch đã có khách hàng được phân bổ hoặc công việc được sinh ra nên không thể thay đổi sản phẩm hoặc gỡ thành viên. Vui lòng phân công lại trước.", "The campaign already has assigned customers or generated work, so the product cannot change or a participant cannot be removed. Reassign first."),
         [CampaignWorkLocked] = ("Công việc này thuộc một chiến dịch và chỉ có thể cập nhật từ màn hình Chiến dịch của tôi.", "This work belongs to a campaign and can only be updated from My Campaigns."),
         [CampaignNotCompletable] = ("Trạng thái hiện tại của chiến dịch không cho phép hoàn tất hoặc hủy.", "The campaign's current status does not allow completing or cancelling it."),
+        [CampaignNotReady] = ("Kế hoạch còn lỗi chặn nên chưa duyệt được.", "The plan still has blocking issues and cannot be approved."),
         [LedgerAdjustmentAlreadyApplied] = ("Kết quả này đã được điều chỉnh.", "This result has already been adjusted."),
         [LedgerAdjustmentInvalid] = ("Thông tin điều chỉnh kết quả không hợp lệ.", "Invalid result adjustment."),
         [CustomerCreditAlreadyReversed] = ("Ghi nhận khách hàng mới này đã được hủy.", "This new-customer credit has already been reversed."),

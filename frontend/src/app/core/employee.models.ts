@@ -28,6 +28,8 @@ export interface EmployeeDetail {
 export interface EmployeeFilter {
   keyword?: string;
   departmentId?: string;
+  /** With `departmentId`: also the employees of its sub-departments. */
+  includeSubDepartments?: boolean;
   jobPositionId?: string;
   managerId?: string;
   status?: EmployeeStatus;

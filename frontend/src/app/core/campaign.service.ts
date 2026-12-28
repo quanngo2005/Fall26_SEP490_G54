@@ -13,6 +13,7 @@ import {
   CampaignListOverview,
   CampaignObjective,
   CreateCampaignPayload,
+  UpdateCampaignPayload,
 } from './campaign.models';
 
 @Injectable({ providedIn: 'root' })
@@ -41,6 +42,12 @@ export class CampaignService {
   create(payload: CreateCampaignPayload): Observable<CampaignDetail> {
     return this.http
       .post<ApiResponse<CampaignDetail>>(this.url, payload)
+      .pipe(map((response) => this.unwrap(response)));
+  }
+
+  update(id: string, payload: UpdateCampaignPayload): Observable<CampaignDetail> {
+    return this.http
+      .put<ApiResponse<CampaignDetail>>(`${this.url}/${encodeURIComponent(id)}`, payload)
       .pipe(map((response) => this.unwrap(response)));
   }
 

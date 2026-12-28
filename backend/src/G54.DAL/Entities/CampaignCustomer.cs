@@ -8,7 +8,8 @@ public partial class CampaignCustomer : IBaseEntity
 
     public Guid BusinessCampaignId { get; set; }
 
-    public string CustomerCif { get; set; } = null!;
+    /// <summary>Null until the customer is closed when it was imported by phone number only.</summary>
+    public string? CustomerCif { get; set; }
 
     public string CustomerName { get; set; } = null!;
 
@@ -31,6 +32,10 @@ public partial class CampaignCustomer : IBaseEntity
     public DateTimeOffset? MetAt { get; set; }
 
     public Guid? ClosedWorkTypeId { get; set; }
+
+    public string? LostReason { get; set; }
+
+    public string? LostNote { get; set; }
 
     public Guid? WorkId { get; set; }
 

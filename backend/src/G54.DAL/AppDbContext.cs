@@ -386,6 +386,7 @@ public partial class AppDbContext : DbContext
             {
                 table.HasCheckConstraint("ck_business_campaign_dates", "end_date >= start_date");
                 table.HasCheckConstraint("ck_business_campaign_no_self_parent", "parent_campaign_id IS NULL OR parent_campaign_id <> id");
+                table.HasCheckConstraint("ck_business_campaign_target_value", "target_value IS NULL OR target_value > 0");
             });
 
             entity.HasIndex(e => e.Code, "uq_business_campaign_code").IsUnique();
@@ -411,6 +412,9 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("now()")
                 .HasColumnName("updated_at");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.TargetValue)
+                .HasPrecision(18, 4)
+                .HasColumnName("target_value");
 
             entity.HasOne(d => d.BusinessObjective).WithMany(p => p.BusinessCampaigns)
                 .HasForeignKey(d => d.BusinessObjectiveId)
@@ -1087,9 +1091,19 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("campaign_customer_pkey");
 
-            entity.ToTable("campaign_customer");
+            entity.ToTable("campaign_customer", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_campaign_customer_lost_reason",
+                    "lost_reason IS NULL OR lost_reason IN ('REFUSED', 'UNREACHABLE', 'NOT_ELIGIBLE', 'ALREADY_HAS_PRODUCT', 'OTHER')");
+                table.HasCheckConstraint("ck_campaign_customer_cif_or_phone", "customer_cif IS NOT NULL OR phone IS NOT NULL");
+            });
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.CustomerCif }, "uq_campaign_customer_cif").IsUnique();
+
+            entity.HasIndex(e => new { e.BusinessCampaignId, e.Phone }, "uq_campaign_customer_phone_without_cif")
+                .IsUnique()
+                .HasFilter("customer_cif IS NULL");
 
             entity.HasIndex(e => new { e.BusinessCampaignId, e.AssigneeEmployeeId }, "ix_campaign_customer_assignee");
 
@@ -1127,6 +1141,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.AppointmentAt).HasColumnName("appointment_at");
             entity.Property(e => e.MetAt).HasColumnName("met_at");
             entity.Property(e => e.ClosedWorkTypeId).HasColumnName("closed_work_type_id");
+            entity.Property(e => e.LostReason)
+                .HasMaxLength(30)
+                .HasColumnName("lost_reason");
+            entity.Property(e => e.LostNote)
+                .HasMaxLength(1000)
+                .HasColumnName("lost_note");
             entity.Property(e => e.WorkId).HasColumnName("work_id");
             entity.Property(e => e.UpdatedAt)
                 .HasDefaultValueSql("now()")

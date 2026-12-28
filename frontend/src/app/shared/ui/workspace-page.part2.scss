@@ -78,6 +78,28 @@ tbody tr:hover td {
   padding: 0 4px;
 }
 
+/* Final contact results: a mark instead of the dot, so they do not rely on colour. */
+.status-badge.is-final {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  font-weight: 600;
+  padding: 0 9px;
+}
+.status-badge.is-final::before {
+  width: auto;
+  height: auto;
+  background: none;
+  content: '✓';
+}
+.status-badge.is-final.is-lost {
+  border-color: #cbd5e1;
+  background: #fff;
+  color: #475569;
+}
+.status-badge.is-lost::before {
+  content: '✕';
+}
+
 .checkbox {
   display: inline-flex;
   align-items: center;

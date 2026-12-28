@@ -102,7 +102,9 @@ job position mapped via `job_position_work_type`.
       "isRequired": true,
       "multiplier": 1.0,
       "effectiveFrom": "2026-01-01",
-      "effectiveTo": null
+      "effectiveTo": null,
+      "unit": "tỷ VND",
+      "aggregationType": "SUM"
     }
   ]
 }
@@ -111,7 +113,9 @@ job position mapped via `job_position_work_type`.
 `description`, `productCode` and `kpis[].effectiveTo` are nullable (`null` end date = no end, `null`
 product code = not matched to any product). Date-only values are `YYYY-MM-DD`. The mapping state
 shown in the UI (current / upcoming / expired) is derived from `effectiveFrom`/`effectiveTo` against
-today's date in Vietnam (UTC+7); it is not a wire field.
+today's date in Vietnam (UTC+7); it is not a wire field. `kpis[].unit` and `kpis[].aggregationType`
+(`SUM | RATIO | AVG | NO_AGGREGATION | BALANCE`) describe the KPI definition; the campaign plan form uses them to name the
+target's unit and to warn when the product has no `SUM` KPI.
 
 ### `POST /work-types`
 

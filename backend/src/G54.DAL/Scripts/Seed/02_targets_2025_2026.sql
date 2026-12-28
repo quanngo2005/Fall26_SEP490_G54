@@ -99,6 +99,24 @@ FROM seed_work sw
 JOIN employee e ON e.id = sw.assignee_employee_id::uuid
 ON CONFLICT DO NOTHING;
 
+-- These three campaigns end with the year: once the business date is past it they are completed the way
+-- CampaignService.CompleteAsync does it, with their open Works cancelled.
+WITH done AS (
+    UPDATE business_campaign SET status = 'COMPLETED'
+    WHERE code IN ('CMP-2026-Q4-HDV', 'CMP-2026-Q4-HDV-CL', 'CMP-2026-Q4-HL') AND status = 'RUNNING'
+      AND end_date < COALESCE(NULLIF(current_setting('bpms.business_date', true), ''), '2027-01-18')::date
+    RETURNING id, end_date
+), cancelled AS (
+    UPDATE work w SET status = 'CANCELLED' FROM done
+    WHERE w.business_campaign_id = done.id AND w.status IN ('NEW', 'IN_PROGRESS', 'HANDED_OVER', 'OVERDUE')
+    RETURNING w.id, w.created_by, done.end_date
+)
+INSERT INTO work_activity (id, work_id, actor_employee_id, action, message, created_at)
+SELECT md5('ms-activity:complete:' || id)::uuid, id, created_by, 'STATUS_CHANGED', 'Hủy công việc do chiến dịch đã hoàn tất.',
+       (end_date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' + interval '8 hours'
+FROM cancelled
+ON CONFLICT DO NOTHING;
+
 -- ===== Targets and Actual of 2025 and 2026 (formerly 08_comparison_year.sql) =====
 -- ============================================================================
 -- Phase 2: Seed data for 2025 (comparison year) and complete 2026 Q1-Q3

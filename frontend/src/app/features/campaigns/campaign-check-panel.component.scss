@@ -1,0 +1,61 @@
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: #64748b;
+  font-size: 13px;
+}
+.issue {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  border: 1px solid #fecdd3;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #475569;
+  font-size: 13px;
+  padding: 10px 12px;
+}
+.issue.is-warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+.issue div {
+  min-width: 0;
+}
+.issue strong {
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.issue p {
+  margin: 2px 0 0;
+}
+.issue button {
+  border: 0;
+  background: none;
+  color: #0e7490;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
+.tag {
+  color: #be123c;
+  font-weight: 700;
+  line-height: 21px;
+  white-space: nowrap;
+}
+.is-warning .tag {
+  color: #b45309;
+}
+.passed,
+.waiting {
+  margin: 12px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+.passed {
+  color: #047857;
+}

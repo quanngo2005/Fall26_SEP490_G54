@@ -4,6 +4,7 @@ using G54.BLL.Common.Exceptions;
 using G54.BLL.Dtos.CustomerCifEvent;
 using G54.BLL.Dtos.Evaluation;
 using G54.BLL.Dtos.Permission;
+using G54.BLL.Dtos.WorkTransaction;
 using G54.BLL.Services;
 using G54.DAL;
 using G54.DAL.Entities;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace G54.UnitTests;
@@ -370,6 +372,234 @@ public sealed class KpiCalcPhase4NewCustPostgresTests : IAsyncLifetime
             ++_saves == 2
                 ? throw new InvalidOperationException("Simulated failure while refreezing the ranks.")
                 : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    // Campaign phase 2: the opening of a campaign customer is the campaign's result, once, next to the account Work of the
+    // same customer, and it leaves with the reversal. The campaign and the department report give the same number.
+    [PostgresFact]
+    public async Task CampaignResult_CountsTheCifOpeningOnce_MatchesTheDepartment_AndFollowsTheReversal()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await SetupAsync(db);
+        var accountKpi = await AddAccountTargetsAsync(db, setup);
+        var newCustomers = await AddCampaignAsync(db, "C-NEW", await AddNewCustomerTypeAsync(db, setup), Start, End);
+        await AddLeadAsync(db, newCustomers, "CIF1", setup.EmployeeId, At(Start, 23));
+        await AddLeadAsync(db, newCustomers, "CIF2", setup.EmployeeId, At(Start, 8));
+        await OpenAccountAsync(db, newCustomers, "TX-CIF1");
+
+        var first = await CreditAsync(db, setup, "CIF1", Start);
+        await CreditAsync(db, setup, "CIF2", End);
+        await CreditAsync(db, setup, "WALK-IN", End);
+
+        await AssertParityAsync(db, setup, 3m);
+        Assert.Equal(2m, await CampaignActualAsync(db, setup, newCustomers));
+        Assert.Equal((3m, 2m), await DepartmentActualAsync(db, setup, setup.KpiId));
+        Assert.Equal((1m, 1m), await DepartmentActualAsync(db, setup, accountKpi));
+
+        await Credits(db).ReverseCreditAsync(first.CreditId!.Value, new("Chứng từ sai"), setup.ActorId, default);
+        Assert.Equal(1m, await CampaignActualAsync(db, setup, newCustomers));
+        Assert.Equal((2m, 1m), await DepartmentActualAsync(db, setup, setup.KpiId));
+    }
+
+    [PostgresFact]
+    public async Task CampaignResult_NeedsTheSameEmployeeTheAssignmentFirstAndTheCampaignDates()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await SetupAsync(db);
+        await AddAccountTargetsAsync(db, setup);
+        var other = await db.Employees.Where(e => e.Id != setup.EmployeeId).Select(e => e.Id).FirstAsync();
+        var campaign = await AddCampaignAsync(db, "C-RULES", await AddNewCustomerTypeAsync(db, setup), Start.AddDays(5), End.AddDays(-5));
+        var opened = Start.AddDays(10);
+        await AddLeadAsync(db, campaign, "OTHER-RM", other, At(Start, 8));
+        await AddLeadAsync(db, campaign, "UNASSIGNED", null, null);
+        await AddLeadAsync(db, campaign, "ASSIGNED-NEXT-DAY", setup.EmployeeId, At(opened.AddDays(1), 0));
+        await AddLeadAsync(db, campaign, "BEFORE-START", setup.EmployeeId, At(Start, 8));
+        await AddLeadAsync(db, campaign, "AFTER-END", setup.EmployeeId, At(Start, 8));
+        foreach (var cif in new[] { "OTHER-RM", "UNASSIGNED", "ASSIGNED-NEXT-DAY" })
+        {
+            await CreditAsync(db, setup, cif, opened);
+        }
+
+        await CreditAsync(db, setup, "BEFORE-START", Start.AddDays(4));
+        await CreditAsync(db, setup, "AFTER-END", End.AddDays(-4));
+
+        Assert.Equal(0m, await CampaignActualAsync(db, setup, campaign));
+        Assert.Equal((5m, 0m), await DepartmentActualAsync(db, setup, setup.KpiId));
+    }
+
+    [PostgresFact]
+    public async Task CampaignResult_InTwoCampaigns_GoesToTheLatestAssignmentBeforeTheOpening()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await SetupAsync(db);
+        await AddAccountTargetsAsync(db, setup);
+        var type = await AddNewCustomerTypeAsync(db, setup);
+        var older = await AddCampaignAsync(db, "C-OLD", type, Start, End);
+        var newer = await AddCampaignAsync(db, "C-RECENT", type, Start, End);
+        var tooLate = await AddCampaignAsync(db, "C-LATE", type, Start, End);
+        await AddLeadAsync(db, older, "CIF1", setup.EmployeeId, At(Start, 8));
+        await AddLeadAsync(db, newer, "CIF1", setup.EmployeeId, At(Start.AddDays(2), 8));
+        await AddLeadAsync(db, tooLate, "CIF1", setup.EmployeeId, At(Start.AddDays(9), 8));
+        await CreditAsync(db, setup, "CIF1", Start.AddDays(5));
+
+        Assert.Equal(0m, await CampaignActualAsync(db, setup, older));
+        Assert.Equal(1m, await CampaignActualAsync(db, setup, newer));
+        Assert.Equal(0m, await CampaignActualAsync(db, setup, tooLate));
+        Assert.Equal((1m, 1m), await DepartmentActualAsync(db, setup, setup.KpiId));
+    }
+
+    [PostgresFact]
+    public async Task CampaignMeasuredByAnotherKpi_KeepsTheResultOfItsWorks()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await SetupAsync(db);
+        await AddAccountTargetsAsync(db, setup);
+        var type = await db.WorkTypes.Select(t => t.Id).SingleAsync();
+        var accounts = await AddCampaignAsync(db, "C-ACCOUNT", type, Start, End);
+        await AddLeadAsync(db, accounts, "CIF1", setup.EmployeeId, At(Start, 8));
+        await OpenAccountAsync(db, accounts, "TX-CIF1");
+        Assert.Equal(1m, await CampaignActualAsync(db, setup, accounts));
+
+        await CreditAsync(db, setup, "CIF1", Start);
+        Assert.Equal(1m, await CampaignActualAsync(db, setup, accounts));
+    }
+
+    private static DateTimeOffset At(DateOnly day, int hour) =>
+        new DateTimeOffset(day.ToDateTime(new TimeOnly(hour, 0)), TimeSpan.FromHours(7)).ToUniversalTime();
+
+    /// <summary>October targets for the account KPI (the RM's) and for both KPIs on the department; returns the account KPI.</summary>
+    private static async Task<Guid> AddAccountTargetsAsync(AppDbContext db, Setup setup)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var accountKpi = await db.KpiDefinitions.Where(k => k.Id != setup.KpiId).Select(k => k.Id).SingleAsync();
+        var departmentId = await db.Employees.Where(e => e.Id == setup.EmployeeId).Select(e => e.DepartmentId).SingleAsync();
+        foreach (var (kpi, employee, department) in new (Guid, Guid?, Guid?)[]
+            { (accountKpi, setup.EmployeeId, null), (accountKpi, null, departmentId), (setup.KpiId, null, departmentId) })
+        {
+            db.TargetAssignments.Add(new TargetAssignment
+            {
+                Id = Guid.NewGuid(),
+                KpiDefinitionId = kpi,
+                EmployeeId = employee,
+                DepartmentId = department,
+                EvaluationPeriodId = setup.PeriodId,
+                Version = 1,
+                TargetValue = 10m,
+                EffectiveFrom = Start,
+                Status = TargetAssignmentStatus.Active,
+                AssignedAt = now,
+                ApprovedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return accountKpi;
+    }
+
+    private static async Task<Guid> AddNewCustomerTypeAsync(AppDbContext db, Setup setup)
+    {
+        var type = new WorkType { Id = Guid.NewGuid(), Code = "WT-NEW", Name = "WT-NEW", Status = RecordStatus.Active, UpdatedAt = DateTimeOffset.UtcNow };
+        db.WorkTypes.Add(type);
+        db.WorkTypeKpis.Add(new WorkTypeKpi
+        {
+            Id = Guid.NewGuid(),
+            WorkTypeId = type.Id,
+            KpiDefinitionId = setup.KpiId,
+            IsRequired = true,
+            EffectiveFrom = Start,
+            Multiplier = 1m,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        return type.Id;
+    }
+
+    private static async Task<Guid> AddCampaignAsync(AppDbContext db, string code, Guid workTypeId, DateOnly start, DateOnly end)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var campaign = new BusinessCampaign
+        {
+            Id = Guid.NewGuid(),
+            Code = code,
+            Name = code,
+            StartDate = start,
+            EndDate = end,
+            Status = BusinessCampaignStatus.Running,
+            UpdatedAt = now,
+            BusinessObjective = new BusinessObjective
+            {
+                Id = Guid.NewGuid(),
+                Code = code,
+                Name = code,
+                StartDate = Start,
+                EndDate = End,
+                Status = BusinessObjectiveStatus.Active,
+                UpdatedAt = now,
+            },
+        };
+        campaign.CampaignWorkTypes.Add(new CampaignWorkType { Id = Guid.NewGuid(), WorkTypeId = workTypeId, UpdatedAt = now });
+        db.BusinessCampaigns.Add(campaign);
+        await db.SaveChangesAsync();
+        return campaign.Id;
+    }
+
+    private static async Task AddLeadAsync(AppDbContext db, Guid campaignId, string cif, Guid? employeeId, DateTimeOffset? assignedAt)
+    {
+        db.CampaignCustomers.Add(new CampaignCustomer
+        {
+            Id = Guid.NewGuid(),
+            BusinessCampaignId = campaignId,
+            CustomerCif = cif,
+            CustomerName = cif,
+            AssigneeEmployeeId = employeeId,
+            AssignedAt = assignedAt,
+            ContactStatus = CampaignContactStatus.NotContacted,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>One account opened by a Work of the campaign: the account KPI gets 1, through the real reconciliation.</summary>
+    private static async Task OpenAccountAsync(AppDbContext db, Guid campaignId, string code)
+    {
+        db.ChangeTracker.Clear();
+        await db.Works.Where(w => w.Code == "W2").ExecuteUpdateAsync(w => w.SetProperty(x => x.BusinessCampaignId, campaignId));
+        var work = await db.Works.AsNoTracking().SingleAsync(w => w.Code == "W2");
+        await KpiCalcPhase3LedgerTests.ImportAsync(db, work, code, 100m, Start);
+        db.ChangeTracker.Clear();
+        await new WorkTransactionService(db, new FixedClock(SimulatedClose.AddHours(-1)))
+            .AddAsync(work.Id, work.AssigneeEmployeeId, new AddWorkTransactionsRequestDto([code]));
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>The campaign's KPI result; the list and the detail must agree on it.</summary>
+    private static async Task<decimal?> CampaignActualAsync(AppDbContext db, Setup setup, Guid campaignId)
+    {
+        db.ChangeTracker.Clear();
+        var service = new CampaignService(db, NullLogger<CampaignService>.Instance, new FixedClock(SimulatedClose.AddDays(-1)), CampaignTestAccess.All(db));
+        var detail = (await service.GetCampaignByIdAsync(campaignId, setup.ActorId)).ActualValue;
+        var listed = (await service.GetCampaignsAsync(null, null, null, 1, 20, setup.ActorId)).Campaigns.Items.Single(c => c.Id == campaignId);
+        Assert.Equal(detail, listed.ActualValue);
+        return detail;
+    }
+
+    /// <summary>Actual and campaign part of one KPI in the October report of the RM's department.</summary>
+    private static async Task<(decimal? Actual, decimal? Campaign)> DepartmentActualAsync(AppDbContext db, Setup setup, Guid kpiId)
+    {
+        db.ChangeTracker.Clear();
+        var departmentId = await db.Employees.Where(e => e.Id == setup.EmployeeId).Select(e => e.DepartmentId).SingleAsync();
+        var overview = await new DepartmentService(db,
+                new FakePermissionService(null, new UserPermissionDto("organization", "read", PermissionScopes.All, "ORGANIZATION_READ")),
+                new FixedClock(SimulatedClose.AddDays(-1)), Options.Create(new SystemParametersOptions()))
+            .GetOverviewAsync(setup.ActorId, departmentId, setup.PeriodId);
+        var row = overview.Performance.KpiGroups.SelectMany(g => g.Kpis).Single(k => k.KpiDefinitionId == kpiId);
+        return (row.ActualValue, row.CampaignActualValue);
     }
 
     private static CustomerKpiCreditService Credits(AppDbContext db) => new(db, new FixedClock(SimulatedClose.AddHours(-1)),

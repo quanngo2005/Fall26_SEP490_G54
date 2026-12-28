@@ -30,7 +30,12 @@ public sealed record CampaignSummaryDto(
     string? KpiName = null,
     string? TargetUnit = null,
     decimal? TargetValue = null,
-    decimal? ActualValue = null);
+    decimal? ActualValue = null,
+    int CustomerTotal = 0,
+    int CustomerHandled = 0,
+    int CustomerClosed = 0,
+    int BlockingIssueCount = 0,
+    int WarningIssueCount = 0);
 
 public sealed record CampaignObjectiveDto(
     Guid Id,
@@ -64,7 +69,20 @@ public sealed record CampaignMetricsDto(
     decimal ProgressPercent,
     int CustomerTotal = 0,
     int CustomerUnassigned = 0,
-    int CustomerClosed = 0);
+    int CustomerClosed = 0,
+    int CustomerHandled = 0,
+    int CustomerVerified = 0,
+    int CustomerLost = 0,
+    decimal TimeElapsedPercent = 0m,
+    int DaysLeft = 0);
+
+/// <summary>One thing a plan needs before approval; the employee fields are null for an issue of the whole plan.</summary>
+public sealed record CampaignApprovalIssueDto(
+    string Code,
+    bool IsBlocking,
+    Guid? EmployeeId = null,
+    string? EmployeeName = null,
+    string? JobPositionTitle = null);
 
 public sealed record CampaignDetailDto(
     Guid Id,
@@ -80,7 +98,12 @@ public sealed record CampaignDetailDto(
     CampaignMetricsDto Metrics,
     bool CanGenerateBatchWork,
     bool CanApprove,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? KpiName = null,
+    string? TargetUnit = null,
+    decimal? TargetValue = null,
+    decimal? ActualValue = null,
+    IReadOnlyList<CampaignApprovalIssueDto>? ApprovalIssues = null);
 
 public sealed record CampaignOverviewMetricsDto(
     int TotalCampaigns,
@@ -103,13 +126,13 @@ public sealed record CampaignListOverviewDto(
 
 public sealed record CreateCampaignRequestDto(
     Guid BusinessObjectiveId,
-    string Code,
     string Name,
     string? Description,
     DateOnly StartDate,
     DateOnly EndDate,
     List<Guid>? WorkTypeIds = null,
-    List<Guid>? ParticipantEmployeeIds = null);
+    List<Guid>? ParticipantEmployeeIds = null,
+    decimal? TargetValue = null);
 
 public sealed record UpdateCampaignRequestDto(
     string Name,
@@ -117,12 +140,12 @@ public sealed record UpdateCampaignRequestDto(
     DateOnly StartDate,
     DateOnly EndDate,
     List<Guid>? WorkTypeIds = null,
-    List<Guid>? ParticipantEmployeeIds = null);
+    List<Guid>? ParticipantEmployeeIds = null,
+    decimal? TargetValue = null);
 
 public sealed record CampaignDecisionRequestDto(
     string Decision,
-    string? Note = null,
-    decimal? ApprovedBudget = null);
+    string? Note = null);
 
 public sealed record CampaignDecisionResultDto(
     Guid CampaignId,

@@ -116,6 +116,26 @@ public sealed class ScopedReadAccessTests
     }
 
     [Fact]
+    public async Task Employees_DepartmentFilter_CoversTheTeamsBelowOnlyWhenAsked()
+    {
+        using var db = CreateDb();
+        var world = await CreateWorldAsync(db);
+        var now = DateTimeOffset.UtcNow;
+        var team = new Department { Id = Guid.NewGuid(), Code = "T1", Name = "Team 1", LevelType = DepartmentLevelType.Team, ParentDepartmentId = world.D1.Id, Status = RecordStatus.Active, LastSyncAt = now, UpdatedAt = now };
+        db.AddRange(team, NewEmployee("TEAM", team.Id, world.Self.JobPositionId));
+        await db.SaveChangesAsync();
+        var service = EmployeeServiceFor(db, Grant("employee", "read", "Dept"));
+        async Task<string[]> CodesAsync(Guid department, bool below) =>
+            (await service.GetEmployeesAsync(world.SelfAccount.Id, new EmployeeFilterDto { DepartmentId = department, IncludeSubDepartments = below }))
+                .Items.Select(e => e.EmployeeCode).ToArray();
+
+        Assert.Equal(["COL", "SELF"], await CodesAsync(world.D1.Id, false));
+        Assert.Equal(["COL", "SELF", "TEAM"], await CodesAsync(world.D1.Id, true));
+        Assert.Empty(await CodesAsync(world.D2.Id, true)); // outside the caller's scope
+        Assert.Equal(["COL", "SELF", "TEAM"], await CodesAsync(world.Branch.Id, true)); // a wider department adds nothing
+    }
+
+    [Fact]
     public async Task Employees_BranchScope_WidensToTheWholeBranch()
     {
         using var db = CreateDb();
